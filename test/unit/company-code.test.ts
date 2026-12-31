@@ -11,6 +11,7 @@ import {
 import { checkLogicBlock } from '../../packages/postgres-provider/src/logic-block.js';
 import { IDLE_LOADERS } from '../helpers/company-code-fixture.js';
 import { RENTAL_CHARGE } from '../helpers/logic-block-fixture.js';
+import '../helpers/company-code-here.js';
 
 type Tree = Record<string, unknown>;
 /** The query with one value set at a path (undefined takes it out). */

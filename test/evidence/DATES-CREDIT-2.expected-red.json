@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "packet": "DATES-CREDIT-2",
+  "entries": [
+    {
+      "name": "next-prices-of-the-old-draft",
+      "claim": "What Generate says of a corrected booking is reckoned at the prices of the charge it is about to make, not at those a waiting draft was made with (silent harm: 100.00 too much is not said, and 100.00 is asked by hand that nobody owes).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          asCharged: () =>\n            Promise.resolve({\n              since: told?.since,\n              again: told?.again,\n              cursor: current.cursor,\n            }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/generate-next-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "100.00 of credit drafted: Generate says 100.00 too much and names the draft, as the form does",
+          "expected": "Nothing new to charge"
+        },
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "whoever joins the record with another one is told that a credit is owed first",
+          "expected": "overBilled"
+        },
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "the same with nothing drafted",
+          "expected": "Nothing new to charge"
+        },
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "the same after the credit was issued: nothing is owed, and nothing is said",
+          "expected": "bill CAD 100\\.00 by hand"
+        },
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "the day’s run bills nothing for them, and its list names each that is billed too much once, with its drafted credit",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "a return put right, 40.00 credited: bills 800.00, and says 1,700.00, 800.00 and 40.00 by hand",
+          "expected": "1800\\.00"
+        },
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "who may not read the prices, the invoices or the credits is told no more",
+          "expected": "custom_hire_invoice_read"
+        }
+      ]
+    },
+    {
+      "name": "next-prices-holds-back-the-others",
+      "claim": "A line that is billed too much never holds back the other lines of its record (silent harm: 900.00 of another line is not billed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  const correction = await afterCorrections();\n",
+      "replacement": "  const correction = await afterCorrections();\n  if (correction.tooMuch)\n    throw refusal(`Nothing was drafted. ${correction.tooMuch}`);\n",
+      "test": {
+        "files": ["test/postgres/generate-next-prices-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "by hand: 900.00 of the second line is asked, the third is left out, and the first is named with its 100.00 too much",
+          "expected": "Nothing was drafted"
+        },
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "the day’s run bills the second line on the draft of the record, and the draft of the first comes off",
+          "expected": "Nothing was drafted"
+        },
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "two lines billed too much, one credit drafted for both: the day’s list names the record once",
+          "expected": "Nothing was drafted"
+        },
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "pressed by hand: 900.00 for the second line, nothing for one that is billed too much, and each is named",
+          "expected": "Nothing was drafted"
+        },
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "the next day each stands in the list; one credit for two lines is one row",
+          "expected": "tooMuch\\(name\\)"
+        },
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "and goes when the credit is issued",
+          "expected": "strictly deep-equal[\\s\\S]*90000"
+        }
+      ]
+    },
+    {
+      "name": "next-prices-credit-twice",
+      "claim": "One drafted credit for two lines is one paper: the record stands once in the day's list (silent harm: the same 200.00 looks owed twice).",
+      "file": "packages/canonical-model/src/billing-together.ts",
+      "original": "  const creditDrafts = eachOnce(\n    parts.flatMap(({ charge }) => charge.creditDrafts ?? []),\n  );\n",
+      "replacement": "  const creditDrafts = [eachOnce, parts.flatMap(({ charge }) => charge.creditDrafts ?? [])][1] as NonNullable<Charge['creditDrafts']>;\n",
+      "test": {
+        "files": ["test/postgres/generate-next-prices-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "two lines billed too much, one credit drafted for both: the day’s list names the record once",
+          "expected": "1 !== 0"
+        },
+        {
+          "file": "test/postgres/generate-next-prices-lines.test.ts",
+          "name": "the next day each stands in the list; one credit for two lines is one row",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "next-prices-without-the-right",
+      "claim": "Who may not read the invoices is told by Generate no amount and no number of what is invoiced.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                  ...(!invoicesReadable && withoutInvoices(charge)),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/generate-next-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-next-prices.test.ts",
+          "name": "who may not read the prices, the invoices or the credits is told no more",
+          "expected": "custom_hire_invoice_read"
+        }
+      ]
+    }
+  ]
+}

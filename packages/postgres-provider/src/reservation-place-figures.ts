@@ -419,9 +419,11 @@ async function placeFigures(
   }
 
   // ---- the recount must be the read model's, and nothing changed since
+  // LOT-TRACE-1: the read model leaves out what is held of the stock itself, so
+  // it may say less is available than is not reserved, never more.
   if (
     held !== modelReserved ||
-    modelAvailable !== (usable ? onHand - held : 0n)
+    (usable ? modelAvailable > onHand - held : modelAvailable !== 0n)
   )
     unavailable('inconsistent', 'The stock figures disagree; read them again.');
   const again = await readBalance();
@@ -443,6 +445,6 @@ async function placeFigures(
     unit: line.unit,
     usable,
     onHand: fulfillmentDecimal(onHand),
-    held: fulfillmentDecimal(held),
+    held: fulfillmentDecimal(usable ? onHand - modelAvailable : held),
   });
 }

@@ -1,3 +1,4 @@
+import type { RecordPartAnswer } from '../../../packages/canonical-model/src/record-parts.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type { ReportChart } from '../../../packages/runtime/src/report-chart.js';
 import type { ReversalsWaiting } from './journal-reversal.js';
@@ -95,6 +96,8 @@ export interface LauncherRenderData {
     /** What the number does not say by itself: what is not in it, who worked it
      * out, or why there is none. */
     readonly note?: string;
+    /** There can be more: not all could be counted for this person. */
+    readonly partly?: true;
   }[];
   /** The company the page was entered in, carried by the scan form as the page carries it. */
   readonly scope: {
@@ -127,6 +130,7 @@ export type FirstPageShown =
       readonly value: string | null;
       /** What is not in the number, who worked it out, or why there is none. */
       readonly note?: string;
+      readonly partly?: true;
     }
   | {
       readonly kind: 'list';
@@ -142,6 +146,16 @@ export type FirstPageShown =
       readonly href: string;
       /** A report's own chart, where it has one that could be read. */
       readonly chart?: ReportChart;
+    }
+  /** CHAT-BLOCK-1: rows of a source by their form, asked for at its door. */
+  | {
+      readonly kind: 'known';
+      readonly key: string;
+      readonly label: string;
+      readonly source: string;
+      readonly live: NonNullable<RecordPartAnswer['live']>;
+      /** The company this page is open in. */
+      readonly company: string;
     };
 
 /** One family of sentences for what a number or its rows do not say. */
@@ -215,6 +229,7 @@ export async function launcherMetrics(
       continue;
     let value: string | null = null;
     let note: string | undefined;
+    let partly = false;
     try {
       const coverage = await loadDeclaredListCounts(
         view,
@@ -227,6 +242,12 @@ export async function launcherMetrics(
           ? (coverage.sum?.value ?? null)
           : String(coverage.totalCount);
       note = notWhole(coverage);
+      partly = Boolean(
+        coverage?.partly ||
+        coverage?.untold ||
+        coverage?.reaches ||
+        coverage?.unread?.length,
+      );
     } catch (error) {
       // Preserve the drill-through and surface the unavailable value.
       if (target.list.source)
@@ -241,6 +262,7 @@ export async function launcherMetrics(
       href,
       value,
       ...(note && { note }),
+      ...(partly && { partly }),
     });
   }
   return cards;
@@ -639,8 +661,9 @@ export function scanChoices(
         entityId: record.entityId,
         recordId: record.recordId,
         href: `/?${parameters.toString()}`,
-        label: `${page.label.replace(/ detail$/iu, '')}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}`,
+        label: `${page.label.replace(/ detail$/iu, '')}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}${record.said ? `, ${record.said}` : ''}`,
         ...(record.trackingNumber && { trackingNumber: record.trackingNumber }),
+        ...(record.said && { said: record.said }),
       },
     ];
   });
@@ -656,7 +679,7 @@ export const renderScanAnswer = (
     one: ScanChoice,
   ) => readonly { readonly href: string; readonly label: string }[] = () => [],
 ): string =>
-  `<!doctype html><meta charset="utf-8"><title>Scan</title><ul data-scanned${!choices.length && nameOnly ? ' data-name-only' : ''}>${choices.map((one) => `<li><a href="${h(one.href)}" data-entity="${h(one.entityId)}" data-record="${h(one.recordId)}"${one.trackingNumber ? ` data-number="${h(one.trackingNumber)}"` : ''}${startsOf(one).length ? ` data-starts="${h(JSON.stringify(startsOf(one)))}"` : ''}>${h(one.label)}</a></li>`).join('')}</ul>`;
+  `<!doctype html><meta charset="utf-8"><title>Scan</title><ul data-scanned${!choices.length && nameOnly ? ' data-name-only' : ''}>${choices.map((one) => `<li><a href="${h(one.href)}" data-entity="${h(one.entityId)}" data-record="${h(one.recordId)}"${one.trackingNumber ? ` data-number="${h(one.trackingNumber)}"` : ''}${one.said ? ` data-said="${h(one.said)}"` : ''}${startsOf(one).length ? ` data-starts="${h(JSON.stringify(startsOf(one)))}"` : ''}>${h(one.label)}</a></li>`).join('')}</ul>`;
 
 /** The one scan form on a launcher page; the primary action submits it. */
 export function launcherScanFormId(surface: CompiledSurfaceDefinition): string {

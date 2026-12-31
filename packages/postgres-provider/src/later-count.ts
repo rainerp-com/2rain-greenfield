@@ -22,7 +22,6 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
@@ -50,6 +49,7 @@ interface Scope {
   readonly environmentId: string;
 }
 type Found<Stock> = readonly (Stock & { readonly later: LaterCount })[];
+export type SettledLine = Found<CountedLine>[number];
 
 /**
  * Where the counts of a design are kept, as the posting engine resolved it: all
@@ -74,7 +74,9 @@ export interface PostedCounts {
   readonly posted: string;
   readonly takenBack: string;
   readonly line: {
+    readonly entityId: string;
     readonly table: string;
+    readonly id: string;
     readonly company: string;
     readonly archived: string;
     readonly count: string;
@@ -105,6 +107,8 @@ const sql = ({ line, ...head }: PostedCounts) => ({
 });
 
 const NAMED = 3;
+/** So many lines of a refusal are told in full; the others by their number. */
+export const TOLD = 10;
 const canonicalNumber = (typed: string | null | undefined) =>
   typed?.trim() ? canonicalStockTrackingNumber(typed) : '';
 
@@ -136,12 +140,12 @@ export async function countedAfter<Stock extends CountedStock>(
   const { rows } = await client.query<{
     item: string;
     location: string;
-    number: string | null;
+    trackingNumber: string | null;
     countId: string;
     countedAt: Date;
   }>(
     `SELECT l.${line.item}::text AS item, c.${head.place}::text AS location,
-            ${line.number} AS number,
+            ${line.number} AS "trackingNumber",
             c.${head.id}::text AS "countId", c.${head.countedAt} AS "countedAt"
        FROM ${line.table} l
        JOIN ${head.table} c
@@ -180,7 +184,7 @@ export async function countedAfter<Stock extends CountedStock>(
       keyOf({
         itemId: row.item,
         locationId: row.location,
-        trackingNumber: row.number,
+        trackingNumber: row.trackingNumber,
       }),
       { countId: row.countId, countedAt: row.countedAt.toISOString() },
     ]),
@@ -190,6 +194,10 @@ export async function countedAfter<Stock extends CountedStock>(
     return later ? [{ ...stock, later }] : [];
   });
 }
+
+/** Posting a line without a difference changes nothing. */
+export const differs = ({ difference }: { readonly difference: string }) =>
+  !/^-?0(?:\.0+)?$/u.test(difference);
 
 /** One count that is about to post, as far as this question goes. */
 export interface PostingCount {
@@ -223,7 +231,7 @@ export async function settledLater(
   count: PostingCount,
 ): Promise<Found<CountedLine>> {
   const stocks = count.lines
-    .filter(({ difference }) => !/^-?0(?:\.0+)?$/u.test(difference))
+    .filter(differs)
     .map(({ line, itemId, trackingNumber }) => ({
       line,
       itemId,
@@ -248,37 +256,18 @@ export async function settledLater(
   return countedAfter(client, counts, scope, count.company, stocks, since);
 }
 
-/** The refusal of the engine and of Review. The lines travel in the details as
- * far as the page's own side, which names what this person may read. */
-export function countedLaterError(
-  found: Found<CountedLine>,
-  takesBack: boolean,
-): InventoryPostingError {
-  return new InventoryPostingError(
-    'INVENTORY_COUNTED_LATER',
-    takesBack
-      ? 'a later posted count already counted what this one left, so it cannot be taken back alone'
-      : 'a later posted count of the same stock stands, so this one would book its difference twice',
-    {
-      [FOUND]: JSON.stringify(found),
-      ...(takesBack && { takesBack: 'yes' }),
-    },
-  );
-}
-const FOUND = 'countedLater';
-
-interface Reader {
+export interface StockReader {
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
 }
 
 /** Names as this person's own reads show them. */
-async function namesFor(
-  reader: Reader,
+export async function stockNames(
+  reader: StockReader,
   view: RequestRuntimeView,
   source: PostedCounts,
   company: string,
-  stocks: Found<CountedStock>,
+  stocks: readonly (CountedStock & { readonly later?: LaterCount })[],
 ) {
   const read = (entityId: string, ids: string[]) =>
     readRecordLabels(reader.queryGateway, view, entityId, ids, company, true);
@@ -295,7 +284,7 @@ async function namesFor(
   const counts = new Map<string, { name: string; at: string | null }>();
   const get = typeReadQuery(view, source.entityId);
   for (const id of get
-    ? new Set(stocks.map(({ later }) => later.countId))
+    ? new Set(stocks.flatMap(({ later }) => (later ? [later.countId] : [])))
     : []) {
     const row = await reader.queryGateway
       .invoke(view, {
@@ -335,7 +324,7 @@ async function namesFor(
   return {
     item: ({ itemId, trackingNumber }: CountedStock) =>
       named(items, itemId, 'a product you cannot open') +
-      (trackingNumber ? ` number ${trackingNumber}` : ''),
+      (trackingNumber?.trim() ? ` number ${trackingNumber.trim()}` : ''),
     place: ({ locationId }: CountedStock) =>
       named(places, locationId, 'a place you cannot open'),
     /** Neither number nor moment to a person who may not read the count. */
@@ -351,38 +340,53 @@ async function namesFor(
   };
 }
 
+/** "line 1" or "lines 1, 3", as the count's own page numbers them. */
+export const lineWords = (lines: readonly { readonly line: string }[]) =>
+  (lines.length === 1 ? 'line ' : 'lines ') +
+  lines.map(({ line }) => line).join(', ');
+
+/** COUNT-ORDER-2: a refused count whose other lines can be posted without the
+ * ones it names. The lines travel in the details as far as the page's own side,
+ * which offers to take them out. */
+export const WAY_OUT = 'wayOut';
+export interface LinesWayOut {
+  readonly lines: readonly string[];
+  /** "line 2, Bolt": by its product, for the numbers of a page can differ. */
+  readonly named: string;
+}
+
+/** What to press so that the others can be posted, and what it leaves. */
+export function linesWayOut(
+  found: readonly (CountedStock & { readonly line: string })[],
+  names: { readonly item: (stock: CountedStock) => string },
+  others: number,
+) {
+  const first = (count: number) =>
+    found
+      .slice(0, count)
+      .map((line) => `line ${line.line}, ${names.item(line)}`)
+      .join('; ');
+  const way: LinesWayOut = {
+    lines: found.map(({ line }) => line),
+    named: first(NAMED) + more(found.length - NAMED, 'line', 'lines'),
+  };
+  return {
+    details: { [WAY_OUT]: JSON.stringify(way) },
+    sentence: `take ${first(TOLD)}${restOf(found)}, out of this count. ${othersKeep(others)} Whoever may change a count and remove its lines has a button for it on the page of Post. Then post again.`,
+  };
+}
+
+/** The lines beyond the ones told in full, by number. */
+export const restOf = (found: readonly { readonly line: string }[]) =>
+  found.length > TOLD ? `; and ${lineWords(found.slice(TOLD))}` : '';
+
+export const othersKeep = (others: number) =>
+  others === 1
+    ? 'The other line keeps its figure and the moment it was counted.'
+    : 'The other lines keep their figures and the moment they were counted.';
+
 const more = (left: number, one: string, many: string) =>
   left > 0 ? ` and ${String(left)} more ${left === 1 ? one : many}` : '';
-
-/** The refusal in words, for the person who pressed; any other error is null. */
-export async function countedLaterRefusal(
-  error: unknown,
-  reader: Reader,
-  view: RequestRuntimeView,
-  source: PostedCounts,
-  company: string,
-): Promise<InventoryPostingError | null> {
-  if (
-    !(error instanceof InventoryPostingError) ||
-    error.code !== 'INVENTORY_COUNTED_LATER' ||
-    !error.details[FOUND]
-  )
-    return null;
-  const found = JSON.parse(error.details[FOUND]) as Found<CountedLine>;
-  const shown = found.slice(0, NAMED);
-  const names = await namesFor(reader, view, source, company, shown);
-  const lines =
-    shown
-      .map((line) => {
-        const count = names.count(line.later);
-        return `line ${line.line}, ${names.item(line)}, by ${count ? `count ${count.name}${count.moment ? ` of ${count.moment}` : ''}` : 'a later count you cannot open'}`;
-      })
-      .join('; ') + more(found.length - shown.length, 'line', 'lines');
-  const sentence = error.details.takesBack
-    ? `This count cannot be taken back alone. What it left was counted again since: ${lines}. Taking it back would change stock that was counted. Nothing was posted and stock did not change. Take the later count back first. Or put this one away with Cancel count and, if something is still wrong, count again or write an adjustment.`
-    : `This was counted again later, and that count is posted: ${lines}. Posting this one too would book the same difference twice. Nothing was posted and stock did not change. Put this count away with Cancel count. If something is still wrong, count again or write an adjustment.`;
-  return new InventoryPostingError(error.code, sentence, { sentence });
-}
 
 /**
  * Before the yes to a document that moves stock at a moment of its own: which of
@@ -390,7 +394,7 @@ export async function countedLaterRefusal(
  * are often written down late; '' when there is nothing to say.
  */
 export async function countedLaterWords(
-  reader: Reader,
+  reader: StockReader,
   view: RequestRuntimeView,
   source: PostedCounts,
   company: string,
@@ -406,7 +410,7 @@ export async function countedLaterWords(
   const each = [...new Map(found.map((one) => [keyOf(one), one])).values()];
   if (!each.length) return '';
   const shown = each.slice(0, NAMED);
-  const names = await namesFor(reader, view, source, company, shown);
+  const names = await stockNames(reader, view, source, company, shown);
   const said = shown.map((stock) => {
     const count = names.count(stock.later);
     return `${names.item(stock)} at ${names.place(stock)}${count ? `${count.moment ? ` on ${count.moment}` : ''} (count ${count.name})` : ''}`;

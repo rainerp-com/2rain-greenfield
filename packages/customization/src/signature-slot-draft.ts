@@ -1,6 +1,8 @@
 import { rulesWaitingFor, waitingMoveLabels } from './signed-terms.js';
 import { z } from 'zod';
 
+import { relationLinkLabel } from '../../canonical-model/src/link-label.js';
+
 import { slug } from './apply/shared.js';
 import { draftCustomerLink, type CustomerLinkTarget } from './customer-link.js';
 import type { CustomizationPatch } from './patch.js';
@@ -17,6 +19,7 @@ import {
  */
 
 type Json = Record<string, unknown>;
+export { relationLinkLabel };
 
 /** The template locales a consent may be written in (format.locale). */
 /** What a signer signs as when nobody chose the words. */
@@ -48,63 +51,6 @@ export interface SignatureTarget {
     label: string;
     contactLabel: string;
   }[];
-}
-
-/** Each Json object under `value`, depth first. */
-function* objects(value: unknown): Generator<Json> {
-  if (Array.isArray(value)) for (const item of value) yield* objects(item);
-  else if (value && typeof value === 'object') {
-    yield value as Json;
-    for (const item of Object.values(value)) yield* objects(item);
-  }
-}
-
-/** The name beside every field and link the pages show, the first one of each;
- * PAPER-NAMES-1 asks for every link, so the pages are walked once. */
-const linkNames = new WeakMap<object, ReadonlyMap<string, string>>();
-function linkNamesOf(surfaces: readonly Json[]): ReadonlyMap<string, string> {
-  const known = linkNames.get(surfaces);
-  if (known) return known;
-  const names = new Map<string, string>();
-  for (const o of objects(surfaces)) {
-    const label = o.label as unknown;
-    const text =
-      typeof label === 'string' && label.trim()
-        ? label
-        : (label as Json | null | undefined)?.text;
-    if (typeof text !== 'string' || !text.trim()) continue;
-    for (const id of [o.field, o.fieldId])
-      if (typeof id === 'string' && !names.has(id)) names.set(id, text);
-  }
-  linkNames.set(surfaces, names);
-  return names;
-}
-
-/**
- * A link's own name, as addLink stored it on the record type's pages and
- * lists (the column or field that shows the link carries it). The relation
- * itself has no label; when no page shows the link, its ID's words.
- */
-export function relationLinkLabel(
-  definition: {
-    readonly surfaces?: readonly Json[] | undefined;
-    readonly relations?: readonly Json[] | undefined;
-  },
-  relationId: string,
-): string {
-  const shown = linkNamesOf(definition.surfaces ?? []).get(relationId);
-  if (shown !== undefined) return shown;
-  const relation = (definition.relations ?? []).find(
-    (r) => r.relationId === relationId,
-  );
-  const source = String(
-    (relation?.sourceEntity as Json | undefined)?.targetId ?? '',
-  ).split(':entity.')[1];
-  let words = relationId.split(':relation.')[1] ?? relationId;
-  if (source && words.startsWith(source + '_'))
-    words = words.slice(source.length + 1);
-  words = words.replaceAll('_', ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function signatureTargets(

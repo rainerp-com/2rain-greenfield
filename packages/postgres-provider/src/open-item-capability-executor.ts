@@ -1,4 +1,10 @@
 import { buttonNamed } from '../../canonical-model/src/button-words.js';
+import {
+  useResultWords,
+  worthWords,
+  type CurrencyWorth,
+  type UseResults,
+} from '../../canonical-model/src/currency-words.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -76,6 +82,7 @@ import {
   type RegisteredCapabilityOperationExecutor,
   CashAccountChoiceNeeded,
   type CashAccountChoice,
+  type UseReviewRequest,
   type CreditAgainAnswer,
   CreditAgainChoiceNeeded,
   ReceiptCostRefusal,
@@ -100,6 +107,12 @@ import type {
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { approvedMoveOf } from '../../runtime/src/approved-move.js';
 import { consumeMoveApproval } from './move-approval.js';
+import {
+  issueConditionsIn,
+  unmetOnIssue,
+  type UnmetOnIssue,
+} from './field-changed.js';
+import { MOVE_CONDITION_SENTENCES } from '../../canonical-model/src/move-condition.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
@@ -155,7 +168,11 @@ import {
   costedTwiceWords,
   type CostedTwice,
 } from './ordered-for-cost.js';
-import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import {
+  readRecordLabels,
+  UNOPENABLE_RECORD,
+  UNTITLED_RECORD,
+} from './record-labels.js';
 import {
   resultMarkColumns,
   resultMarkNames,
@@ -245,9 +262,45 @@ const CASH_ACCOUNT_OPEN =
   'ledger.ambiguousRole: northstar.ledger:role.cash' as const;
 const cashAccountAdmitted = (value: unknown) =>
   value === undefined || (typeof value === 'string' && UUID.test(value));
+/** CURRENCY-1: what the bank shows on an account in another currency than the
+ * paper's. It means nothing without the account a person picked. */
+const cashMovedAdmitted = (account: unknown, moved: unknown) =>
+  moved === undefined ||
+  (account !== undefined &&
+    typeof moved === 'string' &&
+    AMOUNT.test(moved) &&
+    !/^0(?:\.0+)?$/u.test(moved));
 /** DEPOSIT-HOLD-1 (review B1): a sentence, so every page shows it as is. */
 const HOLD_NOT_VOIDED =
   'Money released from this credit is still booked as held, because its hold is not voided yet. Void that hold first, then use the credit.';
+
+/** CURRENCY-1: what the paper is worth in the currency of the books: at a rate,
+ * or what the bank shows on an account that is in that currency. */
+interface HomeRate {
+  readonly currency: string;
+  readonly homeTotal: string | number;
+  readonly minorUnit: number;
+  readonly rate?: string;
+  readonly day?: string;
+  readonly account?: string;
+  /** What the rate of the day says, where the bank shows more than a tenth more
+   * or less. */
+  readonly farFrom?: CurrencyWorth;
+}
+const farWords = (currency: string, far: CurrencyWorth): string =>
+  `That is more than a tenth away from the rate of the day: ${worthWords(currency, far)}`;
+function homeWords(currency: string, total: string, home: HomeRate): string {
+  const worth = `${home.currency} ${decimal(BigInt(home.homeTotal), home.minorUnit)}`;
+  return home.account === undefined
+    ? ` ${worthWords(currency, {
+        amount: total,
+        rate: home.rate!,
+        day: home.day!,
+        currency: home.currency,
+        worth: decimal(BigInt(home.homeTotal), home.minorUnit),
+      })}`
+    : ` The bank shows ${worth} on ${home.account} for ${currency} ${total}, and so it is booked.${home.farFrom ? ` ${farWords(currency, home.farFrom)}` : ''}`;
+}
 
 /**
  * CREDIT-PART-1: the database's refusals of a line credit (0241), in words
@@ -997,13 +1050,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'application',
               ...(lines ? ['lineSetDigest'] : []),
               ...(issue.bindingVersion === 'openItem.issue/v2'
-                ? ['postingDigest', 'cashAccount']
+                ? ['postingDigest', 'cashAccount', 'cashMoved']
                 : []),
             ].includes(key),
         ) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
         !cashAccountAdmitted(args.cashAccount) ||
+        !cashMovedAdmitted(args.cashAccount, args.cashMoved) ||
         (lines &&
           (typeof args.lineSetDigest !== 'string' ||
             !DIGEST.test(args.lineSetDigest))) ||
@@ -1042,6 +1096,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'application',
               'postingDigest',
               'cashAccount',
+              'cashMoved',
               ...(lines ? ['lineSetDigest'] : []),
               ...(issue.dueTerms ? ['dueDate'] : []),
             ].includes(key),
@@ -1050,6 +1105,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
         !cashAccountAdmitted(args.cashAccount) ||
+        !cashMovedAdmitted(args.cashAccount, args.cashMoved) ||
         total === null ||
         total <= 0n ||
         decimal(total, issue.item.scale) !== args.total ||
@@ -1094,7 +1150,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'total',
               ...(lines ? ['lineSetDigest'] : []),
               ...(binding.bindingVersion === 'openItem.issue/v2'
-                ? ['postingDigest', 'cashAccount']
+                ? ['postingDigest', 'cashAccount', 'cashMoved']
                 : []),
               ...(binding.dueTerms ? ['dueDate'] : []),
               ...(binding.item.credits ? ['again', 'dueLines'] : []),
@@ -1108,6 +1164,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
         !cashAccountAdmitted(args.cashAccount) ||
+        !cashMovedAdmitted(args.cashAccount, args.cashMoved) ||
         (lines &&
           (typeof args.lineSetDigest !== 'string' ||
             !DIGEST.test(args.lineSetDigest)))
@@ -1568,7 +1625,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               request,
               prepared,
               binding,
-              grant,
+              { issue: grant, use: leg!.grant },
               moves,
               told,
             )
@@ -1578,7 +1635,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 request,
                 prepared,
                 binding,
-                grant,
+                { issue: grant, use: leg!.grant },
                 moves,
                 told,
               )
@@ -1593,7 +1650,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   told,
                 )
               : binding.bindingVersion === 'openItem.apply/v1'
-                ? await this.#apply(client, request, prepared, binding, moves)
+                ? await this.#apply(
+                    client,
+                    request,
+                    prepared,
+                    binding,
+                    moves,
+                    grant,
+                  )
                 : binding.bindingVersion === 'openItem.void/v1'
                   ? await this.#void(
                       client,
@@ -1619,6 +1683,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                         prepared,
                         binding,
                         moves,
+                        grant,
                       );
         if (
           isOpenItemIssue(binding) ||
@@ -2364,6 +2429,58 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return readIssuedInvoice(this.context.queryGateway, request);
   }
 
+  /** CURRENCY-1: the gain or loss of a use, or of taking it back, in words. */
+  async reviewUse(request: UseReviewRequest): Promise<string> {
+    const { openItem: binding, operationId } = request.definition;
+    const input = request.input as {
+      readonly recordId?: string;
+      readonly arguments?: {
+        readonly lines?: readonly { target: string; amount: string }[];
+        readonly applicationIds?: readonly string[];
+      };
+    };
+    const back = binding?.bindingVersion === 'openItem.unapply/v1';
+    if (!back && binding?.bindingVersion !== 'openItem.apply/v1') return '';
+    const uses = back
+      ? (input.arguments?.applicationIds ?? []).map((id) => ({ id }))
+      : (input.arguments?.lines ?? []).map(({ target, amount }) => ({
+          target,
+          amount,
+        }));
+    // Beside ticked rows the payment was issued in this very transaction.
+    return withRecordWrite(this.context.pool, request.context, async (client) =>
+      useResultWords(
+        await this.#useResults(
+          client,
+          request.view.release.releaseId,
+          operationId,
+          request.company,
+          input.recordId ?? '',
+          uses,
+        ),
+        back,
+      ),
+    );
+  }
+
+  async #useResults(
+    client: PoolClient,
+    releaseId: string,
+    operationId: string,
+    company: string,
+    source: string,
+    uses: readonly object[],
+  ): Promise<UseResults | null> {
+    return (
+      (
+        await client.query<{ told: UseResults | null }>(
+          'SELECT platform.open_item_settle_preview($1,$2,$3,$4,$5::jsonb) AS told',
+          [releaseId, operationId, company, source, JSON.stringify(uses)],
+        )
+      ).rows[0]?.told ?? null
+    );
+  }
+
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
@@ -2371,9 +2488,74 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Retry the scoped read before producing any plan or minting a grant.
     for (let attempt = 0; attempt < 2; attempt++) {
       const review = await this.#reviewVisibleDraft(request);
-      if (review) return review;
+      if (review) return this.#sayWhatChanged(request, review);
     }
     return refused('openItem.recordChanged');
+  }
+
+  /** PAY-FILE-1: what stands on this Issue and is not met: a warning is said
+   * beside the figures, a refusal is said instead of them. */
+  async #sayWhatChanged(
+    request: IssueReviewRequest,
+    review: OperationReview,
+  ): Promise<OperationReview> {
+    const binding = isOpenItemTargetIssue(request.definition.openItem)
+      ? request.definition.openItem.issue
+      : request.definition.openItem;
+    const asked =
+      isOpenItemIssue(binding) &&
+      issueConditionsIn(request.view, binding.item.entityId);
+    if (!asked) return review;
+    // As the review itself: inside a list, on what its steps before made.
+    const unmet = await withRecordWrite(
+      this.context.pool,
+      request.context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          unmetOnIssue(
+            client,
+            this.#storage.target,
+            asked,
+            request.recordId,
+            request.company,
+          ),
+        ),
+    );
+    const words: string[] = [];
+    for (const one of unmet) {
+      const sentence = one.say(await this.#nameToTell(request, one));
+      if (one.stops) this.#refuseIssue(request.definition.label, sentence);
+      words.push(MOVE_CONDITION_SENTENCES.warned(sentence));
+    }
+    return words.length
+      ? { ...review, summary: [review.summary, ...words].join(' ') }
+      : review;
+  }
+  #refuseIssue(label: string | undefined, sentence: string): never {
+    return refusedInWords(
+      'openItem.waits',
+      MOVE_CONDITION_SENTENCES.refused(label ?? 'Issue', sentence),
+    );
+  }
+  /** What a record is called, by the person's own read of it; else null. */
+  async #nameToTell(
+    { view, company }: Pick<IssueReviewRequest, 'view' | 'company'>,
+    { entityId, recordId }: UnmetOnIssue,
+  ): Promise<string | null> {
+    const name = (
+      await readRecordLabels(
+        this.context.queryGateway,
+        view,
+        entityId,
+        [recordId],
+        company,
+      )
+    ).get(recordId);
+    return name === undefined ||
+      name === UNOPENABLE_RECORD ||
+      name === UNTITLED_RECORD
+      ? null
+      : name;
   }
 
   /**
@@ -2932,7 +3114,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       (record) => record.recordId === recordId,
     );
     if (!authorized) return refused('openItem.unavailable');
-    if (!cashAccountAdmitted(request.cashAccount))
+    if (
+      !cashAccountAdmitted(request.cashAccount) ||
+      !cashMovedAdmitted(request.cashAccount, request.cashMoved)
+    )
       return refused('openItem.unavailable');
     const application = request.application;
     const reviewSource = async () => {
@@ -2977,6 +3162,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     await this.#refuseCostedTwice(request, binding, company, recordId);
     const item = this.#storage.item(binding.item);
     const credits = binding.item.credits;
+    let paperCurrency: string | undefined;
+    let homeRate: HomeRate | undefined;
     let marked: MarkedReview | undefined;
     let counted:
       | {
@@ -3109,6 +3296,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               })
             : undefined;
         if (binding.bindingVersion === 'openItem.issue/v2') {
+          paperCurrency = currency;
+          // CURRENCY-1: what the bank shows is part of this one review.
+          const saysMoved = (moved: string) =>
+            client.query(
+              "SELECT set_config('north_star.reviewed_cash_moved',$1,true)",
+              [moved],
+            );
+          if (request.cashMoved !== undefined)
+            await saysMoved(request.cashMoved);
           const { plan } = (
             await client.query<{
               plan: {
@@ -3131,6 +3327,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   computed: string;
                 }[];
                 creditedClaims?: readonly CreditedClaim[];
+                /** CURRENCY-1: what the paper is worth in the currency of the books. */
+                homeRate?: HomeRate;
                 recognition?: {
                   lines: {
                     roleId: string;
@@ -3177,8 +3375,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ],
             )
           ).rows[0]!;
+          if (request.cashMoved !== undefined) await saysMoved('');
           total = decimal(units(plan.total, scale)!, scale);
           postingDigest = plan.postingDigest;
+          homeRate = plan.homeRate;
           if (credits) {
             const invoice = String(
               draft.row[
@@ -3242,6 +3442,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               printed === computed
                 ? ` ${name} is ${currency} ${printed}, as printed.`
                 : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
+          if (plan.homeRate)
+            detail += homeWords(currency, total, plan.homeRate);
           if (plan.taxInCost !== undefined)
             detail += ` ${taxInCostSentence(plan.taxInCost, currency, plan.minorUnit)}`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
@@ -3429,6 +3631,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (available < amount) return refused('openItem.exceedsBalance');
           const number = visibleValues[fields.numberFieldId];
           detail += ` Apply ${currency} ${total} from ${String(number || credit.source)}. Available ${currency} ${decimal(available, scale)}. Remaining ${currency} ${decimal(available - amount, scale)}.`;
+          if (homeRate)
+            detail += ` ${useResultWords(
+              await this.#useResults(
+                client,
+                view.release.releaseId,
+                definition.operationId,
+                owner,
+                credit.source,
+                [
+                  {
+                    target: recordId,
+                    amount: total,
+                    pending: String(homeRate.homeTotal),
+                  },
+                ],
+              ),
+            )}`.trimEnd();
           const said = await withModuleRuntimeRole(client, () =>
             this.#withinWorth(
               client,
@@ -3466,6 +3685,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ...(postingDigest && request.cashAccount !== undefined
                 ? { cashAccount: request.cashAccount }
                 : {}),
+              ...(postingDigest && request.cashMoved !== undefined
+                ? { cashMoved: request.cashMoved }
+                : {}),
             },
           },
           summary: `Total ${currency} ${total}. ${detail}`.trim(),
@@ -3473,6 +3695,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             dueWords: dueShown
               ? due.words
               : 'Its due date is not shown to you.',
+          }),
+          ...(homeRate && {
+            worth: homeWords(currency, total, homeRate).trim(),
+          }),
+          ...(homeRate?.farFrom && {
+            lookAgain: homeWords(currency, total, homeRate).trim(),
           }),
           money: { currency, total },
           columns,
@@ -3568,7 +3796,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       const account = await this.#lineAccountWords(error, request, binding);
       if (account) return refused(account);
-      if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
+      if (
+        error instanceof Error &&
+        (error.message === CASH_ACCOUNT_OPEN ||
+          error.message.startsWith('ledger.cashMovedNeeded:'))
+      ) {
         const choices = await withTrustedRequestTransaction(
           this.context.pool,
           context,
@@ -3581,7 +3813,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             ).rows[0]?.choices ?? [],
         );
         if (choices.length > 0)
-          throw new CashAccountChoiceNeeded(error.message, choices);
+          throw new CashAccountChoiceNeeded(
+            error.message,
+            choices,
+            paperCurrency,
+          );
       }
       const goods = supplierCreditRefusal(error);
       if (goods) return refused(goods);
@@ -3845,7 +4081,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: Bound<'openItem.issueApply/v1'>,
-    grant: string,
+    { issue: grant, use }: { readonly issue: string; readonly use: string },
     moves: ItemMove[],
     told: ReadonlySet<string>,
   ): Promise<Applied> {
@@ -3891,6 +4127,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       { ...prepared, expectedRevision: issued.revision },
       binding.apply,
       moves,
+      use,
     );
     const after = new Map(
       applied.changes.map((change) => [change.fieldId, change.after]),
@@ -3988,7 +4225,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
-    grant: string,
+    { issue: grant, use }: { readonly issue: string; readonly use: string },
     moves: ItemMove[],
     /** What this person may read of the amounts a hold is compared with. */
     told: ReadonlySet<string>,
@@ -4114,6 +4351,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       },
       binding.apply,
       moves,
+      use,
     );
     // Read back under the held lock: the target is settled by the source
     // for exactly its issued total, or the whole command rolls back.
@@ -4406,6 +4644,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (row[unquote(stateColumn)] !== states.draft)
         return refused('openItem.notDraft');
       await this.#useApproval(client, request, prepared);
+      // PAY-FILE-1: whatever act issues it, under the document's own lock.
+      const asked = issueConditionsIn(request.view, binding.item.entityId);
+      if (asked)
+        for (const one of await unmetOnIssue(
+          client,
+          this.#storage.target,
+          asked,
+          prepared.recordId,
+          prepared.company,
+        ))
+          if (one.stops)
+            this.#refuseIssue(request.definition.label, one.say(null));
       return this.#draftAmounts(
         client,
         request,
@@ -5138,6 +5388,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     prepared: Prepared,
     binding: Bound<'openItem.apply/v1'>,
     moves: ItemMove[],
+    /** The used-up yes of this very use. */
+    grant: string,
   ): Promise<Applied> {
     const source = this.#storage.item(binding.source);
     const target = this.#storage.item(binding.target);
@@ -5352,7 +5604,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         'SET CONSTRAINTS platform.open_item_verify_credits DEFERRED',
       );
     }
+    await this.#settle(client, request, grant);
     return written;
+  }
+
+  /**
+   * CURRENCY-1, THE ONE PLACE: what a use means for the books, behind its rows
+   * and under the locks of both papers. The database works out what each of the
+   * two lets go of at home and books the gain or loss; in home money it does
+   * nothing. Every way to put a payment on its paper, or to take it off, ends here.
+   */
+  async #settle(client: PoolClient, request: Execution, grant: string) {
+    await client.query('SELECT platform.open_item_settle($1,$2)', [
+      grant,
+      request.view.release.releaseId,
+    ]);
   }
 
   /**
@@ -5713,6 +5979,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     prepared: Prepared,
     binding: Bound<'openItem.unapply/v1'>,
     moves: ItemMove[],
+    grant: string,
   ): Promise<Applied> {
     const source = this.#storage.item(binding.source);
     const target = this.#storage.item(binding.target);
@@ -5738,7 +6005,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           [...scope, prepared.unapplied],
         )
       ).rows;
-    return withModuleRuntimeRole(client, async () => {
+    const taken = await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
         request,
@@ -5871,6 +6138,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         },
       };
     });
+    await this.#settle(client, request, grant);
+    return taken;
   }
 }
 

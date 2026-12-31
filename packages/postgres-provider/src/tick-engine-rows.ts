@@ -47,7 +47,7 @@ interface Context {
 }
 
 /** A row, or any of a record type: whether the button is there at all. */
-type Asked = Pick<TickedRow, 'entityId' | 'rowId'> & {
+type Asked = Pick<TickedRow, 'entityId' | 'rowId' | 'stands'> & {
   readonly recordId: string | null;
 };
 
@@ -121,8 +121,8 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
   ): StepThing => ({
     entityId: row.entityId,
     company,
-    recordId: row.recordId,
-    rowId: row.rowId ?? null,
+    recordId: row.stands ?? row.recordId,
+    rowId: row.rowId ?? (row.stands === undefined ? null : row.recordId),
   });
   const refusal = ({ reason, sentence }: StepRefused) =>
     new TickRefusal(
@@ -138,12 +138,13 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     );
   const start = async (
     { view, company }: Pick<Context, 'view' | 'company'>,
-    row: Pick<TickedRow, 'entityId' | 'recordId' | 'rowId'>,
+    row: Pick<TickedRow, 'entityId' | 'recordId' | 'rowId' | 'stands'>,
     typed: StepAnswers = {},
   ): Promise<TickStart> => {
     const seen = await engine.read(view, thingOf({ company }, row), typed, {
       filled: false,
       search: {},
+      ticked: true,
     });
     if (seen.kind === 'refused') throw refusal(seen);
     if (seen.kind === 'nothing') throw new TickRefusal(seen.says);
@@ -153,7 +154,12 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
           starts: seen.starts,
           ...(seen.choices && { choices: seen.choices }),
           ...((seen.hints ?? seen.closed) && {
-            facts: [...(seen.hints ?? []), ...Object.values(seen.closed ?? {})],
+            facts: [
+              ...(seen.hints ?? []).map((one) =>
+                typeof one === 'string' ? one : one.says,
+              ),
+              ...Object.values(seen.closed ?? {}),
+            ],
           }),
         }
       : { starts: {} };
@@ -179,6 +185,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     const seen = await engine.read(view, thing, answers, {
       filled: true,
       search: {},
+      ticked: true,
     });
     if (seen.kind === 'refused') throw refusal(seen);
     if (seen.kind === 'nothing') throw new TickRefusal(seen.says);

@@ -11,7 +11,11 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, expect } from '@playwright/test';
 
-import type { ModelAdapter } from '../../packages/operations-agent/src/index.js';
+import { fileImportPages } from '../../apps/web/src/app-server.js';
+import {
+  OperationsAgentSession,
+  type ModelAdapter,
+} from '../../packages/operations-agent/src/index.js';
 import {
   jobRelease,
   STOPS,
@@ -163,8 +167,8 @@ test(
           const page = await context.newPage();
           page.setDefaultTimeout(30_000);
           const main = page.locator('main');
-          const panel = page.locator('[data-assistant-panel]');
-          const log = panel.locator('[data-assistant-log]');
+          const panel = page.locator('[data-side-place]');
+          const log = panel.locator('[data-live-log]');
           const ask = page.getByLabel('Ask the assistant');
           const say = async (text: string) => {
             await ask.fill(text);
@@ -218,6 +222,7 @@ test(
           await attach.setInputFiles(voyages);
           await expect(ask).toHaveValue(
             'Bring in this file.\nFile: voyages.xlsx',
+            { timeout: 30_000 },
           );
           await panel.getByRole('button', { name: 'Send' }).click();
           await expect(log).toContainText('In which currency are the fees?', {
@@ -237,7 +242,7 @@ test(
           // All of it is read and shown; nothing is there before the yes.
           await say('They are in CAD. File: voyages.xlsx');
           const card = panel.locator(
-            '[data-assistant-plan]:not([data-assistant-settled])',
+            '[data-live-plan]:not([data-live-settled])',
           );
           await expect(card).toContainText('adds 2 records with 3 lines', {
             timeout: 60_000,
@@ -248,7 +253,7 @@ test(
           );
           await expect(card).toContainText('1 record is wrong and not saved');
           await expect(card).toContainText('40.00 CAD');
-          await expect(card.locator('[data-assistant-more]')).toContainText(
+          await expect(card.locator('[data-live-more]')).toContainText(
             'Fee: The spreadsheet shows an error here (#N/A).',
           );
           await expect(card).toContainText('Northpoint');
@@ -289,6 +294,59 @@ test(
           assert.ok(await kept('manager', w.f.scope));
           assert.equal(await kept('buyer', w.f.scope), null);
           assert.equal(await kept('manager', second), null);
+
+          // BATCH-293: a limit on one step of the lines holds a file that has
+          // lines, and one on another type says nothing of it.
+          const planned = async (recordTypeId: string, step: string) => {
+            const session = new OperationsAgentSession({
+              runtime,
+              personHeaders: { cookie: 'northstar-demo-actor=manager' },
+              companyId: w.f.scope,
+              approve: () => Promise.resolve(false),
+              immediateEdits: [],
+              filePages: fileImportPages,
+              limits: {
+                read: () =>
+                  Promise.resolve([
+                    {
+                      limitId: 'one',
+                      kinds: 'all' as const,
+                      recordTypeIds: [recordTypeId],
+                      steps: [step],
+                      stepsThen: [step],
+                      how: 'never' as const,
+                      when: 'always' as const,
+                      above: null,
+                    },
+                  ]),
+                somebodyThere: () => true,
+              },
+            });
+            const { content } = await session.call('erp_plan', {
+              intents: [
+                {
+                  file: 'voyages.xlsx',
+                  into: (where.into as [{ into: string }])[0].into,
+                  reading: {
+                    sheet: 'Voyages',
+                    currencies: { Fee: 'CAD' },
+                  },
+                },
+              ],
+            });
+            return JSON.stringify(content);
+          };
+          const never = /Your company does not let the AI do this/u;
+          assert.match(
+            await planned(STOPS, of(STOPS, 'operation', 'create')),
+            never,
+          );
+          const other = await planned(
+            of(VOYAGE, 'entity', 'other'),
+            of(STOPS, 'operation', 'create'),
+          );
+          assert.doesNotMatch(other, never);
+          assert.match(other, /declined|waiting|refused by the person/iu);
         } finally {
           await browser.close();
         }

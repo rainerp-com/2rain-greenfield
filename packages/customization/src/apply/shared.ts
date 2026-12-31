@@ -4,6 +4,17 @@ import {
 } from '../../../canonical-model/src/document-posting-schema.js';
 import { slug } from '../../../canonical-model/src/record-field.js';
 export { slug };
+
+/** The first name nobody has: two titles in another script give one slug. */
+export function free(
+  name: string,
+  joint: string,
+  taken: (name: string) => boolean,
+): string {
+  let next = name;
+  for (let n = 2; taken(next); n += 1) next = `${name}${joint}${String(n)}`;
+  return next;
+}
 import { isCustomizableRecordType } from '@north-star/canonical-model';
 import type { UnsupportedCustomization } from '../patch.js';
 
@@ -51,8 +62,15 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
   | 'CUSTOMIZE_WORK_LOG_INVALID'
   | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_EXPECTED_NEED_INVALID'
+  | 'CUSTOMIZE_RECORD_COPY_INVALID'
+  | 'CUSTOMIZE_TAKEN_LIMIT_INVALID'
+  | 'CUSTOMIZE_NEW_BESIDE_INVALID'
+  | 'CUSTOMIZE_MENU_COUNT_INVALID'
   | 'CUSTOMIZE_READY_SET_INVALID'
   | 'CUSTOMIZE_ENGINE_PART_INVALID'
+  | 'CUSTOMIZE_READY_BEFORE_INVALID'
+  | 'CUSTOMIZE_MATCHING_INVALID'
   | 'CUSTOMIZE_FAR_DATES_INVALID'
   | 'CUSTOMIZE_COMPANY_LOOK_INVALID'
   | 'CUSTOMIZE_OWN_COMPANY_BILLS_INVALID'
@@ -67,11 +85,14 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_BUDGET_INVALID'
   | 'CUSTOMIZE_ORDERED_COST_INVALID'
   | 'CUSTOMIZE_FIRST_PAGE_INVALID'
+  | 'CUSTOMIZE_OUTSIDE_VIEW_INVALID'
+  | 'CUSTOMIZE_OUTSIDE_PAGE_INVALID'
   | 'CUSTOMIZE_STEP_DEADLINE_INVALID'
   | 'CUSTOMIZE_HELD_MONEY_INVALID'
   | 'CUSTOMIZE_CHANGE_HISTORY_INVALID'
   | 'CUSTOMIZE_FILE_IMPORT_INVALID'
   | 'CUSTOMIZE_RECORD_CODES_INVALID'
+  | 'CUSTOMIZE_PARTNER_CODES_INVALID'
   | 'CUSTOMIZE_BUYING_ORDERS_INVALID'
   | 'CUSTOMIZE_OPEN_BILLS_INVALID'
   | 'CUSTOMIZE_MONTHLY_BOOKS_INVALID'

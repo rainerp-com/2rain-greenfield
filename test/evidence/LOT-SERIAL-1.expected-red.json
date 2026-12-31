@@ -42,8 +42,8 @@
       "name": "negative-check-ignores-tracking",
       "claim": "Issuing a lot that is not at the place (or more than the lot holds) would commit while the item as a whole has enough: a wrong quantity per lot. The per-identity projection includes the tracking number; projecting the running balance per (company, item, place) only, while still refusing a tracked negative, lets L-99 leave with 15 of other lots on hand.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "      const member = movement.trackingNumber ?? null;\n      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;\n      projected.set(member, balance);",
-      "replacement": "      const member = movement.trackingNumber ?? null;\n      const balance = (projected.get(null) ?? 0n) + movement.quantityScaled;\n      projected.set(null, balance);",
+      "original": "      const member = movement.trackingNumber ?? null;\n        const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;\n        projected.set(member, balance);",
+      "replacement": "      const member = movement.trackingNumber ?? null;\n        const balance = (projected.get(null) ?? 0n) + movement.quantityScaled;\n        projected.set(null, balance);",
       "test": {
         "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"

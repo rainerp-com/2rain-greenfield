@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "packet": "FIRST-STOCK-1",
+  "entries": [
+    {
+      "name": "first-stock-already-moved",
+      "claim": "A company whose stock has moved never comes into the books by the accounts alone: its pieces have no cost.",
+      "file": "db/migrations/0414_first_stock.sql",
+      "original": "    IF used THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF; END LOOP;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF; END LOOP;",
+      "test": {
+        "files": ["test/postgres/first-stock-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-stock-moved.test.ts",
+          "name": "and the accounts come too late",
+          "expected": "stock without a cost came into the books"
+        },
+        {
+          "file": "test/postgres/first-stock-moved.test.ts",
+          "name": "counting goes on",
+          "expected": "a cost is asked for"
+        }
+      ]
+    },
+    {
+      "name": "first-stock-brought-elsewhere",
+      "claim": "A cost can come from another own company. After the rollback of a type by which goods came in there, no average is told here to who could not read it.",
+      "file": "db/migrations/0414_first_stock.sql",
+      "original": "  UNION SELECT r.permission,r.resource FROM north_star_internal.stock_cost_rolled_back() r\n    WHERE NOT coalesce(r.resource=ANY(known),false) AND r.resource IN (SELECT b.resource FROM north_star_internal.stock_cost_brought() b)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/first-stock-day-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-stock-day-before.test.ts",
+          "name": "it brought goods into another own company, whose cost can come here",
+          "expected": "a cost from another company is told"
+        }
+      ]
+    },
+    {
+      "name": "first-stock-brought-here",
+      "claim": "After the rollback of a type by which goods came in, with another type still live, no average is told and no goods are finished by who could not read the one taken out.",
+      "file": "db/migrations/0414_first_stock.sql",
+      "original": "  SELECT * FROM north_star_internal.stock_cost_gone_needs(c,known)\n  UNION SELECT r.permission,r.resource FROM north_star_internal.stock_cost_rolled_back() r\n    WHERE NOT coalesce(r.resource=ANY(known),false) AND r.resource IN (SELECT b.resource FROM north_star_internal.stock_cost_brought() b)\n",
+      "replacement": "  SELECT NULL::text,NULL::text WHERE false\n",
+      "test": {
+        "files": ["test/postgres/first-stock-day-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-stock-day-before.test.ts",
+          "name": "it brought goods into another own company, whose cost can come here",
+          "expected": "a cost from another company is told"
+        },
+        {
+          "file": "test/postgres/first-stock-day-before.test.ts",
+          "name": "goods came in by it: it stays closed",
+          "expected": "an average is told after a rollback"
+        }
+      ]
+    }
+  ]
+}

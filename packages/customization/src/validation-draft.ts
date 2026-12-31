@@ -1,3 +1,12 @@
+import type { ReadAs } from '../../canonical-model/src/line-totals-schema.js';
+import {
+  derivedOperandIds,
+  type DerivedTerm,
+} from '../../canonical-model/src/line-totals.js';
+import { placeDerivedTerm } from './apply/derived-value.js';
+import { DEFAULT_NESTED_QUOTIENT_SCALE } from './derived-value.js';
+import { formulaFields } from './formula-fields.js';
+import { parseFormula, sampleOf, type FormulaField } from './formula-text.js';
 import { createHash } from 'node:crypto';
 
 import {
@@ -6,6 +15,7 @@ import {
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   VALIDATION_NODE_VERSION as schemaVersion,
+  type RulePredicate,
   type ValidationOperand,
   type ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
@@ -98,8 +108,23 @@ export interface LiteralValidationTarget {
     readonly valueType: FormulaValidationFieldType;
     readonly total: boolean;
   }[];
+  /**
+   * FORMULAS-1: what a formula reads beside numbers: a text, a yes/no, a
+   * choice or (of a collection) a date, of the record, its header, a linked
+   * record or the records of a collection. `most`: the letters a text keeps.
+   */
+  readonly otherKinds?: readonly (FormulaField & {
+    readonly holds: ReadAs;
+    readonly most?: number;
+  })[];
   /** FACTS-OF-DATES-1: what "When …, then …" can ask of the record. */
   readonly facts?: FactOffers;
+  /** TOTALS-RULE-1: its actions a rule can stop, each with every move into the
+   * same stage, since a rule covers the stage and not one button. */
+  readonly actions?: readonly {
+    readonly label: string;
+    readonly operationIds: readonly string[];
+  }[];
   /** G13: the record's totals, compared with a field (never anchored). */
   readonly totals?: readonly {
     readonly fieldId: string;
@@ -108,6 +133,19 @@ export interface LiteralValidationTarget {
   }[];
 }
 
+/** TOTALS-RULE-1: when a rule is asked: at a save, or before one action. */
+function askedAt(target: LiteralValidationTarget, action: string | undefined) {
+  if (!action) return undefined;
+  const found = target.actions?.find(({ operationIds }) =>
+    operationIds.includes(action),
+  );
+  if (!found) throw new Error('Choose an action of this record type.');
+  return found.operationIds;
+}
+/** A total is asked at an action, where it needs no field that changes. */
+const askable = (target: LiteralValidationTarget, action?: string) =>
+  action ? [...target.fields, ...(target.totals ?? [])] : target.fields;
+
 export function literalValidationDraft(
   target: LiteralValidationTarget,
   input: {
@@ -115,9 +153,13 @@ export function literalValidationDraft(
     readonly check: string;
     readonly limit: string;
     readonly message: string;
+    /** An action of the record (operation ID); none: when it is saved. */
+    readonly action?: string | undefined;
   },
 ) {
-  const field = target.fields.find(({ fieldId }) => fieldId === input.fieldId);
+  const field = askable(target, input.action).find(
+    ({ fieldId }) => fieldId === input.fieldId,
+  );
   if (!field) throw new Error('Choose a field on this record type.');
   const left: ValidationOperand = {
     schemaVersion,
@@ -190,6 +232,7 @@ export function literalValidationDraft(
     input.check.toLowerCase(),
     input.message,
     predicate,
+    askedAt(target, input.action),
   );
 }
 
@@ -251,6 +294,105 @@ export function whenThenValidationDraft(
   };
 }
 
+/** FORMULAS-1: the values a person gives for one example, by field label key. */
+export type ExampleValues = Readonly<Record<string, string>>;
+/**
+ * FORMULAS-1: the record is saved only where this formula answers yes. Where no
+ * example is found by itself, the person gives one that passes and one that is
+ * refused: the values the formula reads, no more.
+ */
+export function formulaValidationDraft(
+  target: LiteralValidationTarget,
+  input: {
+    readonly formula: string;
+    readonly message: string;
+    readonly passes?: ExampleValues;
+    readonly refused?: ExampleValues;
+  },
+): ValidationPatch {
+  const { picker } = formulaFields(target, 'rule');
+  const parsed = parseFormula(input.formula, picker, undefined, true);
+  if (parsed.status === 'refused') throw new Error(parsed.message);
+  if (parsed.aggregates?.length)
+    throw new Error(
+      'Add this total to the record first, then use its name in the rule.',
+    );
+  if (parsed.gives !== 'yesNo')
+    throw new Error(
+      'A rule asks a formula that answers yes or no, such as [Amount] > 0.',
+    );
+  const totals = new Map(
+    (target.totals ?? []).map(({ label, fieldId }) => [label, fieldId]),
+  );
+  const { expression, missing } = placeDerivedTerm(
+    parsed.term,
+    DEFAULT_NESTED_QUOTIENT_SCALE,
+    (label) => totals.get(label) ?? null,
+  );
+  if (missing !== null)
+    throw new Error(`No total of this record is named “${missing}”.`);
+  const term = expression as unknown as DerivedTerm;
+  const read = picker.filter(
+    ({ fieldId, relationId, collection }) =>
+      relationId === undefined &&
+      collection === undefined &&
+      derivedOperandIds(term).has(fieldId),
+  );
+  const anchor = read.find(({ total }) => !total);
+  if (!anchor)
+    throw new Error('A rule reads at least one field of the record itself.');
+  const example = (given: ExampleValues = {}) =>
+    Object.fromEntries(
+      read.flatMap((field) => {
+        const value = given[field.fieldId]?.trim();
+        return field.total
+          ? []
+          : [
+              [
+                field.fieldId,
+                value ? (sampleOf(value, field) as string | boolean) : null,
+              ],
+            ];
+      }),
+    );
+  const given = [input.passes, input.refused].some((one) =>
+    Object.values(one ?? {}).some((value) => value.trim()),
+  );
+  const these = createHash('sha256')
+    .update(JSON.stringify(expression))
+    .digest('hex')
+    .slice(0, 12);
+  const patch = validationPatch(
+    target,
+    anchor.fieldId,
+    `formula_${these}`,
+    input.message,
+    {
+      schemaVersion,
+      kind: 'comparison',
+      operator: 'equal',
+      left: { schemaVersion, kind: 'worked', expression: term },
+      right: {
+        schemaVersion,
+        kind: 'literal',
+        scalar: { kind: 'boolean', value: true },
+      },
+    },
+  );
+  return given
+    ? {
+        ...patch,
+        rule: {
+          ...patch.rule,
+          examples: {
+            passes: example(input.passes),
+            refused: example(input.refused),
+          },
+        },
+      }
+    : patch;
+}
+
 export function fieldComparisonValidationDraft(
   target: LiteralValidationTarget,
   input: {
@@ -259,13 +401,19 @@ export function fieldComparisonValidationDraft(
     readonly otherFieldId: string;
     readonly relationId?: string;
     readonly message: string;
+    /** An action of the record (operation ID); none: when it is saved. */
+    readonly action?: string | undefined;
   },
 ): ValidationPatch {
   const operator = VALIDATION_COMPARISONS.find(
     ([choice]) => choice === input.operator,
   )?.[0];
   if (!operator) throw new Error('Choose how to compare the fields.');
-  if (!target.fields.some(({ fieldId }) => fieldId === input.fieldId))
+  if (
+    !askable(target, input.action).some(
+      ({ fieldId }) => fieldId === input.fieldId,
+    )
+  )
     throw new Error('Choose a field on this record type.');
   const right: ValidationOperand = input.relationId
     ? {
@@ -311,6 +459,7 @@ export function fieldComparisonValidationDraft(
       right,
       operator,
     },
+    askedAt(target, input.action),
   );
 }
 
@@ -319,7 +468,9 @@ function validationPatch(
   fieldId: string,
   idSuffix: string,
   message: string,
-  predicate: ValidationPredicate,
+  predicate: RulePredicate,
+  /** The moves it is asked at; none: the saves of the record. */
+  moves?: readonly string[],
 ): ValidationPatch {
   const [namespace = '', localField = ''] = fieldId.split(
     /:(?:field|relation)\./u,
@@ -329,9 +480,9 @@ function validationPatch(
     rule: {
       kind: 'validationRule' as const,
       schemaVersion,
-      ruleId: `${namespace}:rule.custom_${localField}_${idSuffix}`,
+      ruleId: `${namespace}:rule.custom_${localField}_${idSuffix}${moves ? `_${moves[0]!.split(':operation.')[1] ?? 'action'}` : ''}`,
       targetId: target.entityId,
-      boundOperationIds: [...target.operationIds],
+      boundOperationIds: [...(moves ?? target.operationIds)],
       trigger: { kind: 'afterDefaultsOrChangedFields' as const, schemaVersion },
       absence: { kind: 'validationThreeValued' as const, schemaVersion },
       effect: 'refuse' as const,

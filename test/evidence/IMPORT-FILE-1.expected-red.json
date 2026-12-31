@@ -168,7 +168,7 @@
     {
       "name": "import-door-without-press",
       "claim": "The database keeps no import whose records this person did not make in this very transaction.",
-      "file": "db/migrations/0412_books_in.sql",
+      "file": "db/migrations/0443_books_in.sql",
       "original": "  IF kept+more<>jsonb_array_length(records) THEN",
       "replacement": "  IF kept+more>jsonb_array_length(records) THEN",
       "test": {

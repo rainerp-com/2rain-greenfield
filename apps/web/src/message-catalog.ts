@@ -569,6 +569,16 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Too much to work out at once',
     subject: null,
   },
+  // DEMAND-1: the engine's own reason stands in place of the detail.
+  LIST_REFUSED: {
+    consequence: 'blocking',
+    detail:
+      'Something this list is worked out from has to be put right first, so nothing is shown.',
+    nextAction: null,
+    placements: ['page', 'slot'],
+    sentence: 'This list cannot be worked out yet',
+    subject: null,
+  },
   LIST_SOURCE_GONE: {
     consequence: 'blocking',
     detail: 'Nothing gives the rows of this list any more.',
@@ -766,6 +776,7 @@ export const SURFACE_MESSAGE_CODES: readonly SurfaceMessageCode[] =
  * the contract test asserts rather than trusting this comment.
  */
 export const QUERY_DIAGNOSTIC_CODES = Object.freeze([
+  'LIST_REFUSED',
   'LIST_SOURCE_GONE',
   'LIST_TOO_MUCH',
   'WORKSPACE_COMPANY_UNAVAILABLE',

@@ -1,4 +1,4 @@
-import type { partForRecordService } from './part-for-record-world.js';
+import type { partForRecordStepsOf } from './part-for-record-world.js';
 import { DUE, LIST, NEEDED_ON, SALE } from './made-plan.js';
 import {
   entity,
@@ -8,7 +8,7 @@ import {
   type Json,
 } from './part-for-record-designs.js';
 
-type World = Awaited<ReturnType<typeof partForRecordService>>;
+type World = Awaited<ReturnType<typeof partForRecordStepsOf>>;
 const short = (id: string, type: string) => id.slice(field(`${type}_`).length);
 
 /** MADE-PLAN-1: a person's steps in a business that makes things. */

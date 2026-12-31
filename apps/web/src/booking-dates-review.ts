@@ -154,12 +154,14 @@ export interface DatesReview {
 function issuedWords({
   balances,
   givesBack,
+  earlier,
 }: Extract<DatesPrice, { status: 'price' }>): string {
   if (balances === 'withheld')
     return 'An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.';
   // The sum's own answer, whatever it is: Generate and the record say the same.
   const said = [
     ...(givesBack ? [GIVES_BACK] : []),
+    ...(earlier ?? []),
     ...(balances ?? []).map((balance) => balanceWords(balance, true).words),
   ];
   if (!said.length)

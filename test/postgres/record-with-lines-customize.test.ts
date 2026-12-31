@@ -1,4 +1,4 @@
-// postgres-suite: postgres-761 (estimate 300 s)
+// postgres-suite: postgres-760 (estimate 300 s)
 /**
  * LINES-AT-ONCE-1: a type a company makes this morning in Customize, with a
  * program of its own on every line. A change of that design between the look

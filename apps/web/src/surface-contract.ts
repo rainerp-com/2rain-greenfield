@@ -1,4 +1,5 @@
 import { followsRole } from '../../../packages/canonical-model/src/booking-kind.js';
+import type { BesideForm } from './new-beside.js';
 import type { OwnStart } from './own-record-words.js';
 import {
   heldForRelationId,
@@ -402,7 +403,7 @@ export function formFieldIds(
     ...(surface.form?.omit ?? []),
     ...(surface.priceProposalFieldIds ?? []),
   ]);
-  const may = surface.tickPress?.fieldIds;
+  const may = surface.tickPress?.fieldIds ?? surface.beside?.fieldIds;
   return omitted.size === 0 && !may
     ? surface.fieldIds
     : surface.fieldIds.filter(
@@ -454,6 +455,8 @@ export interface CompiledSurfaceDefinition {
   readonly withheldFieldIds?: readonly string[];
   /** ROLE-SHARED-2: pressed by a tick of the person's role alone. */
   readonly tickPress?: TickedForm;
+  /** NEW-BESIDE-1: the small form of this type, opened beside a link. */
+  readonly beside?: BesideForm;
   /** READ-SCOPE-1: a new record of a type the person sees only their own of. */
   readonly ownStart?: OwnStart;
   /** HIRE-RIGHT-1: dates left out of a form while they are a booking's. */

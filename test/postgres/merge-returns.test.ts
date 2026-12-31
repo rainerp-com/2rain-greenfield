@@ -18,6 +18,7 @@ import {
   switchStockTracking,
 } from '../helpers/stock-tracking-owner.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { holdsBy } from '../helpers/stock-hold-world.js';
 
 type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
 const ITEM = 'northstar.app:entity.item';
@@ -295,6 +296,38 @@ test('a slip put back whole after the merge comes in as the part that stayed', a
     [kept],
   );
   assert.equal(minor, '2000');
+});
+
+test('LOT-TRACE-1: goods of a merged part come back to a held place, and stay held there', async () => {
+  const [old, kept] = [await newItem(), await newItem()];
+  const o = await order(old);
+  await o.receive('10');
+  await o.bill('20');
+  await o.close();
+  const slip = await w.draft('4', undefined, false, old);
+  assert.equal((await w.post(await w.review(slip.id))).outcome, 'succeeded');
+  await merge(pairOf(old, kept));
+  const { tenantId, environmentId } = w.runtime.identity;
+  const { hold, release } = await holdsBy(w.pool, {
+    tenant: tenantId,
+    environment: environmentId,
+    principal: await w.runtime.entry.run(w.manager, (view) =>
+      Promise.resolve(view.principalId),
+    ),
+  });
+  await hold({ place: w.location });
+  const putBack = w.f.fullReturn!.operation.operationId;
+  const reviewed = await w.review(await w.createReturn(slip.id), putBack);
+  await w.post(reviewed, randomUUID(), reviewed.grant, putBack);
+  assert.deepEqual([await onHand(old), await onHand(kept)], ['0', '10']);
+  const next = await w.draft('1', undefined, false, kept);
+  const asked = await w.review(next.id);
+  await assert.rejects(
+    w.post(asked),
+    /Everything at this place is held since .*“Cracked seals”/u,
+  );
+  await release();
+  assert.equal((await w.post(await w.review(next.id))).outcome, 'succeeded');
 });
 
 test('goods do not come back into a part that is kept by number since', async () => {

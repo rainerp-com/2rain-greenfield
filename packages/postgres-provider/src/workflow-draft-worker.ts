@@ -1,3 +1,4 @@
+import { companyCodeRunsHere } from './company-code-place.js';
 import {
   WORKFLOW_SDK_VERSION,
   RemovedWorkflowAction,
@@ -23,6 +24,8 @@ export interface WorkflowVerificationRequest {
 
 // Only the parent reads the release and admits the fixture calls against its
 // contracts. The child can replay precisely that finite set of mocked effects.
+// CODE-ROOM-1: this child was given no login, and nothing but its question.
+companyCodeRunsHere();
 process.once(
   'message',
   async (envelope: {

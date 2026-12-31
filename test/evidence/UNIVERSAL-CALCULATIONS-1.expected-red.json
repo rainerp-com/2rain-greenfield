@@ -6,8 +6,8 @@
       "name": "stored-half-even",
       "claim": "An owner's half-even rounding is the rounding stored: 153.945 is stored as 153.94 and 40.025 as 40.02, never half up.",
       "file": "packages/canonical-model/src/derived-calculation.ts",
-      "original": "            : twice > divisor || (twice === divisor && quotient % 2n === 1n);",
-      "replacement": "            : twice >= divisor;",
+      "original": "                : twice > divisor ||\n                  (twice === divisor && quotient % 2n === 1n);",
+      "replacement": "                : twice >= divisor;",
       "test": {
         "files": ["test/postgres/universal-calculations.test.ts"]
       },
@@ -148,7 +148,7 @@
       "name": "quotient-inside-a-rounded-calculation-refused",
       "claim": "Review S1: a division under +, -, x or another division inside a round would be rounded twice (half up at its own places, then the owner's mode does nothing); the compile refuses it with an owner sentence.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      if (term.operator === 'divide' && inRound && !rounded) return true;",
+      "original": "      if (term.operator === 'divide' && inRound && !rounded && !isWhole(term))\n        return true;",
       "replacement": "      if (false) return true;",
       "test": {
         "files": ["test/unit/universal-calculations.test.ts"]
@@ -182,8 +182,8 @@
       "name": "ambiguous-field-name-refused",
       "claim": "Review L2: a formula name two fields share up to case or spaces is refused naming both, never resolved silently to the first field.",
       "file": "packages/customization/src/formula-text.ts",
-      "original": "    if (hits.length > 1)\n      return fail(\n        `\u201c${label}\u201d could be",
-      "replacement": "    if (false)\n      return fail(\n        `\u201c${label}\u201d could be",
+      "original": "    if (hits.length > 1)\n      return fail(\n        `“${label}” could be",
+      "replacement": "    if (false)\n      return fail(\n        `“${label}” could be",
       "test": {
         "files": ["test/unit/universal-calculations.test.ts"]
       },

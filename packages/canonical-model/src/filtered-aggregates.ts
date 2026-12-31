@@ -1,4 +1,7 @@
-import { capabilityInserts } from './capability-inserts.js';
+import {
+  capabilityInserts,
+  madeByOrdinaryCreate,
+} from './capability-inserts.js';
 import { declaredAggregateWrite } from './custody.js';
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
 import {
@@ -138,7 +141,7 @@ export function aggregateShape(
   const bound =
     relation.ownership === 'parentScopedChild' ? declaration : undefined;
   const childEntityId = relation.sourceEntity.targetId;
-  if (directlyWrittenEntityIds(revision, bound).has(childEntityId))
+  if (uncountableEntityIds(revision, bound).has(childEntityId))
     return {
       status: 'refused',
       message: `A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. ${serverWriterWords(revision, childEntityId, bound)}`,
@@ -185,6 +188,7 @@ export function directlyWrittenEntityIds(
     'relations' | 'entities' | 'operations' | 'permissions' | 'queries'
   >,
   bound?: Pick<RollupDeclaration, 'entityId' | 'relationId' | 'maximumLines'>,
+  passes: typeof madeByOrdinaryCreate = () => false,
 ): ReadonlySet<string> {
   const entities = new Map<string, PackageV6['entities'][number]>(
     revision.entities.map((entity) => [entity.entityId, entity] as const),
@@ -202,6 +206,7 @@ export function directlyWrittenEntityIds(
   const declaredWrites = new Set<string>();
   for (const operation of revision.operations) {
     if (operation.effect.kind !== 'registeredCapabilityEffect') continue;
+    if (passes(operation, revision as never)) continue;
     const write = declaredAggregateWrite(operation);
     if (write) {
       // This writer inserts the parent. It caps its child only on the stated
@@ -276,6 +281,14 @@ export function directlyWrittenEntityIds(
   return out;
 }
 
+/** TOTALS-RULE-1: of those, the types no total can count and no limit can be
+ * asked of. What a button makes by the ordinary create is not among them. */
+export const uncountableEntityIds = (
+  revision: Parameters<typeof directlyWrittenEntityIds>[0],
+  bound?: Parameters<typeof directlyWrittenEntityIds>[1],
+): ReadonlySet<string> =>
+  directlyWrittenEntityIds(revision, bound, madeByOrdinaryCreate);
+
 /**
  * TOTALS-KEPT-1: which action stands in the way of a total over this type, and
  * what a person can do. Asked only when the total is refused: each action's
@@ -296,7 +309,7 @@ function serverWriterWords(
     );
   const child = label(entityId);
   const alone = (operations: PackageV6['operations'], relations: boolean) =>
-    directlyWrittenEntityIds(
+    uncountableEntityIds(
       {
         entities: revision.entities,
         permissions: revision.permissions,

@@ -1,0 +1,10 @@
+{
+  "packet": "START-1",
+  "rationale": {
+    "unobserved": "A workflow that starts by the clock once for each record of a saved view, and whether that is once for a record or each time, are opt-in members of a workflow a company saves through Customize (saveWorkflow); the first-party release declares neither. test/unit/workflow-clock.test.ts covers what may be named and what is refused in words; test/postgres/workflow-clock-each.test.ts runs it on PostgreSQL for record types that no code names."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.workflows[].trigger.each.$presence",
+    "authoredLanguage:$.workflows[].trigger.each.again"
+  ]
+}

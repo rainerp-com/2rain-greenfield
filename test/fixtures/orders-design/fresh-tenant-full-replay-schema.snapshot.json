@@ -24385,6 +24385,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_2fpuj3wnw44ruscpvxychsdos2fmpssc7a4oqz576ss2uojetpvq",
+      "name": "nsm_p_b8148e38ef82a1d813fa1cc86b4df214",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_2fpuj3wnw44ruscpvxychsdos2fmpssc7a4oqz576ss2uojetpvq",
       "name": "nsm_p_c49c67bc74bc01ae102fd522fb27d4c7",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -24398,6 +24408,16 @@
       "name": "nsm_p_f27aee28055e6a1ff853215e7c6a5449",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
+      "name": "nsm_p_43537ee7f4e80f1ba89a1a6357d919b3",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
@@ -24475,6 +24495,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "name": "nsm_p_be079b16e27875e6f95f800c01f3efd2",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
       "name": "nsm_p_c4d58daa9e82478d9f95c429334d9d6a",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -24514,6 +24544,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
+      "name": "nsm_p_61e7ed87e35cc1a52611c512a5ac05f9",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_6odhs7z4qyxsws5m4yewhtvpe3nbbdlmsxmqilhnwmymulj4l6vq",
       "name": "nsm_p_2ea163aac7b05ff6e73d64da635d5cf7",
       "permissive": true,
@@ -24548,6 +24588,16 @@
       "name": "nsm_p_7aec0b31bd1e97dbdd01bd377ff42707",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_6odhs7z4qyxsws5m4yewhtvpe3nbbdlmsxmqilhnwmymulj4l6vq",
+      "name": "nsm_p_be58460cbc64266849e67d40dd8778bf",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
@@ -24595,6 +24645,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_7jr22ib3d3wig3qaruai6lovfecbt3zysl7ckcnw3ceyzt74apyq",
+      "name": "nsm_p_c5312bfe38d12921908f9a872f2701fb",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_7jr22ib3d3wig3qaruai6lovfecbt3zysl7ckcnw3ceyzt74apyq",
       "name": "nsm_p_ee9378a01d2428a2accde699ec0a2f65",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
@@ -24610,6 +24670,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
+      "name": "nsm_p_5af136d300231f2422d736368b9e7d30",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
     },
     {
@@ -24684,6 +24754,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa",
+      "name": "nsm_p_fafbcf3e05761975a69382cc9e61b0c8",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
       "name": "nsm_p_084be8b1b580857cb8f0282a24c6da9e",
       "permissive": true,
@@ -24714,6 +24794,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
+      "name": "nsm_p_c48afd889b50ab0b380bbe933f860d5b",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
       "name": "nsm_p_0b3697ff9c7c7dd24097e970512e6d48",
       "permissive": true,
@@ -24740,6 +24830,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "name": "nsm_p_fc486abeda3c3d7bed78036a57d6ead6",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
     },
     {
@@ -24775,12 +24875,32 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
+      "name": "nsm_p_961dc6a8bbfa841067d3bba8aeae97cf",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
       "name": "nsm_p_f9ec5871a1ed5086afc4754c96c03dd3",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
       "command": "w",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa",
+      "name": "nsm_p_3d4e44fbb311121a28f13d5dce26ceec",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -24825,6 +24945,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
+      "name": "nsm_p_345b8ddb6bf7667f652c4591bd820b15",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
       "name": "nsm_p_517a043e446ba35c9b6289e832c7d42e",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -24851,6 +24981,16 @@
       "command": "a",
       "using_expression": null,
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_czvz2kour5jd3kagam3mdklsealx6mg7zsclahb3ht5p5ay5jzqq",
+      "name": "nsm_p_1bb3b9e4289a40cee9517d2db92dfb46",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -24905,6 +25045,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
+      "name": "nsm_p_6d2f40d92f2b70f4f8b3a950e03584ca",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
       "name": "nsm_p_b0cf31d6ad73b47a3bcf9e9ca603d9d1",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -24955,6 +25105,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_eiuo2pcfb2jatsjh32vdf2bjuseilmq32yuiorrfe35fahtycnfa",
+      "name": "nsm_p_97f2a342a758edb1a51f27a24d3a96ca",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_eiuo2pcfb2jatsjh32vdf2bjuseilmq32yuiorrfe35fahtycnfa",
       "name": "nsm_p_a8d8e714e47df8094efb129ee673e481",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
@@ -24990,6 +25150,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_fuuq6ggffgozl4f665u5hvhlirq5szcbp3ygt6htzp2kfv2bytqa",
+      "name": "nsm_p_d54c08734c8cedbc1fed853f03e12cef",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
     },
     {
@@ -25054,10 +25224,30 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
+      "name": "nsm_p_c470693593f4dd85323d92e7cdb062f2",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
       "name": "nsm_p_8f1fa5e0a087b4018cc223ee29d5b0cd",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
+      "name": "nsm_p_91348d3d14cb10c50f034eb5452b2fa9",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
@@ -25135,6 +25325,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq",
+      "name": "nsm_p_34e8bb9e3b858d226eb747eb4f8dfeda",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq",
       "name": "nsm_p_62c42e888099ee789940856451767c3e",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -25195,12 +25395,32 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa",
+      "name": "nsm_p_bf5abef27f8857e2babe8c31a09f6ec4",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa",
       "name": "nsm_p_e18a9e039d7623a007a615b4cb40a7cb",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
       "command": "a",
       "using_expression": null,
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_jutqnn4lrjitckfvko523gwayc6d44m3xxwjuegl63xdh5nwb6jq",
+      "name": "nsm_p_424e043c80a73722d7e9b0bd7d42833c",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -25285,6 +25505,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
+      "name": "nsm_p_d7d22313fa7525a7eb9bc54857bcc38c",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
       "name": "nsm_p_ebe3fcf8c38a18bc23a8b43074bc30ef",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
@@ -25334,6 +25564,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq",
+      "name": "nsm_p_c168a517cdd27a83f8ad38f154ca38ad",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
       "name": "nsm_p_699a39dadd38754edbfd0b333f65c932",
       "permissive": true,
@@ -25351,6 +25591,16 @@
       "command": "a",
       "using_expression": null,
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
+      "name": "nsm_p_8128509d4d8fbbdd0b1f820bcc60356f",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -25385,6 +25635,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
+      "name": "nsm_p_7d31e5b7423fd87943b3cc85df210ba7",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
       "name": "nsm_p_c313286bac69e51dce8216521a10716a",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -25408,6 +25668,16 @@
       "name": "nsm_p_61124a6c81a9c8dbcdf5f5950a1b0426",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua",
+      "name": "nsm_p_a82c457d31ef2d9231928fdb7bbdf478",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
@@ -25465,6 +25735,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq",
+      "name": "nsm_p_b60934110550b7973ade484fa5124b4a",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq",
       "name": "nsm_p_e1892f8ebf7cc8c930b9fdfb3ccf2135",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
@@ -25514,6 +25794,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_q4zpsd3g3mgipuxyck2bky3byt2ps2shfdkkyjtzbqgbfiw7jwma",
+      "name": "nsm_p_773261932f9ec02c120d02f8cef71783",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
       "name": "nsm_p_0ca9c0ed23a2bdc996adf903eb282c04",
       "permissive": true,
@@ -25545,6 +25835,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "name": "nsm_p_54ca5416bef233ac8e576b1edc0f07a0",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
       "name": "nsm_p_72b64a05c2cb657f5def78176cce7d17",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -25571,6 +25871,16 @@
       "command": "w",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
+      "name": "nsm_p_96a23f026b2045cf88e6b203863029c5",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -25608,6 +25918,16 @@
       "name": "nsm_p_17fda8a3b8513bf73c9a55c89f338e9c",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q",
+      "name": "nsm_p_1b147d51d78bedaaf53a5aba117fda22",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
@@ -25665,6 +25985,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
+      "name": "nsm_p_c8968171235eeb20f77982356fac595b",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
       "name": "nsm_p_eb2b61509ef55edec47db50df93466c7",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -25678,6 +26008,16 @@
       "name": "nsm_p_16f4f3de2d7b48f85e8c4accc0e17951",
       "permissive": true,
       "roles": ["north_star_module_materializer"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
+      "name": "nsm_p_32cd28bb1b3875b867a388f6118aacfa",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
@@ -25731,6 +26071,16 @@
       "command": "w",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq",
+      "name": "nsm_p_889c458ddbb6e3d4826e852c075466dd",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -25795,6 +26145,16 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
+      "name": "nsm_p_959cce6b59f5423f6b2b07d6a36e8e76",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
       "name": "nsm_p_e643684e6335e7cf904f45b507fab5bd",
       "permissive": true,
       "roles": ["north_star_module_runtime"],
@@ -25811,6 +26171,16 @@
       "command": "a",
       "using_expression": null,
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca",
+      "name": "nsm_p_4b8a5675465c7b1345f4225d6b318093",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -25874,6 +26244,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a",
+      "name": "nsm_p_ff520b62164dff01d1a7d50a5b187164",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
       "name": "nsm_p_1f93052ab0b9826a9bd584de67bc1e92",
       "permissive": true,
@@ -25901,6 +26281,16 @@
       "command": "w",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
+      "name": "nsm_p_67e219a4ea54ff8618c2ddf2499af195",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -25941,6 +26331,16 @@
       "command": "a",
       "using_expression": null,
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a",
+      "name": "nsm_p_68faa29bf2318a12bc4db3f1a11ddadb",
+      "permissive": true,
+      "roles": ["north_star_outside_reader"],
+      "command": "r",
+      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -26929,6 +27329,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_2fpuj3wnw44ruscpvxychsdos2fmpssc7a4oqz576ss2uojetpvq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -26964,6 +27372,14 @@
       "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -27009,6 +27425,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27057,6 +27481,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_6odhs7z4qyxsws5m4yewhtvpe3nbbdlmsxmqilhnwmymulj4l6vq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27092,6 +27524,14 @@
       "relation": "nsm_t_6odhs7z4qyxsws5m4yewhtvpe3nbbdlmsxmqilhnwmymulj4l6vq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_6odhs7z4qyxsws5m4yewhtvpe3nbbdlmsxmqilhnwmymulj4l6vq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -27137,6 +27577,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_7jr22ib3d3wig3qaruai6lovfecbt3zysl7ckcnw3ceyzt74apyq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27181,6 +27629,14 @@
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -27225,6 +27681,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27273,6 +27737,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27321,6 +27793,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27356,6 +27836,14 @@
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -27401,6 +27889,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27449,6 +27945,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_czvz2kour5jd3kagam3mdklsealx6mg7zsclahb3ht5p5ay5jzqq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27489,6 +27993,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_czvz2kour5jd3kagam3mdklsealx6mg7zsclahb3ht5p5ay5jzqq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27533,6 +28045,14 @@
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -27633,6 +28153,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_eiuo2pcfb2jatsjh32vdf2bjuseilmq32yuiorrfe35fahtycnfa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_fuuq6ggffgozl4f665u5hvhlirq5szcbp3ygt6htzp2kfv2bytqa",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27681,6 +28209,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_fuuq6ggffgozl4f665u5hvhlirq5szcbp3ygt6htzp2kfv2bytqa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27721,6 +28257,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27756,6 +28300,14 @@
       "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -27833,6 +28385,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27873,6 +28433,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_jutqnn4lrjitckfvko523gwayc6d44m3xxwjuegl63xdh5nwb6jq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -27908,6 +28476,14 @@
       "relation": "nsm_t_jutqnn4lrjitckfvko523gwayc6d44m3xxwjuegl63xdh5nwb6jq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_jutqnn4lrjitckfvko523gwayc6d44m3xxwjuegl63xdh5nwb6jq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -28065,6 +28641,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28105,6 +28689,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28149,6 +28741,14 @@
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -28257,6 +28857,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_nir3fh6bthiwndoonwqm37omk2zmsiz5c4wbsclocsyizlvfpwzq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28353,6 +28961,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28388,6 +29004,14 @@
       "relation": "nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -28425,6 +29049,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_q4zpsd3g3mgipuxyck2bky3byt2ps2shfdkkyjtzbqgbfiw7jwma",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28460,6 +29092,14 @@
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -28505,6 +29145,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28545,6 +29193,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28585,6 +29241,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28620,6 +29284,14 @@
       "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -28721,6 +29393,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28765,6 +29445,14 @@
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -28873,6 +29561,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28913,6 +29609,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -28948,6 +29652,14 @@
       "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -29044,6 +29756,14 @@
       "relation": "nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "SELECT",
       "is_grantable": false
     }
@@ -29177,6 +29897,13 @@
       "schema": "north_star_module",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "USAGE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_outside_reader",
       "privilege_type": "USAGE",
       "is_grantable": false
     }

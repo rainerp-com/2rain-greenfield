@@ -1,5 +1,9 @@
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
+import {
+  LINES_TAKEN_OUT,
+  parseLinesTakenOut,
+} from '../../canonical-model/src/stock-difference.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { approvalRequired, unavailable } from './document-stock.js';
 import {
@@ -10,6 +14,7 @@ import {
   companyKeepsStockInBooks,
   differenceApproval,
   differenceRefusal,
+  firstStockWords,
   previewDifference,
   stockOpeningAt,
   placeNames,
@@ -33,6 +38,7 @@ import type { ImmutableJsonValue } from '@north-star/runtime/request-runtime-vie
 
 import {
   evaluateRegisteredOperationPrecondition,
+  parsePinnedOperationCatalog,
   type IssueReviewRequest,
   type OperationReview,
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -42,6 +48,7 @@ import {
   type RegisteredCapabilityOperationExecutor,
   type RegisteredCapabilityOperationDefinition,
   type SemanticOperationResultEnvelope,
+  type StepWayOut,
   type TaskStepPreview,
   type TaskStepPreviewRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -60,6 +67,7 @@ import {
   InventoryPostingError,
   PostgresInventoryPostingService,
   postedCountsOf,
+  stockMovesOf,
   translateInventoryPostingError,
   type InventoryAdjustmentPostingCommandV1,
   type InventoryTransferPostingCommandV1,
@@ -73,11 +81,18 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import {
-  countedLaterError,
-  countedLaterRefusal,
+  overtakenError,
+  overtakenRefusal,
+  type OvertakenCount,
+} from './count-overtaken.js';
+import {
   countedLaterWords,
-  settledLater,
+  othersKeep,
+  WAY_OUT,
+  type LinesWayOut,
 } from './later-count.js';
+import { movedSinceRefusal } from './moved-since-words.js';
+import { stockInBooks } from './record-merge-carry.js';
 import {
   givingWayWords,
   leavingOf,
@@ -89,6 +104,7 @@ import {
   stockCountBinding,
   stockCountPostingCommand,
   type HydratedStockCount,
+  type LinesTakenOut,
   type StockCountBinding,
   type StockCountCommand,
 } from './stock-count-route.js';
@@ -164,6 +180,8 @@ interface PreparedInventoryPosting {
   readonly input: {
     readonly expectedRevision: number;
     readonly recordId: string;
+    /** COUNT-ORDER-2: the lines that Return to counting only takes out. */
+    readonly takeOut?: LinesTakenOut;
   };
   readonly inputDigest: string;
   readonly readBackDefinition: RegisteredCapabilityOperationAuthorizationRequest['readBackDefinition'];
@@ -440,7 +458,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     request: RegisteredCapabilityOperationAuthorizationRequest,
     command: StockCountCommand,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
-    const input = postingInput(request.input);
+    const takeOut = this.#takenOut(request, command === 'reopen');
+    const input = {
+      ...postingInput(request.input),
+      ...(takeOut && { takeOut: takeOut.lines }),
+    };
     const hydrated = await hydrateStockCount(
       this.context,
       this.#count!,
@@ -477,6 +499,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         [scope.operand.parameterId]: hydrated.legalEntityId,
         recordId: input.recordId,
       }),
+      ...(takeOut && { alsoNeeds: takeOut.needs }),
     });
     this.#prepared.set(
       authorization,
@@ -491,6 +514,85 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       }),
     );
     return authorization;
+  }
+
+  /** COUNT-ORDER-2: the lines this press takes out, and what else a person
+   * needs for it: a line was always removed by who may return the count to
+   * counting, remove a line and review it again. */
+  #takenOut(
+    request: Pick<
+      RegisteredCapabilityOperationAuthorizationRequest,
+      'input' | 'view'
+    >,
+    reopens: boolean,
+  ): { readonly lines: LinesTakenOut; readonly needs: string[] } | null {
+    const asked = isRecord(request.input)
+      ? request.input[LINES_TAKEN_OUT]
+      : undefined;
+    if (asked === undefined) return null;
+    const lines = parseLinesTakenOut(asked);
+    const by = this.#removing(request.view);
+    if (!reopens || !lines || !by)
+      throw inputError('the lines to take out are not stated');
+    return {
+      lines: { lines, archiveOperationId: by.archive, storage: this.storage },
+      needs: [by.archive, by.review],
+    };
+  }
+
+  /** The actions of this release that take a line out; null without one. */
+  #removing(view: TaskStepPreviewRequest['view']) {
+    const { count, line } = this.#count!;
+    const active = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter((operation) => operation.lifecycle === 'active');
+    const command = (name: 'reopen' | 'review') =>
+      active.find(
+        (operation) =>
+          operation.effect.kind === 'registeredCapabilityEffect' &&
+          legacyInventoryRoute(
+            operation as Parameters<typeof legacyInventoryRoute>[0],
+            count.entityId,
+            () => true,
+          ) === name,
+      )?.operationId;
+    const archive = active.find(
+      ({ effect }) =>
+        effect.kind === 'archiveRecordEffect' &&
+        effect.entity.targetId === line.entityId,
+    )?.operationId;
+    const [reopen, review] = [command('reopen'), command('review')];
+    return archive && reopen && review ? { archive, reopen, review } : null;
+  }
+
+  /** The lines a refusal names, as a button: the others can then be posted. */
+  #waysOut(
+    request: TaskStepPreviewRequest,
+    document: DifferenceDocument,
+    refused: InventoryPostingError,
+  ): { readonly ways?: readonly StepWayOut[] } {
+    const stated = refused.details[WAY_OUT];
+    const by = stated ? this.#removing(request.view) : null;
+    if (!stated || !by) return {};
+    const { lines, named } = JSON.parse(stated) as LinesWayOut;
+    const out = document.lines.filter((line) => lines.includes(line.number));
+    const left = document.lines.length - out.length;
+    if (out.length !== lines.length || left === 0) return {};
+    return {
+      ways: [
+        {
+          label: `Take out ${named}`,
+          operationId: by.reopen,
+          input: {
+            recordId: request.recordId,
+            expectedRevision: request.expectedRevision,
+            [LINES_TAKEN_OUT]: out.map(({ id }) => id),
+          },
+          needs: [by.archive, by.review],
+          done: `Taken out of this count: ${named}. ${othersKeep(left)} Nothing is posted yet.`,
+        },
+      ],
+    };
   }
 
   async execute(
@@ -699,39 +801,76 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     };
   }
 
-  /** COUNT-ORDER-1: the words of Post's own refusal, before the yes. */
-  async #settledLater(
+  /** COUNT-ORDER-1, COUNT-ORDER-2: what Post itself would refuse because of
+   * what happened since this count was made, in its words, before the yes. */
+  async #overtaken(
     request: Pick<TaskStepPreviewRequest, 'context' | 'view'>,
     document: DifferenceDocument,
-    count: HydratedStockCount,
+    hydrated: HydratedStockCount,
   ): Promise<InventoryPostingError | null> {
-    const found = await withTrustedRequestTransaction(
+    const expected = new Map(
+      hydrated.lines.map((line) => [
+        line.stockCountLineId,
+        line.expectedQuantity,
+      ]),
+    );
+    const count: Omit<OvertakenCount, 'bookedAt'> = {
+      company: document.company,
+      locationId: hydrated.locationId,
+      countedAt: hydrated.countedAt,
+      takesBack: document.reversal ? hydrated.supersedesStockCountId : null,
+      lines: document.lines.map((line) => ({
+        line: line.number,
+        itemId: line.itemId,
+        trackingNumber: line.trackingNumber,
+        expected: expected.get(line.id) ?? '0',
+        difference: line.quantity,
+      })),
+    };
+    // Booked at the press, or where opening stock stands.
+    const now = this.context.currentInstant();
+    const bookedAt =
+      document.openingAt ??
+      (now > hydrated.countedAt ? now : hydrated.countedAt);
+    const error = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,
       (client) =>
-        withModuleRuntimeRole(client, () =>
-          settledLater(client, postedCountsOf(this.storage), request.context, {
-            company: document.company,
-            locationId: count.locationId,
-            countedAt: count.countedAt,
-            takesBack: document.reversal ? count.supersedesStockCountId : null,
-            lines: document.lines.map((line) => ({
-              line: line.number,
-              itemId: line.itemId,
-              trackingNumber: line.trackingNumber,
-              difference: line.quantity,
-            })),
-          }),
+        withModuleRuntimeRole(client, async () =>
+          overtakenError(
+            client,
+            {
+              counts: postedCountsOf(this.storage),
+              moves: stockMovesOf(this.storage),
+            },
+            request.context,
+            {
+              ...count,
+              bookedAt: (await stockInBooks(client, count.company))
+                ? bookedAt
+                : null,
+            },
+          ),
         ),
     );
-    if (!found.length) return null;
-    return countedLaterRefusal(
-      countedLaterError(found, document.reversal),
+    return error && this.#overtakenWords(error, request.view, count.company);
+  }
+
+  /** The later count, or what moved, by name to a person who may read it. */
+  async #overtakenWords(
+    error: unknown,
+    view: TaskStepPreviewRequest['view'],
+    company: string,
+  ): Promise<InventoryPostingError | null> {
+    const at = [
+      error,
       this.context,
-      request.view,
+      view,
       postedCountsOf(this.storage),
-      document.company,
-    );
+      this.storage,
+      company,
+    ] as const;
+    return (await overtakenRefusal(...at)) ?? (await movedSinceRefusal(...at));
   }
 
   /** COUNT-ORDER-1: what this document moves that was counted since. */
@@ -809,10 +948,14 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       const refused =
         document.company === request.company &&
         revision === request.expectedRevision
-          ? await this.#settledLater(request, document, count)
+          ? await this.#overtaken(request, document, count)
           : null;
       if (refused)
-        return { kind: 'refused', message: refused.details.sentence! };
+        return {
+          kind: 'refused',
+          message: refused.details.sentence!,
+          ...this.#waysOut(request, document, refused),
+        };
     } else if (route === 'document') {
       const draft = await this.#readDraft(
         request,
@@ -860,8 +1003,30 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           request,
           draft.legalEntityId,
         ))
-      )
+      ) {
+        // FIRST-STOCK-1: the first opening stock says what is still to choose.
+        if (
+          isOpening(draft) &&
+          draft.legalEntityId === request.company &&
+          draft.currentRevision === request.expectedRevision
+        ) {
+          // A mistake on it is named by Post itself.
+          try {
+            assertDocumentLines(draft);
+          } catch (error) {
+            if (error instanceof InventoryPostingError) return null;
+            throw error;
+          }
+          const opening = this.#adjusted(draft, request.recordId);
+          const told = await this.#told(
+            request,
+            opening,
+            await this.#firstStock(request, opening),
+          );
+          if (told) return alsoSaid(told, later);
+        }
         return this.#movedBefore(request, draft, later);
+      }
       try {
         assertDocumentLines(draft);
       } catch (error) {
@@ -900,12 +1065,38 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             leaving.map((one) => ({ ...one, quantity: -one.quantity })),
           )
         : '');
-    if (!giving) return preview;
-    if (preview) return { ...preview, summary: preview.summary + giving };
+    if (preview)
+      return giving
+        ? { ...preview, summary: preview.summary + giving }
+        : preview;
+    const first = document.reversal
+      ? null
+      : await this.#firstStock(request, document);
+    return this.#told(
+      request,
+      document,
+      `${first ?? ''}${giving && first ? ' ' : ''}${giving.trim()}`,
+    );
+  }
+
+  #firstStock(
+    request: TaskStepPreviewRequest,
+    { company }: DifferenceDocument,
+  ) {
+    return firstStockWords(this.context, request, this.storage, company);
+  }
+
+  /** What has to be said before a yes that books nothing; null: nothing. */
+  async #told(
+    request: TaskStepPreviewRequest,
+    document: DifferenceDocument,
+    words: string | null,
+  ): Promise<TaskStepPreview | null> {
+    if (!words) return null;
     const nameOf = productNames(this.context, request.view, document.entityId);
     return {
       kind: 'preview',
-      summary: giving.trim(),
+      summary: words,
       columns: ['Line', 'Product', 'Difference'],
       rows: await Promise.all(
         document.lines.map(async (line) => [
@@ -967,14 +1158,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         request.view.pointer,
         await this.#approval(request, document),
       );
-    // COUNT-ORDER-1: the later count by name, to a person who may read it.
     const named = async (error: unknown): Promise<never> => {
       throw (
-        (await countedLaterRefusal(
+        (await this.#overtakenWords(
           error,
-          this.context,
           request.view,
-          postedCountsOf(this.storage),
           count.hydrated.legalEntityId,
         )) ?? error
       );
@@ -996,7 +1184,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       );
       const refused =
         original.legalEntityId === document.company
-          ? await this.#settledLater(
+          ? await this.#overtaken(
               request,
               {
                 ...document,
@@ -1028,11 +1216,12 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         : await executeStockCountChange(
             this.context,
             this.#count!,
+            stockMovesOf(this.storage),
             request,
             count.command,
             input,
             count.hydrated.legalEntityId,
-          );
+          ).catch(named);
     let readBack;
     try {
       readBack = await this.context.queryGateway.invoke(request.view, {

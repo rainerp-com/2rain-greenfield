@@ -119,7 +119,10 @@
         "kind": "parts",
         "name": "Hold stock for open lines",
         "about": "Opening an order holds what is there for its lines, the oldest first, and says what is short. What comes in later goes to the line that waits longest. It is let go when the goods are taken, or when an order is closed or cancelled. What is short can be ordered for the line on Purchase orders. The stages where goods are taken stay as you chose them; if you chose none, it is from then on every stage but Draft, Closed, Cancelled.",
-        "needs": ["purchase-orders", "sales-orders"],
+        "needs": [
+          "purchase-orders",
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "additions",
@@ -141,9 +144,19 @@
             "on": {
               "step": "sales-orders"
             },
-            "holds": ["Open"],
-            "releases": ["Close", "Cancel", "Change"],
-            "notTaken": ["Draft", "Closed", "Cancelled"],
+            "holds": [
+              "Open"
+            ],
+            "releases": [
+              "Close",
+              "Cancel",
+              "Change"
+            ],
+            "notTaken": [
+              "Draft",
+              "Closed",
+              "Cancelled"
+            ],
             "waitsFrom": "Open"
           }
         ]
@@ -153,7 +166,9 @@
         "kind": "parts",
         "name": "Lines start at the list price",
         "about": "The unit price of a new line starts as the item’s own price in Canadian dollars when it is left empty. A person may type another one, and a later change of the item changes no saved line. In another currency it stays empty. The currency of an order can then no longer change after it is made.",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "change",
@@ -214,7 +229,9 @@
         "kind": "parts",
         "name": "Order from the buying list",
         "about": "Adds the list “What to order” with its button “Order”: the items ticked there become drafts of Purchase orders, one for each supplier: the item’s preferred supplier, else the last one, at the last price paid. A person reads and may change every draft before it is made. Nothing is sent or received.",
-        "needs": ["purchase-orders"],
+        "needs": [
+          "purchase-orders"
+        ],
         "parts": [
           {
             "form": "change",
@@ -255,7 +272,9 @@
         "kind": "parts",
         "name": "A change after opening needs an approval",
         "about": "Adds the action “Change”: an order that is open goes back to a draft, and only after somebody who may approve it says yes. One whose invoice is issued stays as it is until that is void or credited. What was held for it is let go. Changed and opened again, it holds stock and is asked for the credit limit as a new one is. Holding and taking wait for this approval never, and for one you have already as before. If you never chose the stages where goods are taken, it is from then on every stage but Draft, Closed, Cancelled.",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "action",
@@ -266,7 +285,11 @@
             "from": "Open",
             "to": "Draft",
             "does": "releases",
-            "notTaken": ["Draft", "Closed", "Cancelled"],
+            "notTaken": [
+              "Draft",
+              "Closed",
+              "Cancelled"
+            ],
             "approval": true
           }
         ]
@@ -276,7 +299,9 @@
         "kind": "parts",
         "name": "Let one through over the credit limit",
         "about": "Adds the action “Open over the limit” beside “Open”, with a right of its own, and a text for the reason. With the credit limit it shows how much the customer is over and lets this one through; without it, it opens like “Open”. Where “Open” needs an approval you add this action yourself, with its own. It has to come before the credit limit.",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "before": "credit-limit",
         "parts": [
           {
@@ -310,7 +335,9 @@
         "kind": "parts",
         "name": "Stop at the customer’s credit limit",
         "about": "“Open” is refused when the customer’s unpaid invoices, what is agreed and not billed, and this one together go over the credit limit on the customer. Without a limit there is none; 0.00 is nothing on credit.",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "alone": true,
         "parts": [
           {
@@ -348,7 +375,9 @@
                     "lines": true
                   }
                 },
-                "agreed": ["Open"],
+                "agreed": [
+                  "Open"
+                ],
                 "letThrough": {
                   "action": "Open over the limit",
                   "reason": {
@@ -395,7 +424,9 @@
                     "lines": true
                   }
                 },
-                "agreed": ["Open"]
+                "agreed": [
+                  "Open"
+                ]
               }
             }
           }
@@ -406,7 +437,9 @@
         "kind": "parts",
         "name": "What is billed and what is open",
         "about": "Each order shows its total, what its issued invoices came to less credits, and how much of the total is not billed (what was credited counts there again), on its page and in the list. The currency of an order can then no longer change after it is made.",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "change",
@@ -450,7 +483,10 @@
                   "step": "sales-orders",
                   "lines": true
                 },
-                "showOn": ["page", "list"]
+                "showOn": [
+                  "page",
+                  "list"
+                ]
               }
             }
           },
@@ -474,7 +510,9 @@
         "kind": "parts",
         "name": "Customers bring part of it back",
         "about": "Part of what was taken for a customer can come back, line by line. It goes into stock again at the cost it left with.",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "additions",
@@ -494,7 +532,9 @@
         "name": "Credit notes",
         "second": "Credit note uses",
         "prefix": "CN",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "settlement",
@@ -511,7 +551,11 @@
         "kind": "parts",
         "name": "Draft the credit for what came back",
         "about": "After goods came back, a button drafts the credit note for them: how many are not credited yet, at the price they were billed at. A person reads and issues it.",
-        "needs": ["sales-orders", "customer-returns", "credit-notes"],
+        "needs": [
+          "sales-orders",
+          "customer-returns",
+          "credit-notes"
+        ],
         "parts": [
           {
             "form": "additions",
@@ -531,7 +575,9 @@
         "name": "Customer refunds",
         "second": "Refund uses",
         "prefix": "RF",
-        "needs": ["credit-notes"],
+        "needs": [
+          "credit-notes"
+        ],
         "parts": [
           {
             "form": "refund",
@@ -546,7 +592,10 @@
         "kind": "parts",
         "name": "Goods go back to the supplier",
         "about": "Goods of an arrival can be sent back at the cost they came in with, and taken in again. This adds the records Returned to supplier and Return taken back. What was billed already waits for the supplier’s credit.",
-        "needs": ["purchase-orders", "goods-receipts"],
+        "needs": [
+          "purchase-orders",
+          "goods-receipts"
+        ],
         "parts": [
           {
             "form": "additions",
@@ -569,7 +618,10 @@
         "name": "Supplier credits",
         "second": "Supplier credit uses",
         "prefix": "SC",
-        "needs": ["supplier-bills", "goods-back"],
+        "needs": [
+          "supplier-bills",
+          "goods-back"
+        ],
         "parts": [
           {
             "form": "settlement",
@@ -585,7 +637,10 @@
         "kind": "parts",
         "name": "Papers to print",
         "about": "Four papers: Sales orders with prices, Packing slip with the lines as they were typed and no prices, Customer invoices and Purchase orders. A paper prints the texts and numbers of the record itself, not the names of the customer or the item it links to.",
-        "needs": ["purchase-orders", "sales-orders"],
+        "needs": [
+          "purchase-orders",
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "paper",
@@ -861,7 +916,9 @@
         "kind": "parts",
         "name": "What waits for an approval",
         "about": "Adds the list “Approvals” with its buttons “Approve” and “Send back”: whoever may say yes to a change of an order finds it there, and answers one or several at once, with a reason. Everybody sees only what they may open.",
-        "needs": ["approve-changes"],
+        "needs": [
+          "approve-changes"
+        ],
         "parts": [
           {
             "form": "readyList",
@@ -874,7 +931,9 @@
         "kind": "parts",
         "name": "Which papers you sent",
         "about": "Adds the list “Issued papers”: every one of Customer invoices that was issued, whether it was sent, on which day and how, as people recorded it. Its first view shows those that were not sent.",
-        "needs": ["sales-orders"],
+        "needs": [
+          "sales-orders"
+        ],
         "parts": [
           {
             "form": "readyList",
@@ -887,7 +946,10 @@
         "kind": "parts",
         "name": "What came in and went out this week",
         "about": "Two numbers on Today, each opening its list: Customer invoices and Supplier bills with a document date of today or the last 7 days.",
-        "needs": ["sales-orders", "supplier-bills"],
+        "needs": [
+          "sales-orders",
+          "supplier-bills"
+        ],
         "parts": [
           {
             "form": "card",
@@ -935,7 +997,11 @@
         "kind": "parts",
         "name": "Your lists on Today",
         "about": "Six numbers on Today, each opening its list: open Sales orders, open Purchase orders, and what is unpaid and paid in part of Customer invoices and Supplier bills.",
-        "needs": ["purchase-orders", "sales-orders", "supplier-bills"],
+        "needs": [
+          "purchase-orders",
+          "sales-orders",
+          "supplier-bills"
+        ],
         "parts": [
           {
             "form": "card",
@@ -944,7 +1010,11 @@
             },
             "label": "Open: Sales orders",
             "stage": "Open",
-            "columns": ["Name", "Customer", "Status"]
+            "columns": [
+              "Name",
+              "Customer",
+              "Status"
+            ]
           },
           {
             "form": "card",
@@ -953,7 +1023,11 @@
             },
             "label": "Open: Purchase orders",
             "stage": "Open",
-            "columns": ["Name", "Supplier", "Status"]
+            "columns": [
+              "Name",
+              "Supplier",
+              "Status"
+            ]
           },
           {
             "form": "card",
@@ -1236,7 +1310,9 @@
         "alone": true,
         "name": "The same paper is never taken twice",
         "about": "“Check” is refused while another of Supplier papers with the same supplier and number is checked, booked, dealt with by hand, or stands with its bill made void. It names the other one.",
-        "needs": ["supplier-papers"],
+        "needs": [
+          "supplier-papers"
+        ],
         "parts": [
           {
             "form": "change",
@@ -1261,7 +1337,12 @@
                     "step": "supplier-papers"
                   }
                 ],
-                "states": ["Checked", "Booked", "By hand", "Bill void"]
+                "states": [
+                  "Checked",
+                  "Booked",
+                  "By hand",
+                  "Bill void"
+                ]
               }
             }
           }
@@ -2180,7 +2261,9 @@
         "secondLabel": "Name of the bills",
         "prefix": "NOB",
         "about": "No orders. The goods of a checked paper come in at its prices, and their bill is compared with that arrival alone: the supplier, the item, the quantity and the price. “Book without an order” does both in one press. One review shows every record, every movement and every entry before you say yes; if one of them cannot be, nothing is done. Where the bill comes later, “Make the arrival” takes the goods in first, and “Make the bill” on the arrival drafts the bill when it is there. More than came is never billed.",
-        "needs": ["supplier-papers"],
+        "needs": [
+          "supplier-papers"
+        ],
         "parts": [
           {
             "form": "document",
@@ -3066,6 +3149,14 @@
                           {
                             "optionId": "rounding_difference",
                             "label": "Rounding"
+                          },
+                          {
+                            "optionId": "exchange_gain",
+                            "label": "Exchange gains"
+                          },
+                          {
+                            "optionId": "exchange_loss",
+                            "label": "Exchange losses"
                           },
                           {
                             "optionId": "inventory_asset",

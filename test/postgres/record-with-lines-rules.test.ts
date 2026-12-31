@@ -1,4 +1,4 @@
-// postgres-suite: postgres-852 (estimate 120 s)
+// postgres-suite: postgres-754 (estimate 120 s)
 /**
  * LINES-AT-ONCE-1: a rule of the company's own on every line. What it reads is
  * a part of what the person said yes to: a change of that alone, between the

@@ -927,6 +927,15 @@ tenant activates a workflow, together with a named owner and deputy in the
 [engine patch policy](../operations/engine-patch-policy.md). Neither option
 blocked slices 1 to 6; the local demo is the only place workflows run today.
 
+**Built, 29 December 2026 (CODE-ROOM-1).** Option A is there, for live steps, drafts and
+candidate admission, and for rules, queries, calculations and drawings: `code-room.ts`, with
+the guide in `docs/operations/code-room.md`. A draft's compiler runs in a room where nothing of
+the company runs, and each replayed step in a room of its own; the caller writes the journal and
+the verdict. The owner, 28 December 2026, asked "May one locked account run all the code a company
+writes?": "Yes, all of it." One account on each server, without logins and without a way to the
+database. It is a yes to the account, not to opening: live workflows of a real company stay
+closed, and still need the named owner and deputy.
+
 ### A7. Nice-to-haves
 
 - **Retry before quarantine on a CPU overrun.** An overrun today quarantines the
@@ -985,7 +994,7 @@ watching, posting without a person's yes, network access and tax each need the o
 own decision.
 
 Before anyone outside the platform team can write guest code, it runs in a process that
-holds no login and cannot read another process's logins.
+holds no login and cannot read another process's logins (A6: built by CODE-ROOM-1).
 
 ## Bakeoff
 
@@ -1208,3 +1217,40 @@ Each run asks every list beneath it whole, as the robot and as the approver.
 proposals in one source, `northstar.workflow:source.open`; what runs did, and starts that wait,
 in `source.runs`. Stop and Let it go on are for the people who could retry and cancel before.
 A local store only: in a signed-in store `saveWorkflow` is closed and so are these answers.
+
+## By the clock (2026-12-29, START-1)
+
+This amends "Why not a workflow trigger" for one case: a workflow that starts at a time. WHAT
+may run by a clock is approved with the release: the start of the workflow says `clock`, and
+nothing else about time or company. WHEN is a row of the shared schedule store (0143), of the
+kind `start.workflow`; it is set, paused and ended by a person, with no release, and the next
+time starts the version that is live then. A run is pinned to its version as any other.
+
+**Whose rights.** The ruling of 11 December 2026 holds for these runs: the rights of today of
+the person whose clock it is, cut to the grants of the workflow and to what whoever approved it
+held on the day it went live. It reads as that person and writes as the workflow's own robot,
+for them; the robot holds nothing. What the person's roles are kept from, and what the
+approver's roles of that day are kept from, is kept from the run. This is asked at every step
+and again in the transaction that writes. No standing authority (0245) is used: that needs an
+owner's signature for each change of a schedule and ends with the lease. A run that a record
+begins stays as decided above.
+
+**Who.** Whoever may stop a run in that company, and the owner of the workflow, who can open one.
+A clock belongs to who set it last. The database asks when it is set and at each start. All of
+it is closed in a signed-in store, and the scheduler there stays off.
+
+**Once.** For each clock and civil day, and for each record where a view is looked through, one
+run, by a unique key. "Once for a record" holds for as long as that very start stands.
+
+**A run that failed** may go on from the step that failed while the same version is live: the
+same pins, journal and keys at the same fence, by a person's press that the journal keeps
+(`goes-on`). `run-ends.ts` holds every reason: whether it is told, and whether it may go on.
+A fault that nothing explains is tried ten times at one step, waiting longer each time; a lost
+connection and its like wait and are not counted.
+
+**The picture** of a workflow is drawn from what the check of its release found, kept with its
+definition (`drawn`). It decides nothing and is no part of what is approved.
+
+The same payload and signal (`clock-start.ts`) have place for other things that start by the
+clock, such as an assistant's routine, and for one that wakes what already waits. Neither is
+built.

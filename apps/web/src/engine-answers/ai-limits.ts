@@ -1,11 +1,7 @@
 import { AI_LIMITS_COLUMNS } from '../../../../packages/canonical-model/src/ai-limits-source.js';
 import { AI_LIMITS_SOURCE } from '../../../../packages/canonical-model/src/step-catalog.js';
-import {
-  limitSentence,
-  limitWords,
-} from '../../../../packages/operations-agent/src/limit-words.js';
+import { limitWords } from '../../../../packages/operations-agent/src/limit-words.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
-import { typeLabel } from '../../../../packages/postgres-provider/src/pick-list-read.js';
 import { isCompanyEntity } from '../../../../packages/canonical-model/src/role-choices.js';
 import { composed } from './composed.js';
 import { named, notTold, row } from './rows.js';
@@ -15,19 +11,20 @@ registerEngineSourceReader({
   provider: 'northstar.ailimits',
   recordSources: [AI_LIMITS_SOURCE],
   record: async (at) => {
-    const { aiLimits } = composed(at);
+    const { aiLimits, aiLimitNames } = composed(at);
     const { entityId, recordId } = at.record;
-    if (!aiLimits || !isCompanyEntity(entityId)) return [];
+    if (!aiLimits || !aiLimitNames || !isCompanyEntity(entityId)) return [];
     const limits = await aiLimits(at.view, recordId).catch((error: unknown) =>
       (error as { code?: unknown }).code === '42501' ? 'withheld' : 'unread',
     );
     if (typeof limits === 'string') return [notTold(AI_LIMITS_SOURCE, limits)];
+    const names = await aiLimitNames(at.view);
     return [
       {
         source: AI_LIMITS_SOURCE,
         columns: named(AI_LIMITS_COLUMNS),
         rows: limits.map((limit) => {
-          const words = limitWords(limit, (id) => typeLabel(at.view, id));
+          const words = limitWords(limit, names);
           return {
             ...row(AI_LIMITS_COLUMNS, limit.limitId, [
               words.how,
@@ -35,8 +32,9 @@ registerEngineSourceReader({
               words.records,
               words.when,
               words.above,
+              words.by,
             ]),
-            called: limitSentence(words),
+            called: words.sentence,
           };
         }),
         say: limits.length

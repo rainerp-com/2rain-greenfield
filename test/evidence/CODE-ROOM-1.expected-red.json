@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "CODE-ROOM-1",
+  "entries": [
+    {
+      "name": "room-silence-is-yes",
+      "claim": "Whoever has not said where company code runs, runs none: with `here` as the word of silence a process that holds logins runs a company's program beside them.",
+      "file": "packages/postgres-provider/src/company-code-place.ts",
+      "original": "let place: CompanyCodePlace = 'nowhere';",
+      "replacement": "let place: CompanyCodePlace = 'here';",
+      "test": {
+        "files": ["test/integration/code-room-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/code-room-away.test.ts",
+          "name": "a process that has not said where company code runs, runs none",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "room-none-runs-here",
+      "claim": "Without a room a program is refused, and never run beside the logins instead.",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "original": "  if (place === 'nowhere') return { kind: 'no-room' };\n",
+      "replacement": "  if (place === 'nowhere') return runLogicBlockIsolate(program, input, limits);\n",
+      "test": {
+        "files": ["test/integration/code-room-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/code-room-away.test.ts",
+          "name": "a process that has not said where company code runs, runs none",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/integration/code-room-away.test.ts",
+          "name": "a process that may hold a login never runs it itself, and without a room it refuses in words",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "room-word-taken-back",
+      "claim": "A process that has said that it may hold a login cannot say afterwards that company code runs beside it.",
+      "file": "packages/postgres-provider/src/company-code-place.ts",
+      "original": "  if (besideLogins)\n",
+      "replacement": "  if (besideLogins && false)\n",
+      "test": {
+        "files": ["test/integration/code-room-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/code-room-away.test.ts",
+          "name": "a process that may hold a login never runs it itself, and without a room it refuses in words",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "room-believed",
+      "claim": "A room's answer is held against the closed list: without it whatever a hostile program says passes as the engine's word.",
+      "file": "packages/postgres-provider/src/code-room-client.ts",
+      "original": "    const run = Said.parse(JSON.parse(outcome));",
+      "replacement": "    const run = JSON.parse(outcome) as z.infer<typeof Said>;",
+      "test": {
+        "files": ["test/integration/code-room-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/code-room-away.test.ts",
+          "name": "what a room says is held against the closed list, whatever it says",
+          "expected": "a room was believed"
+        }
+      ]
+    },
+    {
+      "name": "room-login-in-reach",
+      "claim": "The keeper does not start with a login or key in its reach: whoever breaks out of a room must find an account that holds nothing.",
+      "file": "packages/postgres-provider/src/code-room.ts",
+      "original": "        (/DATABASE_URL$/u.test(name) ||",
+      "replacement": "        (false ||",
+      "test": {
+        "files": ["test/integration/code-room-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/code-room-away.test.ts",
+          "name": "the keeper names what is in its reach, and shares its account with nobody",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "room-beside-logins",
+      "claim": "The room is never started beside a service that holds a login, under one account.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "  if (services.includes('room') && services.length > 1)\n",
+      "replacement": "  if (services.includes('room') && services.length > 99)\n",
+      "test": {
+        "files": ["test/integration/code-room-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/code-room-away.test.ts",
+          "name": "the keeper names what is in its reach, and shares its account with nobody",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

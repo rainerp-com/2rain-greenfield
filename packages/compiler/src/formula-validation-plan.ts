@@ -23,9 +23,14 @@ import {
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
 } from './conformance.js';
-import type { ValidationPredicate } from '../../canonical-model/src/formula-validation.js';
+import type {
+  RulePredicate,
+  ValidationScalar,
+} from '../../canonical-model/src/formula-validation.js';
+import { declaresWorkedRules } from '../../canonical-model/src/worked-rule.js';
 import { hashCanonical } from './hash.js';
 import { plainStageMoves } from './plain-stage-moves.js';
+import { takenLimitProblem } from './taken-limit-problem.js';
 import { guardableMachineIds } from './workflows.js';
 
 export const FORMULA_RULE_PAYLOAD_VERSION =
@@ -181,6 +186,15 @@ export function compileLiteralFormulaRules(
       }
       continue;
     }
+    if (result.binding.taken) {
+      // TOTALS-RULE-1: asked of real records by both sides, so the made-up
+      // ones of the release check owe no example of it.
+      guardable ??= guardableMachineIds(revision);
+      const message = takenLimitProblem(revision, result.binding, guardable);
+      if (message)
+        return { status: 'refused', subjectId: rule.ruleId, message };
+      continue;
+    }
     const entityBindings = byEntity.get(rule.targetId) ?? [];
     entityBindings.push(binding);
     byEntity.set(rule.targetId, entityBindings);
@@ -224,12 +238,22 @@ export function compileLiteralFormulaRules(
     }
   const witnesses: ProvedWitnesses[] = [];
   for (const entityBindings of byEntity.values()) {
-    const rows = synthesizeLiteralRows(
+    const made = synthesizeLiteralRows(
       entityBindings,
       revision.fields,
       VERIFICATION_BUSINESS_DATE,
       allowedTexts,
     );
+    // FORMULAS-1: the two examples a person gave stand first. They are tried
+    // on their own formula, and refused where they do not do what they say.
+    const given = exampleRows(entityBindings, made);
+    if (typeof given.wrong === 'string')
+      return {
+        status: 'refused',
+        subjectId: given.ruleId,
+        message: given.wrong,
+      };
+    const rows = given.rows.length ? [...given.rows, ...made] : made;
     const ids = [
       ...new Set(entityBindings.flatMap(({ rule }) => rule.boundOperationIds)),
     ].sort();
@@ -377,6 +401,18 @@ export function compileLiteralFormulaRules(
           ),
         ),
       );
+    const formula = entityBindings.find(
+      ({ rule }) =>
+        rule.examples === undefined &&
+        declaresWorkedRules({ formulaRules: [rule] }),
+    );
+    if (!proved && formula)
+      return {
+        status: 'refused',
+        subjectId: formula.rule.ruleId,
+        message:
+          'No example was found that passes this formula and one that it refuses. Give one of each: the values the formula reads.',
+      };
     if (!proved && asked.length)
       return {
         status: 'refused',
@@ -413,7 +449,7 @@ type Fields = ReadonlyMap<
   string,
   { readonly presence: string; readonly label: string }
 >;
-const isFilled = (term: ValidationPredicate, fields: Fields): string | null =>
+const isFilled = (term: RulePredicate, fields: Fields): string | null =>
   term.kind === 'required' &&
   term.operand.kind === 'field' &&
   term.operand.select === 'value' &&
@@ -424,20 +460,85 @@ const isFilled = (term: ValidationPredicate, fields: Fields): string | null =>
  * SMALL-GAPS-271: "at least one of these" with a field that every record must
  * fill in: no record can break it, so no refused example exists to be found.
  */
-function alwaysHolds(term: ValidationPredicate, fields: Fields): boolean {
+function alwaysHolds(term: RulePredicate, fields: Fields): boolean {
   if (term.kind === 'any')
     return term.terms.some((child) => alwaysHolds(child, fields));
   if (term.kind === 'all')
     return term.terms.every((child) => alwaysHolds(child, fields));
   return isFilled(term, fields) !== null;
 }
-function filledNames(term: ValidationPredicate, fields: Fields): string[] {
+function filledNames(term: RulePredicate, fields: Fields): string[] {
   if (term.kind === 'any' || term.kind === 'all')
     return [
       ...new Set(term.terms.flatMap((child) => filledNames(child, fields))),
     ];
   const id = isFilled(term, fields);
   return id === null ? [] : [fields.get(id)!.label];
+}
+
+/** FORMULAS-1: the examples a person gave, as rows of every field that is
+ * watched: what they do not name is as in the rows that were made. */
+function exampleRows(
+  bindings: readonly CompiledFormulaBinding[],
+  made: readonly ValidationWitness['values'][],
+): {
+  readonly rows: readonly ValidationWitness['values'][];
+  readonly ruleId: string;
+  readonly wrong: string | null;
+} {
+  const rows: ValidationWitness['values'][] = [];
+  for (const binding of bindings) {
+    const { examples, ruleId, boundOperationIds } = binding.rule;
+    if (!examples) continue;
+    const typed = (
+      example: Readonly<Record<string, string | boolean | null>>,
+    ) =>
+      Object.fromEntries(
+        Object.entries(example).flatMap(([fieldId, value]) => {
+          const type = binding.watchedFields[fieldId];
+          return type
+            ? [
+                [
+                  fieldId,
+                  value === null
+                    ? null
+                    : ({
+                        ...(type.kind === 'address' ? { kind: 'text' } : type),
+                        value,
+                      } as ValidationScalar),
+                ],
+              ]
+            : [];
+        }),
+      );
+    const bases = made.length ? made.slice(0, 24) : [{}];
+    for (const [name, holds] of [
+      ['passes', true],
+      ['refused', false],
+    ] as const) {
+      const row = typed(examples[name]);
+      const alone = { ...binding, rule: { ...binding.rule } };
+      const kept = satisfiesValidations(
+        {
+          operationId: boundOperationIds[0]!,
+          kind: 'create',
+          businessDate: VERIFICATION_BUSINESS_DATE,
+        },
+        [alone],
+        { values: { ...bases[0], ...row } },
+      );
+      if (kept !== holds)
+        return {
+          rows,
+          ruleId,
+          wrong: holds
+            ? 'The formula refuses the example that should pass.'
+            : 'The formula lets the example through that should be refused.',
+        };
+      rows.push(...bases.map((base) => ({ ...base, ...row })));
+    }
+  }
+  return { rows, ruleId: '', wrong: null };
 }
 
 /** The same links, each empty. */
@@ -534,13 +635,24 @@ function proveInvocations(
         return prior ? [{ ...candidate, previousValues: prior }] : [];
       }),
     );
-    if (proof.status === 'unproved')
+    if (proof.status === 'unproved') {
+      // FORMULAS-1: where one value alone passes ([Code] = "x"), no edit of it
+      // can pass again. The new record above was tried both ways, by the same
+      // rule; that is what this formula can show.
+      if (
+        creates.length &&
+        bindings.some(({ rule }) =>
+          declaresWorkedRules({ formulaRules: [rule] }),
+        )
+      )
+        continue;
       return {
         status: 'refused',
         subjectId: proof.ruleIds[0] ?? operationId,
         message:
           'The compiler could not prove both a satisfying and violating changed-field update.',
       };
+    }
     witnesses.push(proof);
   }
   return { status: 'proved', witnesses };

@@ -8,8 +8,9 @@ import type { TestContext } from 'node:test';
 import pg from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
-import { stockListRows } from '../../packages/postgres-provider/src/buying-needs.js';
+import { listRows } from '../../packages/postgres-provider/src/buying-needs.js';
 import { SharedListContractError } from '../../packages/runtime/src/list-behavior/index.js';
+import type { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   BUYING,
   cursorAt,
@@ -98,6 +99,26 @@ prototype.query = function (this: unknown, ...of: unknown[]) {
     into.push(readFrom(rows[0]!['QUERY PLAN'][0]!.Plan));
     return asked.apply(this, of);
   })();
+};
+/** The pool the lists are read on, which the application keeps to itself: a
+ * snapshot is held on that one. */
+let poolOfReads: pg.Pool | null = null;
+const pools = pg.Pool.prototype as unknown as {
+  connect: (...of: unknown[]) => unknown;
+};
+const connect = pools.connect;
+const readsOn = (pool: pg.Pool) => {
+  poolOfReads = pool;
+};
+pools.connect = function (this: pg.Pool, ...of: unknown[]) {
+  const { user, connectionString } = this.options;
+  if (
+    [user, connectionString && new URL(connectionString).username].includes(
+      'north_star_runtime',
+    )
+  )
+    readsOn(this);
+  return connect.apply(this, of);
 };
 async function watched(run: () => Promise<unknown>) {
   const read: ReadonlyMap<string, number>[] = [];
@@ -600,17 +621,67 @@ export async function figureLists(t: TestContext, name: string, old = false) {
   );
 
   await ships(
+    'a list read behind a record works out no row before it again (AI-JOIN-1)',
+    async () => {
+      // As a change to many records goes through a list (BULK-1).
+      const walked = async (pageSize: number, view?: string) => {
+        const ids: string[] = [];
+        const read: ReadonlyMap<string, number>[] = [];
+        let last = '00000000-0000-0000-0000-000000000000';
+        for (let more = true; more;) {
+          let page: Answer;
+          read.push(
+            ...(await watched(async () => {
+              page = await ask(w.ana, {
+                surface: KILNS,
+                ...(view && { view }),
+                pageSize,
+                narrow: { afterRecordId: last },
+              });
+            })),
+          );
+          right(page!, `behind ${last}`);
+          ids.push(...page!.records.map(({ recordId }) => recordId));
+          last = ids.at(-1)!;
+          more = page!.next !== null;
+        }
+        return {
+          ids,
+          pages: read.length,
+          loads: read.reduce((all, one) => all + (one.get(bare(LOAD)) ?? 0), 0),
+        };
+      };
+      for (const [view, wanted, size] of [
+        [undefined, [...truth.keys()], 20],
+        ['Too much', short, 5],
+      ] as const) {
+        const { ids, pages, loads } = await walked(size, view);
+        assert.deepEqual(ids, [...wanted].sort(), String(view));
+        assert.ok(pages > 30, 'so few pages say nothing');
+        assert.ok(loads > 0, 'nothing of the loads was read');
+        // On the way fewer and fewer rows are left, so about half of all lines
+        // are read for a page, and never all of them for each.
+        assert.ok(
+          loads <= 0.75 * pages * LINES,
+          `${String(view)}: ${String(loads)} loads were read in ${String(pages)} pages`,
+        );
+      }
+    },
+  );
+
+  await ships(
     'the server reads a whole stock list at once, and nobody else does',
     async () => {
       const of = (local: string, portion?: number) =>
         w.run(w.ana.actor, (view) =>
-          stockListRows(
+          listRows(
+            poolOfReads!,
             w.world.runtime.queryGateway,
             view,
             local,
             '_all',
             COMPANY,
-            portion,
+            { ...(portion && { portion }) },
           ),
         );
       let all: Awaited<ReturnType<typeof of>>;
@@ -679,6 +750,57 @@ export async function figureLists(t: TestContext, name: string, old = false) {
           ask(w.ana, { surface: STOCK, pageSize: 2_000, narrow }),
           SharedListContractError,
         );
+    },
+  );
+
+  await ships(
+    'a list that changes between two portions is still the list of one moment',
+    async () => {
+      const item = tableOf(storage, 'item');
+      const local = 'item_stock_list';
+      const whole = (between?: () => Promise<void>) => {
+        let asked = 0;
+        const invoke: SemanticQueryGateway['invoke'] = async (...of) => {
+          const answer = await w.world.runtime.queryGateway.invoke(...of);
+          asked += 1;
+          if (asked === 1) await between?.();
+          return answer;
+        };
+        return w.run(w.ana.actor, async (view) => {
+          const read = await listRows(
+            poolOfReads!,
+            { invoke },
+            view,
+            local,
+            '_all',
+            COMPANY,
+            { portion: 300 },
+          );
+          assert.ok(asked > 2, 'it came in one portion: this asks nothing');
+          return read!;
+        });
+      };
+      const ids = (read: Awaited<ReturnType<typeof whole>>) =>
+        read.rows.map(({ recordId }) => recordId);
+      const before = await whole();
+      const [first] = ids(before);
+      const archived = (at: string) =>
+        w.admin
+          .query(
+            `UPDATE ${item.name} SET archived_at = ${at} WHERE record_id = $1`,
+            [first],
+          )
+          .then(({ rowCount }) => assert.equal(rowCount, 1));
+      // One of the first portion goes: all after it move up by one place.
+      const gone = await whole(() => archived('clock_timestamp()'));
+      assert.deepEqual(ids(gone), ids(before), 'a row was lost in silence');
+      const without = await whole();
+      assert.deepEqual(ids(without), ids(before).slice(1));
+      assert.equal(without.total, before.total - 1);
+      // One comes: all after it move down.
+      const came = await whole(() => archived('NULL'));
+      assert.deepEqual(ids(came), ids(without), 'a row stands twice');
+      assert.deepEqual(ids(await whole()), ids(before));
     },
   );
 

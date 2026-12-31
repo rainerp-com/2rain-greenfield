@@ -617,6 +617,10 @@ test(
               await anchorCatalogue(restored.administrativePool),
             );
 
+            await assertRightsAsInstalled(
+              database.pool,
+              restored.administrativePool,
+            );
             const beforeClear = await derivedStoreCensus(
               restored.administrativePool,
             );
@@ -1154,6 +1158,40 @@ async function withRestoredDatabase(
     // Release each restored copy before allocating the next one.
     await database.pool.query(`DROP DATABASE ${quoted(databaseName)}`);
   }
+}
+
+/** OUTSIDE-1: who may make a temporary table or a large object. The right to
+ * the first stands on the database, which such a backup does not hold; the
+ * runner of the migrations takes it away again, and applies nothing. */
+async function assertRightsAsInstalled(source: Pool, restored: Pool) {
+  const makers = async (pool: Pool) =>
+    (
+      await pool.query<{ one: string }>(
+        `SELECT r.rolname||' TEMPORARY' AS one FROM pg_catalog.pg_roles r
+          WHERE NOT r.rolsuper AND pg_catalog.has_database_privilege(r.oid,pg_catalog.current_database(),'TEMPORARY')
+         UNION ALL SELECT r.rolname||' '||p.oid::regprocedure FROM pg_catalog.pg_roles r CROSS JOIN pg_catalog.pg_proc p
+          WHERE NOT r.rolsuper AND p.pronamespace='pg_catalog'::regnamespace AND p.proname ~ '^lo_(creat|from|import|put|trunc|unlink)|^lowrite$'
+            AND pg_catalog.has_function_privilege(r.oid,p.oid,'EXECUTE') ORDER BY 1`,
+      )
+    ).rows.map(({ one }) => one);
+  assert.deepEqual(await makers(source), []);
+  const before = await makers(restored);
+  assert.ok(before.length > 0);
+  assert.ok(
+    before.every((one) => one.endsWith(' TEMPORARY')),
+    'the rights on PostgreSQL’s own functions come with the backup',
+  );
+  const client = await restored.connect();
+  try {
+    const { applied } = await runMigrations(
+      client,
+      await loadMigrations('db/migrations'),
+    );
+    assert.deepEqual(applied, []);
+  } finally {
+    client.release();
+  }
+  assert.deepEqual(await makers(restored), []);
 }
 
 async function runRestorePass(

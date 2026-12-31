@@ -533,6 +533,9 @@ const ADMITTED = new Set([
   // MADE-UNIT-1: a finished piece's record takes the civil day of the saved
   // capture; `openedRecordProblem` admits it into a date and nothing else.
   'operations.opens.header.from',
+  // COPY-RECORD-1: a copy hands the whole value on to the same field of a new
+  // record of the type; the create checks it as one that was typed.
+  'recordCopies.along',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

@@ -33,6 +33,8 @@ export const ACCOUNT_KINDS = {
   other_expense: 'Other costs',
   bank_fees: 'Bank fees',
   rounding_difference: 'Rounding',
+  exchange_gain: 'Exchange gains',
+  exchange_loss: 'Exchange losses',
 } as const;
 /** The same as choices of a list. A kind is fixed for the life of an account. */
 export const ACCOUNT_KIND_CHOICES: readonly {

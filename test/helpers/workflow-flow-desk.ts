@@ -30,20 +30,9 @@ import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/wo
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { worldOver } from '../agent/agent-world.js';
-import { entity, flowRelease } from './workflow-flow-world.js';
+import { entity, flowRelease, type FlowMade } from './workflow-flow-world.js';
 
-export interface FlowMade {
-  readonly workflowId: string;
-  readonly trigger: unknown;
-  readonly grants: {
-    readonly operations: readonly string[];
-    readonly queries: readonly string[];
-    readonly proposes?: readonly string[];
-    readonly reads?: readonly string[];
-  };
-  readonly body: string;
-  readonly fixtures: readonly unknown[];
-}
+export type { FlowMade } from './workflow-flow-world.js';
 export type Actor = 'manager' | 'buyer';
 /** Types of ours that these tests need a right on, beside the company's own. */
 const OURS = new Set(['party', 'inventory_movement']);
@@ -60,11 +49,13 @@ export async function flowDesk(
   types: readonly string[],
   /** What this company has besides: its own roles, and what is kept from them. */
   more: readonly unknown[] = [],
+  /** The design of a company that has another trade as well. */
+  release: typeof flowRelease = flowRelease,
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
   const installed = {
-    compiledApplication: flowRelease(more).compiled as never,
+    compiledApplication: release(more).compiled as never,
     databaseUrl,
     tenantSlug,
   };
@@ -129,9 +120,7 @@ export async function flowDesk(
       undefined,
       made.trigger as never,
       // As Customize hands it in: the live design reads none of them yet.
-      catalogueReads(
-        engineCatalogue(flowRelease([...more, ...before]).authored),
-      ),
+      catalogueReads(engineCatalogue(release([...more, ...before]).authored)),
     );
     const bodyDigest = await withTrustedRequestTransaction(
       runtimePool,
@@ -216,11 +205,17 @@ export async function flowDesk(
     environmentId,
     service,
     execution,
+    gateway,
     automate,
     publish,
     work,
+    /** What waits for its turn, or for the worker, begins. */
+    claim: () => consumer.claim(scope),
     as,
+    runtime,
     engines: runtime.engines,
+    answers: runtime.workflowAnswers,
+    queryGateway: runtime.queryGateway,
     /** Somebody with exactly these rights, in this company. */
     async person(
       name: string,
@@ -307,6 +302,7 @@ export async function flowDesk(
         'read committed',
       );
     },
+    now: () => now.getTime(),
     /** The worker's own clock, moved on. */
     later(milliseconds: number) {
       now = new Date(now.getTime() + milliseconds);

@@ -3,7 +3,7 @@
  * began in the company, behind an entry of the catalogue. No operation carries
  * that right, so THIS HALF ASKS IT of the database, when the button is offered,
  * when it is read and at the yes; the function that stops asks it once more
- * (0410). It is told whose the change is, on what kind of record and how far,
+ * (0424). It is told whose the change is, on what kind of record and how far,
  * and no value: those stay with the person who began it.
  *
  * The page is that of a company: its record is the company the job runs in.

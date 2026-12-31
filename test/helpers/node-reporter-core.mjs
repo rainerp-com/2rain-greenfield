@@ -67,6 +67,18 @@ export function assertUnfilteredNodeArguments(arguments_, context) {
       index += 1;
       continue;
     }
+    // BOOKS-PARTS-1: this one file, by its place, chooses the application that a
+    // test runs on (run-postgres-suite.ts). It names no test and leaves none out.
+    if (
+      argument === '--import' &&
+      sawImport &&
+      !sawTest &&
+      resolve(context.workingDirectory, arguments_[index + 1] ?? '') ===
+        resolve(context.repositoryRoot, 'test/helpers/use-books-design.ts')
+    ) {
+      index += 1;
+      continue;
+    }
     if (argument === '--test') {
       sawTest = true;
       continue;

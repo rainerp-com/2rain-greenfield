@@ -1,0 +1,117 @@
+/**
+ * BOOKS-EASE-1: a field of a record whose text is a value out of a source of an
+ * engine (`EngineSourceDeclaration.fills`), such as the number of an account.
+ * Its box offers the rows of that source, read as this person and for the
+ * company of the form; what is typed is found by its letters. It knows no
+ * field, no record type and no source by name, and what is saved is judged by
+ * whoever reads it, as it always was.
+ */
+import {
+  MOST_SENT,
+  pickedOne,
+  pickWords,
+  type Pickable,
+} from '../../../packages/canonical-model/src/ask-list.js';
+import type { SurfaceDocumentEditor } from '../../../packages/canonical-model/src/schemas.js';
+import { choicesFrom } from '../../../packages/postgres-provider/src/ask-choices.js';
+import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+
+export type FieldPicks = Readonly<Record<string, readonly Pickable[]>>;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+
+/** What these fields are picked from; a field without a list for this person,
+ * or of no company yet, is typed as before. */
+export async function loadFieldPicks(
+  view: RequestRuntimeView,
+  read: SourceRowsOfRecord | undefined,
+  company: string | null | undefined,
+  fieldIds: readonly string[],
+): Promise<FieldPicks> {
+  if (!read || !company || !UUID.test(company)) return {};
+  const wanted = (view.engines?.sources ?? []).flatMap(
+    ({ sourceId, fills = [] }) =>
+      fills.flatMap(({ fieldIds: filled, pick }) => {
+        const own = filled.filter((id) => fieldIds.includes(id));
+        return own.length ? [{ own, from: { ...pick, sourceId } }] : [];
+      }),
+  );
+  const found = await Promise.all(
+    wanted.map(async ({ own, from }) => {
+      const offered = await choicesFrom(read, view, company, from);
+      return offered.kind === 'offered' && offered.choices.length
+        ? own.map((id) => [id, offered.choices] as const)
+        : [];
+    }),
+  );
+  return Object.fromEntries(found.flat());
+}
+
+/** Kept as long as the request's view: the form that is drawn asks for it. */
+const ofForm = new WeakMap<RequestRuntimeView, FieldPicks>();
+export async function picksOfForm(
+  ...of: Parameters<typeof loadFieldPicks>
+): Promise<void> {
+  ofForm.set(of[0], await loadFieldPicks(...of));
+}
+export const formPicks = (
+  view: RequestRuntimeView,
+  fieldId: string,
+): FieldPicks[string] | undefined => ofForm.get(view)?.[fieldId];
+
+/** What was typed as the value that is saved, or why it names no one. */
+export function pickedValue(
+  choices: readonly Pickable[] | undefined,
+  typed: string,
+): { readonly value: string } | { readonly says: string } {
+  const words = typed.trim();
+  if (!choices || !words) return { value: typed };
+  const { one, having } = pickedOne(choices, words);
+  return one
+    ? { value: one.id }
+    : {
+        says:
+          having.length === 1
+            ? `Nothing on the list is “${words}”. If you mean ${having[0]!.label}, choose it from the list.`
+            : having.length
+              ? `${String(having.length)} have “${words}”: ${having
+                  .slice(0, 5)
+                  .map(({ label }) => label)
+                  .join(
+                    ', ',
+                  )}${having.length > 5 ? ' and more' : ''}. Choose one of them.`
+              : `Nothing on the list has “${words}”. Choose from the list.`,
+      };
+}
+
+/** The same in a form with lines, whose choices are menus. */
+export function withFieldPicks(
+  editor: SurfaceDocumentEditor,
+  picks: FieldPicks,
+): SurfaceDocumentEditor {
+  const picked = <T extends SurfaceDocumentEditor['lineFields'][number]>(
+    fields: readonly T[],
+  ): T[] =>
+    fields.map((field) => {
+      const choices = picks[field.fieldId];
+      return choices && !field.presentation && choices.length <= MOST_SENT
+        ? {
+            ...field,
+            presentation: {
+              kind: 'choice' as const,
+              options: choices.map((one) => ({
+                value: one.id,
+                label: pickWords(one),
+              })),
+            },
+          }
+        : field;
+    });
+  return Object.keys(picks).length
+    ? {
+        ...editor,
+        headerFields: picked(editor.headerFields),
+        lineFields: picked(editor.lineFields),
+      }
+    : editor;
+}

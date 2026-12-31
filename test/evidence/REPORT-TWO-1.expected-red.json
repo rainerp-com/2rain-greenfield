@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "packet": "REPORT-TWO-1",
+  "entries": [
+    {
+      "name": "rt-side-without-its-right",
+      "claim": "Who may not read one of the two sides has no such report. The mutant reads on.",
+      "file": "packages/postgres-provider/src/source-beside-run.ts",
+      "original": "if (!may.partIds.length || decides.some((id) => may.kept.has(id)))\n    return null;",
+      "replacement": "if (decides.length === 0) return null;",
+      "test": {
+        "files": ["test/postgres/report-two.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two.test.ts",
+          "name": "one side without its right is no report at all",
+          "expected": "is not asked"
+        }
+      ]
+    },
+    {
+      "name": "rt-part-of-a-side-subtracted",
+      "claim": "Somebody kept to their own records sees a part of a side, and nothing is subtracted from a part. The mutant takes the part for the whole.",
+      "file": "packages/postgres-provider/src/source-beside-run.ts",
+      "original": "[...may.own.values()].some((plans) => plans.length > 0) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/report-two-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two-time.test.ts",
+          "name": "who is kept to their own jobs sees a part, and is told so",
+          "expected": "a difference was worked out from a part"
+        }
+      ]
+    },
+    {
+      "name": "rt-hidden-figure-told",
+      "claim": "A figure that is kept from a person stands nowhere, nor in what is worked out from it. The mutant shows it.",
+      "file": "packages/postgres-provider/src/source-beside-run.ts",
+      "original": "figures.map((f) => f.columnId).filter((id) => may.kept.has(id)),",
+      "replacement": "[],",
+      "test": {
+        "files": ["test/postgres/report-two.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two.test.ts",
+          "name": "a figure that is kept is told by nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rt-missing-as-nothing",
+      "claim": "A row that is not on one side is not there, never 0, unless the company says so. The mutant takes missing for nothing.",
+      "file": "packages/canonical-model/src/source-beside-read.ts",
+      "original": "nothing?.[side] === true;",
+      "replacement": "nothing?.[side] !== false;",
+      "test": {
+        "files": ["test/postgres/report-two-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "a missing row is not there, never 0",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "missing is nothing where the company says so",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "days meet by month, words loosely, signs turn",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "drawn rows agree with a model of each row",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "rt-percents-added",
+      "claim": "The percent of the totals is worked out from the totals. The mutant adds up those of the rows.",
+      "file": "packages/canonical-model/src/source-beside-read.ts",
+      "original": ": pairsOf(totals),",
+      "replacement": ": pairsOf(totals).map((one, i) => ({ ...one, ofOurs: { amounts: [{ per: null, value: body.reduce((sum, row) => lessThat(sum, lessThat('0', row.pairs[i]!.ofOurs.amounts[0]?.value ?? '0')), '0') }] } })),",
+      "test": {
+        "files": ["test/postgres/report-two-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "a missing row is not there, never 0",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "a part of a side, and a figure that is kept",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "rt-two-currencies-together",
+      "claim": "Each currency is a sum of its own. The mutant adds CAD and USD of one side together.",
+      "file": "packages/postgres-provider/src/source-beside-sql.ts",
+      "original": "GROUP BY ${keys},side,d,pair,lower(per COLLATE \"default\")),\n    called",
+      "replacement": "GROUP BY ${keys},side,d,pair),\n    called",
+      "test": {
+        "files": ["test/postgres/report-two-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "two currencies are never subtracted",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "drawn rows agree with a model of each row",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "rt-two-of-one-name",
+      "claim": "Two records of one name are never one row in silence. The mutant counts them as one.",
+      "file": "packages/postgres-provider/src/source-beside-sql.ts",
+      "original": "dense_rank() OVER ${window} ORDER BY d)+dense_rank() OVER ${window} ORDER BY d DESC)-1 AS many",
+      "replacement": "1 AS many",
+      "test": {
+        "files": ["test/postgres/report-two-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "two records of one name are never one row, by the code they are two",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "rt-empty-is-the-same",
+      "claim": "A row without a code is not the same as another without one. The mutant subtracts them.",
+      "file": "packages/postgres-provider/src/source-beside-sql.ts",
+      "original": "(${lone.length ? lone.join(' OR ') : 'false'}) AS lone",
+      "replacement": "(false) AS lone",
+      "test": {
+        "files": ["test/postgres/report-two-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two-sql.test.ts",
+          "name": "without a word nothing is the same, unless the company says so",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "rt-marks-without-their-right",
+      "claim": "The database tells which record a posted line is marked with only to who may read its list. The mutant tells everybody who may read the statements.",
+      "file": "db/migrations/0440_home_readers.sql",
+      "original": "WHERE north_star_internal.ledger_may(company, k#>>'{read,permissionId}', k#>>'{read,resourceId}');",
+      "replacement": "WHERE true;",
+      "test": {
+        "files": ["test/postgres/report-two-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-two-books.test.ts",
+          "name": "the function says a mark only as hidden, and one login runs it",
+          "expected": "a shop was told without the right to read shops"
+        }
+      ]
+    }
+  ]
+}

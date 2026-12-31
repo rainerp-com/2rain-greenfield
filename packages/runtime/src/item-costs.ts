@@ -250,6 +250,10 @@ function itemCostReads(view: RequestRuntimeView): {
   return { reads, unsourced };
 }
 
+/** FINISH-COST-1: no record type of the release brings goods in at a cost. */
+export const nothingSaysCosts = (view: RequestRuntimeView): boolean =>
+  itemCostReads(view)?.unsourced === true;
+
 /** The permission of an active operation of the release; null: none. */
 function operationPermission(
   view: RequestRuntimeView,

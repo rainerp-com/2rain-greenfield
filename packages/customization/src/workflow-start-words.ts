@@ -1,5 +1,13 @@
+import {
+  BANK_MATCHED_FACT,
+  BANK_MATCHED_VALUES,
+} from '../../canonical-model/src/bank-matched.js';
 import { engineFactDeclarations } from '../../canonical-model/src/engine-facts.js';
-import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import {
+  workflowTriggerRecordType,
+  type WorkflowDefinition,
+} from '../../canonical-model/src/schemas.js';
+import { clockView } from '../../canonical-model/src/clock-start.js';
 import {
   TIME_CLOCK_STATE_FACT,
   TIME_CLOCK_VALUES,
@@ -37,10 +45,8 @@ export function workflowStartWords(
       ? 'A posted goods receipt starts it.'
       : 'Nothing here starts it: this version posts no goods receipt of its own.';
   const { entities, fields, stateMachines = [] } = revision as Labelled;
-  const type = `“${
-    entities.find((e) => e.entityId === trigger.recordTypeId)?.label ??
-    trigger.recordTypeId
-  }”`;
+  const typeId = workflowTriggerRecordType(trigger);
+  const type = `“${entities.find((e) => e.entityId === typeId)?.label ?? String(typeId)}”`;
   const from = (label: string | undefined) => (label ? ` from “${label}”` : '');
   switch (trigger.kind) {
     case 'recordCreated':
@@ -64,7 +70,9 @@ export function workflowStartWords(
       const told =
         trigger.factId === TIME_CLOCK_STATE_FACT
           ? ` Whoever may read what it makes learns that somebody ${trigger.toValueId === TIME_CLOCK_VALUES.clockedOut ? 'left' : 'began work on'} that record, and when, but not who.`
-          : '';
+          : trigger.factId === BANK_MATCHED_FACT
+            ? ` Whoever may read what it makes learns that the bank ${trigger.toValueId === BANK_MATCHED_VALUES.matched ? 'showed that record' : 'does not show that record any more'}, and when, but not which line.`
+            : '';
       return `Each time “${label(trigger.toValueId)}” is recorded on a ${type} record${from(label(trigger.fromValueId))}, it starts.${told}`;
     }
     case 'scheduledOnField':
@@ -74,6 +82,12 @@ export function workflowStartWords(
       }” of a ${type} record starts it.`;
     case 'conditionOnRecord':
       return `A ${type} record starts it when its condition becomes true.`;
+    case 'clock':
+      return `A clock starts it. Nothing runs until somebody sets the time on the list of clocks, and that needs no new version.${
+        trigger.each
+          ? ` It then starts one run for each ${type} record that the view “${clockView(revision, trigger.each.recordTypeId, trigger.each.viewId)?.view.label ?? trigger.each.viewId}” finds at that moment, ${trigger.each.again === 'once' ? 'once for a record' : 'every time it is found'}.`
+          : ''
+      }`;
   }
 }
 

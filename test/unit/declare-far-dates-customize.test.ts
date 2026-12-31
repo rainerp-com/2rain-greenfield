@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import {
   farDateSentence,
   stockBackDays,
@@ -181,6 +183,8 @@ test('how many days back goods may be dated: of one record type, or of all', () 
   // The form and the assistant are offered the same: what moves stock, and all.
   const offers = farDatesKind.targets!.offers(
     normalizeApplicationPackage(design as never) as never,
+    undefined,
+    engineCatalogue(design),
   ) as {
     entityId: string;
     label: string;

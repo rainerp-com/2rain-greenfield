@@ -374,6 +374,66 @@ test('goods that come back under a merged part go on to the one that stayed, at 
   ]);
 });
 
+test('COUNT-ORDER-2: what a merge carries on is no adjustment by hand, and holds no count', async () => {
+  const [old, kept] = [await newItem('MS-4D-OLD'), await newItem('MS-4D')];
+  await receive(old, ['1']);
+  const issue = await w.draft('3', undefined, false, old);
+  assert.equal((await w.post(await w.review(issue.id))).outcome, 'succeeded');
+  const pair = pairOf(old, kept);
+  assert.equal((await confirm(pair, await ready(pair))).kind, 'merged');
+  // Seven are left; eight are counted.
+  const count = randomUUID();
+  await w.world.create(
+    'stock_count',
+    {
+      kind: w.ns + 'option.stock_count_kind_initial',
+      state: w.ns + 'option.stock_count_state_draft',
+      location_id: w.location,
+      counted_at: new Date().toISOString(),
+      reason_code: 'PHYSICAL_COUNT',
+      reason_narrative: 'Cycle count',
+      count_type: w.ns + 'option.stock_count_count_type_opening',
+      counting_mode: w.ns + 'option.stock_count_counting_mode_open',
+    },
+    {},
+    count,
+  );
+  await w.world.create(
+    'stock_count_line',
+    {
+      line_number: '1',
+      item_id: kept,
+      unit_id: 'EA',
+      physical_quantity: '8',
+      expected_quantity: '0',
+      counted_quantity: '0',
+      variance_quantity: '0',
+    },
+    { session: count },
+  );
+  const press = async (action: string, expectedRevision: number) => {
+    const done = await w.world.invoke('stock_count_' + action, {
+      recordId: count,
+      expectedRevision,
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+    return done.readBack!.revision;
+  };
+  const revision = await press('review', await press('start', 1));
+  // Two that were taken before come back under the old name, and go on.
+  const putBack = w.f.fullReturn!.operation.operationId;
+  const back = await w.review(
+    await w.createReturn(issue.id, undefined, [
+      { line: issue.line, quantity: '2' },
+    ]),
+    putBack,
+  );
+  await w.post(back, randomUUID(), back.grant, putBack);
+  assert.equal(await onHand(kept), '9');
+  await press('post', revision);
+  assert.equal(await onHand(kept), '10');
+});
+
 const guardsOf = async (pair: MergePair) => {
   const answer = await preview(pair);
   assert.ok(answer.kind === 'preview', JSON.stringify(answer));

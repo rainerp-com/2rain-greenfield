@@ -1,3 +1,4 @@
+import { loadFieldPicks, withFieldPicks } from './field-picks.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
   choiceNames,
@@ -14,10 +15,13 @@ import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
-  suggestedFrom,
+  proposalNote,
   startsAsNotes,
 } from './starting-value-words.js';
-import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  LEFT_EMPTY_INPUT,
+  PROPOSED_INPUT,
+} from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { ruleNotes } from './rule-notes.js';
 import {
   lineCountField,
@@ -58,6 +62,18 @@ import {
 } from './ordered-for.js';
 import { COUNT } from './scan-starts.js';
 import { scannedThing } from '../../../packages/runtime/src/record-codes.js';
+import { pinnedPartnerCodes } from '../../../packages/canonical-model/src/partner-codes.js';
+import {
+  partnerCodesNamed,
+  thingsOf,
+  type LinkedRecord,
+} from '../../../packages/runtime/src/partner-codes.js';
+import {
+  LEARN_CODE,
+  learnCode,
+  learnOffer,
+  type LearnOffer,
+} from './partner-code-learn.js';
 import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -129,6 +145,7 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import { besideOffer } from './new-beside.js';
 import {
   lineTableLook,
   loadRowButtons,
@@ -187,6 +204,8 @@ type DraftRow = {
   leftEmpty?: Set<string>;
   /** LINK-START-1: links the form suggested, each with where it is from. */
   suggested?: Map<string, string>;
+  /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+  remembered?: Map<string, ImmutableJsonValue>;
   /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
    * later; null while it names none. */
   item?: string | null;
@@ -256,6 +275,10 @@ type Buffer = {
   focus: string | null;
   /** Save-time problems by control id, shown beside each control until the next action. */
   errors: Map<string, string>;
+  /** PARTNER-CODES-1: what was typed in a box and is nobody's here, and the
+   * code that can be remembered now. */
+  unknownCodes?: Map<string, string>;
+  learns?: LearnOffer;
   /** SCAN-1: what the last scan did to one line, until something else happens. */
   scanned?: {
     rowId: string;
@@ -468,6 +491,7 @@ function operationFor(
 /** Refusals of a line that say themselves what stands in the way. */
 const LINE_REFUSALS: ReadonlySet<string> = new Set([
   'LINE_STOCK_PARTS_OUT',
+  'LINE_STOCK_SET_PARTS',
   'LINE_COST_OTHER_RECORD',
   'MODULE_LINK_SET_LINE',
   'MODULE_LINK_SET_STATE',
@@ -624,9 +648,19 @@ async function editorResponse(
           scope,
         )
       : null;
-  const definition = accounts?.offers.length
+  const own = accounts?.offers.length
     ? withLineAccounts(surface.documentEditor!, accounts)
     : surface.documentEditor!;
+  // BOOKS-EASE-1: and so does any other field whose value stands on a list.
+  const definition = withFieldPicks(
+    own,
+    await loadFieldPicks(
+      view,
+      gateways.rowsOfRecord,
+      scope,
+      [...own.headerFields, ...own.lineFields].map(({ fieldId }) => fieldId),
+    ),
+  );
   // The request clock, read once: every declared default this request fills
   // -- today's date, or now -- is of the same instant.
   const now = gateways.clock?.() ?? new Date();
@@ -1131,6 +1165,7 @@ async function editorResponse(
           enteredValues: new Set(line.enteredValues),
         }),
         ...(line.leftEmpty && { leftEmpty: new Set(line.leftEmpty) }),
+        ...(line.remembered && { remembered: new Map(line.remembered) }),
       }));
       line.values[numberField] = entries[0]!.number;
       line.values[quantityField] = entries[0]!.quantity;
@@ -2269,21 +2304,78 @@ async function editorResponse(
       field.reference.queryId,
       scope,
     );
-    for (let page = 0; page < state.pages; page++) {
-      if (field.reference.within && !parent) break;
-      const result = await workspaceSearch(
+    // PARTNER-CODES-1: what the partner on this row or its record calls one,
+    // exactly first; without a partner, what any calls it, each with whose.
+    const type = registeredSemanticQueryFromPinnedView(
+      view,
+      field.reference.queryId,
+    )?.sourceEntityId;
+    const named = (from: string | null) =>
+      workspaceSearch(
         view,
         gateways.queryGateway,
-        field.reference.queryId,
+        field.reference!.queryId,
         scope,
         state.term,
-        cursor,
-        field.reference.eligibility,
+        from,
+        field.reference!.eligibility,
         parent ?? undefined,
-        field.reference.searchChildren,
+        field.reference!.searchChildren,
         undefined,
         joins,
       );
+    // What is called so is looked for meanwhile: a person waits for both.
+    const first = field.reference.within && !parent ? null : named(null);
+    first?.catch(() => undefined);
+    const byCode =
+      type && state.term && !(field.reference.within && !parent)
+        ? thingsOf(
+            (
+              await partnerCodesNamed(
+                {
+                  view,
+                  company: scope,
+                  queries: gateways.queryGateway,
+                  thingType: type,
+                  named: namedBy(draft),
+                },
+                state.term,
+                true,
+              )
+            ).codes,
+          )
+        : [];
+    const said = new Map<string, string>();
+    // As the list itself shows them, in one read, with its own restrictions.
+    const coded = new Map<string, SemanticRecordDto>();
+    for (let at = 0; at < byCode.length; at += 50)
+      for (const record of (
+        await workspaceSearch(
+          view,
+          gateways.queryGateway,
+          field.reference.queryId,
+          scope,
+          '',
+          null,
+          field.reference.eligibility,
+          parent ?? undefined,
+          undefined,
+          undefined,
+          joins,
+          byCode.slice(at, at + 50).map(({ thing }) => thing.recordId),
+        )
+      ).records)
+        coded.set(record.recordId, record);
+    for (const { thing, said: by } of byCode) {
+      const record = coded.get(thing.recordId);
+      if (!record) continue;
+      said.set(record.recordId, by);
+      records.push(record);
+    }
+    for (let page = 0; page < state.pages; page++) {
+      if (field.reference.within && !parent) break;
+      const result: Awaited<ReturnType<typeof workspaceSearch>> =
+        await (page === 0 && first ? first : named(cursor));
       let shown = result.records;
       if (details && detailSurface?.list && detailsContinue) {
         try {
@@ -2322,7 +2414,7 @@ async function editorResponse(
           detailsContinue = false;
         }
       }
-      records.push(...shown);
+      records.push(...shown.filter(({ recordId }) => !said.has(recordId)));
       cursor = result.nextCursor;
       queryContinues = result.hasMore && cursor !== null;
       if (!queryContinues) {
@@ -2337,7 +2429,10 @@ async function editorResponse(
       displayLimitReached: state.pages >= maximumLookupPages,
       nextCursor: cursor,
       names: namesOf(field, await apart(records)),
+      ...(said.size && { said }),
     };
+    if (!records.length && state.term)
+      (buffer.unknownCodes ??= new Map()).set(key, state.term);
     state.offered = new Set(records.map((record) => record.recordId));
     lookupReads.set(key, lookup);
     return lookup;
@@ -2390,6 +2485,82 @@ async function editorResponse(
     )
       return null;
     return record;
+  };
+  /** PARTNER-CODES-1: what this row names; the header where the row names no
+   * partner of its own. */
+  const namedBy = (draft: DraftRow): readonly LinkedRecord[] => {
+    const partners = new Set(
+      pinnedPartnerCodes(view.projections.surface.payload).map(
+        ({ partner }) => partner.entityId,
+      ),
+    );
+    if (!partners.size) return [];
+    const of = (row: DraftRow): readonly LinkedRecord[] =>
+      (row === buffer.header
+        ? // A link is chosen once, and named by the saved record from then on.
+          [...definition.headerFields, ...(definition.headerRelations ?? [])]
+        : lineInputFields
+      ).flatMap(({ fieldId, reference }) => {
+        const entityId =
+          reference &&
+          registeredSemanticQueryFromPinnedView(view, reference.queryId)
+            ?.sourceEntityId;
+        const recordId =
+          row.values[fieldId] ??
+          row.record?.relationLabels?.[fieldId]?.recordId;
+        return entityId &&
+          partners.has(entityId) &&
+          typeof recordId === 'string' &&
+          recordId
+          ? [{ entityId, recordId }]
+          : [];
+      });
+    const own = of(draft);
+    return own.length || draft === buffer.header ? own : of(buffer.header);
+  };
+  /** What was typed before and found nothing may be this partner's code for
+   * the one that was chosen now: one yes keeps it. */
+  const offerLearning = async (
+    draft: DraftRow,
+    field: SurfaceDocumentEditor['headerFields'][number],
+    record: SemanticRecordDto,
+  ): Promise<string> => {
+    const key = referenceKey(draft.id, field.fieldId);
+    const code = buffer.unknownCodes?.get(key);
+    buffer.unknownCodes?.delete(key);
+    delete buffer.learns;
+    if (!code) return '';
+    const offer = await learnOffer(
+      { view, company: scope, queries: gateways.queryGateway },
+      gateways.operationGateway,
+      {
+        entityId: record.entityId,
+        recordId: record.recordId,
+        label: referenceText(field, record).label,
+      },
+      namedBy(draft),
+      code,
+    ).catch(() => null);
+    if (!offer) return '';
+    buffer.learns = offer;
+    return `<div role="status" class="draft-note" data-learn-code><p>${h(offer.says)}</p><button form="draft-editor-form" class="secondary-action" name="draftAction" value="${LEARN_CODE}${offer.recordId}" formnovalidate>${h(offer.label)}</button></div>`;
+  };
+  const learnNow = async (recordId: string) => {
+    const offer = buffer.learns;
+    if (offer?.recordId !== recordId) {
+      buffer.notice = scanNote(
+        'That code was not kept: something else was chosen since.',
+      );
+      return;
+    }
+    try {
+      await learnCode(view, scope, gateways, offer);
+      delete buffer.learns;
+      buffer.notice = `<div role="status" class="draft-note draft-note--done" data-learned-code><p>${h(offer.done)}</p></div>`;
+    } catch (error) {
+      buffer.notice = warning(operationMessageRef(error), offer.label);
+      statusCode = 422;
+    }
   };
   /** A lookup that cannot be read now is dropped, never shown from before. */
   const dropLookup = (key: string) => {
@@ -2547,24 +2718,34 @@ async function editorResponse(
    * A line that reads its record waits until that record is there. */
   const suggestLinks = async (): Promise<boolean> => {
     let any = false;
+    /** The links of a saved record, which its draft does not hold. */
+    const aboveLinks = Object.fromEntries(
+      Object.entries(buffer.header.record?.relationLabels ?? {}).flatMap(
+        ([id, label]) => (label?.recordId ? [[id, label.recordId]] : []),
+      ),
+    );
     for (const [draft, fields, surfaceId] of [
-      [
-        buffer.header,
-        definition.headerRelations ?? [],
-        definition.headerFormSurfaceId,
-      ] as const,
+      [buffer.header, headerFields, definition.headerFormSurfaceId] as const,
       ...buffer.lines
         .filter((line) => !line.removed)
         .map(
           (line) =>
-            [line, lineRelationFields, definition.lineFormSurfaceId] as const,
+            [line, lineInputFields, definition.lineFormSurfaceId] as const,
         ),
     ]) {
       if (draft.record || !fields.length) continue;
+      const links = new Set(
+        (draft === buffer.header
+          ? (definition.headerRelations ?? [])
+          : lineRelationFields
+        ).map(({ fieldId }) => fieldId),
+      );
       const chosen = Object.fromEntries(
         fields.flatMap(({ fieldId }) => {
           const value = draft.values[fieldId];
-          return typeof value === 'string' && value ? [[fieldId, value]] : [];
+          return links.has(fieldId) && typeof value === 'string' && value
+            ? [[fieldId, value]]
+            : [];
         }),
       );
       const { operationId } = operationFor(
@@ -2572,22 +2753,37 @@ async function editorResponse(
         surfaceFor(surfaces, surfaceId),
         'create',
       );
-      for (const one of await gateways.operationGateway.suggestLinks(
+      for (const one of await gateways.operationGateway.suggestStarts(
         view,
         operationId,
-        chosen,
+        {
+          relations: chosen,
+          values: draft.values,
+          // CHOICE-MEMORY-1: a line goes by the record above as it is typed.
+          ...(draft === buffer.header
+            ? {}
+            : { above: { ...aboveLinks, ...buffer.header.values } }),
+        },
         scope,
       )) {
-        const field = fields.find(({ fieldId }) => fieldId === one.relationId);
+        const { fieldId } = one;
+        const field = fields.find((each) => each.fieldId === fieldId);
         if (
           !field ||
-          draft.leftEmpty?.has(one.relationId) ||
-          draft.suggested?.has(one.relationId) ||
-          !(await readSelectable(field, one.recordId, draft).catch(() => null))
+          field.presentation?.kind === 'derived' ||
+          unseenIn(draft, fieldId) ||
+          draft.leftEmpty?.has(fieldId) ||
+          draft.suggested?.has(fieldId) ||
+          (one.link &&
+            !(await readSelectable(field, String(one.value), draft).catch(
+              () => null,
+            )))
         )
           continue;
-        draft.values[one.relationId] = one.recordId;
-        (draft.suggested ??= new Map()).set(one.relationId, one.from);
+        draft.values[fieldId] = one.value;
+        (draft.suggested ??= new Map()).set(fieldId, proposalNote(one));
+        // Emptied after it was seen, it stays empty.
+        if (one.told) (draft.remembered ??= new Map()).set(fieldId, one.value);
         any = true;
       }
     }
@@ -3054,6 +3250,8 @@ async function editorResponse(
         nextGeneration(key);
         await applyDerived(draft, field.fieldId, record, new Set(), previous);
         buffer.focus = controlId(rowId, field.fieldId);
+        const learns = await offerLearning(draft, field, record);
+        if (learns) buffer.notice = learns;
       } catch (error) {
         buffer.notice = referenceWarning(error, field.label);
         statusCode = 422;
@@ -3584,6 +3782,7 @@ async function editorResponse(
         !!field.reference!.create &&
         (await createOffered(field.reference!.create)),
       noun: field.label,
+      beside: besideOffer(view, takesOf(field), field.fieldId),
       takes: takesOf(field),
       generation: buffer.generations.get(key) ?? 0,
       seq: buffer.seqs.get(key) ?? 0,
@@ -4012,7 +4211,10 @@ async function editorResponse(
           await fieldParts(draft, declared.fieldId),
           await takenNote(draft, declared, record!, previous),
         );
-      return answer(await fieldParts(draft, declared.fieldId));
+      return answer(
+        await fieldParts(draft, declared.fieldId),
+        record ? await offerLearning(draft, declared, record) : '',
+      );
     }
     // verb === 'create'
     const create = declared.reference?.create;
@@ -4362,6 +4564,8 @@ async function editorResponse(
                 );
             } else if (submission.draftAction === UNDO_SCAN) {
               undoScan();
+            } else if (submission.draftAction?.startsWith(LEARN_CODE)) {
+              await learnNow(submission.draftAction.slice(LEARN_CODE.length));
             } else if (submission.draftAction?.startsWith(LIST_NUMBERS)) {
               const line = findRow(
                 submission.draftAction.slice(LIST_NUMBERS.length),
@@ -4893,7 +5097,7 @@ async function editorResponse(
       const from = draft.values[field.fieldId]
         ? draft.suggested?.get(field.fieldId)
         : undefined;
-      return `${from ? ` <strong data-suggested>${h(suggestedFrom(from))}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
+      return `${from ? ` <strong data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
         view,
         field.fieldId,
         field.label,
@@ -5398,6 +5602,17 @@ export function linkedFollowUpDoor(
   }.</p>`;
 }
 
+/** What stays empty on a new row: ticked, or a proposal that was emptied. */
+const leftEmptyIn = (row: DraftRow): readonly string[] =>
+  [
+    ...new Set([
+      ...(row.leftEmpty ?? []),
+      ...[...(row.remembered?.keys() ?? [])].filter(
+        (id) => row.values[id] === undefined || !String(row.values[id] ?? ''),
+      ),
+    ]),
+  ].sort();
+
 export function captureDraftFields(
   row: DraftRow,
   fields: SurfaceDocumentEditor['headerFields'],
@@ -5718,8 +5933,11 @@ function plan(
             ? { [operation.systemInputArgumentKey]: buffer.scope }
             : {}),
           ...(Object.keys(relations).length ? { relations } : {}),
-          ...(row.leftEmpty?.size
-            ? { [LEFT_EMPTY_INPUT]: [...row.leftEmpty].sort() }
+          ...(leftEmptyIn(row).length
+            ? { [LEFT_EMPTY_INPUT]: leftEmptyIn(row) }
+            : {}),
+          ...(row.remembered?.size
+            ? { [PROPOSED_INPUT]: Object.fromEntries(row.remembered) }
             : {}),
         };
     if (

@@ -26,6 +26,7 @@ import {
   runLogicBlockIsolate,
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import { IDLE_LOADERS, idleDesign } from '../helpers/company-code-fixture.js';
+import '../helpers/company-code-here.js';
 
 /** As every block reads the catalogue. */
 const sourcesOf = (design: unknown) => {

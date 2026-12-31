@@ -7,7 +7,9 @@ import {
   MADE_PLAN_SOURCE,
   TO_ORDER_SOURCE,
 } from '../../packages/canonical-model/src/buying-needs-source.js';
+import { expectedSourceIds } from '../../packages/canonical-model/src/expected-source.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { DREAMS, OUTLOOK } from './expected.js';
 import {
   changed,
   entity,
@@ -62,7 +64,7 @@ export function withBuyingList(
     { kind: 'changeSet', patches: [...members(change), ...members(list)] },
   ];
 }
-type Buying = 'order' | 'plan';
+type Buying = 'order' | 'plan' | 'expected' | 'misses' | 'dreams';
 const LISTS = {
   order: {
     source: TO_ORDER_SOURCE,
@@ -70,6 +72,35 @@ const LISTS = {
     button: 'Order',
     asks: ['supplier', 'quantity', 'price', 'currency'],
     once: ['place', 'expected'],
+    // The query beneath the list is that of the orders.
+    over: ORDER,
+  },
+  // DEMAND-1: what is likely to come, kept by its own button.
+  expected: {
+    source: expectedSourceIds(entity(OUTLOOK)).things,
+    surface: 'custom_what_is_likely_to_come',
+    button: 'Keep as expected',
+    asks: [],
+    once: [],
+    over: OUTLOOK,
+  },
+  // DEMAND-1: a plan that is only tried, and comes true.
+  dreams: {
+    source: expectedSourceIds(entity(OUTLOOK)).plans,
+    surface: 'custom_plans_to_try',
+    button: 'Take it over',
+    asks: [],
+    once: [],
+    over: DREAMS,
+  },
+  // DEMAND-1: how far off the numbers were, taken as the spare amount.
+  misses: {
+    source: expectedSourceIds(entity(OUTLOOK)).misses,
+    surface: 'custom_how_far_off',
+    button: 'Take as spare amount',
+    asks: ['spare'],
+    once: [],
+    over: OUTLOOK,
   },
   plan: {
     source: MADE_PLAN_SOURCE,
@@ -77,6 +108,7 @@ const LISTS = {
     button: 'Make the drafts',
     asks: ['quantity', 'supplier', 'price', 'currency'],
     once: ['place', 'madeAt', 'expected'],
+    over: ORDER,
   },
 } as const;
 /** What stands under each heading of a row of the list. */
@@ -107,9 +139,8 @@ export function buyingPages(w: World, pool: Pool, what: Buying = 'order') {
     COMPANY,
   );
   const url = at(`${own.surface}_list`);
-  // The query beneath the list is that of the orders.
   url.searchParams.set(
-    `${ns}parameter.${ORDER}_list_legal_entity_scope`,
+    `${ns}parameter.${own.over}_list_legal_entity_scope`,
     COMPANY,
   );
   /** The name a box has on the page, by the question and the item. */

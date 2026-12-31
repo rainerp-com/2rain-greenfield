@@ -1,5 +1,5 @@
 /**
- * AI-BASE-1: the limits a company sets on its AI (migration 0409), and the
+ * AI-BASE-1: the limits a company sets on its AI (migration 0422), and the
  * gateway's receipt of a deed, looked up by its key.
  *
  * What a limit means is said in `run-rights.ts`; that only an owner of the
@@ -8,11 +8,11 @@
 import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 
-import {
-  CONFIRMATION_CLASSES,
-  type ConfirmationClass,
-} from '../../operations-agent/src/risk.js';
-import type { AiLimit } from '../../operations-agent/src/run-rights.js';
+import { CONFIRMATION_CLASSES } from '../../operations-agent/src/risk.js';
+import type {
+  AiLimit,
+  LimitedKind,
+} from '../../operations-agent/src/run-rights.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   withWorkflowTransaction,
@@ -27,6 +27,9 @@ interface LimitRow {
   readonly onlyAlone: boolean;
   readonly currency: string | null;
   readonly amount: string | null;
+  readonly steps: readonly string[] | null;
+  readonly goesBy: string | null;
+  readonly stepsThen: readonly string[] | null;
 }
 
 async function limitsOf(client: PoolClient, companyId: string) {
@@ -36,7 +39,7 @@ async function limitsOf(client: PoolClient, companyId: string) {
   );
   return rows[0]!.limits.map((row): AiLimit => ({
     limitId: row.limitId,
-    kinds: (row.kinds as readonly ConfirmationClass[] | null) ?? 'all',
+    kinds: (row.kinds as readonly LimitedKind[] | null) ?? 'all',
     recordTypeIds: row.recordTypeIds ?? 'all',
     how: row.how === 'ask' ? 'ask' : 'never',
     when: row.onlyAlone ? 'nobodyThere' : 'always',
@@ -44,6 +47,9 @@ async function limitsOf(client: PoolClient, companyId: string) {
       row.currency === null || row.amount === null
         ? null
         : { currency: row.currency, amount: BigInt(row.amount) },
+    ...(row.steps && { steps: row.steps }),
+    ...(row.goesBy !== null && { goesBy: row.goesBy }),
+    ...(row.stepsThen && { stepsThen: row.stepsThen }),
   }));
 }
 
@@ -92,11 +98,16 @@ export class AgentLimitsOfPerson {
     how,
     when,
     above,
+    steps,
+    goesBy,
+    stepsThen,
   }: AiLimit): Promise<string> {
     // A kind that does not exist would be a limit that never holds.
     if (
       kinds !== 'all' &&
-      !kinds.every((kind) => CONFIRMATION_CLASSES.includes(kind))
+      !kinds.every(
+        (kind) => kind === 'askPerson' || CONFIRMATION_CLASSES.includes(kind),
+      )
     )
       throw new Error('a limit needs a kind of deed that there is');
     return withTrustedRequestTransaction(
@@ -104,7 +115,7 @@ export class AgentLimitsOfPerson {
       this.person,
       async (client) => {
         const { rows } = await client.query<{ id: string }>(
-          'SELECT platform.agent_limit_add($1,$2,$3,$4,$5,$6,$7,$8) AS id',
+          'SELECT platform.agent_limit_add($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS id',
           [
             this.companyId,
             limitId,
@@ -114,6 +125,9 @@ export class AgentLimitsOfPerson {
             when === 'nobodyThere',
             above?.currency ?? null,
             above?.amount.toString() ?? null,
+            steps ?? null,
+            goesBy ?? null,
+            stepsThen ?? null,
           ],
         );
         return rows[0]!.id;

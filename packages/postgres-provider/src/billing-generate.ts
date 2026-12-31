@@ -1,4 +1,8 @@
-import { agreedTotalOf, lockCovers } from './bill-rules-read.js';
+import {
+  agreedTotalOf,
+  lockCovers,
+  mayAgreeATotal,
+} from './bill-rules-read.js';
 import { BILL_RULE_WORDS } from '../../canonical-model/src/bill-rules.js';
 import {
   noteListCharges,
@@ -108,7 +112,7 @@ import {
 import { calledOffSince } from '../../canonical-model/src/called-off.js';
 import { byLineName } from '../../canonical-model/src/billing-together.js';
 import { declaredPlan } from '../../canonical-model/src/billing-normalization.js';
-import { readsOnce } from './charge-page.js';
+import { pageSetRead, readsOnce } from './charge-page.js';
 import { mayReadRhythm, rhythmSaidWords } from './billing-rhythm.js';
 import type {
   PostgresCapabilityOperationExecutorContext,
@@ -124,18 +128,20 @@ import {
   type LetGoLine,
   type WaivedAsk,
 } from '../../canonical-model/src/let-go.js';
-import { letGoLines } from './let-go.js';
+import { letGoLines, letGoOnPage } from './let-go.js';
 import {
+  billedForEarlier,
   chargeBalance,
   correctedUse,
   datesCorrected,
   handMark,
+  leftOf,
   notBilledAgain,
   standingOf,
   type Standing,
 } from './billing-corrected.js';
 import {
-  creditedOnLines,
+  creditNotesOn,
   creditsByLine,
   endedStillTooMuch,
   stillTooMuch,
@@ -204,6 +210,11 @@ import {
   unusedTimeWords,
   type RatedShare,
   type RatedTime,
+  BY_HAND_UNSEEN,
+  CHARGED_AGAIN_UNSEEN,
+  CREDITED_BESIDE_UNSEEN,
+  NEVER_OUT_UNSEEN,
+  neverOutDraftUnseen,
   OVER_BILLED_UNSEEN,
 } from '../../customization/src/rate-price-words.js';
 import { ratePlanDigest } from './billing-terms.js';
@@ -307,6 +318,45 @@ const claimsOf = (
   at: new Map(lines.map((line) => [line.lineId, Number(line.lineRevision)])),
 });
 
+/** `suppliedLineStates` of some lines; the rows of a page ask together. */
+async function suppliedOnPage(
+  o: Pick<
+    ChargeReviewReads,
+    'storage' | 'issued' | 'tenantScope' | 'onClient' | 'view'
+  >,
+  lines: Parameters<typeof claimsOf>[1],
+): ReturnType<typeof suppliedLineStates> {
+  const keyOf = (line: (typeof lines)[number]) =>
+    `${line.lineId} ${String(line.lineRevision)}`;
+  const found = await pageSetRead(
+    `supplied-lines:${o.issued.item.entityId}`,
+    lines.map(keyOf),
+    async (keys) => {
+      const asked = keys.map((key) => {
+        const [lineId, lineRevision] = key.split(' ') as [string, string];
+        return { lineId, lineRevision: Number(lineRevision) };
+      });
+      const states = await o.onClient((client) =>
+        suppliedLineStates(
+          client,
+          o.storage,
+          o.issued,
+          o.tenantScope,
+          asked.map((line) => line.lineId),
+          claimsOf(o.view, asked),
+        ),
+      );
+      return new Map(
+        asked.flatMap((line) => {
+          const state = states.get(line.lineId);
+          return state ? [[keyOf(line), state] as const] : [];
+        }),
+      );
+    },
+  );
+  return new Map([...found].map(([key, state]) => [key.split(' ')[0]!, state]));
+}
+
 /** A charge of the record, as stored, under the plan that drafted it. */
 export type StoredCharge = StoredCoverage['lines'][number] & {
   readonly planId: string;
@@ -392,16 +442,7 @@ export async function refuseChargedBefore(
   const unsent = stored.filter(
     (line) => !line.released && !line.issued && onIt.has(line.documentId),
   );
-  const states = await o.onClient((client) =>
-    suppliedLineStates(
-      client,
-      o.storage,
-      o.issued,
-      o.tenantScope,
-      unsent.map((line) => line.lineId),
-      claimsOf(o.view, unsent),
-    ),
-  );
+  const states = await suppliedOnPage(o, unsent);
   /** A draft line that can still be sent as it was drafted. */
   const sendable = (charge: StoredCharge) => {
     const now = states.get(charge.lineId);
@@ -617,7 +658,7 @@ type BilledEntity = StorageTargetPayloadV1['entities'][number];
  * billing.sourceChanged; a blank value is `null` (refused where supplied).
  */
 async function draftLineClassifications(
-  client: PoolClient,
+  onClient: ChargeReviewReads['onClient'],
   declared: DraftLines,
   entity: BilledEntity,
   at: readonly [string, string, string, string, number],
@@ -644,16 +685,8 @@ async function draftLineClassifications(
       if (!column) throw unbound();
       return `${identifier(column.physicalName)}::text`;
     });
-    const row = await withModuleRuntimeRole(client, () =>
-      client.query<{ values: (string | null)[] }>(
-        `SELECT ARRAY[${columns.join(',')}] AS values FROM ${fulfillmentTable(entity)}
-          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-            AND ${identifier(entity.legalEntity!.column)}=$4 AND revision=$5 AND archived_at IS NULL`,
-        [...at],
-      ),
-    );
-    const values = row.rows[0]?.values;
-    if (row.rowCount !== 1 || !values) refused('billing.sourceChanged');
+    const values = await storedValuesOf(onClient, entity, columns, at);
+    if (!values) refused('billing.sourceChanged');
     fields.forEach((fieldId, k) => {
       const value = values[k] ?? null;
       stored.set(fieldId, value === '' ? null : value);
@@ -673,6 +706,47 @@ async function draftLineClassifications(
       ...(code && 'kind' in code && { taxKind: code.kind }),
     };
   };
+}
+/** Some columns of a record as text, at one revision, while it is not archived;
+ * undefined when it does not stand like that. The rows of a page ask together. */
+async function storedValuesOf(
+  onClient: ChargeReviewReads['onClient'],
+  entity: BilledEntity,
+  columns: readonly string[],
+  [tenantId, environmentId, recordId, company, revision]: readonly [
+    string,
+    string,
+    string,
+    string,
+    number,
+  ],
+): Promise<readonly (string | null)[] | undefined> {
+  const key = `${recordId.toLowerCase()} ${String(revision)}`;
+  const found = await pageSetRead(
+    `stored-values:${entity.entityId}:${company}:${columns.join()}`,
+    [key],
+    async (keys) => {
+      const asked = keys.map((one) => one.split(' '));
+      const { rows } = await onClient((client) =>
+        withModuleRuntimeRole(client, () =>
+          client.query<{ key: string; values: (string | null)[] }>(
+            `SELECT record_id::text || ' ' || revision::text AS key, ARRAY[${columns.join(',')}] AS values FROM ${fulfillmentTable(entity)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.legalEntity!.column)}=$3
+                AND (record_id,revision) IN (SELECT * FROM unnest($4::uuid[],$5::bigint[])) AND archived_at IS NULL`,
+            [
+              tenantId,
+              environmentId,
+              company,
+              asked.map(([id]) => id),
+              asked.map(([, at]) => at),
+            ],
+          ),
+        ),
+      );
+      return new Map(rows.map((row) => [row.key, row.values]));
+    },
+  );
+  return found.get(key);
 }
 const iso = (value: string | null) =>
   value === null ? null : new Date(value).toISOString();
@@ -924,18 +998,35 @@ export interface ChargeReviewReads {
   /** Asks what is not billed whatever the stage: the warning before a record
    * leaves its last billed stage. Generate never sets it. */
   readonly anyStage?: boolean;
+  /** Whether who reads the answer may read the invoices and their lines, or each
+   * text is judged by that later. Without it no refusal and no note names what
+   * is on them. */
+  readonly invoicesSeen: boolean;
   /** Asked before the charges are worked out; a page of many records may
    * refuse here once its time is used up. */
   readonly admit?: () => Promise<void>;
 }
 
+type ChargeStopReads = Pick<
+  ChargeReviewReads,
+  | 'view'
+  | 'storage'
+  | 'entity'
+  | 'company'
+  | 'recordId'
+  | 'expectedRevision'
+  | 'tenantScope'
+  | 'precondition'
+  | 'anyStage'
+  | 'onClient'
+>;
 /**
  * Whether a record as it stands now may be charged at all: the first sentence
  * of these stops the review of its charges, so Generate, its preview, the
  * charge so far, "Ready to bill" and its press all get the same answer.
  */
 const CHARGE_STOPS: readonly ((
-  o: ChargeReviewReads,
+  o: ChargeStopReads,
 ) => Promise<string | null>)[] = [stageStop, agreedStop];
 /**
  * BOOKED-STAGES-1 (review B2): the record's stage. Generate reads it in its own
@@ -945,35 +1036,31 @@ const CHARGE_STOPS: readonly ((
  * got there first. Every route to Generate, its preview included, runs through
  * here. A read that asks what an amount would be (`anyStage`) is not stopped.
  */
-async function stageStop(o: ChargeReviewReads): Promise<string | null> {
+async function stageStop(o: ChargeStopReads): Promise<string | null> {
   const limit = chargeStagesOf(o.precondition);
   if (limit === null || o.anyStage) return null;
   const column = o.entity.columns.find(
     (c) => c.canonicalFieldId === limit?.fieldId,
   );
   if (!column) throw unbound();
-  const row = await o.onClient((client) =>
-    withModuleRuntimeRole(client, () =>
-      client.query<{ stage: string | null }>(
-        `SELECT ${identifier(column.physicalName)}::text AS stage FROM ${fulfillmentTable(o.entity)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-          AND ${identifier(o.entity.legalEntity!.column)}=$4 AND revision=$5 AND archived_at IS NULL`,
-        [
-          o.tenantScope.tenantId,
-          o.tenantScope.environmentId,
-          o.recordId,
-          o.company,
-          o.expectedRevision,
-        ],
-      ),
-    ),
+  const values = await storedValuesOf(
+    o.onClient,
+    o.entity,
+    [`${identifier(column.physicalName)}::text`],
+    [
+      o.tenantScope.tenantId,
+      o.tenantScope.environmentId,
+      o.recordId,
+      o.company,
+      o.expectedRevision,
+    ],
   );
-  if (row.rowCount !== 1) refused('billing.sourceChanged');
+  if (!values) refused('billing.sourceChanged');
   const stopped = chargeStageRefusal(
     o.view,
     o.entity.entityId,
     o.precondition,
-    row.rows[0]!.stage,
+    values[0]!,
   );
   return stopped ? stopped.sentence : null;
 }
@@ -981,7 +1068,8 @@ async function stageStop(o: ChargeReviewReads): Promise<string | null> {
  * STAGE-BILLS-1: a record with an agreed total owes that total and what is
  * extra to it, never its charges as well, whichever button or list asks.
  */
-async function agreedStop(o: ChargeReviewReads): Promise<string | null> {
+async function agreedStop(o: ChargeStopReads): Promise<string | null> {
+  if (!mayAgreeATotal(o.view, o.entity.entityId)) return null;
   const total = await o.onClient((client) =>
     withModuleRuntimeRole(client, () =>
       agreedTotalOf(
@@ -1000,7 +1088,7 @@ export const stoppedSentence = (error: unknown): string | null =>
 export const isChargeStopped = (error: unknown): boolean =>
   stoppedSentence(error) !== null;
 export async function refuseStoppedCharge(
-  o: ChargeReviewReads,
+  o: ChargeStopReads,
   stops = CHARGE_STOPS,
 ): Promise<void> {
   for (const stop of stops) {
@@ -1054,34 +1142,26 @@ export async function reviewChargeBinding(
     scope: { ...tenantScope, company },
   };
   const creditedOf = (lines: StoredCoverage['lines']) =>
-    o.onClient((client) =>
-      creditedOnLines(
-        client,
-        storage,
-        reads.operations,
-        reads.scope,
-        item.entityId,
-        lines.map((l) => l.lineId),
-      ),
-    );
+    creditNotesOn(
+      o.onClient,
+      reads,
+      item.entityId,
+      lines.map((l) => l.lineId),
+    ).then((notes) => notes.reduce((sum, { cents }) => sum + cents, 0n));
   /** What of some bookings stands on issued invoices, whoever billed it. */
   const standingOn = (
     lines: StoredCoverage['lines'],
     bookings: readonly string[],
   ) =>
-    o.onClient((client) =>
-      standingOf(
-        client,
-        reads,
-        issued,
-        lines.filter((l) => l.issued && !l.released),
-        bookings.map((id) => handMark(id, plan.id)),
-        [...new Set(all.lines.map((l) => l.counterpartyId))],
-        { entityId: entity.entityId, recordId },
-      ),
+    standingOf(
+      o.onClient,
+      reads,
+      issued,
+      lines.filter((l) => l.issued && !l.released),
+      bookings.map((id) => handMark(id, plan.id)),
+      [...new Set(all.lines.map((l) => l.counterpartyId))],
+      { entityId: entity.entityId, recordId },
     );
-  const leftOf = (one: Standing) =>
-    BigInt(one.issued) + BigInt(one.byHand) - sumOf(one.credits);
   const sumOf = (lines: readonly { readonly cents: string }[]) =>
     lines.reduce((sum, line) => sum + BigInt(line.cents), 0n);
   const money = (cents: bigint) => `${plan.currency} ${centsText(cents)}`;
@@ -1089,16 +1169,7 @@ export async function reviewChargeBinding(
     const standing = await standingOn(all.lines, told.earlier);
     const left = leftOf(standing);
     const drafted = all.lines.filter((l) => !l.issued && !l.released);
-    const now = await o.onClient((client) =>
-      suppliedLineStates(
-        client,
-        storage,
-        issued,
-        tenantScope,
-        drafted.map((l) => l.lineId),
-        claimsOf(view, drafted),
-      ),
-    );
+    const now = await suppliedOnPage(o, drafted);
     const onDraft = drafted.filter((l) => {
       const state = now.get(l.lineId);
       return state && !state.archived && !state.documentArchived;
@@ -1107,11 +1178,13 @@ export async function reviewChargeBinding(
       'billing.neverHandedOver',
       'Billing found only a hand-over that was taken back',
       (left > 0n
-        ? `It was never handed over. ${money(left)} is billed: ${creditWords(left, standing, plan.currency)}`
+        ? o.invoicesSeen
+          ? `It was never handed over. ${money(left)} is billed: ${creditWords(left, standing, plan.currency)}`
+          : NEVER_OUT_UNSEEN
         : `It was never handed over, so there is nothing to charge.${standing.credits.length ? ' What was billed was credited.' : ''}`) +
         // SEVERAL-UNITS-1: its line comes off the draft of the others by itself.
         (onDraft.length && !billedWithin(plan)
-          ? ` A draft invoice made on ${wallTime(onDraft[0]!.suppliedAt, b.agreedInterval!.zone)} still asks ${money(sumOf(onDraft))} for it and can no longer be issued: archive that draft, its lines first.`
+          ? ` ${o.invoicesSeen ? `A draft invoice made on ${wallTime(onDraft[0]!.suppliedAt, b.agreedInterval!.zone)} still asks ${money(sumOf(onDraft))} for it and can no longer be issued: archive that draft, its lines first.` : neverOutDraftUnseen(wallTime(onDraft[0]!.suppliedAt, b.agreedInterval!.zone))}`
           : ''),
     );
   }
@@ -1128,9 +1201,16 @@ export async function reviewChargeBinding(
       }
     : all;
   const reminder =
-    told?.earlier.length && all.lines.length
-      ? await standingOn(earlier, told.earlier)
-      : null;
+    told &&
+    (await billedForEarlier(
+      o.onClient,
+      reads,
+      issued,
+      { entityId: entity.entityId, recordId },
+      plan,
+      all.lines,
+      told,
+    ));
   // RATE-START-1 B3: before any price is looked up, so the refusal is this one
   // and not a price that is missing under the earlier form.
   // EARLY-OUT-1: nor time counted from the other kind of start.
@@ -1158,16 +1238,7 @@ export async function reviewChargeBinding(
       : []
     ).map((line) => line.lineId),
   );
-  const states = await o.onClient((client) =>
-    suppliedLineStates(
-      client,
-      storage,
-      issued,
-      tenantScope,
-      stored.lines.map((line) => line.lineId),
-      claimsOf(view, stored.lines),
-    ),
-  );
+  const states = await suppliedOnPage(o, stored.lines);
   // The quote under the caller's grants; then the review, first to
   // read the current fence, then against the coverage it implies.
   // Fix round 2 R3: the start the issued charges were worked out
@@ -1240,14 +1311,17 @@ export async function reviewChargeBinding(
   // BILLING-SUPPLY-SEAM: what each component's line carries now, from
   // the plan by stable ID or from the billed record's STORED field at
   // the reviewed revision (never the request or the quote result).
-  const classify = await o.onClient((client) =>
-    draftLineClassifications(client, drafts.lines ?? [], entity, [
+  const classify = await draftLineClassifications(
+    o.onClient,
+    drafts.lines ?? [],
+    entity,
+    [
       tenantScope.tenantId,
       tenantScope.environmentId,
       recordId,
       company,
       current.revision,
-    ]),
+    ],
   );
   const roleDeclared = item.posting?.counterRole.lineRoleFieldId !== undefined;
   // CREDIT-AHEAD-1: what the button's issued credits took back of a line counts
@@ -1259,19 +1333,17 @@ export async function reviewChargeBinding(
   const givesBack = mayGiveTimeBack(plan);
   const credits: LineCredits =
     givesBack || told?.again !== undefined
-      ? await o.onClient((client) =>
-          creditsByLine(
-            client,
-            reads,
-            {
-              invoiceEntityId: item.entityId,
-              entityId: entity.entityId,
-              recordId,
-              givesBack,
-              again: told?.again,
-            },
-            stored.lines,
-          ),
+      ? await creditsByLine(
+          o.onClient,
+          reads,
+          {
+            invoiceEntityId: item.entityId,
+            entityId: entity.entityId,
+            recordId,
+            givesBack,
+            again: told?.again,
+          },
+          stored.lines,
         )
       : new Map();
   const ahead = givesBack ? credits : undefined;
@@ -1361,14 +1433,10 @@ export async function reviewChargeBinding(
    * told they count nothing: what the other bills are too high is then sure,
    * and what is left to bill is not, so none of it is drafted (`untold`). */
   const issuedNow = stored.lines.filter((l) => l.issued && !l.released);
-  const letGo = issuedNow.length
-    ? await o.onClient((client) =>
-        letGoLines(
-          client,
-          issuedNow.map((l) => l.lineId),
-        ),
-      )
-    : new Map<string, LetGoLine>();
+  const letGo = await letGoOnPage(
+    o.onClient,
+    issuedNow.map((l) => l.lineId),
+  );
   const waived: WaivedAsk | undefined = letGo.size
     ? {
         lines: liveCoverage(pinned, current).live.map((line) => ({
@@ -1417,14 +1485,12 @@ export async function reviewChargeBinding(
       ? { ...told, id: told.corrected, booked: told.booked }
       : // LOST-UNIT-1B: the agreed dates end with the loss, as if put right.
         first.evidence.noMinimum ||
-          (await o.onClient((client) =>
-            datesCorrected(
-              client,
-              view,
-              reads.scope,
-              { entityId: entity.entityId, recordId },
-              plan,
-            ),
+          (await datesCorrected(
+            o.onClient,
+            view,
+            reads.scope,
+            { entityId: entity.entityId, recordId },
+            plan,
           ))
         ? { id: recordId, booked: null, out: false, exchanged: false }
         : null;
@@ -1467,6 +1533,7 @@ export async function reviewChargeBinding(
         notTakenUp(componentId) > 0n &&
         lines.some((line) => line.componentId === componentId),
     );
+    if (again.length && !o.invoicesSeen) return CHARGED_AGAIN_UNSEEN;
     return again.length
       ? `${money(again.reduce((sum, [id]) => sum + notTakenUp(id), 0n))} of the ${money(again.reduce((sum, [, one]) => sum + one.billed, 0n))} billed for the hand-over that was taken back was credited, so that time is charged again. If any of it was goodwill, change the amount on the draft.`
       : undefined;
@@ -1482,11 +1549,9 @@ export async function reviewChargeBinding(
         if (!creditDrafts.some((one) => one.recordId === recordId))
           creditDrafts.push({ entityId, recordId });
     };
-    if (reminder && leftOf(reminder) > 0n) {
-      named(reminder);
-      said.push(
-        `${money(leftOf(reminder))} is billed for an earlier booking of this record whose hand-over was taken back: ${creditWords(leftOf(reminder), reminder, plan.currency)}`,
-      );
+    if (reminder) {
+      named(reminder.standing);
+      said.push(reminder.words);
     }
     const standing =
       corrected && (await standingOn(stored.lines, [corrected.id]));
@@ -1513,6 +1578,14 @@ export async function reviewChargeBinding(
           again: told?.again,
           booked: corrected.booked,
           byNow: corrected.out,
+          // DATES-CREDIT-2: at the prices of the charge it is about to make, as
+          // the form asks them: a draft from before a change counts no more.
+          asCharged: () =>
+            Promise.resolve({
+              since: told?.since,
+              again: told?.again,
+              cursor: current.cursor,
+            }),
         }),
       (period) =>
         periodInWords(b.agreedInterval!.zone, {
@@ -1768,7 +1841,11 @@ export async function reviewChargeBinding(
       /** PAUSE-RENT-1: a credit beside down time, which no bill counts; after a
        * correction the one sum counts it. */
       creditedBeside:
-        twice > 0n && !corrected ? creditedBesidePauseWords(twice) : undefined,
+        twice > 0n && !corrected
+          ? o.invoicesSeen
+            ? creditedBesidePauseWords(twice)
+            : CREDITED_BESIDE_UNSEEN
+          : undefined,
     };
   };
   await o.admit?.();
@@ -2568,6 +2645,45 @@ function lineRefused(error: unknown, name: string): unknown {
   );
 }
 
+/** DATES-CREDIT-2: what is invoiced too much, or still to be billed by hand, for
+ * a person who may not read the invoices: no amount and no paper. */
+const withoutInvoices = ({
+  overBilled,
+  byHand,
+}: {
+  readonly overBilled: string | undefined;
+  readonly byHand: string | undefined;
+}) => ({
+  overBilled: overBilled && OVER_BILLED_UNSEEN,
+  byHand: byHand && BY_HAND_UNSEEN,
+});
+
+/** What a press that is a step of another action says of one rule, and in
+ * place of it to a person who may not read the invoices: each sentence its own,
+ * so nobody reads that too much is billed where something is still to be billed.
+ * That a minimum is not charged names no amount and no invoice. */
+export const pressedWords = (
+  {
+    overBilled,
+    byHand,
+    minimum,
+  }: {
+    readonly overBilled: string | undefined;
+    readonly byHand: string | undefined;
+    readonly minimum: string | undefined;
+  },
+  line: string | null,
+): readonly { readonly text: string; readonly plain: string }[] =>
+  [
+    [overBilled, OVER_BILLED_UNSEEN],
+    [byHand, BY_HAND_UNSEEN],
+    [minimum, minimum],
+  ].flatMap(([words, plain]) =>
+    words === undefined || plain === undefined
+      ? []
+      : [{ text: line === null ? words : `${line}: ${words}`, plain }],
+  );
+
 /** The lines taken off, on the first invoice that is written. */
 const withTaken = <Invoice extends { readonly withdraw: readonly string[] }>(
   invoices: readonly (Invoice & {
@@ -2799,10 +2915,15 @@ function generateExecutor(
         ctx.queryGateway,
         company,
         [
+          issued.item.entityId,
           issued.item.lines!.entityId,
           ...family.lines.map((table) => table.entity.entityId),
         ],
       );
+      const invoicesReadable = [
+        issued.item.entityId,
+        issued.item.lines!.entityId,
+      ].every((type) => linesReadable.has(type));
       const mutation = new PostgresTrustService(
         ctx.pool,
       ).executeIdempotentAcceptedMutation(
@@ -3019,6 +3140,7 @@ function generateExecutor(
             tenantScope,
             days: true,
             saysRhythm: true,
+            invoicesSeen: invoicesReadable,
             precondition: r.definition.precondition,
             onClient: (run) => run(client),
           });
@@ -3041,7 +3163,11 @@ function generateExecutor(
             recordId: one.recordId,
             lines: openLines(all.slice(at, (at += one.plans.length))),
           }));
-          const leftOut: { name: string; why: string; entityId: string }[] = [];
+          const leftOut: {
+            name: string;
+            why: string;
+            about: readonly string[];
+          }[] = [];
           /** What keeps a list or a run from billing a record or a line. */
           let known: Promise<ReadonlyMap<string, PageFact>> | undefined;
           const factsOf = async () => {
@@ -3280,7 +3406,7 @@ function generateExecutor(
                 leftOut.push({
                   name: names.get(m.recordId)!,
                   why: NOT_HANDED_OVER,
-                  entityId: m.entity.entityId,
+                  about: [m.entity.entityId],
                 });
             } catch (error) {
               if (m.line === undefined) throw error;
@@ -3293,7 +3419,18 @@ function generateExecutor(
               if (why === null) throw lineRefused(error, name);
               // It holds up nobody: what stands of it on a draft comes off,
               // and it is named.
-              leftOut.push({ name, why, entityId: m.entity.entityId });
+              leftOut.push({
+                name,
+                why,
+                // What such a refusal says of the invoices is for who may read
+                // them, whoever reads this note later.
+                about: [
+                  m.entity.entityId,
+                  ...(invoicesReadable && error instanceof BillingReviewRefusal
+                    ? [issued.item.entityId, issued.item.lines!.entityId]
+                    : []),
+                ],
+              });
               const standing = openLines(stored);
               if (!standing.length) continue;
               await refuseHeld(m).catch((held: unknown) => {
@@ -3324,6 +3461,7 @@ function generateExecutor(
               inReadingOrder(reviews).flatMap(({ m, charges }) =>
                 charges.map((charge) => ({
                   ...charge,
+                  ...(!invoicesReadable && withoutInvoices(charge)),
                   ...(m.line !== undefined && {
                     line: names.get(m.recordId)!,
                   }),
@@ -3364,13 +3502,10 @@ function generateExecutor(
           const status = drafting.length ? 'draft' : 'nothingDue';
           // Of a line of the record, with its name.
           const told = reviews.flatMap(({ m, charges }) =>
-            charges.flatMap(({ overBilled, byHand, minimum }) =>
-              [overBilled, byHand, minimum].flatMap((words) =>
-                words === undefined
-                  ? []
-                  : m.line === undefined
-                    ? [words]
-                    : [`${names.get(m.recordId)!}: ${words}`],
+            charges.flatMap((charge) =>
+              pressedWords(
+                charge,
+                m.line === undefined ? null : names.get(m.recordId)!,
               ),
             ),
           );
@@ -3875,17 +4010,16 @@ function generateExecutor(
                 leftOut.length ||
                 (step && told.length)) &&
                 storedPressNotes([
-                  ...(step ? told : []).map((text) => ({
-                    text,
-                    plain: OVER_BILLED_UNSEEN,
-                    about: [issued.item.lines!.entityId],
+                  ...(step ? told : []).map((one) => ({
+                    ...one,
+                    about: [issued.item.entityId, issued.item.lines!.entityId],
                   })),
                   // Named after the press too: nobody takes it for billed.
                   ...sayFor(
-                    leftOut.map(({ name, why, entityId }) => ({
+                    leftOut.map(({ name, why, about }) => ({
                       text: `Left out: ${name}. ${why}`,
                       plain: 'Something of this record was left out.',
-                      about: [entityId],
+                      about,
                     })),
                     linesReadable,
                   ),

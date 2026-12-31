@@ -2,7 +2,8 @@ import { unplacedIn } from '../../canonical-model/src/placed-things.js';
 import { asWhole } from '../../compiler/src/unplaced.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
-import { formerStartsOf } from './former-starting-values.js';
+import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
+import { formerValuesOf, readDesigns } from './former-starting-values.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   hasOpenItemAccounts,
@@ -189,6 +190,10 @@ import {
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
 import {
+  AMOUNT_WORDS_SURFACE_READER,
+  printsAmountInWords,
+} from '../../canonical-model/src/amount-words.js';
+import {
   PAPER_CODE_SURFACE_READER,
   printsCodes,
 } from '../../canonical-model/src/label-paper.js';
@@ -260,6 +265,7 @@ import {
 
 import {
   withTrustedRequestRead,
+  outsideAnyRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
@@ -558,6 +564,8 @@ const pointerAuthoritySql = `
 export class PostgresRequestRuntimeViewService implements RequestRuntimeDefinitionLoader {
   readonly #beforeCachePublication?: RequestRuntimeViewServiceOptions['beforeCachePublication'];
   readonly #cache = new Map<string, CacheEntry>();
+  /** Whose older designs are being read just now. */
+  readonly #reading = new Set<string>();
   readonly #invalidationFences = new ReleaseInvalidationFenceState();
 
   constructor(
@@ -699,11 +707,15 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   ): Promise<LoadedRequestRuntimeDefinition> {
     // GO-LIVE-WAIT-1: true once two reads of this fill saw different releases.
     let moved = false;
+    let unread: readonly string[] = [];
     for (let attempt = 0; attempt < maximumFillAttempts; attempt += 1) {
       const definition = await withTrustedRequestTransaction(
         this.pool,
         context,
-        async (client) => loadAuthoritativeSnapshot(client, context),
+        async (client) =>
+          loadAuthoritativeSnapshot(client, context, (ids) => {
+            unread = ids;
+          }),
       );
       await this.#beforeCachePublication?.(definition);
 
@@ -732,6 +744,7 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
           releaseId: authority.releaseId,
         });
       }
+      if (unread.length) this.#readAside(context, key, unread);
       return definition;
     }
     // A pointer that stood still below an invalidation already heard of (a
@@ -745,6 +758,47 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       'POINTER_CHANGED_DURING_LOAD',
       'active release pointer did not stabilize during request entry',
     );
+  }
+
+  /**
+   * COST-LATER-1: a company that changed its design hundreds of times. Nobody's
+   * page waits for its old designs: they are read here, a few in each
+   * transaction, and until then what they may have copied is withheld. The
+   * definition is made again when they are read, or when that failed.
+   */
+  #readAside(
+    context: TrustedRequestContext,
+    key: string,
+    unread: readonly string[],
+  ): void {
+    if (this.#reading.has(key)) return;
+    this.#reading.add(key);
+    const reads = async () => {
+      for (let at = 0; at < unread.length; at += READ_ASIDE_AT_ONCE)
+        await withTrustedRequestTransaction(this.pool, context, (client) =>
+          readDesigns(
+            client,
+            context,
+            unread.slice(at, at + READ_ASIDE_AT_ONCE),
+          ),
+        );
+    };
+    // Outside the request that began it, whose read snapshot ends before this.
+    void outsideAnyRequest(reads)
+      .catch((error: unknown) =>
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            event: 'former_designs_unread',
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      )
+      .finally(() => {
+        this.#reading.delete(key);
+        if (this.#cache.get(key)?.definition.formerUnread)
+          this.#cache.delete(key);
+      });
   }
 
   async #readPointerAuthority(
@@ -764,9 +818,12 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   }
 }
 
+const READ_ASIDE_AT_ONCE = 5;
+
 async function loadAuthoritativeSnapshot(
   client: PoolClient,
   context: TrustedRequestContext,
+  toRead: (unread: readonly string[]) => void,
 ): Promise<LoadedRequestRuntimeDefinition> {
   // All mutable pointer and immutable release/artifact facts are read by this
   // one statement, so READ COMMITTED cannot split the fill across snapshots.
@@ -776,9 +833,19 @@ async function loadAuthoritativeSnapshot(
   ]);
   const definition = definitionFromSnapshotRows(context, result.rows);
   admitImmutableProjections(definition.projections);
-  const former = await formerStartsOf(client, context, definition);
-  return former.length
-    ? Object.freeze({ ...definition, formerStarts: former })
+  const { starts, copies, unread, mayHold } = await formerValuesOf(
+    client,
+    context,
+    definition,
+  );
+  toRead(unread);
+  return starts.length || copies.length || mayHold.length
+    ? Object.freeze({
+        ...definition,
+        ...(mayHold.length ? { formerUnread: mayHold } : {}),
+        ...(starts.length ? { formerStarts: starts } : {}),
+        ...(copies.length ? { formerCopies: copies } : {}),
+      })
     : definition;
 }
 
@@ -1237,6 +1304,10 @@ function definitionFromSnapshotRows(
       (parsed.data.templates?.revisions.some(printsCodes) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           PAPER_CODE_SURFACE_READER) ||
+      // PAY-FILE-1: and an amount in words.
+      (parsed.data.templates?.revisions.some(printsAmountInWords) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          AMOUNT_WORDS_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',
@@ -1529,6 +1600,7 @@ function definitionFromSnapshotRows(
     lineTotals.bookedTimes ? BOOKED_TIME_QUERY_READER : 0,
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    lineTotals.shownFunctions ? FORMULA_FUNCTION_QUERY_READER : 0,
     hasBookingWindow(whole.query) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(whole.query)
       ? bookingAvailabilityReaderFloor(whole.operation)

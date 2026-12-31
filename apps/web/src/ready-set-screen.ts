@@ -3,9 +3,11 @@
  * What it asks and does is data of the set and of the step catalogue; this file
  * knows no set, no act and no engine by name.
  */
+import { pickedByWords } from '../../../packages/canonical-model/src/ask-list.js';
 import {
   LEFT_OUT,
   LIST_GIVEN,
+  pickablesOf,
   rowsFilled,
   type ReadySet,
   type SetAnswers,
@@ -23,7 +25,7 @@ import type { StepPart } from '../../../packages/postgres-provider/src/step-engi
 import type { FileImportState } from '../../../packages/runtime/src/record-file-import.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { escapeHtml as h } from './html.js';
-import { stepAskControl } from './step-button.js';
+import { ASK_SEARCH, stepAskControl } from './step-button.js';
 
 export type { ReadySetGateway };
 /** The address of a set, and of the company it is filled in for. */
@@ -151,25 +153,33 @@ const nameOfList = (given: string): string => {
 const BLANK_ROWS = 2;
 /** The questions with what was answered; it saves without being complete. */
 function questions(set: ReadySet, answers: SetAnswers): string {
-  const field = (one: ReadySetPlain, key: string, called = '') =>
-    stepAskControl(
+  // Every line picks from one list, which stands on the page once.
+  const lists = new Set<string>();
+  const field = (one: ReadySetPlain, key: string, called = '', list = key) => {
+    const value = answers[key] ?? '';
+    const all = pickablesOf(one);
+    // Words that mean none or several of the list come back to choose from.
+    const letters = value && !all.some(({ id }) => id === value);
+    const having = letters ? pickedByWords(all, value) : all;
+    return stepAskControl(
       {
         id: key,
         label: one.label,
         type: one.type,
         // Everything may be left for later: what is missing is said at the review.
         required: false,
-        value: answers[key] ?? '',
+        value,
         ...(one.type === 'text' && { maximumLength: 200 }),
         ...(one.options && {
-          choices: one.options.map(({ optionId, label }) => ({
-            id: optionId,
-            label,
-          })),
+          choices: having.length ? having : all,
+          list,
+          ...(letters && { letters: value }),
         }),
       },
       called,
+      lists,
     );
+  };
   return set.questions
     .map((one) => {
       if (one.type !== 'rows')
@@ -182,7 +192,7 @@ function questions(set: ReadySet, answers: SetAnswers): string {
       return `<fieldset data-step-lines><legend>${h(one.label)}</legend><table><thead><tr>${one.asks.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${lines
         .map(
           (at) =>
-            `<tr>${one.asks.map((ask) => `<td data-column-label="${h(ask.label)}">${field(ask, `${one.questionId}.${String(at)}.${ask.questionId}`, `${ask.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`,
+            `<tr>${one.asks.map((ask) => `<td data-column-label="${h(ask.label)}">${field(ask, `${one.questionId}.${String(at)}.${ask.questionId}`, `${ask.label}, line ${String(at + 1)}`, `${one.questionId}.${ask.questionId}`)}</td>`).join('')}</tr>`,
         )
         .join('')}</tbody></table></fieldset>`;
     })
@@ -469,6 +479,10 @@ export async function readySetPage(
     if (name.startsWith(ANSWER)) answers[name.slice(ANSWER.length)] = value;
   for (const name of Object.keys(submission))
     if (name.startsWith('drop:')) delete answers[LIST_GIVEN + name.slice(5)];
+  // One of a long list is written by its name; a menu beside it goes first.
+  for (const [name, value] of Object.entries(submission))
+    if (name.startsWith(ASK_SEARCH))
+      answers[name.slice(ASK_SEARCH.length)] ||= value;
   const drawReview = async (
     way: 'do' | 'back',
     from = here,

@@ -23,6 +23,7 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
+  COMPANY_MOVE_NO_ACTION,
   COMPANY_MOVE_UNAVAILABLE,
   COMPANY_MOVE_WENT,
   companyMoveSentence,
@@ -162,6 +163,9 @@ export type CompanyMoveSubject =
 export interface CompanyMoveGateway {
   /** The stock document of the design, by its type; null: none is there. */
   documentType(view: RequestRuntimeView): string | null;
+  /** What the design lacks for any move, in words, before a form is filled in;
+   * null: nothing. */
+  lacks(view: RequestRuntimeView): Promise<string | null>;
   /** The person's companies, when there are two or more and it is open here. */
   companies(view: RequestRuntimeView): Promise<readonly CompanyMoveNamed[]>;
   recent(view: RequestRuntimeView): Promise<readonly CompanyMoveRecent[]>;
@@ -899,6 +903,15 @@ export function createCompanyMoveGateway(options: {
       throw new Refused('companyMove.unavailable');
     if (requiresIssueReview(view, docs.post.operationId))
       throw new Refused('companyMove.reviewed');
+    if (await withoutAction(view))
+      throw new Refused('companyMove.noStockAction');
+  };
+  /** The release names the quantity of a movement only while a document of the
+   * design posts stock (0413 `stock_quantity_column`). */
+  const withoutAction = async (view: RequestRuntimeView) => {
+    const { target } = await options.storage(view.release.releaseId);
+    const facts = target.entities.find((e) => e.factStorage)?.factStorage;
+    return !facts?.fieldColumns.quantityDelta;
   };
 
   return Object.freeze({
@@ -912,6 +925,8 @@ export function createCompanyMoveGateway(options: {
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     },
     documentType: (view) => documents(view)?.entity ?? null,
+    lacks: async (view) =>
+      (await withoutAction(view)) ? COMPANY_MOVE_NO_ACTION : null,
     async pressed(view, requestKey) {
       if (!UUID.test(requestKey)) return null;
       const move = pressId(requestKey, 'move');

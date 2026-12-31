@@ -5,8 +5,8 @@
     {
       "name": "br1-void-counts-as-in",
       "claim": "A payment taken back is taken off where it stood, not shown as money that came in. The mutant takes it for a new one.",
-      "file": "db/migrations/0387_report_sources.sql",
-      "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')",
+      "file": "db/migrations/0440_home_readers.sql",
+      "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'currency.exchangeVoid')",
       "replacement": "x.reverses_entry_id IS NOT NULL",
       "test": {
         "files": ["test/postgres/cash-flow.test.ts"]
@@ -96,8 +96,8 @@
       "name": "br1-cost-told",
       "claim": "A figure a person may not see is said to be kept, never told. The mutant tells it.",
       "file": "packages/postgres-provider/src/source-report-run.ts",
-      "original": "    if (rests && !(await ask(rests))) kept.add(columnId);",
-      "replacement": "    if (rests && (false as boolean)) kept.add(columnId);",
+      "original": "if (may === null) kept.add(columnId);",
+      "replacement": "if (may === null) kept.delete(columnId);",
       "test": {
         "files": ["test/postgres/lot-expiry-arrival.test.ts"]
       },

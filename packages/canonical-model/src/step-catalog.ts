@@ -36,22 +36,43 @@ import {
 import type { LinkedStepRefusal } from './linked-step.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
+import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { stockDocumentOf } from './stock-document.js';
+import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
-import { recordGetOf } from './record-fact.js';
+import {
+  BANK_FITS_SOURCE,
+  BANK_LINES_SOURCE,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS_SOURCE,
+} from './standing-open-sources.js';
+import {
+  OUTSIDE_FEEDS_SOURCE,
+  OUTSIDE_ROWS_SOURCE,
+} from './outside-source-ids.js';
 import { isCompanyEntity } from './role-choices.js';
+import { recordGetOf } from './record-fact.js';
 import { needTypes } from './buying-needs-types.js';
+import {
+  expectedCreateOf,
+  expectedNumbersOf,
+  spareOfNumbers,
+} from './expected-design.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
 import { writeOffOffers } from './write-off.js';
+import { CLOCK_SOURCE } from './clock-source.js';
 import {
   flowTypes,
+  WORKFLOW_FAILED_SOURCE,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_RUNS_SOURCE,
 } from './workflow-sources.js';
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
+import { REMEMBERED_SOURCE } from './starting-value-schema.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
+import type { AskList } from './engine-sources.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
 import { ACCOUNT_KIND_CHOICES } from './account-kinds.js';
 
@@ -85,12 +106,16 @@ export type StepEngineKind =
   | 'changeLink'
   | 'mergeDuplicate'
   | 'fillLines'
+  | 'copyRecord'
   | 'clockInNamed'
   | 'markSent'
   | 'customerAccess'
   | 'takeBackSent'
   | 'dateLot'
   | 'allowExpiredLot'
+  | 'holdStock'
+  | 'holdTraced'
+  | 'releaseStock'
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
@@ -100,24 +125,46 @@ export type StepEngineKind =
   | 'sendReminder'
   | 'orderItems'
   | 'draftNeeds'
+  | 'keepExpected'
+  | 'takeSpare'
+  | 'takeOver'
   | 'settle'
   | 'approveRequest'
   | 'sendBackRequest'
   | 'ledgerFile'
   | 'turnBack'
   | 'moveMoney'
+  | 'nameStatementAccount'
+  | 'bringInStatement'
+  | 'takeStatementBack'
+  | 'startFromLines'
+  | 'matchLine'
+  | 'undoMatch'
+  | 'connectRows'
+  | 'askRowsNow'
+  | 'renewRowsKey'
+  | 'endRows'
+  | 'rowsKeyGone'
+  | 'answerRow'
   | 'writeOff'
-  | 'addAiLimit'
-  | 'liftAiLimit'
-  | 'stopBulkJob'
   | 'sayYes'
   | 'sayNo'
   | 'stopRun'
   | 'tryAgain'
+  | 'setClock'
+  | 'startNow'
+  | 'holdClock'
+  | 'giveWorkflow'
+  | 'answerFailed'
+  | 'answerAsk'
+  | 'addAiLimit'
+  | 'liftAiLimit'
+  | 'stopBulkJob'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
   | 'moveCode'
+  | 'forgetChoice'
   | 'openLabels'
   | 'goTo'
   | 'countLine'
@@ -127,6 +174,7 @@ export type StepEngineKind =
   | 'costsBack'
   | 'becomeEquipment'
   | 'backToStock'
+  | 'chooseWear'
   | BooksActKind;
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
@@ -345,7 +393,7 @@ export type StepAskType =
   /** One of what the engine offers. */
   | 'choice'
   /** BOOKS-PARTS-1: as many of what the engine offers as are ticked; the answer
-   * is their IDs with a comma between. */
+   * is their IDs with a comma between. None is an answer too. */
   | 'several'
   /** A record, looked for by its name. */
   | 'record'
@@ -359,7 +407,15 @@ export type StepAskType =
   /** A minute of the wall clock, `YYYY-MM-DDTHH:MM`. */
   | 'minute'
   | 'yesNo'
-  | 'text';
+  | 'text'
+  /** MAIL-1: a password or a key. It is sealed when it arrives (`StepEngine.seal`):
+   * what a page carries after that is only the sealed text, no page draws it, and a
+   * company can fill none in on a button. */
+  | 'secret'
+  /** BANK-LINES-1: a file. The page sends it, it is read off the server's own
+   * thread and its rows are held for a while; the answer is the ID they are held
+   * under and the file's name, never the file. */
+  | 'file';
 export interface StepAsk {
   readonly id: string;
   /** Our words; a company may put its own on the button. */
@@ -373,8 +429,20 @@ export interface StepAsk {
   readonly takes?: 'code';
   /** SCAN-1: a scanned record may answer it, where a company says so. */
   readonly scanned?: true;
-  /** What it offers depends on the answer to this one, asked before it. */
+  /** What it offers depends on the answer to this one, asked before it: beside
+   * that one stands a button that brings what is offered up to date. */
   readonly after?: string;
+  /** BUTTON-FORMS-1: what is typed here never stands in an address. */
+  readonly private?: true;
+  /** BOOKS-EASE-1: it is picked from the rows of a source of
+   * `engine-sources.ts`, in the company of the form, as this person may read
+   * them. Where they may not, a choice is typed as text. What an engine offers
+   * for the same ask goes first; and what is sent is no proof of anything. */
+  readonly from?: AskList;
+  /** BOOKS-EASE-1: the answer is a number or a code that a person can write as
+   * well. Where nothing is offered, or the engine says that its list is not whole
+   * (`StepAsking.partly`), it is written, and the engine judges it. */
+  readonly written?: true;
   /** Of a `choice` that is the same for everybody: what there is. */
   readonly options?: readonly {
     readonly id: string;
@@ -388,6 +456,8 @@ export interface StepAskLines {
   readonly type: 'lines';
   /** More is a refusal in words, never a cut. */
   readonly most: number;
+  /** It may be left empty; without this one line at least is filled in. */
+  readonly optional?: true;
   readonly asks: readonly StepAsk[];
 }
 
@@ -459,6 +529,10 @@ export interface StepButton {
   /** BOOKS-PARTS-1: the engine's own act (its capability) that this button asks
    * the arguments of. No page offers that act as a bare command. */
   readonly asksFor?: string;
+  /** BOOKS-EASE-1: the sources its engine betters its offers by, beside those
+   * its questions name (`StepAsk.from`). It does without them where the person
+   * may not read them, or what they rest on is not placed. */
+  readonly offersFrom?: readonly string[];
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */
   readonly company?: { readonly ask: string };
@@ -1104,6 +1178,33 @@ const LOT: StepAsk = {
   starts: 'empty',
   after: 'company',
 };
+/** LOT-TRACE-1: what every act on held stock asks and may answer. */
+const HOLD_REASON: StepAsk = { ...REASON, label: 'Why', maximumLength: 300 };
+const HOLD_SUPPLIER: StepAsk = {
+  id: 'supplier',
+  label: 'May it go back to the supplier',
+  type: 'yesNo',
+  required: false,
+  starts: 'now',
+};
+const HOLD_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You may not hold stock in this company. Nothing was held. The owner can tick it on a role: “May hold stock”.',
+  notOpen: 'Holding stock is not open here yet. Nothing was held.',
+  busy: 'Stock is being booked right now. Nothing was held. Press again.',
+  already: 'It is held already. Nothing was changed.',
+  changed: 'Something changed since you looked. Nothing was held.',
+  said: 'Nothing was held.',
+} as const;
+const HOLD_UNDO = { entry: 'releaseStock' } as const;
+/** Where there is stock at all: its movements say what was ever here. */
+const whereStockIs = ({ part }: DesignIndex): readonly string[] => {
+  const types = part('entities').flatMap(({ entityId, lifecycle }) =>
+    lifecycle === 'retired' ? [] : [String(entityId)],
+  );
+  return types.some(isMovementEntity) ? types : [];
+};
 const LOT_REFUSALS = {
   ...BUTTON_REFUSALS,
   itemOff:
@@ -1123,6 +1224,27 @@ const fillsLines = ({
     const [edit] = operationsOf(entityId, 'updateRecordEffect');
     return edit
       ? [{ entityId, operationIds: [String(edit.operationId)], needs: 'any' }]
+      : [];
+  });
+/** COPY-RECORD-1: the types a company set a copy up for. It rests on the create
+ * of the type and of each kind of lines that goes along; which of them, the
+ * chosen copy says, so its engine asks for exactly those. */
+const copiesRecords = ({
+  part,
+  operationsOf,
+}: DesignIndex): readonly StepOffer[] =>
+  [
+    ...new Set(part('recordCopies').map(({ entityId }) => String(entityId))),
+  ].flatMap((entityId) => {
+    const [create, ...more] = operationsOf(entityId, 'createRecordEffect');
+    return create && !more.length
+      ? [
+          {
+            entityId,
+            operationIds: [String(create.operationId)],
+            needs: 'any' as const,
+          },
+        ]
       : [];
   });
 /** MERGE-RECORDS-1: a type whose records are archived and edited by actions of
@@ -1288,6 +1410,26 @@ const EQUIPMENT_REFUSALS = {
     'Something changed since you looked. Look again, then confirm. Nothing was changed.',
   refused: 'This cannot be done as it stands. Nothing was changed.',
 } as const;
+/** WEAR-1: where a design keeps an asset register: every type, for the company is
+ * always chosen. It rests on the operation that puts an asset in service. */
+const keepsAssets = (index: DesignIndex): readonly StepOffer[] => {
+  const operationIds = index
+    .operationsWith('registeredCapabilityEffect')
+    .filter(
+      ({ effect }) =>
+        ((effect as Row).capability as Row | undefined)?.targetId ===
+        FIXED_ASSET_CAPABILITY_IDS.register,
+    )
+    .map(({ operationId }) => String(operationId));
+  return operationIds.length
+    ? index
+        .part('entities')
+        .filter(({ lifecycle }) => lifecycle !== 'retired')
+        .map(({ entityId }) => ({ entityId: String(entityId), operationIds }))
+    : [];
+};
+const NO_ASSETS_HERE =
+  'You need the right to set up fixed assets in this company. Nothing was changed.';
 const COST_DAY: StepAsk = {
   id: 'day',
   label: 'Up to and on which day',
@@ -1304,6 +1446,415 @@ const COST_REFUSALS = {
   nothing: 'There is nothing to book here now.',
   changed:
     'The cost of this record changed since you looked. Look again, then confirm. Nothing was posted.',
+} as const;
+
+const LOOKED_AFTER =
+  'a person looks after the clocks, one at a time, and no rule or workflow does';
+/** On a list of the clocks; who may is the engine's to say for each row. */
+const looksAfter = ({ part }: DesignIndex): readonly StepOffer[] =>
+  part('workflows').length
+    ? [{ sourceId: CLOCK_SOURCE, operationIds: [], needs: 'any' }]
+    : [];
+const CLOCK_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'This workflow is not here for you to look after.',
+  notAllowed:
+    'Only who may stop a run, and whoever looks after this workflow, can do this. They also need an account of their own in this company.',
+  noCalendar:
+    'This company has no time zone yet, so no time can be set. Set it on the company first.',
+  noClock:
+    'A clock cannot start this workflow: it starts by something else. To let a clock start it, change how it starts in Customize.',
+  notYours:
+    'A clock goes on in the name of whoever set it, so only they can let it go on. Set the clock yourself, and it is yours.',
+} as const;
+
+const ask = (
+  id: string,
+  label: string,
+  type: StepAskType,
+  more: Partial<StepAsk> = {},
+): StepAsk => ({ id, label, type, required: false, starts: 'empty', ...more });
+const NEEDED = { required: true } as const;
+const STATEMENT_COMPANY = ask('company', 'Company', 'company', {
+  ...NEEDED,
+  starts: 'now',
+});
+const STATEMENT_ACCOUNT = ask('account', 'Account', 'choice', {
+  ...NEEDED,
+  starts: 'now',
+  after: 'company',
+});
+const STATEMENT_CURRENCY = ask('currency', 'Currency', 'text', {
+  ...NEEDED,
+  starts: 'now',
+  maximumLength: 3,
+});
+const BALANCES = [
+  ask('opening', 'Balance at the start', 'text', { maximumLength: 30 }),
+  ask('closing', 'Balance at the end', 'text', { maximumLength: 30 }),
+] as const;
+const NO_STATEMENTS_HERE =
+  'You do not have the right to bring in statements in that company.';
+const STATEMENT_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: NO_STATEMENTS_HERE,
+  notFound: NO_STATEMENTS_HERE,
+  changed:
+    'Somebody changed the lines of this account since you read this. Read it again. Nothing was done.',
+  refused: 'The books refused it. Nothing was done.',
+} as const;
+const statementEntry = (
+  kind: StepEngineKind,
+  button: Pick<
+    StepButton,
+    'label' | 'does' | 'asks' | 'reads' | 'again' | 'undo'
+  > &
+    Partial<StepButton>,
+): StepCatalogEntry =>
+  engine(kind, ['record', 'figures'], {
+    notAStep:
+      'a person reads which lines are new, and says what nobody can tell',
+    button: {
+      version: 1,
+      on: 'record',
+      offered: { byDesign: statementsAnywhere },
+      // On a row its company is known; anywhere else it is asked.
+      ...(button.on === undefined && {
+        anywhere: true as const,
+        company: { ask: 'company' },
+      }),
+      refusals: STATEMENT_REFUSALS,
+      compared: 'underLocks',
+      keys: 'form',
+      ...button,
+    },
+  });
+/** BANK-LINES-1: statements of any account that a company says has them. */
+const STATEMENT_ENTRIES = {
+  nameStatementAccount: statementEntry('nameStatementAccount', {
+    label: 'Statement lines for an account',
+    does: 'It says that an account has statements, as a bank account or a card has, or that it takes no more of them. Nothing is posted.',
+    asks: [
+      STATEMENT_COMPANY,
+      STATEMENT_ACCOUNT,
+      ask('takes', 'It takes statement lines', 'yesNo', NEEDED),
+    ],
+    reads: ['the accounts of what the company has and owes'],
+    again: 'Saying the same again changes nothing.',
+    undo: 'Say the other answer. Lines that came stay.',
+  }),
+  bringInStatement: statementEntry('bringInStatement', {
+    label: 'Bring in a statement',
+    does: 'It reads a file of a bank or of a card and keeps the lines that are not here yet. Nothing is posted to the books, and the file itself is not kept.',
+    asks: [
+      STATEMENT_COMPANY,
+      STATEMENT_ACCOUNT,
+      STATEMENT_CURRENCY,
+      ask(
+        'file',
+        'Statement (CSV, Excel, OFX or QFX, up to 4 MB)',
+        'file',
+        NEEDED,
+      ),
+      ask('sheet', 'Sheet', 'choice'),
+      ask('columns', 'Choose the columns again', 'yesNo'),
+      ask('day', 'Column of the day', 'choice'),
+      ask('days', 'How days are written', 'choice'),
+      ask('amount', 'Column of the amount, if there is one', 'choice'),
+      ask('sign', 'An amount without a minus is', 'choice'),
+      ask('out', 'Or: column of money out', 'choice'),
+      ask('in', 'And column of money in', 'choice'),
+      ask('numbers', 'How amounts are written', 'choice'),
+      ask('words', 'Column of the words', 'choice'),
+      ask('words2', 'More words', 'choice'),
+      ask('number', 'Column with the bank’s own number of each line', 'choice'),
+      ...BALANCES,
+      ask('again', 'Lines that look like lines that are here', 'choice'),
+      ask('againBut', 'But the other way round for', 'several'),
+      ask(
+        'changed',
+        'Lines that may be a line here with another day or amount',
+        'choice',
+      ),
+      ask('changedBut', 'The other way round for these of them', 'several'),
+      ask(
+        'missing',
+        'Lines that are here and that this file does not show',
+        'choice',
+      ),
+      ask('missingBut', 'And the other way round for', 'several'),
+    ],
+    reads: [
+      'the lines of the file, and the lines of this account that are here',
+    ],
+    again: 'The same file again brings nothing in twice.',
+    undo: 'Take the statement back, on its row under “Statements and balances”.',
+  }),
+  takeStatementBack: statementEntry('takeStatementBack', {
+    on: { row: BANK_STATEMENTS_SOURCE },
+    label: 'Take a statement back',
+    does: 'It withdraws every line that this statement brought, and puts back what it had replaced. Nothing is posted.',
+    asks: [REASON],
+    offered: {
+      byDesign: ({ part }) => {
+        const operationIds = takesStatements(part('operations'));
+        return operationIds.length
+          ? [
+              {
+                sourceId: BANK_STATEMENTS_SOURCE,
+                operationIds,
+                needs: 'any' as const,
+              },
+            ]
+          : [];
+      },
+    },
+    reads: ['its lines, and which of them something rests on'],
+    again: 'A statement is taken back once.',
+    undo: 'Bring the file in again.',
+  }),
+  startFromLines: statementEntry('startFromLines', {
+    label: 'Start a reconciliation from the lines',
+    does: 'It starts to compare an account with its statement, on the lines that came in for those days. Nothing is posted.',
+    asks: [
+      STATEMENT_COMPANY,
+      STATEMENT_ACCOUNT,
+      STATEMENT_CURRENCY,
+      ask('from', 'First day of the statement', 'day', NEEDED),
+      ask('to', 'Last day of the statement', 'day', NEEDED),
+      ask('opening', 'Balance at the start', 'text', {
+        ...NEEDED,
+        maximumLength: 30,
+      }),
+      ask('closing', 'Balance at the end', 'text', {
+        ...NEEDED,
+        maximumLength: 30,
+      }),
+      ask(
+        'late',
+        'Lines of finished days that came later: which does this statement show?',
+        'several',
+      ),
+    ],
+    reads: ['the lines of those days, and the last reconciliation'],
+    again: 'One is open for an account at a time.',
+    undo: 'Discard the reconciliation. Its lines stay.',
+  }),
+} as const;
+
+const matchEntry = (
+  kind: StepEngineKind,
+  /** The first is the one its button names itself by. */
+  sourceIds: readonly [string, ...string[]],
+  button: Pick<
+    StepButton,
+    'label' | 'does' | 'asks' | 'reads' | 'again' | 'undo'
+  >,
+  ticked?: TickedRows,
+): StepCatalogEntry =>
+  engine(kind, ['record', 'figures'], {
+    onlyByYes: 'posts',
+    ...(ticked && { ticked }),
+    notAStep: 'a person reads what a line of a statement is tied to',
+    button: {
+      version: 1,
+      on: { row: sourceIds[0] },
+      offered: {
+        byDesign: ({ part }) => {
+          const operationIds = matchesLines(part('operations'));
+          return operationIds.length
+            ? sourceIds.map((sourceId) => ({
+                sourceId,
+                operationIds,
+                needs: 'any' as const,
+              }))
+            : [];
+        },
+      },
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You do not have the right to match statements in this company.',
+        notFound: 'This is not there any more. Look again.',
+        changed:
+          'Something changed since you looked. Look again. Nothing was matched.',
+        refused: 'The books refused it. Nothing was changed.',
+      },
+      compared: 'underLocks',
+      keys: 'form',
+      ...button,
+    },
+  });
+/** BANK-MATCH-1: a line of a statement and what it stands for in the books. */
+const MATCH_ENTRIES = {
+  matchLine: matchEntry(
+    'matchLine',
+    [BANK_LINES_SOURCE, BANK_FITS_SOURCE],
+    {
+      label: 'Match with the books',
+      does: 'It ties a line of a statement to what it stands for: entries of the books, open invoices and bills, for which it books the payment, or the same money on another account of your own, for which it books the move. A small difference is booked with it, where the company said in Customize how much and on which account.',
+      asks: [
+        ask('entries', 'What this line stands for', 'several', {
+          starts: 'now',
+        }),
+        ask(
+          'part',
+          'More of that entry is still to come, so nothing of it is a difference',
+          'yesNo',
+        ),
+      ],
+      reads: [
+        'the line, what is open in the books of its account, and the open papers it may pay',
+      ],
+      again: 'A line is matched once.',
+      undo: 'Undo the match, on its row under “Matches with the bank”. A payment that was made with it goes too.',
+    },
+    {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'Each ticked line that fits exactly is matched by itself, with the payment or the move it stands for. A line that needs a look is left out, and why is said.',
+    },
+  ),
+  undoMatch: matchEntry('undoMatch', [BANK_MATCHES_SOURCE], {
+    label: 'Undo a match',
+    does: 'It takes a match apart, all of it at once, and turns back in the books what was booked with it. A payment it made is taken off its papers and made void.',
+    asks: [],
+    reads: ['the lines and entries of the match'],
+    again: 'A match is undone once.',
+    undo: 'Match the line again.',
+  }),
+} as const;
+
+/** BANK-LINK-1: connections that bring rows for a source. Its engine alone says who
+ * may: the owner of the company, who also holds what the source asks. */
+const rowsAct = (
+  kind: StepEngineKind,
+  {
+    on,
+    ...button
+  }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> & {
+    readonly on?: 'list';
+    readonly asks?: readonly StepAsk[];
+  },
+  more: Pick<StepCatalogEntry, 'also'> = {},
+): StepCatalogEntry =>
+  engine(kind, ['record', 'state'], {
+    notAStep: 'the owner says it of one connection at a time',
+    ...more,
+    button: {
+      version: 1,
+      on: on ?? { row: OUTSIDE_FEEDS_SOURCE },
+      asks: [],
+      whoMay: 'Only the owner of the company.',
+      offered: {
+        byDesign: ({ part }) =>
+          part('entities').some(({ entityId }) =>
+            String(entityId).endsWith(':entity.legal_entity'),
+          )
+            ? [answers(OUTSIDE_FEEDS_SOURCE)]
+            : [],
+      },
+      keys: 'derived',
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'This is not yours to do here.',
+        notFound: 'This connection is not there any more. Look again.',
+        changed: 'Somebody changed it since you looked. Nothing was changed.',
+        refused: 'This cannot be done now. Nothing was changed.',
+        closed:
+          'No service can be connected here yet. Nothing was changed. Lines come in by file as before.',
+      },
+      compared: 'underLocks',
+      ...button,
+    },
+  });
+const ROWS_KEY = ask('key', 'Key that may only read', 'secret', {
+  ...NEEDED,
+  maximumLength: 2_000,
+});
+const ROWS_ENTRIES = {
+  connectRows: rowsAct(
+    'connectRows',
+    {
+      on: 'list',
+      label: 'Connect a service',
+      does: 'It fills in a service that brings rows by itself, such as the movements of an account. It only reads, and it asks nothing before you signed it with your passkey.',
+      asks: [
+        ask('service', 'Service', 'choice', NEEDED),
+        ask('there', 'Account there, as the service writes it', 'text', {
+          ...NEEDED,
+          maximumLength: 100,
+        }),
+        ask('account', 'Account here that it fills', 'choice'),
+        ask('currency', 'Currency, such as CAD', 'text', { maximumLength: 3 }),
+        ask('from', 'From which day', 'day', NEEDED),
+        ask('label', 'What you call it', 'text', { maximumLength: 100 }),
+        ROWS_KEY,
+      ],
+      reads: ['what it will read, and that it needs your passkey'],
+      again:
+        'A second press finds the account taken and connects nothing twice.',
+      undo: { entry: 'endRows' },
+    },
+    { also: ['givesAccess'] },
+  ),
+  askRowsNow: rowsAct('askRowsNow', {
+    label: 'Ask now',
+    does: 'The service is asked for new rows at once and not only in some hours.',
+    reads: ['when it answered last'],
+    again: 'It is asked once in ten minutes at most.',
+    undo: 'Nothing is to be taken back.',
+  }),
+  renewRowsKey: rowsAct('renewRowsKey', {
+    label: 'Give a new key',
+    does: 'The connection goes on with another key for the same account.',
+    asks: [ROWS_KEY],
+    reads: ['which connection it is and why it stands still'],
+    again: 'A second press with the same form changes nothing.',
+    undo: 'Give another key, or end the connection.',
+  }),
+  endRows: rowsAct('endRows', {
+    label: 'End this connection',
+    does: 'It stops at once and its key is thrown away here. Every line it brought stays.',
+    reads: ['what waits for an answer, and where the key is taken away'],
+    again: 'A second press finds it ended.',
+    undo: 'Connect the service again.',
+  }),
+  rowsKeyGone: rowsAct('rowsKeyGone', {
+    label: 'The key is taken away there',
+    does: 'It writes down that you took the old key away at the service. The list then no longer reminds you.',
+    reads: ['where the key is taken away'],
+    again: 'A second press changes nothing.',
+    undo: 'Nothing is to be taken back.',
+  }),
+  answerRow: statementEntry('answerRow', {
+    on: { row: OUTSIDE_ROWS_SOURCE },
+    label: 'Answer a row that waits',
+    does: 'It says what becomes of a row of a connection that nobody can tell: whether it is a line that is here, or what counts where the two differ. Nothing is posted.',
+    asks: [
+      ask('answer', 'What is it?', 'choice', NEEDED),
+      ask('more', 'The same answer for these too', 'several'),
+    ],
+    offered: {
+      byDesign: ({ part }) => {
+        const operationIds = takesStatements(part('operations'));
+        return operationIds.length
+          ? [
+              {
+                sourceId: OUTSIDE_ROWS_SOURCE,
+                operationIds,
+                needs: 'any' as const,
+              },
+            ]
+          : [];
+      },
+    },
+    reads: ['the row, and the line that is here'],
+    again:
+      'A row is answered once, until the service says something new of it.',
+    undo: 'Take the line back by its own acts, or bring in a file.',
+  }),
 } as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
@@ -1658,6 +2209,71 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           ]
         : [];
     },
+  ),
+  // DEMAND-1: what is likely of the ticked things, kept as ordinary records.
+  keepExpected: drafting(
+    'keepExpected',
+    'Keep what is likely of the ticked ones as expected',
+    [],
+    'Each number becomes an ordinary record of the type that holds expected numbers. A number a person typed or changed stands as it is, and no earlier record is changed. Nothing is ordered, made, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        return create
+          ? [{ entityId: one.thingEntityId, operationIds: [create] }]
+          : [];
+      }),
+  ),
+  // DEMAND-1: how far off the numbers were, taken as the spare amount.
+  takeSpare: drafting(
+    'takeSpare',
+    'Take what was most short as the spare amount',
+    [
+      {
+        id: 'spare',
+        label: 'Spare amount',
+        type: 'quantity',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    'The spare amount of each ticked one becomes the number you read, in place of the one that stands there. What must be ordered counts it from then on. Nothing is ordered, sent or posted.',
+    (def) => {
+      const spare = spareOfNumbers(def);
+      return spare
+        ? [
+            {
+              entityId: spare.planned.thingEntityId,
+              operationIds: [spare.update],
+            },
+          ]
+        : [];
+    },
+    'northstar.app:act.take_spare',
+  ),
+  // DEMAND-1: a plan that comes true.
+  takeOver: drafting(
+    'takeOver',
+    'Take over the numbers of the ticked plan',
+    [],
+    'Each expected number that is only tried in the plan becomes a real one of the person who presses, and the plan is archived. No number that stands there is changed: the newest counts. Nothing is ordered, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        const { planEntityId } = one;
+        return create && planEntityId !== null
+          ? [
+              {
+                entityId: planEntityId,
+                operationIds: [
+                  create,
+                  `${planEntityId.replace(':entity.', ':operation.')}_archive`,
+                ],
+              },
+            ]
+          : [];
+      }),
+    'northstar.app:act.take_over',
   ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',
@@ -2033,12 +2649,65 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         unwritableTarget: 'The lines are unavailable for this fill.',
         requiresReadCommitted: 'The lines are unavailable for this fill.',
         follows: 'A record that follows these lines cannot be made.',
+        leavesOut:
+          'A line cannot be saved without something that is not filled in. Nothing was added.',
       },
       again:
         'The same lines are never added twice from one state of their source.',
       undo: 'Remove the lines that were added.',
       compared: 'underLocks',
       keys: 'form',
+    },
+  }),
+  copyRecord: engine('copyRecord', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads the new record before it is made',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Make a copy',
+      does: 'It makes a new record of the same type, with its lines, from what this one says now. The first one is not changed. Numbers, stages, days and what must be different on each start anew; nothing that was posted, signed, paid or sent goes along.',
+      asks: [
+        {
+          id: 'copy',
+          label: 'Which copy',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'to',
+          label: 'For which one',
+          type: 'record',
+          required: false,
+          starts: 'empty',
+          after: 'copy',
+        },
+        {
+          id: 'name',
+          label: 'What it is called',
+          type: 'text',
+          required: false,
+          starts: 'now',
+          maximumLength: 200,
+        },
+      ],
+      offered: { byDesign: copiesRecords },
+      reads: [
+        'the new record and every line of it, as it will stand',
+        'what differs from the first one, or from what your setup says today',
+        'what starts anew, and what is left out because the person may not see it',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'You may not add this in this company.',
+        doubts: 'It cannot be made like this. Nothing was made.',
+        said: 'It cannot be made like this. Nothing was made.',
+      },
+      again:
+        'The same form makes one record, however often it is sent. Another form makes another copy.',
+      undo: 'Archive the new record. The first one was not changed.',
+      compared: 'underLocks',
+      keys: 'derived',
     },
   }),
   clockInNamed: engine('clockInNamed', ['record', 'value'], {
@@ -2261,6 +2930,149 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // LOT-TRACE-1: from any record a company puts it on, as goods are moved to
+  // another company; the item or the place of the page is filled in.
+  holdStock: engine('holdStock', ['record', 'value'], {
+    notAStep: 'a person says what is wrong with the goods',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Hold stock',
+      does: 'It holds a lot or serial number of a company wherever it lies, or a place with all that lies in it, with a reason. Nothing of it can leave by any way until somebody releases it. It moves nothing.',
+      asks: [
+        LOT_COMPANY,
+        {
+          id: 'item',
+          label: 'Item',
+          type: 'record',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'number',
+          label: 'Lot or serial number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 160,
+        },
+        {
+          id: 'place',
+          label: 'Or a whole place',
+          type: 'record',
+          required: false,
+          starts: 'now',
+        },
+        HOLD_REASON,
+        HOLD_SUPPLIER,
+      ],
+      anywhere: true,
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).map((entityId) => ({
+            entityId,
+            operationIds: [],
+            needs: 'any' as const,
+          })),
+      },
+      company: { ask: 'company' },
+      whoMay:
+        'a person with a role on which the company ticked “May hold stock”',
+      reads: [
+        'what is held, how much of it lies where, and what is reserved of it',
+        'that nothing of it can leave until it is released',
+      ],
+      refusals: HOLD_REFUSALS,
+      again: 'What is held already stays held as it is.',
+      undo: HOLD_UNDO,
+      compared: {
+        before:
+          'What is held is decided under the lock of the holds; how much lies where is read before the yes and does not change what is held.',
+      },
+      keys: 'form',
+    },
+  }),
+  holdTraced: engine('holdTraced', ['record', 'value'], {
+    notAStep: 'a person looks at what was found before it is stopped',
+    button: {
+      version: 1,
+      on: { row: STOCK_TRACE_SOURCE },
+      label: 'Hold',
+      does: 'It holds the lot or number of a row of “Follow a number”, or every number that was found on that side of it, all in one press, with a reason. Nothing of them can leave by any way until somebody releases them.',
+      asks: [
+        {
+          id: 'which',
+          label: 'What to hold',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        HOLD_REASON,
+        HOLD_SUPPLIER,
+      ],
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).length ? [answers(STOCK_TRACE_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May hold stock”',
+      reads: [
+        'every lot and number that is held, how much of it lies where',
+        'which of them are held already',
+        'how many numbers of how many items it is, and how many rows name a record the person may not open',
+      ],
+      refusals: {
+        ...HOLD_REFUSALS,
+        notFollowed:
+          'These goods have no lot or serial number, so they cannot be held by it. Hold the place where they lie.',
+        cut: 'This is not all, so not everything can be held at once. Hold what is shown one by one, or start from a later number.',
+      },
+      again: 'What is held already stays held as it is.',
+      undo: HOLD_UNDO,
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  releaseStock: engine('releaseStock', ['record', 'value'], {
+    notAStep: 'a person says why the goods are good again',
+    button: {
+      version: 1,
+      on: { row: STOCK_HOLDS_SOURCE },
+      label: 'Release',
+      does: 'It lets go of a hold, or of all that one press held, with a reason. The stock can leave again. Who held it, who released it and why stay to be read.',
+      asks: [
+        {
+          id: 'which',
+          label: 'What to release',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        { ...REASON, label: 'Why', maximumLength: 300 },
+      ],
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).length ? [answers(STOCK_HOLDS_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May release held stock”',
+      reads: ['what is released, since when it is held, by whom and why'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You may not release stock in this company. Nothing was released. The owner can tick it on a role: “May release held stock”.',
+        changed:
+          'It is not held any more, or not as you read it. Nothing was released.',
+        already: 'It is not held any more. Nothing was released.',
+        busy: 'Stock is being booked right now. Nothing was released. Press again.',
+        said: 'Nothing was released.',
+      },
+      again: 'A second press finds it released and changes nothing.',
+      undo: { entry: 'holdStock' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
   mergeDuplicate: {
     ...engine('mergeDuplicate', ['record', 'value', 'figures'], {
       notAStep: 'a person looks at both records before one of them goes away',
@@ -2335,6 +3147,82 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // CODE-FLOW-1: the answers to a company's own workflow. None of them is ever
   // a step, a company rule's or a workflow's own: only a person's yes says yes.
+  // ASK-PERSON-1: the answer to a question that something that runs asked.
+  answerAsk: engine('answerAsk', ['record', 'value'], {
+    notAStep: 'a question waits for one person, who answers it by hand',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_OPEN_SOURCE },
+      label: 'Answer',
+      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned.',
+      asks: [
+        {
+          id: 'how',
+          label: 'How it went',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'pick',
+          label: 'Your choice',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'day',
+          label: 'The day',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        // Typed as a number, 0 with them: `quantity` begins above nothing.
+        {
+          id: 'number',
+          label: 'Your number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 40,
+        },
+        {
+          id: 'answer',
+          label: 'Your answer',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 4_000,
+        },
+        {
+          id: 'why',
+          label: 'If not: why, or who should',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 240,
+        },
+      ],
+      offered: {
+        byDesign: () => [
+          { sourceId: WORKFLOW_OPEN_SOURCE, operationIds: [], needs: 'any' },
+        ],
+      },
+      whoMay: 'the person who was asked',
+      keys: 'derived',
+      reads: ['what is asked, by whose assistant', 'the answer as it is given'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound: 'This is not here for you to answer.',
+        notAllowed: 'This is not here for you to answer.',
+        refused: 'It can no longer be answered. You need do nothing.',
+        closed: 'Answering a question is not open in this company yet.',
+      },
+      again: 'A second press finds it answered and changes nothing.',
+      undo: 'An answer that was given is not changed. Tell who asked.',
+      compared: 'underLocks',
+    },
+  }),
   sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {
     notAStep: ONLY_A_PERSON,
     // Whatever the act itself pays, posts or sends, its own review says it.
@@ -2423,6 +3311,183 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: WORKFLOW_REFUSALS,
       again: 'A second press finds it going on and changes nothing.',
       undo: { entry: 'stopRun' },
+      compared: 'underLocks',
+    },
+  }),
+  // START-1: the clock of a workflow is a row that a person looks after.
+  setClock: engine('setClock', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Set the clock',
+      does: 'It says when a workflow of your own starts by itself: on which days and at what time, in the company’s time zone. It then works with the rights of whoever set the clock, as they are on that day, within what was approved for the workflow. Another clock of the same workflow ends.',
+      asks: [
+        {
+          id: 'days',
+          label: 'Days',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'at',
+          label: 'Time, such as 07:00',
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 5,
+        },
+        {
+          id: 'from',
+          label: 'From this day on',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'late',
+          label: 'If the server was down then',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'overlap',
+          label: 'If the last one still runs',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: [
+        'which workflow it is and what became of its last time',
+        'the next three times, in the company’s time zone',
+      ],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds the clock set and changes nothing.',
+      undo: { entry: 'holdClock' },
+      compared: 'underLocks',
+    },
+  }),
+  startNow: engine('startNow', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Start now',
+      does: 'It starts the workflow once, now, also when its clock is paused or not set. It works with the rights of whoever presses, within what was approved for the workflow.',
+      asks: [],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which workflow it is and what became of its last time'],
+      refusals: CLOCK_REFUSALS,
+      again: 'One press starts it once, however often it is sent.',
+      undo: 'Stop the run on the list of what your workflows did.',
+      compared: 'underLocks',
+    },
+  }),
+  holdClock: engine('holdClock', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Pause, go on or end',
+      does: 'It pauses a clock, lets it go on, or ends it. What was started stays as it is, and the times in between are not made up for.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What should happen',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which clock it is, whose, and when it comes next'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds it done and changes nothing.',
+      undo: { entry: 'setClock' },
+      compared: 'underLocks',
+    },
+  }),
+  giveWorkflow: engine('giveWorkflow', ['record', 'person'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Give it to somebody',
+      does: 'It names one person for a workflow. They are told when it fails, may let it go on, and may set, pause and end its clock. They get no right to do what the workflow does.',
+      asks: [
+        {
+          id: 'person',
+          label: 'Who looks after it',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['who looks after it now'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press names the same person and changes nothing.',
+      undo: 'Give it to somebody else.',
+      compared: 'underLocks',
+    },
+  }),
+  answerFailed: engine('answerFailed', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_FAILED_SOURCE },
+      label: 'Go on or put away',
+      does: 'It lets a run that failed go on from the step that failed, or puts it away. Nothing it did is done a second time. Where the program itself is wrong it cannot go on, and says so.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What should happen',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: {
+        byDesign: ({ part }) =>
+          part('workflows').length
+            ? [
+                {
+                  sourceId: WORKFLOW_FAILED_SOURCE,
+                  operationIds: [],
+                  needs: 'any',
+                },
+              ]
+            : [],
+      },
+      keys: 'derived',
+      reads: ['which run it is, why it failed and what it did before'],
+      refusals: {
+        ...CLOCK_REFUSALS,
+        notFound: 'This run is not here for you to look after.',
+        notAllowed: 'This run is not here for you to look after.',
+        changed:
+          'Something changed since you looked: the run went on or was put away, or a new version is live. Nothing was done.',
+      },
+      again: 'A second press finds it done and changes nothing.',
+      undo: 'A run that goes on can be stopped. One that was put away stays so.',
       compared: 'underLocks',
     },
   }),
@@ -3000,6 +4065,32 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // CHOICE-MEMORY-1: what people chose before is not proposed any more.
+  forgetChoice: engine('forgetChoice', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    button: {
+      version: 1,
+      on: { row: REMEMBERED_SOURCE },
+      label: 'Forget',
+      does: 'It stops one earlier choice from being proposed when the same fields are the same. The records that have it stay as they are, and it counts again once somebody chooses it again.',
+      asks: [],
+      offered: { byDesign: () => [answers(REMEMBERED_SOURCE)] },
+      whoMay:
+        'whoever sees all records of the type and every field the choice goes by, and may change the field,',
+      reads: ['which choice, for which values, how often and when it was made'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You cannot forget this for the company: it takes the right to see all these records and to change this field.',
+        again:
+          'This was chosen again since you looked. Nothing was forgotten. Look again.',
+      },
+      again: 'A second press finds it forgotten already and changes nothing.',
+      undo: 'Choose it again on a record: then it is proposed again.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
   // SCAN-1: an act that only opens a paper.
   openLabels: {
     ...engine('openLabels', ['record'], {
@@ -3272,7 +4363,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: 'record',
       label: 'Move money between own accounts',
-      does: 'It books that money went from one cash or bank account of a company to another, as one posted journal. No bank is told.',
+      does: 'It books that money went from one own account of a company that has statements to another, also to or from one that owes, as one posted journal. No bank is told.',
       asks: [
         {
           id: 'company',
@@ -3346,7 +4437,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
       company: { ask: 'company' },
       reads: [
-        'the cash and bank accounts of the company and the currencies each one holds',
+        'the accounts of the company that have statements and the currencies each one holds',
         'today at the company and the day its books are closed through',
       ],
       refusals: {
@@ -3358,7 +4449,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         refused: 'The books refused it. Nothing was posted.',
         same: 'Choose two different accounts.',
         account:
-          'One of these is no cash or bank account in use here. Choose both from the list.',
+          'One of these is no account with statements in use here. Choose both from the list.',
         currency:
           'Both accounts have to hold the currency of the amount. Nothing was booked.',
         amount: 'This is no amount in that currency.',
@@ -3372,6 +4463,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  ...STATEMENT_ENTRIES,
+  ...MATCH_ENTRIES,
+  ...ROWS_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {
@@ -3467,6 +4561,23 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           starts: 'now',
         },
         {
+          id: 'steps',
+          label: 'Only these steps (empty: every step)',
+          type: 'lines',
+          most: 1000,
+          optional: true,
+          asks: [
+            {
+              id: 'step',
+              label: 'Step',
+              type: 'choice',
+              required: true,
+              starts: 'empty',
+              after: 'records',
+            },
+          ],
+        },
+        {
           id: 'when',
           label: 'When',
           type: 'choice',
@@ -3486,6 +4597,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           type: 'choice',
           required: false,
           starts: 'now',
+        },
+        {
+          id: 'goesBy',
+          label:
+            'That amount goes by (empty: only by an amount that the step itself names or books)',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'records',
         },
       ],
       ownerOnly: true,
@@ -3814,6 +4934,83 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // WEAR-1: another way of wear, for one asset or for what is new on an account.
+  chooseWear: engine('chooseWear', ['record', 'figures'], {
+    notAStep: 'a person reads what each month becomes',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Choose how equipment wears',
+      does: 'It sets the way equipment loses its value in the books: for one asset, from its first month that is not booked, or for everything put in service on an account from now on. It books nothing.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'account',
+          label: 'For new equipment on this account',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'asset',
+          label: 'Or for one asset: its number',
+          type: 'text',
+          required: false,
+          starts: 'now',
+          maximumLength: 9,
+        },
+        {
+          id: 'way',
+          label: 'How it wears',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'rate',
+          label: 'Percent a year, for a way that falls',
+          type: 'quantity',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'half',
+          label: 'Half in the first financial year of the company',
+          type: 'yesNo',
+          required: false,
+          starts: 'empty',
+        },
+      ],
+      // From any record: the company is always chosen.
+      anywhere: true,
+      offered: { byDesign: keepsAssets },
+      company: { ask: 'company' },
+      reads: [
+        'the ways there are and the equipment accounts of the company',
+        'what the asset wears in each month that is not booked, now and then',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_ASSETS_HERE,
+        notFound: NO_ASSETS_HERE,
+        changed:
+          'Something changed since you read this. Read it again. Nothing was changed.',
+        refused: 'This cannot be done as it stands. Nothing was changed.',
+      },
+      again: 'A second press finds it chosen already and changes nothing.',
+      undo: 'For an asset: “As before the last change”, while no month is booked under it. For an account: choose what it had.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
   ...(Object.fromEntries(
     BOOKS_ACTS.map((act) => [act.kind, companyAct(act)]),
   ) as Record<BooksActKind, StepCatalogEntry>),
@@ -3839,6 +5036,7 @@ function companyAct({
   asks,
   posts,
   undo,
+  offersFrom,
   inSet,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
@@ -3865,19 +5063,33 @@ function companyAct({
             type = 'text' as const,
             optional,
             most,
+            from,
+            options,
+            after = 'company',
           }): StepAsk => ({
             id,
             label: words,
             type,
             required: !optional,
-            starts: 'empty',
+            starts: 'now',
             ...(type === 'text' && { maximumLength: most ?? 200 }),
-            ...(type === 'choice' && { after: 'company' }),
+            ...((type === 'choice' || type === 'several') && { after }),
+            ...(from && { from }),
+            // The same for everybody: a ready-made set asks from these too.
+            ...(options && {
+              options: Object.entries(options).map(([one, words]) => ({
+                id: one,
+                label: words,
+              })),
+            }),
+            ...((type === 'choice' || type === 'several') &&
+              !options && { written: true as const }),
           }),
         ),
       ],
       anywhere: true,
       asksFor: capabilityId,
+      ...(offersFrom && { offersFrom }),
       offered: {
         byDesign: ({ part: rows }) => {
           const operation = rows('operations').find(
@@ -3911,6 +5123,40 @@ function companyAct({
       keys: 'form',
     },
   });
+}
+
+/** The live operations of the ledger that run one of its capabilities. */
+function runsCapability(
+  operations: readonly Row[],
+  capabilityId: string,
+): readonly string[] {
+  return operations.flatMap(({ lifecycle, effect, operationId }) =>
+    lifecycle !== 'retired' &&
+    ((effect as Row | undefined)?.capability as Row | undefined)?.targetId ===
+      capabilityId
+      ? [String(operationId)]
+      : [],
+  );
+}
+/** BANK-LINES-1: the operation of the ledger that takes statements in. */
+const takesStatements = (operations: readonly Row[]) =>
+  runsCapability(operations, 'northstar.ledger:capability.bank_statement');
+/** BANK-MATCH-1: the one that ties their lines to the books. */
+const matchesLines = (operations: readonly Row[]) =>
+  runsCapability(operations, 'northstar.ledger:capability.bank_match');
+/** On the page of any record type: the company is asked, starting with that of the
+ * page. A role's tick may open it for one company alone, so its engine asks. */
+function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {
+  const operationIds = takesStatements(part('operations'));
+  return operationIds.length
+    ? part('entities')
+        .filter(({ lifecycle }) => lifecycle !== 'retired')
+        .map(({ entityId }) => ({
+          entityId: String(entityId),
+          operationIds,
+          needs: 'any' as const,
+        }))
+    : [];
 }
 
 function engine(
@@ -3950,6 +5196,8 @@ function drafting(
   asks: readonly StepAsk[],
   says: string,
   offered: NonNullable<TickedRows['offered']>,
+  /** Where its operation is that of another act too. */
+  named?: string,
 ): StepCatalogEntry {
   return {
     kind,
@@ -3961,7 +5209,15 @@ function drafting(
     notAStep: 'a person reads the drafts of several items together',
     button:
       'It puts several records together: put it over the ticked rows of a list.',
-    ticked: { by: 'link', together: ['all'], label, asks, says, offered },
+    ticked: {
+      by: 'link',
+      together: ['all'],
+      label,
+      asks,
+      says,
+      offered,
+      ...(named && { named }),
+    },
     refusals: CHANGED,
   };
 }
@@ -4055,7 +5311,7 @@ export interface OfferedStep {
 export function buttonOffers(
   definition: unknown,
 ): ReadonlyMap<string, readonly OfferedStep[]> {
-  /** Each part is read from the design once, whichever entries ask for it. */
+  // Each part of the design is taken out of it once, however many entries ask.
   const parts = new Map<string, readonly Row[]>();
   const rows = (key: string): readonly Row[] => {
     const known = parts.get(key);

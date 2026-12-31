@@ -16,7 +16,11 @@ import type {
   CompiledDerivedField,
   CompiledResolvedValue,
 } from '../../canonical-model/src/line-totals.js';
-import { calculationChildren } from '../../canonical-model/src/derived-calculation.js';
+import {
+  calculationChildren,
+  formulaChildren,
+  isFormulaTerm,
+} from '../../canonical-model/src/derived-calculation.js';
 import {
   coupledScenarios,
   hasCoupledOperation,
@@ -1923,7 +1927,11 @@ function assertFormulaScenarioCoverage(
   const scenarios = plan.scenarios.filter(
     (scenario) => scenario.kind === 'formulaValidation',
   );
-  const bindings = payload ? parseFormulaValidationBindings(payload) : [];
+  // TOTALS-RULE-1: a limit on what is taken is asked of real records, by both
+  // sides, and owes no example.
+  const bindings = (
+    payload ? parseFormulaValidationBindings(payload) : []
+  ).filter(({ taken }) => !taken);
   const proofs = payload?.witnesses ?? [];
   if (!scenarios.length && !bindings.length && !proofs.length) return;
   const operations = compiledProjectionPayload<{
@@ -3120,7 +3128,15 @@ class SemanticVerificationExecutor {
       { text: String(excludedValue) },
       record,
     );
-    if (!hasNoRecords(excluded)) {
+    if (
+      !hasNoRecords(excluded) &&
+      !this.#foundByAnotherField(
+        scenario,
+        witness.search,
+        excluded,
+        excludedValue,
+      )
+    ) {
       throw failure(
         'VERIFICATION_SEARCH_EXCLUSION_FAILED',
         `excluded field value was searchable: ${scenario.subjectId}`,
@@ -3153,6 +3169,49 @@ class SemanticVerificationExecutor {
    * or a capped result filled by other records -- is passed over; when every
    * pair is, no search can witness the probe.
    */
+  /**
+   * FORMULAS-1: a value worked out from other fields may stand in one of them
+   * (the first two letters of a searchable code), so a search for it finds the
+   * record by that field, as it should. Such a hit counts only where the value
+   * really stands in a searchable field of every record that was found; any
+   * other hit still says that the excluded field was searched.
+   */
+  #foundByAnotherField(
+    scenario: VerificationScenario,
+    search: VerificationQueryContract,
+    found: unknown,
+    value: unknown,
+  ): boolean {
+    const { inputContract } = this.#createOperation(scenario.entityId);
+    if (
+      !inputContract.derivedFields?.some(
+        ({ fieldId }) => fieldId === scenario.subjectId,
+      ) ||
+      !isRecord(found) ||
+      !Array.isArray(found.records)
+    )
+      return false;
+    const excluded = this.#excludedFieldsByEntity.get(scenario.entityId);
+    const searched = search.selections
+      .map(({ fieldId }) => fieldId)
+      .filter(
+        (fieldId) =>
+          fieldId !== scenario.subjectId && excluded?.has(fieldId) !== true,
+      );
+    const wanted = unicodeCaseFold(String(value));
+    return found.records.every(
+      (record) =>
+        isRecord(record) &&
+        isRecord(record.values) &&
+        searched.some((fieldId) => {
+          const held = (record.values as Record<string, unknown>)[fieldId];
+          return (
+            typeof held === 'string' && unicodeCaseFold(held).includes(wanted)
+          );
+        }),
+    );
+  }
+
   async #searchWitness(
     entityId: string,
     record: VerificationRecord,
@@ -5513,6 +5572,7 @@ function durationEnds(
       term.kind === 'calendarCount'
     )
       calculationChildren(term).forEach(visit);
+    if (isFormulaTerm(term)) formulaChildren(term).forEach(visit);
   };
   for (const field of derived ?? []) visit(field.expression);
   return ends;
@@ -5558,6 +5618,8 @@ function derivedOperandValues(
     // G16-LINKED-READS-S2: a header operand is the header's own value, not
     // one verification writes on the line, so it bounds nothing.
     if (term.kind === 'path') return Number.POSITIVE_INFINITY;
+    // FORMULAS-1: nor has a function (a power), so its operands take "1".
+    if (isFormulaTerm(term)) return Number.POSITIVE_INFINITY;
     // UNIVERSAL-CALCULATIONS-1: a day count is whole days like a duration;
     // the other calculation terms are bounded by their largest operand
     // (a rounding adds at most one unit).
@@ -5587,13 +5649,19 @@ function derivedOperandValues(
     } else if (term.kind === 'shift') {
       temporalOperandsOf(term.from, into);
       operandsOf(term.amount, into);
-    }
+    } else if (isFormulaTerm(term) || term.kind === 'conditional')
+      operandsOf(term, into);
   };
   const operandsOf = (
     term: CompiledDerivedField['expression'],
     into: Set<string>,
   ): Set<string> => {
-    if (term.kind === 'field') {
+    // FORMULAS-1: a text, a yes/no, a choice or a date keeps its own value.
+    if (isFormulaTerm(term)) {
+      for (const operand of formulaChildren(term)) operandsOf(operand, into);
+    } else if (term.kind === 'field' && term.as) {
+      return into;
+    } else if (term.kind === 'field') {
       const inner = derivedById.get(term.fieldId);
       if (inner) {
         if (inner.valueType) temporalOperandsOf(inner.expression, into);
@@ -5626,7 +5694,9 @@ function derivedOperandValues(
     const operands = field.valueType
       ? (() => {
           const into = new Set<string>();
-          temporalOperandsOf(field.expression, into);
+          if (field.valueType === 'date' || field.valueType === 'dateTime')
+            temporalOperandsOf(field.expression, into);
+          else operandsOf(field.expression, into);
           return into;
         })()
       : operandsOf(field.expression, new Set());

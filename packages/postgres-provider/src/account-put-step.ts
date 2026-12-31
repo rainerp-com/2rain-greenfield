@@ -25,7 +25,10 @@ import {
 import { booksRefused } from './books-refused.js';
 import { refusedAs } from './journal-post-step.js';
 import { getOf } from './line-stock-position-read.js';
-import { withRecordRead } from './record-writer-transaction.js';
+import {
+  withRecordRead,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 import { cleanWords, foldedKey } from './row-matches.js';
 import type { StepEngine, StepRefused, StepThing } from './step-engines.js';
 
@@ -74,6 +77,24 @@ export function putAccountEngine(options: {
     ).rows[0]!;
     return told && { now: told[0] };
   };
+  /** Whether a setting names it without a key, as a repeating journal does: the
+   * ledger's own answer, which every way back of an account asks. */
+  const named = async (
+    view: RequestRuntimeView,
+    { company }: StepThing,
+    code: string,
+  ) =>
+    (
+      await withRecordWrite(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{ used: string | null }>(
+            'SELECT platform.ledger_account_used($1,$2) AS used',
+            [company, code],
+          ),
+      )
+    ).rows[0]!.used !== null;
   /** The version of the company, which the operation names. */
   const versionOf = async (
     view: RequestRuntimeView,
@@ -198,7 +219,7 @@ export function putAccountEngine(options: {
             'already',
             `Account ${code} is switched off already.`,
           );
-        if (now.rests)
+        if (now.rests || (await named(view, thing, code)))
           return refusedAs(
             'refused',
             `Account ${called(now)} was used, or a setting names it. It stays as it is.`,

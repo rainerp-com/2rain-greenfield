@@ -15,6 +15,11 @@ export const NOTHING_MOVED = 'This press moved nothing in either company.';
 export const COMPANY_MOVE_UNAVAILABLE =
   'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.';
 
+/** While no record type of the design takes or brings in stock, the release does
+ * not say how much a movement moves, and no move can be worked out. */
+export const COMPANY_MOVE_NO_ACTION =
+  'Goods cannot be moved between your companies yet: no record type of your design takes stock or brings it in. In Customize, let the lines of a record type take or bring in stock first.';
+
 /** What follows from the yes, for whatever shows it before the yes. */
 export function companyMoveTold(shown: {
   readonly from: string;
@@ -93,6 +98,8 @@ export function companyMoveSentence(
         return 'In this design stock posted by hand has a review of its own, which goods between companies cannot pass.';
       case 'sameCompany':
         return 'Choose two different companies. Inside one company, use a stock transfer.';
+      case 'noStockAction':
+        return COMPANY_MOVE_NO_ACTION;
       case 'invalid':
         return 'Choose both companies and both places, and give every line a product and a quantity above zero.';
       case 'tax':
@@ -160,6 +167,9 @@ export function companyMoveStockSentence(
           : `${company} does not have that much of ${thing} at ${place}.`;
       case 'FULFILLMENT_RESERVATION_SHORTAGE':
         return `${thing} at ${place} in ${company} is held for somebody. Take less, or release it first.`;
+      // LOT-TRACE-1: told apart from what is kept for somebody.
+      case 'INVENTORY_STOCK_HELD':
+        return `${thing} at ${place} in ${company} was stopped with “Hold stock” and is held, so it cannot leave until somebody releases it.`;
       case 'INVENTORY_TRACKING_NUMBER_REQUIRED':
         return `${thing} is followed by lot or serial number. Enter the number on its line.`;
       case 'INVENTORY_TRACKING_NUMBER_NOT_TRACKED':

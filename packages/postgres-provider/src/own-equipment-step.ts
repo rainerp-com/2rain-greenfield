@@ -60,6 +60,7 @@ import {
   ownEquipmentSentence,
   ownEquipmentStockSentence,
 } from './own-equipment-words.js';
+import { wearTable, wearWords, type WearOfNew } from './wear-words.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 type Act = 'become' | 'back';
@@ -87,6 +88,8 @@ interface Plan {
   readonly months?: number;
   /** One month of its wear, in the smallest part of the currency. */
   readonly month?: string;
+  /** WEAR-1: the way of its account and its months, where one was chosen. */
+  readonly wears?: WearOfNew;
   readonly cost?: string;
   readonly assetNumber?: number;
   readonly pieces?: string;
@@ -95,7 +98,7 @@ interface Plan {
 
 /** Ends a rehearsal: everything it wrote is taken back with it. */
 class Rehearsed extends Error {}
-const PRESS = 'own-equipment';
+const PRESS = 'own-equipment' as const;
 const LOCK_WAIT_MILLISECONDS = 15_000;
 
 export function ownEquipmentEngines(options: {
@@ -358,13 +361,24 @@ export function ownEquipmentEngines(options: {
                 row(plan.account!, 'C', whole),
               ],
       },
+      ...(plan.wears
+        ? [
+            wearTable(
+              `Its wear in ${plan.currency}`,
+              plan.wears.from,
+              BigInt(plan.amount),
+              [{ label: 'Wear', months: plan.wears.months }],
+              plain,
+            ),
+          ]
+        : []),
       {
         kind: 'follows',
         sentences:
           plan.kind === 'become'
             ? [
                 `One piece leaves stock at what the books hold for it, ${money(plan.amount)}. That is no profit and no cost of sales.`,
-                `The asset register gets “${asset}”: ready on ${plan.ready!}, ${String(plan.months)} months, ${money(plan.month!)} of wear in a month. You post its wear there, as for every asset.`,
+                `The asset register gets “${asset}”: ready on ${plan.ready!}, ${String(plan.months)} months, ${plan.wears ? `with the wear above: ${wearWords(plan.wears)}` : `${money(plan.month!)} of wear in a month`}. You post its wear there, as for every asset.`,
                 'From now on it goes out and comes back without moving stock. Bookings that are coming stay.',
               ]
             : [

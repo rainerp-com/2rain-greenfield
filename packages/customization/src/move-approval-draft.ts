@@ -9,6 +9,9 @@ import {
   approvalAmountChoices,
   type ApprovalAmountChoice,
 } from '../../canonical-model/src/approval-amount.js';
+import { approvalStepValues } from '../../canonical-model/src/approval-steps.js';
+import type { Condition } from '../../canonical-model/src/condition.js';
+import { conditionOfRows, type ConditionRow } from './condition-draft.js';
 import {
   LINE_LIMIT_AMOUNT,
   LINE_LIMIT_PERCENT,
@@ -59,6 +62,8 @@ export interface MoveApprovalChoice {
   /** BILL-CONTROL-1: how far its lines may be above what they are compared
    * with, and who lets one through that is further. */
   readonly byLines?: MoveApprovalByLines;
+  /** APPROVAL-STEPS-1: steps by any condition, in place of all of these. */
+  readonly inOrder?: MoveApprovalInOrder;
   /**
    * PAIRS-FIX-1: the stages in which Take works, by label, and those of them
    * a record reaches without the approval in which it may work all the same.
@@ -84,6 +89,56 @@ export interface MoveApprovalByAmount {
       | { readonly kind: 'role'; readonly roleKey: string }
       | { readonly kind: 'owner' };
   }[];
+}
+
+export interface MoveApprovalInOrder {
+  /** The record type the steps were drawn for. */
+  readonly of: string;
+  readonly steps: readonly {
+    readonly approver: MoveApprovalByAmount['steps'][number]['approver'];
+    readonly when?: Condition | undefined;
+    /** The rows of the form, as they were typed; read here into `when`. */
+    readonly said?:
+      | {
+          readonly match: 'all' | 'any';
+          readonly rows: readonly ConditionRow[];
+          readonly kept?: string;
+        }
+      | undefined;
+    readonly onlyWhatItReads?: true | undefined;
+    readonly withPrevious?: true | undefined;
+  }[];
+  readonly severalByOne?: true | undefined;
+  /** How many steps were asked for, where they are not drawn yet. */
+  readonly open?: number;
+}
+
+/** What was typed, as the conditions it says. */
+export function answeredSteps(
+  definition: unknown,
+  choice: MoveApprovalChoice,
+): MoveApprovalChoice {
+  if (!choice.inOrder) return choice;
+  const values = approvalStepValues(definition, choice.entity);
+  const kept = (text: string | undefined): Condition | undefined => {
+    try {
+      return text === undefined ? undefined : (JSON.parse(text) as Condition);
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    ...choice,
+    inOrder: {
+      ...choice.inOrder,
+      steps: choice.inOrder.steps.map(({ said, when, ...step }) => {
+        const read = said
+          ? (conditionOfRows(said.rows, said.match, values) ?? kept(said.kept))
+          : when;
+        return { ...step, ...(read && { when: read }) };
+      }),
+    },
+  };
 }
 
 export interface MoveApprovalByLines {
@@ -122,6 +177,7 @@ export interface MoveApprovalTarget {
       /** Approved by amount: by whom is said in the change's sentences. */
       readonly byAmount?: true;
       readonly byLines?: true;
+      readonly inOrder?: true;
     };
   }[];
   /** APPROVE-BY-AMOUNT-1: the amounts an approval of this type can go by. */
@@ -160,6 +216,7 @@ type Machine = {
       readonly approver?: { readonly roleKey: string };
       readonly steps?: readonly unknown[];
       readonly lines?: unknown;
+      readonly inOrder?: unknown;
       readonly requesterMayDecide?: boolean;
     };
   }[];
@@ -249,6 +306,7 @@ export function moveApprovalTargets(
               requesterMayDecide: approval.requesterMayDecide === true,
               ...(approval.steps && { byAmount: true as const }),
               ...(approval.lines !== undefined && { byLines: true as const }),
+              ...(approval.inOrder !== undefined && { inOrder: true as const }),
             },
           }),
         }));
@@ -257,7 +315,7 @@ export function moveApprovalTargets(
           ...choice,
           label:
             choice.fieldId === undefined
-              ? 'Total with taxes and charges'
+              ? ORDER_TOTAL_LABEL
               : amountLabel(definition, choice.fieldId),
         }),
       );
@@ -278,8 +336,11 @@ export function moveApprovalTargets(
     .sort((a, b) => a.label.localeCompare(b.label, 'en'));
 }
 
+/** The total an order page works out, which is no field of the design. */
+export const ORDER_TOTAL_LABEL = 'Total with taxes and charges';
+
 /** What the pages call an amount or a total of a record. */
-function amountLabel(definition: unknown, fieldId: string): string {
+export function amountLabel(definition: unknown, fieldId: string): string {
   const from = definition as Record<string, readonly Json[] | undefined>;
   const label = String(
     [from.fields, from.rollups, from.derivedTotals]
@@ -322,6 +383,19 @@ export function draftMoveApproval(choice: MoveApprovalChoice): Json {
               relationId: choice.byLines.relationId,
               checks: choice.byLines.checks,
               approver: choice.byLines.approver,
+            },
+          }),
+          ...(choice.inOrder && {
+            inOrder: {
+              steps: choice.inOrder.steps.map(
+                ({ approver, when, onlyWhatItReads, withPrevious }) => ({
+                  approver,
+                  ...(when && { when }),
+                  ...(onlyWhatItReads && { onlyWhatItReads }),
+                  ...(withPrevious && { withPrevious }),
+                }),
+              ),
+              ...(choice.inOrder.severalByOne && { severalByOne: true }),
             },
           }),
         }
@@ -412,6 +486,7 @@ export function savedMoveApproval(
       },
     }),
     ...(patch.lines && { byLines: { of: patch.entity, ...patch.lines } }),
+    ...(patch.inOrder && { inOrder: { of: patch.entity, ...patch.inOrder } }),
     ...(takes?.kind === 'extendLifecycle' && {
       stock: {
         takeIn: takes.stock!.takeIn!,
@@ -530,6 +605,33 @@ function byLinesProblem(
   return undefined;
 }
 
+/** What a person can put right in the steps; the conditions are judged where
+ * every condition is, when the change is made. */
+function inOrderProblem({
+  byAmount,
+  byLines,
+  entity,
+  inOrder,
+  requesterMayDecide,
+  roleKey,
+}: MoveApprovalChoice): string | undefined {
+  if (!inOrder) return undefined;
+  if (byAmount || byLines)
+    return 'Say the amount or the limit of a line as a condition of a step, not beside the steps: leave “By amount” and “By its lines” empty.';
+  if (roleKey !== undefined)
+    return 'Say who approves in the steps only: leave “Who approves” on anyone.';
+  if (requesterMayDecide)
+    return 'In an approval in steps the person who asks does not decide. Untick that box.';
+  if (inOrder.open || inOrder.of !== entity || !inOrder.steps.length)
+    return 'Now say for each step who says yes, and when it is asked.';
+  const missing = inOrder.steps.findIndex(
+    ({ approver }) => approver.kind === 'role' && approver.roleKey === '',
+  );
+  return missing < 0
+    ? undefined
+    : `Choose who says yes in step ${String(missing + 1)}.`;
+}
+
 /** What a person can put right in the amounts, in words, before anything runs. */
 function byAmountProblem(
   definition: VersionedNormalizedApplicationPackage,
@@ -590,13 +692,15 @@ export function composeMoveApproval(
     field: 'move' | 'approver',
     message: string,
   ): MoveApprovalOutcome => ({ status: 'refused', field, message });
-  const problem = byAmountProblem(definition, asked);
+  const problem =
+    (asked.required ? inOrderProblem(asked) : undefined) ??
+    byAmountProblem(definition, asked);
   if (problem) return refused('approver', problem);
-  const choice = countedAsUsual(definition, asked);
+  const choice = answeredSteps(definition, countedAsUsual(definition, asked));
   let draft = draftMoveApproval(choice);
   if (choice.stock) {
     // The review of both together reads no named role (0287): one step more.
-    if (choice.byAmount || choice.byLines)
+    if (choice.byAmount || choice.byLines || choice.inOrder)
       return refused(
         'approver',
         'Put the approval on first, for anyone who may approve it, together with the stages where Take works. Set the amounts in the next change.',
@@ -702,7 +806,9 @@ export function composeMoveApproval(
       .find(({ entity }) => entity === choice.entity)
       ?.moves.find(({ action }) => slug(action) === slug(choice.action));
     let approver =
-      stored.byAmount !== undefined || stored.byLines !== undefined;
+      stored.byAmount !== undefined ||
+      stored.byLines !== undefined ||
+      stored.inOrder !== undefined;
     if (target && stored.roleKey !== undefined) {
       if (target.approval)
         approver =

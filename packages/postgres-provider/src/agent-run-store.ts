@@ -1,5 +1,5 @@
 /**
- * AI-BASE-1: where the runs of the AI are kept (migration 0408).
+ * AI-BASE-1: where the runs of the AI are kept (migration 0421).
  *
  * A run is loaded by folding its events. A change is folded first, on the
  * locked run, and written only if the fold takes it; so what may follow what is
@@ -38,6 +38,11 @@ import {
   type TaskEvent,
   type TaskList,
 } from '../../operations-agent/src/task-list.js';
+import type {
+  AskedNow,
+  AskedPerson,
+  NewAsk,
+} from '../../operations-agent/src/run-asks.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   withWorkflowTransaction,
@@ -147,6 +152,12 @@ export class AgentRunUnreadable extends Error {
     options: ErrorOptions,
   ) {
     super('The history of this run cannot be read.', options);
+  }
+}
+
+class NotAskable extends Error {
+  constructor(readonly stands: AskedNow & { asked: false }) {
+    super('They cannot be asked now.');
   }
 }
 
@@ -351,6 +362,56 @@ class Journal {
       RUN_STATE_VERSION,
       JSON.stringify(run),
       talkFrom,
+    ]);
+  }
+
+  /** What people answered and the run has not noted, and who of them is not here
+   * any more: it is noted first of all. */
+  async hear<S extends StoredRun>(run: S, now: number): Promise<S> {
+    const given = await this.#ask<
+      readonly { askId: string; answer?: unknown; at?: number }[]
+    >('agent_run_asks($1)', [run.run.runId]);
+    return given.length === 0
+      ? run
+      : this.add(
+          run,
+          given.map(({ askId, answer, at }) => ({
+            event: {
+              kind: 'answered',
+              waitId: askId,
+              answer: 'answered',
+              plan: null,
+              ...(at === undefined ? {} : { givenAt: at }),
+              at: now,
+            },
+            words: [
+              {
+                what: 'askEnd',
+                body: {
+                  askId,
+                  answer: answer ?? { how: 'gone' },
+                  at: at ?? now,
+                },
+              },
+            ],
+          })),
+        );
+  }
+
+  people(runId: string, lookedFor: string) {
+    return this.#ask<readonly AskedPerson[]>('agent_run_people($1,$2)', [
+      runId,
+      lookedFor,
+    ]);
+  }
+
+  ask(runId: string, { askId, personId, body, until }: NewAsk) {
+    return this.#ask<AskedNow>('agent_run_ask($1,$2,$3,$4,$5)', [
+      runId,
+      askId,
+      personId,
+      JSON.stringify(body),
+      until,
     ]);
   }
 
@@ -685,7 +746,7 @@ export class AgentRunWorker {
         if (runId === null) return null;
         seen.push(runId);
         const { now, ...opened } = await journal.open(runId, { locked: true });
-        let run: StoredRun = opened;
+        let run: StoredRun = await journal.hear(opened, now);
         let act = nextRunAct(run.run, this.workerId, now);
         if (act.do === 'endWaits') {
           run = await journal.add(
@@ -696,7 +757,13 @@ export class AgentRunWorker {
           );
           act = nextRunAct(run.run, this.workerId, now);
         }
-        if (act.do === 'nothing' || !runFree(run.run, now)) return 'next';
+        if (act.do === 'nothing' || !runFree(run.run, now)) {
+          // Looked at for its questions: when next is written down, or it would
+          // be taken again at once.
+          if (act.do === 'nothing' && !run.run.worker)
+            await journal.heard({ ...run.run, at: now });
+          return 'next';
+        }
         run = await journal.add(run, [
           { event: { kind: 'taken', workerId: this.workerId, at: now } },
         ]);
@@ -866,6 +933,59 @@ export class AgentRunWorker {
       await journal.save(mine, talkFrom);
       return { ...mine, talkFrom: talkFrom ?? mine.talkFrom };
     });
+  }
+
+  /** Whom it may ask something: at most 50 whose name holds these letters. */
+  people(held: HeldRun, lookedFor: string): Promise<readonly AskedPerson[]> {
+    return this.#in((journal) => journal.people(held.run.runId, lookedFor));
+  }
+
+  /**
+   * Asks a person. `entries` holds the wait for it and is written in the same
+   * moment; nothing is written where they cannot be asked now.
+   */
+  async ask(
+    held: HeldRun,
+    ask: NewAsk,
+    entries: (
+      now: AskedNow & { asked: true },
+    ) => readonly RunEntry<WorkerRunEvent>[],
+  ): Promise<HeldRun | (AskedNow & { asked: false })> {
+    try {
+      return await this.#held(held, [], async (journal, mine, now) => {
+        const [wait, ...then] = entries({
+          asked: true,
+          open: 0,
+          oldestDays: null,
+        });
+        const waits = await journal.add(
+          mine,
+          workerEntries([wait!], held.fence, now),
+        );
+        const stands = await journal.ask(held.run.runId, ask);
+        if (!stands.asked) throw new NotAskable(stands);
+        // What the AI is told says how much waits for them already.
+        return then.length === 0
+          ? waits
+          : journal.add(
+              waits,
+              workerEntries(entries(stands).slice(1), held.fence, now),
+            );
+      });
+    } catch (error) {
+      if (error instanceof NotAskable) return error.stands;
+      throw error;
+    }
+  }
+
+  /** The words of a run of an installation this worker works for. */
+  wordsOf(
+    _held: HeldRun,
+    runId: string,
+    after: number,
+    most: number,
+  ): Promise<readonly StoredWords[]> {
+    return this.#in((journal) => journal.words(runId, after, most));
   }
 
   /** The other chats of its person in its company, and itself. */

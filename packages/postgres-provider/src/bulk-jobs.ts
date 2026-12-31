@@ -1,5 +1,5 @@
 /**
- * BULK-1: one change to many records, done in pieces (migration 0410).
+ * BULK-1: one change to many records, done in pieces (migration 0424).
  *
  * The AI, a button of a list and a step of a workflow hand in the same
  * description (`bulk-change.ts`). It names a declared operation, so this file
@@ -74,9 +74,9 @@ import {
 import {
   deedAmount,
   deedMay,
-  type AiDeed,
   type AiLimit,
 } from '../../operations-agent/src/run-rights.js';
+import type { ConfirmationClass } from '../../operations-agent/src/risk.js';
 import { hasLines, holdItsLines, linesSeen, momentsOf } from './lines-seen.js';
 import {
   MODULE_RUNTIME_READ_ROLE,
@@ -135,8 +135,11 @@ export interface BulkJob {
 /** What the AI does with a job, in the words its limits are asked in. All
  * records together count as one amount: never less than the largest of them. */
 export interface BulkDeed {
-  readonly kinds: AiDeed['kinds'];
+  readonly kinds: readonly ConfirmationClass[];
   readonly recordTypeIds: readonly string[];
+  /** Its operation, and of which type it is: a limit may name steps. */
+  readonly steps?: readonly string[];
+  readonly stepTypes?: readonly string[];
   readonly amount: { readonly currency: string; readonly total: string } | null;
   /** A person said yes to it, so a limit that only asks has its answer. */
   readonly byPerson: boolean;
@@ -484,6 +487,7 @@ export class BulkJobs {
       | 'prepareIssueConfirmation'
       | 'previewMoveWarnings'
       | 'previewMoveStop'
+      | 'previewRuleWorth'
     >,
     private readonly queries: Pick<SemanticQueryGateway, 'invoke'>,
     private readonly mediation: Pick<
@@ -1399,7 +1403,14 @@ export class BulkJobs {
           // A limit for when nobody is there was asked when the person's talk
           // began it; its records are one deed of that moment.
           true,
-          { kind, bulk: true, recordTypeIds: deed.recordTypeIds, amount },
+          {
+            kind,
+            bulk: true,
+            recordTypeIds: deed.recordTypeIds,
+            ...(deed.steps && { steps: deed.steps }),
+            ...(deed.stepTypes && { stepTypes: deed.stepTypes }),
+            amount,
+          },
           1,
           // What was done before was added up when it was begun.
           [],
@@ -1765,7 +1776,25 @@ export class BulkJobs {
       let input = this.#inputOf(operation, job, one);
       let grant: string | null = null;
       let review: ImmutableJsonValue = null;
-      if (warnsBeforeMove(pinnedCatalog(view).operations, operation)) {
+      const pinned = pinnedCatalog(view);
+      // CURRENCY-1: only a rate that somebody has to read leaves it out; a step that
+      // posts in the money of the books is asked nothing more than any other.
+      const worth = pinned.postsByRule(operation)
+        ? await this.operations.previewRuleWorth(
+            view as never,
+            operationId,
+            one.recordId,
+            job.companyId,
+            job.description.arguments as never,
+          )
+        : null;
+      if (worth !== null)
+        return {
+          ordinal,
+          state: 'failed',
+          why: `${BULK_SAYS.needsAPerson} ${worth}`,
+        };
+      if (warnsBeforeMove(pinned.operations, operation)) {
         const stop = await this.operations.previewMoveStop(
           view as never,
           operationId,
@@ -1936,6 +1965,11 @@ export const connectionLost = (error: unknown): boolean =>
       error.message,
     ));
 
+/** What an engine says, without the code that stands before it. */
+const withoutCode = (said: string, codes: readonly unknown[]): string => {
+  const code = codes.find((one) => said.startsWith(`${String(one)}: `));
+  return code === undefined ? said : said.slice(String(code).length + 2);
+};
 function refusalOf(error: unknown): Pick<BulkMark, 'state' | 'why'> {
   const codes = codesOf(error);
   if (codes.includes('MODULE_REVISION_CONFLICT'))
@@ -1951,7 +1985,8 @@ function refusalOf(error: unknown): Pick<BulkMark, 'state' | 'why'> {
   return {
     state: 'failed',
     why: (
-      words ?? (error instanceof Error ? error.message : String(error))
+      words ??
+      withoutCode(error instanceof Error ? error.message : String(error), codes)
     ).slice(0, 2000),
   };
 }

@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/inventory-stock-count.test.ts",
           "name": "stock-count expected: a movement dated after the count does not make it stale, and one at its instant counts before it",
-          "expected": "INVENTORY_COUNT_EXPECTED_STALE: stock-count line \\S+ expects 0, but the ledger holds 4"
+          "expected": "INVENTORY_COUNT_EXPECTED_STALE: stock-count line \\S+ expects 5, but the ledger holds 9"
         }
       ]
     },
@@ -132,8 +132,8 @@
       "name": "count-physical-quantity-last-decimal",
       "claim": "C6. The read-back proves a line's physical count unchanged to its last decimal: a Post that moves 1.000000000000000001 to 1.000000000000000002 is refused, not compared as one JavaScript number.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "          SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} = $5::uuid,\n",
-      "replacement": "          SET $${quoted(binding.stockCountLineRelationToTransactionLineColumn)} = $$5::uuid,\n              $${quoted(declaredColumns(binding.stockCountLine, ['stock_count_line_physical_quantity'])[0]!)} = $${quoted(declaredColumns(binding.stockCountLine, ['stock_count_line_physical_quantity'])[0]!)} + 0.000000000000000001,\n",
+      "original": "            SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} =\n                  ($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid,\n",
+      "replacement": "            SET $${quoted(binding.stockCountLineRelationToTransactionLineColumn)} =\n                  ($$5::jsonb ->> $${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid,\n                $${quoted(declaredColumns(binding.stockCountLine, ['stock_count_line_physical_quantity'])[0]!)} = $${quoted(declaredColumns(binding.stockCountLine, ['stock_count_line_physical_quantity'])[0]!)} + 0.000000000000000001,\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "proved unchanged to its last decimal"

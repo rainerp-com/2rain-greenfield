@@ -18,6 +18,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
  */
 
 interface Waiter<V> {
+  readonly row: RowState;
   readonly resolve: (value: V) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -30,21 +31,28 @@ interface PendingScope {
 }
 
 interface RowState {
-  parked: boolean;
-  /** Releases the row's worker the first time the row parks. */
+  /** For how many things it waits: a read of the page, its turn, its own rows. */
+  waits: number;
+  finished: boolean;
+  /** Releases the row's worker the first time the row waits. */
   release: () => void;
 }
 
+/** What one question to the database takes (`billing_quote_terms_for`,
+ * `booking_owner_page`, `billing_charges_page`); more are asked in parts. */
+const KEYS_OF_ONE_READ = 50;
+
 class Page {
   readonly #scopes = new Map<string, PendingScope>();
-  readonly #parked = new Set<RowState>();
+  /** When each scope was first asked by any row: how far along it is. */
+  readonly #order = new Map<string, number>();
   #running = 0;
-  #unstarted: number;
+  #unstarted = 0;
   /** Runs a flush in the context the page was opened in, not a row's. */
   readonly #inPageContext = AsyncLocalStorage.snapshot();
 
-  constructor(total: number) {
-    this.#unstarted = total;
+  expect(rows: number): void {
+    this.#unstarted += rows;
   }
 
   started(): void {
@@ -53,8 +61,22 @@ class Page {
   }
 
   finished(row: RowState): void {
-    if (!row.parked) this.#running -= 1;
+    row.finished = true;
+    if (row.waits === 0) this.#running -= 1;
     this.#settle();
+  }
+
+  /** The row waits: the others need not wait for it before they are read for. */
+  rest(row: RowState): void {
+    row.waits += 1;
+    if (row.waits === 1) this.#running -= 1;
+    row.release();
+    this.#settle();
+  }
+
+  wake(row: RowState): void {
+    row.waits -= 1;
+    if (row.waits === 0 && !row.finished) this.#running += 1;
   }
 
   park<V>(
@@ -68,54 +90,56 @@ class Page {
       waiters: new Map<string, Waiter<unknown>[]>(),
     };
     this.#scopes.set(scope, pending);
+    if (!this.#order.has(scope)) this.#order.set(scope, this.#order.size);
     const value = new Promise<V>((resolve, reject) => {
       const list = pending.waiters.get(key) ?? [];
-      list.push({ resolve: resolve as (value: unknown) => void, reject });
+      list.push({ row, resolve: resolve as (value: unknown) => void, reject });
       pending.waiters.set(key, list);
     });
-    row.parked = true;
-    this.#parked.add(row);
-    this.#running -= 1;
-    row.release();
-    this.#settle();
+    this.rest(row);
     return value;
   }
 
   #settle(): void {
     if (this.#running > 0 || this.#unstarted > 0 || this.#scopes.size === 0)
       return;
-    const scopes = [...this.#scopes.values()];
-    this.#scopes.clear();
-    // The parked rows run again from here: count them before any load
+    // One question at a time, the one the rows come to first: whoever is behind
+    // catches up with those that wait further on, and they ask that together.
+    // It holds up nobody: the page is one snapshot, on one connection.
+    const [name, scope] = [...this.#scopes].reduce((first, one) =>
+      this.#order.get(one[0])! < this.#order.get(first[0])! ? one : first,
+    );
+    this.#scopes.delete(name);
+    // The parked rows run again from here: count them before the load
     // settles, so no second flush starts while this one is reading.
-    for (const row of this.#parked) {
-      row.parked = false;
-      this.#running += 1;
-    }
-    this.#parked.clear();
-    for (const scope of scopes) void this.#inPageContext(() => flush(scope));
+    for (const list of scope.waiters.values())
+      for (const { row } of list) this.wake(row);
+    void this.#inPageContext(() => flush(scope));
   }
 }
 
 async function flush(scope: PendingScope): Promise<void> {
-  const keys = [...scope.waiters.keys()];
-  let values: ReadonlyMap<string, unknown>;
-  try {
-    values = await scope.load(keys);
-  } catch (error) {
-    for (const list of scope.waiters.values())
-      for (const waiter of list) waiter.reject(error);
-    return;
-  }
-  for (const [key, list] of scope.waiters) {
-    const missing = !values.has(key);
-    for (const waiter of list)
-      if (missing)
-        waiter.reject(new Error('A page read did not return its key.'));
-      else waiter.resolve(values.get(key));
-    // The rows go on one by one, so other people's requests are served between
-    // two of them. A pause in each row would not do: all would end together.
-    await nextTurn();
+  const asked = [...scope.waiters];
+  for (let k = 0; k < asked.length; k += KEYS_OF_ONE_READ) {
+    const part = asked.slice(k, k + KEYS_OF_ONE_READ);
+    let values: ReadonlyMap<string, unknown>;
+    try {
+      values = await scope.load(part.map(([key]) => key));
+    } catch (error) {
+      for (const [, list] of asked.slice(k))
+        for (const waiter of list) waiter.reject(error);
+      return;
+    }
+    for (const [key, list] of part) {
+      const missing = !values.has(key);
+      for (const waiter of list)
+        if (missing)
+          waiter.reject(new Error('A page read did not return its key.'));
+        else waiter.resolve(values.get(key));
+      // The rows go on one by one, so other people's requests are served between
+      // two of them. A pause in each row would not do: all would end together.
+      await nextTurn();
+    }
   }
 }
 
@@ -127,16 +151,31 @@ const current = new AsyncLocalStorage<{
 }>();
 
 /**
+ * CHARGE-SPEED-1: what the tests hold a page against. In `read` nothing is asked
+ * together: every row asks for itself, one question after the other.
+ */
+const asksAlone = new AsyncLocalStorage<true>();
+export const askingAlone = <T>(read: () => Promise<T>): Promise<T> =>
+  asksAlone.run(true, read);
+
+/**
  * Read each id with `readRow`, `concurrency` rows at a time; the result is
  * keyed by id. `readRow` settles each row itself (a row's refusal is its own
- * value); a row that throws rejects the whole read.
+ * value); a row that throws rejects the whole read, once every row has ended.
+ *
+ * CHARGE-SPEED-1: rows read inside a row belong to the same page (the lines of
+ * a record on a list), so the lines of all its records ask together. The row
+ * they are read in waits for them.
  */
 export async function readPageRows<T>(
   ids: readonly string[],
   concurrency: number,
   readRow: (id: string) => Promise<T>,
 ): Promise<ReadonlyMap<string, T>> {
-  const page = new Page(ids.length);
+  const within = current.getStore()?.page;
+  const page = within?.of ?? new Page();
+  page.expect(ids.length);
+  within?.of.rest(within.row);
   const results = new Map<string, T>();
   const rows: Promise<void>[] = [];
   let next = 0;
@@ -148,7 +187,7 @@ export async function readPageRows<T>(
         const parkedOnce = new Promise<void>((resolve) => {
           release = resolve;
         });
-        const row: RowState = { parked: false, release };
+        const row: RowState = { waits: 0, finished: false, release };
         page.started();
         const done = current
           .run({ page: { of: page, row }, reads: new Map() }, () => readRow(id))
@@ -161,9 +200,39 @@ export async function readPageRows<T>(
       }
     }),
   );
-  await Promise.all(rows);
+  const ended = await Promise.allSettled(rows);
+  within?.of.wake(within.row);
+  for (const row of ended) if (row.status === 'rejected') throw row.reason;
   return results;
 }
+
+/** Reads each of some things: on a page together, else one after the other. */
+export async function readEach<T>(
+  ids: readonly string[],
+  read: (id: string) => Promise<T>,
+): Promise<ReadonlyMap<string, T>> {
+  if (current.getStore()?.page && !asksAlone.getStore())
+    return readPageRows(ids, 4, read);
+  const found = new Map<string, T>();
+  for (const id of ids) found.set(id, await read(id));
+  return found;
+}
+
+/** A row that waits for another one's turn: what the others ask is read
+ * meanwhile, or the one whose turn it is could wait for this one. */
+export async function pageWait<T>(turn: Promise<T>): Promise<T> {
+  const page = current.getStore()?.page;
+  page?.of.rest(page.row);
+  try {
+    return await turn;
+  } finally {
+    page?.of.wake(page.row);
+  }
+}
+
+/** Whether what is asked here is asked together with the page's other rows. */
+export const asksTogether = (): boolean =>
+  current.getStore()?.page !== undefined && !asksAlone.getStore();
 
 /**
  * Inside `readPageRows`: park this row until every row of the page has asked,
@@ -177,8 +246,41 @@ export function pageBatchedRead<V>(
   alone: () => Promise<V>,
 ): Promise<V> {
   const page = current.getStore()?.page;
-  if (!page) return alone();
+  if (!page || asksAlone.getStore()) return alone();
   return page.of.park<V>(page.row, scope, key, loadMany);
+}
+
+/**
+ * CHARGE-SPEED-1: what is found of some keys, by key; one that nothing is found
+ * of is left out. On a page the keys of all rows are read with one `load`;
+ * outside a page `load` reads these. The scope names everything else the
+ * answer depends on.
+ */
+export async function pageSetRead<V>(
+  scope: string,
+  keys: readonly string[],
+  load: (keys: readonly string[]) => Promise<ReadonlyMap<string, V>>,
+): Promise<ReadonlyMap<string, V>> {
+  if (!keys.length) return new Map();
+  return pageBatchedRead<ReadonlyMap<string, V>>(
+    scope,
+    JSON.stringify(keys),
+    async (asked) => {
+      const sets = asked.map((one) => JSON.parse(one) as string[]);
+      const found = await load([...new Set(sets.flat())]);
+      return new Map(
+        asked.map((one, k) => [
+          one,
+          new Map(
+            sets[k]!.flatMap((key) =>
+              found.has(key) ? [[key, found.get(key)!] as const] : [],
+            ),
+          ),
+        ]),
+      );
+    },
+    () => load(keys),
+  );
 }
 
 /**

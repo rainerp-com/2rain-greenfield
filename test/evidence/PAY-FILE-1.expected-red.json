@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "packet": "PAY-FILE-1",
+  "entries": [
+    {
+      "name": "pf-index-is-the-wall",
+      "claim": "A record stands in one file that counts, whatever the program does (paid twice).",
+      "file": "db/migrations/0432_files_made.sql",
+      "original": "CREATE UNIQUE INDEX list_file_rows_once",
+      "replacement": "CREATE INDEX list_file_rows_once",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "the database is the wall: two at once make one file, and the same press sent twice makes one",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pf-sum-of-the-rows",
+      "claim": "The sum of the last row is that of the very rows that are written (wrong amount).",
+      "file": "packages/canonical-model/src/file-layout.ts",
+      "original": "    for (const record of rest) {\n      const next",
+      "replacement": "    for (const record of rest.slice(1)) {\n      const next",
+      "test": {
+        "files": ["test/unit/file-layout.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-layout.test.ts",
+          "name": "fixed places are filled, accents are taken off, and count and sum are those of the rows",
+          "expected": "Expected values to be"
+        },
+        {
+          "file": "test/unit/file-layout.test.ts",
+          "name": "with a sign between the places a width is not needed, and one inside a value is put in quotes",
+          "expected": "Expected values to be"
+        },
+        {
+          "file": "test/unit/file-layout.test.ts",
+          "name": "PAY-FILE-1: nothing is cut or guessed; the refusal names the row and the column",
+          "expected": "it was written"
+        },
+        {
+          "file": "test/unit/file-layout.test.ts",
+          "name": "the sum of the last row equals the rows to the cent, however many there are",
+          "expected": "Expected values to be"
+        }
+      ]
+    },
+    {
+      "name": "pf-nothing-cut",
+      "claim": "An amount or an account that is too long is refused, never cut off (wrong amount).",
+      "file": "packages/canonical-model/src/file-layout.ts",
+      "original": "    if (value.length > place.width && !more.cut)",
+      "replacement": "    if (value.length > place.width && !place)",
+      "test": {
+        "files": ["test/unit/file-layout.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-layout.test.ts",
+          "name": "PAY-FILE-1: nothing is cut or guessed; the refusal names the row and the column",
+          "expected": "it was written"
+        }
+      ]
+    },
+    {
+      "name": "pf-right-of-the-press",
+      "claim": "Of a type that posts, whoever may only write a draft makes no file and takes none back (permission).",
+      "file": "packages/canonical-model/src/file-layout.ts",
+      "original": "    operations.find(issues) ??\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/pay-file-customize.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pay-file-customize.test.ts",
+          "name": "the right is that of the press that posts, else the right to change",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "pf-taking-back-asks",
+      "claim": "The database itself asks for the right before a file is taken back (permission).",
+      "file": "db/migrations/0432_files_made.sql",
+      "original": "    RAISE EXCEPTION 'listFile.right' USING ERRCODE='42501'; END IF;\n  IF btrim(",
+      "replacement": "    NULL; END IF;\n  IF btrim(",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "who may only draft a payment makes no file and takes none back, on the page and in the database",
+          "expected": "PAY-FILE-1 right: a drafter took a file back"
+        }
+      ]
+    },
+    {
+      "name": "pf-own-company",
+      "claim": "The files of one company are told in that company alone (company separation).",
+      "file": "db/migrations/0432_files_made.sql",
+      "original": "      AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)\n      AND (view",
+      "replacement": "      AND north_star_internal.file_import_reader(permission,entity,company)\n      AND (view",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "a made-up record type has files of its own by the right to change it, and another company sees none",
+          "expected": "PAY-FILE-1 company: the files of another company are told"
+        }
+      ]
+    },
+    {
+      "name": "pf-same-file",
+      "claim": "A file whose records changed since is not given out under its old number (wrong amount).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    return digestOfFile(text) === made.digest\n",
+      "replacement": "    return digestOfFile(text) !== ''\n",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "a made-up record type has files of its own by the right to change it, and another company sees none",
+          "expected": "PAY-FILE-1 same: another file is given out under the old number"
+        }
+      ]
+    },
+    {
+      "name": "fc-asked-under-the-lock",
+      "claim": "An Issue that a changed field refuses is asked again inside its own transaction (permission).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "          if (one.stops)\n            this.#refuseIssue(",
+      "replacement": "          if (one.stops && !one)\n            this.#refuseIssue(",
+      "test": {
+        "files": ["test/postgres/field-changed.test.ts"],
+        "namePattern": "who pays is told who changed the account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/field-changed.test.ts",
+          "name": "an Issue that is refused by it says so before the yes, and again when it was changed after the review",
+          "expected": "PAY-FILE-1 changed: issued although it was changed since"
+        }
+      ]
+    },
+    {
+      "name": "fc-only-this-fact-beside-a-hidden-field",
+      "claim": "A condition that tells something of a hidden field may not stand beside the role it is hidden from; this one alone tells nothing of it (permission).",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "  value.kind === 'unchangedFor' &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/pay-file-customize.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pay-file-customize.test.ts",
+          "name": "who changed a field is told also to who may not read it, and only that",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "pf-only-posted",
+      "claim": "Of a type that posts, a draft stands in no file: nobody approved it (paid unseen).",
+      "file": "packages/postgres-provider/src/list-files.ts",
+      "original": "          if (stands?.not.length) return stands.not;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "only a posted payment that is not voided stands in a file: a draft, one voided before, after and at the same moment",
+          "expected": "PAY-FILE-1 posted: a draft went into a file"
+        }
+      ]
+    },
+    {
+      "name": "pf-voided-since",
+      "claim": "A file that holds a payment voided since is not given out again (paid although voided).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  if (not.named.length)\n",
+      "replacement": "  if (not.named.length && !not)\n",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "only a posted payment that is not voided stands in a file: a draft, one voided before, after and at the same moment",
+          "expected": "PAY-FILE-1 voided: a file with a voided payment was given out"
+        }
+      ]
+    },
+    {
+      "name": "pf-void-at-the-same-moment",
+      "claim": "The stage is read under the lock of the record, so a void that came first is seen (paid although voided).",
+      "file": "packages/postgres-provider/src/list-files.ts",
+      "original": "${hold ? ' FOR SHARE' : ''}",
+      "replacement": "${hold ? '' : ''}",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "only a posted payment that is not voided stands in a file: a draft, one voided before, after and at the same moment",
+          "expected": "PAY-FILE-1 moment:"
+        }
+      ]
+    },
+    {
+      "name": "pf-sum-tells-the-field",
+      "claim": "A stored sum is told only to who sees the field it adds up (permission).",
+      "file": "packages/postgres-provider/src/list-files.ts",
+      "original": "      sums: file.sums.filter(({ field }) => field && !hidden.has(field)),",
+      "replacement": "      sums: file.sums.filter(({ field }) => field ?? hidden),",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"],
+        "namePattern": "twelve bills are one file"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "a made-up record type has files of its own by the right to change it, and another company sees none",
+          "expected": "PAY-FILE-1 sums: told to who may not see the field"
+        }
+      ]
+    }
+  ]
+}

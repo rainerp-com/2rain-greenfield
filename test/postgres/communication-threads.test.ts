@@ -270,15 +270,28 @@ test('shared communication writer', async (t) => {
               );
             }
             await left.query('ROLLBACK');
-            await begin(left);
-            await left.query(
-              'CREATE TEMP TABLE communication_admissions (label text) ON COMMIT DROP',
-            );
-            await assert.rejects(
-              admit(left, email),
-              /communication.unavailable/,
-              'writer accepted a caller-owned temporary table',
-            );
+            // No login of the product may make a temporary table. The writer
+            // must refuse one all the same, so the caller gets the right here.
+            const temporary = async (does: string) => {
+              await admin.query(
+                `DO $$ BEGIN EXECUTE format('${does} north_star_communication_operation', current_database()); END $$`,
+              );
+            };
+            await temporary('GRANT TEMPORARY ON DATABASE %I TO');
+            try {
+              await begin(left);
+              await left.query(
+                'CREATE TEMP TABLE communication_admissions (label text) ON COMMIT DROP',
+              );
+              await assert.rejects(
+                admit(left, email),
+                /communication.unavailable/,
+                'writer accepted a caller-owned temporary table',
+              );
+            } finally {
+              await left.query('ROLLBACK');
+              await temporary('REVOKE TEMPORARY ON DATABASE %I FROM');
+            }
           },
         );
         await t.test(

@@ -301,7 +301,9 @@ function gatewayFor(f: Fixture) {
         };
       }
       if ('readModel' in query && query.readModel)
-        result = (await fulfillmentReadModel({
+        result = (await fulfillmentReadModel(() =>
+          Promise.resolve((free) => free),
+        )({
           view,
           definition: query,
           arguments: args as never,

@@ -59,6 +59,11 @@ const NEVER_OF_EXCHANGE: LaterRule = {
   reason: 'written by the system: it says which exchange the record is of',
 };
 
+const TRIED_ONLY: LaterRule = {
+  class: 'never',
+  reason: 'it says in which plan a number is only tried, from when it is made',
+};
+
 /**
  * The uses ruled on for this slice. The older list stays as it is: "Lines take
  * stock" and "Change place" ask it when an old change is applied again, and a
@@ -95,6 +100,15 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
     'where the goods come in; the buying list reads it live',
     ['stock'],
   ),
+  'surfaces[].list.ordersInto.enough.sizes[].item': emit(
+    'whose pack size it is; the buying list reads it live',
+  ),
+  'surfaces[].list.ordersInto.enough.sizes[].supplier': emit(
+    'whose pack size it is; the buying list reads it live',
+  ),
+  'surfaces[].list.ordersInto.enough.spare.item': emit(
+    'whose spare amount it is; the buying list reads it live',
+  ),
   'documentFields[].signers[].party.relationId': {
     class: 'confirm',
     reason: 'who signs; a request that is open stops (signature_recipient)',
@@ -102,6 +116,7 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   },
   'documentTemplateRevisions[].layout[].via[].relationId': PRINTED,
   'documentTemplateRevisions[].layout[].columns[].via[].relationId': PRINTED,
+  'documentTemplateRevisions[].layout[].order.via[].relationId': PRINTED,
   'documentTemplateRevisions[].layout[].lines.columns[].via[].relationId':
     PRINTED,
   // LINK-START-1: what starts from a link follows it in the same write; a link
@@ -121,6 +136,13 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'resolvedValues[].otherwise.through': emit(
     'read when a value starts; the lines of the record follow with it',
   ),
+  // CHOICE-MEMORY-1: a record counts with what it says now.
+  'resolvedValues[].remembers.same[].fieldId': emit(
+    'what was chosen before is looked up at each press',
+  ),
+  'resolvedValues[].remembers.same[].via[]': emit(
+    'only the way from a line to its record',
+  ),
   // EXCHANGE-ASKS-1: as on a record a step opens: written with the exchange,
   // they say which one it was.
   'operations[].booking.asks.record.ownerRelationId': NEVER_OF_EXCHANGE,
@@ -128,6 +150,12 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'operations[].booking.asks.record.outRelationId': NEVER_OF_EXCHANGE,
   'surfaces[].list.madePlan.makes': emit('worked out at each read'),
   'surfaces[].list.madePlan.place': emit('worked out at each read'),
+  'surfaces[].list.expected.thing': emit('worked out at each read'),
+  'surfaces[].list.expected.past.thing': emit('worked out at each read'),
+  'surfaces[].list.expected.past.parent': emit('worked out at each read'),
+  // DEMAND-1: moved or cleared, a number tried in a plan would order in earnest.
+  'surfaces[].list.expected.plan': TRIED_ONLY,
+  'surfaces[].list.expectedPlan': TRIED_ONLY,
   'surfaces[].list.figures.sums[].rows.match': emit('list figure, read live'),
   'surfaces[].calendarResourceRows.body.sources[].relationId': emit(
     'where work is shown, read live',

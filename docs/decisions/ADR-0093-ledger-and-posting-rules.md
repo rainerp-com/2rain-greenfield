@@ -337,7 +337,7 @@ earnings" row. Aging comes from subledger open items, never the GL.
 | Double entry | One currency per entry, debits equal credits, positive amounts, two or more lines | Deferred storage trigger; red tests per check |
 | Periods / close | Closed-through date; close waits for "posted through" | Lock-order and close tests; two companies |
 | Posting and reversal | Desired minus posted; correction only by a new entry, re-post or reclass | Append-only trigger; unique key |
-| Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss | Storage check; compiler one-currency rule |
+| Currency | Separate per currency; `currency_clearing` per currency; since 2026-12-30 a home amount, a rate frozen on the entry, gain or loss at the use, a month's end (see its amendment) | Storage check; compiler one-currency rule; the check of the home amounts at commit |
 | Dimensions | Company, plus up to four declared kinds (cost object included) on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
 | Reconciliation | Nightly projection verify; GL control total versus aging; QBO reconcile | Production callers tested |
 | Permissions | Chart, map, books start, close, reopen, re-post, reclass, manual journal and send are confirmation-class with write or confirm grants, bound to fence and digest | Gateway tests; no runtime grants |
@@ -533,3 +533,35 @@ same in substance). It settles what the amendments of 2026-12-11 and 2026-12-26 
   nor its rights. Where it went is told only to who may read what the goods cost. A credit or void takes both parts back.
 - Tax that is claimed back is never in a cost and refuses nothing. No rate, share or claim is ruled here.
 - Not settled: tax a company works out itself, tax in a bad debt, tax in money received ahead, tax between own companies.
+
+### 2026-12-30 amendment to §§3, 4, 6, 8 and 9 · Other currencies
+
+The owner said on 28 December 2026 that US dollars go on, that the company names the accounts for gains and losses, and
+that a rate and its gain or loss come together (CURRENCY-1; IAS 21).
+
+- **Home currency.** Each company has one, found from its books or said by a person before the first entry. It never
+  changes after that. A company whose books held several before has none and stays apart by currency.
+- **§3.** Two permanent kinds: `exchange_gain` (income) and `exchange_loss` (expense). Each kind says what the end of a
+  month does with it: worked out and turned back (what papers settle later), worked out and stays (money, loans), never.
+- **§4.** "Currencies stay separate, no conversion" becomes: one currency for each entry, and its home amount. An entry
+  balances in both. Its total is turned once, halves to the even cent, and each side shares it by a running sum, so no
+  rounding account is needed. An entry in home money says nothing of this. Lines and entries are never updated.
+- **Rates** are typed by a person who has that right, for a day, corrected by a next version, and frozen on the entry.
+  Without one of the last five days (a company may choose 0 to 31) nothing is booked. No feed.
+- **Refused in another currency:** tax (the accountant names its rate first), goods, equipment, costs and income over
+  months, money in advance, and every kind of entry that is not on the writer's closed list.
+- **Money that changes currency** between two own accounts is two entries that name each other, through
+  `currency_clearing`, with one home amount: what really left or arrived. It is neither gain nor loss.
+  A payment through an account in home money is the same two entries, one of them the payment's own; they are taken
+  back only with that payment.
+- **A use has its gain or loss.** Beside each use of a paper in another currency stands what each of the two papers let go
+  of at home (`open_item_settlements`). The difference is one entry of home money only for each act and paying paper,
+  `settlement.exchange`, of the later day of the papers and never in a closed month. Taking a use back turns its stored
+  cents round on the day of the press, `settlement.exchangeBack`. A use asks for no rate.
+- **A credit** has the rate of the paper it is for, and takes the home cents which that paper still carries.
+- **§6, one plan more.** A paper with its use, or with its two entries, writes several entries under one plan that names
+  those papers; the writer takes nothing else under it.
+- **§6.** The month's end is one press for a day before today. For each currency it books lines of home money only, and
+  what of it is turned back the next day. It is proven from the row the press stored, and books only what is missing.
+- **§8.** Close asks for it, by a guard of its own. **§9.** Reports add up at home, or in the one currency they are asked
+  for; income when paid, the bank and the tax report keep currencies apart.

@@ -64,6 +64,7 @@ import {
   type WorkflowCallSpec,
   dueDraftProblem,
 } from './build-eval-cases.js';
+import '../helpers/company-code-here.js';
 
 // ---------------------------------------------------------------- secrets
 

@@ -7,12 +7,16 @@
   },
   "applications": [
     {
-      "releaseRoot": "82a6141b3a32983909e16c0b9d2dc2465e6bc6c7ac317bb4a4ca54d7ed3cc28d",
-      "sha256": "b0d44382d3471dcae744da4990e35afc9ca706ba8460b90e577731672bc120ed"
+      "releaseRoot": "77fc49265e1702e36f1093a37bcefac75b89e319019a974137de3254e7c88395",
+      "sha256": "9744c03ac2677dadeec880d0542c529e3c401151e43ac5f71fafd4ded5f125dc"
     },
     {
-      "releaseRoot": "53c0e939b710a20b0fb19a491bd4b5555d1081ab6d16b2dadfbd04448358cf17",
-      "sha256": "8a03311eea5b77e32a0d7b434cc53126821628a0b87e240d9322d487d9935c1e"
+      "releaseRoot": "293b34b9d7bc95e35c2cc25a24468a48f4a0f4036b0bcfed51120853d881e695",
+      "sha256": "58324bec8874614655f005398028089e860d8a9e8f03d08a129cacb9b3d28bf0"
+    },
+    {
+      "releaseRoot": "f7a9a174a3ab28fc9424e006e79b93e8569c6eea6c08b1a4b0e582ab43bdfdd3",
+      "sha256": "ae9013cc07b1a6174f318d13362590e9515e007d88861bddb482c9775c52a8f2"
     }
   ]
 }

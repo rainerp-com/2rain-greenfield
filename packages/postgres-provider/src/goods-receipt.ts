@@ -6,6 +6,7 @@ import {
 } from './stock-line-fields.js';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { writeRows } from './posting-rows.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
@@ -378,6 +379,12 @@ export function receivedIdentity(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
 }
 export type ReceiptRow = Record<string, unknown>;
+const rowMissing = (recordId: string) =>
+  receiptError(
+    'INVENTORY_POSTING_INPUT_INVALID',
+    'Record is absent from the requested entity',
+    { recordId },
+  );
 export async function receiptRow(
   client: PoolClient,
   entity: Entity,
@@ -392,14 +399,28 @@ export async function receiptRow(
     ${lock ? 'FOR NO KEY UPDATE OF row' : ''}`,
     [context.tenantId, context.environmentId, legalEntityId, id],
   );
-  if (result.rows.length !== 1)
-    throw receiptError(
-      'INVENTORY_POSTING_INPUT_INVALID',
-      'Record is absent from the requested entity',
-      { recordId: id },
-    );
+  if (result.rows.length !== 1) throw rowMissing(id);
   return result.rows[0] as ReceiptRow;
 }
+/** Many rows of one table by their ids, those that are there; locked in the order
+ * of the ids where that is asked. */
+export async function receiptRows(
+  client: PoolClient,
+  entity: Entity,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  ids: readonly string[],
+  lock = false,
+): Promise<ReadonlyMap<string, ReceiptRow>> {
+  const { rows } = await client.query<ReceiptRow>(
+    `SELECT * FROM ${receiptTable(entity)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(entity.legalEntity!.column)}=$3
+        AND record_id=ANY($4::uuid[]) ORDER BY record_id${lock ? ' FOR NO KEY UPDATE' : ''}`,
+    [context.tenantId, context.environmentId, legalEntityId, ids],
+  );
+  return new Map(rows.map((row) => [String(row.record_id), row]));
+}
+
 export interface LockedReceipt {
   readonly header: ReceiptRow;
   readonly lines: readonly ReceiptRow[];
@@ -416,17 +437,29 @@ export async function lockReceipt(
   // in canonical order before their header (ADR-0065, ADR-0094).
   const orderLines = new Map<string, ReceiptRow>();
   const priorProgress = new Map<string, ReceiptRow | null>();
-  for (const id of [
+  const orderLineIds = [
     ...new Set(command.lines.map((line) => line.orderLineId)),
-  ].sort()) {
-    const row = await receiptRow(
-      client,
-      binding.orderLine,
-      context,
-      command.legalEntityId,
-      id,
-      true,
-    );
+  ].sort();
+  const storedOrderLines = await receiptRows(
+    client,
+    binding.orderLine,
+    context,
+    command.legalEntityId,
+    orderLineIds,
+    true,
+  );
+  const progress = await receiptRows(
+    client,
+    binding.received,
+    context,
+    command.legalEntityId,
+    orderLineIds.map((id) =>
+      receivedIdentity(context, command.legalEntityId, id),
+    ),
+  );
+  for (const id of orderLineIds) {
+    const row = storedOrderLines.get(id);
+    if (!row) throw rowMissing(id);
     if (
       row.archived_at !== null ||
       row[
@@ -438,16 +471,11 @@ export async function lockReceipt(
         'Receipt line does not belong to the order',
       );
     orderLines.set(id, row);
-    const prior = await client.query(
-      `SELECT * FROM ${receiptTable(binding.received)} WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(binding.received.legalEntity!.column)}=$3 AND record_id=$4`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        receivedIdentity(context, command.legalEntityId, id),
-      ],
+    priorProgress.set(
+      id,
+      progress.get(receivedIdentity(context, command.legalEntityId, id)) ??
+        null,
     );
-    priorProgress.set(id, (prior.rows[0] as ReceiptRow | undefined) ?? null);
   }
   const order = await receiptRow(
     client,
@@ -542,8 +570,9 @@ export async function lockReceipt(
       'INVENTORY_TRANSACTION_STATE_CONFLICT',
       'Receipt attribution or date changed',
     );
+  const storedLines = new Map(lines.map((row) => [row.record_id, row]));
   for (const line of command.lines) {
-    const stored = lines.find((row) => row.record_id === line.receiptLineId);
+    const stored = storedLines.get(line.receiptLineId);
     const orderLine = orderLines.get(line.orderLineId)!;
     if (
       !stored ||
@@ -613,65 +642,134 @@ export async function lockReceipt(
   return { header, lines, orderLines, priorProgress };
 }
 
-export async function receivedLedger(
+interface ReceivedLedger {
+  readonly quantity: string;
+  readonly unit: string | null;
+  readonly count: number;
+}
+
+/**
+ * What came in for each of these order lines, from the movements themselves.
+ * COUNT-SPEED-1: read in two steps, by the receipt lines of the order lines and
+ * then by the movements of those receipt lines. Movements have no index by their
+ * source, so a read for each order line went through all of them each time.
+ */
+export async function receivedLedgers(
+  client: PoolClient,
+  binding: ReceiptBinding,
+  context: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>,
+  legalEntityId: string,
+  orderLineIds: readonly string[],
+): Promise<(orderLineId: string) => ReceivedLedger> {
+  const m = binding.movement,
+    l = binding.line;
+  const at = [context.tenantId, context.environmentId, legalEntityId] as const;
+  const lines = await client.query<{
+    id: string;
+    receipt: string;
+    orderLine: string;
+  }>(
+    `SELECT record_id::text AS id,
+            ${quoteReceiptIdentifier(receiptRelation(binding, l, receiptLinks.lineReceipt))}::text AS receipt,
+            ${quoteReceiptIdentifier(receiptRelation(binding, l, receiptLinks.lineOrderLine))}::text AS "orderLine"
+       FROM ${receiptTable(l)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(l.legalEntity!.column)}=$3
+        AND ${quoteReceiptIdentifier(receiptRelation(binding, l, receiptLinks.lineOrderLine))}=ANY($4::uuid[])`,
+    [...at, orderLineIds],
+  );
+  const sourceLine = quoteReceiptIdentifier(
+    receiptColumn(m, 'inventory_movement_source_line'),
+  );
+  const sourceId = quoteReceiptIdentifier(
+    receiptColumn(m, 'inventory_movement_source_id'),
+  );
+  const unit = quoteReceiptIdentifier(
+    receiptColumn(m, 'inventory_movement_unit_id'),
+  );
+  const moved = lines.rows.length
+    ? await client.query<{
+        line: string;
+        receipt: string;
+        unit: string | null;
+        quantity: string;
+        count: string;
+      }>(
+        `SELECT ${sourceLine} AS line, ${sourceId} AS receipt, ${unit} AS unit,
+                sum(${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_quantity_delta'))})::text AS quantity,
+                count(*)::text AS count
+           FROM ${receiptTable(m)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(m.legalEntity!.column)}=$3
+            AND ${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_type'))}='goodsReceipt'
+            AND ${sourceLine}=ANY($4::text[]) AND archived_at IS NULL
+          GROUP BY 1, 2, 3`,
+        [...at, lines.rows.map(({ id }) => id)],
+      )
+    : { rows: [] };
+  const lineOf = new Map(lines.rows.map((line) => [line.id, line]));
+  const totals = new Map<
+    string,
+    { quantity: bigint; units: Set<string>; count: number }
+  >();
+  for (const row of moved.rows) {
+    const line = lineOf.get(row.line);
+    if (!line || line.receipt !== row.receipt) continue;
+    const total = totals.get(line.orderLine) ?? {
+      quantity: 0n,
+      units: new Set<string>(),
+      count: 0,
+    };
+    totals.set(line.orderLine, total);
+    total.quantity += receiptQuantity(row.quantity);
+    total.count += Number(row.count);
+    if (row.unit !== null) total.units.add(row.unit);
+  }
+  return (orderLineId) => {
+    const total = totals.get(orderLineId);
+    if (total && total.units.size > 1)
+      throw receiptError(
+        'RECEIPT_PROJECTION_DIVERGED',
+        'Order-line ledger contains multiple base units',
+      );
+    return {
+      quantity: receiptDecimal(total?.quantity ?? 0n),
+      unit: total ? ([...total.units][0] ?? null) : null,
+      count: total?.count ?? 0,
+    };
+  };
+}
+
+export const receivedLedger = async (
   client: PoolClient,
   binding: ReceiptBinding,
   context: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>,
   legalEntityId: string,
   orderLineId: string,
-): Promise<{ quantity: string; unit: string | null; count: number }> {
-  const m = binding.movement,
-    l = binding.line;
-  const result = await client.query<{
-    quantity: string;
-    unit: string | null;
-    count: string;
-    units: string;
-  }>(
-    `SELECT coalesce(sum(m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_quantity_delta'))}),0)::text AS quantity,
-      min(m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_unit_id'))}) AS unit, count(*)::text AS count,
-      count(DISTINCT m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_unit_id'))})::text AS units
-    FROM ${receiptTable(m)} m JOIN ${receiptTable(l)} l ON l.tenant_id=m.tenant_id AND l.environment_id=m.environment_id
-      AND l.${quoteReceiptIdentifier(l.legalEntity!.column)}=m.${quoteReceiptIdentifier(m.legalEntity!.column)}
-      AND l.record_id::text=m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_line'))}
-      AND l.${quoteReceiptIdentifier(receiptRelation(binding, l, receiptLinks.lineReceipt))}::text=m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_id'))}
-    WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.${quoteReceiptIdentifier(m.legalEntity!.column)}=$3
-      AND l.${quoteReceiptIdentifier(receiptRelation(binding, l, receiptLinks.lineOrderLine))}=$4
-      AND m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_type'))}='goodsReceipt' AND m.archived_at IS NULL`,
-    [context.tenantId, context.environmentId, legalEntityId, orderLineId],
-  );
-  const row = result.rows[0]!;
-  if (Number(row.units) > 1)
-    throw receiptError(
-      'RECEIPT_PROJECTION_DIVERGED',
-      'Order-line ledger contains multiple base units',
-    );
-  return {
-    quantity: receiptDecimal(receiptQuantity(row.quantity)),
-    unit: row.unit,
-    count: Number(row.count),
-  };
-}
+): Promise<ReceivedLedger> =>
+  (
+    await receivedLedgers(client, binding, context, legalEntityId, [
+      orderLineId,
+    ])
+  )(orderLineId);
 
 /**
  * SUPPLIER-RETURN-1. What the order line's live bills already claim. Every
  * bill writer locks the order row before it reads what was received, and the
  * return holds that row here, so neither can act on the other's stale figure.
  */
-async function billedOnOrderLine(
+async function billedOnOrderLines(
   client: PoolClient,
   binding: ReceiptBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  orderLineId: string,
-): Promise<bigint> {
+  orderLineIds: readonly string[],
+): Promise<(orderLineId: string) => bigint> {
   const ns = binding.order.entityId.split(':')[0]!;
   const entity = (local: string) =>
     binding.target.entities.find((e) => e.entityId === `${ns}:entity.${local}`);
   const bill = entity('vendor_bill');
   const line = entity('vendor_bill_line');
   // A release without supplier bills has nothing billed.
-  if (!bill && !line) return 0n;
+  if (!bill && !line) return () => 0n;
   const link = (local: string, target: Entity) => {
     const found = binding.target.relations.filter(
       (r) => r.relationId === `${ns}:relation.${local}`,
@@ -692,25 +790,30 @@ async function billedOnOrderLine(
       'INVENTORY_POSTING_STORAGE_INVALID',
       'Supplier bills and their lines must be released together',
     );
+  const ordered = link('vendor_bill_line_order_line', binding.orderLine);
   // Every state but draft and void counts, so a new live state is never
   // mistaken for an unbilled one.
-  const result = await client.query<{ quantity: string }>(
-    `SELECT coalesce(sum(l.${quoteReceiptIdentifier(receiptColumn(line, 'vendor_bill_line_quantity'))}),0)::text AS quantity
-      FROM ${receiptTable(line)} l JOIN ${receiptTable(bill)} b ON b.tenant_id=l.tenant_id AND b.environment_id=l.environment_id
+  const result = await client.query<{ id: string; quantity: string }>(
+    `SELECT l.${ordered}::text AS id, sum(l.${quoteReceiptIdentifier(receiptColumn(line, 'vendor_bill_line_quantity'))})::text AS quantity
+      FROM ${receiptTable(line)} l CROSS JOIN LATERAL (SELECT FROM ${receiptTable(bill)} b WHERE b.tenant_id=l.tenant_id AND b.environment_id=l.environment_id
         AND b.${quoteReceiptIdentifier(bill.legalEntity.column)}=l.${quoteReceiptIdentifier(line.legalEntity.column)} AND b.record_id=l.${link('vendor_bill_line_bill', bill)}
+        AND b.archived_at IS NULL AND b.${quoteReceiptIdentifier(receiptColumn(bill, 'vendor_bill_state'))} NOT IN ($5,$6) OFFSET 0) b
       WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${quoteReceiptIdentifier(line.legalEntity.column)}=$3
-        AND l.${link('vendor_bill_line_order_line', binding.orderLine)}=$4 AND l.archived_at IS NULL AND b.archived_at IS NULL
-        AND b.${quoteReceiptIdentifier(receiptColumn(bill, 'vendor_bill_state'))} NOT IN ($5,$6)`,
+        AND l.${ordered}=ANY($4::uuid[]) AND l.archived_at IS NULL
+      GROUP BY 1`,
     [
       context.tenantId,
       context.environmentId,
       legalEntityId,
-      orderLineId,
+      orderLineIds,
       receiptOption(bill, 'vendor_bill_state', 'draft'),
       receiptOption(bill, 'vendor_bill_state', 'void'),
     ],
   );
-  return receiptQuantity(result.rows[0]!.quantity);
+  const billed = new Map(
+    result.rows.map((row) => [row.id, receiptQuantity(row.quantity)]),
+  );
+  return (orderLineId) => billed.get(orderLineId) ?? 0n;
 }
 
 export async function assertReceiptBounds(
@@ -728,16 +831,29 @@ export async function assertReceiptBounds(
       'INVENTORY_TRANSACTION_STATE_CONFLICT',
       'Receipt is already posted',
     );
+  const ids = [...locked.orderLines.keys()];
+  const ledgerOf = await receivedLedgers(
+    client,
+    binding,
+    context,
+    command.legalEntityId,
+    ids,
+  );
+  const billedOf =
+    command.kind === 'supplierReturn'
+      ? await billedOnOrderLines(
+          client,
+          binding,
+          context,
+          command.legalEntityId,
+          ids,
+        )
+      : null;
+  const linesOf = Map.groupBy(command.lines, (line) => line.orderLineId);
   for (const [id, row] of locked.orderLines) {
-    const ledger = await receivedLedger(
-      client,
-      binding,
-      context,
-      command.legalEntityId,
-      id,
-    );
-    const attempted = command.lines
-      .filter((line) => line.orderLineId === id)
+    const ledger = ledgerOf(id);
+    const attempted = linesOf
+      .get(id)!
       .reduce((sum, line) => sum + receiptQuantity(line.quantityDelta), 0n);
     const ordered = receiptQuantity(
       String(
@@ -761,14 +877,8 @@ export async function assertReceiptBounds(
           attemptedQuantity: receiptDecimal(attempted),
         },
       );
-    if (command.kind === 'supplierReturn') {
-      const billed = await billedOnOrderLine(
-        client,
-        binding,
-        context,
-        command.legalEntityId,
-        id,
-      );
+    if (billedOf) {
+      const billed = billedOf(id);
       if (result < billed)
         throw receiptError(
           'SUPPLIER_RETURN_ALREADY_BILLED',
@@ -791,30 +901,48 @@ export async function writeReceivedProjection(
   command: DerivedGoodsReceiptCommand,
 ): Promise<void> {
   const entity = binding.received;
-  for (const id of [
+  const ids = [
     ...new Set(command.lines.map((line) => line.orderLineId)),
-  ].sort()) {
-    const ledger = await receivedLedger(
-      client,
-      binding,
-      context,
-      command.legalEntityId,
-      id,
-    );
-    await client.query(
-      `INSERT INTO ${receiptTable(entity)} AS progress (tenant_id,environment_id,${quoteReceiptIdentifier(entity.legalEntity!.column)},record_id,revision,archived_at,
-      ${quoteReceiptIdentifier(receiptRelation(binding, entity, receiptLinks.receivedOrderLine))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_received_quantity'))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_unit_id'))})
-      VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7) ON CONFLICT (tenant_id,environment_id,${quoteReceiptIdentifier(entity.legalEntity!.column)},record_id)
-      DO UPDATE SET revision=progress.revision+1,archived_at=NULL,${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_received_quantity'))}=EXCLUDED.${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_received_quantity'))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_unit_id'))}=EXCLUDED.${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_unit_id'))}`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        receivedIdentity(context, command.legalEntityId, id),
-        id,
-        ledger.quantity,
-        ledger.unit,
-      ],
-    );
-  }
+  ].sort();
+  const ledgerOf = await receivedLedgers(
+    client,
+    binding,
+    context,
+    command.legalEntityId,
+    ids,
+  );
+  const company = entity.legalEntity!.column;
+  const quantity = receiptColumn(
+    entity,
+    'purchase_order_received_received_quantity',
+  );
+  const unit = receiptColumn(entity, 'purchase_order_received_unit_id');
+  await writeRows(
+    client,
+    receiptTable(entity),
+    {
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      [company]: command.legalEntityId,
+      revision: 1,
+      archived_at: null,
+    },
+    ids.map((id) => {
+      const ledger = ledgerOf(id);
+      return {
+        record_id: receivedIdentity(context, command.legalEntityId, id),
+        [receiptRelation(binding, entity, receiptLinks.receivedOrderLine)]: id,
+        [quantity]: ledger.quantity,
+        [unit]: ledger.unit,
+      };
+    }),
+    `ON CONFLICT (tenant_id,environment_id,${quoteReceiptIdentifier(company)},record_id)
+     DO UPDATE SET revision=stored.revision+1,archived_at=NULL,${[
+       quantity,
+       unit,
+     ]
+       .map(quoteReceiptIdentifier)
+       .map((column) => `${column}=EXCLUDED.${column}`)
+       .join(',')}`,
+  );
 }

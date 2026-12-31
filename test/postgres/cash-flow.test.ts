@@ -24,6 +24,7 @@ import {
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
 import { withoutTags } from '../helpers/visible-text.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 const REPORT = cashFlowReport();
 
@@ -236,6 +237,8 @@ test(
         await t.test(
           'another currency stands apart; another company is not here',
           async () => {
+            // Books that held several currencies before there was a home currency stay apart.
+            await withoutHomeCurrency(w.pool, COMPANY);
             await write(
               inside,
               [

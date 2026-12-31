@@ -35,10 +35,12 @@
  * `lineStockHoldIdentities` on the common path, and again here, re-entrant,
  * for a line that changed in between).
  */
+import { columnOf, ownColumn, recordTable } from './record-table.js';
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
+import { partWrites, setWithoutParts } from './set-parts.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import {
@@ -52,6 +54,7 @@ import {
   fulfillmentColumn,
   fulfillmentDecimal,
   fulfillmentOption,
+  fulfillmentError,
   fulfillmentQuantity,
   fulfillmentTable,
   quoteFulfillmentIdentifier as qf,
@@ -59,16 +62,24 @@ import {
   stockHoldBinding,
   type StockHoldBinding,
 } from './fulfillment.js';
+import { heldOffFree } from './held-stock.js';
 import {
   freeAtIdentities,
-  reservedAtIdentity,
   writeReservationCoverage,
 } from './fulfillment-lifecycle.js';
+import {
+  ofStocks,
+  stockKey,
+  stockParameters,
+  type Stock,
+} from './posting-rows.js';
+import { lockReservedStocks } from './reserved-stock.js';
 import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
   cameOnOrderLineSql,
   LineStockStorage,
   lineDeliveredSql,
+  linePartsSql,
   lineStockMachines,
   slipLineBackSql,
   type LineStockMachines,
@@ -121,6 +132,15 @@ export interface HoldColumns {
   readonly active: string;
   readonly live: readonly string[];
   readonly released: string;
+  /** What is still kept of each, in a table of its own. */
+  readonly left: {
+    readonly table: string;
+    readonly company: string;
+    readonly of: string;
+    readonly quantity: string;
+  };
+  /** The number it keeps, where the release has such a column. */
+  readonly tracking: string | null;
 }
 
 export function holdColumns(
@@ -129,6 +149,12 @@ export function holdColumns(
   const binding = stockHoldBinding(target);
   if (!binding) return null;
   const r = binding.reservation;
+  const left = binding.reservationBalance;
+  const covers = target.relations.find(
+    (one) =>
+      one.sourceEntityId === left.entityId && one.targetEntityId === r.entityId,
+  )!;
+  const tracking = ownColumn(r, 'tracking_number');
   const col = (suffix: string) => qf(fulfillmentColumn(r, suffix));
   const orderLine = holdOrderLineColumn(binding);
   return {
@@ -151,6 +177,13 @@ export function holdColumns(
       fulfillmentOption(r, 'reservation_state', s),
     ),
     released: fulfillmentOption(r, 'reservation_state', 'released'),
+    left: {
+      table: recordTable(left),
+      company: qf(left.legalEntity!.column),
+      of: qf(covers.relationColumn.physicalName),
+      quantity: qf(columnOf(left, 'remaining_quantity')),
+    },
+    tracking: tracking === null ? null : qf(tracking),
   };
 }
 
@@ -244,7 +277,11 @@ export interface HoldLine {
   readonly name: string | null;
   readonly number: string;
   readonly item: string | null;
+  /** Goods of the line itself come from stock: its item is kept, and no parts
+   * stand for it (`linePartsSql`). */
   readonly stocked: boolean;
+  /** SETS-1: its parts stand for it, on a table of their own. */
+  readonly inParts?: true;
   /** DROP-SHIP-1: the supplier delivers it: no shelf and no hold is asked. */
   readonly direct: boolean;
   readonly quantity: string | null;
@@ -256,7 +293,10 @@ export interface HoldLine {
   readonly followed: boolean;
 }
 
-function itemNames(binding: LineStockBinding) {
+/** Where an item says whether it is kept in stock, and what it is called. */
+export function stockedItemOf(binding: {
+  readonly host: Pick<LineStockBinding['host'], 'entity'>;
+}) {
   const ns = binding.host.entity.split(':')[0]!;
   return {
     entityId: `${ns}:entity.item`,
@@ -316,7 +356,7 @@ export async function readLinesOf(
 ): Promise<HoldLine[]> {
   const host = storage.entity(binding.host.entity);
   const line = storage.entity(binding.host.lineEntity);
-  const names = itemNames(binding);
+  const names = stockedItemOf(binding);
   const item = target.entities.find((e) => e.entityId === names.entityId);
   if (!item) throw new Error('line-stock hold storage is missing the item');
   const itemColumn = (fieldId: string) => {
@@ -342,6 +382,7 @@ export async function readLinesOf(
     number: string;
     item: string | null;
     stocked: boolean;
+    in_parts: boolean;
     direct: boolean;
     quantity: string | null;
     location: string | null;
@@ -357,6 +398,7 @@ export async function readLinesOf(
             i.${itemColumn(names.name)}::text AS name,
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.policy)} = $3, false) AS stocked,
+            ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS in_parts,
             ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${lineLocation} AS location,
@@ -385,7 +427,8 @@ export async function readLinesOf(
     name: r.name,
     number: r.number,
     item: r.item,
-    stocked: r.stocked,
+    stocked: r.stocked && !r.in_parts,
+    ...(r.in_parts && { inParts: true as const }),
     direct: r.direct,
     quantity: r.quantity,
     location: r.location,
@@ -1024,35 +1067,88 @@ export async function insertHold(
   return { id, number };
 }
 
-/** What is free at one place in one company: on hand less every live reservation. */
-export async function freeAt(
+/** What is free at one place in one company: on hand less every live reservation
+ * and less what is held there. */
+export const freeAt = async (
   client: PoolClient,
   cols: HoldColumns,
   scope: Scope,
   company: string,
   item: string,
   location: string,
-): Promise<bigint> {
-  const balance = cols.binding.balance;
-  const onHand = await client.query<{ quantity: string }>(
-    `SELECT coalesce(sum(${qf(fulfillmentColumn(balance, 'posted_stock_balance_posted_quantity'))}),0)::text AS quantity
+): Promise<bigint> =>
+  (await freeAtAll(client, cols, scope, company, [{ item, location }])).get(
+    lineStockHoldIdentityKey(item, location),
+  )!;
+
+/**
+ * COUNT-SPEED-1: the one answer to what is free, of many places at once, by
+ * `lineStockHoldIdentityKey`: one read of the balances and one of the
+ * reservations, which it locks.
+ */
+export async function freeAtAll(
+  client: PoolClient,
+  cols: HoldColumns,
+  scope: Scope,
+  company: string,
+  shelves: readonly { readonly item: string; readonly location: string }[],
+): Promise<ReadonlyMap<string, bigint>> {
+  if (!shelves.length) return new Map();
+  const { balance } = cols.binding;
+  const stocks = shelves.map(({ item, location }) => ({
+    itemId: item,
+    locationId: location,
+  }));
+  const itemColumn = qf(
+    fulfillmentColumn(balance, 'posted_stock_balance_item_id'),
+  );
+  const locationColumn = qf(
+    fulfillmentColumn(balance, 'posted_stock_balance_location_id'),
+  );
+  const { rows } = await client.query<Stock & { quantity: string }>(
+    `SELECT ${itemColumn} AS "itemId", ${locationColumn} AS "locationId",
+            sum(${qf(fulfillmentColumn(balance, 'posted_stock_balance_posted_quantity'))})::text AS quantity
        FROM ${fulfillmentTable(balance)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${qf(balance.legalEntity!.column)} = $3
-        AND ${qf(fulfillmentColumn(balance, 'posted_stock_balance_item_id'))} = $4
-        AND ${qf(fulfillmentColumn(balance, 'posted_stock_balance_location_id'))} = $5
-        AND archived_at IS NULL`,
-    [scope.tenantId, scope.environmentId, company, item, location],
+        AND ${ofStocks(itemColumn, locationColumn, 4)}
+        AND archived_at IS NULL
+      GROUP BY 1, 2`,
+    [scope.tenantId, scope.environmentId, company, ...stockParameters(stocks)],
   );
-  const reserved = await reservedAtIdentity(
+  const onHand = new Map(
+    rows.map((row) => [stockKey(row), fulfillmentQuantity(row.quantity)]),
+  );
+  const heldOf = await lockReservedStocks(
     client,
     cols.binding,
     scope,
     company,
-    item,
-    location,
+    stocks,
   );
-  return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
+  // LOT-TRACE-1: held stock is there, and not free.
+  const unheld = await heldOffFree(client, cols.binding, company, shelves);
+  return new Map(
+    stocks.map((stock) => {
+      const held = heldOf(stock);
+      if (held.some(({ remaining }) => remaining < 0n))
+        throw fulfillmentError(
+          'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+          'Reservation history reconstructs a negative remaining quantity',
+        );
+      return [
+        lineStockHoldIdentityKey(stock.itemId, stock.locationId),
+        unheld(
+          stock.itemId,
+          stock.locationId,
+          held.reduce(
+            (free, { remaining }) => free - remaining,
+            onHand.get(stockKey(stock)) ?? 0n,
+          ),
+        ),
+      ];
+    }),
+  );
 }
 
 function identitiesOf(
@@ -1186,7 +1282,13 @@ export async function lineStockHoldIdentities(
   take = true,
 ): Promise<readonly ScopedStockIdentityV1[]> {
   const identities: ScopedStockIdentityV1[] = [...units];
-  for (const write of writes) {
+  // SETS-1: a line that stands for a set holds and frees what its parts do.
+  const ofSets: (typeof writes)[number][] = [];
+  for (const write of writes)
+    ofSets.push(
+      ...((await partWrites(client, target, catalog, write)) as typeof writes),
+    );
+  for (const write of [...writes, ...ofSets]) {
     // TAKEN-LINE-1: a line that can hold more after its write.
     identities.push(
       ...(await savedLineIdentities(client, target, catalog, write, scope)),
@@ -1550,6 +1652,9 @@ export async function applyLineStockHold(
   if (!bindings.length) return [];
   const letGo: LetGoStock[] = [];
   const storage = new LineStockStorage(target);
+  // SETS-1: two lines tables of a record hold by the same moves. Whether it
+  // holds again after an approval is one question, asked before either does.
+  let reholds: boolean | undefined;
   for (const { operationId: take, binding, approvedMoves } of bindings) {
     const role = roleOf(binding, approvedMoves, write);
     if (role === null) continue;
@@ -1681,12 +1786,12 @@ export async function applyLineStockHold(
     // Rule C, read under the record's row lock: an approved move holds
     // again only when the record holds nothing and a decline released its
     // own hold, with no declared move placing or releasing since.
-    if (
-      role === 'approved' &&
-      ((await liveHolds(client, cols, scope, company, hostId)).length > 0 ||
-        !(await declinePending(client, cols, scope, company, hostId)))
-    )
-      continue;
+    if (role === 'approved') {
+      reholds ??=
+        (await liveHolds(client, cols, scope, company, hostId)).length === 0 &&
+        (await declinePending(client, cols, scope, company, hostId));
+      if (!reholds) continue;
+    }
     const { label, lines } = await readLines(
       client,
       target,
@@ -1696,6 +1801,17 @@ export async function applyLineStockHold(
       company,
     );
     await lockIdentities(client, scope, company, lines);
+    // SETS-1: a set whose parts are not here would be held as nothing.
+    const { refused } = await setWithoutParts(
+      client,
+      target,
+      catalog,
+      binding,
+      hostId,
+      company,
+    );
+    if (refused)
+      throw refuse(LINE_STOCK_HOLD_REFUSED, `${refused} Nothing was held.`);
     const machines = lineStockMachines(catalog, take, binding);
     const slipLines = await slipLinesOf(
       client,
@@ -1714,6 +1830,7 @@ export async function applyLineStockHold(
         lineNumber: Number(l.number),
         itemId: l.item,
         stocked: l.stocked,
+        inParts: l.inParts,
         direct: l.direct,
         quantity: l.quantity,
       })),
@@ -2358,15 +2475,21 @@ export async function planLineStockSentBack(
   const storage = new LineStockStorage(target);
   const forLine = new Map(found.map((f) => [f.receiptLineId, f]));
   // What is free at each place, less what leaves of it for no record's line.
-  const free = new Map<string, bigint>();
+  const free = new Map(
+    await freeAtAll(
+      client,
+      cols,
+      scope,
+      company,
+      sent.map(({ itemId, locationId }) => ({
+        item: itemId,
+        location: locationId,
+      })),
+    ),
+  );
   const going = new Map<string, bigint>();
   for (const { receiptLineId, itemId, locationId, quantity } of sent) {
     const shelf = lineStockHoldIdentityKey(itemId, locationId);
-    if (!free.has(shelf))
-      free.set(
-        shelf,
-        await freeAt(client, cols, scope, company, itemId, locationId),
-      );
     const f = forLine.get(receiptLineId);
     const leaves = fulfillmentQuantity(quantity);
     if (f) {
@@ -2395,6 +2518,7 @@ export async function planLineStockSentBack(
         lineNumber: Number(l.number),
         itemId: l.item,
         stocked: l.stocked,
+        inParts: l.inParts,
         direct: l.direct,
         quantity: l.quantity,
       })),
@@ -2750,6 +2874,7 @@ export async function settleArrivedHolds(
               lineNumber: Number(line.number),
               itemId: line.item,
               stocked: line.stocked,
+              inParts: line.inParts,
               direct: line.direct,
               quantity: line.quantity,
             },
@@ -2981,6 +3106,7 @@ export async function holdSavedLine(
           lineNumber: Number(mine.number),
           itemId: mine.item,
           stocked: mine.stocked,
+          inParts: mine.inParts,
           direct: mine.direct,
           quantity: mine.quantity,
         },
@@ -3138,6 +3264,7 @@ async function applyPutBackHold(
       lineNumber: Number(l.number),
       itemId: l.item,
       stocked: l.stocked,
+      inParts: l.inParts,
       direct: l.direct,
       quantity: l.quantity,
     })),
@@ -3549,6 +3676,7 @@ async function helpFromOwnLines(
       lineNumber: Number(l.number),
       itemId: l.item,
       stocked: l.stocked,
+      inParts: l.inParts,
       direct: l.direct,
       quantity: l.quantity,
     })),

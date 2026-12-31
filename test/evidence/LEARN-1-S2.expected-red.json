@@ -96,8 +96,8 @@
       "name": "learn-tour-banner-on-refused-screen",
       "claim": "Review item 7: a tour grants no access; a screen the person may not read is refused by the screen route as without a tour, and the tour banner is not put on the refusal.",
       "file": "apps/web/src/app-server.ts",
-      "original": "      roleGuide && request.method === 'GET' && page.statusCode === 200\n",
-      "replacement": "      roleGuide && request.method === 'GET'\n",
+      "original": "      request.method === 'GET' &&\n      page.statusCode === 200\n        ? await withTourOnPage(",
+      "replacement": "      request.method === 'GET'\n        ? await withTourOnPage(",
       "test": {
         "files": ["test/postgres/learn-guide.test.ts"],
         "namePattern": "LEARN-1 S1: the guide role filter equals staff_role_catalog"

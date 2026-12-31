@@ -49,6 +49,13 @@ export const DEFAULT_TIME_TOTAL_SCALE = 2;
  */
 export const TIME_TOTAL_WHOLE_DIGITS = 10;
 
+/**
+ * TOTALS-FREE-1: the records whose clocked time one total adds, the most that
+ * `platform.time_seconds_for_records` takes. Past it the figure says that it
+ * is too large to show; saving a record is never refused for it.
+ */
+export const MAXIMUM_TIMED_RECORDS = 100_000;
+
 /** Said where such a total is chosen: what a running clock does to it. */
 export const TIME_TOTAL_OPEN_NOTE =
   'A clock that is still running counts up to now, and the page says so. What is billed, paid or booked counts it once it has stopped.';

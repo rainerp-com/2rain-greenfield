@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { withJobMonths } from './job-months-world.js';
 import { applicationFromFixture } from './open-item-fixture.js';
@@ -35,9 +36,26 @@ export async function withResultMarks(
     papers === 'bill' ? 'bill' : 'invoice',
     async (world) => body({ ...world, ...(await marks(world)) }),
     undefined,
-    applicationFromFixture({ authored: added(authored), bindings } as never),
+    applicationFromFixture(withBindings(added(authored), bindings) as never),
     options,
   );
+}
+
+/** What was added brings rights of its own, each once. */
+function withBindings(
+  authored: Record<string, unknown>,
+  bindings: readonly unknown[],
+) {
+  const known = new Set(bindings.map((one) => JSON.stringify(one)));
+  return {
+    authored,
+    bindings: [
+      ...bindings,
+      ...customPermissionBindings(authored as never).filter(
+        (one) => !known.has(JSON.stringify(one)),
+      ),
+    ],
+  };
 }
 
 /** A company where “Result by: Shop” is no part of the design it began with:

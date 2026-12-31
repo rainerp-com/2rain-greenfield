@@ -1,4 +1,4 @@
-// postgres-suite: postgres-855 (estimate 400 s)
+// postgres-suite: postgres-883 (estimate 400 s)
 /**
  * EXCEL-IN-1, the "done when": 5,000 rows of a workbook with 37 wrong ones go
  * into a type a company made; the program is stopped in the middle, more than

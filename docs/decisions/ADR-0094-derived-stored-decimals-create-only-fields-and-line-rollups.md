@@ -105,6 +105,8 @@ The nine obligations of plan §5.12, the F5 contract:
    refuse line N+1 by name. A template with more lines than the maximum refuses at compile. Evolution follows gap c: in
    v1 the maximum does not change while rows exist, in either direction. This replaces the design note's "raising is a
    release change; lowering is refused while any parent is over".
+   Amended by TOTALS-FREE-1 (owner order, 2026-12-29): the maximum is for `parentScopedChild` lines only. A record that
+   links to the totalled one takes the same parent lock (9) and is never counted or refused for its number.
 2. **Empty-collection semantics.** `sum` over no live lines is a typed zero (ADR-0022). `count`, `min` and `max` are not
    admitted.
 3. **Absent-element semantics (the F1 cross-term).** The aggregand is a derived decimal or a required stored decimal.

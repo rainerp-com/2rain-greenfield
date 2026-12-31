@@ -1,3 +1,4 @@
+import { companyCodeRunsHere } from './company-code-place.js';
 import {
   SANDBOX_PROTOCOL_VERSION,
   sayStarted,
@@ -9,6 +10,8 @@ import { checkLogicBlock } from './logic-block.js';
 // SANDBOXED-LOGIC-1: the tenant-authored TypeScript is type-checked and its
 // examples run in this child, never in the serving process. The parent
 // recomputes every verdict from the returned values.
+// CODE-ROOM-1: this child was given no login, and nothing but its question.
+companyCodeRunsHere();
 process.once(
   'message',
   async (envelope: { protocol: string; kind: string; request: unknown }) => {

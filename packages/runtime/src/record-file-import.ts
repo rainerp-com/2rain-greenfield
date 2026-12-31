@@ -3,7 +3,11 @@ import type {
   ImportField,
   ImportNewFieldType,
 } from './import-profile/plan.js';
-import type { ColumnAsk, ColumnReads } from './import-profile/sheet-table.js';
+import type {
+  ColumnAsk,
+  ColumnReads,
+  KeptRow,
+} from './import-profile/sheet-table.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 /**
@@ -248,6 +252,8 @@ export interface FileTells {
     readonly columns: readonly string[];
     readonly rows: readonly (readonly string[])[];
   }[];
+  /** CURRENCY-1: rates that the yes is bound to: each of them is said. */
+  readonly rates?: true;
 }
 export interface FileMoves {
   readonly currency: string;
@@ -298,6 +304,14 @@ export interface FileKept {
     readonly problem?: string;
   }[];
 }
+export interface HeldFile {
+  readonly name: string;
+  readonly sha256: string;
+  readonly sheets: readonly {
+    readonly name: string;
+    readonly rows: readonly KeptRow[];
+  }[];
+}
 export interface FileJobRead {
   readonly state: FileJobState;
   /** The page it belongs to. */
@@ -342,6 +356,10 @@ export type FileImportState = {
       readonly money: readonly string[];
       /** What the person said, per column. */
       readonly currencies?: readonly (string | null)[];
+      /** PARTNER-CODES-1: the links whose column may hold a partner's codes,
+       * and what the person said of each column. */
+      readonly coded?: readonly string[];
+      readonly whose?: readonly (FileImportWhose | null)[];
       /** The numbers can be read two ways: the person says which. */
       readonly asksStyle?: true;
       /** A person is a customer or a supplier by a role: which these are. */
@@ -451,6 +469,7 @@ export type FileImportState = {
     }
 );
 
+export type FileImportWhose = 'theirs' | 'ours';
 export interface FileImportFile {
   readonly bytes: Uint8Array;
   /** EXCEL-IN-1: the job that holds the file, instead of its bytes. */
@@ -472,6 +491,9 @@ export interface FileImportFile {
   readonly means?: FileWordsMean;
   /** One per column: the currency the person said its amounts are in. */
   readonly currencies?: readonly (string | null)[];
+  /** PARTNER-CODES-1, one per column: `theirs`: the codes of the partner the
+   * row names, and no name; `ours`: names and own codes; null: nobody said. */
+  readonly whose?: readonly (FileImportWhose | null)[];
   /** How the numbers are written, where the file does not say it. */
   readonly style?: 'dot' | 'comma';
   /** The totals the person typed, by column. */
@@ -697,7 +719,12 @@ export interface RecordFileImportGateway {
     keep(
       view: RequestRuntimeView,
       company: string,
-      file: { readonly bytes: Uint8Array; readonly name: string },
+      file: {
+        readonly bytes: Uint8Array;
+        readonly name: string;
+        /** A CSV is kept as a sheet of cells, whatever its rows are. */
+        readonly asSheet?: boolean;
+      },
     ): Promise<
       | { readonly job: string; readonly name: string }
       | { readonly problem: string }
@@ -708,6 +735,13 @@ export interface RecordFileImportGateway {
       company: string,
       name: string,
     ): Promise<FileKept | null>;
+    /** BANK-LINES-1: every row of a file that this person gave so, for an act that
+     * a button starts; null for any other. It is kept as long as a job is. */
+    held(
+      view: RequestRuntimeView,
+      company: string,
+      jobId: string,
+    ): Promise<HeldFile | null>;
     /** A file that was checked, or is to be taken back, wherever it goes. */
     read(
       view: RequestRuntimeView,

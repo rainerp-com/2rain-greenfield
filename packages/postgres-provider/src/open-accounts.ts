@@ -30,7 +30,6 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { activeReportCompany } from './grouped-report.js';
-import { statementPage } from './ledger-statement-read.js';
 import {
   auditFieldId,
   verifyReportAuthority,
@@ -421,28 +420,40 @@ async function readControl(
     access,
   );
   if (gate[0]?.ok !== true) return { kind: 'notReadable' } as const;
-  const { rows } = await client.query<{ answer: unknown }>(
-    "SELECT platform.ledger_statement_page($1,$2,$3,$4,'balance',$5,NULL,NULL,NULL) AS answer",
-    [...access, day],
-  );
-  if (rows[0]?.answer == null) return { kind: 'notStarted' } as const;
-  const page = statementPage.safeParse(rows[0].answer);
-  if (!page.success) throw new TooMany();
-  if (page.data.meta.company !== request.company)
-    throw new Error('Ledger company mismatch');
-  // BOOKS-IN-1: old books by month have what was owed as a sum, and no papers.
-  const { booksStart } = page.data.meta;
-  if (booksStart && day < dayBefore(booksStart))
-    return { kind: 'beforeBooks' } as const;
+  // Each currency by itself, as the papers are listed: the statements add up in
+  // the currency of the books (CURRENCY-1).
+  const found = await withModuleRuntimeRole(client, async () => {
+    const [started] = (
+      await client.query<{ books: string }>(
+        'SELECT books_start::text AS books FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
+        access,
+      )
+    ).rows;
+    if (!started) return 'notStarted' as const;
+    // BOOKS-IN-1: old books by month have what was owed as a sum, and no papers.
+    if (day < dayBefore(started.books)) return 'beforeBooks' as const;
+    return (
+      await client.query<{ currency: string; net: string }>(
+        `SELECT b.currency, sum(b.net)::text AS net FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,$5::date) b
+          WHERE 'northstar.ledger:role.' || b.kind = $6 GROUP BY 1 HAVING sum(b.net) <> 0`,
+        [...access, day, CONTROL_ROLE[request.direction]],
+      )
+    ).rows;
+  });
+  if (typeof found === 'string') return { kind: found } as const;
+  const rows = found;
   return {
     kind: 'read',
-    totals: page.data.rows
-      .filter((row) => row.group === CONTROL_ROLE[request.direction])
-      .map((row) => ({
-        currency: row.currency_code,
-        minor: BigInt(row.current),
-        minorUnit: row.minor_unit,
-      })),
+    totals: rows.map(({ currency, net }) => {
+      const [whole = '0', part = ''] = net.split('.');
+      const minor = BigInt(whole + part);
+      return {
+        currency,
+        // What is owed by us stands on the other side.
+        minor: request.direction === 'payable' ? -minor : minor,
+        minorUnit: part.length,
+      };
+    }),
   } as const;
 }
 

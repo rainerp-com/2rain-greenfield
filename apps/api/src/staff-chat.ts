@@ -6,7 +6,11 @@ import type { ComposedApplicationRuntime } from '../../../packages/postgres-prov
 import { withTrustedRequestRead } from '../../../packages/postgres-provider/src/request-context.js';
 import { AuthenticationRequiredError } from '../../../packages/runtime/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import { createAssistantEndpoint } from './assistant-endpoint.js';
+import type { LiveDoor } from '../../web/src/side-place.js';
+import {
+  createAssistantEndpoint,
+  type AssistantEndpoint,
+} from './assistant-endpoint.js';
 import type { StaffAssistant } from './staff-assistant.js';
 import { cookieValue, digest, type StaffRealm } from './staff-protocol.js';
 import { sessionCookie } from './staff-erp-transport.js';
@@ -35,7 +39,11 @@ export function staffChat(
     'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
   >,
   assistant: Pick<StaffAssistant, 'chatModel' | 'prices'>,
-) {
+): {
+  readonly mount: LiveDoor;
+  readonly signedOut: AssistantEndpoint['signedOut'];
+  close(): void;
+} {
   const as = <T>(
     cookie: string,
     work: Parameters<typeof runtime.entry.run<T>>[1],
@@ -124,6 +132,9 @@ export function staffChat(
   checking.unref();
   return {
     mount: {
+      name: endpoint.name,
+      sideOnly: true as const,
+      forms: endpoint.forms,
       handle: endpoint.handle,
       notice: NOTICE,
       /** The panel is drawn only where the chat is open, for whom it is. */

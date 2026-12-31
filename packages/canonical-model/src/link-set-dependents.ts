@@ -38,11 +38,30 @@ export interface LinkDependentRule {
 export const LINK_DEPENDENT_REGISTRY: Readonly<
   Record<string, LinkDependentRule>
 > = Object.freeze({
+  // COPY-RECORD-1: a copy reads the link when it is made, and keeps its own.
+  'recordCopies[].along[]': {
+    class: 'emit',
+    reason: 'a copy reads the link at the press; an earlier one keeps its own',
+  },
+  'recordCopies[].backLink': {
+    class: 'emit',
+    reason: 'filled in once, on the new record; it is a name from then on',
+  },
+  'recordCopies[].asksLink': {
+    class: 'emit',
+    reason: 'whoever presses fills it in on the new record alone',
+  },
   // The set operation itself (S1 writer).
   'operations[].effect.relationId': {
     class: 'emit',
     reason:
       'the setRelationEffect of this link (S1); any other effect naming a relation is refused at compile',
+  },
+  // NEW-BESIDE-1: at which links a new record can be added from a form.
+  'newBeside[].at[]': {
+    class: 'emit',
+    reason:
+      'where a form offers "+ New"; it reads and writes no link of a saved record (new-beside.ts)',
   },
   // PARTS-BY-SECTION-1: whose cost the parts of a line are. Where a line stood
   // from which day is kept, so a change counts from its own day on (0334).
@@ -301,6 +320,32 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'read under the record lock when the move is made (N8)',
   },
+  // APPROVAL-STEPS-1: another link is another record, so the step is asked
+  // again; after the action a link that a used yes went by is held.
+  'stateMachines[].transitions[].approval.inOrder.steps[].when.left.relationIds[]':
+    {
+      class: 'emit',
+      reason:
+        'read under the record lock when a step is asked, answered and used',
+    },
+  'stateMachines[].transitions[].approval.inOrder.steps[].when.operand.relationId':
+    {
+      class: 'emit',
+      reason:
+        'read under the record lock when a step is asked, answered and used',
+    },
+  'stateMachines[].transitions[].approval.inOrder.steps[].when.operand.relationIds[]':
+    {
+      class: 'emit',
+      reason:
+        'read under the record lock when a step is asked, answered and used',
+    },
+  'stateMachines[].transitions[].approval.inOrder.steps[].when.right.relationIds[]':
+    {
+      class: 'emit',
+      reason:
+        'read under the record lock when a step is asked, answered and used',
+    },
   // HOURS-TO-BILL-1: the selling rate of clocked time is looked up through
   // these links at every press; an issued invoice keeps what it was sold at.
   'documentGenerations[].target.lines.rate.relationId': {
@@ -721,7 +766,7 @@ const DECLARATION_PATH = 'relations[].relationId';
 /** FACTS-OF-DATES-1: a condition reads its links the same at every depth, so
  * `all`, `any` and `not` name no path of their own. */
 const NESTED_CONDITION =
-  /^(formulaRules\[\]\.predicate|surfaces\[\]\.list\.views\[\]\.conditions\.where)(?:\.terms\[\]|\.term)+/u;
+  /^(formulaRules\[\]\.predicate|surfaces\[\]\.list\.views\[\]\.conditions\.where|stateMachines\[\]\.transitions\[\]\.approval\.inOrder\.steps\[\]\.when)(?:\.terms\[\]|\.term)+/u;
 /** The path a use is known by. Both walks below name it here. */
 const namedPath = (path: string) => path.replace(NESTED_CONDITION, '$1');
 

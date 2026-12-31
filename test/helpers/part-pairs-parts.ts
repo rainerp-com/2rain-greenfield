@@ -9,11 +9,14 @@
  * fills one when it can, the slot's first part fills it otherwise. A need
  * with a dot names one part, where only that choice will do.
  */
+import { orderTypesOf } from '../../packages/canonical-model/src/expected-design.js';
+import { EXPECTED, KILN_LISTS } from './expected.js';
 import { listChange, structureMember } from './structure-fixture.js';
 import assert from 'node:assert/strict';
 
 import {
   normalizeApplicationPackage,
+  outsideViewsOf,
   ROLE_CHOICES,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -77,6 +80,7 @@ import {
   preparePatchForRecording,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { recordCopyOffers } from '../../packages/customization/src/change-kinds/declare-record-copy.js';
 import { calculatedDisplayDraft } from '../../packages/customization/src/calculated-display-draft.js';
 import {
   collectTargets,
@@ -365,6 +369,22 @@ part('line.fill', 'Job tasks filled from the order', 'declareLineFill', {
   ],
   states: [state(`${JOB}_open`)],
 });
+// Everything that may go along does: an order cannot be saved without most.
+part(
+  'line.copy',
+  'A copy of an order with its lines',
+  'declareRecordCopy',
+  (authored: Row) =>
+    ({
+      kind: 'declareRecordCopy',
+      entity: entity(ORDER),
+      name: 'Again',
+      along: recordCopyOffers(authored as never)
+        .find((one) => one.entityId === entity(ORDER))!
+        .parts.map(({ value }) => value),
+      starts: 'asTheyWere',
+    }) as never,
+);
 part(
   'line.structure',
   'An order line can be another order',
@@ -1146,6 +1166,8 @@ part(
 // MADE-PLAN-1: a record that makes an item from its parts at cost, and keeps
 // what they were planned to cost; then the plan that drafts it.
 const KITS = 'custom_kit_builds';
+const { eats: _eats, eatsNot: _eatsNot, ...withoutOrders } = EXPECTED;
+void [_eats, _eatsNot];
 part(
   'stock.costPlan',
   'Kits keep what their parts were planned to cost',
@@ -1197,6 +1219,20 @@ part(
     },
   ]),
   { needs: ['stock.bought', 'stock.costPlan'] },
+);
+
+part(
+  'stock.expected',
+  'What is likely to come of each product, from a list of the past',
+  ['declareExpectedNeed', 'addRecordType', 'addLink'],
+  (authored: Row) => {
+    // The orders its numbers stand for, where the design has any.
+    const eats = orderTypesOf(authored, ITEM).map(({ entityId }) => entityId);
+    return set([
+      ...KILN_LISTS.patches,
+      { ...withoutOrders, ...(eats.length && { eats }) },
+    ]);
+  },
 );
 
 // ---- Counting ----------------------------------------------------------------
@@ -2402,6 +2438,58 @@ part(
   },
 );
 part(
+  'role.outside',
+  'The customer of a job may be shown its name once it is done',
+  'declareOutsideView',
+  {
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'customer',
+    ownBy: `${NS}:relation.${JOB}_customer`,
+    title: 'Your jobs',
+    fields: [`${NS}:field.${JOB}_name`],
+    stages: [`${NS}:state.${JOB}_finished`],
+  },
+  { needs: ['stages'] },
+);
+part(
+  'page.outside',
+  'A page for outsiders with words on it',
+  'declareOutsidePage',
+  {
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'How we work',
+    opensFirst: 'yes',
+    texts: ['# How we work\nAsk us for a day.'],
+    parts: ['text 1'],
+  },
+);
+part(
+  'page.outsideJobs',
+  'A page where a customer finds their finished jobs',
+  'declareOutsidePage',
+  (authored: Row) => ({
+    kind: 'declareOutsidePage',
+    audience: 'customer',
+    title: 'Your account',
+    parts: [
+      `table ${outsideViewsOf(authored).find(({ title }) => title === 'Your jobs')!.viewId}`,
+    ],
+  }),
+  { needs: ['role.outside'] },
+);
+part(
+  'menu.count',
+  'The menu says how many jobs there are',
+  'declareMenuCount',
+  {
+    kind: 'declareMenuCount',
+    entry: `${NS}:surface.${JOB}_list`,
+    counts: `card ${NS}:surface.${JOB}_list`,
+  },
+);
+part(
   'stage.late',
   'A job under way is late after two working days',
   'declareStepDeadline',
@@ -2599,10 +2687,44 @@ part(
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
 part(
+  'rule.taken',
+  'The jobs of an order do no more than its lines say',
+  'declareTakenLimit',
+  {
+    kind: 'declareTakenLimit',
+    entity: entity(ORDER),
+    total: field(`${ORDER}_counted_on_jobs`),
+    atMost: field(`${ORDER}_quantity_in_all`),
+  },
+  { needs: ['calc.totalLinked', 'calc.totalPlain'] },
+);
+part(
   'form.farDates',
   'A date on an order says so when it is far away',
   'declareFarDates',
   { kind: 'declareFarDates', entity: entity(ORDER), days: '90' },
+);
+part(
+  'step.readyBefore',
+  'The books are not closed while an order is open',
+  'declareReadyBefore',
+  {
+    kind: 'declareReadyBefore',
+    step: 'northstar.app:operation.bookkeeping_books_close',
+    list: listOf(ORDER),
+    past: 'yes',
+  },
+);
+part(
+  'books.matching',
+  'A match with the bank may miss 2.50',
+  'declareMatching',
+  {
+    kind: 'declareMatching',
+    days: '5',
+    most: '2.50',
+    differenceAccount: '6100',
+  },
 );
 part(
   'view.fileImport',
@@ -2619,6 +2741,49 @@ part('record.codes', 'A place has codes to scan', 'declareRecordCodes', {
   entity: 'northstar.app:entity.location',
   codes: 'addAndMake',
 });
+// PARTNER-CODES-1: the codes are rows of a type of their own, in the same set.
+part(
+  'record.partnerCodes',
+  'A place is found by what a partner calls it',
+  ['addRecordType', 'addLink', 'declarePartnerCodes'],
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Their code',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Code', type: 'text', required: true }],
+      },
+      ...(['party', 'location'] as const).map((target) => ({
+        kind: 'addLink',
+        entity: 'northstar.app:entity.custom_their_code',
+        target: `northstar.app:entity.${target}`,
+        label: target === 'party' ? 'Partner' : 'Place',
+        required: true,
+      })),
+      {
+        kind: 'declarePartnerCodes',
+        entity: 'northstar.app:entity.custom_their_code',
+        codes: 'on',
+        partner: 'northstar.app:relation.custom_their_code_partner',
+        thing: 'northstar.app:relation.custom_their_code_place',
+        code: 'northstar.app:field.custom_their_code_code',
+      },
+    ],
+  },
+);
+part(
+  'record.newBeside',
+  'A place can be added from a form that links to it',
+  'declareNewBeside',
+  {
+    kind: 'declareNewBeside',
+    entity: 'northstar.app:entity.location',
+    where: 'everywhere',
+    asks: [],
+  },
+);
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(
   'view.budget',
@@ -2925,6 +3090,8 @@ export const NO_PART: Readonly<Record<string, string>> = {
   unNarrowPermission: 'takes role.narrow off',
   removeCompanyRule:
     'takes a company rule off, which no owner puts on: only our own setup does',
+  declareReadySet:
+    'a form of its own that presses the buttons other parts bring; it stops nothing; tried in declare-ready-set-customize.test.ts',
   declareCostLines:
     'needs a type that puts what it makes into stock, which no part here is; it stops nothing; tried in made-cost.test.ts',
   declareDocumentMatch:

@@ -1,0 +1,13 @@
+{
+  "packet": "PAPERS-GAPS-1",
+  "rationale": {
+    "unobserved": "A template may say what an empty field does (empty) and what its lines are sorted by (order, also a field of a linked record). The first-party release declares no such template; test/unit/paper-gaps.test.ts and test/postgres/prove-1-four-papers.test.ts exercise it through the form, the drafter, the installed release and the PDF."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].columns[].empty",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].columns[].empty.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].empty",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].empty.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].order.via.$presence"
+  ]
+}

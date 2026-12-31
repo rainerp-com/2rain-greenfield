@@ -125,7 +125,7 @@
     {
       "name": "ba1-list-needs-the-right",
       "claim": "Only who may issue the paper in that company reads its accounts.",
-      "file": "db/migrations/0375_line_accounts.sql",
+      "file": "db/migrations/0439_currency_accounts.sql",
       "original": "  IF binding#>>'{item,posting,counterRole,lineAccountFieldId}' IS NOT NULL\n     AND north_star_internal.ledger_may(company,op->>'permissionId',binding#>>'{item,entityId}') THEN",
       "replacement": "  IF binding#>>'{item,posting,counterRole,lineAccountFieldId}' IS NOT NULL THEN",
       "test": {
@@ -178,7 +178,7 @@
     {
       "name": "ba1-closed-in-sql",
       "claim": "In the real sign-in the part waits for its own review.",
-      "file": "db/migrations/0407_bill_first.sql",
+      "file": "db/migrations/0416_stock_holds.sql",
       "original": "@.kind == \"declareOpenItemPosting\").lineAccounts",
       "replacement": "@.kind == \"declareOpenItemPosting\").lineAccounts_",
       "test": {

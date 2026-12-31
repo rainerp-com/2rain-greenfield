@@ -102,6 +102,8 @@ export class SandboxFailure extends Error {
 }
 
 export interface SandboxRunnerOptions {
+  /** The customer whose program is checked: a room counts places by it. */
+  readonly company?: string;
   readonly heapLimitMegabytes?: number;
   /** Test seam: replaces the process launch. */
   readonly launch?: (

@@ -40,6 +40,10 @@ export interface PlannedFile {
   /** What it does, as the limits of a company sort it, and to which types. */
   readonly kinds: readonly ConfirmationClass[];
   readonly types: readonly string[];
+  /** The steps by which it does so, and the type of each, in one order: a limit
+   * can be on one of them alone. */
+  readonly steps: readonly string[];
+  readonly stepTypes: readonly string[];
 }
 
 /** What stands in the file, for the AI to say where it goes. */

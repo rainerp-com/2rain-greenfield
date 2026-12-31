@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "packet": "DATES-CREDIT-1",
+  "entries": [
+    {
+      "name": "dates-credit-balance-of-another-booking",
+      "claim": "What was billed for an earlier booking is in no balance of the one that stands, so the form and Generate ask for the same credit (silent harm: 70.00 or 90.00 given back where 270.00 is due). In the place of dates-price-balance-as-billed.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "      const { issued: lines, stored, since, again } = next;",
+      "replacement": "      const { stored } = next;\n      const [since, again] = [undefined, undefined];\n      const lines = stored.filter((line) => line.issued && !line.released);",
+      "test": {
+        "files": ["test/postgres/credit-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "billed for another booking: all 270.00 is to be credited, and the customer ends at 200.00 for two days",
+          "expected": "That is CAD 70\\.00 too much"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "part of the credit was given before the form is opened: the other 170.00",
+          "expected": "the next charge settles the difference"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "a third booking after two were taken back: what stands of both is to be credited",
+          "expected": "the next charge settles the difference"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "billed by hand beside it: the next charge bills 300.00, and what is by hand still counts",
+          "expected": "CAD 130\\.00 is invoiced"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "the dates stay as they are: Generate bills what the form names for the dates now",
+          "expected": "the next charge settles the difference"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "the same booking out again, 100.00 credited and 40.00 by hand: the next charge bills 10.00, and the customer ends at 180.00",
+          "expected": "That is CAD 30\\.00 too much"
+        }
+      ]
+    },
+    {
+      "name": "dates-credit-own-sentence",
+      "claim": "What is to be credited for an earlier booking is said by the function Generate says it with, less what was credited already (silent harm: 270.00 asked where 170.00 is left).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "      if (before) said.push(before.words);",
+      "replacement": "      if (before)\n        said.push(\n          `${rule.currency} ${centsAmount(BigInt(before.standing.issued))} is of an earlier booking: give a credit for it.`,\n        );",
+      "test": {
+        "files": ["test/postgres/credit-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "billed for another booking: all 270.00 is to be credited, and the customer ends at 200.00 for two days",
+          "expected": "CAD 270\\.00 is of an earlier booking"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "part of the credit was given before the form is opened: the other 170.00",
+          "expected": "CAD 270\\.00 is of an earlier booking"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "a third booking after two were taken back: what stands of both is to be credited",
+          "expected": "CAD 180\\.00 is of an earlier booking"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "billed by hand beside it: the next charge bills 300.00, and what is by hand still counts",
+          "expected": "CAD 90\\.00 is of an earlier booking"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "the dates stay as they are: Generate bills what the form names for the dates now",
+          "expected": "CAD 270\\.00 is of an earlier booking"
+        }
+      ]
+    },
+    {
+      "name": "dates-credit-again-alone",
+      "claim": "What was credited of a hand-over of the same booking that was taken back is billed again by the next charge, so the balance counts it as not billed (silent harm: 30.00 given back where 40.00 is due, and the customer ends at 190.00 instead of 180.00). Only `again` is taken off the balance; `since` stays.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "      const { issued: lines, stored, since, again } = next;",
+      "replacement": "      const { issued: lines, stored, since } = next;\n      const again = undefined;",
+      "test": {
+        "files": ["test/postgres/credit-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "the same booking out again, 100.00 credited and 40.00 by hand: the next charge bills 10.00, and the customer ends at 180.00",
+          "expected": "That is CAD 30\\.00 too much"
+        }
+      ]
+    },
+    {
+      "name": "dates-credit-prices-of-the-next-charge",
+      "claim": "The balance on the form is reckoned at the prices of the next charge, not at those a waiting draft was made with; the lines it leaves out stay the same (silent harm: 900.00 named as the next charge that bills 800.00).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "                    : Promise.resolve(next.get(planId)!),",
+      "replacement": "                    : (async () => {\n                        const args = {\n                          recordId,\n                          [quote.legalEntityScope!.operand.parameterId]:\n                            company,\n                        };\n                        return billingPlannedPrice(\n                          pool,\n                          {\n                            view,\n                            definition: quote,\n                            arguments: args,\n                            result: await queryGateway.invoke(view, {\n                              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,\n                              queryId: quote.queryId,\n                              arguments: args,\n                            }),\n                            gateway: queryGateway,\n                          },\n                          {\n                            record: last.record,\n                            booked: byUse ? last.booked : null,\n                            ...(byUse && use !== undefined && { use }),\n                            ...(byUse && moment && { moment }),\n                            since: next.get(planId)!.since,\n                            again: next.get(planId)!.again,\n                          },\n                        );\n                      })(),",
+      "test": {
+        "files": ["test/postgres/credit-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "a draft of 900.00 waits while 800.00 was agreed: the next charge bills 800.00",
+          "expected": "CAD 900\\.00"
+        }
+      ]
+    }
+  ]
+}

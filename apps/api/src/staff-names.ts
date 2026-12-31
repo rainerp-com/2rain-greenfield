@@ -164,3 +164,12 @@ export function linkDigest(holder: Holder, sentence: string, ids: string[]) {
 export function waitSentence(minutes: number) {
   return `Too many requests came from this network address. Wait ${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}, then try again.`;
 }
+
+/** OUTSIDE-1: said first on the page that ends an account. */
+export const outsideHolderLine = (one: {
+  readonly name: string;
+  readonly holder: string;
+  readonly company: string;
+  readonly audience: 'customer' | 'everyone';
+}): string =>
+  `${one.name} (Staff ID ${one.holder}) opened the pages for ${one.audience === 'everyone' ? 'everyone' : 'customers'} of company ${one.company}. The site of this company closes with this account.`;

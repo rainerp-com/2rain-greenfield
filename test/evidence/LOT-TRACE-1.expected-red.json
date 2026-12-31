@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "packet": "LOT-TRACE-1",
+  "entries": [
+    {
+      "name": "held-unit-is-not-handed-over",
+      "claim": "A booked unit that is held comes back and is not handed over again: only its way back passes the hold. Passed both ways, a recalled unit went out to the next customer.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "isUnitTransfer(posting) && posting.unit.subject.phase === 'back'\n          ? null",
+      "replacement": "isUnitTransfer(posting)\n          ? null",
+      "test": {
+        "files": ["test/postgres/stock-hold-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-units.test.ts",
+          "name": "held while it is out: it comes back, stays held, and is not handed over again",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-hold-units.test.ts",
+          "name": "an exchange brings a held unit back, and takes no held one",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-hold-units.test.ts",
+          "name": "the hand-over time of a held unit is not put right, in words; released, it is",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "undone-finish-is-no-return-to-the-supplier",
+      "claim": "A hold that lets goods go back to the supplier does not let a finish be undone, though both are written the same way: the held goods would vanish from stock.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "                    posting.postingRole === 'sendBack' &&\n                    posting.binding.gathered === undefined),",
+      "replacement": "                    posting.postingRole === 'sendBack'),",
+      "test": {
+        "files": ["test/postgres/stock-hold-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "an undone finish: refused while held, even where it may go back to the supplier; the part taken off is gone from the trace",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "held-stock-covers-no-reservation",
+      "claim": "Stock that is held covers no reservation, so what is left for one is not taken by somebody else: the order could never be delivered and nobody would be told.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "if (missing > uncovered(before, reservedBefore, reserved.byNumber))",
+      "replacement": "if (missing < 0n && uncovered(before, reservedBefore, reserved.byNumber))",
+      "test": {
+        "files": ["test/postgres/stock-hold-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-ways.test.ts",
+          "name": "held stock covers no reservation: the rest is not taken from under it",
+          "expected": "not refused"
+        }
+      ]
+    },
+    {
+      "name": "supplier-only-where-allowed",
+      "claim": "Held goods go back to the supplier only where that very hold allows it.",
+      "file": "db/migrations/0416_stock_holds.sql",
+      "original": "WHERE NOT (supplier AND h.to_supplier) AND NOT EXISTS",
+      "replacement": "WHERE NOT supplier AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/stock-hold-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-ways.test.ts",
+          "name": "back to the supplier only where the hold allows it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "moving-held-goods-takes-the-tick",
+      "claim": "Only somebody who may hold stock moves held goods, and only to where they stay held.",
+      "file": "db/migrations/0416_stock_holds.sql",
+      "original": "(l.stays='moved' AND mover)",
+      "replacement": "l.stays='moved'",
+      "test": {
+        "files": ["test/postgres/stock-hold-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-ways.test.ts",
+          "name": "who may hold collects it: it stays held where it arrives; nobody else moves it",
+          "expected": "not refused"
+        }
+      ]
+    },
+    {
+      "name": "a-posting-shares-the-lock",
+      "claim": "A posting keeps the holds of its company as they are until it ends, so no hold is told as done while goods that it names are just leaving.",
+      "file": "db/migrations/0416_stock_holds.sql",
+      "original": "  PERFORM north_star_internal.stock_hold_lock(c,false);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-hold-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-ways.test.ts",
+          "name": "a posting that is still open keeps the hold waiting",
+          "expected": "the hold slipped past an open posting"
+        }
+      ]
+    },
+    {
+      "name": "a-release-stays-in-its-company",
+      "claim": "Who may release in one company releases nothing that another company holds.",
+      "file": "db/migrations/0416_stock_holds.sql",
+      "original": "WHERE (h.tenant_id,h.environment_id,h.company_id)=(t,e,c) AND h.hold_id=ANY(holds)",
+      "replacement": "WHERE (h.tenant_id,h.environment_id)=(t,e) AND h.hold_id=ANY(holds)",
+      "test": {
+        "files": ["test/postgres/stock-hold-companies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-companies.test.ts",
+          "name": "a hold of one company is not released in the other",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a-part-is-never-held-as-the-whole",
+      "claim": "A trace that is too long is never held as everything that was found: the rest would leave while the company believes it is held.",
+      "file": "packages/postgres-provider/src/stock-hold-action.ts",
+      "original": "if (seen.trace!.cut) return { kind: 'refused', reason: 'cut' };",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-hold-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "a trace that is too long says so, and is never held as the whole",
+          "expected": "a part was offered to be held as the whole"
+        },
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "one lot in 300 jobs of 14 parts is found whole; more than can be followed says so, and is never held as the whole",
+          "expected": "a part was offered to be held as the whole"
+        }
+      ]
+    },
+    {
+      "name": "what-was-not-read-is-said",
+      "claim": "A trace that stopped reading before the end says so and is not held as the whole: the newest goods would leave while the company believes they are held.",
+      "file": "packages/postgres-provider/src/stock-trace.ts",
+      "original": "        if (more) cut = true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-hold-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "one lot in 300 jobs of 14 parts is found whole; more than can be followed says so, and is never held as the whole",
+          "expected": "This is not all: at most 12 steps"
+        }
+      ]
+    },
+    {
+      "name": "the-trace-is-compared-again-behind-the-lock",
+      "claim": "What is held as everything found is what stands behind the lock: goods that were made while the press waited are not left out in silence.",
+      "file": "packages/postgres-provider/src/stock-hold-action.ts",
+      "original": "            still &&\n            !(await withModuleRuntimeRole(client, () => still(client)))\n",
+      "replacement": "            still === null\n",
+      "test": {
+        "files": ["test/postgres/stock-trace-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-trace-hold.test.ts",
+          "name": "the trace changes between the review and the yes: nothing is held, it is read again",
+          "expected": "what was made meanwhile was left out"
+        }
+      ]
+    },
+    {
+      "name": "a-reserved-held-number-is-not-usable",
+      "claim": "A held number counts as nothing that can be used, also where an order has it reserved: else too little is bought for it.",
+      "file": "packages/postgres-provider/src/held-stock.ts",
+      "original": "    unreserved: false,\n",
+      "replacement": "    unreserved: true,\n",
+      "test": {
+        "files": ["test/postgres/stock-hold-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-figures.test.ts",
+          "name": "a held number that was reserved is not counted twice: what can be used, and what is bought",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "no-way-round-a-stricter-hold",
+      "claim": "Goods that a held place keeps from the supplier are not moved out of it to where only a hold stands that lets them go back.",
+      "file": "db/migrations/0416_stock_holds.sql",
+      "original": "n.item_id,n.lot)=(t,e,c,l.item,l.lot)\n          AND n.to_supplier<=h.to_supplier AND NOT",
+      "replacement": "n.item_id,n.lot)=(t,e,c,l.item,l.lot)\n          AND NOT",
+      "test": {
+        "files": ["test/postgres/stock-hold-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-ways.test.ts",
+          "name": "a place holds goods without a number, and the places inside it",
+          "expected": "not refused"
+        }
+      ]
+    }
+  ]
+}

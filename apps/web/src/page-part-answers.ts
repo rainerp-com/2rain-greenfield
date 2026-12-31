@@ -6,13 +6,17 @@
  * person; what the page has read already is not read again.
  */
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
-import type { EngineValue } from '../../../packages/canonical-model/src/engine-sources.js';
+import {
+  narrowsTo,
+  type EngineValue,
+} from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   isPageEntry,
   PAGE_FACTS,
   PAGE_FIGURES,
   PAGE_ROWS,
   pageRowsOf,
+  pageRowsShown,
   type PageRows,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import {
@@ -25,6 +29,7 @@ import {
   type RecordPartAnswer,
   type RecordPartEntry,
 } from '../../../packages/canonical-model/src/record-parts.js';
+import { recordColumnPath } from '../../../packages/canonical-model/src/record-sources.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import { tellsOfOneRecord } from '../../../packages/postgres-provider/src/engine-source-reads.js';
@@ -35,7 +40,9 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { notTold } from './engine-answers/rows.js';
+import { queryMessageCode } from './gateway-error-codes.js';
 import { moneyText } from './list-declaration.js';
+import { refusalWords } from './refusal-words.js';
 import { NOT_ALL_SHOWN } from './withheld-names.js';
 
 type OneRow = { readonly record: SemanticRecordDto };
@@ -71,6 +78,19 @@ export interface PageReads {
     | 'company'
     | null
   >;
+  /** TOTALS-LINE-1: the totals of these records, and where the named links of
+   * each lead; `withheld`: the person may not read these records' own page. */
+  readonly totalsOf: (
+    entityId: string,
+    recordIds: readonly string[],
+    fieldIds: readonly string[],
+    relationIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, SemanticRecordDto> | 'withheld'>;
+  readonly isTotal: (fieldId: string) => boolean;
+  /** The record type whose total this is. */
+  readonly typeOfTotal: (fieldId: string) => string | undefined;
+  /** The way from a total to the records it counted. */
+  readonly opens: (record: SemanticRecordDto, fieldId: string) => string | null;
 }
 export interface PagePartGateways {
   readonly figuresOfRecord?: FiguresOfRecord;
@@ -169,7 +189,100 @@ function valueText(
   }
 }
 
-const firstRows = `The first ${String(PAGE_ROWS)} are shown. There are more in their own list.`;
+const firstOf = (shown: number) =>
+  `The first ${String(shown)} are shown. There are more in their own list.`;
+const firstRows = firstOf(PAGE_ROWS);
+
+/**
+ * TOTALS-LINE-1: the totals among the columns of some rows: of the row itself,
+ * or of the one record a link of the row names. Each type is read once for all
+ * the rows, by the read its own page is opened with, so a figure here is the
+ * one that page states, with the same words where it is kept from the person.
+ */
+async function totalCells(
+  at: PagePartAt,
+  records: readonly SemanticRecordDto[],
+  columnIds: readonly string[],
+): Promise<ReadonlyMap<string, Record<string, PartCell>>> {
+  const cells = new Map<string, Record<string, PartCell>>(
+    records.map(({ recordId }) => [recordId, {}]),
+  );
+  const [entityId] = records.map((one) => one.entityId);
+  const asked = columnIds.map((columnId) => ({
+    columnId,
+    ...recordColumnPath(columnId),
+  }));
+  if (!asked.length || entityId === undefined) return cells;
+  const links = [...new Set(asked.flatMap(({ via }) => via.slice(0, 1)))];
+  const rows = await at.page.totalsOf(
+    entityId,
+    records.map(({ recordId }) => recordId),
+    asked.flatMap(({ via, fieldId }) => (via.length ? [] : [fieldId])),
+    links,
+  );
+  const write = async (
+    rowId: string,
+    found: ReadonlyMap<string, SemanticRecordDto> | 'withheld',
+    recordId: string,
+    columns: typeof asked,
+  ) => {
+    const record = found === 'withheld' ? undefined : found.get(recordId);
+    const written = record
+      ? await cellsOf(
+          at,
+          record,
+          columns.map(({ fieldId }) => fieldId),
+        )
+      : {};
+    for (const { columnId, fieldId } of columns) {
+      const open = record && at.page.opens(record, fieldId);
+      cells.get(rowId)![columnId] =
+        found === 'withheld'
+          ? CELL_NOT_SHOWN
+          : record
+            ? { ...written[fieldId]!, ...(open && { open }) }
+            : { text: 'Could not be read just now' };
+    }
+  };
+  const own = asked.filter(({ via }) => !via.length);
+  if (own.length)
+    for (const { recordId } of records)
+      await write(recordId, rows, recordId, own);
+  for (const link of links) {
+    const columns = asked.filter(({ via }) => via[0] === link);
+    const named = new Map<string, string[]>();
+    let targetId: string | undefined;
+    for (const { recordId } of records) {
+      // Absent where the row, or this link of it, could not be read.
+      const label =
+        rows === 'withheld'
+          ? undefined
+          : rows.get(recordId)?.relationLabels?.[link];
+      if (label?.recordId) {
+        named.set(label.recordId, [
+          ...(named.get(label.recordId) ?? []),
+          recordId,
+        ]);
+        targetId ??= at.page.typeOfTotal(columns[0]!.fieldId);
+      } else
+        for (const { columnId } of columns)
+          cells.get(recordId)![columnId] =
+            rows === 'withheld' || label?.label
+              ? CELL_NOT_SHOWN
+              : { text: label ? '—' : 'Could not be read just now' };
+    }
+    if (!targetId) continue;
+    const linked = await at.page.totalsOf(
+      targetId,
+      [...named.keys()],
+      columns.map(({ fieldId }) => fieldId),
+      [],
+    );
+    for (const [recordId, rowIds] of named)
+      for (const rowId of rowIds) await write(rowId, linked, recordId, columns);
+  }
+  return cells;
+}
 
 async function figures(
   { view, record, company }: PagePartAt,
@@ -185,6 +298,7 @@ async function figures(
   const found = await gateways.figuresOfRecord(view, {
     company,
     recordId: record.recordId,
+    revision: record.revision,
     figureIds,
   });
   return found.length
@@ -235,26 +349,36 @@ async function rows(
       parent?.relationId === asked.relationId &&
       parent.value.source === 'record',
   );
+  const most = pageRowsShown(asked.kind);
   const read = child
     ? {
-        records: child.rows.slice(0, PAGE_ROWS).map(({ record }) => record),
-        more: child.rows.length > PAGE_ROWS,
+        records: child.rows.slice(0, most).map(({ record }) => record),
+        more: child.rows.length > most,
       }
     : await at.page.rowsOf(asked);
   if (read === 'company')
     return { ...base, rows: [], say: ['Choose a company to see these.'] };
   if (!read) return null;
   if (!read.records.length) return null;
+  const worked = fieldIds.filter(
+    (columnId) =>
+      recordColumnPath(columnId).via.length > 0 || at.page.isTotal(columnId),
+  );
+  const totals = await totalCells(at, read.records, worked);
+  const stored = fieldIds.filter((columnId) => !worked.includes(columnId));
   return {
     ...base,
     rows: await Promise.all(
       read.records.map(async (record) => {
-        const cells = await cellsOf(
-          at,
-          record,
-          fieldIds,
-          asked.kind === 'lines' ? at.record : undefined,
-        );
+        const cells = {
+          ...(await cellsOf(
+            at,
+            record,
+            stored,
+            asked.kind === 'lines' ? at.record : undefined,
+          )),
+          ...totals.get(record.recordId),
+        };
         const first = fieldIds[0]!;
         const { entityId, recordId } = record;
         return {
@@ -267,7 +391,7 @@ async function rows(
         };
       }),
     ),
-    say: read.more ? [firstRows] : [],
+    say: read.more ? [firstOf(most)] : [],
   };
 }
 
@@ -283,10 +407,13 @@ async function engineRows(
     ? record.recordId
     : company;
   if (!gateways.rowsOfRecord || !of) return null;
-  // CODE-FLOW-1: no engine of this version gives it (the last workflow was
-  // taken off): there is nothing, for everybody, and nobody is kept from it.
-  if (!view.engines?.sources.some(({ sourceId }) => sourceId === source))
-    return null;
+  // CODE-FLOW-1: no engine of this version gives it, or none of its rows can be
+  // about a record of this type any more (the last workflow was taken off):
+  // there is nothing, for everybody, and nobody is kept from it.
+  const declared = view.engines?.sources.find(
+    ({ sourceId }) => sourceId === source,
+  );
+  if (!declared || !narrowsTo(declared, record.entityId)) return null;
   const found = await gateways.rowsOfRecord(view, {
     sourceId: source,
     company: of,
@@ -374,6 +501,11 @@ export async function pagePartAnswers(
             ? rows(at, source, ids)
             : engineRows(at, gateways, source));
       } catch (error) {
+        // The engine says itself why there is nothing, and it is no right.
+        const why =
+          queryMessageCode(error) === 'LIST_REFUSED' &&
+          refusalWords(error)?.sentence;
+        if (why) return { source, columns: [], rows: [], say: [why] };
         return notTold(
           source,
           error instanceof SemanticQueryPolicyDeniedError
@@ -433,7 +565,13 @@ export async function shownParts(
   }
   const at: PartRecord = {
     values: record.values,
-    withheld: new Set(record.withheldFieldIds ?? []),
+    // A figure too large to show is not an empty one: nothing goes by it.
+    withheld: new Set([
+      ...(record.withheldFieldIds ?? []),
+      ...Object.entries(record.unreadTotals ?? {}).flatMap(([id, why]) =>
+        why === 'tooLarge' ? [id] : [],
+      ),
+    ]),
     kindOf,
     today,
     dayOf: (moment) => days.get(moment) ?? null,

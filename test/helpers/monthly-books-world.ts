@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  startComposedApplication,
+  type ComposedApplicationServerOptions,
+} from '../../apps/api/src/composition-root.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -58,7 +61,11 @@ export interface Page {
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];
 function fieldsOf(html: string): Record<string, string> {
-  const form = /<form method="post">[\s\S]*?<\/form>/u.exec(html)?.[0] ?? '';
+  // One without an address of its own, or that of the ticked rows.
+  const form =
+    /<form method="post"(?:>| action="[^"]*"[^>]*>(?=<input type="hidden" name="tickButton"))[\s\S]*?<\/form>/u.exec(
+      html,
+    )?.[0] ?? '';
   const found: Record<string, string> = {};
   for (const [tag] of form.matchAll(/<input[^>]*>/gu)) {
     const name = attribute(tag, 'name');
@@ -78,8 +85,16 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
-  /** The same company on another base, as it is before its changes. */
-  authored = booksAuthored(chain),
+  {
+    authored = booksAuthored(chain),
+    ...more
+  }: Pick<
+    ComposedApplicationServerOptions,
+    'assistantModel' | 'assistantRunsAtOnce' | 'formFill'
+  > & {
+    /** The same company on another base, as it is before its changes. */
+    authored?: ReturnType<typeof booksAuthored>;
+  } = {},
 ) {
   const compiledApplication = rentalApplication(
     authored as never,
@@ -94,11 +109,15 @@ export async function withMonthlyBooks(
         databaseUrl,
         port: 0,
         tenantSlug: slug,
+        ...more,
       });
       try {
         await run({
           ...(await worldOf(app, pool, slug, databaseUrl)),
           compiledApplication,
+          databaseUrl,
+          /** For a second start on the same database, with another design. */
+          connection: { databaseUrl, tenantSlug: slug },
         });
       } finally {
         await app.close();
@@ -269,6 +288,8 @@ async function worldOf(
       memo: string,
       lines: Lines,
       company: string = COMPANY,
+      /** CURRENCY-1: another currency than that of the books. */
+      currency = 'CAD',
     ) {
       const recordId = randomUUID();
       const made = async (local: string, input: Json) => {
@@ -281,7 +302,7 @@ async function worldOf(
         relations: {},
         values: {
           [`${NS}:field.bookkeeping_draft_kind`]: `${NS}:option.bookkeeping_draft_kind_manual`,
-          [`${NS}:field.bookkeeping_draft_currency`]: 'CAD',
+          [`${NS}:field.bookkeeping_draft_currency`]: currency,
           [`${NS}:field.bookkeeping_draft_date`]: date,
           [`${NS}:field.bookkeeping_draft_memo`]: memo,
         },
@@ -345,6 +366,8 @@ async function worldOf(
       account?: string,
       company: string = COMPANY,
       actor = 'manager',
+      /** CURRENCY-1: what the bank shows on that account, in its own currency. */
+      moved?: string,
     ) {
       const operationId = `${NS}:operation.${type}_action_issue`;
       return app.runtime.entry.run(
@@ -358,6 +381,10 @@ async function worldOf(
               company,
               undefined,
               account,
+              true,
+              undefined,
+              undefined,
+              moved,
             );
           const done = await app.runtime.operationGateway.invoke(
             view,
@@ -371,6 +398,7 @@ async function worldOf(
             app.runtime.operationMediation.issueInvocation(view, 'UI'),
           );
           assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          return review.summary;
         },
       );
     },
@@ -385,6 +413,8 @@ async function worldOf(
       code?: string,
       /** TICK-ACT-1: another type of bill of the same shape. */
       type = 'custom_office_bill',
+      /** CURRENCY-1: another currency than that of the books. */
+      currency = 'CAD',
     ) {
       const own = (local: string) => `${NS}:field.${type}_${local}`;
       const recordId = randomUUID();
@@ -397,7 +427,7 @@ async function worldOf(
         legalEntityId: company,
         values: {
           [own('name')]: name,
-          [own('currency')]: 'CAD',
+          [own('currency')]: currency,
           [own('document_date')]: date,
         },
         relations: { [`${NS}:relation.${type}_supplier`]: supplier },
@@ -465,4 +495,9 @@ async function worldOf(
 export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
   /** What the application was started with, for a test that changes it. */
   readonly compiledApplication: ReturnType<typeof rentalApplication>;
+  readonly databaseUrl: string;
+  readonly connection: {
+    readonly databaseUrl: string;
+    readonly tenantSlug: string;
+  };
 };

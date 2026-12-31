@@ -337,6 +337,7 @@ function putBreakBack(options: Options): StepEngine {
           parts: [{ kind: 'facts', rows: facts }],
           starts: {},
           problem: filled ? 'Say why, in at most 200 characters.' : null,
+          problemAt: 'reason',
         };
       const now = hours(row.seconds + off);
       const notes = correctionNotes(

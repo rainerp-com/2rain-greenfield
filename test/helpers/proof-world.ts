@@ -351,6 +351,7 @@ export async function openProofWorld(
         customer,
         own,
         version = randomUUID().slice(0, 8),
+        currency = 'CAD',
       }: {
         readonly from?: string;
         readonly until?: string;
@@ -358,6 +359,7 @@ export async function openProofWorld(
         /** A price agreed for this record alone. */
         readonly own?: true;
         readonly version?: string;
+        readonly currency?: string;
       } = {},
     ) => {
       const plan = BillingPlanSchema.parse(
@@ -378,7 +380,7 @@ export async function openProofWorld(
         [proposal]: JSON.stringify({
           schemaVersion: 'northstar.billing-rate-table/v1',
           version,
-          currency: 'CAD',
+          currency,
           selector: customer
             ? { kind: 'customer', customerId: customer }
             : own

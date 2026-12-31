@@ -29,6 +29,7 @@ import { WORKFLOW_FORBIDDEN_NAMES } from '../../packages/postgres-provider/src/w
 import { logicBlockEditor } from '../../apps/web/src/customize-screen.js';
 import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import { RENTAL_CHARGE } from '../helpers/logic-block-fixture.js';
+import '../helpers/company-code-here.js';
 
 const scalar = (body: string): LogicBlockDefinition =>
   LogicBlockDefinitionSchema.parse({

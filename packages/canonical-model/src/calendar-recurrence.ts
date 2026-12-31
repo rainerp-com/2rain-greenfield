@@ -38,25 +38,31 @@ const CivilDateSchema = z
   .string()
   .refine((value) => civilDayNumber(value) !== null, 'a civil date');
 
+/** ISO weekdays, 1 = Monday ... 7 = Sunday; sorted, no repeats. */
+const WeekdaysSchema = z
+  .array(z.int().min(1).max(7))
+  .min(1)
+  .max(7)
+  .refine(
+    (days) => days.every((day, index) => index === 0 || days[index - 1]! < day),
+    'weekdays sorted without repeats',
+  );
 const WeeklyPatternSchema = z.strictObject({
   kind: z.literal('weekly'),
-  /** ISO weekdays, 1 = Monday ... 7 = Sunday; sorted, no repeats. */
-  weekdays: z
-    .array(z.int().min(1).max(7))
-    .min(1)
-    .max(7)
-    .refine(
-      (days) =>
-        days.every((day, index) => index === 0 || days[index - 1]! < day),
-      'weekdays sorted without repeats',
-    ),
+  weekdays: WeekdaysSchema,
   everyWeeks: z.int().min(1).max(4),
 });
 
 const MonthlyPatternSchema = z.strictObject({
   kind: z.literal('monthly'),
   /** Day 29-31 falls on the month's last day in a shorter month. */
-  day: z.union([z.int().min(1).max(31), z.literal('last')]),
+  day: z.union([
+    z.int().min(1).max(31),
+    z.literal('last'),
+    /** START-1: the last of these weekdays in the month. Said with the days a
+     * company works, it is its last working day; closed days are not known. */
+    z.strictObject({ lastOf: WeekdaysSchema }),
+  ]),
   everyMonths: z.union([
     z.literal(1),
     z.literal(2),
@@ -309,11 +315,13 @@ function* candidateDays(
     const year = Math.floor(month / 12);
     const monthIndex = month % 12;
     const last = daysInMonth(year, monthIndex);
-    const day = dayOf(
+    let day = dayOf(
       year,
       monthIndex,
-      wanted === 'last' ? last : Math.min(wanted, last),
+      typeof wanted === 'number' ? Math.min(wanted, last) : last,
     );
+    if (typeof wanted === 'object')
+      while (!wanted.lastOf.includes(isoWeekday(day))) day -= 1;
     if (day >= first) yield day;
   }
 }
@@ -519,11 +527,13 @@ export function describeCalendarRecurrence(raw: unknown): string | null {
     }[rule.pattern.everyMonths];
     const day = rule.pattern.day;
     what =
-      day === 'last'
-        ? `${every} on the last day`
-        : day > 28
-          ? `${every} on the ${ordinalDay(day)} (the last day in shorter months)`
-          : `${every} on the ${ordinalDay(day)}`;
+      typeof day === 'object'
+        ? `${every} on the last ${day.lastOf.map((one) => WEEKDAY_NAMES[one - 1]).join(', ')}`
+        : day === 'last'
+          ? `${every} on the last day`
+          : day > 28
+            ? `${every} on the ${ordinalDay(day)} (the last day in shorter months)`
+            : `${every} on the ${ordinalDay(day)}`;
   }
   const end =
     rule.end === undefined

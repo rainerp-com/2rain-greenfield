@@ -57,6 +57,32 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'guardMove $.**.kind ? (@ == "billsPaid")',
     'addBookingSlotTasks $.**.late',
   ],
+  'FORMULAS-1': [
+    'addDerivedValue $.**.kind ? (@ == "call")',
+    'addDerivedValue $.**.kind ? (@ == "choose")',
+    'addDerivedValue $.**.kind ? (@ == "test")',
+    'addDerivedValue $.**.kind ? (@ == "textLiteral")',
+    'addDerivedValue $.**.kind ? (@ == "dateLiteral")',
+    'addDerivedValue $.**.kind ? (@ == "yesNoLiteral")',
+    'addDerivedValue $.**.kind ? (@ == "not")',
+    'addDerivedValue $.**.kind ? (@ == "yes")',
+    'addDerivedValue $.**.as',
+    'addDerivedValue $.**.gives',
+    'addDerivedValue $.**.emptyIs',
+    'addDerivedValue $.**.rounding ? (@ == "awayFromZero")',
+    'addDerivedValue $.**.rounding ? (@ == "towardZero")',
+    'addValidation $.**.expression',
+  ],
+  'BANK-MATCH-1': [
+    'declareMatching $.**.byItself',
+    'guardMove $.**.kind ? (@ == "bankMatched")',
+  ],
+  'PAY-FILE-1': [
+    'guardMove $.**.kind ? (@ == "unchangedFor")',
+    'saveListView $.**.fileLayout',
+    'saveListView $.**.fileOnce',
+    'addDocumentTemplateRevision $.**.words',
+  ],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],

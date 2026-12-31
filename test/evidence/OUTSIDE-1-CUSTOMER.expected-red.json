@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-CUSTOMER",
+  "entries": [
+    {
+      "name": "outside-customer-whose-record",
+      "claim": "A customer reads no record that names another customer.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format(' AND r.%I = $7', place #>> '{customer,by}')",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a customer reads the records that name them, with their lines and what they link to)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a customer reads the records that name them, with their lines and what they link to",
+          "expected": "Roof"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-linked-from-a-record",
+      "claim": "A linked record of another customer is not shown beside a record.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "CASE WHEN o.link->'whose' IS NULL THEN ''",
+      "replacement": "CASE WHEN o.link->'whose' IS NULL OR NOT o.line THEN ''",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:from a record: a linked record of another customer is not available|from a line: a linked record of another customer is not available)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "from a record: a linked record of another customer is not available",
+          "expected": "one names B"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-linked-from-a-line",
+      "claim": "A linked record of another customer is not shown on a line.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "CASE WHEN o.link->'whose' IS NULL THEN ''",
+      "replacement": "CASE WHEN o.link->'whose' IS NULL OR o.line THEN ''",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:from a record: a linked record of another customer is not available|from a line: a linked record of another customer is not available)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "from a line: a linked record of another customer is not available",
+          "expected": "one names B"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-each-link-fits",
+      "claim": "Of several links to a customer each that is filled must name this one.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "string_agg(format(' AND coalesce(%I.%I = $7, true)', o.link->>'by', n), '')",
+      "replacement": "' AND (' || string_agg(format('%I.%I = $7', o.link->>'by', n), ' OR ') || ')'",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:from a record: a linked record of another customer is not available)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "from a record: a linked record of another customer is not available",
+          "expected": "A owns and B keeps"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-one-link-is-filled",
+      "claim": "A linked record that could name a customer and names none is not shown.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "|| format(' AND num_nonnulls(%s) > 0', string_agg(format('%I.%I', o.link->>'by', n), ', '))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:from a record: a linked record of another customer is not available)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "from a record: a linked record of another customer is not available",
+          "expected": "none is named"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-another-customer-itself",
+      "claim": "A link to another customer does not tell who that is.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format(' AND %I.%I = $7', o.link->>'by', o.link->>'id')",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:from a record: a linked record of another customer is not available)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "from a record: a linked record of another customer is not available",
+          "expected": "Family B"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-line-of-another",
+      "claim": "A customer reads no line that names another customer.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format('(l.%1$I IS NULL OR l.%1$I = $7)', n)",
+      "replacement": "'true'",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a line that names another customer is left out, and the customer reads that there are more)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a line that names another customer is left out, and the customer reads that there are more",
+          "expected": "Task 4"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-access-at-each-read",
+      "claim": "An access that was taken back opens nothing at the next read.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "     AND a.ended_at IS NULL\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:an access is taken back, and only ever ends)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "an access is taken back, and only ever ends",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-end-is-stored",
+      "claim": "What ends an access is written down with that commit, so coming back gives nothing back.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "IF customer IS DISTINCT FROM a.customer_id THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a customer that is archived or merged is out in that commit, and stays out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a customer that is archived or merged is out in that commit, and stays out",
+          "expected": "it came back"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-session-ended",
+      "claim": "A session that was ended opens nothing.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "     AND s.ended_at IS NULL\n     AND clock",
+      "replacement": "     AND clock",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a session ends when it is ended, and stays so)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a session ends when it is ended, and stays so",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-session-run-out",
+      "claim": "A session has run out thirty days after the last visit.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "     AND clock_timestamp() < s.last_visit + interval '30 days'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:thirty days after the last visit a session has run out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "thirty days after the last visit a session has run out",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-its-passkey",
+      "claim": "A passkey that was taken back or replaced ends the sessions made with it.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "     AND c.generation = k.generation\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a session hangs on the passkey it was made with)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a session hangs on the passkey it was made with",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-restore-number-of-the-access",
+      "claim": "A passkey or an access of before a restore begins no session.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "     AND r.restore_generation = ALL (ARRAY[k.restore_generation, a.restore_generation])\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a session, an access or a passkey of another restore number opens nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a session, an access or a passkey of another restore number opens nothing",
+          "expected": "!== null|- null|\\+ <Buffer|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-restore-number-of-the-session",
+      "claim": "A session of another restore number opens nothing.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "     AND s.restore_generation = (SELECT r.restore_generation FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id) = (s.tenant_id, s.environment_id))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a session, an access or a passkey of another restore number opens nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a session, an access or a passkey of another restore number opens nothing",
+          "expected": "records: \\[\\]"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-company-of-the-records",
+      "claim": "A customer of two companies reads of each only its own records.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:one person in two companies: each session at its own door alone)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "one person in two companies: each session at its own door alone",
+          "expected": "\\+   'East'"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-company-of-the-door",
+      "claim": "A session for one company opens nothing at the door of another.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "    OR a.company_id IS DISTINCT FROM d.company_id\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:one person in two companies: each session at its own door alone)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "one person in two companies: each session at its own door alone",
+          "expected": "West"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-company-of-the-customer",
+      "claim": "Nobody is let in to one company for a customer of another.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "format('AND r.%I = $4', kept->>'company')",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:where each company has customers of its own, a customer is of that company)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "where each company has customers of its own, a customer is of that company",
+          "expected": "outside\\.notTheirCustomer"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-tenant-of-the-door",
+      "claim": "A session of one tenant opens nothing at the door of another.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "(a.tenant_id, a.environment_id) IS DISTINCT FROM (d.tenant_id, d.environment_id)\n    OR a.company_id IS DISTINCT FROM d.company_id",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a linked record and a line of another company or tenant are never read)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a linked record and a line of another company or tenant are never read",
+          "expected": "records: \\[\\]"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-asked-after-the-read",
+      "claim": "What ends while a customer reads gives nothing.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
+      "replacement": " THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:what ends while a customer reads gives nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "what ends while a customer reads gives nothing",
+          "expected": "the session"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-no-door-without-a-customer",
+      "claim": "A door for customers shows nothing where it is not said whose records they are.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "\n    OR (place->'customer' IS NULL) <> (whose IS NULL) THEN RETURN NULL; END IF;",
+      "replacement": " THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a door for customers without a customer shows nothing, not everything)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a door for customers without a customer shows nothing, not everything",
+          "expected": "no link says whose|no customer"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-closed-list",
+      "claim": "The login for customers may run its two functions and nothing else.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "platform.customer_picture(uuid, bytea, text, uuid, text) TO north_star_customer;",
+      "replacement": "platform.customer_picture(uuid, bytea, text, uuid, text), platform.customer_session_start(text) TO north_star_customer;",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:the login for customers may do what its closed list says and nothing else)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "the login for customers may do what its closed list says and nothing else",
+          "expected": "customer_session_start"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-sessions-of-customers-end",
+      "claim": "The job ends sessions of customers that stand open too long.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "IN ('north_star_visitor', 'north_star_customer')",
+      "replacement": "IN ('north_star_visitor')",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:six connections, and the job ends those of customers that stand open too long)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "six connections, and the job ends those of customers that stand open too long",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "outside-customer-right-to-say-whose",
+      "claim": "Whose a linked record is, is told only while whoever opened the pages may read the list that says it.",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "        ...says.flatMap((list) => (list === null ? [] : asks(list))),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-customer.test.ts"],
+        "namePattern": "^(?:a right that whoever opened the pages loses takes off its part, and not the page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-customer.test.ts",
+          "name": "a right that whoever opened the pages loses takes off its part, and not the page",
+          "expected": "Machine · Name"
+        }
+      ]
+    }
+  ]
+}

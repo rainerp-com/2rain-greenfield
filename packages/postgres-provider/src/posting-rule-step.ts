@@ -1,4 +1,10 @@
 import type { PoolClient } from 'pg';
+import {
+  currencySentence,
+  worthChanged,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
 import { postingRuleReadIds } from '../../canonical-model/src/posted-amounts.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 
@@ -176,7 +182,12 @@ export function postingRuleRefusalMessage(
     case 'ledger.oneEntryPerTransaction':
       return 'This step already wrote a journal entry; a posting rule cannot add a second.';
     default:
-      return `The posting rule refused this step (${reason}).`;
+      // CURRENCY-1: a rate that is missing or old, or a currency that is not set
+      // up, with the figures of the refusal.
+      return (
+        currencySentence(raw) ??
+        `The posting rule refused this step (${reason}).`
+      );
   }
 }
 
@@ -205,6 +216,85 @@ export async function postRuleStep(
       );
     throw error;
   }
+}
+
+/** What the step fills in, by field; null once it stands in the record. */
+export type StepAnswered = Readonly<Record<string, unknown>> | null;
+
+/** CURRENCY-1: read before the yes to a step a rule posts on: the rate and what
+ * it books at home, or the refusal the step would meet; null in home money.
+ * `amount` is false for who may not see a figure the rule adds up. */
+export async function ruleWorthWords(
+  client: PoolClient,
+  releaseId: string,
+  operationId: string,
+  recordId: string,
+  amount: boolean,
+  answers: StepAnswered = null,
+): Promise<string | null> {
+  const told = await ruleWorthOf(
+    client,
+    releaseId,
+    operationId,
+    recordId,
+    answers,
+  );
+  return told && told[amount ? 0 : 1]!;
+}
+/** The same sentence with its amount, and as it is said to who may not see it. */
+async function ruleWorthOf(
+  client: PoolClient,
+  releaseId: string,
+  operationId: string,
+  recordId: string,
+  answers: StepAnswered = null,
+): Promise<readonly [string, string] | null> {
+  const told = (
+    await client.query<{
+      told:
+        | (CurrencyWorth & { readonly paper: string })
+        | { readonly refused: string }
+        | null;
+    }>('SELECT platform.posting_rule_worth_read($1,$2,$3,$4) AS told', [
+      releaseId,
+      operationId,
+      recordId,
+      answers && JSON.stringify(answers),
+    ])
+  ).rows[0]!.told;
+  if (!told) return null;
+  if ('refused' in told) {
+    const why = postingRuleRefusalMessage(told.refused);
+    return [why, why];
+  }
+  return [
+    `Booked as ${worthWords(told.paper, told)}`,
+    `This is booked in ${told.paper} at ${told.rate} of ${told.day}, and in ${told.currency} beside it.`,
+  ];
+}
+
+/** CURRENCY-1: after the entry is written, in its transaction, where its writer keeps every
+ * rate of the company as it is until the end: a person's yes holds for the sentence they
+ * read and for no other, and without one nobody read it. */
+export async function requireRuleWorthRead(
+  client: PoolClient,
+  releaseId: string,
+  operationId: string,
+  recordId: string,
+  seen: string | undefined,
+): Promise<void> {
+  const booked = await ruleWorthOf(client, releaseId, operationId, recordId);
+  if (!booked || booked.includes(seen ?? '')) return;
+  throw seen === undefined
+    ? new PostingRuleRefusal(
+        'postingRule.worthUnread',
+        'This step books an amount in another currency, and nobody read its rate and what it is worth. Open the record, press the step there and read it first. Nothing was booked.',
+      )
+    : new PostingRuleRefusal(
+        'postingRule.worthChanged',
+        // The amount only to who read one before.
+        worthChanged([booked[seen.startsWith('Booked as') ? 0 : 1]]),
+      );
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];

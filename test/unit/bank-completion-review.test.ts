@@ -55,6 +55,17 @@ test('the review names each outstanding item, 50 to a page, every page reachable
     ),
     '2 outstanding items: entry 7 · 2026-05-04 · 10.00 CAD; entry 9:2 · 2026-05-25 · -3.00 CAD',
   );
+  // BANK-MATCH-1: the bank showed the money before the books have it.
+  assert.equal(
+    shownItems(
+      [{ entryNumber: 12, lineNumber: 1, date: '2026-05-02', amount: -10000 }],
+      2,
+      'CAD',
+      1,
+      '2026-04-30',
+    ),
+    '1 outstanding item: entry 12 · 2026-05-02 · -100.00 CAD (on this statement already, booked after it ends)',
+  );
   const many = Array.from({ length: SHOWN_ITEMS + 3 }, (_, n) => ({
     entryNumber: n + 1,
     lineNumber: 1,
@@ -65,7 +76,7 @@ test('the review names each outstanding item, 50 to a page, every page reachable
   const first = shownItems(many, 2, 'CAD');
   assert.ok(
     first.startsWith(
-      `${String(SHOWN_ITEMS + 3)} outstanding items (page 1 of 2, items 1 to ${String(SHOWN_ITEMS)}; Edit inputs and type page 2 for the next): entry 1 `,
+      `${String(SHOWN_ITEMS + 3)} outstanding items (page 1 of 2, items 1 to ${String(SHOWN_ITEMS)}; page 2 names the next): entry 1 `,
     ),
     first,
   );

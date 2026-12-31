@@ -669,12 +669,25 @@ function scanForBypass(
     // BUTTON-ACTS-1: the one form and review of every act behind a company's own
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
+    // OUTSIDE-1: any page made of parts for people outside.
+    'apps/web/src/outside-page.ts',
     // BOOKS-START-1: the one form, proposal and progress of every ready-made
     // set, a company's own too; imported only by surface-runtime.ts.
     'apps/web/src/ready-set-screen.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
+    // NEW-BESIDE-1: the "+ New" button of a link and the words around a small
+    // form, drawn for the runtime, its registry, the composition, the editor and
+    // the one form of a button; the small form itself is the registry's own.
+    'apps/web/src/new-beside.ts',
+    // Its window, a part of the page script (surface-client.ts): a frame with
+    // that form and a way out. It holds no field and reads no record.
+    'apps/web/src/new-beside-client.ts',
+    // PAY-FILE-1: the presses beside a saved view that keeps its files, imported
+    // only by surface-runtime.ts, which hands in the kind of every value; no
+    // surface authority of its own.
+    'apps/web/src/list-file-pages.ts',
     // SCAN-1: the window that reads a code with the camera, sent by the app server
     // alone. It shows no record and has no way to ask for one.
     'apps/web/src/scan-camera.ts',
@@ -723,6 +736,16 @@ function scanForBypass(
     // page of SurfaceRuntime (and its address, by grouped-report.ts); no
     // surface authority of its own.
     'apps/web/src/source-report.ts',
+    // REPORT-TWO-1: the same page where the report has two sides, how a figure
+    // is written, and the part of the form for the second side; the same.
+    'apps/web/src/source-beside.ts',
+    'apps/web/src/figure-text.ts',
+    'apps/web/src/customize-source-beside.ts',
+    'apps/web/src/customize-source-inputs.ts',
+    // CLOSE-LIST-1: what a press waits for and the reason to go past it, inside
+    // the yes of SurfaceRuntime and of the composition; imported by those two
+    // alone, no form or page of its own.
+    'apps/web/src/ready-before-page.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
@@ -736,10 +759,20 @@ function scanForBypass(
     // POSTING-RULES-3's posting rule form, imported only by
     // customize-screen.ts; same local-demo exception (BATCH-249C).
     'apps/web/src/customize-posting-rule.ts',
-    // Owner ruling 2026-11-17 (AGENT-3 charter, "chat panel seam
-    // exception"): the assistant panel, local demo only, one panel on every
-    // app page. It renders no surface and reads no business data itself.
-    'apps/web/src/assistant-panel.ts',
+    // CHAT-BLOCK-1: the parts that show rows of a source by their form, drawn
+    // by the registry for a record page and a role's page, and the place at the
+    // side that holds such parts. No surface authority of their own, and no
+    // business data: the script asks the door of the source as the person.
+    'apps/web/src/live-parts.ts',
+    'apps/web/src/side-place.ts',
+    // PAGES-1: any page of the company's own around its parts, and an answer
+    // to a frame of ours. The parts are drawn by SurfaceRuntime and its
+    // registry; this file reads nothing.
+    'apps/web/src/own-page.ts',
+    // PAGES-1: the scripts of a company's own page. They ask one yes-or-no in a
+    // dialog of two buttons and place what the server drew; no form, no press
+    // and no business data is theirs.
+    'apps/web/src/own-page-client.ts',
   ]);
   const allowedSurfaceConsumers = new Set<string>([
     paths.controlSemantics,
@@ -749,6 +782,9 @@ function scanForBypass(
     // tick may not write, for SurfaceRuntime and its registry alone; it draws
     // no form, control or button (their markup is the registry's).
     'apps/web/src/tick-press.ts',
+    // NEW-BESIDE-1: makes the small form out of the compiled form of its type
+    // (fewer fields, never more), for SurfaceRuntime alone.
+    'apps/web/src/new-beside.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',

@@ -19,6 +19,8 @@ const ENTRY = [
   'packages/postgres-provider/src/logic-block-binding.ts',
 ];
 const ALLOWED_FILES = new Set([
+  // CODE-ROOM-1: where it runs, said by the process; it knows no socket.
+  'packages/postgres-provider/src/company-code-place.ts',
   'packages/postgres-provider/src/logic-block.ts',
   'packages/postgres-provider/src/logic-block-runtime.ts',
   'packages/postgres-provider/src/logic-block-binding.ts',
@@ -167,6 +169,9 @@ test('a block runs only in the record save, before the write: never in the posti
     [
       // CODE-READ-1: and the file that answers a company's own query, which is
       // handed what was read and reaches no database, gateway or kernel.
+      // CODE-ROOM-1: and the check of a draft, whose program and values are only
+      // compared with the draft's own examples.
+      'packages/postgres-provider/src/company-code-check.ts',
       'packages/postgres-provider/src/company-query-run.ts',
       'packages/postgres-provider/src/company-rule-press.ts',
       'packages/postgres-provider/src/drawing-run.ts',

@@ -11,6 +11,7 @@ export const AI_LIMITS_COLUMNS = toldColumns('northstar.ailimits', [
   ['records', 'On'],
   ['when', 'When'],
   ['above', 'Only above'],
+  ['by', 'By'],
 ]);
 
 registerEngineSourceProvider({

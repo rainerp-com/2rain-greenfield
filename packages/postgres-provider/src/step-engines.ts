@@ -19,12 +19,20 @@
  * `commitConfirmedSteps`: all of a list or none, an imported record with its
  * step. An entry that goes on in parts never does: it commits by itself.
  */
+import type { Picture } from '../../canonical-model/src/picture.js';
+import type { FileCell } from '../../runtime/src/excel-file.js';
 import type { Pool } from 'pg';
 
+import {
+  paperType,
+  type AskedPaper,
+  type PaperQuestion,
+} from './asked-paper.js';
 import {
   buttonContract,
   buttonPlace,
   buttonStands,
+  flatAsks,
   type CompiledPopup,
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
@@ -38,6 +46,29 @@ import {
   type StepButtonEntry,
   type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
+import {
+  leftEmpty,
+  LINK_NO_FORM,
+  LINK_NOT_ASKED,
+  LINK_TOO_LONG,
+  mayStandInLink,
+  typeable,
+  type FilledByLink,
+  type ReadButtonLink,
+} from '../../canonical-model/src/button-link.js';
+import {
+  pickedByWords,
+  pickedOne,
+  MOST_SENT,
+  tickedIn,
+  tickedWords,
+} from '../../canonical-model/src/ask-list.js';
+import { dayText } from '../../canonical-model/src/day-text.js';
+import type { GonePast } from '../../canonical-model/src/ready-before.js';
+import {
+  holdingBack,
+  type ReadyStanding,
+} from '../../runtime/src/ready-before-press.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import type { RecordChange } from '../../canonical-model/src/change-history.js';
 import {
@@ -58,6 +89,14 @@ import {
   scannedThing,
   type ScannedThing,
 } from '../../runtime/src/record-codes.js';
+import {
+  choicesFrom,
+  MOST_CHOICES,
+  readOnce,
+  type AskChoices,
+} from './ask-choices.js';
+import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -153,6 +192,9 @@ export type StepPart =
       readonly kind: 'follows';
       readonly title?: string;
       readonly sentences: readonly StepSentence[];
+      /** CURRENCY-1: a rate that the yes is bound to. A page that puts many
+       * records under one yes says every such sentence, however many. */
+      readonly rate?: true;
     }
   /** What changes on a record and its lines, told as its history tells it. */
   | {
@@ -171,6 +213,13 @@ export type StepPart =
       readonly zone: string;
       /** `from` is the first record's value, `to` the second one's. */
       readonly fields: readonly RecordChange[];
+    }
+  /** Drawn by the platform, with the same beside it in words. */
+  | {
+      readonly kind: 'picture';
+      readonly title: string;
+      readonly says: string | null;
+      readonly picture: Picture;
     }
   /** Something the person may not see: said, never shown as nothing. */
   | { readonly kind: 'withheld'; readonly says: string };
@@ -202,9 +251,23 @@ export interface StepRefused {
 export interface StepChoice {
   readonly id: string;
   readonly label: string;
-  /** What tells two of one name apart. */
+  /** What tells two of one name apart, or what stands beside it. */
   readonly detail?: string;
+  /** BOOKS-EASE-1: what ticked ones are added up by. */
+  readonly amount?: { readonly value: string; readonly currency: string };
+  /** BOOKS-EASE-1: the same in columns, where it is a row that is ticked. */
+  readonly cells?: readonly {
+    readonly label: string;
+    readonly value: string;
+    readonly figures?: true;
+  }[];
 }
+export interface StepAskedRecord {
+  readonly entityId: string;
+  readonly linkId: string | null;
+}
+/** An explanation: under the ask it is about, or under the whole form. */
+export type StepHint = string | { readonly ask: string; readonly says: string };
 export interface StepAsking {
   readonly kind: 'ask';
   readonly parts: readonly StepPart[];
@@ -213,7 +276,13 @@ export interface StepAsking {
   /** What a choice, a record or a company offers, by ask (`lines.item` in a
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
-  readonly hints?: readonly string[];
+  /** NEW-BESIDE-1: of what type a record it asks for is, and the link of the
+   * design it goes into, where it is one. */
+  readonly of?: Readonly<Record<string, StepAskedRecord>>;
+  readonly hints?: readonly StepHint[];
+  /** BOOKS-EASE-1: asks whose choices are not all there are. Where a person can
+   * write the answer (`StepAsk.written`), what is not found goes on as written. */
+  readonly partly?: readonly string[];
   /** Another act of the catalogue that has to come first, filled in as far as
    * it is known: offered where the page has a button of it for this person. */
   readonly instead?: {
@@ -221,11 +290,19 @@ export interface StepAsking {
     readonly answers: StepAnswers;
     readonly says: string;
   };
-  /** An ask that this person is not asked, each with what stands in its place:
+  /** An ask that this person is not asked, each with what stands in its place
+   * (empty: nothing does, and it is not shown):
    * whatever is sent for it is the engine's to refuse. */
   readonly closed?: StepAnswers;
+  /** Asks whose turn has not come: a column before there is a file. They are not
+   * drawn, and none of them is missing. */
+  readonly later?: readonly string[];
+  /** What an ask holds now that nobody answered it: what the file proposes. */
+  readonly fills?: StepAnswers;
   /** What is wrong with what was filled in. */
   readonly problem: string | null;
+  /** The ask it is about, where it is about one: it is said beside it. */
+  readonly problemAt?: string;
 }
 export interface StepYes {
   readonly requestKey: string;
@@ -234,6 +311,8 @@ export interface StepYes {
   readonly stillAgreed: (again: unknown) => boolean;
   /** Where the part before stopped, as this engine wrote it. */
   readonly carry: Readonly<Record<string, string>> | null;
+  /** The lists this person goes past with this yes, and why. */
+  readonly past?: readonly GonePast[];
 }
 export interface StepDone {
   readonly kind: 'done';
@@ -256,7 +335,8 @@ export interface StepDone {
    * It is whole, or the act was refused. */
   readonly file?: {
     readonly name: string;
-    readonly rows: readonly (readonly string[])[];
+    /** A cell says what it is, so the file can be CSV or Excel. */
+    readonly rows: readonly (readonly FileCell[])[];
   };
 }
 /** Something the run will hold, said beforehand. Whoever runs several acts in
@@ -292,6 +372,8 @@ export type StepLock =
 export interface StepReading {
   readonly kind: 'review';
   readonly parts: readonly StepPart[];
+  /** The act answers with a file: the person says which kind with the yes. */
+  readonly givesFile?: true;
   /** Everything the yes is given to, in canonical values. */
   readonly agreed: unknown;
   /** What the run locks; null where it cannot be said beforehand, and then the
@@ -302,7 +384,16 @@ export interface StepReading {
   readonly moves?: { readonly currency: string; readonly amount: string };
   /** A grant for the write, where its operation wants one. */
   readonly proof?: () => string;
+  /** CLOSE-LIST-1: the press this act makes waits for lists, and what each says
+   * now. What is still open is shown before any yes, and the press itself asks
+   * everything again. */
+  readonly waits?: StepWaits;
   readonly run: (yes: StepYes) => Promise<StepDone | StepRefused>;
+}
+export interface StepWaits {
+  readonly operationId: string;
+  readonly company: string;
+  readonly ready: ReadyStanding;
 }
 /** Nothing is to be done here now. */
 export interface StepNothing {
@@ -396,8 +487,20 @@ export interface StepEngine {
       readonly filled: boolean;
       /** What was typed to look for a record, by ask. */
       readonly search: StepAnswers;
+      /** BOOKS-EASE-1: what the answers picked from a list are called there. */
+      readonly named?: StepAnswers;
+      /** TICK-ACT-1: one of several ticked rows, read with the others and not by
+       * itself: an act may then do only what needs no look of its own. */
+      readonly ticked?: true;
       /** The asks answered by the button itself, and not by who presses it. */
       readonly byButton?: readonly string[];
+      /** An act of a ready-made set: what it says is final, also where it says
+       * nothing (an account that is new has no name yet), so what the act knows
+       * is not filled in over it. */
+      readonly settled?: true;
+      /** The form's own key, the same at its review and at its yes, for an
+       * act that says beforehand what it will be made under. */
+      readonly requestKey?: string;
       /** Only at the yes: the proof its review gave, to read the same thing
        * again. It came back from a browser, so nothing in it is believed. */
       readonly proof?: string | null;
@@ -410,6 +513,9 @@ export interface StepEngine {
     | StepOnward
     | StepOpens
   >;
+  /** BANK-LINES-1: what it asks of a paper (a PDF or a picture) that is given to
+   * its ask for a file; without it such a file is no answer. */
+  readonly paper?: PaperQuestion;
   /** BOOKS-IN-1: of the words of a list in the one column it asks about
    * (`RowStep.once`), those that a person has to say something of first. */
   words?(
@@ -462,6 +568,14 @@ export interface StepEngine {
     }[];
     readonly moved: string;
   } | null>;
+  /** BOOKS-START-1: why a list in these currencies cannot come in under a yes that
+   * covers more than it: what it comes to at home could not be told exactly
+   * beforehand. Null: it can. */
+  notBeside?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    currencies: readonly string[],
+  ): Promise<string | null>;
   /** BOOKS-START-1: what records worth these amounts would put where, before any
    * of them is made. */
   comes?(
@@ -509,6 +623,23 @@ export interface StepEngine {
     thing: StepThing,
     requestKey: string,
   ): Promise<StepDone | null>;
+  /** BANK-MATCH-1: what the act would find on these rows of a source, as columns
+   * of the rows of one page (`known: 'shown'`), by the column's ID. It reads as
+   * this person, writes nothing, and says of a row it had no time for that it
+   * was not looked at. */
+  tells?(
+    view: RequestRuntimeView,
+    company: string,
+    rowIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Readonly<Record<string, string | null>>>>;
+  /** MAIL-1: what a `secret` is answered with from now on, on every page and at
+   * the yes: the sealed text, for exactly this thing. */
+  seal?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    ask: string,
+    value: string,
+  ): Promise<string>;
   /** Why what it made with these answers cannot go now, because something uses
    * it by now, as a sentence; null while nothing does. Asked inside the open
    * transaction, once the act that takes it back holds its lock. */
@@ -649,6 +780,23 @@ export interface StepAskShown {
   readonly takes?: 'code';
   readonly value: string;
   readonly choices?: readonly StepChoice[];
+  readonly of?: StepAskedRecord;
+  /** What is typed here stands on no other page and in no address. */
+  readonly private?: true;
+  /** What others offer depends on it, so it can be brought up to date. */
+  readonly decides?: true;
+  /** BOOKS-EASE-1: how many there are, where that is more than a form carries:
+   * `choices` then holds the one that is chosen, and letters find the others. */
+  readonly many?: number;
+  /** The list it is picked from, which several lines of a group share. */
+  readonly list?: string;
+  /** BOOKS-EASE-1: letters that were typed for it and name no one yet; the
+   * choices are then those that have them, or all where none has. */
+  readonly letters?: string;
+  /** BOOKS-EASE-1: what others offer hangs on it, and is not there yet. */
+  readonly leads?: true;
+  /** BOOKS-EASE-1: not all there is stands on its list: another can be written. */
+  readonly open?: true;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -690,7 +838,7 @@ export type StepAnswer =
       readonly kind: 'ask';
       readonly parts: readonly StepPart[];
       readonly asks: readonly (StepAskShown | StepAskLinesShown)[];
-      readonly hints: readonly string[];
+      readonly hints: readonly StepHint[];
       readonly instead?: Named & {
         readonly answers: StepAnswers;
         readonly says: string;
@@ -701,15 +849,34 @@ export type StepAnswer =
         readonly says: string;
       }[];
       readonly problem: string | null;
+      /** The ask it is about (`lines.0.item` in a group), where it is one. */
+      readonly problemAt?: string;
+      /** BUTTON-FORMS-1: a link opened it: what came from there. */
+      readonly link?: FilledByLink;
     })
   | (Named & StepOpens)
   | (Named & {
       readonly kind: 'review';
       readonly act: StepActShown;
       readonly parts: readonly StepPart[];
+      /** BOOKS-EASE-1: the answers as they were read: what was found by its
+       * letters stands by its ID, so the yes is to that one. */
+      readonly answers: StepAnswers;
       readonly digest: string;
       readonly proof: string | null;
+      readonly givesFile?: true;
+      /** CLOSE-LIST-1: what the yes goes past, by the name of its list. */
+      readonly past?: readonly (GonePast & { readonly label: string })[];
     })
+  /** CLOSE-LIST-1: lists that are not empty hold it back: there is no yes yet. */
+  | (Named &
+      StepWaits & {
+        readonly kind: 'waits';
+        readonly answers: StepAnswers;
+        readonly past: readonly GonePast[];
+        /** Each may be gone past, with a reason. */
+        readonly mayGoOn: boolean;
+      })
   | (Named &
       Omit<StepDone, 'carry'> & {
         /** From where the same yes goes on, and that yes; what it does stands
@@ -717,6 +884,8 @@ export type StepAnswer =
         readonly goesOn: string | null;
         readonly act?: StepActShown;
         readonly digest: string;
+        /** This very form did it before, and nothing was done now. */
+        readonly earlier?: true;
       });
 
 export interface StepConfirm {
@@ -724,11 +893,14 @@ export interface StepConfirm {
   readonly proof: string | null;
   readonly requestKey: string;
   readonly carry: string | null;
+  /** CLOSE-LIST-1: what this yes goes past, with the reason of who gave it. */
+  readonly past?: readonly GonePast[];
 }
 /** What a person filled in; null while the form only opens. */
 export interface StepTyped {
   readonly answers: StepAnswers;
   readonly search: StepAnswers;
+  readonly past?: readonly GonePast[];
 }
 /** SCAN-1: a button of a page that a scan starts there. */
 export interface StepScanStart {
@@ -738,6 +910,13 @@ export interface StepScanStart {
   readonly answers: StepAnswers;
 }
 export interface StepButtonGateway {
+  /** MAIL-1: what was posted, with every secret sealed. Whoever takes a form
+   * calls this before anything else is done with it. */
+  sealed(
+    view: RequestRuntimeView,
+    press: StepPress,
+    answers: StepAnswers,
+  ): Promise<StepAnswers>;
   /** SCAN-1: the buttons of this page that a scanned record starts, by an ask it
    * answers; only those this person may press here. */
   scanned(
@@ -762,6 +941,21 @@ export interface StepButtonGateway {
     editing?: boolean,
     /** What this form was sent with before; a `digest` where a yes was given. */
     sent?: StepConfirm,
+    /** The key this form will give its yes under. */
+    requestKey?: string,
+  ): Promise<StepAnswer | null>;
+  /**
+   * BUTTON-FORMS-1: the form as a link opens it (`button-link.ts`). Each value
+   * is checked as if it was typed; what is none, or what this person may not
+   * choose, is left empty and said. It never gives a review, whatever is filled
+   * in, and it writes nothing. A right that is missing answers as a press does.
+   * Where the form with this key did its work before, that is the answer.
+   */
+  fill(
+    view: RequestRuntimeView,
+    press: StepPress,
+    link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+    sent?: Pick<StepConfirm, 'requestKey' | 'digest'>,
   ): Promise<StepAnswer | null>;
   confirm(
     view: RequestRuntimeView,
@@ -769,6 +963,18 @@ export interface StepButtonGateway {
     answers: StepAnswers,
     yes: StepConfirm,
   ): Promise<StepAnswer | null>;
+  /** Whether any page of this release has a button that asks for a file: only
+   * then is one taken in at all. */
+  takesFiles(view: RequestRuntimeView): boolean;
+  /** Holds a file for an ask of this button: its answer, or why not, in words.
+   * Null for no such button or ask, and for who may not press it. */
+  hold(
+    view: RequestRuntimeView,
+    press: StepPress,
+    answers: StepAnswers,
+    ask: string,
+    file: { readonly name: string; readonly bytes: Uint8Array },
+  ): Promise<{ readonly answer: string } | { readonly problem: string } | null>;
 }
 
 const carried = (
@@ -788,6 +994,23 @@ const carried = (
   }
 };
 
+/** The answer to an ask for a file: where its rows are held, and its name. */
+export const heldFileOf = (
+  answer: string,
+): { readonly id: string; readonly name: string } | null => {
+  const [, id, name] = /^([0-9a-f-]{36}) (.{1,200})$/u.exec(answer) ?? [];
+  return id && name && UUID.test(id) ? { id, name } : null;
+};
+/** BANK-LINES-1: where the rows of a file are held from the page that sends it to
+ * the yes. Only its own person reads it back, in the company it was given for. */
+export type StepFiles = Pick<
+  NonNullable<RecordFileImportGateway['jobs']>,
+  'keep' | 'held'
+>;
+export const STEP_FILE_BYTES = 4 * 1024 * 1024;
+
+/** How a sealed answer begins (`StepEngine.seal`). */
+export const SEALED_ANSWER = 'sealed.';
 const DECIMAL = /^\d{1,24}(?:\.\d{1,12})?$/u;
 const realDay = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
@@ -810,7 +1033,9 @@ export function wrongAnswer(
       return realDay(value) ? null : `“${label}” is a day that exists.`;
     case 'minute':
       // The time as such is the engine's to judge, in the zone it knows.
-      return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/u.test(value)
+      return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/u.test(
+        value,
+      ) && realDay(value.slice(0, 10))
         ? null
         : `“${label}” is a day and a time.`;
     case 'yesNo':
@@ -827,8 +1052,17 @@ export function wrongAnswer(
       return value.length <= 20_000
         ? null
         : `Tick fewer of “${label}”: do it in parts.`;
+    case 'file':
+      return heldFileOf(value) ? null : `Choose a file for “${label}”.`;
     case 'choice':
-      return value.length <= 200 ? null : `Choose “${label}” from the list.`;
+      return value.length <= (maximumLength ?? 200)
+        ? null
+        : `Choose “${label}” from the list.`;
+    case 'secret':
+      // It is sealed by now; one that was too long was not taken.
+      return value.startsWith(SEALED_ANSWER)
+        ? null
+        : `Keep “${label}” within ${String(maximumLength ?? 2_000)} characters.`;
     case 'text':
       return value.length <= (maximumLength ?? 2_000)
         ? null
@@ -864,6 +1098,9 @@ interface Worded {
   readonly source: PopupRevision['inputs'][number]['source'];
   /** Filled in beforehand, and still asked. */
   readonly open: boolean;
+  /** BOOKS-EASE-1: the company lets it be picked from a list: only what this
+   * person sees on that list is taken, and nothing is typed in its place. */
+  readonly listed?: true;
 }
 
 /** Whether a person's form with this key did its work before: the receipt one of
@@ -924,6 +1161,12 @@ export function createStepButtonGateway(options: {
   >;
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
   readonly engines: StepEngines;
+  /** The one reader of every source; without it no question has a list. */
+  readonly rowsOfRecord?: SourceRowsOfRecord;
+  /** Null where files are not taken: behind the real sign-in, for now. */
+  readonly files?: () => StepFiles | null;
+  /** Null where nothing reads a paper. */
+  readonly paper?: AskedPaper | null;
 }): StepButtonGateway {
   const { engines } = options;
 
@@ -996,11 +1239,9 @@ export function createStepButtonGateway(options: {
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
     const { company, readsOnly, ownerOnly } = entry.button;
-    // An owner's own act rests on no operation: its engine asks who it is.
-    if (ownerOnly) return engine.may(view, thing, answers);
     // Its engine asks the exact right of what was answered; and no operation
-    // carries the right to read.
-    if (target.needs === 'any' || readsOnly)
+    // carries the right to read, or an owner's own.
+    if (target.needs === 'any' || readsOnly || ownerOnly)
       return engine.may(view, thing, answers);
     // The company answered, or before that any the person has.
     const asked = !company
@@ -1044,12 +1285,29 @@ export function createStepButtonGateway(options: {
 
   /** The digest of a yes: the same button of the same release, the same thing,
    * answers and reading. */
+  /** Of what was typed, only what a list that is open now is gone past with. */
+  const pastHere = (
+    waits: StepWaits | undefined,
+    past: readonly GonePast[] = [],
+  ) =>
+    past.filter(({ key }) =>
+      waits?.ready.checks.some(
+        (one) => one.key === key && one.standing.state === 'open',
+      ),
+    );
+  /** The yes is to what is gone past as well, and to the reasons. */
+  const agreedPast = (agreed: unknown, past: readonly GonePast[]) =>
+    past.length
+      ? { agreed, readyPast: past.map((one) => ({ ...one })) }
+      : agreed;
   const digestOf = (
     view: RequestRuntimeView,
     { revision, entry }: Button,
     press: StepPress,
     answers: StepAnswers,
     agreed: unknown,
+    /** What was ticked, as it was read: another amount is another yes. */
+    ticked: readonly StepChoice[] = [],
   ) =>
     canonicalizeAndHash({
       schema: 'northstar.step-button/v1',
@@ -1058,6 +1316,9 @@ export function createStepButtonGateway(options: {
       press: { ...press },
       answers: { ...answers },
       agreed,
+      ...(ticked.length && {
+        ticked: ticked.map(({ id, amount }) => [id, amount ?? null]),
+      }),
     }).contentHash;
 
   const thingOf = (
@@ -1154,6 +1415,7 @@ export function createStepButtonGateway(options: {
       ],
       goesOn: null,
       digest,
+      earlier: true,
     };
   };
 
@@ -1167,14 +1429,28 @@ export function createStepButtonGateway(options: {
       asks: readonly (StepAsk | StepAskLines)[],
       within?: string,
     ): Worded[] =>
-      revision.inputs.flatMap(({ binding, label, source, asked }) => {
+      revision.inputs.flatMap(({ binding, label, source, asked, from }) => {
         const path = nameOf(binding);
         if (path.length !== (within ? 2 : 1)) return [];
         if (within && path[0] !== snake(within)) return [];
-        const ask = asks.find((one) => snake(one.id) === path.at(-1));
+        const own = asks.find((one) => snake(one.id) === path.at(-1));
+        const listed = from !== undefined && own?.type === 'text';
+        const ask = listed
+          ? {
+              ...own,
+              type: 'choice' as const,
+              from: {
+                sourceId: from.sourceId,
+                answer: from.columnId,
+                says: [from.columnId],
+                ...(from.beside && { beside: [from.beside] }),
+              },
+            }
+          : own;
         return ask
           ? [
               {
+                ...(listed && { listed }),
                 ask,
                 binding,
                 label: label?.text ?? ask.label,
@@ -1308,7 +1584,13 @@ export function createStepButtonGateway(options: {
               label:
                 label === ask.label ? ask.label : `${ask.label} (“${label}”)`,
               value:
-                ask.type === 'yesNo' ? (value === 'yes' ? 'Yes' : 'No') : value,
+                ask.type === 'yesNo'
+                  ? value === 'yes'
+                    ? 'Yes'
+                    : 'No'
+                  : ask.type === 'day'
+                    ? dayText(value)
+                    : value,
             },
           ]
         : [];
@@ -1335,71 +1617,196 @@ export function createStepButtonGateway(options: {
     button: Button,
     answers: StepAnswers,
     closed: StepAnswers = {},
-  ): string | null => {
+  ): { readonly at: string; readonly says: string } | null => {
     const worded = wordedAsks(button);
     for (const { ask, label, open } of worded.top) {
       if (Object.hasOwn(closed, ask.id)) continue;
       if (ask.type === 'lines') {
         const lines = linesIn(ask, answers);
-        if (!lines.length) return `Fill in at least one line of “${label}”.`;
+        if (!lines.length && ask.optional) continue;
+        if (!lines.length)
+          return {
+            at: ask.id,
+            says: `Fill in at least one line of “${label}”.`,
+          };
         if (lines.length > ask.most)
-          return `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`;
+          return {
+            at: ask.id,
+            says: `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`,
+          };
         for (const at of lines)
           for (const one of worded.of(ask)) {
-            const problem = wrongAnswer(
+            const id = `${ask.id}.${String(at)}.${one.ask.id}`;
+            const says = wrongAnswer(
               one.ask as StepAsk,
               `${one.label}, line ${String(at + 1)}`,
-              answers[`${ask.id}.${String(at)}.${one.ask.id}`] ?? '',
+              answers[id] ?? '',
             );
-            if (problem) return problem;
+            if (says) return { at: id, says };
           }
       } else if (open || answers[ask.id]) {
-        const problem = wrongAnswer(ask, label, answers[ask.id] ?? '');
-        if (problem) return problem;
+        const says = wrongAnswer(ask, label, answers[ask.id] ?? '');
+        if (says) return { at: ask.id, says };
       }
     }
     return null;
   };
 
+  /** A question that names a source which tells this person nothing, or one with
+   * nothing to pick whose answer a person can write as well. */
+  const untold = (
+    ask: StepAsk,
+    choices: readonly StepChoice[] | undefined,
+    /** What it hangs on is not answered yet: then its list is still to come. */
+    waits = false,
+  ) =>
+    ask.type !== 'record' &&
+    ask.type !== 'several' &&
+    ((ask.from !== undefined && choices === undefined) ||
+      (ask.written === true && !waits && !choices?.length));
+  /** Whether what a question hangs on has no answer yet. */
+  const waiting = (
+    { after }: StepAsk,
+    answers: StepAnswers,
+    starts: StepAnswers,
+  ) => after !== undefined && !(answers[after] || starts[after]);
+  const narrowed = (
+    choices: readonly StepChoice[],
+    letters: string | undefined,
+  ): readonly StepChoice[] => {
+    const having = letters ? pickedByWords(choices, letters) : [];
+    return having.length ? having : choices;
+  };
+  /** No form carries a list of thousands: the server looks the letters up. */
+  const sent = (choices: readonly StepChoice[], chosen: string) =>
+    choices.length <= MOST_SENT
+      ? { choices }
+      : {
+          choices: choices.filter(({ id }) => id === chosen),
+          many: choices.length,
+        };
+  /** Rows to tick have no letters: the first of them stand there, and all that
+   * are ticked. */
+  const rowsSent = (choices: readonly StepChoice[], chosen: string) => {
+    if (choices.length <= MOST_SENT) return { choices };
+    const ticked = new Set(tickedIn(chosen));
+    return {
+      choices: choices.filter(({ id }, at) => at < MOST_SENT || ticked.has(id)),
+      many: choices.length,
+    };
+  };
   const BLANK_LINES = 5;
   const asked = (
     button: Button,
     asking: StepAsking,
     answers: StepAnswers,
     typed: boolean,
-    problem = asking.problem,
-  ): StepAnswer => {
+    problem: string | null,
+    problemAt: string | undefined,
+    letters: StepAnswers = {},
+    /** What the form before did not ask starts as in a new one. */
+    fresh: ReadonlySet<string> = new Set(),
+  ): StepAnswer & { readonly kind: 'ask' } => {
     const worded = wordedAsks(button);
+    const deciding = new Set(
+      flatAsks(button.entry.button.asks).map(({ ask }) =>
+        ask.type === 'lines' ? undefined : ask.after,
+      ),
+    );
+    const said = (key: string) =>
+      fresh.has(key) ? answers[key] || undefined : answers[key];
     const one = (
       ask: StepAsk,
       label: string,
       key: string,
+      offeredAs: string,
       choices: readonly StepChoice[] | undefined,
+      waits = waiting(ask, answers, asking.starts),
     ): StepAskShown => ({
       id: key,
       label,
-      type: ask.type,
+      // Without a list for this person it is typed.
+      type: untold(ask, choices, waits) ? 'text' : ask.type,
       required: ask.required,
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
       ...(ask.takes && { takes: ask.takes }),
+      ...(key === ask.id && deciding.has(key) && { decides: true as const }),
+      // A secret is typed again, never drawn, not even sealed.
       value:
-        answers[key] ??
-        (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
-      ...(['choice', 'several', 'record', 'company'].includes(ask.type) && {
-        choices: choices ?? [],
+        ask.type === 'secret'
+          ? ''
+          : ((said(key) || asking.fills?.[key]) ??
+            said(key) ??
+            (typed && !fresh.has(key)
+              ? ''
+              : ((ask.starts === 'now' ? asking.starts[key] : undefined) ??
+                // The only one there is to pick stands there already.
+                (ask.from && ask.type === 'choice' && ask.required
+                  ? choices?.length === 1
+                    ? choices[0]!.id
+                    : ''
+                  : '')))),
+      ...(['choice', 'several', 'record', 'company'].includes(ask.type) &&
+        !untold(ask, choices, waits) &&
+        (ask.type === 'several' ? rowsSent : sent)(
+          narrowed(choices ?? [], letters[key]),
+          answers[key] ?? asking.starts[key] ?? '',
+        )),
+      ...(ask.written &&
+        (asking.partly?.includes(ask.id) ||
+          (ask.type === 'several' &&
+            !waits &&
+            (!choices?.length || choices.length > MOST_SENT))) && {
+          open: true as const,
+        }),
+      list: offeredAs,
+      ...(letters[key] && { letters: letters[key] }),
+      ...(worded.top.some(
+        ({ ask: other }) =>
+          'after' in other &&
+          other.after === ask.id &&
+          !Object.hasOwn(asking.closed ?? {}, other.id) &&
+          !asking.choices?.[other.id]?.length,
+      ) && { leads: true as const }),
+      ...(asking.of?.[key] && { of: asking.of[key] }),
+      // What is secret never stands in an address or goes to another form either.
+      ...((ask.private || ask.type === 'secret') && {
+        private: true as const,
       }),
       // A text may be typed all the same: these are what it is likely to be.
-      ...(ask.type === 'text' && choices?.length && { choices }),
+      ...(ask.type === 'text' && choices?.length && sent(choices, '')),
     });
     return {
       kind: 'ask',
       button: shown(button),
       parts: asking.parts,
-      hints: asking.hints ?? [],
+      hints: [
+        ...(asking.hints ?? []),
+        // Never an empty menu: it is written, and that is said.
+        ...worded.top.flatMap(({ ask, open }) =>
+          open &&
+          ask.type !== 'lines' &&
+          ask.written &&
+          !Object.hasOwn(asking.closed ?? {}, ask.id) &&
+          !asking.choices?.[ask.id]?.length &&
+          !waiting(ask, answers, asking.starts) &&
+          !asking.hints?.some(
+            (one) => typeof one !== 'string' && one.ask === ask.id,
+          )
+            ? [
+                {
+                  ask: ask.id,
+                  says: 'Nothing is listed here for you. Write it if you know it.',
+                },
+              ]
+            : [],
+        ),
+      ],
       problem,
+      ...(problem !== null && problemAt !== undefined && { problemAt }),
       ...(asking.closed && {
         closed: worded.top.flatMap(({ ask, label }) =>
-          Object.hasOwn(asking.closed!, ask.id)
+          asking.closed![ask.id]
             ? [{ label, says: asking.closed![ask.id]! }]
             : [],
         ),
@@ -1407,11 +1814,13 @@ export function createStepButtonGateway(options: {
       asks: worded.top
         .filter(
           ({ ask, open }) =>
-            open && !Object.hasOwn(asking.closed ?? {}, ask.id),
+            open &&
+            !Object.hasOwn(asking.closed ?? {}, ask.id) &&
+            !asking.later?.includes(ask.id),
         )
         .map(({ ask, label }): StepAskShown | StepAskLinesShown => {
           if (ask.type !== 'lines')
-            return one(ask, label, ask.id, asking.choices?.[ask.id]);
+            return one(ask, label, ask.id, ask.id, asking.choices?.[ask.id]);
           const last = linesIn(ask, answers).at(-1) ?? -1;
           const count = Math.min(ask.most, last + 1 + BLANK_LINES);
           return {
@@ -1427,6 +1836,7 @@ export function createStepButtonGateway(options: {
                     inner.ask as StepAsk,
                     inner.label,
                     `${ask.id}.${String(at)}.${inner.ask.id}`,
+                    `${ask.id}.${inner.ask.id}`,
                     asking.choices?.[`${ask.id}.${inner.ask.id}`],
                   ),
                 ),
@@ -1463,6 +1873,186 @@ export function createStepButtonGateway(options: {
     return next;
   };
 
+  const choicesOf = (
+    all: readonly { readonly id: string; readonly offered: AskChoices }[],
+  ) =>
+    Object.fromEntries(
+      all.flatMap(({ id, offered }) =>
+        offered.kind === 'offered' ? [[id, offered.choices]] : [],
+      ),
+    );
+  /** The same words whatever was sent: they never tell what is on the list. */
+  const noListWords = (label: string, why: 'kept' | 'tooMany' | 'empty') =>
+    why === 'empty'
+      ? `“${label}” is picked from a list with nothing on it that you may see, so it cannot be answered here yet.`
+      : why === 'kept'
+        ? `“${label}” is picked from a list that you may not see, or that is not there any more, so it cannot be answered here.`
+        : `“${label}” is picked from a list with more than ${String(MOST_CHOICES)} rows, which is too long to pick from.`;
+
+  /** BOOKS-EASE-1: the lists the questions of a button name, read once for one
+   * press and company; an engine's own offer for the same ask goes first. */
+  const listsOf = (view: RequestRuntimeView, button: Button) => {
+    const read = options.rowsOfRecord && readOnce(options.rowsOfRecord);
+    const known = new Map<string, Promise<AskChoices>>();
+    const { top, of: within } = wordedAsks(button);
+    const asks = top.flatMap(({ ask, listed = false, label }) =>
+      ask.type === 'lines'
+        ? within(ask).map((one) => ({
+            id: `${ask.id}.${one.ask.id}`,
+            ask: one.ask as StepAsk,
+            listed: one.listed === true,
+            label: one.label,
+          }))
+        : [{ id: ask.id, ask, listed, label }],
+    );
+    const lists = async (
+      company: string | null | undefined,
+      answers: StepAnswers,
+    ) =>
+      !read
+        ? []
+        : Promise.all(
+            asks.flatMap(({ id, listed, label, ask: { from } }) => {
+              const of = from?.company ? answers[from.company] : company;
+              if (!from || !of || !UUID.test(of)) return [];
+              const question = JSON.stringify([of, from]);
+              const asked =
+                known.get(question) ?? choicesFrom(read, view, of, from);
+              known.set(question, asked);
+              return [
+                asked.then((offered) => ({ id, listed, label, offered })),
+              ];
+            }),
+          );
+    return async (
+      seen: StepAsking,
+      company: string | null | undefined,
+      answers: StepAnswers,
+    ): Promise<StepAsking> => {
+      const all = (await lists(company, answers)).filter(
+        ({ id, listed }) =>
+          (listed || !seen.choices?.[id]) &&
+          !Object.hasOwn(seen.closed ?? {}, id),
+      );
+      if (!all.length) return seen;
+      return {
+        ...seen,
+        // What a company lets be picked goes before what its engine offers.
+        choices: {
+          ...choicesOf(all.filter(({ listed }) => !listed)),
+          ...seen.choices,
+          ...choicesOf(all.filter(({ listed }) => listed)),
+        },
+        closed: {
+          ...seen.closed,
+          ...Object.fromEntries(
+            all.flatMap(({ id, listed, label, offered }) =>
+              !listed
+                ? []
+                : offered.kind !== 'offered'
+                  ? [[id, noListWords(label, offered.kind)]]
+                  : offered.choices.length
+                    ? []
+                    : [[id, noListWords(label, 'empty')]],
+            ),
+          ),
+        },
+        hints: [
+          ...(seen.hints ?? []),
+          ...all.flatMap(({ id, listed, offered }) =>
+            offered.kind === 'offered'
+              ? offered.said.map((says) => ({ ask: id, says }))
+              : listed
+                ? []
+                : [
+                    {
+                      ask: id,
+                      says:
+                        offered.kind === 'kept'
+                          ? 'You may not see the list this is picked from, or it is not there yet. Type it.'
+                          : `The list this is picked from has more than ${String(MOST_CHOICES)} rows. Type it.`,
+                    },
+                  ],
+          ),
+        ],
+      };
+    };
+  };
+
+  /** What was typed to find one of a list: the one it means, or what is wrong.
+   * It is looked for among what this person is offered and nowhere else. */
+  const foundByWords = async (
+    button: Button,
+    answers: StepAnswers,
+    typed: StepAnswers,
+    offers: (answers: StepAnswers) => Promise<StepAsking | null>,
+  ) => {
+    const { top, of } = wordedAsks(button);
+    const boxes = top.flatMap(({ ask, label, open }) =>
+      !open
+        ? []
+        : ask.type !== 'lines'
+          ? [{ key: ask.id, offeredAs: ask.id, ask, label }]
+          : [
+              ...new Set(
+                Object.keys(typed).flatMap((key) => {
+                  const [group, at] = key.split('.');
+                  return group === ask.id && /^\d{1,4}$/u.test(at ?? '')
+                    ? [Number(at)]
+                    : [];
+                }),
+              ),
+            ].flatMap((at) =>
+              of(ask).map((one) => ({
+                key: `${ask.id}.${String(at)}.${one.ask.id}`,
+                offeredAs: `${ask.id}.${one.ask.id}`,
+                ask: one.ask as StepAsk,
+                label: `${one.label}, line ${String(at + 1)}`,
+              })),
+            ),
+    );
+    let next = answers;
+    let seen: StepAsking | null = null;
+    const letters: Record<string, string> = {};
+    let problem: { at: string; says: string } | null = null;
+    for (const { key, offeredAs, ask, label } of boxes) {
+      const words = typed[key]?.trim();
+      if (!words || next[key] || !['choice', 'company'].includes(ask.type))
+        continue;
+      seen ??= await offers(next);
+      if (!seen) break;
+      const choices = seen.choices?.[offeredAs] ?? [];
+      const partly =
+        ask.written === true &&
+        (!choices.length || seen.partly?.includes(offeredAs) === true);
+      // A number that is not on a list of a part is that number: no other one
+      // that begins like it is taken in its place.
+      const same = choices.find(({ id }) => id === words);
+      const { one, having } =
+        partly && /^\d[\d:-]*$/u.test(words)
+          ? { one: same, having: [] }
+          : pickedOne(choices, words);
+      if (one || (partly && !having.length)) {
+        next = { ...next, [key]: one?.id ?? words };
+        // What hangs on it is offered anew.
+        if (top.some(({ ask: one }) => 'after' in one && one.after === ask.id))
+          seen = null;
+        continue;
+      }
+      letters[key] = words;
+      problem ??= {
+        at: key,
+        says:
+          having.length === 1
+            ? `Nothing on the list is “${words}”. If you mean ${having[0]!.label}, choose it.`
+            : having.length
+              ? `${String(having.length)} have “${words}”. Choose “${label}” from them.`
+              : `Nothing on the list has “${words}”. Choose “${label}” from the list.`,
+      };
+    }
+    return { answers: next, letters, problem };
+  };
+
   /** Everything up to the comparison: the same for a look and for a yes. */
   const reading = async (
     view: RequestRuntimeView,
@@ -1471,6 +2061,9 @@ export function createStepButtonGateway(options: {
     typed: StepTyped | null,
     editing: boolean,
     proof: string | null = null,
+    requestKey?: string,
+    /** From a link: what it does not say starts as it does without one. */
+    linked = false,
   ) => {
     const before = await filledBefore(view, stored, press);
     const button = askingWhatIsMissing(stored, before);
@@ -1488,7 +2081,7 @@ export function createStepButtonGateway(options: {
       Object.entries(before).filter(([id]) => !byWords.has(id)),
     );
     let answers: StepAnswers = typed
-      ? { ...start, ...taken(button, typed.answers) }
+      ? { ...start, ...(linked ? typed.answers : taken(button, typed.answers)) }
       : start;
     // Nothing is left to ask: the button opens on its review, or on its page
     // where only a question is left that may stay without an answer.
@@ -1497,7 +2090,7 @@ export function createStepButtonGateway(options: {
         open &&
         (ask.type === 'lines' || ask.required || !button.entry.button.opens),
     );
-    const filled = nothingAsked || (!editing && typed !== null);
+    let filled = nothingAsked || (!editing && typed !== null);
     // A record the company named itself is looked for by that name.
     const search: StepAnswers = {
       ...Object.fromEntries(
@@ -1509,17 +2102,157 @@ export function createStepButtonGateway(options: {
       ),
       ...typed?.search,
     };
+    const withLists = listsOf(view, button);
+    const companyOf = (now: StepAnswers, starts: StepAnswers = {}) => {
+      const ask = button.entry.button.company?.ask;
+      return ask ? now[ask] || starts[ask] : thing.company;
+    };
+    const ask = async (
+      now: StepAnswers,
+      given: Parameters<StepEngine['read']>[3],
+    ) => {
+      const seen = await engine.read(view, thing, now, given);
+      return seen.kind === 'ask'
+        ? withLists(seen, companyOf(now, seen.starts), now)
+        : seen;
+    };
+    const found = typed
+      ? await foundByWords(button, answers, typed.search, async (now) => {
+          const seen = await ask(now, { filled: false, search, proof });
+          return seen.kind === 'ask' ? seen : null;
+        })
+      : null;
+    answers = found?.answers ?? answers;
+    const letters = found?.letters ?? {};
+    /** What was picked is called on its list. */
+    const namesNow = async (): Promise<StepAnswers> => {
+      const { choices = {} } = await withLists(
+        { kind: 'ask', parts: [], starts: {}, problem: null },
+        companyOf(answers),
+        answers,
+      );
+      return Object.fromEntries(
+        Object.entries(choices).flatMap(([id, all]) => {
+          const one = all.find((each) => each.id === answers[id]);
+          return one ? [[id, one.label]] : [];
+        }),
+      );
+    };
+    /** Every row that is ticked, as it stands on its list now. */
+    const tickedNow = async () => {
+      const several = wordedAsks(button).top.flatMap((one) =>
+        one.ask.type === 'several' && one.ask.from && answers[one.ask.id]
+          ? [{ ...one, ask: one.ask }]
+          : [],
+      );
+      if (!several.length) return { rows: [], parts: [], gone: null };
+      const { choices = {} } = await withLists(
+        { kind: 'ask', parts: [], starts: {}, problem: null },
+        companyOf(answers),
+        answers,
+      );
+      const rows: StepChoice[] = [];
+      const facts: { label: string; value: string }[] = [];
+      for (const { ask: of, label } of several) {
+        const all = choices[of.id];
+        // Typed by who may not see the list: the engine alone judges it.
+        if (!all) continue;
+        const ids = tickedIn(answers[of.id]!);
+        const those = all.filter(({ id }) => ids.includes(id));
+        if (those.length < ids.length && !of.written)
+          return {
+            rows: [],
+            parts: [],
+            gone: {
+              at: of.id,
+              says: `Something you ticked in “${label}” is not on the list any more. Look at it again.`,
+            },
+          };
+        rows.push(...those);
+        facts.push({ label, value: tickedWords(all, ids) });
+      }
+      return {
+        rows,
+        parts: facts.length ? [{ kind: 'facts' as const, rows: facts }] : [],
+        gone: null,
+      };
+    };
+    /** What the company lets be picked, as it stands on its list now: only that
+     * is an answer, and where this person has no list nothing is. */
+    const listedNow = async () => {
+      const { top, of } = wordedAsks(button);
+      const listed = top.flatMap((one) =>
+        one.ask.type === 'lines'
+          ? of(one.ask).flatMap((inner) =>
+              inner.listed
+                ? linesIn(one.ask as StepAskLines, answers).map((at) => ({
+                    id: `${one.ask.id}.${String(at)}.${inner.ask.id}`,
+                    offeredAs: `${one.ask.id}.${inner.ask.id}`,
+                    ask: inner.ask as StepAsk,
+                    label: `${inner.label}, line ${String(at + 1)}`,
+                  }))
+                : [],
+            )
+          : one.listed
+            ? [
+                {
+                  id: one.ask.id,
+                  offeredAs: one.ask.id,
+                  ask: one.ask as StepAsk,
+                  label: one.label,
+                },
+              ]
+            : [],
+      );
+      if (!listed.length) return null;
+      const { choices = {}, closed: none = {} } = await withLists(
+        { kind: 'ask', parts: [], starts: {}, problem: null },
+        companyOf(answers),
+        answers,
+      );
+      let wrong: { at: string; says: string } | null = null;
+      const kept: Record<string, string> = {};
+      for (const { id, offeredAs, ask: of, label } of listed) {
+        const value = answers[id] ?? '';
+        if (none[offeredAs] !== undefined) {
+          if (value) kept[id] = '';
+          if (of.required || value) wrong ??= { at: id, says: none[offeredAs] };
+        } else if (
+          value &&
+          !choices[offeredAs]?.some((one) => one.id === value)
+        )
+          wrong ??= {
+            at: id,
+            says: choices[offeredAs]
+              ? `What was chosen for “${label}” is not on the list, or not any more. Choose from the list.`
+              : `Choose the company first, then “${label}” from its list.`,
+          };
+      }
+      if (Object.keys(kept).length) answers = { ...answers, ...kept };
+      return wrong;
+    };
     // Two choices that depend on one another are filled in one after the other.
     let closed: StepAnswers = {};
+    let unlisted: Awaited<ReturnType<typeof listedNow>> = null;
     for (let turn = 0; ; turn += 1) {
-      const problem = filled ? problemOf(button, answers, closed) : null;
+      const ticked = await tickedNow();
+      // What was sent and may not be is refused, though it was taken off.
+      unlisted = (await listedNow()) ?? unlisted;
+      const problem = filled
+        ? (unlisted ??
+          found?.problem ??
+          problemOf(button, answers, closed) ??
+          ticked.gone)
+        : null;
       // What the company filled in by a name has to be found before anything is
       // read with it.
       const open = [...byWords].find((id) => !answers[id]);
-      const seen = await engine.read(view, thing, answers, {
+      const seen = await ask(answers, {
         filled: filled && problem === null && open === undefined,
         search,
         proof,
+        ...(requestKey && UUID.test(requestKey) && { requestKey }),
+        ...(filled && { named: await namesNow() }),
         byButton: Object.keys(before).filter(
           (id) => before[id] === answers[id],
         ),
@@ -1530,14 +2263,55 @@ export function createStepButtonGateway(options: {
           seen.kind !== 'review' ||
           (!problem && filled && open === undefined)
         )
-          return { seen, answers, problem: null, button, act };
-        return { seen: null, answers, problem, button, act };
+          return {
+            seen:
+              seen.kind === 'review'
+                ? { ...seen, parts: [...ticked.parts, ...seen.parts] }
+                : seen,
+            answers,
+            problem: null,
+            button,
+            act,
+            letters,
+            ticked: ticked.rows,
+          };
+        return {
+          seen: null,
+          letters,
+          ticked: [],
+          answers,
+          problem: problem?.says ?? null,
+          problemAt: problem?.at,
+          button,
+          act,
+        };
       }
       // What this person is not asked is no answer that is missing.
       if (problem && turn < 8 && seen.closed) {
         const already = Object.keys(closed).length;
         closed = { ...closed, ...seen.closed };
         if (Object.keys(closed).length > already) continue;
+      }
+      // The engine asks nothing of this person: the button opens on its review.
+      if (
+        !filled &&
+        typed === null &&
+        seen.problem === null &&
+        seen.closed &&
+        wordedAsks(button).top.every(
+          ({ ask, open: asks }) =>
+            !asks ||
+            (Object.hasOwn(seen.closed!, ask.id) &&
+              // BOOKS-EASE-1: a list this person may not see closes a question
+              // that is asked: that is said, and nothing goes on by itself.
+              (ask.type === 'lines' || !ask.from)),
+        )
+      ) {
+        filled = true;
+        // As its yes will send it: every question, and no answer.
+        answers = { ...answers, ...taken(button, {}) };
+        closed = { ...closed, ...seen.closed };
+        continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {
@@ -1550,8 +2324,16 @@ export function createStepButtonGateway(options: {
           answers,
           button,
           act,
+          letters,
+          ticked: [],
+          // Beside a box only where the sentence is about it.
+          problemAt: problem
+            ? problem.at
+            : seen.problem === null
+              ? undefined
+              : seen.problemAt,
           problem:
-            problem ??
+            problem?.says ??
             seen.problem ??
             (lost && !lost.open
               ? `“${lost.label}” is “${before[lost.ask.id]!}” on this button, and that is not offered to you here.`
@@ -1563,6 +2345,76 @@ export function createStepButtonGateway(options: {
   };
 
   return Object.freeze({
+    takesFiles: (view: RequestRuntimeView) =>
+      Boolean(options.files?.()) &&
+      (
+        (
+          view.projections.surface.payload as {
+            readonly surfaces?: readonly { readonly surfaceId: string }[];
+          }
+        ).surfaces ?? []
+      ).some(({ surfaceId }) =>
+        buttonsOf(view, surfaceId).some(({ entry }) =>
+          entry.button.asks.some(({ type }) => type === 'file'),
+        ),
+      ),
+    async hold(
+      view: RequestRuntimeView,
+      press: StepPress,
+      answers: StepAnswers,
+      asks: string,
+      file: { readonly name: string; readonly bytes: Uint8Array },
+    ) {
+      const found = open(view, press);
+      const files = options.files?.();
+      if (
+        !found ||
+        !files ||
+        !found.button.entry.button.asks.some(
+          ({ id, type }) => id === asks && type === 'file',
+        ) ||
+        !(await mayPress(
+          view,
+          found.button,
+          found.thing,
+          taken(found.button, answers),
+        ))
+      )
+        return null;
+      const { company: by } = found.button.entry.button;
+      const company = by ? answers[by.ask] : found.thing.company;
+      if (!company || !UUID.test(company))
+        return { problem: 'Choose the company first, then the file.' };
+      if (file.bytes.length > STEP_FILE_BYTES)
+        return {
+          problem: `This file is larger than ${String(STEP_FILE_BYTES / 1024 / 1024)} MB. Bring it in two parts.`,
+        };
+      const name =
+        file.name
+          .replaceAll(/[\p{Cc}\p{Cf}]/gu, '')
+          .trim()
+          .slice(0, 200) || 'File';
+      let bytes = file.bytes;
+      if (paperType(bytes)) {
+        const question = engines.of(found.button.entry.kind)?.paper;
+        if (!question || !options.paper)
+          return {
+            problem:
+              'A PDF or a picture cannot be read here. Choose the file as a table or as data.',
+          };
+        const said = await options.paper({ name, bytes }, question);
+        if ('problem' in said) return said;
+        bytes = Buffer.from(said.text);
+      }
+      const kept = await files.keep(view, company, {
+        bytes,
+        name,
+        asSheet: true,
+      });
+      return 'problem' in kept
+        ? kept
+        : { answer: `${kept.job} ${kept.name.trim()}` };
+    },
     async scanned(
       view: RequestRuntimeView,
       at: Parameters<StepButtonGateway['scanned']>[1],
@@ -1592,6 +2444,28 @@ export function createStepButtonGateway(options: {
           found.push({ actionId, label: label.text, answers });
       }
       return found;
+    },
+    async sealed(
+      view: RequestRuntimeView,
+      press: StepPress,
+      answers: StepAnswers,
+    ) {
+      const found = open(view, press);
+      const secrets = (found?.button.entry.button.asks ?? []).filter(
+        (ask): ask is StepAsk => ask.type === 'secret',
+      );
+      if (!found || !secrets.length) return answers;
+      const kept: Record<string, string> = { ...answers };
+      for (const { id, maximumLength = 2_000 } of secrets) {
+        const value = kept[id];
+        if (!value || value.startsWith(SEALED_ANSWER)) continue;
+        // Without a seal, or too long, it goes no further than this.
+        kept[id] =
+          found.engine.seal && value.length <= maximumLength
+            ? await found.engine.seal(view, found.thing, id, value)
+            : 'x';
+      }
+      return kept;
     },
     async offered(
       view: RequestRuntimeView,
@@ -1629,11 +2503,12 @@ export function createStepButtonGateway(options: {
       typed: StepTyped | null,
       editing = false,
       sent?: StepConfirm,
+      requestKey: string | undefined = sent?.requestKey,
     ) {
       try {
         // "Look again" first says whether this form has done it by now.
         const told = sent && (await already(view, press, sent));
-        return told ?? (await look(view, press, typed, editing));
+        return told ?? (await look(view, press, typed, editing, requestKey));
       } catch (error) {
         if (!uncertainFailure(error)) throw error;
         const found = open(view, press);
@@ -1641,6 +2516,21 @@ export function createStepButtonGateway(options: {
         return sent?.digest
           ? notKnown(found.button.revision, sent)
           : refused(found.button, { reason: 'busy', sentence: BUSY });
+      }
+    },
+    async fill(
+      view: RequestRuntimeView,
+      press: StepPress,
+      link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+      sent?: Pick<StepConfirm, 'requestKey' | 'digest'>,
+    ) {
+      try {
+        const told = sent && (await already(view, press, sent));
+        return told ?? (await fill(view, press, link));
+      } catch (error) {
+        const found = uncertainFailure(error) ? open(view, press) : null;
+        if (!found) throw error;
+        return refused(found.button, { reason: 'busy', sentence: BUSY });
       }
     },
     async confirm(
@@ -1720,12 +2610,124 @@ export function createStepButtonGateway(options: {
     };
   }
 
+  /** The form with what a link says, as far as this person could choose it. */
+  async function fill(
+    view: RequestRuntimeView,
+    press: StepPress,
+    link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+  ): Promise<StepAnswer | null> {
+    const plain = await look(view, press, null, true);
+    // A missing right, a record that is not there: the answer of a press.
+    if (!plain || plain.kind === 'refused' || plain.kind === 'nothing')
+      return plain;
+    if (plain.kind !== 'ask')
+      return { kind: 'nothing', button: plain.button, says: LINK_NO_FORM };
+    const found = open(view, press)!;
+    const before = await filledBefore(view, found.button, press);
+    const worded = wordedAsks(askingWhatIsMissing(found.button, before));
+    /** What the form of this very person asks, in its order. */
+    const asks = plain.asks.flatMap((shown) => {
+      const { ask, label } = worded.top.find(({ ask }) => ask.id === shown.id)!;
+      return ask.type === 'lines'
+        ? Array.from({ length: ask.most }, (_, at) =>
+            worded.of(ask).map((one) => ({
+              ask: one.ask as StepAsk,
+              id: `${ask.id}.${String(at)}.${one.ask.id}`,
+              offeredAs: `${ask.id}.${one.ask.id}`,
+              label: `${one.label}, line ${String(at + 1)}`,
+            })),
+          ).flat()
+        : [{ ask, id: ask.id, offeredAs: ask.id, label }];
+    });
+    const given = asks.filter(({ id }) => link.answers[id]?.trim());
+    const names = new Set(asks.map(({ id }) => id));
+    let kept = given.filter(
+      ({ ask, id, label }) =>
+        mayStandInLink(ask) &&
+        typeable(link.answers[id]!) &&
+        wrongAnswer(ask, label, link.answers[id]!.trim()) === null,
+    );
+    const answersOf = (some: typeof kept): StepAnswers =>
+      Object.fromEntries(some.map(({ id }) => [id, link.answers[id]!.trim()]));
+    const named = ['choice', 'record', 'company'];
+    let form = plain;
+    for (let turn = 0; kept.length; turn += 1) {
+      const answer = await look(
+        view,
+        press,
+        { answers: answersOf(kept), search: {} },
+        true,
+        undefined,
+        true,
+      );
+      let wrong: typeof kept;
+      if (answer?.kind === 'ask') {
+        // Only what the form itself offers this person was chosen by them.
+        const offered = new Map(
+          answer.asks
+            .flatMap((one) => (one.type === 'lines' ? one.lines.flat() : [one]))
+            .map((one) => [one.id, one]),
+        );
+        wrong = kept.filter(({ ask, id }) => {
+          const shown = offered.get(id);
+          return (
+            !shown ||
+            (named.includes(ask.type) &&
+              !shown.choices?.some((one) => one.id === shown.value)) ||
+            (ask.type === 'several' &&
+              !tickedIn(shown.value).every((id) =>
+                shown.choices?.some((one) => one.id === id),
+              ))
+          );
+        });
+        if (!wrong.length) {
+          form = answer;
+          break;
+        }
+        // One that hangs on a wrong one is offered again without it, so the
+        // first goes alone; an address full of them is not read for ever.
+        if (turn < 4) wrong = wrong.slice(0, 1);
+      } else {
+        // The right hangs on an answer: it is one this person may not give.
+        wrong = [];
+        for (const one of kept)
+          if (
+            named.includes(one.ask.type) &&
+            !(await mayPress(view, found.button, found.thing, answersOf([one])))
+          )
+            wrong.push(one);
+        if (!wrong.length) wrong = kept;
+      }
+      kept = kept.filter((one) => !wrong.includes(one));
+    }
+    return {
+      ...form,
+      link: {
+        filled: kept.map(({ id }) => id),
+        leftAt: given.filter((one) => !kept.includes(one)).map(({ id }) => id),
+        left: [
+          ...(link.tooLong ? [LINK_TOO_LONG] : []),
+          ...given
+            .filter((one) => !kept.includes(one))
+            .map(({ label }) => leftEmpty(label)),
+          ...(Object.entries(link.answers).some(
+            ([id, value]) => value.trim() && !names.has(id),
+          )
+            ? [LINK_NOT_ASKED]
+            : []),
+        ],
+      },
+    };
+  }
+
   /** The form, or what follows from it. */
   async function look(
     view: RequestRuntimeView,
     press: StepPress,
     typed: StepTyped | null,
     editing: boolean,
+    requestKey?: string,
+    linked = false,
   ): Promise<StepAnswer | null> {
     const found = open(view, press);
     if (!found) return null;
@@ -1741,12 +2743,28 @@ export function createStepButtonGateway(options: {
       ))
     )
       return refused(found.button, { reason: 'notAllowed' });
-    const { seen, answers, problem, button, act } = await reading(
-      view,
-      found,
-      press,
-      typed,
-      editing,
+    const { seen, answers, problem, problemAt, button, act, letters, ticked } =
+      await reading(
+        view,
+        found,
+        press,
+        typed,
+        editing,
+        null,
+        requestKey,
+        linked,
+      );
+    const answered = typed !== null && !linked;
+    const fresh = new Set(
+      typed && !linked
+        ? wordedAsks(button).top.flatMap(({ ask }) =>
+            ask.type !== 'lines' &&
+            typed.answers[ask.id] === undefined &&
+            typed.search[ask.id] === undefined
+              ? [ask.id]
+              : [],
+          )
+        : [],
     );
     if (seen?.kind === 'refused') return refused(button, settled(seen));
     if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
@@ -1756,7 +2774,16 @@ export function createStepButtonGateway(options: {
       return { ...seen, button: shown(button) };
     }
     if (seen?.kind === 'ask') {
-      const form = asked(button, seen, answers, typed !== null, problem);
+      const form = asked(
+        button,
+        seen,
+        answers,
+        answered,
+        problem,
+        problemAt,
+        letters,
+        fresh,
+      );
       const { instead } = seen;
       const other =
         instead &&
@@ -1783,18 +2810,49 @@ export function createStepButtonGateway(options: {
         button,
         { kind: 'ask', parts: [], starts: {}, problem },
         answers,
-        typed !== null,
+        answered,
         problem,
+        problemAt,
+        letters,
+        fresh,
       );
     if (seen.kind === 'onward')
       return { ...seen, button: shown(button), act: act(answers) };
+    const past = pastHere(seen.waits, typed?.past);
+    const holding = seen.waits ? holdingBack(seen.waits.ready, past) : [];
+    if (seen.waits && holding.length)
+      return {
+        kind: 'waits' as const,
+        button: shown(button),
+        ...seen.waits,
+        answers: taken(button, answers),
+        past: typed?.past ?? [],
+        mayGoOn: holding.every(({ mayPass }) => mayPass),
+      };
     return {
       kind: 'review' as const,
       button: shown(button),
       act: act(answers),
       parts: seen.parts,
-      digest: digestOf(view, button, press, answers, seen.agreed),
+      answers: taken(button, answers),
+      digest: digestOf(
+        view,
+        button,
+        press,
+        answers,
+        agreedPast(seen.agreed, past),
+        ticked,
+      ),
+      ...(past.length && {
+        past: past.map((one) => ({
+          ...one,
+          label:
+            seen.waits?.ready.checks.find(({ key }) => key === one.key)
+              ?.label ?? one.key,
+        })),
+      }),
       proof: seen.proof?.() ?? null,
+      ...(seen.givesFile && { givesFile: true as const }),
     };
   }
 
@@ -1820,6 +2878,7 @@ export function createStepButtonGateway(options: {
       answers,
       problem,
       act: actNow,
+      ticked,
     } = await reading(
       view,
       found,
@@ -1827,6 +2886,7 @@ export function createStepButtonGateway(options: {
       { answers: typed, search: {} },
       false,
       yes.proof,
+      yes.requestKey,
     );
     if (seen?.kind === 'refused') return stopped(seen);
     if (seen?.kind === 'nothing')
@@ -1845,8 +2905,16 @@ export function createStepButtonGateway(options: {
     // There is no yes to it here, however it was sent.
     if (seen.kind === 'onward')
       return { ...seen, button: shown(button), act: actNow(answers) };
+    const past = yes.past ?? [];
     const sameAs = (agreed: unknown) =>
-      digestOf(view, button, press, answers, agreed) === yes.digest;
+      digestOf(
+        view,
+        button,
+        press,
+        answers,
+        agreedPast(agreed, past),
+        ticked,
+      ) === yes.digest;
     if (!sameAs(seen.agreed)) return stopped({ reason: 'changed' });
     const done = await seen
       .run({
@@ -1854,6 +2922,7 @@ export function createStepButtonGateway(options: {
         proof: yes.proof,
         stillAgreed: sameAs,
         carry,
+        past,
       })
       .catch((error: unknown): StepRefused => {
         // The yes ran out while the page stood open: nothing was started.

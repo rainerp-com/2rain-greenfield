@@ -1,0 +1,13 @@
+{
+  "packet": "MENU-COUNT-1",
+  "rationale": {
+    "unobserved": "How many rows a view holds, beside an entry of the menu (menuCounts). No first-party package declares it, so the coverage packages do not observe it. menuCountProblem is its one check, called by Customize apply and the compiler; test/unit/declare-menu-count-customize.test.ts takes every option through apply, normalization, compilation, the refusals and the words, and test/postgres/menu-count.test.ts and menu-count-clicks.test.ts what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.menuCounts.$presence",
+    "authoredLanguage:$.menuCounts[].schemaVersion",
+    "authoredLanguage:$.menuCounts[].view.$presence",
+    "authoredLanguage:$.menuCounts[].zero",
+    "authoredLanguage:$.menuCounts[].zero.$presence"
+  ]
+}

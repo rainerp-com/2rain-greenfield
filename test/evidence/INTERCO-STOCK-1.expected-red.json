@@ -5,7 +5,7 @@
     {
       "name": "ics-receiver-takes-an-average",
       "claim": "What comes in costs exactly the cents that left, never the average that is there. The mutant takes one cent less for each line.",
-      "file": "db/migrations/0384_company_moves.sql",
+      "file": "db/migrations/0420_count_speed.sql",
       "original": "SELECT t,e,c,m.movement_id,cur,digits,v.minor,north_star_internal.stock_rational_of(m.quantity_delta),",
       "replacement": "SELECT t,e,c,m.movement_id,cur,digits,v.minor-1,north_star_internal.stock_rational_of(m.quantity_delta),",
       "test": {
@@ -51,6 +51,16 @@
           "file": "test/postgres/company-moves.test.ts",
           "name": "put together: 24.50 on both sides is taken out whole",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a confirmed line of a move without a movement is refused",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a line of a move moved twice beside one that did not is refused",
+          "expected": "Something changed since you read this"
         }
       ]
     },

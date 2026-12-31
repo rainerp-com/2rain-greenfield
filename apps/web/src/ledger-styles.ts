@@ -320,8 +320,8 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .customize-page>.demo-identity{padding-inline:min(var(--gutter),4vw)}
 .customize-page>.demo-identity :is(select,button){height:44px;min-height:44px}
 /* Keep the fixed Assistant control below the compact content scrollport. */
-.customize-page:has(>.assistant-toggle--floating){padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
-.customize-page>.assistant-toggle--floating{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.customize-page:has(>.side-toggle--floating){padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
+.customize-page>.side-toggle--floating{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 .customize-table,.customize-table tbody,.customize-table tbody :is(tr,th,td){display:block}
 .customize-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .customize-table tbody tr{margin-block:var(--row-y);padding:var(--row-y) var(--pad-x);border:1px solid var(--rule);border-radius:var(--r-md)}
@@ -343,6 +343,8 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .data-table-wrap tbody tr:last-child td{border-bottom:0}
 .data-table-wrap tbody tr:hover td{background:var(--sunk)}
 .data-table-wrap td:has(.cell-numeric),.data-table-wrap [data-cell-kind=number]{text-align:right}
+/* What an engine says under its value wraps; one line of it hid the value. */
+.data-table-wrap [data-figure-note]{display:inline-block;max-width:36ch;white-space:normal}
 .record-link{color:var(--accent-text);font-weight:500}
 .data-table-wrap td[data-column-priority="0"] .record-link{white-space:nowrap}
 .data-panel>.data-table-wrap :is(th,td):first-child{padding-inline-start:var(--pad-x)}
@@ -558,6 +560,21 @@ table.draft-lines.form-fields{display:table;width:100%;margin:0;border-collapse:
 .editor-create__explanation{color:var(--muted)}
 .editor-create[open]:not(:modal){position:static;inset:auto;grid-column:1/-1;width:100%;max-width:none;margin:0 0 var(--gap);box-shadow:none}
 .editor-create__footer{display:flex;justify-content:flex-end;gap:8px;margin:16px 0 0;padding:12px 20px;border-top:1px solid var(--rule);background:var(--sunk)}
+/* NEW-BESIDE-1: a small form of ours, in a frame over the page, or by itself. */
+.beside-new{justify-self:start;min-height:32px}
+.beside-dialog{width:calc(100% - 32px);max-width:44rem;max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--sheet);overflow:hidden}
+.beside-dialog::backdrop{background:var(--scrim)}
+.beside-dialog[open]{display:flex;flex-direction:column}
+.beside-dialog__bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--rule)}
+.beside-dialog__bar p{margin:0;font-size:var(--t-small);color:var(--ink-2)}
+.beside-dialog__bar button{flex:none;margin-left:auto}
+.beside-dialog iframe[hidden]{display:none}
+.beside-dialog iframe{display:block;flex:0 1 auto;min-height:0;width:100%;height:24rem;max-height:calc(100dvh - 84px);border:0;background:var(--sheet)}
+body[data-beside]:not(.standalone) :is(.sidebar,.topbar,.skip-link,.every-page,.page-header__trail,nav[aria-label="Breadcrumb"]){display:none}
+body[data-beside] :is(.app-shell,.workspace){display:block;min-height:0;background:none}
+body[data-beside] .page-header__title>.status-pill,body[data-beside] .page-header__unsaved{display:none}
+body[data-beside] :is([data-beside-note],[data-beside-marks]).form-field__hint{margin:12px 0 0}
+@media (max-width:560px){.beside-dialog{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.beside-dialog iframe{flex:1 1 auto;height:auto!important;max-height:none}.beside-dialog__bar button{min-height:44px}.beside-new{min-height:44px}}
 .editor-create__duplicates{margin:12px 0;padding:10px 12px;border-radius:var(--r-md);background:var(--attention-soft);color:var(--ink)}
 .editor-create__duplicates p{margin:0 0 6px}.editor-create__duplicates ul{margin:0 0 6px;padding-left:18px}
 .reference-control{display:grid;gap:6px}
@@ -945,10 +962,10 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-inputs{display:grid;gap:12px;max-width:none}
 .composition-inputs label,.composition-inputs .field{display:grid;gap:5px;color:var(--ink-2);font-size:12px;font-weight:500}
 .composition-inputs .composition-input{display:grid;gap:4px}
-.composition-inputs [data-task-offers],[data-step-several]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
+.composition-inputs [data-task-offers]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
 .composition-inputs [data-task-offers] ul{margin:0;padding:0;list-style:none}
-.composition-inputs [data-task-offers] label,[data-step-several] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
-.composition-inputs [data-task-offers] input,[data-step-several] input{width:18px;min-height:18px;margin:0}
+.composition-inputs [data-task-offers] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
+.composition-inputs [data-task-offers] input{width:18px;min-height:18px;margin:0}
 .composition-inputs [data-task-offers] small{grid-column:2}
 .composition-inputs input,.composition-inputs select,.composition-inputs textarea{scroll-margin-bottom:7rem}
 .composition-inputs .derived-value{min-height:auto}
@@ -1421,7 +1438,7 @@ tr[data-row-typing]>td{background:var(--accent-soft)}
 .shell-menu>summary,.shell-account>summary{width:44px;height:44px}
 .shell-search label{height:46px}
 .shell-search input{font-size:16px}
-.topbar>.assistant-toggle{height:44px;min-height:44px}
+.topbar>.side-toggle{height:44px;min-height:44px}
 .sidebar .workspace-company{display:flex;align-items:center;min-height:44px}
 .shell-account__menu a,.shell-account__menu .shell-diagnostics summary{display:flex;align-items:center;min-height:44px}
 main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
@@ -1434,7 +1451,7 @@ main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:
 main .composition-task-footer{flex-wrap:wrap}
 main .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}
 .standalone{padding:12px}
-.standalone:not(.print-page):has(.assistant-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.standalone:not(.print-page):has(.side-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 .standalone__card{min-width:0;padding:20px 16px}
 .standalone__card>table{display:block;overflow-x:auto}
 .standalone__card>table :is(th,td){padding:6px 12px 6px 0;text-align:left;vertical-align:top}
@@ -1450,7 +1467,7 @@ table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)
 main .composition-task-rows>button[type]{min-height:44px}
 }
 @media(max-width:900px){html:not(:has([data-page-header])){scroll-padding-top:108px}}
-@media(max-width:900px){html:has(.standalone .assistant-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:900px){html:has(.standalone .side-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
 /* SCREENS-UPGRADE-1: a record page as its company arranged it. A field with a
    width puts its block on twelve columns; the others keep their usual share. */
 :is(#surface-record-form,:root) :is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span]){--span:3;grid-template-columns:repeat(12,minmax(0,1fr))}
@@ -1541,6 +1558,68 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .data-panel>form.form-fields[data-list-search]{grid-template-columns:minmax(0,28rem) auto;align-items:end;justify-content:start}
 .panel .record-section-group:first-child>summary{padding-top:0;min-height:0}
 .form-field>.form-empty-intent[open]>summary{position:absolute;top:0;right:0}
+/* BUTTON-FORMS-1: what a button asks before it acts stands in the marks of a
+   record's form, one ask under the other, each box as wide as its answer. */
+.form-fields[data-asks]{grid-template-columns:minmax(0,1fr);gap:16px}
+[data-asks] [data-ask-width]{--ask:28rem}
+[data-asks] [data-ask-width=short]{--ask:12rem}
+[data-asks] [data-ask-width=wide]{--ask:48rem}
+[data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea){width:100%;max-width:var(--ask);min-width:0}
+[data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select){min-height:var(--ctl-h);padding:0 10px;font:inherit;font-size:var(--t-body)}
+[data-tick-ask]>.panel{margin-top:12px}
+[data-tick-ask]>.panel~p{margin-top:12px}
+:is(.ask-actions,form)+p:has(>[data-step-back]),[data-tick-ask]+p{margin-top:12px}
+[data-asks] textarea{min-height:88px;padding:8px 10px;font:inherit;font-size:var(--t-body);resize:vertical}
+[data-asks] :is(.form-field__hint,.field-error){max-width:48rem}
+[data-asks] .form-fill__mark{display:flex;width:max-content;align-items:center}
+.ask-search{display:flex;gap:8px;max-width:28rem}
+.ask-search>input{flex:1}
+.ask-search>button{flex:none}
+.ask-choices,.ask-lines{min-width:0;margin:0;padding:0;border:0}
+.ask-choices>legend,.ask-lines>legend{padding:0 0 6px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+.form-fields .ask-choices label{display:flex;align-items:center;gap:8px;min-height:32px;font-size:var(--t-body)}
+.form-fields .ask-choices input{width:16px;height:16px;min-height:16px;margin:0;accent-color:var(--accent)}
+.ask-lines>table{width:100%;border-collapse:collapse}
+.ask-lines th{padding:0 12px 6px 0;color:var(--ink-2);font-size:var(--t-small);font-weight:500;text-align:left}
+.ask-lines td{padding:0 12px 10px 0;vertical-align:top}
+.ask-lines td .ask-search{margin-bottom:6px}
+.ask-lines>button{justify-self:start}
+.ask-actions{margin:16px 0 0}
+[data-step-ask]>.form-field__hint{margin-top:8px}
+/* BOOKS-EASE-1: rows that are ticked, and one that is found by its letters. */
+[data-step-several]{min-width:0;margin:0;padding:0;border:0}
+[data-step-several]>legend{padding:0 0 6px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+[data-step-ticks]{border-collapse:collapse}
+[data-step-ticks] :is(th,td){padding:0 18px 0 0;border-bottom:1px solid var(--rule);text-align:left}
+[data-step-ticks] .numeric{text-align:right}
+[data-step-ticks] label{display:flex;align-items:center;min-height:var(--ctl-h);font-size:var(--t-body)}
+[data-step-ticks] .numeric label{justify-content:flex-end}
+[data-step-ticks] input{width:18px;min-height:18px;margin:0;accent-color:var(--accent)}
+.ask-ticked{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0 0}
+[data-asks] datalist+select{margin-top:6px}
+.ask-leads{justify-self:start}
+/* What a button reads out before the yes: tables with room between their columns. */
+:is([data-step-changes],[data-step-table]){margin:16px 0;border-collapse:collapse}
+:is([data-step-changes],[data-step-table]) caption{padding:0 0 6px;font-weight:600;text-align:left}
+:is([data-step-changes],[data-step-table]) :is(th,td){padding:6px 24px 6px 0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+[data-step-table] .numeric{text-align:right}
+.step-page>form{margin-top:12px}
+[data-link-filled]{margin:12px 0;padding:10px 14px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--accent-soft)}
+[data-link-filled] :is(p,ul){margin:0}
+[data-link-filled] ul{margin-top:6px;padding-left:18px}
+@container ledger (max-width:800px){
+[data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
+.form-fields .ask-choices label{min-height:44px}
+[data-step-ticks] label{min-height:44px}
+[data-step-ticks] input{width:22px;min-height:22px}
+.ask-lines :is(table,tbody,tr,td){display:block}
+.ask-lines thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ask-lines tr{padding:10px 0;border-top:1px solid var(--rule)}
+.ask-lines td{padding:0 0 10px}
+.ask-lines tr[data-spare-line]{display:none}
+.ask-lines td::before{content:attr(data-column-label);display:block;margin-bottom:5px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+table.review-pairs[data-asks] td[data-ask-width]{grid-template-columns:minmax(0,1fr);gap:5px}
+}
 .form-fields label:has(>.field-unit),.field-off:has(>.field-unit){grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .form-fields label:has(>.field-unit)>span:first-child{grid-column:1/-1}
 .form-field>.form-empty-intent>summary::-webkit-details-marker{display:none}

@@ -12,10 +12,12 @@ import { conditionWords } from './condition.js';
 import { withChargeAsFigure } from './charge-figure-source.js';
 import {
   engineCatalogue,
+  engineSourceIndex,
   type ProvidedFigure,
   type ProvidedSource,
 } from './engine-sources.js';
 import { figuresInList } from './figure-columns.js';
+import { formSourcesOnPages } from './first-page.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
 import type { ReadySet } from './ready-set-schema.js';
@@ -33,6 +35,7 @@ import {
   REMINDERS_SOURCE,
   type ReminderDueType,
 } from './reminder-source.js';
+import { askedSources, type PopupRevision } from './popup-actions.js';
 import { bindTickActions, type CompiledTickAction } from './tick-actions.js';
 
 export interface EnginesInUse {
@@ -58,11 +61,17 @@ interface Design {
     readonly lifecycle?: string;
     readonly dataSource?: { readonly targetId?: string };
     readonly list?: SurfaceList;
+    readonly popupActions?: readonly unknown[];
     readonly layouts?: readonly {
       readonly body: { readonly parts?: readonly RecordPart[] };
     }[];
     readonly report?: {
-      readonly body: { readonly engine?: { readonly sourceId: string } };
+      readonly body: {
+        readonly engine?: {
+          readonly sourceId: string;
+          readonly beside?: { readonly sourceId: string };
+        };
+      };
     };
   }[];
   readonly queries?: readonly {
@@ -73,6 +82,47 @@ interface Design {
   readonly workflows?: readonly {
     readonly grants?: { readonly reads?: readonly string[] };
   }[];
+}
+
+/** BOOKS-EASE-1: the lists of the company that a question is picked from, with
+ * the columns the questions name and those these need. */
+function pickedRecords(
+  definition: unknown,
+  surfaces: NonNullable<Design['surfaces']>,
+) {
+  const columns = new Map<string, Set<string>>();
+  for (const { lifecycle, popupActions = [] } of surfaces)
+    for (const { status, inputs } of popupActions as readonly PopupRevision[])
+      for (const { from } of lifecycle === 'retired' || status !== 'active'
+        ? []
+        : inputs) {
+        if (!from || recordSourceList(from.sourceId) === null) continue;
+        const named = columns.get(from.sourceId) ?? new Set<string>();
+        columns.set(from.sourceId, named.add(from.columnId));
+        if (from.beside) named.add(from.beside);
+      }
+  if (!columns.size) return [];
+  const index = engineSourceIndex(definition);
+  return [...columns].flatMap(([sourceId, named]) => {
+    const source = index.of(sourceId);
+    if (!source) return [];
+    for (const { columnId, value } of source.columns) {
+      const unit =
+        value.kind === 'money'
+          ? value.currency
+          : value.kind === 'quantity'
+            ? value.unit
+            : null;
+      if (named.has(columnId) && unit && typeof unit !== 'string')
+        named.add(unit.columnId);
+    }
+    return [
+      {
+        ...source,
+        columns: source.columns.filter(({ columnId }) => named.has(columnId)),
+      },
+    ];
+  });
 }
 
 /** Null for a release none of whose lists or reports uses an engine, a condition
@@ -115,6 +165,8 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     if (source === PAGE_FIGURES)
       for (const { columnId } of columns) figures.add(columnId);
     else if (!isPageEntry(source)) sources.add(source);
+  // CHAT-BLOCK-1: a part of a page of people that shows rows by their form.
+  for (const source of formSourcesOnPages(definition)) sources.add(source);
   // CODE-FLOW-1: a workflow reads an engine's rows, or a figure.
   for (const { grants } of workflows)
     for (const id of grants?.reads ?? []) {
@@ -123,10 +175,17 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     }
   // BOOKS-REPORT-1: so does a report; the lists of the company are no engine's.
   for (const { lifecycle, report } of surfaces) {
-    const read = report?.body.engine?.sourceId;
-    if (read && lifecycle !== 'retired' && recordSourceList(read) === null)
-      sources.add(read);
+    const engine = lifecycle === 'retired' ? undefined : report?.body.engine;
+    for (const read of [engine?.sourceId, engine?.beside?.sourceId])
+      if (read !== undefined && recordSourceList(read) === null)
+        sources.add(read);
   }
+  // BOOKS-EASE-1: a question of a button names the list it is picked from.
+  for (const sourceId of askedSources(surfaces, true)) sources.add(sourceId);
+  // BOOKS-EASE-1: a field of a record's form is picked from a source.
+  const catalogue = engineCatalogue(definition);
+  for (const { sourceId, fills } of catalogue.sources.values())
+    if (fills?.length) sources.add(sourceId);
   // BOOKS-START-1: so does a ready-made set, which is offered or held back by a
   // list, or proposes its rows. One that is a record type is no source and falls
   // away below.
@@ -141,7 +200,6 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)
     return null;
-  const catalogue = engineCatalogue(definition);
   return Object.freeze({
     tickActions,
     openDocuments: sources.has(OPEN_DOCUMENTS_SOURCE)
@@ -150,11 +208,14 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     reminders: sources.has(REMINDERS_SOURCE)
       ? reminderDueTypes(definition)
       : [],
-    sources: [...catalogue.sources.values()].flatMap((one) => {
-      const { ready, ...source } = one;
-      void ready;
-      return sources.has(source.sourceId) ? [source] : [];
-    }),
+    sources: [
+      ...[...catalogue.sources.values()].flatMap((one) => {
+        const { ready, ...source } = one;
+        void ready;
+        return sources.has(source.sourceId) ? [source] : [];
+      }),
+      ...pickedRecords(definition, surfaces),
+    ],
     figures: [...catalogue.figures.values()].filter(({ figureId }) =>
       figures.has(figureId),
     ),

@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "packet": "PARTNER-CODES-1",
+  "entries": [
+    {
+      "name": "partner-code-two-things",
+      "claim": "One code of one partner never stands for two things, whoever writes it.",
+      "file": "packages/postgres-provider/src/partner-code-guard.ts",
+      "original": "        AND ${partner} = $2::uuid AND ${thing} <> $3::uuid AND ${id} <> $1::uuid",
+      "replacement": "        AND ${partner} = $2::uuid AND ${thing} <> $3::uuid AND ${id} <> $1::uuid AND false",
+      "test": {
+        "files": ["test/postgres/partner-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "a second thing for one code of one partner is refused",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "of two people at once one is refused",
+          "expected": "fulfilled"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "a file with their numbers",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "who may not see one of the two learns of neither",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "the second of two writes waits for the first",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "partner-code-at-once",
+      "claim": "Of two people who give one code of one partner to two things at one moment, one is refused.",
+      "file": "packages/postgres-provider/src/partner-code-guard.ts",
+      "original": "       'northstar.partner-codes:' || north_star_internal.trusted_tenant_id()::text",
+      "replacement": "       'northstar.partner-codes:' || random()::text || north_star_internal.trusted_tenant_id()::text",
+      "test": {
+        "files": ["test/postgres/partner-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "the second of two writes waits for the first",
+          "expected": "the second did not wait"
+        }
+      ]
+    },
+    {
+      "name": "partner-code-company",
+      "claim": "Of a partner all companies share, no company learns by a refusal which codes another one keeps.",
+      "file": "packages/postgres-provider/src/partner-code-guard.ts",
+      "original": "    ? `AND ${q(entity.legalEntity.column)} = ${next(row.company)}::uuid`",
+      "replacement": "    ? `AND ${next(row.company)}::uuid IS NOT NULL`",
+      "test": {
+        "files": ["test/postgres/partner-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "a second company sees none and has its own",
+          "expected": "is in use at this partner already"
+        }
+      ]
+    },
+    {
+      "name": "partner-code-saved-record",
+      "claim": "A scan on a saved record never takes a thing by the code of a partner the record does not name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      ({ entityId }) => !typed.some((one) => one.entityId === entityId),",
+      "replacement": "      ({ entityId }) => entityId === '' && !typed.some((one) => one.entityId === entityId),",
+      "test": {
+        "files": ["test/postgres/partner-codes-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes-clicks.test.ts",
+          "name": "a scan on a saved record goes by the partner it names",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "partner-code-issued-day",
+      "claim": "An issued bill that is made again never says a code that did not stand there at the Issue.",
+      "file": "packages/postgres-provider/src/document-linked-names.ts",
+      "original": "        const issue = await then();",
+      "replacement": "        const issue = null as AsIssued | null;",
+      "test": {
+        "files": ["test/postgres/partner-codes-issued.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes-issued.test.ts",
+          "name": "archived, replaced and moved since, it says the same",
+          "expected": "Nut\\s+B-1"
+        },
+        {
+          "file": "test/postgres/partner-codes-issued.test.ts",
+          "name": "the grower the bill named that day",
+          "expected": "Nut\\s+B-1"
+        },
+        {
+          "file": "test/postgres/partner-codes-issued.test.ts",
+          "name": "where nothing says when a code came, it is said and none is printed",
+          "expected": "made without a word"
+        }
+      ]
+    }
+  ]
+}

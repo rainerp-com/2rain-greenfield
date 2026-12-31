@@ -324,7 +324,8 @@ test(
             {
               [`accounts.${String(at)}.code`]: '2510',
               [`accounts.${String(at)}.name`]: 'Harbour card',
-              [`accounts.${String(at)}.kind`]: 'other_current_liability',
+              // As a person writes it, by a few letters of its name.
+              [`accounts.${String(at)}.kind`]: 'credit card',
             },
             'review',
           );
@@ -352,7 +353,7 @@ test(
 
         await t.test('the first invoice, and the first bank line', async () => {
           await invoice('Mooring for June', '99.99', NEW_YARD);
-          await press('Start bank reconciliation', {
+          await press('Bring in a bank statement (start reconciliation)', {
             bankAccountId: '1010',
             currency: 'CAD',
             periodStart: day,
@@ -361,7 +362,7 @@ test(
             closingBalance: '-4.50',
             statementCsv: `Date,Amount,Description\n${day},-4.50,Fee\n`,
           });
-          const booked = await press('Post bank fee or interest', {
+          const booked = await press('Book a bank fee or interest', {
             bankAccountId: '1010',
             currency: 'CAD',
             statementLine: '1',
@@ -502,7 +503,7 @@ test(
           },
         );
       },
-      addTo(withoutBooks(), invoiceType) as never,
+      { authored: addTo(withoutBooks(), invoiceType) as never },
     );
   },
 );

@@ -12,8 +12,10 @@
  */
 import {
   registerEngineSourceProvider,
+  sourceTells,
   type EngineColumnDeclaration,
   type EngineFigureDeclaration,
+  type EngineRests,
 } from './engine-sources.js';
 import type { Condition } from './condition.js';
 import { comparedFieldIds, linkedReadsOf } from './list-conditions.js';
@@ -43,6 +45,7 @@ interface Surface {
   readonly surfaceId: string;
   readonly surfaceRole?: string;
   readonly lifecycle?: string;
+  readonly label?: string;
   readonly list?: SurfaceList;
 }
 
@@ -91,7 +94,11 @@ export const tellsProblem = (
   view.tells === undefined
     ? null
     : overSource
-      ? 'Words to tell somebody stand on a view of records.'
+      ? // START-1: a list whose rows an engine gives tells by an answer of that
+        // engine about the person looking ("Yours").
+        !view.layout || !asksAnswer(view.conditions?.where, () => true)
+        ? WHOM_IT_TELLS
+        : null
       : // What an engine says of a person was judged when the view was drafted:
         // what is declared today is no part of a stored design.
         !view.layout ||
@@ -109,27 +116,144 @@ export interface TellingView {
   readonly surfaceId: string;
   readonly view: View;
   readonly list: SurfaceList;
+  /** The list its rows stand on, by the name of its page. */
+  readonly label: string;
 }
 /** The views that tell somebody, in the order of their IDs. */
 export const tellingViews = (
   surfaces: readonly unknown[],
 ): readonly TellingView[] =>
   (surfaces as readonly Surface[])
-    .flatMap(({ surfaceId, surfaceRole, lifecycle, list }) =>
-      surfaceRole === 'list' && lifecycle !== 'retired' && list && !list.source
+    .flatMap(({ surfaceId, surfaceRole, lifecycle, label, list }) =>
+      surfaceRole === 'list' && lifecycle !== 'retired' && list
         ? list.views.flatMap((view) =>
-            view.tells === undefined ? [] : [{ surfaceId, view, list }],
+            view.tells === undefined
+              ? []
+              : [{ surfaceId, view, list, label: label ?? view.label }],
           )
         : [],
     )
     .sort((a, b) => (a.view.viewId < b.view.viewId ? -1 : 1));
 
+/** Everything that being on a view tells of a record: its list, each field it
+ * goes by, and the lists it reads through a link. */
+export function viewRests(
+  view: Pick<View, 'filters' | 'linked' | 'conditions'>,
+  list: Pick<SurfaceList, 'columns'>,
+  queryId: string,
+): EngineRests {
+  // The records a condition reads through a link, each by its own list.
+  const linked = [
+    ...(view.linked ?? []).flatMap(
+      ({ relation }) => linkedListQueryId(list.columns, relation) ?? [],
+    ),
+    ...(view.conditions
+      ? linkedReadsOf(view.conditions).map((read) => read.queryId)
+      : []),
+  ];
+  return {
+    queryIds: [queryId],
+    // What it goes by would be told by its being there.
+    fieldIds: [
+      ...new Set<string>([
+        ...view.filters.flatMap(({ field }) =>
+          field.includes(':relation.') ? [] : [field],
+        ),
+        ...(view.linked ?? []).map(({ field }) => field),
+        ...(view.conditions
+          ? [
+              ...comparedFieldIds(view.conditions),
+              ...linkedReadsOf(view.conditions).map(({ fieldId }) => fieldId),
+            ]
+          : []),
+      ]),
+    ],
+    ...(linked.length && { readQueryIds: [...new Set(linked)] }),
+  };
+}
+
+interface TellingPart {
+  /** Null: rows of an engine, of no record type. */
+  readonly entityId: string | null;
+  /** What stands under “Kind”: the type, or the list. */
+  readonly kindId: string;
+  readonly label: string;
+  readonly part: {
+    readonly partId: string;
+    readonly label: string;
+    readonly rests: EngineRests;
+  };
+}
+
+/** BANK-LINK-1: the lists over a source whose engine tells a person something of
+ * its rows; each source once, by its first list. */
+export interface TellingSource {
+  readonly partId: string;
+  readonly sourceId: string;
+  readonly label: string;
+  readonly queryId: string;
+}
+export const tellingSources = (
+  surfaces: readonly unknown[],
+): readonly TellingSource[] => [
+  ...new Map(
+    (
+      surfaces as readonly (Surface & {
+        readonly label?: unknown;
+        readonly dataSource?: unknown;
+        readonly dataSourceQueryId?: string;
+      })[]
+    )
+      .toSorted((a, b) => (a.surfaceId < b.surfaceId ? 1 : -1))
+      .flatMap((surface) => {
+        const sourceId = surface.list?.source?.sourceId;
+        return surface.surfaceRole === 'list' &&
+          surface.lifecycle !== 'retired' &&
+          sourceId &&
+          sourceTells(sourceId)
+          ? [
+              [
+                sourceId,
+                {
+                  partId: `${P}:part.of_${sourceId.replaceAll(/[:.]/gu, '_')}`,
+                  sourceId,
+                  label: String(surface.label ?? sourceId),
+                  queryId:
+                    surface.dataSourceQueryId ?? target(surface.dataSource),
+                },
+              ] as const,
+            ]
+          : [];
+      }),
+  ).values(),
+];
+/** The type of our own companies: what such a row opens. */
+const companyTypeOf = (revision: unknown) =>
+  rows(revision, 'entities').find(
+    (one) =>
+      active(one) && String(one.entityId).endsWith(':entity.legal_entity'),
+  );
+
 registerEngineSourceProvider({
   provider: P,
   sources: (revision) => {
     const surfaces = rows(revision, 'surfaces');
-    const parts = tellingViews(surfaces).flatMap(
-      ({ surfaceId, view, list }) => {
+    const parts = tellingViews(surfaces).flatMap<TellingPart>(
+      ({ surfaceId, view, list, label }) => {
+        // The list over an engine's rows asks every right itself, when it is read.
+        if (list.source)
+          return [
+            {
+              entityId: null,
+              kindId: surfaceId,
+              label,
+              part: {
+                partId: noticePartId(view.viewId),
+                label: view.label,
+                rests: { queryIds: [], fieldIds: [] },
+              },
+            },
+          ];
         const queryId = target(
           surfaces.find((one) => one.surfaceId === surfaceId)?.dataSource,
         );
@@ -140,59 +264,42 @@ registerEngineSourceProvider({
           (one) => one.entityId === target(query?.sourceEntity),
         );
         if (!active(query) || !active(entity)) return [];
-        // The records a condition reads through a link, each by its own list.
-        const linked = [
-          ...(view.linked ?? []).flatMap(
-            ({ relation }) => linkedListQueryId(list.columns, relation) ?? [],
-          ),
-          ...(view.conditions
-            ? linkedReadsOf(view.conditions).map((read) => read.queryId)
-            : []),
-        ];
         return [
           {
             entityId: String(entity.entityId),
+            kindId: String(entity.entityId),
             label: String(entity.label ?? entity.entityId),
             part: {
               partId: noticePartId(view.viewId),
               label: view.label,
-              rests: {
-                queryIds: [queryId],
-                // What it goes by would be told by its being there.
-                fieldIds: [
-                  ...new Set<string>([
-                    ...view.filters.flatMap(({ field }) =>
-                      field.includes(':relation.') ? [] : [field],
-                    ),
-                    ...(view.linked ?? []).map(({ field }) => field),
-                    ...(view.conditions
-                      ? [
-                          ...comparedFieldIds(view.conditions),
-                          ...linkedReadsOf(view.conditions).map(
-                            ({ fieldId }) => fieldId,
-                          ),
-                        ]
-                      : []),
-                  ]),
-                ],
-                ...(linked.length && { readQueryIds: [...new Set(linked)] }),
-              },
+              rests: viewRests(view, list, String(queryId)),
             },
           },
         ];
       },
     );
+    const company = companyTypeOf(revision);
+    if (company)
+      for (const { partId, label, queryId } of tellingSources(surfaces))
+        parts.push({
+          entityId: String(company.entityId),
+          kindId: String(company.entityId),
+          label: String(company.label ?? company.entityId),
+          part: { partId, label, rests: { queryIds: [queryId], fieldIds: [] } },
+        });
     if (parts.length === 0) return [];
-    const types = new Map(parts.map((one) => [one.entityId, one.label]));
+    const types = new Map(parts.map((one) => [one.kindId, one.label]));
+    const opened = new Set(parts.flatMap((one) => one.entityId ?? []));
     const columns: EngineColumnDeclaration[] = [
       {
         columnId: NOTICE.record,
         label: 'Opens',
         value: {
           kind: 'record',
-          typeIds: [...types.keys()],
+          typeIds: [...opened],
           title: { columnId: NOTICE.title },
         },
+        empty: true,
       },
       { columnId: NOTICE.words, label: 'What', value: { kind: 'text' } },
       { columnId: NOTICE.title, label: 'Record', value: { kind: 'text' } },
@@ -216,7 +323,7 @@ registerEngineSourceProvider({
       {
         sourceId: NOTICE_SOURCE,
         label: 'What you are told',
-        row: 'One record that a view of the company tells the person looking about, for as long as the view keeps it.',
+        row: 'One record, or one row of an engine’s list, that a view of the company tells the person looking about, for as long as the view keeps it.',
         explains:
           'Each person sees only their own: the records whose link names them and that they may open now. A record leaves this list when it no longer meets what the view asks. Nothing is sent, and no record is changed.',
         columns,

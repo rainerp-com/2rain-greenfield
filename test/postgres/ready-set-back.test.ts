@@ -253,7 +253,7 @@ test(
                 ({ said }) => said,
               );
             const books =
-              "c.table_name ~ '^(ledger|stock|bank|fixed|cost|own|open_item)'";
+              "c.table_name ~ '^(ledger|stock|bank|fixed|cost|own|open_item|currency|wear|choice)'";
             assert.deepEqual(
               await named(
                 `SELECT c.table_name||'.'||c.column_name AS said FROM information_schema.columns c

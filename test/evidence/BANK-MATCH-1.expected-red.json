@@ -1,0 +1,481 @@
+{
+  "version": 1,
+  "packet": "BANK-MATCH-1",
+  "entries": [
+    {
+      "name": "match-line-once",
+      "claim": "Wrong amount: the live parts of a line of the bank never come to more than it, also with two people at once; without the CHECK one line is matched twice.",
+      "file": "db/migrations/0427_bank_match_parts.sql",
+      "original": "CONSTRAINT bank_line_totals_wall CHECK (matched BETWEEN least(amount, 0) AND greatest(amount, 0))",
+      "replacement": "CONSTRAINT bank_line_totals_wall CHECK (matched IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "two people at once: one line and one entry are matched once",
+          "expected": "bank_line_totals_wall"
+        }
+      ]
+    },
+    {
+      "name": "match-difference-limit",
+      "claim": "Wrong amount: a difference is booked only up to what the design of the company allows; without the check any amount goes to the account for differences.",
+      "file": "db/migrations/0427_bank_match_parts.sql",
+      "original": "    IF abs(gap) > most THEN",
+      "replacement": "    IF false AND abs(gap) > most THEN",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a difference is one entry with the match, on the account the company named",
+          "expected": "bank\\\\.partsDoNotAddUp"
+        },
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "1,043.00 is matched with 500.00, 300.00 and 243.00, and undone at once",
+          "expected": "bank\\\\.partsDoNotAddUp"
+        },
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "what a company says in Customize is what counts at the match, and no longer once it is taken off",
+          "expected": "bank\\\\.partsDoNotAddUp"
+        }
+      ]
+    },
+    {
+      "name": "match-difference-has-its-match",
+      "claim": "A posting without its reason: an entry for a difference stays only with the match that names it, asked at commit; without the check it stands alone.",
+      "file": "db/migrations/0427_bank_match_parts.sql",
+      "original": "      RAISE EXCEPTION 'bank.differenceWithoutMatch'; END IF;",
+      "replacement": "      NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "an entry for a difference without its match does not stay",
+          "expected": "bank\\\\.differenceWithoutMatch"
+        }
+      ]
+    },
+    {
+      "name": "match-tells-its-line-whole",
+      "claim": "Wrong amount: a match that stands tells every line of it to the cent, asked at commit; without the check a line counts as matched for a part of it.",
+      "file": "db/migrations/0427_bank_match_parts.sql",
+      "original": "          AND (NOT m.live OR x.matched IS DISTINCT FROM x.amount))",
+      "replacement": "          AND false)",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a match that does not tell its line whole does not stay",
+          "expected": "bank\\\\.matchNotWhole"
+        }
+      ]
+    },
+    {
+      "name": "match-holds-its-entry",
+      "claim": "Lost posting: an entry that is matched with the bank on no finished reconciliation is not undone from its own page; without the guard the match stands on an entry that is gone.",
+      "file": "db/migrations/0439_currency_accounts.sql",
+      "original": "    IF north_star_internal.bank_entry_open_match(x.company_id, x.entry_id) THEN RAISE EXCEPTION 'bank.entryMatched'; END IF;\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a payment that was undone is no candidate, and a matched one is not undone",
+          "expected": "bank\\\\.entryMatched"
+        },
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a step between own companies that was undone matches nothing on either side, and is not undone while one side is matched",
+          "expected": "bank\\\\.entryMatched"
+        }
+      ]
+    },
+    {
+      "name": "match-undone-after-the-month-stays-out",
+      "claim": "Wrong balance: the opposite of an entry that a finished month matched is an open line of the next one; netted with it, the money that came back is told nowhere and that month cannot be finished to the cent.",
+      "file": "db/migrations/0427_bank_match_parts.sql",
+      "original": "        AND m.entry_id IN (p.entry_id, p.undo_id) AND m.live)\n",
+      "replacement": "        AND false)\n",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a payment undone after its month was finished is what the next month shows as out",
+          "expected": "the opposite of a matched payment is not out"
+        }
+      ]
+    },
+    {
+      "name": "match-keeps-its-line",
+      "claim": "Lost posting: a line of the bank that a match tells is held when a later file comes; without it the line is replaced or withdrawn, its payment stays used up, and the new line finds nothing open.",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "        b.line_id IS NOT NULL OR coalesce(k.matched, 0) <> 0 AS held\n",
+      "replacement": "        b.line_id IS NOT NULL AS held\n",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a line that is matched and on no reconciliation is neither replaced nor missing when a later file comes, and does not go another way",
+          "expected": "bound"
+        }
+      ]
+    },
+    {
+      "name": "match-nets-a-step-between-own-companies",
+      "claim": "Wrong balance: the undo of a step between own companies nets with its first entry on both sides; without it both halves stay open and are matched alone.",
+      "file": "db/migrations/0439_currency_accounts.sql",
+      "original": "= (at.t, at.e, $1, 'intercompany.reversal')\n",
+      "replacement": "= (at.t, at.e, $1, 'none')\n",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a step between own companies that was undone matches nothing on either side, and is not undone while one side is matched",
+          "expected": "bank_netted|deep|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "match-later-entry-is-out",
+      "claim": "Money booked twice: an entry dated after the month whose line the month has stands in the finishing with the opposite sign; without it the month misses its amount and the person books it again.",
+      "file": "db/migrations/0427_bank_match_parts.sql",
+      "original": "      AND told.amount <> CASE WHEN x.accounting_date > r.period_end THEN 0 WHEN",
+      "replacement": "      AND x.accounting_date <= r.period_end AND told.amount <> CASE WHEN x.accounting_date > r.period_end THEN 0 WHEN",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "the bank showed the money first: its month is finished with the later entry out the other way round, and the next one has nothing left of it",
+          "expected": "bank.differenceNotZero"
+        }
+      ]
+    },
+    {
+      "name": "match-made-is-of-this-press",
+      "claim": "Lost payment: a match keeps as made with it only a payment that its own transaction wrote; without it the undo of the match makes void a payment that somebody else made and that stands for itself.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "('posting', 'openItem.issue') AND x.xmin = here.xid)",
+      "replacement": "('posting', 'openItem.issue'))",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a payment is taken as made with the match only where this very transaction wrote it",
+          "expected": "would make somebody else"
+        }
+      ]
+    },
+    {
+      "name": "match-by-itself-only-as-said",
+      "claim": "Money booked with nobody asked: what the AI books by itself is refused unless the company said so for that amount, whatever the engine thinks of it.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "  IF itself THEN\n    rule",
+      "replacement": "  IF false THEN\n    rule",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
+          "expected": "the company let it book no gap"
+        }
+      ]
+    },
+    {
+      "name": "match-by-itself-in-their-own-run",
+      "claim": "Wider rights: by itself a match is made only in an open run of the AI that belongs to the very person whose rights it uses; without the check the run of anybody carries it.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "         AND r.owner_principal_id::text = current_setting('north_star.principal_id', true)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
+          "expected": "a run of somebody else"
+        }
+      ]
+    },
+    {
+      "name": "match-not-where-the-text-names-another",
+      "claim": "The wrong paper is paid: a line whose words name the number of another open amount is never exact, whatever that one's amount or day; without the check the amount and the name alone book it on this one.",
+      "file": "packages/canonical-model/src/find-parts.ts",
+      "original": "    if (number !== undefined) return ask({ why: 'namesAnother', number });\n",
+      "replacement": "    void number;\n",
+      "test": {
+        "files": ["test/unit/find-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/find-parts.test.ts",
+          "name": "asks where the text names the number of another open amount, whatever its amount, day or way",
+          "expected": "exact"
+        },
+        {
+          "file": "test/unit/find-parts.test.ts",
+          "name": "asks where the text says that other number the way people write it: the word for it, no letters, no zeros",
+          "expected": "namesAnother"
+        }
+      ]
+    },
+    {
+      "name": "match-found-again-behind-the-locks",
+      "claim": "Money booked on an answer that is no longer the only one: by itself the answer is found again behind the locks and has to be the same; without it what came since the first look is not seen.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "        await again?.(client);\n",
+      "replacement": "        void again;\n",
+      "test": {
+        "files": ["test/postgres/bank-match-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "by itself the answer is found again behind the locks: a second one that came meanwhile is asked about",
+          "expected": "it was booked though a second answer had come"
+        }
+      ]
+    },
+    {
+      "name": "match-without-a-press-says-its-run",
+      "claim": "Money booked with nobody asked: a match whose yes did not come from a press is held to all that is asked of one made by itself, also where its proof names no run; without the check it passes as a person's.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "  itself := coalesce(args->'proof' ? 'run', false) OR NOT EXISTS (",
+      "replacement": "  itself := coalesce(args->'proof' ? 'run', false) OR false AND NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
+          "expected": "passed as a press"
+        }
+      ]
+    },
+    {
+      "name": "match-own-money-needs-both-names",
+      "claim": "Money booked on the amount alone: a line of another own account is an exact answer only where each of the two texts names the other side; with one of them any payment of the same amount passes as a move.",
+      "file": "packages/canonical-model/src/find-parts.ts",
+      "original": "      (!mirror ||\n",
+      "replacement": "      (true ||\n",
+      "test": {
+        "files": ["test/unit/find-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/find-parts.test.ts",
+          "name": "is exact only where each text names the other side",
+          "expected": "notNamed"
+        }
+      ]
+    },
+    {
+      "name": "match-own-money-sure-from-both-sides",
+      "claim": "Money booked on an answer that is not the only one: by itself own money is matched only where the other line, asked too, has this one as its only answer.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "      seen?.found.sure === 'exact' &&\n",
+      "replacement": "      seen !== undefined &&\n",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "by itself only where it is so from both sides",
+          "expected": "Seen from the other account"
+        }
+      ]
+    },
+    {
+      "name": "match-own-companies-by-both-rights",
+      "claim": "A crossed company boundary: a line of another own company is told only to who books between the two and matches there; without it whoever matches here reads the statement of the other.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "      AND north_star_internal.ledger_may_intercompany(company) AND north_star_internal.ledger_may_intercompany(d.counterparty_company_id)\n      AND north_star_internal.bank_lines_may(d.counterparty_company_id, released, pinned_fence)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
+          "expected": "no right in is told"
+        }
+      ]
+    },
+    {
+      "name": "match-made-journal-is-of-this-press",
+      "claim": "Somebody else's journal is turned back: a match keeps as made with it only a journal whose yes its own transaction used up; without it the undo of the match takes back a journal that stands for itself.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": " AND x.reverses_entry_id IS NULL AND EXISTS (SELECT FROM platform.ledger_approval_grants g",
+      "replacement": " AND x.reverses_entry_id IS NULL AND NOT EXISTS (SELECT FROM platform.ledger_approval_grants g",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a journal is taken as made with the match only under a yes that this very transaction used up",
+          "expected": "somebody else"
+        }
+      ]
+    },
+    {
+      "name": "match-ticked-only-what-is-exact",
+      "claim": "Money booked that nobody looked at: of several ticked lines only what fits exactly is matched; without it a guess is booked with the others.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "    if (together && found.sure !== 'exact')",
+      "replacement": "    if (false && together && found.sure !== 'exact')",
+      "test": {
+        "files": ["test/postgres/bank-match-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-list.test.ts",
+          "name": "of the ticked what is exact is matched with one yes, and the rest is named with its reason",
+          "expected": "2 answers fit this amount"
+        }
+      ]
+    },
+    {
+      "name": "match-happened-once-for-each-change",
+      "claim": "A workflow started twice, or for nothing: that a record is matched is told only when it changes; without the check a part of its money tells it too.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "    CONTINUE WHEN now_shown = coalesce(last.shown, false);\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "half of the money is not all of it; all of it lets the action through once",
+          "expected": "not_matched|deep"
+        }
+      ]
+    },
+    {
+      "name": "match-waits-for-all-the-money",
+      "claim": "An action goes through too early: it waits until the bank showed the money of every linked record; without the count a trip is closed on takings nobody saw.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "  if (linked.length && !open) return null;",
+      "replacement": "  if (linked.length) return null;",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "nothing is booked yet, then not matched: refused in words",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "half of the money is not all of it; all of it lets the action through once",
+          "expected": "is not matched with the bank yet|revision|succeeded"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "banked, taken back and banked again: only what is left has to be shown",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "taken back and not banked again: it can still be, so it waits",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "a payment made void does not count: alone it is none, beside a matched one it is left out",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "on a finished statement and made void afterwards: one half was shown, so it waits",
+          "expected": "is not matched with the bank yet"
+        }
+      ]
+    },
+    {
+      "name": "match-undone-pairs-are-left-out",
+      "claim": "An action waits for ever: an entry that was taken back or made void nets to nothing with its opposite and is not asked about; without it a trip whose takings were banked again, and an order whose first payment was void, are never closed.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "  netted AS (SELECT p.* FROM at CROSS JOIN pairs p WHERE p.entry_id IS NOT NULL AND",
+      "replacement": "  netted AS (SELECT p.* FROM at CROSS JOIN pairs p WHERE false AND p.entry_id IS NOT NULL AND",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "banked, taken back and banked again: only what is left has to be shown",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "a payment made void does not count: alone it is none, beside a matched one it is left out",
+          "expected": "is linked with no Mooring payment yet"
+        }
+      ]
+    },
+    {
+      "name": "match-own-companies-by-the-books-there",
+      "claim": "A crossed company boundary: who matches in the other company but books nothing between the two is not told its line; without it the statement of the other is read by one right alone.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": " AND north_star_internal.ledger_may_intercompany(d.counterparty_company_id)\n      AND north_star_internal.bank_lines_may",
+      "replacement": "\n      AND north_star_internal.bank_lines_may",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
+          "expected": "without northstar.ledger:permission.intercompany_post there the line is told"
+        }
+      ]
+    },
+    {
+      "name": "match-own-companies-by-the-match-there",
+      "claim": "A crossed company boundary: who books between the two but matches nothing in the other company is not told its line; without it the statement of the other is read by one right alone.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "      AND north_star_internal.bank_lines_may(d.counterparty_company_id, released, pinned_fence)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
+          "expected": "without northstar.ledger:permission.bank_reconcile there the line is told"
+        }
+      ]
+    }
+  ]
+}

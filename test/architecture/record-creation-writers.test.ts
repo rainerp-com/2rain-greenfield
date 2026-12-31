@@ -12,7 +12,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-const INSERT = /INSERT INTO\s+(?:north_star_module\.|\$\{)/gu;
+/** COUNT-SPEED-1: a call of `writeRows` is an insert too, of many rows at once:
+ * it counts where it is called, so nobody writes a table past this list. The import of a
+ * file has a function of its own by that name, which takes a `view`. */
+const INSERT =
+  /INSERT INTO\s+(?:north_star_module\.|\$\{)|\bwriteRows\((?!\s*(?:client:|view\b))/gu;
 
 interface Writer {
   readonly inserts: number;
@@ -72,7 +76,7 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
         'Seeds and projection rebuilds run outside a governed command; they write no trust event, so they cannot be an ADR-0073 source.',
     },
     'packages/postgres-provider/src/inventory-posting-service.ts': {
-      inserts: 5,
+      inserts: 4,
       records: 2,
       reason:
         'Companion transactions and their lines record their creations. Movements have no create operation (admission refuses the type); fulfilment progress and balances are projections.',
@@ -99,6 +103,12 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       // slip's posting relieves part of a hold).
       inserts: 1,
       records: 1,
+    },
+    'packages/postgres-provider/src/posting-rows.ts': {
+      inserts: 1,
+      records: 0,
+      reason:
+        'The statement of `writeRows` itself; each caller is counted and answers in its own file.',
     },
     'packages/postgres-provider/src/goods-receipt.ts': {
       inserts: 1,

@@ -16,6 +16,7 @@ import {
 } from '../../packages/canonical-model/src/placed-things.js';
 import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { calledAct } from '../helpers/books-act-press.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import {
   withMonthlyBooks,
@@ -25,28 +26,28 @@ import { addTo, partOn, withoutBooks } from '../helpers/no-books-design.js';
 
 type Design = Record<string, unknown>;
 const BANK = [
-  'Deposit receipts',
-  'Void deposit',
-  'Start bank reconciliation',
-  'Match statement lines',
-  'Post bank fee or interest',
-  'Complete bank reconciliation',
-  'Reopen bank reconciliation',
-  'Discard bank reconciliation',
+  calledAct('depositReceipts'),
+  calledAct('voidDeposit'),
+  calledAct('startReconciliation'),
+  calledAct('matchBankLines'),
+  calledAct('postBankLine'),
+  calledAct('completeReconciliation'),
+  calledAct('reopenReconciliation'),
+  calledAct('discardReconciliation'),
 ];
 const ASSETS = [
-  'Set fixed asset accounts',
-  'Put asset in service',
-  'Depreciate fixed assets',
-  'Dispose of asset',
+  calledAct('chooseAssetAccounts'),
+  calledAct('putAssetInService'),
+  calledAct('depreciateAssets'),
+  calledAct('disposeOfAsset'),
 ];
-const BEGIN = ['Set books start', 'Put account'];
+const BEGIN = [calledAct('setBooksStart'), calledAct('putAccount')];
 const OTHERS = [
-  'Set up chart',
-  'Close books through',
-  'Set up stock accounting',
-  'Book the months that are due',
-  'Post intercompany step',
+  calledAct('setUpChart'),
+  calledAct('closeBooks'),
+  calledAct('setUpStockBooks'),
+  calledAct('recognizeOverTime'),
+  calledAct('postBetweenCompanies'),
 ];
 const operations = (view: Parameters<typeof pinnedCatalog>[0]) =>
   pinnedCatalog(view)
@@ -96,7 +97,7 @@ const company = (
   name: string,
   design: Design,
   work: (w: MonthlyBooksWorld) => Promise<void>,
-) => withMonthlyBooks(name, [], work, design);
+) => withMonthlyBooks(name, [], work, { authored: design });
 
 test('a company with the bank alone', { timeout: 300_000 }, () =>
   company(

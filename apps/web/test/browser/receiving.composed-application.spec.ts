@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import pg from 'pg';
 
 import { startComposedApplication } from '../../../api/src/composition-root.js';
-import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 import { governedStorageTarget } from '../../../../test/helpers/governed-storage-target.js';
 import {
   receiptBinding,

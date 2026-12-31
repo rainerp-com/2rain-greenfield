@@ -944,7 +944,7 @@ export function createReadySetGateway(options: {
         child,
         thing(company),
         withCompany(step.act as StepEngineKind, company, step.answers),
-        { filled: true, search: {} },
+        { filled: true, search: {}, settled: true },
       );
       if (seen.kind !== 'review')
         throw new Stopped(

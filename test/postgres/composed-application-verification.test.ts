@@ -26,6 +26,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { withAllParts } from '../helpers/books-design.js';
 import {
   appendSameProfileSuccessor,
   assertApprovalEnforcementAndApprovedActivation,
@@ -375,9 +376,13 @@ test(
         const authoredApplication = JSON.parse(
           await readFile(authoredArtifactPath, 'utf8'),
         ) as unknown;
+        // BOOKS-PARTS-1: this suite reads the checked-in file with every part of
+        // the books added, so what the factories make gets the same parts.
         assert.deepEqual(
           authoredApplication,
-          composedApplicationDefinition(),
+          JSON.parse(
+            JSON.stringify(withAllParts(composedApplicationDefinition())),
+          ),
           'the checked-in authored artifact is generated from the shared module factories',
         );
         const databaseUrl = connectionUrl(connection);

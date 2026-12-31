@@ -120,10 +120,13 @@ export function correctionPriceWords(
         lines.push(
           'You may not see what is invoiced already. An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.',
         );
-      else if (price.balances?.length)
+      else if (price.balances?.length || price.earlier?.length)
         lines.push(
           'An invoice that was issued does not change.',
-          ...price.balances.map((balance) => balanceWords(balance, true).words),
+          ...(price.earlier ?? []),
+          ...(price.balances ?? []).map(
+            (balance) => balanceWords(balance, true).words,
+          ),
         );
       if (price.givesBack) lines.push(GIVES_BACK);
       return lines;

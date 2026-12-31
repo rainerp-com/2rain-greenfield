@@ -1,11 +1,13 @@
-// postgres-suite: postgres-887 (estimate 200 s)
+// postgres-suite: postgres-890 (estimate 200 s)
 /**
  * BOOKS-PARTS-1 on PostgreSQL: a company that was set up while the books' acts
  * were Tasks of its page keeps every one of them. The next version is not taken
  * before the company has added them itself; the page says so, one press writes
  * the change, and after its yes the version is taken with all of them. Gone back
  * from it, every button is there again. Once for a company that never changed
- * anything, and once for one that did.
+ * anything, and once for one that did: it has a field and eight buttons of its
+ * own on that page, one more than there is room for beside the 24 and the way
+ * equipment wears, which came to the same part later (WEAR-1).
  */
 import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
@@ -19,13 +21,20 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import { enginePart } from '../../packages/canonical-model/src/engine-parts.js';
+import {
+  enginePart,
+  engineParts,
+} from '../../packages/canonical-model/src/engine-parts.js';
 import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
 import {
   BOOKS_ACTS,
   booksAct,
 } from '../../packages/canonical-model/src/books-acts.js';
 import { onlyKeepsActs } from '../../packages/customization/src/acts-that-go.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -65,6 +74,28 @@ const STATEMENTS = [
   'income_statement',
   'balance_sheet',
 ];
+
+const PAGE = 'northstar.app:surface.legal_entity_detail';
+/** Eight of the company's own, of an act that is none of the books'. */
+const OWN = Array.from({ length: 8 }, (_, at) => `Our own ${String(at + 1)}`);
+const ownAct = async (service: {
+  targets(): Promise<{
+    readonly popupActions?: Parameters<typeof popupCommand>[0];
+  }>;
+}) => {
+  const { popupActions = [] } = await service.targets();
+  const option = popupActions.find(
+    ({ surface, engine, idle, place, target }) =>
+      surface === PAGE &&
+      engine &&
+      !idle &&
+      place === 'record' &&
+      target.kind === 'engineAction' &&
+      !engineParts().some(({ acts }) => acts?.includes(target.action)),
+  );
+  assert.ok(option, 'the page takes no other button');
+  return option;
+};
 
 /** The rights of some acts are in no role until an owner names them: here one
  * role of the demo manager names them, so that every button can be looked for. */
@@ -196,6 +227,29 @@ for (const [name, changed] of [
                 );
                 await service.approve(drafted.patchId);
                 await service.activate(drafted.patchId);
+                const option = await ownAct(service);
+                const buttons = await service.draft(
+                  {
+                    kind: 'changeSet',
+                    patches: OWN.map((label) =>
+                      popupCommand([option], {
+                        option: popupOptionId(option),
+                        label,
+                        inputs: option.fields.map(({ id }) => ({
+                          binding: id,
+                          source: 'entry',
+                        })),
+                      }),
+                    ),
+                  } as never,
+                  'visualBuilder',
+                );
+                assert.ok(
+                  buttons.status === 'drafted',
+                  JSON.stringify(buttons).slice(0, 900),
+                );
+                await service.approve(buttons.patchId);
+                await service.activate(buttons.patchId);
               },
               { compiledApplication: older as never },
             );
@@ -231,11 +285,39 @@ for (const [name, changed] of [
                 ),
                 /pending platform upgrade/u,
               );
-              const answer = await screen({
-                action: 'draft',
-                kind: 'declareEnginePart',
-                keep: 'yes',
-              });
+              const keep = () =>
+                screen({
+                  action: 'draft',
+                  kind: 'declareEnginePart',
+                  keep: 'yes',
+                });
+              if (changed) {
+                // No room for all: it says to take buttons off, and that goes.
+                assert.match(
+                  (await keep()).html,
+                  /There is no room on this page for .*Take buttons off it/u,
+                );
+                const option = await ownAct(service);
+                const button = option.existing.find(
+                  ({ label }) => label.text === OWN[0],
+                )!;
+                const off = await screen({
+                  action: 'draft',
+                  kind: 'addPopupActionRevision',
+                  popup: popupOptionId(option),
+                  contract: option.target.contractVersion,
+                  button: button.actionId,
+                  predecessor: button.revisionId,
+                  label: button.label.text,
+                  retire: 'yes',
+                });
+                assert.ok(off.statusCode < 400, off.html.slice(0, 2_000));
+                const taken = (await service.status()).patches.at(-1)!;
+                assert.equal(taken.state, 'drafted');
+                await service.approve(taken.patchId);
+                await service.activate(taken.patchId);
+              }
+              const answer = await keep();
               assert.ok(answer.statusCode < 400, answer.html.slice(0, 2_000));
               const { patches } = await service.status();
               const drafted = patches.at(-1)!;
@@ -266,6 +348,16 @@ for (const [name, changed] of [
           }
           // And back once: the version before, with its Tasks and what was kept.
           await customize(async (service) => {
+            // The act of its own buttons need not be shown to this person, so
+            // the design is asked for them.
+            if (changed)
+              assert.deepEqual(
+                (await ownAct(service)).existing
+                  .filter(({ status }) => status === 'active')
+                  .map(({ label }) => label.text),
+                OWN.slice(1),
+                'its own buttons are not the ones it left there',
+              );
             const status = await service.status();
             assert.ok(status.rollbackAvailable, JSON.stringify(status));
             await service.rollback();
@@ -302,10 +394,19 @@ test('the one change that goes ahead of a new version is that one alone', () => 
     page: 'northstar.app:surface.legal_entity_detail',
     show: true,
   };
-  assert.ok(onlyKeepsActs(authoredBefore, part));
+  const off = {
+    kind: 'addPopupActionRevision',
+    status: 'retired',
+    surface: PAGE,
+  };
+  for (const one of [part, off, { kind: 'changeSet', patches: [off, part] }])
+    assert.ok(onlyKeepsActs(authoredBefore, one), JSON.stringify(one));
   for (const other of [
     { ...part, show: false },
     { ...part, page: 'northstar.app:surface.item_detail' },
+    { ...off, status: 'active' },
+    { ...off, surface: 'northstar.app:surface.item_detail' },
+    { kind: 'changeSet', patches: [off, { ...off, status: 'active' }] },
     { kind: 'changeSet', patches: [part, { kind: 'addField' }] },
     { kind: 'changeSet', patches: [] },
   ])

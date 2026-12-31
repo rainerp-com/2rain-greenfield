@@ -389,7 +389,7 @@
     {
       "name": "kc1-open-in-sign-in",
       "claim": "Asking by kind stays closed in the real sign-in until it is opened.",
-      "file": "db/migrations/0407_bill_first.sql",
+      "file": "db/migrations/0416_stock_holds.sql",
       "original": "|| exists(@.losses) || exists(@.byKind) || exists(@.moments))",
       "replacement": "|| exists(@.losses) || exists(@.moments))",
       "test": {

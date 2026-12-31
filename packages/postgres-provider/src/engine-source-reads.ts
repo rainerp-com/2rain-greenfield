@@ -20,6 +20,7 @@ import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import type {
   EngineOnly,
   EngineSourceDeclaration,
+  ProvidedFigure,
 } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
@@ -33,6 +34,7 @@ import type {
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { CompanyDay } from './condition-sql.js';
+import type { StepEngine } from './step-engines.js';
 
 export interface EngineReadAt {
   readonly client: PoolClient;
@@ -72,6 +74,9 @@ export interface EngineShownAt {
   readonly company: string;
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
+  /** BANK-MATCH-1: the acts this process serves, by their kind in the catalogue:
+   * a column that says what an act would find on a row is told by that act. */
+  readonly acts?: (kind: string) => Pick<StepEngine, 'tells'> | null;
 }
 export interface EnginePrepareAsk
   extends
@@ -128,6 +133,10 @@ export type EngineRelation =
       /** It could not tell all: a part of it goes by what is not this person's
        * to see. That is said, never what. */
       readonly partly?: true;
+      /** It was read in portions before the block opened its snapshot, for as
+       * long as so many took: the block's own time starts after it, so a large
+       * company gets its whole list and no refusal. */
+      readonly ownTime?: true;
       /** The only row there is, and exactly what was typed: it may open at once. */
       readonly sure?: true;
       /** Of `partIds`, those that could not be read just now. The rows of the
@@ -146,7 +155,9 @@ export type EngineRelation =
   /** More than the declared limit. Nothing of it is told. */
   | { readonly kind: 'tooMany' }
   /** BOOKS-REPORT-1: nothing of it is told: the engine keeps nothing here yet,
-   * or its own gate says no; with `why`, in the engine's own words. */
+   * or its own gate says no; with `why`, in the engine's own words. Every block
+   * shows them as they are, and it is then no missing right: they name nothing
+   * that this person may not read. */
   | { readonly kind: 'refused'; readonly why?: string };
 
 /**
@@ -215,6 +226,14 @@ export interface EngineRecordAt {
   };
 }
 
+export interface EngineTold {
+  /** The same for the same row in every read. */
+  readonly rowId: string;
+  readonly title: string;
+  readonly words: string;
+  /** Since when, ISO. */
+  readonly since: string;
+}
 export interface EngineSourceReader {
   readonly provider: string;
   /** The sources `record` answers for. */
@@ -273,6 +292,12 @@ export interface EngineSourceReader {
     ask: EngineShownAt & { readonly sourceId: string },
     partId: string,
   ): Promise<number | null>;
+  /** BANK-LINK-1: the rows of a source that this person is told of now, for one that
+   * says so (`registerTellingSource`), asked as this person. Null: not theirs. */
+  tells?(
+    at: EngineShownAt,
+    sourceId: string,
+  ): Promise<readonly EngineTold[] | null>;
   /** The columns that are known for one page only, for the rows of a page. It
    * is asked after the snapshot is closed, and reads as this person. */
   shown?(
@@ -290,6 +315,7 @@ const HALVES = [
   'source',
   'prepare',
   'count',
+  'tells',
   'shown',
   'record',
 ] as const;
@@ -320,6 +346,41 @@ export function engineSourceReader(provider: string): EngineSourceReader {
     throw new Error(`Engine source provider ${provider} has no reader`);
   return reader;
 }
+
+/** A figure that is known for shown records only, and what stands beside it. No
+ * other value the reader gives is told. */
+export async function shownFigureValues(
+  at: EngineShownAt,
+  figure: ProvidedFigure,
+  records: Parameters<NonNullable<EngineSourceReader['shownFigure']>>[2],
+): Promise<ReadonlyMap<string, EngineRow>> {
+  const reader = engineSourceReader(figure.provider);
+  const named = new Set([
+    figure.figureId,
+    ...(figure.beside ?? []).map(({ columnId }) => columnId),
+  ]);
+  const found = new Map<string, EngineRow>();
+  // More may be asked than this figure is read for at once.
+  const most = figure.limits.page ?? records.length;
+  for (let from = 0; from < records.length; from += most)
+    for (const [recordId, row] of await reader.shownFigure!(
+      at,
+      figure.figureId,
+      records.slice(from, from + most),
+    ))
+      found.set(
+        recordId,
+        Object.fromEntries(Object.entries(row).filter(([id]) => named.has(id))),
+      );
+  return found;
+}
+
+/** CHAT-BLOCK-1: whether rows can be asked of this engine at all. One whose
+ * rows are live at a door of its own has no reader, and then only that door. */
+export const givesRows = (provider: string): boolean => {
+  const reader = readers.get(provider);
+  return Boolean(reader?.source ?? reader?.prepare);
+};
 
 /** Whether an engine registered an answer of its own about one record; any other
  * source is read like a list, narrowed to the record. */

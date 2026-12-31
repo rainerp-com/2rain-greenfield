@@ -490,7 +490,12 @@ export function recordCodeEngines({
             ],
             starts: {},
             choices: { to: choices },
-            hints: ['Not in the list? Type a part of its name and search.'],
+            hints: [
+              {
+                ask: 'to',
+                says: 'Not in the list? Type a part of its name and search.',
+              },
+            ],
             problem: null,
           };
         }

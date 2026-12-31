@@ -375,7 +375,7 @@ test(
                 ).html;
               assert.match(
                 await asked(),
-                /name="ask:sentOn" required value="\d{4}-\d{2}-\d{2}"/u,
+                /name="ask:sentOn"[^>]* required value="\d{4}-\d{2}-\d{2}"/u,
               );
               // Test only: no released path removes a calendar.
               await pool.query(
@@ -386,7 +386,10 @@ test(
                 scope,
               );
               const own = await asked();
-              assert.match(own, /name="ask:sentOn" required value=""/u);
+              assert.match(
+                own,
+                /name="ask:sentOn"[^>]* required [^>]*value=""/u,
+              );
               assert.match(own, /By UTC it is \d{4}-\d{2}-\d{2} now/u);
               assert.equal(await mark(adopted, '2026-01-10'), 'succeeded');
               assert.match(

@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "BANK-LINES-1",
+  "entries": [
+    {
+      "name": "bl1-found-again-under-the-lock",
+      "claim": "What was found is found again under the lock of the account (once only; silent harm: two people with one file bring every line twice, or a line of somebody else is doubled).",
+      "file": "db/migrations/0426_bank_lines.sql",
+      "original": "  IF args->>'expectedPlan' IS DISTINCT FROM",
+      "replacement": "  IF false AND args->>'expectedPlan' IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "two people bring one file at once: it comes in once",
+          "expected": "bank.linesChanged"
+        }
+      ]
+    },
+    {
+      "name": "bl1-held-line-stays",
+      "claim": "A line that a reconciliation holds is not withdrawn (money; silent harm: a finished reconciliation stands on lines that are gone).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF bound > 0 THEN RAISE",
+      "replacement": "  IF false AND bound > 0 THEN RAISE",
+      "test": {
+        "files": ["test/postgres/bank-lines-reconciled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines-reconciled.test.ts",
+          "name": "it takes the lines of its days, and needs no line typed; a late one comes in and the next start asks",
+          "expected": "bank.linesBound"
+        }
+      ]
+    },
+    {
+      "name": "bl1-balances-of-a-file",
+      "claim": "The balances of a file agree with all its lines (money; silent harm: a line that was misread is kept).",
+      "file": "db/migrations/0426_bank_lines.sql",
+      "original": "  IF closing - opening <> total THEN",
+      "replacement": "  IF false AND closing - opening <> total THEN",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "the balances of a file have to agree with its lines, also with those that stand",
+          "expected": "bank.statementDoesNotAddUp"
+        }
+      ]
+    },
+    {
+      "name": "bl1-late-lines-are-asked",
+      "claim": "Lines of finished days that came later are asked at the next start (money; silent harm: the account is off for good and nobody is told why).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF NOT args ? 'late' AND EXISTS",
+      "replacement": "  IF false AND NOT args ? 'late' AND EXISTS",
+      "test": {
+        "files": ["test/postgres/bank-lines-reconciled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines-reconciled.test.ts",
+          "name": "it takes the lines of its days, and needs no line typed; a late one comes in and the next start asks",
+          "expected": "bank.lateLines"
+        }
+      ]
+    },
+    {
+      "name": "bl1-alike-at-an-edge",
+      "claim": "A line alike on the day where one file ends and the next begins is asked (money; silent harm: a second real line is dropped).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "          WHEN k.line_id IS NOT NULL AND NOT EXISTS (SELECT FROM edges g WHERE g.day = c.day) THEN 'here'",
+      "replacement": "          WHEN k.line_id IS NOT NULL THEN 'here'",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "where one file ends and the next begins, a line alike is asked, each by itself",
+          "expected": "askAgain"
+        }
+      ]
+    },
+    {
+      "name": "bl1-company-of-the-lines",
+      "claim": "Who has the right in another company alone is told no line of this one (company separation).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text, NULL::text, NULL::text",
+      "replacement": "  IF false AND NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text, NULL::text, NULL::text",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "an account of what is owed takes lines once the company says so; another company sees nothing",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bl1-never-twice-on-take-back",
+      "claim": "Taking a file back does not put a line up again beside the same line that a later file brought (money; silent harm: one payment stands twice).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF later IS NOT NULL THEN RAISE",
+      "replacement": "  IF false AND later IS NOT NULL THEN RAISE",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "taking a file back never puts a line there twice: the later file that brought it goes first",
+          "expected": "bank.importCameAgain"
+        }
+      ]
+    }
+  ]
+}

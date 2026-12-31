@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { calledAct } from '../helpers/books-act-press.js';
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { companyToday } from '../helpers/owner-clicks-journey.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
@@ -68,7 +69,7 @@ test("customers' money reaches the bank in one deposit, is undone and banked aga
     assert.deepEqual(await depositPage(o, page), waits);
     const reviewed = await depositPayments(o, cheques, '75');
     assert.equal(reviewed['Bank account'], BANK);
-    assert.equal(reviewed['Deposit total you expect'], 'CAD 75.00');
+    assert.equal(reviewed['Total of the deposit'], 'CAD 75.00');
     assert.deepEqual(
       await depositPage(o, page),
       {
@@ -81,7 +82,7 @@ test("customers' money reaches the bank in one deposit, is undone and banked aga
 
     const undone = await voidDeposit(o, page);
     assert.match(
-      undone['Deposit journal entry number'] ?? '',
+      undone['Which deposit'] ?? '',
       /CAD 75\.00 leaves 1010 Bank and returns to undeposited funds; its 2 payments can be banked again/u,
     );
     assert.deepEqual(await depositPage(o, page), waits);
@@ -104,7 +105,7 @@ test("customers' money reaches the bank in one deposit, is undone and banked aga
     const both = [o, second];
     for (const one of both) await reviewDepositOf(one, cheques, '75');
     await Promise.all(
-      both.map((one) => one.pressRefused('Deposit receipts', false)),
+      both.map((one) => one.pressRefused(calledAct('depositReceipts'), false)),
     );
     const told = await Promise.all(both.map((one) => one.text()));
     assert.equal(

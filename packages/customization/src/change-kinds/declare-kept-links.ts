@@ -77,7 +77,7 @@ export const keptLinksKind = defineChangeKind({
   drafter: {
     input: KeptLinksPatch,
     guidance:
-      'Use declareKeptLinks when a record type people choose from must be able to end without its old work ("a labour type is no longer offered", "a course we no longer give"). Archiving a record of the type is then allowed while the records behind the listed links still name it; those keep it, with its name and what they read from it, and can still be edited, and nobody can choose it for a new one. Restore offers it again. links is the whole list of listed link IDs that stay; an empty list takes the rule off. Publishing adds no permissions and archives nothing by itself.',
+      'Use declareKeptLinks when a record type people choose from must be able to end without its old work ("a labour type is no longer offered"). Archiving a record of the type is then allowed while the records behind the listed links still name it; those keep it, with its name and what they read from it, and can still be edited, and nobody can choose it for a new one. Restore offers it again. links is the whole list of listed link IDs that stay; an empty list takes the rule off. Publishing adds no permissions and archives nothing by itself.',
     examples: [
       {
         kind: 'declareKeptLinks',

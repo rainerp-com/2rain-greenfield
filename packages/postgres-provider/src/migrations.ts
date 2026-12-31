@@ -329,6 +329,13 @@ export async function runMigrations(
         [migration.name, migration.checksum],
       );
     }
+    // A right on the database itself is not in a backup of one database: a copy
+    // that was put back gets it here, as a fresh installation in its migration.
+    const { rows } = await client.query<{ there: boolean }>(
+      "SELECT to_regprocedure('north_star_internal.database_rights()') IS NOT NULL AS there",
+    );
+    if (rows[0]?.there)
+      await client.query('SELECT north_star_internal.database_rights()');
 
     await client.query('COMMIT');
     return {

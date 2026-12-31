@@ -157,7 +157,7 @@ test('the formula editor refuses with sentences an owner can act on', () => {
     /There is no field named “Hourz”\. You can use \[Customer discount\], \[Revenue\]/u,
   );
   assert.equal(refused('min([Hours], 8'), 'Expected “)” at the end.');
-  assert.equal(refused('min([Hours])'), 'min() takes 2 values.');
+  assert.equal(refused('min([Hours])'), 'min() takes 2 values or more.');
   assert.equal(
     refused('round([Hours], 2, nearest)'),
     'round() rounds half_even, half_up, up or down at character 19.',
@@ -166,7 +166,7 @@ test('the formula editor refuses with sentences an owner can act on', () => {
     refused('if([Hours], 1, 2)'),
     /A condition compares two values with =, <>, <, <=, > or >=/u,
   );
-  assert.match(refused('sqrt([Hours])'), /“sqrt” is not a function/u);
+  assert.match(refused('cbrt([Hours])'), /“cbrt” is not a function/u);
   assert.equal(
     refused('[Hours] $ 2'),
     '“$” at character 9 is not part of a formula.',
@@ -563,7 +563,8 @@ test('S1: a quotient inside a larger calculation under a round is refused, never
     formulaMember([
       CONTRACT,
       'Commission rate',
-      'round([Revenue] / [Cost] * 100, 2, half_even)',
+      // Rounded to four places by its own word, then once more.
+      'round(divide([Revenue], [Cost], 4) * 100, 2, half_even)',
     ]),
   ]);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
@@ -577,6 +578,30 @@ test('S1: a quotient inside a larger calculation under a round is refused, never
     (result as { message: string }).message,
     /A rounding is applied once: round the division itself/u,
   );
+});
+
+// FORMULAS-1: written with a plain /, it keeps the exact fraction instead.
+test('S1: a quotient inside a larger calculation under a round is exact until that round', () => {
+  const formula = 'round([Revenue] / [Cost] * 100, 2, half_even)';
+  const applied = applyCalculations([
+    CURRENCY_CREATE_ONLY,
+    formulaMember([CONTRACT, 'Commission rate', formula]),
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const result = bind((applied as { authored: Authored }).authored);
+  assert.equal(result.status, 'bound', JSON.stringify(result));
+  const parsed = parseFormula(formula, HEADER_PICKER);
+  assert.ok(parsed.status === 'parsed');
+  const of = (revenue: string, cost: string) =>
+    previewFormula(
+      parsed.term,
+      { precision: 18, scale: 2 },
+      { [h('revenue')]: revenue, [h('cost')]: cost },
+    );
+  // 0.125 and 0.375 are ties, to the even side.
+  assert.deepEqual(of('1', '800'), { status: 'value', value: '0.12' });
+  assert.deepEqual(of('3', '800'), { status: 'value', value: '0.38' });
+  assert.deepEqual(of('1', '3'), { status: 'value', value: '33.33' });
 });
 
 // A total of the lines' rental net, and a derived total over it:
@@ -718,7 +743,7 @@ test('L3: every term prints to text that re-reads to the same term (hours stay h
     formulaText(terms[0]!, picker),
     'duration([Start], [End], hours, 2, up)',
   );
-  assert.equal(formulaText(terms[1]!, picker), 'days([Start], [End])');
+  assert.equal(formulaText(terms[1]!, picker), 'days([End], [Start])');
 });
 
 test('a leading minus negates any value: -[Margin] is -1 x [Margin]', () => {

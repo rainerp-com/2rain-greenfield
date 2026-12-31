@@ -8,6 +8,7 @@
  * July, and the page says so. A day that cannot be is refused in its box, with
  * all that was typed; an ordinary day changes nothing.
  */
+import { readFileTables } from '../../packages/runtime/src/file-table.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -409,6 +410,57 @@ void test(
               text,
             );
             assert.ok(!text.toLowerCase().includes('south'), 'another year');
+            // EXCEL-OUT-1: the same report as an Excel file, read back: the
+            // figure is a number, the business date a date, and the file has
+            // its own receipt.
+            const excel = async (html: string) => {
+              const answer = await fetch(link(html, 'Export Excel'), {
+                headers: { cookie: 'northstar-demo-actor=manager' },
+              });
+              const bytes = Buffer.from(await answer.arrayBuffer());
+              assert.equal(answer.status, 200, bytes.toString().slice(0, 400));
+              assert.match(
+                answer.headers.get('content-type') ?? '',
+                /spreadsheetml/u,
+              );
+              const [data, about] = readFileTables(bytes, 'xlsx').tables;
+              return {
+                cells: data!.rows.flatMap((row) => row.cells),
+                rows: data!.rows.map((row) =>
+                  row.cells.map((cell) =>
+                    cell.kind === 'empty'
+                      ? ''
+                      : cell.kind === 'date'
+                        ? cell.iso
+                        : cell.kind === 'boolean'
+                          ? String(cell.value)
+                          : cell.text,
+                  ),
+                ),
+                about: JSON.stringify(about!.rows),
+              };
+            };
+            const receipts = async () =>
+              (
+                await w.pool.query<{ n: string }>(
+                  "SELECT count(*)::text AS n FROM platform.trust_action_invocations WHERE action_id='northstar.runtime:action.issue_report_csv'",
+                )
+              ).rows[0]!.n;
+            const issued = Number(await receipts());
+            const grouped = await excel(page.html);
+            assert.equal(grouped.rows.length, lines.filter(Boolean).length);
+            const groupRow = grouped.rows.find(
+              (row) => row[0] === 'Group' && row.includes('north'),
+            );
+            assert.ok(groupRow, JSON.stringify(grouped.rows.slice(0, 4)));
+            assert.ok(
+              grouped.cells.some(
+                (cell) => cell.kind === 'number' && cell.text === '2',
+              ),
+            );
+            assert.ok(grouped.cells.some((cell) => cell.kind === 'date'));
+            assert.match(grouped.about, /Business date/u);
+            assert.equal(Number(await receipts()), issued + 1);
             // The figure "2" of North opens its two trips, and says the days.
             const north = />north<\/td><td[^>]*><a\b[^>]*href="([^"]+)"/u.exec(
               second.html + page.html,
@@ -433,6 +485,23 @@ void test(
             assert.match(rows, /"2026-01-01","2026-12-31"/u);
             assert.match(rows, /It was moved to 2026-01-01/u);
             assert.match(rows, /970\.00/u);
+            const source = await excel(cash.html);
+            assert.equal(
+              source.rows.length,
+              rows.trimEnd().split('\r\n').length,
+            );
+            assert.ok(
+              source.cells.some(
+                (cell) => cell.kind === 'number' && cell.text === '970',
+              ),
+              JSON.stringify(source.rows),
+            );
+            assert.ok(
+              source.cells.some(
+                (cell) => cell.kind === 'date' && cell.iso === '2026-12-31',
+              ),
+            );
+            assert.match(source.about, /It was moved to 2026-01-01/u);
           },
         );
 

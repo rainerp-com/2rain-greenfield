@@ -26,6 +26,7 @@ import {
 } from '../../packages/canonical-model/src/source-report.js';
 import type { SourceReportRow } from '../../packages/canonical-model/src/source-report-read.js';
 import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
+import { createWorkflowAnswers } from '../../packages/postgres-provider/src/workflow-answers.js';
 import { runSourceReport } from '../../packages/postgres-provider/src/source-report-run.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -36,7 +37,8 @@ const AT_ONCE = 6;
 const figuresOf = ({ columns }: ProvidedSource) => [
   ROWS_COLUMN,
   ...columns
-    .filter((c) => c.adds)
+    // Worked out for one page only: no report may name it.
+    .filter((c) => c.adds && c.known !== 'shown')
     .slice(0, 5)
     .map((c) => c.columnId),
 ];
@@ -149,6 +151,17 @@ export async function everyColumnToldTruly({
     user: 'north_star_runtime',
     max: AT_ONCE,
   });
+  // What waits for a person is read through the answers of a server, which are
+  // found by its pool; these reports have a pool of their own.
+  createWorkflowAnswers({
+    pool: read,
+    operations: runtime.operationGateway,
+    mediation: runtime.operationMediation,
+    queries: runtime.queryGateway,
+    readStep: () => Promise.resolve(null),
+    mayReadEngine: () => Promise.resolve(true),
+    mayReadThen: () => Promise.resolve(true),
+  });
   try {
     return await everyColumn();
   } finally {
@@ -201,6 +214,8 @@ export async function everyColumnToldTruly({
       const ways = new Set<string>();
       const asked = source.columns.filter((c) => {
         if (isFigureColumn(c)) return false;
+        // Worked out for one page only: no report may name it.
+        if (c.known === 'shown') return false;
         if (!sources.ofCompany(sourceId)) return true;
         const way = recordColumnPath(c.columnId).via.join(' ');
         return !ways.has(way) && Boolean(ways.add(way));

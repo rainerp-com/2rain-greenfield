@@ -27,6 +27,47 @@ export interface ApprovalBlocked {
   readonly names?: readonly string[];
 }
 
+/** APPROVAL-STEPS-1: one step of an action as the record is now. */
+export interface ApprovalStepTold {
+  readonly step: number;
+  /** Steps of one round are asked at the same time. */
+  readonly round: number;
+  /** The staff role's name; null: the owner. */
+  readonly who: string | null;
+  /** The reader may not see what this step goes by: nothing of it is told, and
+   * its state only once there is a request. */
+  readonly hidden?: true;
+  /**
+   * `yes`: approved and it counts. `waits`: asked now. `sentBack`: declined.
+   * `lapsed`: approved by somebody who no longer counts. `askAgain`: what it
+   * covers changed since. `toAsk`: nobody asked yet. `next`: after the others.
+   */
+  readonly state?:
+    | 'askAgain'
+    | 'lapsed'
+    | 'next'
+    | 'notNeeded'
+    | 'sentBack'
+    | 'toAsk'
+    | 'waits'
+    | 'yes';
+  readonly by?: string;
+  readonly at?: string;
+  readonly reason?: string;
+  /** Who can answer it now, and whether nobody can. */
+  readonly deciders?: readonly string[];
+  readonly nobody?: true;
+  readonly because?: 'always' | 'holds' | 'unknown' | 'not';
+  readonly words?: string;
+  readonly unknown?: readonly string[];
+  readonly values?: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly shown: string;
+  }[];
+  readonly only?: true;
+}
+
 export interface RecordApprovalRequest {
   readonly approvalId: string;
   readonly kind: 'move' | 'change';
@@ -71,6 +112,22 @@ export interface RecordApprovalRequest {
     readonly over?: readonly LineOver[];
     /** How many they are, to whoever is not shown them. */
     readonly overCount?: number;
+    /** APPROVAL-STEPS-1: a step asked by a condition of the design. What
+     * follows is absent for whoever may not see what it goes by. */
+    readonly inOrder?: true;
+    readonly because?: 'always' | 'holds' | 'unknown' | 'not';
+    /** The condition, in words. */
+    readonly words?: string;
+    /** What it read when this was asked. */
+    readonly values?: readonly {
+      readonly key: string;
+      readonly label: string;
+      readonly shown: string;
+    }[];
+    /** What cannot be told. */
+    readonly unknown?: readonly string[];
+    /** This yes stays when something else changes. */
+    readonly only?: true;
   };
   /** APPROVED-AMOUNT-1: the approval stands, and the amount is another one now:
    * this one (null: none). Said only to who is shown the amount. */
@@ -79,9 +136,10 @@ export interface RecordApprovalRequest {
   readonly amountHidden?: true;
   /**
    * Why, when it is not their right: `missing`: the record has no such amount
-   * now; `unavailable`: reading it failed, which concerns this request only.
+   * now; `unavailable`: reading it failed, which concerns this request only;
+   * `otherForm`: the approval goes by something else since this was asked.
    */
-  readonly amountUnread?: 'missing' | 'unavailable';
+  readonly amountUnread?: 'missing' | 'otherForm' | 'unavailable';
   /** The reader could decide it, but had a part in another step of it. */
   readonly viewerDecidedBefore?: true;
   /** Then: the step somebody else gives in their place, and who could now. */
@@ -91,7 +149,11 @@ export interface RecordApprovalRequest {
   };
   /** One person gave this step and another of the same approval. */
   readonly gaveMoreSteps?: true;
-  readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
+  /** `WITHDRAWN` (APPROVAL-STEPS-1): asked again for another version, asked no
+   * more, or the record changed its stage; it waits for nobody. */
+  readonly status:
+    'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED' | 'WITHDRAWN';
+  readonly decidedAt?: string;
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
   /**
@@ -378,10 +440,12 @@ export interface RecordApprovalGateway {
     describe?: DescribeStepDraft,
   ): Promise<string>;
   /** `except`: these are told elsewhere, and nothing more of them is read. It
-   * may still be on its way: what waits is looked for meanwhile. */
+   * may still be on its way: what waits is looked for meanwhile.
+   * `only`: the one request asked for; nothing of the others is read. */
   worklist(
     view: RequestRuntimeView,
     except?: ReadonlySet<string> | Promise<ReadonlySet<string>>,
+    only?: string,
   ): Promise<readonly RecordApprovalRequest[]>;
   history(
     view: RequestRuntimeView,
@@ -442,6 +506,15 @@ export interface RecordApprovalGateway {
     recordId: string,
     companyId?: string | null,
   ): Promise<number | null | undefined>;
+  /** APPROVAL-STEPS-1: the steps of an action by conditions, in order, for who
+   * may press it or is told its requests; undefined to anybody else, and where
+   * the record is in another stage. */
+  stepsOf?(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    companyId?: string | null,
+  ): Promise<readonly ApprovalStepTold[] | undefined>;
   /**
    * BILL-CONTROL-1: the lines of the record that are over a limit now, for
    * whoever may press the action; without `rows` for a person who may not read
@@ -460,6 +533,9 @@ export interface RecordApprovalGateway {
 /** APPROVE-BY-AMOUNT-1: said to an approver who may not see the amount. */
 export const APPROVAL_AMOUNT_HIDDEN_SENTENCE =
   'You may not see the amount of this record, and this approval goes by the amount, so you cannot approve it. You can decline it, or somebody who may see the amount approves it. To change this, the owner adds the permission to read the record and its lines to your staff role in Customize, and then gives you that role again.';
+/** APPROVAL-STEPS-1: the same of any other value a step goes by. */
+export const APPROVAL_STEP_HIDDEN_SENTENCE =
+  'This step goes by something you may not see, so you cannot approve it. Somebody who may see it approves it. To change this, the owner adds the permission to read it to your staff role in Customize, and then gives you that role again.';
 /** The amount was emptied after the request, or can no longer be worked out. */
 export const APPROVAL_AMOUNT_MISSING_SENTENCE =
   'The amount of this record is missing or cannot be worked out now, so nobody can approve it. Fill in the missing price or amount and ask for the approval again.';
@@ -467,14 +543,26 @@ export const APPROVAL_AMOUNT_MISSING_SENTENCE =
 export const APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE =
   'The amount of this record could not be read just now, so this request cannot be approved. Try again in a moment. A record with more than a thousand lines cannot be read at once: split it into smaller ones and ask again.';
 
+/** The company changed what the approval goes by; nobody is told what it was. */
+export const APPROVAL_OTHER_FORM_SENTENCE =
+  'The approval went by something else when this was asked. What that was is not shown, and nobody can approve it any more. Ask for the approval again.';
+
 /** Why this person is offered no Approve for the amount, or null. */
 export function approvalAmountSentence(
   request: Pick<
     RecordApprovalRequest,
-    'amountHidden' | 'amountUnread' | 'status'
+    'amountHidden' | 'amountStep' | 'amountUnread' | 'status'
   >,
 ): string | null {
   if (!request.amountHidden) return null;
+  if (request.amountUnread === 'otherForm')
+    return `${APPROVAL_OTHER_FORM_SENTENCE}${request.status === 'PENDING' ? ' You can send it back.' : ''}`;
+  if (request.amountStep?.inOrder)
+    return `${
+      request.amountUnread
+        ? 'What this step goes by could not be read just now, so you cannot approve it. Try again in a moment.'
+        : APPROVAL_STEP_HIDDEN_SENTENCE
+    }${request.status === 'PENDING' ? ' You can send it back.' : ''}`;
   if (!request.amountUnread) return APPROVAL_AMOUNT_HIDDEN_SENTENCE;
   const why =
     request.amountUnread === 'missing'

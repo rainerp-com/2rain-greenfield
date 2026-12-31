@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "packet": "TOTALS-LINE-1",
+  "entries": [
+    {
+      "name": "totals-line-own-records-only",
+      "claim": "Who sees only their own records opens a figure worked out over those alone, and no other record is listed.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  for (const own of plan.own ?? [])\n    conditions.push(ownRecordsPredicate(plan.lines, own, values, line));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/totals-line.test.ts"],
+        "namePattern": "TOTALS-LINE-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-line.test.ts",
+          "name": "Ben opens his own figure and his own list",
+          "expected": "'Not shown'"
+        }
+      ]
+    },
+    {
+      "name": "totals-line-total-of-totals-closed",
+      "claim": "A total that adds up totals of records a person sees only their own of stays withheld when it is opened.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "          readsOthersRecords(own, outer, total.lineEntityId) &&\n          !(\n            total.aggregandTotal &&\n            readsOthersRecords(own, outer, total.aggregandTotal.lineEntityId)\n          )\n",
+      "replacement": "          true\n",
+      "test": {
+        "files": ["test/postgres/totals-line.test.ts"],
+        "namePattern": "TOTALS-LINE-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-line.test.ts",
+          "name": "a total of such totals stays closed to him",
+          "expected": "200"
+        }
+      ]
+    },
+    {
+      "name": "totals-line-withheld-tells-nothing",
+      "claim": "Who may not read a total is told no figure, no name and no count by opening it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    return { kind: 'withheld' };\n",
+      "replacement": "    return { kind: 'several', own: [] };\n",
+      "test": {
+        "files": ["test/postgres/totals-line.test.ts"],
+        "namePattern": "TOTALS-LINE-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-line.test.ts",
+          "name": "no figure, no name and no count without the right",
+          "expected": "200"
+        },
+        {
+          "file": "test/postgres/totals-line.test.ts",
+          "name": "a total of such totals stays closed to him",
+          "expected": "200"
+        }
+      ]
+    }
+  ]
+}

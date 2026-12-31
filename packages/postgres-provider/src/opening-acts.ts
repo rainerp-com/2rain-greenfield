@@ -19,6 +19,7 @@ import {
 } from '../../runtime/src/list-behavior/index.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { recordsNamed } from '../../runtime/src/named-records.js';
+import { partnersOf } from '../../runtime/src/partner-codes.js';
 import {
   scannedText,
   scannedThing,
@@ -399,14 +400,26 @@ export function countLineEngine(
       const numbered = (label: string, number?: string | null) =>
         [label, number].filter(Boolean).join(', ');
       if (it) offer(what, numbered(it.label, thing!.trackingNumber));
+      // PARTNER-CODES-1: whose codes: the partner its own record names.
+      const named = looked
+        ? await partnersOf(
+            { view, company, queries },
+            { entityId: own.entityId, recordId: own.recordId },
+          )
+        : [];
       if (looked)
         for (const one of (
-          await recordsNamed({ view, company, queries, codes }, looked)
+          await recordsNamed({ view, company, queries, codes, named }, looked)
         ).records)
           if (types.includes(one.entityId))
             offer(
               scannedText(one),
-              numbered(one.label ?? 'without a name', one.trackingNumber),
+              [
+                numbered(one.label ?? 'without a name', one.trackingNumber),
+                one.said,
+              ]
+                .filter(Boolean)
+                .join(', '),
             );
       for (const type of types)
         for (const one of await recordChoices(
@@ -416,6 +429,8 @@ export function countLineEngine(
           looked ? [looked] : [],
           [],
           company,
+          undefined,
+          named,
         ))
           offer(one.id, one.label);
       return {
@@ -426,7 +441,12 @@ export function countLineEngine(
           what: offered,
           where: fits.map((one) => ({ id: one.field, label: one.label })),
         },
-        hints: ['Not in the list? Scan it, or type a part of its name.'],
+        hints: [
+          {
+            ask: 'what',
+            says: 'Not in the list? Scan it, or type a part of its name.',
+          },
+        ],
         problem:
           filled && it
             ? 'The line has several boxes for it. Choose one.'

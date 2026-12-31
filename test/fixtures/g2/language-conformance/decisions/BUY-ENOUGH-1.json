@@ -1,0 +1,18 @@
+{
+  "packet": "BUY-ENOUGH-1",
+  "rationale": {
+    "unobserved": "BUY-ENOUGH-1: what is enough of an item (`list.ordersInto.enough`) is written only by declareBuyingOrders where a company names its numbers; no coverage sample binds it. test/unit/enough-customize.test.ts declares it with and without its optional parts and takes it off; test/unit/enough.test.ts and test/postgres/buy-enough.test.ts use it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.neededOn.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.sizes.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.sizes[].item.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.sizes[].pack.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.sizes[].smallest.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.sizes[].supplier.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.spare.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.spare.item.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.enough.usedDays.$presence"
+  ]
+}

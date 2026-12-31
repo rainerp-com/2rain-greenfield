@@ -8,6 +8,8 @@ import {
   type StartingCurrency,
   startingValues,
   startsByPlaces,
+  startingEvidence,
+  type CompiledMemory,
   type CompiledStartingValue,
   type DeclaredPrices,
   type StartingPrices,
@@ -19,6 +21,7 @@ import {
   textOfPayment,
   holdsAnId,
   linkIsMoreThanAName,
+  memoriesInOrder,
   moreThanAName,
   startingLinksInOrder,
 } from './link-start.js';
@@ -44,6 +47,15 @@ import {
   type TemporalRead,
   type TemporalValue,
 } from './date-maths.js';
+import {
+  denominatorOf,
+  dividedBy,
+  negated,
+  plus,
+  roundedTo as roundedOnce,
+  times,
+  type ExactNumber,
+} from './exact-fraction.js';
 import { withoutTrailing } from './linear-text.js';
 import { comparesDateTimes } from './formula-validation-bindings.js';
 import { documentGenerationsOf } from './document-generation.js';
@@ -63,7 +75,14 @@ import {
   conditionOperands,
   countDays,
   DAY_COUNT_TYPE,
+  declaresFunctions,
+  compareExact,
+  comparisonHolds,
   evaluateCondition,
+  formulaChildren,
+  isFormulaTerm,
+  parseFormulaTerm,
+  termUsesFunctions,
   parseCalculationTerm,
   parseCalendarCount,
   parseDayCount,
@@ -76,12 +95,31 @@ import type {
   DerivedCondition,
 } from './line-totals-schema.js';
 import {
+  MAXIMUM_FORMULA_TEXT,
+  workOut,
+  writtenDay,
+  type FormulaFault,
+  type FormulaFunction,
+  type FormulaType,
+  type FormulaValue,
+} from './formula-functions.js';
+import {
+  CHOICE_IN_TEXT,
+  choiceRefusal,
+  formulaTyper,
+  TODAY_IN_STORED,
+} from './formula-types.js';
+import type { SavedDateTime } from './date-time-field.js';
+import { unicodeCaseFold } from './unicode-case-fold.js';
+import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
   MAXIMUM_DURATION_SCALE,
   MAXIMUM_QUOTIENT_SCALE,
   QUOTIENT_ROUNDINGS,
+  READ_AS,
   type DerivedArithmetic,
+  type ReadAs,
 } from './line-totals-schema.js';
 import {
   aggregateChildFieldIds,
@@ -116,7 +154,7 @@ import {
   MAXIMUM_WINDOW_SHIFT,
 } from './line-totals-schema.js';
 import {
-  FormulaValidationRuleDefinitionSchema,
+  ValidationPredicateDefinitionSchema,
   type VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
@@ -252,7 +290,10 @@ export interface CompiledDerivedField {
    * the fixed 1 and 0, and its value is a civil date or a whole logical
    * date-time. Absent for a decimal target, so slice-1 bytes are unchanged.
    */
-  readonly valueType?: 'date' | 'dateTime';
+  readonly valueType?: 'date' | 'dateTime' | 'text' | 'yesNo' | 'choice';
+  /** FORMULAS-1: the options of a choice it may fill, by ID. A text's
+   * `precision` is the most letters its field keeps. */
+  readonly options?: readonly string[];
   /**
    * UNIVERSAL-CALCULATIONS-2 ruling 3: the totals of the record's own lines
    * this stored formula reads. The runtime computes each at every save while
@@ -375,6 +416,8 @@ export interface CompiledDerivedTotal {
   readonly rounding: 'halfAwayFromZero';
   readonly expression: DerivedTerm;
   readonly absentAs?: Readonly<Record<string, string>>;
+  /** FORMULAS-1: what it gives, where that is no number. */
+  readonly valueType?: 'text' | 'yesNo' | 'date';
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -388,6 +431,8 @@ const exactKeys = (
   Object.keys(value).every(
     (key) => required.includes(key) || optional.includes(key),
   );
+const LOOKS_AT_ITSELF =
+  "A derived total reads its own record; a stored value can only read this record's own header.";
 const DECIMAL = /^(?:0|-?(?:[1-9]\d*(?:\.\d*[1-9])?|0\.\d*[1-9]))$/u;
 const ID =
   /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
@@ -396,9 +441,12 @@ const isId = (value: unknown): value is string =>
 const isScale = (value: unknown, maximum: number): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= maximum;
 
+const isReadAs = (value: unknown): value is ReadAs | undefined =>
+  value === undefined || (READ_AS as readonly unknown[]).includes(value);
+
 /** The one expression language; `null`: this is none. */
 export function parseTerm(value: unknown, depth = 0): DerivedTerm | null {
-  if (!isRecord(value) || depth > MAXIMUM_DERIVED_DEPTH) return null;
+  if (!isRecord(value) || depth >= MAXIMUM_DERIVED_DEPTH + 1) return null;
   // UNIVERSAL-CALCULATIONS-1: least, greatest, round, if/else, day counts.
   const calculation = parseCalculationTerm<DerivedTerm>(
     value,
@@ -408,26 +456,42 @@ export function parseTerm(value: unknown, depth = 0): DerivedTerm | null {
   );
   if (calculation !== undefined) return calculation;
   if (value.kind === 'dayCount') return parseDayCount(value, depth, parseTerm);
+  // FORMULAS-1: functions, cases, text, yes/no and written dates.
+  const formula = parseFormulaTerm<DerivedTerm>(
+    value,
+    depth,
+    parseTerm,
+    MAXIMUM_DERIVED_DEPTH,
+  );
+  if (formula !== undefined) return formula;
   if (value.kind === 'calendarCount')
     return parseCalendarCount(value, depth, parseTerm);
   // G16-LINKED-READS-S2: one hop to the line's own header.
   if (value.kind === 'path')
-    return exactKeys(value, ['kind', 'relationIds', 'fieldId']) &&
+    return exactKeys(value, ['kind', 'relationIds', 'fieldId'], ['as']) &&
       Array.isArray(value.relationIds) &&
       value.relationIds.length === 1 &&
       isId(value.relationIds[0]) &&
-      isId(value.fieldId)
+      isId(value.fieldId) &&
+      isReadAs(value.as)
       ? Object.freeze({
           kind: 'path',
           relationIds: Object.freeze([value.relationIds[0]]) as readonly [
             string,
           ],
           fieldId: value.fieldId,
+          ...(value.as ? { as: value.as } : {}),
         })
       : null;
   if (value.kind === 'field')
-    return exactKeys(value, ['kind', 'fieldId']) && isId(value.fieldId)
-      ? Object.freeze({ kind: 'field', fieldId: value.fieldId })
+    return exactKeys(value, ['kind', 'fieldId'], ['as']) &&
+      isId(value.fieldId) &&
+      isReadAs(value.as)
+      ? Object.freeze({
+          kind: 'field',
+          fieldId: value.fieldId,
+          ...(value.as ? { as: value.as } : {}),
+        })
       : null;
   if (value.kind === 'decimalLiteral')
     return exactKeys(value, ['kind', 'value']) &&
@@ -511,6 +575,14 @@ export function parseTerm(value: unknown, depth = 0): DerivedTerm | null {
     : null;
 }
 
+const VALUE_TYPES: readonly unknown[] = [
+  'date',
+  'dateTime',
+  'text',
+  'yesNo',
+  'choice',
+];
+
 /** The pinned `derivedFields` key, read exactly; `null` when malformed. */
 export function parseCompiledDerivedFields(
   value: unknown,
@@ -531,19 +603,27 @@ export function parseCompiledDerivedFields(
           'rounding',
           'scale',
         ],
-        ['absentAs', 'pricing', 'totals', 'valueType'],
+        ['absentAs', 'options', 'pricing', 'totals', 'valueType'],
       ) ||
       (entry.valueType !== undefined &&
-        ((entry.valueType !== 'date' && entry.valueType !== 'dateTime') ||
-          entry.precision !== 1 ||
+        (!VALUE_TYPES.includes(entry.valueType) ||
+          (entry.valueType !== 'text' && entry.precision !== 1) ||
           entry.scale !== 0)) ||
+      (entry.valueType === 'choice') !== (entry.options !== undefined) ||
+      (entry.options !== undefined &&
+        (!Array.isArray(entry.options) ||
+          !entry.options.length ||
+          !entry.options.every(isId))) ||
       (entry.classification !== 'INTERNAL' &&
         entry.classification !== 'PUBLIC') ||
       !isId(entry.fieldId) ||
       seen.has(entry.fieldId) ||
       !Number.isSafeInteger(entry.precision) ||
       Number(entry.precision) < 1 ||
-      Number(entry.precision) > MAXIMUM_ROLLUP_PRECISION ||
+      Number(entry.precision) >
+        (entry.valueType === 'text'
+          ? MAXIMUM_FORMULA_TEXT
+          : MAXIMUM_ROLLUP_PRECISION) ||
       !isScale(entry.scale, Number(entry.precision)) ||
       entry.rounding !==
         (entry.pricing === undefined ? 'halfAwayFromZero' : 'halfEven') ||
@@ -589,7 +669,14 @@ export function parseCompiledDerivedFields(
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
         ...(pricing ? { pricing } : {}),
         ...(entry.valueType
-          ? { valueType: entry.valueType as 'date' | 'dateTime' }
+          ? {
+              valueType: entry.valueType as NonNullable<
+                CompiledDerivedField['valueType']
+              >,
+            }
+          : {}),
+        ...(entry.options
+          ? { options: Object.freeze([...(entry.options as string[])]) }
           : {}),
         ...(totals ? { totals } : {}),
       }),
@@ -652,6 +739,8 @@ export function chainsDerivedFields(
   );
 }
 
+const SHOWN_TYPES: readonly unknown[] = ['text', 'yesNo', 'date'];
+
 /**
  * A get's pinned `derivedTotals` key, read exactly; `null` when malformed or
  * out of evaluation order. Every operand is one of the get's `rollupIds`, an
@@ -670,21 +759,33 @@ export function parseCompiledDerivedTotals(
       !exactKeys(
         entry,
         ['expression', 'fieldId', 'precision', 'rounding', 'scale'],
-        ['absentAs'],
+        ['absentAs', 'valueType'],
       ) ||
+      (entry.valueType !== undefined &&
+        (!SHOWN_TYPES.includes(entry.valueType) || entry.scale !== 0)) ||
       !isId(entry.fieldId) ||
       seen.has(entry.fieldId) ||
       rollupIds.has(entry.fieldId) ||
       !Number.isSafeInteger(entry.precision) ||
       Number(entry.precision) < 1 ||
-      Number(entry.precision) > MAXIMUM_ROLLUP_PRECISION ||
+      Number(entry.precision) >
+        (entry.valueType === 'text'
+          ? MAXIMUM_FORMULA_TEXT
+          : MAXIMUM_ROLLUP_PRECISION) ||
       !isScale(entry.scale, Number(entry.precision)) ||
       entry.rounding !== 'halfAwayFromZero'
     )
       return null;
     const expression = parseTerm(entry.expression, 1);
-    // X7: a derived total reads numbers only; date maths is a stored value's.
-    if (!expression || termHasDateMaths(expression)) return null;
+    // X7: a plain derived total reads numbers only; date maths is a stored
+    // value's, or (FORMULAS-1) that of a value about the day somebody looks.
+    if (
+      !expression ||
+      (termHasDateMaths(expression) &&
+        entry.valueType === undefined &&
+        !termUsesFunctions(expression))
+    )
+      return null;
     const absentAs = parseAbsentAs(entry.absentAs);
     if (absentAs === null) return null;
     seen.add(entry.fieldId);
@@ -696,6 +797,13 @@ export function parseCompiledDerivedTotals(
         rounding: 'halfAwayFromZero',
         expression,
         ...(absentAs ? { absentAs } : {}),
+        ...(entry.valueType
+          ? {
+              valueType: entry.valueType as NonNullable<
+                CompiledDerivedTotal['valueType']
+              >,
+            }
+          : {}),
       }),
     );
   }
@@ -1264,10 +1372,9 @@ const FILTER_FIELD_KINDS = new Set([
 function parseAggregateFilter(value: unknown): CompiledAggregateFilter | null {
   if (!isRecord(value) || !exactKeys(value, ['fields', 'predicate']))
     return null;
-  const predicate =
-    FormulaValidationRuleDefinitionSchema.shape.predicate.safeParse(
-      value.predicate,
-    );
+  const predicate = ValidationPredicateDefinitionSchema.safeParse(
+    value.predicate,
+  );
   if (!predicate.success || !isRecord(value.fields)) return null;
   const fields: Record<string, FormulaValidationFieldType> = {};
   for (const [fieldId, type] of Object.entries(value.fields)) {
@@ -1405,10 +1512,7 @@ function parseAggregateWindow(value: unknown): CompiledAggregateWindow | null {
 // The evaluator: the one rounding site
 // ---------------------------------------------------------------------------
 
-export interface Exact {
-  readonly coefficient: bigint;
-  readonly scale: number;
-}
+export type Exact = ExactNumber;
 
 export function exactOf(text: string): Exact | null {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text);
@@ -1429,6 +1533,7 @@ function align(value: Exact, scale: number): bigint {
  * The result is a coefficient AT the target scale.
  */
 export function roundHalfAwayFromZero(value: Exact, scale: number): bigint {
+  if (value.over !== undefined) return roundedOnce(value, scale);
   if (value.scale <= scale) return align(value, scale);
   const divisor = 10n ** BigInt(value.scale - scale);
   const negative = value.coefficient < 0n;
@@ -1454,8 +1559,10 @@ export function exactQuotient(
   if (right.coefficient === 0n) return null;
   // left/right = (lc / 10^ls) / (rc / 10^rs) = lc * 10^rs / (rc * 10^ls);
   // at `scale` digits the coefficient is that times 10^scale.
-  const numerator = left.coefficient * 10n ** BigInt(right.scale + scale);
-  const denominator = right.coefficient * 10n ** BigInt(left.scale);
+  const numerator =
+    left.coefficient * 10n ** BigInt(right.scale + scale) * (right.over ?? 1n);
+  const denominator =
+    right.coefficient * 10n ** BigInt(left.scale) * (left.over ?? 1n);
   const negative = numerator < 0n !== denominator < 0n;
   const n = numerator < 0n ? -numerator : numerator;
   const d = denominator < 0n ? -denominator : denominator;
@@ -1470,9 +1577,13 @@ export function exactQuotient(
         ? !negative
         : mode === 'floor'
           ? negative
-          : mode === 'halfAwayFromZero'
-            ? twice >= d
-            : twice > d || (twice === d && quotient % 2n === 1n);
+          : mode === 'awayFromZero'
+            ? true
+            : mode === 'towardZero'
+              ? false
+              : mode === 'halfAwayFromZero'
+                ? twice >= d
+                : twice > d || (twice === d && quotient % 2n === 1n);
     if (up) quotient += 1n;
   }
   return { coefficient: negative ? -quotient : quotient, scale };
@@ -1506,12 +1617,86 @@ export type DerivedOutcome =
       readonly value: TemporalValue;
       readonly coefficient: null;
     }
-  | { readonly kind: 'absent' }
+  | {
+      /** FORMULAS-1: a derived yes/no; a text or an option is a string. */
+      readonly kind: 'value';
+      readonly value: boolean;
+      readonly coefficient: null;
+    }
+  | {
+      readonly kind: 'absent';
+      /** FORMULAS-1: what went wrong; absent: a value it reads is empty. */
+      readonly why?: FormulaFault;
+    }
   | { readonly kind: 'overflow' }
   /** X7: a civil-day duration between date-times captured in two zones. */
   | { readonly kind: 'zoneMismatch' }
   /** BILLING-RULES-REDO-1: a priced line's rule inputs, refused by name. */
   | { readonly kind: 'pricingInvalid'; readonly reason: string };
+
+/** FORMULAS-1: under which key TODAY stands among the values: the day of the
+ * company, where a value is worked out when somebody looks. */
+export const TODAY_KEY = 'northstar.runtime:field.business_date';
+
+/** The division keeps every place a division can have: nobody asked for fewer. */
+const isWhole = (term: Extract<DerivedTerm, { kind: 'arithmetic' }>): boolean =>
+  term.scale === MAXIMUM_QUOTIENT_SCALE;
+
+/** Two worked-out values of one kind, in order; 1 where they only differ. */
+function orderOf(left: FormulaValue, right: FormulaValue): number {
+  if (left.kind === 'date' && right.kind === 'date')
+    return Math.sign(left.day - right.day);
+  if (left.kind === 'dateTime' && right.kind === 'dateTime') {
+    const [a, b] = [left, right].map(({ value }) =>
+      Date.parse((value as SavedDateTime).instant),
+    ) as [number, number];
+    return Math.sign(a - b);
+  }
+  if (left.kind === 'text' && right.kind === 'text')
+    // As people know it from Excel: capitals make no difference.
+    return left.text === right.text ||
+      unicodeCaseFold(left.text) === unicodeCaseFold(right.text)
+      ? 0
+      : 1;
+  if (left.kind === 'yesNo' && right.kind === 'yesNo')
+    return left.yes === right.yes ? 0 : 1;
+  throw new TypeError('a condition compares two kinds of value');
+}
+
+/** The term is about a text, a choice or a yes/no, whatever it holds. */
+function readsText(term: DerivedTerm): boolean {
+  switch (term.kind) {
+    case 'textLiteral':
+    case 'yesNoLiteral':
+    case 'test':
+      return true;
+    case 'field':
+    case 'path':
+      return term.as !== undefined && term.as !== 'date';
+    case 'conditional':
+      return readsText(term.then) || readsText(term.else);
+    case 'choose':
+      return term.cases.some(({ then }) => readsText(then));
+    case 'call':
+      return (
+        [
+          'concat',
+          'left',
+          'right',
+          'mid',
+          'upper',
+          'lower',
+          'trim',
+          'substitute',
+          'text',
+          'isblank',
+        ].includes(term.name) ||
+        (term.name === 'iferror' && term.args.some(readsText))
+      );
+    default:
+      return false;
+  }
+}
 
 /**
  * Evaluate one derived target over a row's values. Intermediate results are
@@ -1527,9 +1712,16 @@ export function evaluateDerivedField(
     CompiledDerivedField,
     'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
   > &
-    Partial<Pick<CompiledDerivedField, 'pricing'>>,
+    Partial<Pick<CompiledDerivedField, 'pricing' | 'options'>>,
   values: Readonly<Record<string, unknown>>,
 ): DerivedOutcome {
+  // FORMULAS-1: without the company's day TODAY would read as empty and a
+  // comparison answer "no": whoever asks for the value gives the day.
+  if (typeof values[TODAY_KEY] !== 'string' && asksForToday(field.expression))
+    throw new TypeError('a formula asks TODAY and no day was given');
+  // FORMULAS-1: what went wrong in the value that is worked out now. A value
+  // that is only empty leaves it `null`.
+  let fault: FormulaFault | null = null;
   let overflow = false;
   let zoneMismatch = false;
   const read = (
@@ -1547,6 +1739,21 @@ export function evaluateDerivedField(
     return typeof text === 'string' ? (exactOf(text) ?? undefined) : undefined;
   };
   const temporal = (term: DerivedTerm): TemporalRead => {
+    if (
+      term.kind === 'call' ||
+      term.kind === 'choose' ||
+      term.kind === 'conditional' ||
+      term.kind === 'dateLiteral'
+    ) {
+      const value = valueOf(term, true);
+      if (value.kind === 'date') return { kind: 'date', day: value.day };
+      if (value.kind === 'dateTime')
+        return { kind: 'dateTime', value: value.value as SavedDateTime };
+      if (value.kind === 'fault') fault = value.why;
+      else if (value.kind !== 'empty')
+        throw new TypeError('a date operand is not a date or date-time');
+      return { kind: 'absent' };
+    }
     if (term.kind === 'field') return readTemporal(values[term.fieldId]);
     if (term.kind === 'path')
       return readTemporal(
@@ -1555,7 +1762,7 @@ export function evaluateDerivedField(
     if (term.kind !== 'shift')
       throw new TypeError('a date operand is not a date or date-time');
     const from = temporal(term.from);
-    const amount = evaluate(term.amount);
+    const amount = evaluate(term.amount, false);
     let whole: bigint | null = null;
     if (amount) {
       const unit = 10n ** BigInt(amount.scale);
@@ -1569,8 +1776,191 @@ export function evaluateDerivedField(
       ? readTemporal(shifted.value)
       : { kind: 'absent' };
   };
-  const evaluate = (term: DerivedTerm): Exact | null => {
+  /**
+   * FORMULAS-1: any value a term gives. A number and a date go through the
+   * evaluators below, so a figure is worked out in one place; what went wrong
+   * inside is part of the value (IFERROR and ISBLANK ask for it).
+   *
+   * `whole`: a division that keeps every place a division can have
+   * (`MAXIMUM_QUOTIENT_SCALE`) is not rounded at all but stays the exact
+   * fraction. So it is inside a function, a condition of a formula typed from
+   * now on, and a rounding; every other division is rounded where it stands,
+   * as it always was.
+   */
+  const valueOf = (term: DerivedTerm, whole: boolean): FormulaValue => {
     switch (term.kind) {
+      case 'textLiteral':
+        return term.value === ''
+          ? { kind: 'empty' }
+          : { kind: 'text', text: term.value };
+      case 'yesNoLiteral':
+        return { kind: 'yesNo', yes: term.value };
+      case 'dateLiteral':
+        return { kind: 'date', day: writtenDay(term.value)! };
+      case 'test': {
+        const holds = asked(term.when, true, true);
+        return typeof holds === 'boolean'
+          ? { kind: 'yesNo', yes: holds }
+          : holds;
+      }
+      case 'conditional': {
+        const holds = asked(term.when, term.emptyIs === 'no', whole);
+        return typeof holds === 'boolean'
+          ? valueOf(holds ? term.then : term.else, whole)
+          : holds;
+      }
+      case 'choose': {
+        const found = caseOf(term, whole);
+        return found.kind === 'empty' || found.kind === 'fault'
+          ? found
+          : valueOf(found, whole);
+      }
+      case 'call':
+        // INT of a division: from the exact fraction, never of a rounded one.
+        if (term.name === 'int') break;
+        return term.name === 'today'
+          ? valueOf({ kind: 'field', fieldId: TODAY_KEY, as: 'date' }, whole)
+          : workOut(
+              term.name,
+              term.args.map((arg) => valueOf(arg, true)),
+              term.scale,
+            );
+      case 'field':
+      case 'path': {
+        if (!term.as) break;
+        const raw =
+          values[
+            term.kind === 'field'
+              ? term.fieldId
+              : pathOperandKey(term.relationIds[0], term.fieldId)
+          ];
+        if (term.as === 'date') {
+          const read = readTemporal(raw);
+          return read.kind === 'absent' ? { kind: 'empty' } : read;
+        }
+        if (raw === null || raw === undefined || raw === '')
+          return { kind: 'empty' };
+        if (term.as === 'yesNo') {
+          if (typeof raw !== 'boolean')
+            throw new TypeError(`${term.fieldId} is not yes or no`);
+          return { kind: 'yesNo', yes: raw };
+        }
+        if (typeof raw !== 'string')
+          throw new TypeError(`${term.fieldId} is not a text`);
+        return { kind: 'text', text: raw };
+      }
+      case 'shift': {
+        const before = fault;
+        fault = null;
+        const read = temporal(term);
+        const why = fault as FormulaFault | null;
+        fault = before;
+        return read.kind !== 'absent'
+          ? read
+          : why
+            ? { kind: 'fault', why }
+            : { kind: 'empty' };
+      }
+    }
+    const before = fault;
+    fault = null;
+    const exact = evaluate(term, whole);
+    const why = fault as FormulaFault | null;
+    fault = before;
+    return exact
+      ? { kind: 'number', exact }
+      : why
+        ? { kind: 'fault', why }
+        : { kind: 'empty' };
+  };
+  /**
+   * FORMULAS-1: whether a condition holds, or the empty or wrong value that
+   * leaves it open. A text, choice or yes/no that is empty answers "no"; an
+   * empty number or date does so only where `emptyIsNo`, so that a missing
+   * amount never becomes a figure in silence. Such a condition compares exact
+   * fractions, too: a third three times is 1.
+   */
+  const asked = (
+    condition: DerivedCondition<DerivedTerm>,
+    emptyIsNo: boolean,
+    whole: boolean,
+  ): boolean | Extract<FormulaValue, { kind: 'empty' | 'fault' }> => {
+    const exactly = whole || emptyIsNo;
+    let why: FormulaFault | null = null;
+    const holds = evaluateCondition(condition, (leaf) => {
+      const open = (value: FormulaValue): boolean | null => {
+        if (value.kind === 'fault') why ??= value.why;
+        return value.kind !== 'fault' && emptyIsNo ? false : null;
+      };
+      if (leaf.kind === 'yes') {
+        const value = valueOf(leaf.of, exactly);
+        if (value.kind === 'yesNo') return value.yes;
+        return value.kind === 'empty' ? false : open(value);
+      }
+      const left = valueOf(leaf.left, exactly);
+      const right = valueOf(leaf.right, exactly);
+      if (left.kind === 'number' && right.kind === 'number')
+        return comparisonHolds(
+          leaf.operator,
+          compareExact(left.exact, right.exact),
+        );
+      if (left.kind === 'fault') return open(left);
+      if (right.kind === 'fault') return open(right);
+      if (left.kind === 'empty' || right.kind === 'empty') {
+        const other = left.kind === 'empty' ? right : left;
+        const about =
+          other.kind === 'empty'
+            ? readsText(leaf.left) || readsText(leaf.right)
+            : other.kind === 'text' || other.kind === 'yesNo';
+        // An unanswered yes/no is "not yes", as a rule reads it.
+        if (other.kind === 'yesNo')
+          return comparisonHolds(leaf.operator, other.yes ? 1 : 0);
+        return about ? false : open({ kind: 'empty' });
+      }
+      return comparisonHolds(leaf.operator, orderOf(left, right));
+    });
+    if (holds !== null) return holds;
+    return why ? { kind: 'fault', why } : { kind: 'empty' };
+  };
+  /** The case of a choice that holds, or why there is none. */
+  const caseOf = (
+    term: Extract<DerivedTerm, { kind: 'choose' }>,
+    whole: boolean,
+  ): DerivedTerm | Extract<FormulaValue, { kind: 'empty' | 'fault' }> => {
+    for (const { when, then } of term.cases) {
+      const holds = asked(when, term.emptyIs === 'no', whole);
+      if (typeof holds !== 'boolean') return holds;
+      if (holds) return then;
+    }
+    return term.else ?? { kind: 'fault', why: 'noCase' };
+  };
+  /** The number a value is; none, and why, where it is empty or wrong. */
+  const numberIn = (value: FormulaValue): Exact | null => {
+    if (value.kind === 'number') return value.exact;
+    if (value.kind === 'fault') fault = value.why;
+    else if (value.kind !== 'empty')
+      throw new TypeError('a derived operand is not a number');
+    return null;
+  };
+  /** FORMULAS-1: a number beyond the one limit (`exact-fraction.ts`). */
+  const within = (value: Exact | null): Exact | null => {
+    if (!value) fault = 'tooLarge';
+    return value;
+  };
+  const evaluate = (term: DerivedTerm, whole: boolean): Exact | null => {
+    switch (term.kind) {
+      case 'call':
+        if (term.name === 'int') {
+          const coefficient = roundedTo(term.args[0]!, 0, 'floor', true);
+          return coefficient === null ? null : { coefficient, scale: 0 };
+        }
+      // falls through
+      case 'choose':
+      case 'textLiteral':
+      case 'yesNoLiteral':
+      case 'dateLiteral':
+      case 'test':
+        return numberIn(valueOf(term, whole));
       case 'field': {
         const value = read(term.fieldId);
         if (value === undefined)
@@ -1602,9 +1992,13 @@ export function evaluateDerivedField(
       // UNIVERSAL-CALCULATIONS-1: exact, absent when an operand is absent.
       case 'least':
       case 'greatest': {
-        const left = evaluate(term.left);
-        const right = evaluate(term.right);
+        const left = evaluate(term.left, whole);
+        const right = evaluate(term.right, whole);
         if (!left || !right) return null;
+        if (left.over !== undefined || right.over !== undefined)
+          return compareExact(left, right) <= 0 === (term.kind === 'least')
+            ? left
+            : right;
         const scale = Math.max(left.scale, right.scale);
         const a = align(left, scale);
         const b = align(right, scale);
@@ -1614,12 +2008,19 @@ export function evaluateDerivedField(
         };
       }
       case 'round': {
-        const coefficient = roundedTo(term.operand, term.scale, term.rounding);
+        const coefficient = roundedTo(
+          term.operand,
+          term.scale,
+          term.rounding,
+          whole,
+        );
         return coefficient === null ? null : { coefficient, scale: term.scale };
       }
       case 'conditional': {
-        const holds = evaluateCondition(term.when, evaluate);
-        return holds === null ? null : evaluate(holds ? term.then : term.else);
+        const holds = answered(term, whole);
+        return holds === null
+          ? null
+          : evaluate(holds ? term.then : term.else, whole);
       }
       case 'dayCount': {
         const from = temporal(term.from);
@@ -1657,26 +2058,35 @@ export function evaluateDerivedField(
           : null;
       }
       case 'arithmetic': {
-        const left = evaluate(term.left);
-        const right = evaluate(term.right);
+        const left = evaluate(term.left, whole);
+        const right = evaluate(term.right, whole);
         if (!left || !right) return null;
-        if (term.operator === 'divide')
+        if (term.operator === 'divide') {
+          if (whole && isWhole(term) && right.coefficient !== 0n)
+            return within(dividedBy(left, right));
+          if (right.coefficient === 0n) fault = 'dividedByNothing';
           return exactQuotient(left, right, term.scale ?? 0);
-        if (term.operator === 'multiply')
-          return {
-            coefficient: left.coefficient * right.coefficient,
-            scale: left.scale + right.scale,
-          };
-        const scale = Math.max(left.scale, right.scale);
-        const a = align(left, scale);
-        const b = align(right, scale);
-        return {
-          coefficient: term.operator === 'add' ? a + b : a - b,
-          scale,
-        };
+        }
+        return within(
+          term.operator === 'multiply'
+            ? times(left, right)
+            : plus(left, term.operator === 'add' ? right : negated(right)),
+        );
       }
     }
   };
+  /** An if/else's condition, for a number: `null` leaves it empty. */
+  const answered = (
+    term: Extract<DerivedTerm, { kind: 'conditional' }>,
+    whole: boolean,
+  ): boolean | null => {
+    const holds = asked(term.when, term.emptyIs === 'no', whole);
+    if (typeof holds === 'boolean') return holds;
+    if (holds.kind === 'fault') fault = holds.why;
+    return null;
+  };
+  const absent = (): DerivedOutcome =>
+    fault ? { kind: 'absent', why: fault } : { kind: 'absent' };
   /**
    * UNIVERSAL-CALCULATIONS-1 fix round (S1): `round(x, scale, mode)` as a
    * coefficient at `scale`. A quotient in the rounded position (the operand,
@@ -1685,47 +2095,100 @@ export function evaluateDerivedField(
    * never first rounded half away from zero (`round([A] / 8, 2, half_even)`
    * of 1.00 is 0.12, not 0.13). Every mode is monotone, so rounding the
    * smaller or larger value equals the smaller or larger rounded value. A
-   * quotient declared coarser than the round keeps its own places. The
-   * binder refuses a quotient anywhere else under a round
-   * (`roundsAQuotientTwice`).
+   * quotient declared coarser than the round keeps its own places. FORMULAS-1:
+   * a quotient deeper under the round stays an exact fraction, and a root or
+   * a power right under it is worked out straight to its places. What would
+   * still be rounded twice the binder refuses (`roundsAQuotientTwice`).
+   * `whole` is how a condition on the way is asked (`valueOf`).
    */
   const roundedTo = (
     term: DerivedTerm,
     scale: number,
     mode: CalculationRounding,
+    whole: boolean,
   ): bigint | null => {
     if (
       term.kind === 'arithmetic' &&
       term.operator === 'divide' &&
       (term.scale ?? 0) >= scale
     ) {
-      const left = evaluate(term.left);
-      const right = evaluate(term.right);
+      const left = evaluate(term.left, true);
+      const right = evaluate(term.right, true);
       if (!left || !right) return null;
+      if (right.coefficient === 0n) fault = 'dividedByNothing';
       return exactQuotient(left, right, scale, mode)?.coefficient ?? null;
     }
     if (term.kind === 'conditional') {
-      const holds = evaluateCondition(term.when, evaluate);
+      const holds = answered(term, whole);
       return holds === null
         ? null
-        : roundedTo(holds ? term.then : term.else, scale, mode);
+        : roundedTo(holds ? term.then : term.else, scale, mode, whole);
+    }
+    if (term.kind === 'choose') {
+      const found = caseOf(term, whole);
+      if (found.kind !== 'empty' && found.kind !== 'fault')
+        return roundedTo(found, scale, mode, whole);
+      if (found.kind === 'fault') fault = found.why;
+      return null;
+    }
+    if (term.kind === 'call' && term.name === 'iferror') {
+      const before = fault;
+      fault = null;
+      const first = roundedTo(term.args[0]!, scale, mode, true);
+      const wrong = (fault as FormulaFault | null) !== null;
+      fault = before;
+      return wrong ? roundedTo(term.args[1]!, scale, mode, true) : first;
     }
     if (term.kind === 'least' || term.kind === 'greatest') {
-      const left = roundedTo(term.left, scale, mode);
-      const right = roundedTo(term.right, scale, mode);
+      const left = roundedTo(term.left, scale, mode, whole);
+      const right = roundedTo(term.right, scale, mode, whole);
       if (left === null || right === null) return null;
       return (term.kind === 'least' ? left <= right : left >= right)
         ? left
         : right;
     }
-    const value = evaluate(term);
+    const value =
+      term.kind === 'call' && (term.name === 'sqrt' || term.name === 'power')
+        ? numberIn(
+            workOut(
+              term.name,
+              term.args.map((arg) => valueOf(arg, true)),
+              scale,
+              mode,
+            ),
+          )
+        : evaluate(term, true);
     return value ? roundExact(value, scale, mode) : null;
   };
+  if (
+    field.valueType === 'text' ||
+    field.valueType === 'yesNo' ||
+    field.valueType === 'choice'
+  ) {
+    const result = valueOf(field.expression, false);
+    if (zoneMismatch) return { kind: 'zoneMismatch' };
+    if (overflow) return { kind: 'overflow' };
+    if (result.kind === 'fault') return { kind: 'absent', why: result.why };
+    if (result.kind === 'empty') return { kind: 'absent' };
+    if (field.valueType === 'yesNo') {
+      if (result.kind !== 'yesNo')
+        throw new TypeError('a derived yes/no has the wrong logical type');
+      return { kind: 'value', value: result.yes, coefficient: null };
+    }
+    if (result.kind !== 'text')
+      throw new TypeError('a derived text has the wrong logical type');
+    if (field.valueType === 'choice' && !field.options?.includes(result.text))
+      return { kind: 'absent', why: 'notAnOption' };
+    // `precision` is the most letters the field keeps.
+    return field.valueType === 'text' && result.text.length > field.precision
+      ? { kind: 'absent', why: 'tooLong' }
+      : { kind: 'value', value: result.text, coefficient: null };
+  }
   if (field.valueType) {
     const result = temporal(field.expression);
     if (zoneMismatch) return { kind: 'zoneMismatch' };
     if (overflow) return { kind: 'overflow' };
-    if (result.kind === 'absent') return { kind: 'absent' };
+    if (result.kind === 'absent') return absent();
     if (result.kind !== field.valueType)
       throw new TypeError('a derived date has the wrong logical type');
     if (result.kind === 'dateTime')
@@ -1737,46 +2200,29 @@ export function evaluateDerivedField(
   }
   // BILLING-RULES-REDO-1 fix lane: a priced gross is carried as an exact
   // ratio, so a quotient in it is never rounded before the line is.
-  const ratio = (term: DerivedTerm): Ratio | null => {
-    if (term.kind !== 'arithmetic') {
-      const value = evaluate(term);
-      return value
-        ? {
-            numerator: value.coefficient,
-            denominator: 10n ** BigInt(value.scale),
-          }
-        : null;
-    }
-    const left = ratio(term.left);
-    const right = ratio(term.right);
+  const unrounded = (term: DerivedTerm): Exact | null => {
+    if (term.kind !== 'arithmetic') return evaluate(term, false);
+    const left = unrounded(term.left);
+    const right = unrounded(term.right);
     if (!left || !right) return null;
-    let numerator: bigint;
-    let denominator: bigint;
-    if (term.operator === 'divide') {
-      if (right.numerator === 0n) return null;
-      numerator = left.numerator * right.denominator;
-      denominator = left.denominator * right.numerator;
-    } else if (term.operator === 'multiply') {
-      numerator = left.numerator * right.numerator;
-      denominator = left.denominator * right.denominator;
-    } else {
-      const a = left.numerator * right.denominator;
-      const b = right.numerator * left.denominator;
-      numerator = term.operator === 'add' ? a + b : a - b;
-      denominator = left.denominator * right.denominator;
-    }
-    if (denominator < 0n) {
-      numerator = -numerator;
-      denominator = -denominator;
-    }
-    let a = numerator < 0n ? -numerator : numerator;
-    let b = denominator;
-    while (b) [a, b] = [b, a % b];
-    return a > 1n
-      ? { numerator: numerator / a, denominator: denominator / a }
-      : { numerator, denominator };
+    if (term.operator === 'divide')
+      return right.coefficient === 0n ? null : within(dividedBy(left, right));
+    return within(
+      term.operator === 'multiply'
+        ? times(left, right)
+        : plus(left, term.operator === 'add' ? right : negated(right)),
+    );
   };
-  const exact = field.pricing ? null : evaluate(field.expression);
+  const ratio = (term: DerivedTerm): Ratio | null => {
+    const value = unrounded(term);
+    return (
+      value && {
+        numerator: value.coefficient,
+        denominator: denominatorOf(value),
+      }
+    );
+  };
+  const exact = field.pricing ? null : evaluate(field.expression, false);
   const gross = field.pricing ? ratio(field.expression) : null;
   if (zoneMismatch) return { kind: 'zoneMismatch' };
   if (overflow) return { kind: 'overflow' };
@@ -1802,12 +2248,12 @@ export function evaluateDerivedField(
       },
       field.scale,
     );
-    if (priced.kind === 'absent') return { kind: 'absent' };
+    if (priced.kind === 'absent') return absent();
     if (priced.kind === 'invalid')
       return { kind: 'pricingInvalid', reason: priced.reason };
     coefficient = priced.coefficient;
   } else {
-    if (!exact) return { kind: 'absent' };
+    if (!exact) return absent();
     coefficient = roundHalfAwayFromZero(exact, field.scale);
   }
   const magnitude = coefficient < 0n ? -coefficient : coefficient;
@@ -1828,7 +2274,11 @@ export function sameDerivedValue(
   left: unknown,
   right: unknown,
 ): boolean {
-  return field.valueType ? sameTemporal(left, right) : sameDecimal(left, right);
+  if (field.valueType === 'date' || field.valueType === 'dateTime')
+    return sameTemporal(left, right);
+  return field.valueType
+    ? (left ?? null) === (right ?? null)
+    : sameDecimal(left, right);
 }
 
 /**
@@ -1871,6 +2321,22 @@ export function derivedOperandsChanged(
   return Object.keys(field.absentAs ?? {}).some((id) => changed.has(id));
 }
 
+/** FORMULAS-1: the term asks what day it is. */
+export function termReadsToday(term: DerivedTerm): boolean {
+  return someTerm(term, (one) => one.kind === 'call' && one.name === 'today');
+}
+
+/** The same, looked up once for each formula: asked at every evaluation. */
+const askingToday = new WeakMap<DerivedTerm, boolean>();
+function asksForToday(term: DerivedTerm): boolean {
+  let asks = askingToday.get(term);
+  if (asks === undefined) {
+    asks = termReadsToday(term);
+    askingToday.set(term, asks);
+  }
+  return asks;
+}
+
 /** X7: the term reads or moves a date or date-time. */
 export function termHasDateMaths(term: DerivedTerm): boolean {
   switch (term.kind) {
@@ -1896,16 +2362,16 @@ export function evaluateDerivedChain(
     CompiledDerivedField,
     'expression' | 'precision' | 'scale' | 'absentAs' | 'valueType'
   > &
-    Partial<Pick<CompiledDerivedField, 'pricing'>> & {
+    Partial<Pick<CompiledDerivedField, 'pricing' | 'options'>> & {
       readonly fieldId: string;
     })[],
   values: Readonly<Record<string, unknown>>,
 ): {
-  readonly values: Readonly<Record<string, TemporalValue | null>>;
+  readonly values: Readonly<Record<string, TemporalValue | boolean | null>>;
   readonly outcomes: ReadonlyMap<string, DerivedOutcome>;
 } {
   const current: Record<string, unknown> = { ...values };
-  const derived: Record<string, TemporalValue | null> = {};
+  const derived: Record<string, TemporalValue | boolean | null> = {};
   const outcomes = new Map<string, DerivedOutcome>();
   for (const field of fields) {
     const outcome = evaluateDerivedField(field, current);
@@ -2254,6 +2720,8 @@ function calculationType(
     { kind: 'least' | 'greatest' | 'round' | 'conditional' }
   >,
   typeOf: (term: DerivedTerm) => DisplayDecimalType | null,
+  /** FORMULAS-1: why a condition about anything but numbers has no meaning. */
+  asks: (condition: DerivedCondition<DerivedTerm>) => string | null,
 ): DisplayDecimalType | string | null {
   if (term.kind === 'round') {
     const operand = typeOf(term.operand);
@@ -2261,6 +2729,9 @@ function calculationType(
   }
   if (term.kind === 'conditional') {
     const check = (condition: DerivedCondition<DerivedTerm>): string | null => {
+      if (condition.kind === 'not') return check(condition.term);
+      if (condition.kind === 'yes' || aboutOtherKinds(condition))
+        return asks(condition);
       if (condition.kind !== 'compare') {
         for (const entry of condition.terms) {
           const found = check(entry);
@@ -2274,11 +2745,37 @@ function calculationType(
     };
     const condition = check(term.when);
     if (condition !== null) return condition || null;
+    // FORMULAS-1: an answer left blank ("") takes the type of the other.
+    if (isBlank(term.then)) return typeOf(term.else);
+    if (isBlank(term.else)) return typeOf(term.then);
     const branches = adopted(term.then, term.else, typeOf);
     return branches && unifiedType(branches[0], branches[1], 'conditional');
   }
   const pair = adopted(term.left, term.right, typeOf);
   return pair && unifiedType(pair[0], pair[1], term.kind);
+}
+
+const isBlank = (term: DerivedTerm): boolean =>
+  term.kind === 'textLiteral' && term.value === '';
+
+/** FORMULAS-1: a comparison of dates, texts, yes/no or a choice. */
+function aboutOtherKinds(condition: DerivedCondition<DerivedTerm>): boolean {
+  const other = (term: DerivedTerm): boolean =>
+    readsText(term) ||
+    ((term.kind === 'field' || term.kind === 'path') &&
+      term.as !== undefined) ||
+    term.kind === 'dateLiteral' ||
+    term.kind === 'shift' ||
+    (term.kind === 'call' &&
+      (['today', 'edate', 'eomonth'].includes(term.name) ||
+        (['smallest', 'largest', 'iferror'].includes(term.name) &&
+          term.args.some(other)))) ||
+    (term.kind === 'conditional' && (other(term.then) || other(term.else))) ||
+    (term.kind === 'choose' && term.cases.some(({ then }) => other(then)));
+  return (
+    condition.kind === 'compare' &&
+    (other(condition.left) || other(condition.right))
+  );
 }
 
 /**
@@ -2340,6 +2837,66 @@ function arithmeticType(
   );
 }
 
+/**
+ * FORMULAS-1: the type of a number a rule works out, by the rules of a stored
+ * value: one currency, one unit, 76 digits. `kindOf` types what stands in it.
+ */
+export function numberTypeOf(
+  term: DerivedTerm,
+  reads: {
+    readonly kindOf: (term: DerivedTerm) => FormulaType | string;
+    readonly dateOf: (term: DerivedTerm) => FormulaType | string;
+    readonly asks: (condition: DerivedCondition<DerivedTerm>) => string | null;
+  },
+): DisplayDecimalType | string {
+  let refusal: string | null = null;
+  const typeOf = (one: DerivedTerm): DisplayDecimalType | null => {
+    const type = reads.kindOf(one);
+    if (typeof type === 'string') refusal ??= type;
+    else if (type.kind === 'number') return type.type;
+    else refusal ??= NOT_A_NUMBER[type.kind];
+    return null;
+  };
+  switch (term.kind) {
+    case 'decimalLiteral':
+      return literalType(term.value);
+    case 'least':
+    case 'greatest':
+    case 'round':
+    case 'conditional': {
+      const type = calculationType(term, typeOf, reads.asks);
+      return type ?? refusal ?? 'Invalid derivation.';
+    }
+    case 'duration':
+    case 'dayCount':
+    case 'calendarCount': {
+      for (const end of [term.from, term.to]) {
+        const type = reads.dateOf(end);
+        if (typeof type === 'string') return type;
+        if (type.kind !== 'date') return 'Days are counted between two dates.';
+      }
+      if (term.kind !== 'duration') return DAY_COUNT_TYPE;
+      return term.unit === 'days'
+        ? {
+            precision: DURATION_INTEGER_DIGITS.days + term.scale,
+            scale: term.scale,
+            currency: null,
+            unit: null,
+          }
+        : 'A date has no time of day: measure between dates in days.';
+    }
+    case 'arithmetic': {
+      const left = typeOf(term.left);
+      const right = left && typeOf(term.right);
+      return left && right
+        ? arithmeticType(term, left, right)
+        : (refusal ?? 'Invalid derivation.');
+    }
+    default:
+      return 'Invalid derivation.';
+  }
+}
+
 /** FAB-GAPS-2: the term divides somewhere. */
 export function termHasDivision(term: DerivedTerm): boolean {
   return (
@@ -2348,8 +2905,33 @@ export function termHasDivision(term: DerivedTerm): boolean {
   );
 }
 
+/** FORMULAS-1: what stands where a number is wanted. */
+export const NOT_A_NUMBER = {
+  text: 'A text is not a number: make one of it with VALUE.',
+  yesNo: 'A yes/no is not a number: say with IF what each counts for.',
+  choice:
+    'A choice is not a number: say with SWITCH what each option counts for.',
+  date: 'A date or date-time is not a number: measure it with a duration.',
+  dateTime: 'A date or date-time is not a number: measure it with a duration.',
+} as const;
+
 export const ROUNDED_QUOTIENT_SENTENCE =
-  'A rounding is applied once: round the division itself (round([Amount] / 8, 2, half_even)), or put the division in a field of its own and round that field.';
+  'A rounding is applied once: round the division itself (round([Amount] / 8, 2, half_even)), or put the division in a field of its own and round that field. The same goes for a root or a power.';
+
+/** The functions whose answer is made of the numbers they take; what another
+ * one takes (a text, a count of letters) is no figure that is rounded. */
+const GIVES_ITS_NUMBERS: ReadonlySet<string> = new Set<FormulaFunction>([
+  'abs',
+  'average',
+  'largest',
+  'mean',
+  'mod',
+  'only',
+  'power',
+  'smallest',
+  'sqrt',
+  'total',
+]);
 
 /** The term or any term inside it satisfies `test`. */
 function someTerm(
@@ -2367,9 +2949,19 @@ function someTerm(
  * would round that quotient twice: first half away from zero at its own
  * places, then by the owner's mode (which then does nothing). The evaluator
  * rounds a quotient in the rounded position once (`roundedTo`); any other
- * quotient under a round is refused at compile.
+ * quotient under a round is refused at compile, unless it keeps every place a
+ * division can have: the evaluator then holds the exact fraction.
+ *
+ * FORMULAS-1: INT rounds too. A root, and a power that is not a whole one, has
+ * no exact value to hold: it stands right under the rounding or not at all.
+ * `whole` says whether the exponent is a whole number, for whoever knows what
+ * a field holds.
  */
-export function roundsAQuotientTwice(term: DerivedTerm): boolean {
+export function roundsAQuotientTwice(
+  term: DerivedTerm,
+  whole: (exponent: DerivedTerm) => boolean = (exponent) =>
+    exponent.kind === 'decimalLiteral' && !exponent.value.includes('.'),
+): boolean {
   // `rounded`: the term is in the rounded position of the nearest round.
   const walk = (
     term: DerivedTerm,
@@ -2378,7 +2970,8 @@ export function roundsAQuotientTwice(term: DerivedTerm): boolean {
   ): boolean => {
     if (term.kind === 'round') return walk(term.operand, true, true);
     if (term.kind === 'arithmetic') {
-      if (term.operator === 'divide' && inRound && !rounded) return true;
+      if (term.operator === 'divide' && inRound && !rounded && !isWhole(term))
+        return true;
       return (
         walk(term.left, false, inRound) || walk(term.right, false, inRound)
       );
@@ -2395,10 +2988,42 @@ export function roundsAQuotientTwice(term: DerivedTerm): boolean {
       return (
         walk(term.left, rounded, inRound) || walk(term.right, rounded, inRound)
       );
+    if (term.kind === 'choose')
+      return (
+        term.cases.some(
+          ({ when, then }) =>
+            conditionOperands(when).some((one) => walk(one, false, false)) ||
+            walk(then, rounded, inRound),
+        ) ||
+        (term.else !== undefined && walk(term.else, rounded, inRound))
+      );
+    if (term.kind === 'test')
+      return termChildren(term).some((child) => walk(child, false, false));
+    if (term.kind === 'call') {
+      if (term.name === 'int') return walk(term.args[0]!, true, true);
+      if (term.name === 'iferror')
+        return term.args.some((arg) => walk(arg, rounded, inRound));
+      const root =
+        term.name === 'sqrt' ||
+        (term.name === 'power' && !whole(term.args[1]!));
+      if (root && inRound && !rounded) return true;
+      const passes = inRound && GIVES_ITS_NUMBERS.has(term.name);
+      return term.args.some((arg) => walk(arg, false, passes));
+    }
     return termChildren(term).some((child) => walk(child, false, inRound));
   };
   return walk(term, false, false);
 }
+
+/** Whether a term is always a whole number, by what its fields hold. */
+const wholeNumber =
+  (typer: { readonly kindOf: (term: DerivedTerm) => FormulaType | string }) =>
+  (term: DerivedTerm): boolean => {
+    const type = typer.kindOf(term);
+    return (
+      typeof type !== 'string' && type.kind === 'number' && !type.type.scale
+    );
+  };
 
 function literalType(value: string): DisplayDecimalType {
   const digits = value.replace(/^-/u, '').replace('.', '');
@@ -2411,6 +3036,8 @@ function literalType(value: string): DisplayDecimalType {
   };
 }
 
+export const childrenOf = (term: DerivedTerm): readonly DerivedTerm[] =>
+  termChildren(term);
 function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
   switch (term.kind) {
     case 'arithmetic':
@@ -2426,6 +3053,10 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
     case 'dayCount':
     case 'calendarCount':
       return calculationChildren(term);
+    case 'call':
+    case 'choose':
+    case 'test':
+      return formulaChildren(term);
     default:
       return [];
   }
@@ -2437,9 +3068,18 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
  * binder never admits a term the runtime's parser would refuse.
  */
 function conditionDepth(condition: DerivedCondition<DerivedTerm>): number {
-  return condition.kind === 'compare'
-    ? 1 + Math.max(termDepth(condition.left), termDepth(condition.right))
-    : 1 + Math.max(...condition.terms.map(conditionDepth));
+  switch (condition.kind) {
+    case 'compare':
+      return (
+        1 + Math.max(termDepth(condition.left), termDepth(condition.right))
+      );
+    case 'not':
+      return 0.25 + conditionDepth(condition.term);
+    case 'yes':
+      return 0.25 + termDepth(condition.of);
+    default:
+      return 1 + Math.max(...condition.terms.map(conditionDepth));
+  }
 }
 
 /**
@@ -2452,6 +3092,8 @@ export function nestedQuotientTooFine(
   term: DerivedTerm,
   places: number,
   top = true,
+  // FORMULAS-1: under a rounding, where a deeper division stays exact.
+  underRound = false,
 ): number | null {
   if (term.kind === 'arithmetic') {
     if (term.operator === 'divide' && !top && (term.scale ?? 0) > places)
@@ -2464,14 +3106,23 @@ export function nestedQuotientTooFine(
       term.operator === 'multiply'
         ? Math.max(power(term.left), power(term.right))
         : 0;
-    const into = term.operator === 'divide' ? places : places + extra;
+    const into = underRound
+      ? MAXIMUM_QUOTIENT_SCALE
+      : term.operator === 'divide'
+        ? places
+        : places + extra;
     return (
-      nestedQuotientTooFine(term.left, into, false) ??
-      nestedQuotientTooFine(term.right, into, false)
+      nestedQuotientTooFine(term.left, into, false, underRound) ??
+      nestedQuotientTooFine(term.right, into, false, underRound)
     );
   }
+  // FORMULAS-1: a function works on a value that is not rounded yet, so a
+  // division inside one keeps every place a division can have.
+  if (term.kind === 'call' || term.kind === 'test')
+    places = MAXIMUM_QUOTIENT_SCALE;
+  const under = underRound || term.kind === 'round';
   for (const child of termChildren(term)) {
-    const found = nestedQuotientTooFine(child, places, false);
+    const found = nestedQuotientTooFine(child, places, false, under);
     if (found !== null) return found;
   }
   return null;
@@ -2487,6 +3138,21 @@ function termDepth(term: DerivedTerm): number {
         termDepth(term.else),
       )
     );
+  // FORMULAS-1: as the pinned parser counts them.
+  if (term.kind === 'choose')
+    return (
+      1 +
+      Math.max(
+        ...term.cases.flatMap(({ when, then }) => [
+          conditionDepth(when),
+          termDepth(then),
+        ]),
+        term.else ? termDepth(term.else) : 0,
+      )
+    );
+  if (term.kind === 'test') return 0.25 + conditionDepth(term.when);
+  if (term.kind === 'call' && term.args.length)
+    return 0.25 + Math.max(...term.args.map(termDepth));
   const children = termChildren(term);
   // Its ends nest no level (`parseCalendarCount`).
   if (term.kind === 'calendarCount')
@@ -3295,6 +3961,27 @@ export function bindLineTotals(
         ? { kind: 'dateTime', zoneSource: dateTimeZones.get(field.fieldId)! }
         : null;
   let dateMaths = false;
+  // FORMULAS-1: what a text, yes/no or choice field holds.
+  const stageFields = new Set(
+    v6.stateMachines.flatMap((machine) =>
+      machine.stateField ? [String(machine.stateField.fieldId)] : [],
+    ),
+  );
+  const heldKind = (
+    field: Pick<Field, 'fieldType'>,
+  ): Extract<FormulaType, { kind: 'text' | 'yesNo' | 'choice' }> | null =>
+    field.fieldType.kind === 'textFieldType'
+      ? { kind: 'text' }
+      : field.fieldType.kind === 'booleanFieldType'
+        ? { kind: 'yesNo' }
+        : field.fieldType.kind === 'enumFieldType'
+          ? {
+              kind: 'choice',
+              options: field.fieldType.options.map((option) =>
+                String(option.optionId),
+              ),
+            }
+          : null;
 
   // G16-LINKED-READS-S2: a stored derived value on a line may read a field
   // of the line's own header, one hop through the line table's parent
@@ -4085,6 +4772,132 @@ export function bindLineTotals(
     };
   };
 
+  /** CHOICE-MEMORY-1: by which fields a choice is remembered, or why not. */
+  const memoryOf = (
+    start: StartingValueDeclaration,
+    { same, notIn }: NonNullable<StartingValueDeclaration['remembers']>,
+    owner: PackageV6['entities'][number],
+  ): string | CompiledMemory => {
+    const { entityId, fieldId, names } = start;
+    if (start.sourceFieldId !== fieldId || names.same?.length !== same.length)
+      return 'What was chosen before is a choice in the field itself, and every field it goes by has a name.';
+    const evidence = new Set(starts.flatMap(startingEvidence));
+    const optionsOf = (type: {
+      readonly options: readonly {
+        readonly optionId: string;
+        readonly label: string;
+      }[];
+    }) =>
+      Object.fromEntries(
+        type.options.map(({ optionId, label }) => [optionId, label]),
+      );
+    const found: CompiledMemory['same'] = [];
+    for (const [at, { via: way, fieldId: id }] of same.entries()) {
+      const name = names.same[at]!;
+      const [via] = way;
+      const parent =
+        via === undefined
+          ? undefined
+          : v6.relations.find(
+              (one) =>
+                one.relationId === via &&
+                one.lifecycle === 'active' &&
+                one.ownership === 'parentScopedChild' &&
+                one.sourceEntity.targetId === entityId,
+            );
+      if (via !== undefined && !parent)
+        return `“${name}” is no field of the record these lines belong to.`;
+      const on = parent ? parent.targetEntity.targetId : entityId;
+      if (
+        !activeEntity(on) ||
+        id === fieldId ||
+        evidence.has(id) ||
+        found.some((one) => one.fieldId === id && one.via === via)
+      )
+        return `“${name}” cannot be what has to be the same: choose another field, each once.`;
+      const link = v6.relations.find(
+        (one) =>
+          one.relationId === id &&
+          one.lifecycle === 'active' &&
+          one.ownership === 'reference' &&
+          one.cardinality === 'manyToOne' &&
+          one.sourceEntity.targetId === on,
+      );
+      const field = link ? undefined : fieldOf(on, id);
+      if (
+        !link &&
+        (!field ||
+          ![
+            'textFieldType',
+            'enumFieldType',
+            'booleanFieldType',
+            'integerFieldType',
+            'exactDecimalFieldType',
+            'dateFieldType',
+          ].includes(field.fieldType.kind) ||
+          v6.logicalFields?.some(
+            (one) =>
+              one.fieldId === id && String(one.logicalType) === 'longText',
+          ))
+      )
+        return `“${name}” is a kind of field that cannot be compared here. Choose a link, one line of text, a choice, a number, an amount, a date, a currency or a yes/no.`;
+      if (
+        field &&
+        field.classification !== 'public' &&
+        field.classification !== 'internal'
+      )
+        return `“${name}” is restricted, so nothing is remembered by it.`;
+      // Added up at each read: no column holds it.
+      if (
+        rollupFields.has(id) ||
+        derivedTotalIds.has(id) ||
+        derivedTargets.has(id)
+      )
+        return `“${name}” is worked out by the system, so nothing is remembered by it.`;
+      found.push({
+        ...(via === undefined ? {} : { via }),
+        entityId: on,
+        fieldId: id,
+        name,
+        kind: link
+          ? 'link'
+          : field!.fieldType.kind === 'textFieldType'
+            ? 'text'
+            : 'value',
+        ...(link ? { linkTo: link.targetEntity.targetId } : {}),
+        ...(field?.fieldType.kind === 'enumFieldType'
+          ? { options: optionsOf(field.fieldType) }
+          : {}),
+      });
+    }
+    const target = fieldOf(entityId, fieldId);
+    const allowed = (
+      v6.logicalFields?.find((one) => one.fieldId === fieldId) as
+        { readonly allowedValues?: readonly string[] } | undefined
+    )?.allowedValues;
+    const choices =
+      target?.fieldType.kind === 'enumFieldType'
+        ? { choices: optionsOf(target.fieldType) }
+        : allowed
+          ? { choices: Object.fromEntries(allowed.map((one) => [one, one])) }
+          : {};
+    if (!notIn) return { same: found, ...choices };
+    const machine = v6.stateMachines.find(
+      (one) => one.entity.targetId === entityId,
+    );
+    if (
+      !machine ||
+      new Set(notIn).size !== notIn.length ||
+      notIn.some((id) => !machine.states.some(({ stateId }) => stateId === id))
+    )
+      return `Choose stages of ${String(owner.label)} in which a record does not count.`;
+    return {
+      same: found,
+      ...choices,
+      notIn: { fieldId: machine.stateField.fieldId, stateIds: [...notIn] },
+    };
+  };
+
   /**
    * LINK-START-1: a link, a choice, a text and the like, or a value from
    * several places or from one link further on. Every place holds the same
@@ -4133,11 +4946,18 @@ export function bindLineTotals(
       own && !start.suggest ? linkIsMoreThanAName(v6, fieldId) : null;
     if (more)
       return moreThanAName(`${label}, which starts as ${names.source}`, more);
-    if (start.suggest && !own)
+    const { remembers } = start;
+    if (start.suggest && !own && !remembers)
       return `${label} is no link, and only a link is suggested on the form.`;
     const worked =
-      target && start.referenceValueFieldId === undefined
-        ? fieldIsWorkedWith(v6, fieldId)
+      target &&
+      start.referenceValueFieldId === undefined &&
+      !(remembers && start.suggest)
+        ? (fieldIsWorkedWith(v6, fieldId) ??
+          // CHOICE-MEMORY-1: a habit is no rule of the company.
+          (remembers && saysLineAccount(v6, fieldId)
+            ? 'the books go by it, and what was chosen before is only a proposal'
+            : null))
         : null;
     if (worked)
       return `${label}, which starts as ${names.source}, is given by a person and cannot be filled in by itself, because ${worked}. Take that rule off (“What a field starts as”), or leave this change out.`;
@@ -4165,6 +4985,14 @@ export function bindLineTotals(
     if (fixed && !currencyCode)
       return 'A field that starts from a linked record is not also computed, numbered or fixed at creation.';
     const kind = target ? kindOf(target) : `link ${own!.targetEntity.targetId}`;
+    if (
+      remembers &&
+      (kind === null ||
+        ['addressFieldType', 'dateTimeFieldType'].includes(
+          String(target?.fieldType.kind),
+        ))
+    )
+      return `${label} is a kind of field of which no choice is remembered: an amount in more than one currency, an address or a date with a time.`;
     if (kind === null)
       return `${label} keeps its currency in another field. Let it start from one linked record, with nothing after it.`;
     const amount = target ? decimalTypeOf(v6, target) : null;
@@ -4188,8 +5016,12 @@ export function bindLineTotals(
       return 'Where it came from is kept in an optional text field, and what was looked up in an optional field of the same kind.';
     if (start.bands || start.percent !== undefined || start.atLeastFieldId)
       return 'A mark-up or a lowest value fits a value from one record this one links to. Leave out the other places.';
-    if (start.relationId === undefined)
-      return `${label} starts from a linked record.`;
+    if ((start.relationId === undefined) !== (remembers !== undefined))
+      return `${label} starts from a linked record, or from what was chosen before.`;
+    if (remembers && start.otherwise?.kind === 'fixed')
+      return 'Where nothing was chosen before, choose a field of a linked record, or leave it empty.';
+    const memory = remembers && memoryOf(start, remembers, owner);
+    if (typeof memory === 'string') return memory;
     if (start.next && start.names.next?.length !== start.next.length)
       return 'Every place has a name.';
 
@@ -4200,14 +5032,18 @@ export function bindLineTotals(
     const words = (text: string) =>
       text.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
     for (const [place, name] of [
-      [
-        {
-          relationId: start.relationId,
-          through: start.through,
-          fieldId: start.sourceFieldId,
-        },
-        names.source,
-      ] as const,
+      ...(start.relationId === undefined
+        ? []
+        : [
+            [
+              {
+                relationId: start.relationId,
+                through: start.through,
+                fieldId: start.sourceFieldId,
+              },
+              names.source,
+            ] as const,
+          ]),
       ...(start.next ?? []).map(
         (one, at) => [one, start.names.next![at]!] as const,
       ),
@@ -4343,7 +5179,10 @@ export function bindLineTotals(
       compiled: {
         kind: start.kind,
         fieldId,
-        relationId: start.relationId,
+        ...(start.relationId === undefined
+          ? {}
+          : { relationId: start.relationId }),
+        ...(memory ? { remembers: memory } : {}),
         ...(start.through === undefined ? {} : { through: start.through }),
         sourceFieldId: start.sourceFieldId,
         ...(start.next ? { next: start.next } : {}),
@@ -4456,7 +5295,15 @@ export function bindLineTotals(
     // BATCH-277: a price is asked for a quantity, a unit and a day that may
     // start from a record themselves, so it comes after them.
     ...starts.filter((one) => one.prices && !isCurrency(one)),
-    ...starts.filter(({ relationId }) => relationId === undefined),
+    ...starts.filter(
+      ({ relationId, remembers }) => relationId === undefined && !remembers,
+    ),
+    // CHOICE-MEMORY-1: by what may itself have been filled in just now.
+    ...memoriesInOrder(
+      starts.filter(
+        (one) => one.remembers && !isLink.has(one) && !isCurrency(one),
+      ),
+    ),
   ]) {
     const { entityId } = start;
     const target = fieldOf(entityId, start.fieldId);
@@ -4507,7 +5354,13 @@ export function bindLineTotals(
     // X7: a derived date or date-time fills a date or date-time field.
     const targetTemporal = temporalTypeOf(target);
     const targetType = targetTemporal ? null : decimalTypeOf(v6, target);
-    if (!targetTemporal && !targetType)
+    // FORMULAS-1: a formula fills a text, a yes/no or a choice too. A stage is
+    // no choice of the company: actions move it.
+    const targetOther =
+      targetTemporal || targetType || stageFields.has(id)
+        ? null
+        : heldKind(target);
+    if (!targetTemporal && !targetType && !targetOther)
       return refuse(
         path,
         id,
@@ -4519,7 +5372,7 @@ export function bindLineTotals(
         id,
         'A derived value is optional: it is absent while an operand is absent.',
       );
-    if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)
+    if (termDepth(declaration.expression) >= MAXIMUM_DERIVED_DEPTH + 1)
       return refuse(path, id, 'Nest a derivation at most four levels deep.');
     // BILLING-RULES-REDO-1: half to even is the priced line's rounding, and
     // only a priced line's (line-pricing.ts).
@@ -4536,6 +5389,14 @@ export function bindLineTotals(
       );
     if (targetTemporal && declaration.pricing)
       return refuse(path, id, 'A priced line is a money amount, not a date.');
+    if (targetOther && declaration.pricing)
+      return refuse(path, id, 'A priced line is a money amount.');
+    if (targetOther && target.businessKey)
+      return refuse(
+        path,
+        id,
+        'A value no two records may share is typed by a person, not worked out.',
+      );
     const operands = termFields(declaration.expression);
     // X12: a stored derived value reads stored inputs and other derived
     // values of its row (in evaluation order), never a total: a total changes
@@ -4594,6 +5455,20 @@ export function bindLineTotals(
     // one moved by a whole number of days, hours or minutes.
     const temporalOf = (term: DerivedTerm): Temporal | null => {
       if (refusal) return null;
+      if (
+        term.kind === 'call' ||
+        term.kind === 'choose' ||
+        term.kind === 'conditional' ||
+        term.kind === 'dateLiteral'
+      ) {
+        const type = typer.kindOf(term);
+        if (typeof type !== 'string') {
+          if (type.kind === 'date' || type.kind === 'dateTime') return type;
+          refusal =
+            'A duration or a moved date reads a date or date-time, not a number.';
+        } else refusal ??= type;
+        return null;
+      }
       if (term.kind === 'field') {
         const field = fieldOf(declaration.entityId, term.fieldId);
         const type = field && temporalTypeOf(field);
@@ -4641,9 +5516,48 @@ export function bindLineTotals(
       }
       return from;
     };
+    // FORMULAS-1: what is said around numbers and dates.
+    const said = <T>(answer: T | null): T | string => {
+      const why = refusal;
+      refusal = null;
+      return answer ?? why ?? 'Invalid derivation.';
+    };
+    const typer = formulaTyper({
+      today: TODAY_IN_STORED,
+      number: (term) => {
+        const type = said(typeOf(term));
+        return typeof type === 'string' ? type : { kind: 'number', type };
+      },
+      moved: (term) => said(temporalOf(term)),
+      held: (term) => {
+        const field =
+          term.kind === 'path'
+            ? fields.get(term.fieldId)
+            : fieldOf(declaration.entityId, term.fieldId);
+        return (
+          (field && (temporalTypeOf(field) ?? heldKind(field))) ??
+          'A formula reads a field of the same record.'
+        );
+      },
+    });
     const typeOf = (term: DerivedTerm): DisplayDecimalType | null => {
       if (refusal) return null;
       if (term.kind === 'decimalLiteral') return literalType(term.value);
+      if (
+        term.kind === 'call' ||
+        term.kind === 'choose' ||
+        term.kind === 'test' ||
+        term.kind === 'textLiteral' ||
+        term.kind === 'yesNoLiteral' ||
+        term.kind === 'dateLiteral' ||
+        ((term.kind === 'field' || term.kind === 'path') && term.as)
+      ) {
+        const type = typer.kindOf(term);
+        if (typeof type === 'string') refusal ??= type;
+        else if (type.kind === 'number') return type.type;
+        else refusal ??= NOT_A_NUMBER[type.kind];
+        return null;
+      }
       if (term.kind === 'shift') {
         refusal =
           'A moved date is a date, not a number; measure it with a duration.';
@@ -4747,7 +5661,7 @@ export function bindLineTotals(
         term.kind === 'round' ||
         term.kind === 'conditional'
       ) {
-        const result = calculationType(term, typeOf);
+        const result = calculationType(term, typeOf, typer.condition);
         if (typeof result === 'string') {
           refusal = result;
           return null;
@@ -4768,7 +5682,11 @@ export function bindLineTotals(
     // date or date-time stays absent (never zero, never an epoch).
     for (const entry of declaration.absentAs ?? []) {
       const operand = fieldOf(declaration.entityId, entry.fieldId);
-      if (operand && temporalTypeOf(operand))
+      if (
+        operand &&
+        (temporalTypeOf(operand) ||
+          (heldKind(operand) && operands.has(entry.fieldId)))
+      )
         return refuse(
           path,
           id,
@@ -4845,6 +5763,59 @@ export function bindLineTotals(
       derived.set(declaration.entityId, list);
       continue;
     }
+    if (targetOther) {
+      const type = typer.kindOf(declaration.expression);
+      if (typeof type === 'string') return refuse(path, id, type);
+      const unfit =
+        targetOther.kind === 'choice'
+          ? choiceRefusal(declaration.expression, targetOther.options, type)
+          : type.kind === targetOther.kind
+            ? null
+            : targetOther.kind === 'text'
+              ? type.kind === 'choice'
+                ? CHOICE_IN_TEXT
+                : 'This field is a text: make a text of the answer with TEXT or CONCAT.'
+              : 'This field is a yes/no: fill it with a condition, such as [Amount] > 0.';
+      if (unfit) return refuse(path, id, unfit);
+      const defaults: Record<string, string> = {};
+      for (const entry of declaration.absentAs ?? []) {
+        if (
+          !operands.has(entry.fieldId) ||
+          defaults[entry.fieldId] !== undefined ||
+          fieldsReadByManyRoutes(declaration.expression).has(entry.fieldId)
+        )
+          return refuse(
+            path,
+            id,
+            'An absence default names one operand of this derivation once.',
+          );
+        defaults[entry.fieldId] = entry.value;
+      }
+      const list = derived.get(declaration.entityId) ?? [];
+      list.push(
+        Object.freeze({
+          classification:
+            target.classification === 'public' ? 'PUBLIC' : 'INTERNAL',
+          fieldId: id,
+          precision:
+            target.fieldType.kind === 'textFieldType'
+              ? Math.min(target.fieldType.maximumLength, MAXIMUM_FORMULA_TEXT)
+              : 1,
+          scale: 0,
+          rounding: 'halfAwayFromZero',
+          expression: declaration.expression,
+          ...(declaration.absentAs
+            ? { absentAs: Object.freeze(defaults) }
+            : {}),
+          valueType: targetOther.kind,
+          ...(targetOther.kind === 'choice'
+            ? { options: Object.freeze([...targetOther.options]) }
+            : {}),
+        }),
+      );
+      derived.set(declaration.entityId, list);
+      continue;
+    }
     if (!targetType) return refuse(path, id, 'Invalid derivation.');
     const resultType = typeOf(declaration.expression);
     if (refusal || !resultType)
@@ -4860,7 +5831,7 @@ export function bindLineTotals(
         id,
         `A rounding is applied once: round to no more than the ${String(targetType.scale)} decimal places of the field it fills.`,
       );
-    if (roundsAQuotientTwice(declaration.expression))
+    if (roundsAQuotientTwice(declaration.expression, wholeNumber(typer)))
       return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     // X7: a duration is rounded once, to its own scale; a finer duration
     // feeding a coarser field would be rounded twice.
@@ -5055,8 +6026,12 @@ export function bindLineTotals(
 
   // No validation watches a derived target: its witnesses would have to be
   // sent as input, and a derived value is nobody's input.
+  // A limit on what is taken has no example that is sent (TOTALS-RULE-1), so it
+  // may read a stored value that is worked out ("agreed, and five percent").
   for (const rule of v6.formulaRules ?? [])
-    for (const fieldId of predicateFieldIds(rule.predicate))
+    for (const fieldId of [...predicateFieldIds(rule.predicate)].filter(
+      (id) => !rule.taken || !derivedTargets.has(id),
+    ))
       if (derivedTargets.has(fieldId) || derivedTotalIds.has(fieldId))
         return refuse(
           '$.formulaRules',
@@ -5710,7 +6685,7 @@ export function bindLineTotals(
         id,
         'A derived total keeps at most as many decimal places as digits.',
       );
-    if (MAXIMUM_DERIVED_DEPTH < termDepth(declaration.expression))
+    if (MAXIMUM_DERIVED_DEPTH + 1 <= termDepth(declaration.expression))
       return refuse(path, id, 'Nest a derivation at most four levels deep.');
     const operands = termFields(declaration.expression);
     if (operands.has(id))
@@ -5720,6 +6695,10 @@ export function bindLineTotals(
         `A derived total cannot read itself: ${id} -> ${id}.`,
       );
     if (
+      // FORMULAS-1: a value about the day somebody looks, or one that is no
+      // number, stands without a total.
+      declaration.gives === undefined &&
+      !termReadsToday(declaration.expression) &&
       ![...operands].some(
         (operand) =>
           rollupTypes.get(operand)?.entityId === declaration.entityId ||
@@ -5759,30 +6738,117 @@ export function bindLineTotals(
               unit: result.unit,
             };
       }
+      if (other?.gives !== undefined) return `“${other.label}” is no number.`;
       const field = fieldOf(declaration.entityId, fieldId);
       const type = field && decimalTypeOf(v6, field);
       if (!type)
         return 'An operand of a derived total is a total, a derived total or a decimal, money or quantity field of the same record with a declared currency.';
-      if (
-        !gets.every(
-          (query) =>
-            'selections' in query &&
-            query.selections.some(
-              (selection) => selection.field.targetId === fieldId,
-            ),
-        )
-      )
-        return 'Every get that reads a derived total selects the stored fields it reads.';
-      return type;
+      return selectedByGets(fieldId) ?? type;
     };
+    const selectedByGets = (fieldId: string): string | null =>
+      gets.every(
+        (query) =>
+          'selections' in query &&
+          query.selections.some(
+            (selection) => selection.field.targetId === fieldId,
+          ),
+      )
+        ? null
+        : 'Every get that reads a derived total selects the stored fields it reads.';
+    // FORMULAS-1: a value of text, yes/no or a date may be read by the next.
+    const shownKind = (fieldId: string): FormulaType | string => {
+      const other = derivedTotalDeclarations.get(fieldId);
+      if (other?.entityId === declaration.entityId && other.gives)
+        return { kind: other.gives };
+      const field = fieldOf(declaration.entityId, fieldId);
+      const held = field && (temporalTypeOf(field) ?? heldKind(field));
+      return held
+        ? (selectedByGets(fieldId) ?? held)
+        : 'A formula reads a field of the same record.';
+    };
+    const shownDate = (term: DerivedTerm): FormulaType | string => {
+      if (term.kind === 'field') {
+        const held = shownKind(term.fieldId);
+        return typeof held === 'string' ||
+          held.kind === 'date' ||
+          held.kind === 'dateTime'
+          ? held
+          : 'A duration or a moved date reads a date or date-time field of the same record.';
+      }
+      if (term.kind === 'path') return LOOKS_AT_ITSELF;
+      if (term.kind !== 'shift') return shownTyper.kindOf(term);
+      const from = shownDate(term.from);
+      const amount = shownTyper.kindOf(term.amount);
+      if (typeof from === 'string') return from;
+      if (typeof amount === 'string') return amount;
+      if (
+        amount.kind !== 'number' ||
+        amount.type.scale !== 0 ||
+        amount.type.currency ||
+        amount.type.unit
+      )
+        return 'Move a date by a whole number: a whole-number field or literal, with no currency or unit.';
+      return from.kind === 'date' && term.unit === 'days'
+        ? from
+        : 'A value worked out at the look moves a date by whole days.';
+    };
+    const shownTyper = formulaTyper({
+      today: null,
+      number: (term) => {
+        const type = shownNumber(term);
+        return typeof type === 'string' ? type : { kind: 'number', type };
+      },
+      moved: shownDate,
+      held: (term) =>
+        term.kind === 'path' ? LOOKS_AT_ITSELF : shownKind(term.fieldId),
+    });
+    let shownNumber: (term: DerivedTerm) => DisplayDecimalType | string = () =>
+      'Invalid derivation.';
     const expressionType = (
       owner: DerivedTotalDeclaration,
       seen: ReadonlySet<string>,
     ): DisplayDecimalType | string => {
-      const cached = derivedTotalTypes.get(owner.fieldId);
+      // A part of a formula that gives no number has no ID of its own.
+      const cached = owner.fieldId
+        ? derivedTotalTypes.get(owner.fieldId)
+        : undefined;
       if (cached) return cached;
       const walk = (term: DerivedTerm): DisplayDecimalType | string => {
         if (term.kind === 'decimalLiteral') return literalType(term.value);
+        // FORMULAS-1: a function, cases or a field that is no number.
+        if (isFormulaTerm(term) || (term.kind === 'field' && term.as)) {
+          const type = shownTyper.kindOf(term);
+          return typeof type === 'string'
+            ? type
+            : type.kind === 'number'
+              ? type.type
+              : NOT_A_NUMBER[type.kind];
+        }
+        if (
+          (term.kind === 'duration' ||
+            term.kind === 'dayCount' ||
+            term.kind === 'calendarCount') &&
+          termUsesFunctions(owner.expression)
+        ) {
+          const from = shownDate(term.from);
+          const to = shownDate(term.to);
+          if (typeof from === 'string') return from;
+          if (typeof to === 'string') return to;
+          if (
+            from.kind !== 'date' ||
+            to.kind !== 'date' ||
+            (term.kind === 'duration' && term.unit !== 'days')
+          )
+            return 'A value worked out at the look counts between two dates, in days.';
+          return term.kind === 'duration'
+            ? {
+                precision: DURATION_INTEGER_DIGITS.days + term.scale,
+                scale: term.scale,
+                currency: null,
+                unit: null,
+              }
+            : DAY_COUNT_TYPE;
+        }
         if (
           term.kind === 'duration' ||
           term.kind === 'shift' ||
@@ -5798,39 +6864,75 @@ export function bindLineTotals(
           term.kind === 'conditional'
         ) {
           let failed: string | null = null;
-          const result = calculationType(term, (inner) => {
-            if (failed) return null;
-            const typed = walk(inner);
-            if (typeof typed === 'string') {
-              failed = typed;
-              return null;
-            }
-            return typed;
-          });
+          const result = calculationType(
+            term,
+            (inner) => {
+              if (failed) return null;
+              const typed = walk(inner);
+              if (typeof typed === 'string') {
+                failed = typed;
+                return null;
+              }
+              return typed;
+            },
+            shownTyper.condition,
+          );
           return failed ?? result ?? 'Invalid derivation.';
         }
         if (term.kind === 'field') return operandType(term.fieldId, seen);
-        if (term.kind === 'path')
-          return "A derived total reads its own record; a stored value can only read this record's own header.";
+        if (term.kind === 'path') return LOOKS_AT_ITSELF;
         const left = walk(term.left);
         if (typeof left === 'string') return left;
         const right = walk(term.right);
         if (typeof right === 'string') return right;
-        return arithmeticType(term, left, right);
+        return arithmeticType(
+          term as Extract<DerivedTerm, { kind: 'arithmetic' }>,
+          left,
+          right,
+        );
       };
+      const before = shownNumber;
+      shownNumber = walk;
       const result = walk(owner.expression);
-      if (typeof result !== 'string') {
+      shownNumber = before;
+      if (typeof result !== 'string' && owner.fieldId) {
         derivedTotalTypes.set(owner.fieldId, result);
         totalTypes.set(owner.fieldId, result);
       }
       return result;
     };
-    const resultType = expressionType(declaration, new Set([id]));
+    shownNumber = (term) =>
+      expressionType(
+        { ...declaration, expression: term, fieldId: '' },
+        new Set([id]),
+      );
+    if (declaration.gives !== undefined) {
+      const type = shownTyper.kindOf(declaration.expression);
+      if (typeof type === 'string' && type !== 'cycle')
+        return refuse(path, id, type);
+      if (
+        typeof type !== 'string' &&
+        (type.kind === 'choice' ? 'text' : type.kind) !== declaration.gives
+      )
+        return refuse(
+          path,
+          id,
+          `This formula gives ${{ number: 'a number', text: 'a text', yesNo: 'a yes/no', date: 'a date', dateTime: 'a date with a time', choice: 'a choice' }[type.kind]}, not ${{ text: 'a text', yesNo: 'a yes/no', date: 'a date' }[declaration.gives]}.`,
+        );
+      if (typeof type !== 'string' && type.kind === 'choice')
+        return refuse(path, id, CHOICE_IN_TEXT);
+    }
+    const resultType =
+      declaration.gives === undefined
+        ? expressionType(declaration, new Set([id]))
+        : 'cycle';
     if (typeof resultType === 'string' && resultType !== 'cycle')
       return refuse(path, id, resultType);
     // UNIVERSAL-CALCULATIONS-1 fix round (L1): a derived total is stored at
     // its own places; a finer explicit rounding would be rounded twice.
+    // FORMULAS-1: a text, a yes/no or a date has no places to round to.
     if (
+      declaration.gives === undefined &&
       someTerm(
         declaration.expression,
         (term) => term.kind === 'round' && term.scale > declaration.scale,
@@ -5841,7 +6943,7 @@ export function bindLineTotals(
         id,
         `A rounding is applied once: round to no more than the ${String(declaration.scale)} decimal places of the value it fills.`,
       );
-    if (roundsAQuotientTwice(declaration.expression))
+    if (roundsAQuotientTwice(declaration.expression, wholeNumber(shownTyper)))
       return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     const nestedFine = nestedQuotientTooFine(
       declaration.expression,
@@ -5905,6 +7007,7 @@ export function bindLineTotals(
         rounding: 'halfAwayFromZero',
         expression: declaration.expression,
         ...(absentAs ? { absentAs: Object.freeze(absentAs) } : {}),
+        ...(declaration.gives ? { valueType: declaration.gives } : {}),
       }),
     );
     derivedTotalsByEntity.set(declaration.entityId, list);
@@ -6145,6 +7248,8 @@ export function lineTotalsReaderFloors(
   readonly query: boolean;
   readonly chained: boolean;
   readonly derivedTotals: boolean;
+  /** FORMULAS-1: a value worked out at the look says more than a number. */
+  readonly shownFunctions: boolean;
   readonly dateMaths: boolean;
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
@@ -6169,6 +7274,7 @@ export function lineTotalsReaderFloors(
     chained: binding.chained,
     dateMaths,
     derivedTotals: binding.derivedTotals.size > 0,
+    shownFunctions: declaresFunctions(definition, 'derivedTotals'),
     filteredAggregates: binding.filteredAggregates,
     nestedAggregates: binding.nestedAggregates === true,
     timeAggregates: binding.timeAggregates === true,
@@ -6184,6 +7290,6 @@ export function lineTotalsReaderFloors(
       binding.createOnly.size > 0 ||
       binding.totalled.size > 0 ||
       zeroComparesStoredMoney(definition),
-    query: binding.rollups.size > 0,
+    query: binding.rollups.size > 0 || binding.derivedTotals.size > 0,
   };
 }

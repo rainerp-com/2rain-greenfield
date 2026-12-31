@@ -5,6 +5,7 @@ import {
   CUSTOMER_LINK_READ_DAYS,
 } from './documents.js';
 import { LABEL_SIZE_IDS } from './label-paper.js';
+import { AMOUNT_WORDS_LANGUAGES } from './amount-words.js';
 
 const id = z
   .string()
@@ -18,11 +19,37 @@ const field = z.strictObject({ fieldId: id, label });
 // PAPER-NAMES-1: with `via`, a field of the record one or two links away.
 const place = field.extend({
   via: z
-    .array(z.strictObject({ relationId: id, queryId: id }))
+    .array(
+      z.strictObject({
+        relationId: id,
+        queryId: id,
+        // PARTNER-CODES-1: this step goes to the rows of codes that name the
+        // record before it, by their link to it: those of the partner that this
+        // link of the printed row, or of the paper's own record, names.
+        partner: id.optional(),
+      }),
+    )
     .min(1)
     .max(2)
     .optional(),
 });
+// PAPERS-GAPS-1: what a paper does with an empty field. Without it the place
+// is printed with nothing in it; `leaveOut` drops the line, name and all;
+// `stop` makes no paper and names the field.
+const headerField = place.extend({
+  kind: z.literal('field'),
+  empty: z.enum(['leaveOut', 'stop']).optional(),
+  // PAY-FILE-1: an amount in words, in this language.
+  words: z.enum(AMOUNT_WORDS_LANGUAGES).optional(),
+});
+const column = place.extend({ empty: z.literal('stop').optional() });
+// PAPERS-GAPS-1: what the lines are sorted by: a field of the line, or of a
+// record it links to. Without it they print in the order of their list.
+const lineOrder = place.extend({
+  direction: z.enum(['ascending', 'descending']),
+});
+/** An older reader would refuse a design with any of these. */
+export const PAPER_GAPS_SURFACE_READER = 302;
 // PAPERS-LINKED-1: a table of records that link here, or stand under one.
 const linkedRows = {
   queryId: id,
@@ -103,14 +130,15 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           kind: z.literal('text'),
           text: z.string().trim().min(1).max(500),
         }),
-        place.extend({ kind: z.literal('field') }),
+        headerField,
         z.strictObject({
           kind: z.literal('table'),
           label,
           queryId: id,
           parentRelationId: id,
           currencyFieldId: id.nullable(),
-          columns: z.array(place).min(1).max(6),
+          columns: z.array(column).min(1).max(6),
+          order: lineOrder.optional(),
         }),
         // SCAN-1: the code of the record, as a QR code or as bars.
         z.strictObject({
@@ -133,6 +161,17 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     .max(24),
   pageNumbers: z.boolean(),
 });
+
+export const usesPaperGaps = ({
+  layout,
+}: Pick<z.infer<typeof DocumentTemplateRevisionSchema>, 'layout'>): boolean =>
+  layout.some((block) =>
+    block.kind === 'field'
+      ? block.empty !== undefined
+      : block.kind === 'table' &&
+        (block.order !== undefined ||
+          block.columns.some(({ empty }) => empty !== undefined)),
+  );
 
 export const DocumentTemplatePointerSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -239,6 +278,7 @@ export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
               : block.kind === 'table'
                 ? [
                     block.currencyFieldId,
+                    ...(block.order ? [block.order.fieldId] : []),
                     ...block.columns.map((column) => column.fieldId),
                   ]
                 : [],

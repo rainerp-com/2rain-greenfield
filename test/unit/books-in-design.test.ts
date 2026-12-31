@@ -333,7 +333,7 @@ test('moving over goes by what a type declares, under any name', () => {
     'packages/postgres-provider/src/file-import-jobs.ts',
     'packages/canonical-model/src/journal-row-step.ts',
     'packages/canonical-model/src/account-row-step.ts',
-    'db/migrations/0413_moving_over.sql',
+    'db/migrations/0444_moving_over.sql',
   ])
     assert.doesNotMatch(
       readFileSync(file, 'utf8'),

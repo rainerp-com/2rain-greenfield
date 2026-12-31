@@ -78,7 +78,7 @@ export function keptByPeople(
 
 interface Staying {
   readonly kind: string;
-  readonly relationId?: string;
+  readonly relationId?: string | undefined;
   readonly otherwise: string;
   readonly stays?: true | undefined;
 }

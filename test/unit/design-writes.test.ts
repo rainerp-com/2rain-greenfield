@@ -21,8 +21,15 @@ import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  formerValuesOf,
+  WRITING_KINDS,
+} from '../../packages/postgres-provider/src/former-starting-values.js';
 import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
+import {
+  guardedFieldIds,
+  heldByFormerCopy,
+} from '../../packages/runtime/src/agreed-prices.js';
 import {
   BILLED,
   BILLED_COST,
@@ -91,10 +98,16 @@ const STEP_WRITES = [
   // It presses a fill, and names the work a clock starts on.
   'fillLines',
   'clockInNamed',
+  // What was worked out from the past becomes a number of the company.
+  'keepExpected',
+  'takeSpare',
+  'takeOver',
 ];
 const STEP_EXEMPT: Exempt = {
   'it moves a record, a booking or goods, and fills in no field':
     'handOver return move moveMade collect moveBooked endLost takeStock moveGoods mergeDuplicate',
+  'it writes each field from the same field of another record of that type: who may not read it there may not read it here':
+    'copyRecord',
   'it copies how many pieces of what onto a slip, never an amount':
     'makeSlip moveLine moveToCompany takeMoveBack',
   'the price rule of the design works out what it charges, on a bill':
@@ -102,7 +115,9 @@ const STEP_EXEMPT: Exempt = {
   'it posts what is written already':
     'issueBill settle postJournal openBooks oldBooks',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
-    'chooseCosts costsWait costsBack becomeEquipment backToStock',
+    'chooseCosts costsWait costsBack becomeEquipment backToStock chooseWear',
+  'the engine’s own note that a choice is not proposed any more: it changes no record':
+    'forgetChoice',
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
     'carryIn putAccounts correctTime removeTime orderItems nameOwnCompany moveMoney addAiLimit liftAiLimit',
@@ -121,10 +136,20 @@ const STEP_EXEMPT: Exempt = {
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
+  'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
+    'addAiLimit liftAiLimit answerAsk',
   'the clock says it': 'clockIn clockOut',
+  'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
+    'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
   'the next number is no value of a field': 'giveNumbers',
+  'what a bank says of an account is kept as its own line, never on a record; the books are not touched':
+    'nameStatementAccount bringInStatement takeStatementBack startFromLines',
+  'a match is kept beside the line and the entry; no field of a record is written':
+    'matchLine undoMatch',
+  'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
+    'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
   'it reads, or answers, and writes no record':
-    'sendReminder ledgerFile sayYes sayNo stopRun stopBulkJob tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
+    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera stopBulkJob',
 };
 test('every step of the catalogue is on the list, or has a reason', () => {
   ruledOn(Object.keys(STEP_CATALOG), STEP_WRITES, STEP_EXEMPT, 'a step');
@@ -179,12 +204,17 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts stepDeadlines',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside orderedCosts partnerCodes stepDeadlines outsidePages outsideViews ownPages',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
+  'the copy writes each field from the same field of the first record':
+    'recordCopies',
   'which pages and statements of an engine a company placed': 'placedThings',
+  'which lists have to be empty before a step: it only refuses': 'readyBefore',
   'what a ready-made set asks and which acts it does; the acts write, not it':
     'readySets',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
+  'what a match with the bank may miss: days, an amount and an account':
+    'amountMatching',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -363,6 +393,11 @@ const WRITTEN_UNNAMED = [
   'openItems[].currencyFieldId',
   'openItems[].dueDateFieldId',
   'openItems[].lines.amountFieldId',
+  'operations[].lineStock.host.item',
+  'operations[].lineStock.host.lines',
+  'operations[].lineStock.host.quantity',
+  'operations[].lineStock.host.sets.each',
+  'operations[].lineStock.host.sets.of',
   'operations[].opens.links[].relationId',
   'quantityEntries[].baseCodeId',
   'quantityEntries[].evidence.numerator',
@@ -383,6 +418,13 @@ const WRITTEN_UNNAMED = [
   'surfaces[].documentEditor.headerFields[].reference.create.steps[].fixed[].fieldId',
   'surfaces[].documentEditor.headerFields[].reference.create.steps[].relations[].relationId',
   'surfaces[].documentEditor.lineFields[].fieldId',
+  'surfaces[].list.expected.day',
+  'surfaces[].list.expected.high',
+  'surfaces[].list.expected.likely',
+  'surfaces[].list.expected.low',
+  'surfaces[].list.expected.madeBy',
+  'surfaces[].list.expected.until',
+  'surfaces[].list.ordersInto.enough.spare.field',
   'surfaces[].popupActions[].inputs[].binding',
 ];
 const WRITTEN = [
@@ -448,8 +490,12 @@ const NOT_WRITTEN: Exempt = {
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
+  'where the partner’s words for a thing are read':
+    'partnerCodes[].wordsFieldId',
   'until when a day is worked':
     'operations[].booking(class).resourcePlan.calendar.to operations[].booking(unit).resourcePlan.calendar.to operations[].booking(unit|pool|class).resourcePlan.calendar.to',
+  'the unit a report counts another one as':
+    'surfaces[].report.body.engine.beside.turns[].to',
   'which record a link names: the link itself is on the list':
     'operations[].opens.links[].to',
   'a company’s own code: the design does not say which value':
@@ -672,6 +718,26 @@ const EXAMPLE = {
       },
     },
     {
+      label: 'Sell a set',
+      lineStock: {
+        host: {
+          lines: linkTo('part_on'),
+          item: linkTo('part_item'),
+          quantity: into('part_quantity'),
+          sets: {
+            of: linkTo('part_of'),
+            each: into('part_each'),
+            quantity: from('part_quantity'),
+          },
+        },
+      },
+    },
+    // The list that the parts come from.
+    {
+      label: 'List',
+      structure: { quantity: from('part_each'), item: from('part_item') },
+    },
+    {
       label: 'Clock in',
       timeClock: {
         named: { relationId: linkTo('job'), textFieldId: into('clock_name') },
@@ -866,6 +932,15 @@ const EXAMPLE = {
             .split(' ')
             .map((key) => [key, into(`plan_${key.toLowerCase()}`)]),
         ),
+        expected: {
+          ...Object.fromEntries(
+            'day until likely low high madeBy'
+              .split(' ')
+              .map((key) => [key, into(`expected_${key.toLowerCase()}`)]),
+          ),
+          past: { amount: from('past') },
+        },
+        ordersInto: { enough: { spare: { field: into('spare') } } },
       },
     },
   ],
@@ -1032,7 +1107,7 @@ test('a form and a task say each field a value comes from', () => {
 
 /** Their recorded example writes into a field, and the list says so. */
 const EXAMPLE_WRITES =
-  'addLineTable declareClockStart declareDocumentGeneration declareDueTerms declareLineFill declareMadePlan declareOwnCompanyBills'.split(
+  'addLineTable declareClockStart declareDocumentGeneration declareDueTerms declareExpectedNeed declareLineFill declareMadePlan declareOwnCompanyBills'.split(
     ' ',
   );
 /** They may; their example does not, and a test here or beside does. */
@@ -1043,7 +1118,8 @@ const MAY_WRITE = {
   declareBookingSlot: 'an exchange that is written down, below',
   declareFollower: 'a date that goes along, below',
   declareLifecycle: 'a receipt in the unit it is typed in, below',
-  declareLineStock: 'the address of a direct delivery, below',
+  declareLineStock:
+    'the address of a direct delivery and the parts of a set, below',
   extendLifecycle: 'a receipt in the unit it is typed in, below',
   saveLogicBlock: 'the steps a rule proposes, below',
 };
@@ -1051,11 +1127,13 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareReadySet declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareOrderedCost declareOutsidePage declareOutsideView declarePartnerCodes declareReadySet declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
-    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareReadyBefore declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+  'a copy writes each field from the same field of the first record':
+    'declareRecordCopy',
   'an engine works it out, on a bill, in the books or in stock':
     'addPostingRule addRatePlanVersion bindRatePlan declareCostLines declareCostPlan declareDocumentMatch declareDocumentTax declareHeldMoney declareItemFlow declareJournalCostObject declareJournalTax declareLabourCost declareOpenItem declareOpenItemApplication declareOpenItemCarryIn declareOpenItemPosting declarePreparedBills declareStockCosts declareStructure endPostingRule',
   'the clock, the diary or the next number says it':
@@ -1074,6 +1152,13 @@ test('every kind of change is on the list, or has a reason', () => {
     [...EXAMPLE_WRITES, ...Object.keys(MAY_WRITE)],
     CHANGE_EXEMPT,
     'a kind of change',
+  );
+  // COST-LATER-1: of older releases, those such a change made are read.
+  assert.deepEqual(
+    [...WRITING_KINDS].sort(),
+    [...EXAMPLE_WRITES, ...Object.keys(MAY_WRITE)]
+      .filter((kind) => kind !== 'changeSet')
+      .sort(),
   );
   const reasons = reasonOf(CHANGE_EXEMPT);
   for (const [kind, { source, prefix = [], change }] of cases) {
@@ -1504,6 +1589,122 @@ test('a cost that a fill copies onto the lines of an invoice stays withheld ther
   assert.ok(!guarded.has(BILLED), 'an invoice hides what it charges');
 });
 
+test('what a step and a fill of an older release copied stays withheld, as it was then', async () => {
+  const release = viewOf(kilnRelease());
+  const operation = structuredClone(release.projections.operation.payload) as {
+    operations: Row[];
+  };
+  // Today: the same design, without the step and without the fill.
+  for (const one of operation.operations) {
+    delete (one.effect as Row).linkedSteps;
+    delete one.lineFill;
+  }
+  const live = {
+    projections: { ...release.projections, operation: { payload: operation } },
+  };
+  const today = guardedFieldIds(live as never);
+  for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL, BILLED_COST])
+    assert.ok(!today.has(id), `the step or the fill is still live: ${id}`);
+  const day = (at: number) => new Date(Date.UTC(2026, 0, at));
+  const swap = (
+    id: string,
+    after: string | null,
+    writes: boolean,
+    at: number,
+  ) => ({ id, after, writes, starts: false, since: day(at) });
+  const older = async (swaps: unknown[]) =>
+    formerValuesOf(
+      {
+        query: async (sql: string) => ({
+          rows: sql.includes('desired_state')
+            ? [
+                {
+                  id: 'kilns',
+                  desired_state: Buffer.from(JSON.stringify(kilnDesign())),
+                },
+              ]
+            : swaps,
+        }),
+      } as never,
+      { tenantId: 't', environmentId: 'e' } as never,
+      live as never,
+    );
+  const { copies, unread } = await older([
+    swap('kilns', null, true, 1),
+    // Pages alone: it still has the step, and is not read.
+    swap('pages', 'kilns', false, 2),
+    swap('empty', 'pages', false, 3),
+  ]);
+  assert.deepEqual(unread, []);
+  const guarded = guardedFieldIds({ ...live, formerCopies: copies } as never);
+  for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL, BILLED_COST])
+    assert.ok(guarded.has(id), `what was copied before is shown: ${id}`);
+  assert.ok(!guarded.has(BILLED), 'an invoice hides what it charged');
+});
+
+test('why a field keeps an amount back is said beside a former starting value too', () => {
+  const release = viewOf(kilnRelease());
+  const X = 'northstar.app:';
+  const entityId = `${X}entity.custom_refits`;
+  const kept = `${X}field.custom_refits_kept`;
+  const copy = {
+    entityId,
+    fieldId: kept,
+    from: PART_COST,
+    by: 'the step “Fire”',
+    prices: [],
+  };
+  // The starting value of some other field, changed or taken off.
+  const start = {
+    entityId,
+    fieldId: `${X}field.custom_refits_other`,
+    basisFieldId: `${X}field.custom_refits_other_basis`,
+    sources: [entityId],
+    from: [],
+    copies: [],
+    markUp: [],
+    prices: [],
+  };
+  const formerStarts = [start];
+  const view = { ...release, formerStarts, formerCopies: [copy] } as never;
+  // Asked twice: neither answer is remembered as the other.
+  for (const time of ['first', 'second']) {
+    assert.deepEqual(
+      heldByFormerCopy(view),
+      [copy],
+      `the ${time} time nothing says why the field is withheld`,
+    );
+    assert.ok(guardedFieldIds(view).has(kept), 'it is no longer withheld');
+  }
+  // Asked before any page of this release, and with nothing but the copy.
+  const alone = { ...release, formerCopies: [copy] } as never;
+  assert.deepEqual(heldByFormerCopy(alone), [copy]);
+  assert.ok(!guardedFieldIds(release as never).has(kept));
+  // A starting value that keeps it back as well: the copy alone does not.
+  const both = [{ ...start, fieldId: kept, from: [PART_COST] }];
+  assert.deepEqual(
+    heldByFormerCopy({
+      ...release,
+      formerStarts: both,
+      formerCopies: [copy],
+    } as never),
+    [],
+  );
+});
+
+test('while older releases are unread, every number a company added is withheld', () => {
+  const release = viewOf(kilnRelease());
+  const size = 'northstar.app:field.custom_refits_size';
+  assert.ok(!guardedFieldIds(release as never).has(size));
+  const formerUnread = [
+    { entityId: 'northstar.app:entity.custom_refits', fieldId: size },
+  ];
+  assert.ok(
+    guardedFieldIds({ ...release, formerUnread } as never).has(size),
+    'is shown before it is known',
+  );
+});
+
 /** What main (5d5a975ddf) followed, word for word: a button that makes a
  * record, a step that opens one and the amounts of a fill. */
 function followedOnMain(projections: {
@@ -1619,14 +1820,16 @@ test('nothing that main withholds is shown: each way, on a record and on an invo
     now.filter((id) => !main.includes(id));
   assert.deepEqual(
     more(record),
-    'added address day_copied exchanged filled follows form form_line own_line own_unit pressed quantity short tasked unit_price'.split(
+    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
       ' ',
     ),
     'a way is withheld that was not, or no longer',
   );
   assert.deepEqual(
     more(invoice),
-    'address follows'.split(' '),
+    'address expected_high expected_likely expected_low follows part_each part_quantity spare'.split(
+      ' ',
+    ),
     'a way is withheld that was not, or no longer',
   );
 });

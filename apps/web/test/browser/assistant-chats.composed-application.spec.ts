@@ -1,7 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -20,7 +18,8 @@ import {
   LIFT_LIMIT,
   notAnOwner,
 } from '../../../../test/helpers/not-an-owner.js';
-import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { compiledByTsx } from '../../../../test/helpers/compiled-by-tsx.js';
+import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 
 /**
  * AI-BASE-1: many chats in the panel (CHAT-1.md, section 1a), on the local
@@ -101,7 +100,7 @@ const door = () => {
 };
 
 const parts = (page: Page) => {
-  const panel = page.locator('[data-assistant-panel]');
+  const panel = page.locator('[data-side-place]');
   const list = panel.getByRole('navigation', { name: 'Chats' });
   const tasks = panel.getByRole('region', { name: 'Tasks' });
   return {
@@ -109,13 +108,13 @@ const parts = (page: Page) => {
     list,
     tasks,
     box: panel.getByRole('textbox', { name: 'Ask the assistant' }),
-    log: panel.locator('[data-assistant-log]'),
-    name: panel.locator('[data-assistant-name]'),
-    step: panel.locator('[data-assistant-step]'),
+    log: panel.locator('[data-live-log]'),
+    name: panel.locator('[data-live-name]'),
+    step: panel.locator('[data-live-step]'),
     group: (group: string) =>
-      list.locator(`[data-assistant-group=${group}] .assistant-chat-name`),
+      list.locator(`[data-live-group=${group}] .live-chat-name`),
     open: (name: string) =>
-      list.locator('.assistant-chat', { hasText: name }).first().click(),
+      list.locator('.live-chat', { hasText: name }).first().click(),
     say: async (text: string) => {
       await panel
         .getByRole('textbox', { name: 'Ask the assistant' })
@@ -157,26 +156,10 @@ const inside = async (page: Page, inner: Locator) => {
   expect(box.y + box.height).toBeLessThanOrEqual(height);
 };
 
-/** The shipped application with the two buttons for limits; compiled by tsx, as
- * the Node suites do. */
+/** The shipped application with the two buttons for limits and an order that a
+ * company made itself. */
 const withLimitButtons = () =>
-  JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        '--import',
-        'tsx',
-        '-e',
-        `const { applicationWithAiLimits } = require('./test/helpers/ai-limit-buttons.ts');
-process.stdout.write(JSON.stringify(applicationWithAiLimits()));`,
-      ],
-      {
-        cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-      },
-    ),
-  ) as unknown;
+  compiledByTsx('ai-limit-buttons', 'applicationWithAiLimits');
 
 async function withDemo(
   name: string,
@@ -284,7 +267,7 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
     await expect(at.log).toContainText('Looking at the first ten');
     await expect(at.log).not.toContainText('Hello there');
     await at.say('and the two vans');
-    await expect(at.log.locator('[data-assistant-said]')).toHaveText([
+    await expect(at.log.locator('[data-live-said]')).toHaveText([
       'Check the trailers',
       'and the two vans',
     ]);
@@ -308,7 +291,9 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
 
     // A name of one's own.
     await at.panel.getByRole('button', { name: 'Rename' }).click();
-    const name = at.panel.getByRole('textbox', { name: 'Name of this chat' });
+    const name = at.panel.getByRole('textbox', {
+      name: 'What this chat is called',
+    });
     await expect(name).toHaveValue('Never ending job');
     await name.fill('Yard work');
     await name.press('Enter');
@@ -338,7 +323,7 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
     later.open();
     await expect(there.log).toContainText('Cascade is cheaper.');
     await expect(there.group('working')).toHaveCount(0);
-    await expect(there.log.locator('[data-assistant-reply]')).toHaveCount(1);
+    await expect(there.log.locator('[data-live-reply]')).toHaveCount(1);
 
     // One chat opens another, and is told what it found.
     await there.newChat();
@@ -349,7 +334,7 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
       await expect(
         there.group('working').filter({ hasText: name }),
       ).toHaveCount(1);
-    const told = there.log.locator('[data-assistant-between]');
+    const told = there.log.locator('[data-live-between]');
     await expect(told).toHaveText([
       /Opened the chat Look for a truck.*Find a truck/su,
     ]);
@@ -369,18 +354,15 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
       .click();
     await expect(there.name).toHaveText('Look for a truck');
     await expect(there.box).toBeHidden();
-    await expect(there.panel.locator('[data-assistant-over]')).toContainText(
+    await expect(there.panel.locator('[data-live-over]')).toContainText(
       'Go on in the chat Plan the move',
     );
-    await there.panel
-      .locator('[data-assistant-over]')
-      .getByRole('button')
-      .click();
+    await there.panel.locator('[data-live-over]').getByRole('button').click();
     await expect(there.box).toBeVisible();
 
     // The tasks: add, order, tick, open again, drop.
     const { tasks } = there;
-    const titles = tasks.locator('ol .assistant-task-name');
+    const titles = tasks.locator('ol .live-task-name');
     const field = tasks.getByRole('textbox', { name: 'New task' });
     for (const title of ['Book the crane', 'Pack the tools']) {
       await field.fill(title);
@@ -414,12 +396,19 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
     await expect(titles).toHaveCount(3);
     await tasks.getByRole('button', { name: 'Drop: Book the crane' }).click();
     await expect(titles).toHaveCount(2);
-    await expect(there.panel.locator('[data-assistant-task-count]')).toHaveText(
-      '2',
-    );
+    await expect(there.panel.locator('[data-live-task-count]')).toHaveText('2');
     await shoot(window, 'tasks');
   });
 });
+
+/** Picks one: out of the menu of a short list, typed in the box of a long one. */
+const pickOne = async (page: Page, ask: string, label: string) => {
+  const menu = page.locator(`select[name="ask:${ask}"]`);
+  const box = page.locator(`input[name="find:${ask}"]`);
+  await menu.or(box).first().waitFor();
+  if (await box.count()) await box.fill(label);
+  else await menu.selectOption({ label });
+};
 
 test('a chat that needs a yes is seen from everywhere; long lists; the phone and the keyboard', async ({
   page,
@@ -475,14 +464,11 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       const add = page.getByRole('button', { name: ADD_LIMIT });
       // A company that wants it in the row above moves it there in Customize.
       const show = async () => {
-        await page.getByLabel('More record actions', { exact: true }).click();
         await page.getByText('Custom actions', { exact: true }).click();
       };
       await show();
       await add.click();
-      await page
-        .locator('select[name="ask:deeds"]')
-        .selectOption({ label: 'Removing and archiving' });
+      await pickOne(page, 'deeds', 'Removing and archiving');
       await page.getByRole('button', { name: 'Review' }).click();
       await expect(page.locator('main')).toContainText(
         'Removing and archiving',
@@ -497,6 +483,36 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       ).toBeVisible();
       await limits.scrollIntoViewIfNeeded();
       await shoot(page, 'limits');
+
+      // On one step of one kind of record, by the amount that the record has.
+      await show();
+      await add.click();
+      const steps = page.locator('select[name="ask:steps.0.step"]');
+      await pickOne(page, 'records', 'Barrel order');
+      await expect(steps.locator('option')).toHaveCount(1);
+      await page
+        .getByRole('button', { name: 'Show what goes with it' })
+        .click();
+      await pickOne(page, 'steps.0.step', 'Place order');
+      await page.locator('input[name="ask:above"]').fill('5000');
+      await pickOne(page, 'goesBy', 'Total');
+      await shoot(page, 'limit-on-a-step');
+      await page.getByRole('button', { name: 'Review' }).click();
+      await expect(page.locator('main')).toContainText('What happens');
+      await shoot(page, 'limit-on-a-step-review');
+      await add.click();
+      await expect(page.locator('main')).toContainText(
+        'Asks first before Place order on barrel orders, above 5,000.00 CAD by Total. This holds now.',
+      );
+      await page.goto(company);
+      const onStep = page.getByRole('row', { name: /Place order/u });
+      await expect(onStep).toContainText(/5,000\.00 CAD in one chat\s*Total/u);
+      await onStep.scrollIntoViewIfNeeded();
+      await shoot(page, 'limits-by');
+      await onStep.getByRole('button', { name: LIFT_LIMIT }).click();
+      await page.getByRole('button', { name: LIFT_LIMIT }).click();
+      await expect(page.locator('main')).toContainText('It does not hold');
+      await page.goto(company);
 
       // Who is no owner sees it, and has neither button.
       const buyer = await app.runtime.entry.run(
@@ -517,14 +533,14 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(baseUrl);
-      const toggle = page.locator('[data-assistant-toggle]');
+      const toggle = page.locator('[data-side-toggle]');
       await toggle.click();
       const at = parts(page);
       await inside(page, at.panel);
       // A narrow page shows one thing at a time.
       await expect(at.list).toBeHidden();
       await at.say('Archive the first customer');
-      const plan = at.log.locator('[data-assistant-plan]');
+      const plan = at.log.locator('[data-live-plan]');
       await expect(plan).toContainText(
         'Your company wants a person to say yes',
       );
@@ -532,11 +548,11 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await at.newChat();
       await at.say('Hello from the phone');
       await expect(at.log).toContainText('Heard: Hello from the phone');
-      await expect(at.panel.locator('[data-assistant-needs]')).toHaveText('1');
+      await expect(at.panel.locator('[data-live-needs]')).toHaveText('1');
       await at.panel
         .getByRole('button', { name: 'Close the assistant' })
         .click();
-      await expect(toggle.locator('[data-assistant-badge]')).toHaveText('1');
+      await expect(toggle.locator('[data-live-badge]')).toHaveText('1');
       await toggle.click();
 
       // Many of them, one by one as a person would have begun them.
@@ -566,15 +582,15 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(390);
-      for (const button of await at.list.locator('.assistant-chat').all())
+      for (const button of await at.list.locator('.live-chat').all())
         expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await shoot(page, 'many');
 
       // Without a mouse: down the list, into a chat, and back out of the list.
-      const first = at.list.locator('.assistant-chat').first();
+      const first = at.list.locator('.live-chat').first();
       await first.focus();
       await page.keyboard.press('ArrowDown');
-      await expect(at.list.locator('.assistant-chat').nth(1)).toBeFocused();
+      await expect(at.list.locator('.live-chat').nth(1)).toBeFocused();
       await page.keyboard.press('ArrowUp');
       await expect(first).toBeFocused();
       await page.keyboard.press('Escape');
@@ -586,11 +602,11 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await at.list
         .getByRole('searchbox', { name: 'Find a chat' })
         .fill('job 17');
-      await expect(at.list.locator('.assistant-chat')).toHaveCount(1);
+      await expect(at.list.locator('.live-chat')).toHaveCount(1);
       await at.list.getByRole('searchbox', { name: 'Find a chat' }).fill('');
       await at.open('Archive the first customer');
       await expect(at.list).toBeHidden();
-      await expect(plan.locator('[data-assistant-yes]')).toBeEnabled();
+      await expect(plan.locator('[data-live-yes]')).toBeEnabled();
       // The record by number and name, with its page; never by its id.
       await expect(plan).toContainText(/On: P-1001 · \S/u);
       await expect(plan).not.toContainText('71000000-');
@@ -607,7 +623,7 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await expect(plan).toHaveCount(2);
       await at.say('yes');
       await expect(at.log).toContainText('It is approved by the person.');
-      await expect(toggle.locator('[data-assistant-badge]')).toBeHidden();
+      await expect(toggle.locator('[data-live-badge]')).toBeHidden();
 
       // Stop all: only what runs.
       await at.newChat();

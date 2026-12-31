@@ -5,6 +5,7 @@ import {
   CustomizationServiceRefusal,
   type DraftOutcome,
 } from '@north-star/postgres-provider/customization-service';
+import { companyCodeRunsHere } from '../../../packages/postgres-provider/src/company-code-place.js';
 import {
   refuseStaleNodeZoneData,
   refuseStaleZoneDataAt,
@@ -74,6 +75,9 @@ if (
 const databaseUrl =
   process.env.DATABASE_URL ??
   `postgresql://postgres@127.0.0.1:${process.env.NORTH_STAR_DATABASE_PORT ?? '55432'}/postgres`;
+// CODE-ROOM-1: the local demo's own command line, so programs run here as they do
+// there. No signed-in process starts this script.
+companyCodeRunsHere();
 // The database's zone data, once, before the first connection.
 await refuseStaleZoneDataAt(databaseUrl);
 const opened = await openCustomizeService({

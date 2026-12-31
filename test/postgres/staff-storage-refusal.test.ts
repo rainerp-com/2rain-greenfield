@@ -434,7 +434,7 @@ test('with storage reviews off by default, a new field is not offered for review
       press.set('previewReview', field(old.html, 'previewReview'));
       const pressed = await visit(builder, press);
       assert.doesNotMatch(
-        pressed.html,
+        pressed.html.replace(/<script[\s\S]*?<\/script>/gu, ''),
         /could not be opened/u,
         'an old Send for review press ended in the generic error page',
       );

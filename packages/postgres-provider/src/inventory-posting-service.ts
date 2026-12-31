@@ -1,3 +1,5 @@
+import { saysItWaits, settlePress } from './ready-before.js';
+import { currencySentence } from '../../canonical-model/src/currency-words.js';
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { supplierCreditRefusal } from './supplier-credit-words.js';
@@ -53,6 +55,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
+import { refuseHeldStock, type HeldHere } from './held-stock.js';
 import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
@@ -96,11 +99,9 @@ import {
 } from './line-stock-hold.js';
 import { closeReturnedLines, planReturnClosing } from './line-stock-owed.js';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  countedLaterError,
-  settledLater,
-  type PostedCounts,
-} from './later-count.js';
+import { overtakenError } from './count-overtaken.js';
+import type { PostedCounts } from './later-count.js';
+import type { StockMoves } from './moved-since-count.js';
 import { mergedAway } from './record-merge-lock.js';
 import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
 import { planCarry, stockInBooks } from './record-merge-carry.js';
@@ -164,6 +165,17 @@ import {
   STOCK_IDENTITY_LOCK_NAMESPACE,
   type ScopedStockIdentityV1,
 } from './stock-serializer.js';
+import {
+  askedRows,
+  byQuestion,
+  ofStocks,
+  stockKey,
+  stockParameters,
+  together,
+  writeRows,
+  type Stock,
+} from './posting-rows.js';
+import { lockReservedStocks, shippedBy } from './reserved-stock.js';
 import { assertTrustedActorEnvelope } from './trust/trusted-actor-envelope.js';
 import {
   RECEIPT_KIND_OPTIONS,
@@ -173,8 +185,9 @@ import {
   lockReceipt,
   assertReceiptBounds,
   writeReceivedProjection,
-  receivedLedger,
+  receivedLedgers,
   receiptRow,
+  receiptRows,
   receiptColumn,
   receiptLineColumn,
   receiptRelation,
@@ -1016,6 +1029,8 @@ interface PostingStorageBinding {
   writerVerifiers: ReadonlyMap<string, ReadonlySet<string>>;
   /** The same, for whoever asks which posted count came later. */
   counts: PostedCounts;
+  /** And for whoever asks what moved since a count was made. */
+  moves: StockMoves;
   stockCount: EntityBinding;
   stockCountActorColumn: string;
   stockCountInitialKind: string;
@@ -1646,7 +1661,8 @@ export class PostgresInventoryPostingService {
             'unit exchange and rollback both failed',
           );
         }
-      if (error instanceof ExchangeMoveRefused) throw error;
+      if (error instanceof ExchangeMoveRefused || saysItWaits(error))
+        throw error;
       throw error instanceof CustodyBookingRefused ||
         error instanceof CustodyImageChanged
         ? error
@@ -2744,12 +2760,8 @@ export class PostgresInventoryPostingService {
         );
         // COUNT-ORDER-1: read under the same stock locks, so of two counts of
         // one stock posted at once the second one sees the first.
-        await assertNoLaterCount(
-          client,
-          this.#binding.counts,
-          context,
-          posting,
-        );
+        // COUNT-ORDER-2: with it every other line that something overtook.
+        await assertNotOvertaken(client, this.#binding, context, posting);
         // STOCK-COUNTS. A count's expected is the ledger at its location as of
         // its own instant, read under the stock locks taken at BEGIN, so the
         // posted variance leaves on-hand at what was counted.
@@ -3125,6 +3137,33 @@ export class PostgresInventoryPostingService {
           recordedAt,
         })),
       ];
+      // LOT-TRACE-1: nothing that is held leaves, by whatever posting. Every
+      // family is asked, also one that comes later: there is no list of them.
+      // A booked unit that comes back is no way out: the customer has it.
+      const holds =
+        isUnitTransfer(posting) && posting.unit.subject.phase === 'back'
+          ? null
+          : await refuseHeldStock(
+              client,
+              this.registration.storageTarget,
+              parsed.legalEntityId,
+              ordered,
+              {
+                // The undo of a finish is written as a return to the supplier
+                // is; its goods come from nobody and go back to nobody.
+                toSupplier:
+                  sendsBack ||
+                  (isDocumentPosting(posting) &&
+                    posting.postingRole === 'sendBack' &&
+                    posting.binding.gathered === undefined),
+                stays: isMerge(posting)
+                  ? 'same'
+                  : posting.postingRole === 'transfer' &&
+                      !isUnitTransfer(posting)
+                    ? 'moved'
+                    : null,
+              },
+            );
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
@@ -3139,6 +3178,7 @@ export class PostgresInventoryPostingService {
             }
           : null,
         lineStockHoldReliefAt(holdReliefs),
+        holds,
       );
       // LOT-SERIAL-1: a unit-tracked number is on hand at most once in the
       // company, under the item row locks `assertPostingMasters` now holds.
@@ -3218,15 +3258,14 @@ export class PostgresInventoryPostingService {
           );
         if (moving.checkOnly) {
           // What is booked is judged by the movements themselves.
-          for (const movement of ordered)
-            await insertMovement(
-              client,
-              this.#binding,
-              context,
-              actorEnvelope,
-              posting,
-              movement,
-            );
+          await insertMovements(
+            client,
+            this.#binding,
+            context,
+            actorEnvelope,
+            posting,
+            ordered,
+          );
           await client.query(
             'SELECT north_star_internal.stock_company_move_booked($1,$2)',
             [parsed.legalEntityId, parsed.transactionId],
@@ -3416,16 +3455,14 @@ export class PostgresInventoryPostingService {
             recordedAt,
           );
         }
-        for (const movement of ordered) {
-          await insertMovement(
-            client,
-            this.#binding,
-            context,
-            actorEnvelope,
-            posting,
-            movement,
-          );
-        }
+        await insertMovements(
+          client,
+          this.#binding,
+          context,
+          actorEnvelope,
+          posting,
+          ordered,
+        );
         if (isReceiptPosting(posting)) {
           const b = this.#binding.receipt!;
           const updated = await client.query(
@@ -3807,6 +3844,23 @@ export class PostgresInventoryPostingService {
         });
       if (isDocumentPosting(posting)) await posting.request.within?.(client);
       if (isUnitTransfer(posting)) await posting.unit.within?.(client);
+      // CLOSE-LIST-1: the lists this press, and a booking made with it, wait for.
+      await settlePress(this.pool, context, client, {
+        operationId:
+          action === this.registration.capabilityId ? undefined : action,
+        recordId: isDocumentPosting(posting)
+          ? posting.request.recordId
+          : isUnitTransfer(posting)
+            ? posting.unit.subject.unitId
+            : undefined,
+        invocationId: trust.invocationId,
+      });
+      if (isUnitTransfer(posting) && booking && !joined?.booking)
+        await settlePress(this.pool, context, client, {
+          operationId: posting.unit.booking.operationId,
+          recordId: String(posting.unit.booking.command.recordId),
+          invocationId: booking.invocationId,
+        });
       await commit();
       return booking ? { ...result, booking } : result;
     } catch (error) {
@@ -3825,7 +3879,8 @@ export class PostgresInventoryPostingService {
         }
       }
       // GOING-OUT-1: and so is what else had to be so in this transaction.
-      if (error instanceof ExchangeMoveRefused) throw error;
+      if (error instanceof ExchangeMoveRefused || saysItWaits(error))
+        throw error;
       // The archive's own refusal is said as it is.
       if (isMerge(posting) && error instanceof ModuleRuntimeInterpreterError)
         throw error;
@@ -4581,6 +4636,13 @@ function resolvePostingStorage(
     writerInventory,
     registrations,
   );
+  const tracking = trackingBinding(
+    item,
+    movement,
+    movementStockVersion,
+    transactionLine,
+  );
+  const counted = stockCountLine;
   return Object.freeze({
     families,
     receipt: receiptBinding(target),
@@ -4613,12 +4675,7 @@ function resolvePostingStorage(
       'inventory_movement_reversal_of_movement_id',
     ).name,
     movementStockVersionV1: requiredEnumOption(movementStockVersion, 'v1'),
-    tracking: trackingBinding(
-      item,
-      movement,
-      movementStockVersion,
-      transactionLine,
-    ),
+    tracking,
     periodLock,
     periodLockClosedThroughColumn:
       periodLockEntity.periodLock.closedThroughColumn,
@@ -4661,6 +4718,28 @@ function resolvePostingStorage(
       transactionLine,
       'inventory_transaction_line_unit_id',
     ).name,
+    moves: Object.freeze({
+      table: movement.tableName,
+      id: movement.recordIdColumn,
+      company: movement.legalEntityColumn!,
+      archived: movement.archiveColumn,
+      item: requiredField(movement, 'inventory_movement_item_id').name,
+      place: requiredField(movement, 'inventory_movement_location_id').name,
+      number: tracking?.movementTrackingColumn ?? null,
+      quantity: requiredField(movement, 'inventory_movement_quantity_delta')
+        .name,
+      unit: requiredField(movement, 'inventory_movement_unit_id').name,
+      effectiveAt: requiredField(movement, 'inventory_movement_effective_at')
+        .name,
+      recordedAt: requiredField(movement, 'inventory_movement_recorded_at')
+        .name,
+      role: movementPostingRole.name,
+      byHand: requiredEnumOption(movementPostingRole, 'adjustment'),
+      notByHand: 'documentStock',
+      sourceType: requiredField(movement, 'inventory_movement_source_type')
+        .name,
+      sourceId: requiredField(movement, 'inventory_movement_source_id').name,
+    }),
     counts: Object.freeze({
       entityId: stockCount.entityId,
       itemEntityId: item.entityId,
@@ -4681,18 +4760,19 @@ function resolvePostingStorage(
       posted: requiredEnumOption(stockCountState, 'posted'),
       takenBack: requiredEnumOption(stockCountKind, 'reversal'),
       line: Object.freeze({
-        table: stockCountLine.tableName,
-        company: stockCountLine.legalEntityColumn!,
-        archived: stockCountLine.archiveColumn,
+        entityId: counted.entityId,
+        table: counted.tableName,
+        id: counted.recordIdColumn,
+        company: counted.legalEntityColumn!,
+        archived: counted.archiveColumn,
         count: requiredRelationColumn(
           target,
           stockCountLineEntity,
           'stock_count',
         ),
-        item: requiredField(stockCountLine, 'stock_count_line_item_id').name,
+        item: requiredField(counted, 'stock_count_line_item_id').name,
         number:
-          stockCountLine.fields.get('stock_count_line_tracking_number')?.name ??
-          null,
+          counted.fields.get('stock_count_line_tracking_number')?.name ?? null,
       }),
     }),
     stockCount,
@@ -6656,40 +6736,55 @@ async function enforceTrackedUnits(
     tracked,
     (movement) => `${movement.itemId}\u001f${movement.trackingNumber!}`,
   );
-  for (const unitMovements of grouped.values()) {
-    const unit = unitMovements[0]!;
-    const persisted = await client.query<{
-      effectiveAt: string;
-      movementId: string;
-      postingRole: string;
-      quantityDelta: string;
-      recordedAt: string;
-      sourceId: string;
-      sourceLine: string;
-      sourceType: string;
-    }>(
-      `SELECT to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
-              to_char(${quoted(requiredField(binding.movement, 'inventory_movement_recorded_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_source_type').name)} AS "sourceType",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_source_id').name)} AS "sourceId",
+  if (!grouped.size) return;
+  const units = [...grouped.values()];
+  const itemColumn = quoted(binding.moves.item);
+  const numberColumn = quoted(binding.tracking.movementTrackingColumn);
+  const read = await client.query<{
+    asked: string;
+    effectiveAt: string;
+    movementId: string;
+    postingRole: string;
+    quantityDelta: string;
+    recordedAt: string;
+    sourceId: string;
+    sourceLine: string;
+    sourceType: string;
+  }>(
+    `SELECT asked.ordinality::text AS asked, persisted.*
+         FROM ${askedRows(table(binding, binding.movement), 4)}
+        CROSS JOIN LATERAL (
+       SELECT to_char(${quoted(binding.moves.effectiveAt)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
+              to_char(${quoted(binding.moves.recordedAt)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
+              ${quoted(binding.moves.sourceType)} AS "sourceType",
+              ${quoted(binding.moves.sourceId)} AS "sourceId",
               ${quoted(requiredField(binding.movement, 'inventory_movement_source_line').name)} AS "sourceLine",
               ${quoted(requiredField(binding.movement, 'inventory_movement_posting_role').name)} AS "postingRole",
               ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta"
-         FROM ${table(binding, binding.movement)}
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.movement.legalEntityColumn!)} = $3
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)} = $4
-          AND ${quoted(binding.tracking.movementTrackingColumn)} = $5
-          AND ${quoted(binding.movement.archiveColumn)} IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        legalEntityId,
-        unit.itemId,
-        unit.trackingNumber,
-      ],
-    );
+              ${quoted(binding.moves.quantity)}::text AS "quantityDelta"
+         FROM ${table(binding, binding.movement)} AS movement
+        WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+          AND movement.${quoted(binding.movement.legalEntityColumn!)} = $3
+          AND movement.${itemColumn} = asked.${itemColumn}
+          AND movement.${numberColumn} = asked.${numberColumn}
+          AND movement.${quoted(binding.movement.archiveColumn)} IS NULL
+        OFFSET 0) persisted`,
+    [
+      context.tenantId,
+      context.environmentId,
+      legalEntityId,
+      JSON.stringify(
+        units.map(([unit]) => ({
+          [binding.moves.item]: unit!.itemId,
+          [binding.tracking!.movementTrackingColumn]: unit!.trackingNumber,
+        })),
+      ),
+    ],
+  );
+  const persistedOf = byQuestion(read.rows);
+  for (const [question, unitMovements] of units.entries()) {
+    const unit = unitMovements[0]!;
+    const persisted = { rows: persistedOf(question) };
     const ordered = [
       ...persisted.rows.map((row) => ({
         ...row,
@@ -6966,15 +7061,47 @@ async function enforceNegativeStock(
     readonly command: DerivedShipmentCommand;
   } | null = null,
   holdRelief: ReadonlyMap<string, bigint> = new Map(),
+  /** LOT-TRACE-1: what is held in the company, where anything is. */
+  holds: HeldHere | null = null,
 ): Promise<boolean> {
   let flagged = false;
   const grouped = Map.groupBy(
     movements,
     (movement) => `${movement.itemId}\u001f${movement.locationId}`,
   );
-  for (const identityMovements of grouped.values()) {
-    const identity = identityMovements[0]!;
-    const persisted = await client.query<{
+  // Read for many stocks at once and judged one by one, in the order in which
+  // they were always judged: the first that fails is the one that is named.
+  const stocks = together([...grouped.values()]).map((part) =>
+    part.map((identityMovements) => ({
+      identityMovements,
+      identity: identityMovements[0]!,
+    })),
+  );
+  const shipped =
+    shipment && Map.groupBy(shipment.command.lines, (line) => line.itemId);
+  const selectedOf =
+    shipment &&
+    (await fulfillmentRowsForPosting(
+      client,
+      shipment.binding,
+      context,
+      legalEntityId,
+      shipment.command.lines.map((line) => line.reservationId),
+    ));
+  const reservations = shipment?.binding ?? binding.holds;
+  const heldOf =
+    reservations &&
+    (await lockReservedStocks(
+      client,
+      reservations,
+      context,
+      legalEntityId,
+      [...grouped.values()].map(([identity]) => identity!),
+    ));
+  for (const part of stocks) {
+    const identities = part.map(({ identity }) => identity);
+    const read = await client.query<{
+      asked: string;
       effectiveAt: string;
       movementId: string;
       postingRole: string;
@@ -6985,7 +7112,10 @@ async function enforceNegativeStock(
       sourceType: string;
       trackingNumber: string | null;
     }>(
-      `SELECT to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
+      `SELECT asked.ordinality::text AS asked, persisted.*
+         FROM ${askedRows(table(binding, binding.movement), 4)}
+        CROSS JOIN LATERAL (
+       SELECT to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
               to_char(${quoted(requiredField(binding.movement, 'inventory_movement_recorded_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
               ${quoted(requiredField(binding.movement, 'inventory_movement_source_type').name)} AS "sourceType",
               ${quoted(requiredField(binding.movement, 'inventory_movement_source_id').name)} AS "sourceId",
@@ -6994,322 +7124,292 @@ async function enforceNegativeStock(
               ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
               ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
               ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
-         FROM ${table(binding, binding.movement)}
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.movement.legalEntityColumn!)} = $3
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)} = $4
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)} = $5
-          AND ${quoted(binding.movement.archiveColumn)} IS NULL`,
+         FROM ${table(binding, binding.movement)} AS movement
+        WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+          AND movement.${quoted(binding.movement.legalEntityColumn!)} = $3
+          AND movement.${quoted(binding.moves.item)} = asked.${quoted(binding.moves.item)}
+          AND movement.${quoted(binding.moves.place)} = asked.${quoted(binding.moves.place)}
+          AND movement.${quoted(binding.movement.archiveColumn)} IS NULL
+        OFFSET 0) persisted`,
       [
         context.tenantId,
         context.environmentId,
         legalEntityId,
-        identity.itemId,
-        identity.locationId,
+        askedStocks(binding, identities),
       ],
     );
-    // posting-kernel-admission, `5g3-prog` A3. THE MONOTONIC FLOOR ON
-    // `recordedAt`, per stock identity, under the locks this posting already
-    // holds.
-    //
-    // SCOPE, NARROWED ON ROUND-3 REVIEW AND NOT TO BE RESTATED MORE STRONGLY:
-    // this runs on the path that APPENDS movements. `findNaturalReplay`
-    // returns above it, so a request that matches an already-accepted natural
-    // effect is not floored. That is deliberate and harmless rather than a
-    // hole: such a request appends no movement, and `persistAdditionalReceipt`
-    // stores the REPLAYED result -- whose `recordedAt` is the instant the
-    // original posting recorded -- so the regressed sample reaches no row.
-    // The invariant this enforces is therefore: BEFORE APPENDING, the sampled
-    // instant is at least the newest already persisted for every affected
-    // identity. The 23505 raced-replay branch is below this check and does
-    // pass it.
-    //
-    // `recordedAt` is sampled once per posting from a WALL CLOCK, and
-    // `AGENTS.md` section 7 records that this machine steps its clock backward
-    // ~2s under CPU load. The comparator orders by `effectiveAt` FIRST and only
-    // then by `recordedAt`, so a backward step is invisible to the negative
-    // check below: a +10 recorded at 10:00 with an earlier effective time and a
-    // -5 recorded at 09:00 with a later effective time sort as (+10, -5) and
-    // never project a negative prefix. Admission is satisfied -- and yet an
-    // as-of read whose recorded-time horizon falls between 09:00 and 10:00 sees
-    // ONLY the -5 and returns a negative balance, under a policy that refuses
-    // negative stock. The kernel would have published a balance it never
-    // admitted, which is silent until someone reads history.
-    //
-    // REFUSED rather than clamped, and the alternative was real: the review
-    // sanctioned either. Clamping the sample up to the floor keeps the posting
-    // alive and removes the window too, but it stores an instant the clock
-    // never produced -- a falsified fact in the trust substrate and in every
-    // receipt derived from it. This platform refuses rather than rewrites
-    // business data, and a clock that ran backward is an environment fault an
-    // operator needs to SEE. The cost is stated in the packet record: a
-    // posting can fail on a machine whose clock regresses.
-    //
-    // EQUALITY IS ADMITTED, and that is load-bearing rather than incidental --
-    // two postings inside one clock tick, and every test with a fixed instant
-    // authority, record the same instant. Only a STRICTLY earlier instant
-    // refuses; the remaining tuple fields order the tie deterministically.
-    //
-    // Both sides are fixed-width canonical UTC (`YYYY-MM-DDTHH:MM:SS.mmmZ`), so
-    // lexicographic order is chronological order -- the same property the
-    // comparator already depends on. No extra query: the persisted rows are the
-    // ones already read for the negative check.
-    const plannedRecordedAt = identityMovements
-      .map((movement) => movement.recordedAt)
-      .toSorted()[0]!;
-    const recordedAtFloor = persisted.rows
-      .map((row) => row.recordedAt)
-      .toSorted()
-      .at(-1);
-    if (recordedAtFloor !== undefined && plannedRecordedAt < recordedAtFloor) {
-      throw postingError(
-        'INVENTORY_RECORDED_AT_REGRESSION',
-        `this posting records ${plannedRecordedAt}, earlier than ${recordedAtFloor} already recorded for the same stock identity, so an as-of read between the two could show a balance this posting never admitted`,
-        {
-          itemId: identity.itemId,
-          locationId: identity.locationId,
-          plannedRecordedAt,
-          recordedAtFloor,
-        },
-      );
-    }
-    const ordered = [
-      ...persisted.rows.map((row) => ({
-        ...row,
-        quantityScaled: databaseDecimalToScaled(row.quantityDelta),
-      })),
-      ...identityMovements.map((movement) => ({
-        effectiveAt: movement.effectiveAt,
-        movementId: movement.movementId,
-        postingRole: movementPostingRole(binding, movement.postingRole),
-        quantityDelta: movement.quantityDelta,
-        quantityScaled: movement.quantityScaled,
-        recordedAt: movement.recordedAt,
-        sourceId: movement.sourceId,
-        sourceLine: movement.sourceLine,
-        sourceType: movement.sourceType,
-        trackingNumber: movement.trackingNumber,
-      })),
-    ].toSorted(compareInventoryMovementOrderEntries);
-    // LOT-SERIAL-1 (ADR-0016 v2): the projection runs per full stock identity,
-    // tracking number included (a v1 movement's member is "Not tracked"). A
-    // tracked identity refuses a negative prefix whatever the company's dial
-    // says: that is how issuing a lot that is not there, or shipping a serial
-    // twice, refuses in the kernel.
-    const projected = new Map<string | null, bigint>();
-    for (const movement of ordered) {
-      const member = movement.trackingNumber ?? null;
-      const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;
-      projected.set(member, balance);
-      if (balance >= 0n) continue;
-      if (member !== null || configuration.negativeStock === 'reject') {
+    const persistedOf = byQuestion(read.rows);
+    for (const [question, { identity, identityMovements }] of part.entries()) {
+      const persisted = { rows: persistedOf(question) };
+      // posting-kernel-admission, `5g3-prog` A3. THE MONOTONIC FLOOR ON
+      // `recordedAt`, per stock identity, under the locks this posting already
+      // holds.
+      //
+      // SCOPE, NARROWED ON ROUND-3 REVIEW AND NOT TO BE RESTATED MORE STRONGLY:
+      // this runs on the path that APPENDS movements. `findNaturalReplay`
+      // returns above it, so a request that matches an already-accepted natural
+      // effect is not floored. That is deliberate and harmless rather than a
+      // hole: such a request appends no movement, and `persistAdditionalReceipt`
+      // stores the REPLAYED result -- whose `recordedAt` is the instant the
+      // original posting recorded -- so the regressed sample reaches no row.
+      // The invariant this enforces is therefore: BEFORE APPENDING, the sampled
+      // instant is at least the newest already persisted for every affected
+      // identity. The 23505 raced-replay branch is below this check and does
+      // pass it.
+      //
+      // `recordedAt` is sampled once per posting from a WALL CLOCK, and
+      // `AGENTS.md` section 7 records that this machine steps its clock backward
+      // ~2s under CPU load. The comparator orders by `effectiveAt` FIRST and only
+      // then by `recordedAt`, so a backward step is invisible to the negative
+      // check below: a +10 recorded at 10:00 with an earlier effective time and a
+      // -5 recorded at 09:00 with a later effective time sort as (+10, -5) and
+      // never project a negative prefix. Admission is satisfied -- and yet an
+      // as-of read whose recorded-time horizon falls between 09:00 and 10:00 sees
+      // ONLY the -5 and returns a negative balance, under a policy that refuses
+      // negative stock. The kernel would have published a balance it never
+      // admitted, which is silent until someone reads history.
+      //
+      // REFUSED rather than clamped, and the alternative was real: the review
+      // sanctioned either. Clamping the sample up to the floor keeps the posting
+      // alive and removes the window too, but it stores an instant the clock
+      // never produced -- a falsified fact in the trust substrate and in every
+      // receipt derived from it. This platform refuses rather than rewrites
+      // business data, and a clock that ran backward is an environment fault an
+      // operator needs to SEE. The cost is stated in the packet record: a
+      // posting can fail on a machine whose clock regresses.
+      //
+      // EQUALITY IS ADMITTED, and that is load-bearing rather than incidental --
+      // two postings inside one clock tick, and every test with a fixed instant
+      // authority, record the same instant. Only a STRICTLY earlier instant
+      // refuses; the remaining tuple fields order the tie deterministically.
+      //
+      // Both sides are fixed-width canonical UTC (`YYYY-MM-DDTHH:MM:SS.mmmZ`), so
+      // lexicographic order is chronological order -- the same property the
+      // comparator already depends on. No extra query: the persisted rows are the
+      // ones already read for the negative check.
+      const plannedRecordedAt = identityMovements
+        .map((movement) => movement.recordedAt)
+        .toSorted()[0]!;
+      const recordedAtFloor = persisted.rows
+        .map((row) => row.recordedAt)
+        .toSorted()
+        .at(-1);
+      if (
+        recordedAtFloor !== undefined &&
+        plannedRecordedAt < recordedAtFloor
+      ) {
         throw postingError(
-          'INVENTORY_STOCK_NEGATIVE',
-          `movement ${movement.movementId} projects stock below zero`,
+          'INVENTORY_RECORDED_AT_REGRESSION',
+          `this posting records ${plannedRecordedAt}, earlier than ${recordedAtFloor} already recorded for the same stock identity, so an as-of read between the two could show a balance this posting never admitted`,
           {
             itemId: identity.itemId,
             locationId: identity.locationId,
-            movementId: movement.movementId,
-            projectedBalance: scaledToDecimal(balance),
-            ...(member === null ? {} : { trackingNumber: member }),
+            plannedRecordedAt,
+            recordedAtFloor,
           },
         );
       }
-      if (configuration.negativeStock === 'allowWithFlag') flagged = true;
-    }
-    const reserved = await currentReservedAtIdentity(
-      client,
-      shipment?.binding ?? binding.holds,
-      context,
-      legalEntityId,
-      identity.itemId,
-      identity.locationId,
-    );
-    if (reserved !== null) {
-      const reservedBefore = reserved.total;
-      const heldByNumber = new Map(reserved.byNumber);
-      // CUSTOM-RESERVATION-SOURCE-1: the posting record's own holds of what
-      // this slip posts are relief, as a shipment's selected reservation is.
-      let relief =
-        holdRelief.get(
-          lineStockHoldIdentityKey(identity.itemId, identity.locationId),
-        ) ?? 0n;
-      if (shipment) {
-        for (const line of shipment.command.lines.filter(
-          (candidate) =>
-            candidate.itemId === identity.itemId &&
-            shipment.command.locationId === identity.locationId,
-        )) {
-          const selected = await fulfillmentRowForPosting(
-            client,
-            shipment.binding,
-            context,
-            legalEntityId,
-            line.reservationId,
+      const ordered = [
+        ...persisted.rows.map((row) => ({
+          ...row,
+          quantityScaled: databaseDecimalToScaled(row.quantityDelta),
+        })),
+        ...identityMovements.map((movement) => ({
+          effectiveAt: movement.effectiveAt,
+          movementId: movement.movementId,
+          postingRole: movementPostingRole(binding, movement.postingRole),
+          quantityDelta: movement.quantityDelta,
+          quantityScaled: movement.quantityScaled,
+          recordedAt: movement.recordedAt,
+          sourceId: movement.sourceId,
+          sourceLine: movement.sourceLine,
+          sourceType: movement.sourceType,
+          trackingNumber: movement.trackingNumber,
+        })),
+      ].toSorted(compareInventoryMovementOrderEntries);
+      // LOT-SERIAL-1 (ADR-0016 v2): the projection runs per full stock identity,
+      // tracking number included (a v1 movement's member is "Not tracked"). A
+      // tracked identity refuses a negative prefix whatever the company's dial
+      // says: that is how issuing a lot that is not there, or shipping a serial
+      // twice, refuses in the kernel.
+      const projected = new Map<string | null, bigint>();
+      for (const movement of ordered) {
+        const member = movement.trackingNumber ?? null;
+        const balance = (projected.get(member) ?? 0n) + movement.quantityScaled;
+        projected.set(member, balance);
+        if (balance >= 0n) continue;
+        if (member !== null || configuration.negativeStock === 'reject') {
+          throw postingError(
+            'INVENTORY_STOCK_NEGATIVE',
+            `movement ${movement.movementId} projects stock below zero`,
+            {
+              itemId: identity.itemId,
+              locationId: identity.locationId,
+              movementId: movement.movementId,
+              projectedBalance: scaledToDecimal(balance),
+              ...(member === null ? {} : { trackingNumber: member }),
+            },
           );
-          const released =
-            selected[
-              fulfillmentColumn(
+        }
+        if (configuration.negativeStock === 'allowWithFlag') flagged = true;
+      }
+      if (heldOf) {
+        // What is held now, with this posting's own part still in it.
+        const reserved = { total: 0n, byNumber: new Map<string, bigint>() };
+        for (const { remaining, number } of heldOf(identity)) {
+          if (remaining < 0n)
+            throw postingError(
+              'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+              'Reservation history reconstructs a negative remaining quantity',
+            );
+          reserved.total += remaining;
+          // LOT-SERIAL-2: of the total, what is held under one number each.
+          if (number !== null)
+            reserved.byNumber.set(
+              number,
+              (reserved.byNumber.get(number) ?? 0n) + remaining,
+            );
+        }
+        const reservedBefore = reserved.total;
+        const heldByNumber = new Map(reserved.byNumber);
+        // CUSTOM-RESERVATION-SOURCE-1: the posting record's own holds of what
+        // this slip posts are relief, as a shipment's selected reservation is.
+        let relief =
+          holdRelief.get(
+            lineStockHoldIdentityKey(identity.itemId, identity.locationId),
+          ) ?? 0n;
+        if (shipment) {
+          for (const line of shipment.command.locationId === identity.locationId
+            ? (shipped?.get(identity.itemId) ?? [])
+            : []) {
+            const selected = selectedOf!(line.reservationId);
+            const released =
+              selected[
+                fulfillmentColumn(
+                  shipment.binding.reservation,
+                  'reservation_state',
+                )
+              ] ===
+              fulfillmentOption(
                 shipment.binding.reservation,
                 'reservation_state',
-              )
-            ] ===
-            fulfillmentOption(
-              shipment.binding.reservation,
-              'reservation_state',
-              'released',
-            );
-          if (!released) {
-            const taken = -fulfillmentQuantity(line.quantityDelta);
-            relief += taken;
-            const held = heldNumberOf(shipment.binding, selected);
-            if (held !== null)
-              heldByNumber.set(held, (heldByNumber.get(held) ?? 0n) - taken);
+                'released',
+              );
+            if (!released) {
+              const taken = -fulfillmentQuantity(line.quantityDelta);
+              relief += taken;
+              const held = heldNumberOf(shipment.binding, selected);
+              if (held !== null)
+                heldByNumber.set(held, (heldByNumber.get(held) ?? 0n) - taken);
+            }
           }
         }
-      }
-      // LOT-SERIAL-2: stock held by number is that number's stock. A posting
-      // that takes a held lot or serial for something else refuses even when
-      // the item as a whole has enough.
-      for (const [number, held] of heldByNumber) {
-        const left = projected.get(number) ?? 0n;
-        if (held <= 0n || left >= held) continue;
-        throw postingError(
-          'FULFILLMENT_RESERVATION_SHORTAGE',
-          `Number ${number} is held by a live reservation`,
-          {
-            itemId: identity.itemId,
-            locationId: identity.locationId,
-            trackingNumber: number,
-            onHandAfter: scaledToDecimal(left),
-            reservedAfter: scaledToDecimal(held),
-          },
+        // LOT-SERIAL-2: stock held by number is that number's stock. A posting
+        // that takes a held lot or serial for something else refuses even when
+        // the item as a whole has enough.
+        for (const [number, held] of heldByNumber) {
+          const left = projected.get(number) ?? 0n;
+          if (held <= 0n || left >= held) continue;
+          throw postingError(
+            'FULFILLMENT_RESERVATION_SHORTAGE',
+            `Number ${number} is held by a live reservation`,
+            {
+              itemId: identity.itemId,
+              locationId: identity.locationId,
+              trackingNumber: number,
+              onHandAfter: scaledToDecimal(left),
+              reservedAfter: scaledToDecimal(held),
+            },
+          );
+        }
+        const finalOnHand = ordered.reduce(
+          (sum, movement) => sum + movement.quantityScaled,
+          0n,
         );
+        const reservedAfter = reservedBefore - relief;
+        if (
+          reservedAfter < 0n ||
+          (reservedAfter > 0n && finalOnHand < reservedAfter)
+        )
+          throw postingError(
+            'FULFILLMENT_RESERVATION_SHORTAGE',
+            'Stock-reducing posting would consume inventory held by live reservations',
+            {
+              itemId: identity.itemId,
+              locationId: identity.locationId,
+              onHandAfter: scaledToDecimal(finalOnHand),
+              reservedAfter: scaledToDecimal(reservedAfter),
+            },
+          );
+        // LOT-TRACE-1: held stock covers no reservation, or what is left for one
+        // could never be delivered and nobody would be told. A posting is refused
+        // only where it makes that worse: the reserved goods themselves leave.
+        if (holds && reservedAfter > 0n) {
+          const uncovered = (
+            onHand: ReadonlyMap<string | null, bigint>,
+            total: bigint,
+            byNumber: ReadonlyMap<string, bigint>,
+          ) => {
+            let cover = 0n;
+            let needed = total;
+            for (const [number, quantity] of onHand)
+              if (!holds.held(identity.itemId, identity.locationId, number))
+                cover += quantity;
+            for (const [number, kept] of byNumber)
+              if (holds.held(identity.itemId, identity.locationId, number))
+                needed -= kept;
+            return needed > cover ? needed - cover : 0n;
+          };
+          const before = new Map(projected);
+          for (const { trackingNumber, quantityScaled } of identityMovements)
+            before.set(
+              trackingNumber ?? null,
+              (before.get(trackingNumber ?? null) ?? 0n) - quantityScaled,
+            );
+          const missing = uncovered(projected, reservedAfter, heldByNumber);
+          if (missing > uncovered(before, reservedBefore, reserved.byNumber))
+            throw postingError(
+              'FULFILLMENT_RESERVATION_SHORTAGE',
+              `Some of the stock at this place is held and cannot be delivered, and what is not held is reserved: ${scaledToDecimal(missing)} would be missing for a reservation`,
+              {
+                itemId: identity.itemId,
+                locationId: identity.locationId,
+                onHandAfter: scaledToDecimal(finalOnHand),
+                reservedAfter: scaledToDecimal(reservedAfter),
+                held: 'true',
+              },
+            );
+        }
       }
-      const finalOnHand = ordered.reduce(
-        (sum, movement) => sum + movement.quantityScaled,
-        0n,
-      );
-      const reservedAfter = reservedBefore - relief;
-      if (
-        reservedAfter < 0n ||
-        (reservedAfter > 0n && finalOnHand < reservedAfter)
-      )
-        throw postingError(
-          'FULFILLMENT_RESERVATION_SHORTAGE',
-          'Stock-reducing posting would consume inventory held by live reservations',
-          {
-            itemId: identity.itemId,
-            locationId: identity.locationId,
-            onHandAfter: scaledToDecimal(finalOnHand),
-            reservedAfter: scaledToDecimal(reservedAfter),
-          },
-        );
     }
   }
   return flagged;
 }
 
-async function currentReservedAtIdentity(
-  client: PoolClient,
-  fulfillment: StockHoldBinding | null,
-  context: TrustedRequestContext,
-  legalEntityId: string,
-  itemId: string,
-  locationId: string,
-): Promise<{
-  readonly total: bigint;
-  /** LOT-SERIAL-2: of the total, what is held under one number each. */
-  readonly byNumber: ReadonlyMap<string, bigint>;
-} | null> {
-  if (!fulfillment) return null;
-  const states = ['active', 'partially_consumed', 'consumed'].map((state) =>
-    fulfillmentOption(fulfillment.reservation, 'reservation_state', state),
-  );
-  const rows = await client.query<Record<string, unknown>>(
-    `SELECT * FROM ${fulfillmentTable(fulfillment.reservation)}
-      WHERE tenant_id=$1 AND environment_id=$2
-        AND ${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
-        AND ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.reservation, 'reservation_item_id'))}=$4
-        AND ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.reservation, 'reservation_location_id'))}=$5
-        AND ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.reservation, 'reservation_state'))}=ANY($6::text[])
-        AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      itemId,
-      locationId,
-      states,
-    ],
-  );
-  let total = 0n;
-  const byNumber = new Map<string, bigint>();
-  // Only a shipment uses a hold up in part.
-  const { shipmentLine } = fulfillment;
-  for (const reservation of rows.rows) {
-    const consumed =
-      shipmentLine &&
-      (await client.query<{ quantity: string }>(
-        `SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
-         FROM ${fulfillmentTable(fulfillment.movement)} m
-         JOIN ${fulfillmentTable(shipmentLine)} sl
-           ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-          AND sl.${quoteFulfillmentIdentifier(shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(fulfillment.movement.legalEntity!.column)}
-          AND sl.record_id::text=m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_source_line'))}
-        WHERE m.tenant_id=$1 AND m.environment_id=$2
-          AND m.${quoteFulfillmentIdentifier(fulfillment.movement.legalEntity!.column)}=$3
-          AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(fulfillment, shipmentLine, 'shipment_line_reservation'))}=$4
-          AND m.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.movement, 'inventory_movement_source_type'))}='shipment'
-          AND m.archived_at IS NULL`,
-        [
-          context.tenantId,
-          context.environmentId,
-          legalEntityId,
-          reservation.record_id,
-        ],
-      ));
-    const remaining =
-      fulfillmentQuantity(
-        String(
-          reservation[
-            fulfillmentColumn(fulfillment.reservation, 'reservation_quantity')
-          ],
-        ),
-      ) - (consumed ? fulfillmentQuantity(consumed.rows[0]!.quantity) : 0n);
-    if (remaining < 0n)
-      throw postingError(
-        'FULFILLMENT_RESERVATION_STATE_CONFLICT',
-        'Reservation history reconstructs a negative remaining quantity',
-      );
-    total += remaining;
-    const held = heldNumberOf(fulfillment, reservation);
-    if (held !== null)
-      byNumber.set(held, (byNumber.get(held) ?? 0n) + remaining);
-  }
-  return { total, byNumber };
-}
-
-async function fulfillmentRowForPosting(
+async function fulfillmentRowsForPosting(
   client: PoolClient,
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  recordId: string,
-): Promise<Record<string, unknown>> {
-  const result = await client.query<Record<string, unknown>>(
+  recordIds: readonly string[],
+): Promise<(recordId: string) => Record<string, unknown>> {
+  const { rows } = await client.query<Record<string, unknown>>(
     `SELECT * FROM ${fulfillmentTable(binding.reservation)}
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${quoteFulfillmentIdentifier(binding.reservation.legalEntity!.column)}=$3
-        AND record_id=$4`,
-    [context.tenantId, context.environmentId, legalEntityId, recordId],
+        AND record_id=ANY($4::uuid[])`,
+    [context.tenantId, context.environmentId, legalEntityId, recordIds],
   );
-  if (result.rows.length !== 1)
-    throw postingError(
-      'FULFILLMENT_RESERVATION_STATE_CONFLICT',
-      'Selected reservation is missing',
-    );
-  return result.rows[0]!;
+  const byId = new Map(rows.map((row) => [String(row.record_id), row]));
+  return (recordId) => {
+    const row = byId.get(recordId.toLowerCase());
+    if (!row)
+      throw postingError(
+        'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+        'Selected reservation is missing',
+      );
+    return row;
+  };
 }
 
 /**
@@ -7522,89 +7622,89 @@ function assertPersistedRowVerified(
   }
 }
 
-async function insertMovement(
+async function insertMovements(
   client: PoolClient,
   binding: PostingStorageBinding,
   context: TrustedRequestContext,
   actorEnvelope: TrustedActorEnvelope,
   posting: ParsedPosting,
-  movement: PlannedMovement,
+  movements: readonly PlannedMovement[],
 ): Promise<void> {
   const { command } = posting;
-  if (movement.trackingNumber !== null && !binding.tracking)
+  if (
+    movements.some((movement) => movement.trackingNumber !== null) &&
+    !binding.tracking
+  )
     throw postingError(
       'INVENTORY_TRACKING_NUMBER_NOT_TRACKED',
       'this release does not carry tracking numbers',
     );
-  const fields = [
-    [
-      'inventory_movement_stock_dimension_set_version',
-      movement.stockDimensionSetVersion === 'v2'
-        ? binding.tracking!.movementStockVersionV2
-        : binding.movementStockVersionV1,
-    ],
-    ...(binding.tracking
-      ? ([
-          ['inventory_movement_tracking_number', movement.trackingNumber],
-        ] as const)
-      : []),
-    ['inventory_movement_item_id', movement.itemId],
-    ['inventory_movement_location_id', movement.locationId],
-    ['inventory_movement_quantity_delta', movement.quantityDelta],
-    ['inventory_movement_unit_id', movement.unitId],
-    ['inventory_movement_effective_at', movement.effectiveAt],
-    ['inventory_movement_recorded_at', movement.recordedAt],
-    ['inventory_movement_source_type', movement.sourceType],
-    ['inventory_movement_source_id', movement.sourceId],
-    ['inventory_movement_source_line', movement.sourceLine],
-    ['inventory_movement_source_revision', movement.sourceRevision],
-    [
-      'inventory_movement_posting_role',
-      movementPostingRole(binding, movement.postingRole),
-    ],
-    ['inventory_movement_reason_code', command.reason.code],
-    ['inventory_movement_reason_narrative', command.reason.narrative],
-    [
-      'inventory_movement_actor_id',
-      actorEnvelope.actor.executionPrincipal.principalId,
-    ],
-    [
-      'inventory_movement_reversal_of_movement_id',
-      movement.reversalOfMovementId,
-    ],
-  ] as const;
-  const columns = [
-    'tenant_id',
-    'environment_id',
-    binding.movement.legalEntityColumn!,
-    binding.movementBusinessPeriodColumn,
-    binding.movement.recordIdColumn,
-    // A movement is a create, so the kernel writes its initial revision rather
-    // than leaving the column default to supply it -- the same rule the
-    // companion header and line follow. Round 7 found this the last writer
-    // still relying on the default.
-    binding.movement.revisionColumn,
-    ...fields.map(([local]) => requiredField(binding.movement, local).name),
-    binding.movementRelationToTransactionColumn,
-    binding.movementRelationToLineColumn,
-  ];
-  const values = [
-    context.tenantId,
-    context.environmentId,
-    command.legalEntityId,
-    movement.businessPeriod,
-    movement.movementId,
-    companionInitialRevision,
-    ...fields.map(([, value]) => value),
-    command.transactionId,
-    movement.transactionLineId,
-  ];
-  await client.query(
-    `INSERT INTO ${table(binding, binding.movement)}
-       (${columns.map(quoted).join(', ')})
-     VALUES (${values.map((_, index) => `$${String(index + 1)}`).join(', ')})`,
-    values,
+  const named = (
+    fields: Readonly<Record<string, string | number | null>>,
+  ): Record<string, string | number | null> =>
+    Object.fromEntries(
+      Object.entries(fields).map(([local, value]) => [
+        requiredField(binding.movement, local).name,
+        value,
+      ]),
+    );
+  const written = await writeRows(
+    client,
+    table(binding, binding.movement),
+    {
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      [binding.movement.legalEntityColumn!]: command.legalEntityId,
+      // A movement is a create, so the kernel writes its initial revision rather
+      // than leaving the column default to supply it -- the same rule the
+      // companion header and line follow. Round 7 found this the last writer
+      // still relying on the default.
+      [binding.movement.revisionColumn]: companionInitialRevision,
+      [binding.movementRelationToTransactionColumn]: command.transactionId,
+      ...named({
+        inventory_movement_reason_code: command.reason.code,
+        inventory_movement_reason_narrative: command.reason.narrative,
+        inventory_movement_actor_id:
+          actorEnvelope.actor.executionPrincipal.principalId,
+      }),
+    },
+    movements.map((movement) => ({
+      [binding.movementBusinessPeriodColumn]: movement.businessPeriod,
+      [binding.movement.recordIdColumn]: movement.movementId,
+      [binding.movementRelationToLineColumn]: movement.transactionLineId,
+      ...named({
+        inventory_movement_stock_dimension_set_version:
+          movement.stockDimensionSetVersion === 'v2'
+            ? binding.tracking!.movementStockVersionV2
+            : binding.movementStockVersionV1,
+        ...(binding.tracking && {
+          inventory_movement_tracking_number: movement.trackingNumber,
+        }),
+        inventory_movement_item_id: movement.itemId,
+        inventory_movement_location_id: movement.locationId,
+        inventory_movement_quantity_delta: movement.quantityDelta,
+        inventory_movement_unit_id: movement.unitId,
+        inventory_movement_effective_at: movement.effectiveAt,
+        inventory_movement_recorded_at: movement.recordedAt,
+        inventory_movement_source_type: movement.sourceType,
+        inventory_movement_source_id: movement.sourceId,
+        inventory_movement_source_line: movement.sourceLine,
+        inventory_movement_source_revision: movement.sourceRevision,
+        inventory_movement_posting_role: movementPostingRole(
+          binding,
+          movement.postingRole,
+        ),
+        inventory_movement_reversal_of_movement_id:
+          movement.reversalOfMovementId,
+      }),
+    })),
   );
+  if (written !== movements.length)
+    throw postingError(
+      'INVENTORY_POSTING_STORAGE_REJECTED',
+      `the movements of transaction ${command.transactionId} were not all written`,
+      { transactionId: command.transactionId },
+    );
 }
 
 /**
@@ -7671,23 +7771,41 @@ async function assertReceiptCompensation(
     );
   const used = new Set<string>();
   const remainingByMovement = new Map<string, bigint>();
-  for (const original of originalMovements.rows) {
-    const compensated = await client.query<{ quantity: string }>(
-      `SELECT coalesce(sum(${quoted(receiptColumn(m, 'inventory_movement_quantity_delta'))}),0)::text AS quantity FROM ${receiptTable(m)} WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(m.legalEntity!.column)}=$3 AND ${quoted(receiptColumn(m, 'inventory_movement_reversal_of_movement_id'))}=$4 AND archived_at IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        original.record_id,
-      ],
-    );
+  const reversalOf = quoted(
+    receiptColumn(m, 'inventory_movement_reversal_of_movement_id'),
+  );
+  const compensated = new Map(
+    (
+      await client.query<{ id: string; quantity: string }>(
+        `SELECT ${reversalOf} AS id, sum(${quoted(receiptColumn(m, 'inventory_movement_quantity_delta'))})::text AS quantity FROM ${receiptTable(m)} WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(m.legalEntity!.column)}=$3 AND ${reversalOf}=ANY($4::text[]) AND archived_at IS NULL GROUP BY 1`,
+        [
+          context.tenantId,
+          context.environmentId,
+          command.legalEntityId,
+          originalMovements.rows.map((original) => String(original.record_id)),
+        ],
+      )
+    ).rows.map((row) => [row.id, row.quantity]),
+  );
+  for (const original of originalMovements.rows)
     remainingByMovement.set(
       String(original.record_id),
       receiptQuantity(
         String(original[receiptColumn(m, 'inventory_movement_quantity_delta')]),
-      ) + receiptQuantity(compensated.rows[0]!.quantity),
+      ) + receiptQuantity(compensated.get(String(original.record_id)) ?? '0'),
     );
-  }
+  const originals = new Map(
+    originalMovements.rows.map((row) => [String(row.record_id), row]),
+  );
+  const originalLines = await receiptRows(
+    client,
+    binding.line,
+    context,
+    command.legalEntityId,
+    originalMovements.rows.map((row) =>
+      String(row[receiptColumn(m, 'inventory_movement_source_line')]),
+    ),
+  );
   for (const line of command.lines) {
     if (used.has(line.reversalOfMovementId!))
       throw postingError(
@@ -7695,21 +7813,22 @@ async function assertReceiptCompensation(
         'A correction must reference each original movement once',
       );
     used.add(line.reversalOfMovementId!);
-    const original = originalMovements.rows.find(
-      (row) => row.record_id === line.reversalOfMovementId,
-    );
+    const original = originals.get(line.reversalOfMovementId!);
     if (!original)
       throw postingError(
         'RECEIPT_CORRECTION_INVALID',
         'Compensated movement is not part of the named receipt',
       );
-    const originalLine = await receiptRow(
-      client,
-      binding.line,
-      context,
-      command.legalEntityId,
-      String(original[receiptColumn(m, 'inventory_movement_source_line')]),
+    const originalLineId = String(
+      original[receiptColumn(m, 'inventory_movement_source_line')],
     );
+    const originalLine = originalLines.get(originalLineId);
+    if (!originalLine)
+      throw postingError(
+        'INVENTORY_POSTING_INPUT_INVALID',
+        'Record is absent from the requested entity',
+        { recordId: originalLineId },
+      );
     if (
       originalLine[
         receiptRelation(binding, binding.line, 'goods_receipt_line_order_line')
@@ -7823,6 +7942,37 @@ async function fulfillmentRowForEntity(
   return result.rows[0]!;
 }
 
+/** Many of them by their ids, each missing one refused as above when it is asked
+ * for; locked in the order of the ids where that is asked. */
+async function fulfillmentRowsForEntity(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  recordIds: readonly string[],
+  lock: boolean,
+): Promise<(recordId: string) => Record<string, unknown>> {
+  const { rows } = await client.query<Record<string, unknown>>(
+    `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation"
+       FROM ${fulfillmentTable(entity)} row
+      WHERE tenant_id=$1 AND environment_id=$2
+        AND ${quoteFulfillmentIdentifier(entity.legalEntity!.column)}=$3
+        AND record_id=ANY($4::uuid[]) ORDER BY record_id ${lock ? 'FOR NO KEY UPDATE OF row' : ''}`,
+    [context.tenantId, context.environmentId, legalEntityId, recordIds],
+  );
+  const byId = new Map(rows.map((row) => [String(row.record_id), row]));
+  return (recordId) => {
+    const row = byId.get(recordId);
+    if (!row)
+      throw postingError(
+        'FULFILLMENT_SHIPMENT_INVALID',
+        'Fulfillment record is missing or outside the legal-entity scope',
+        { recordId },
+      );
+    return row;
+  };
+}
+
 function assertReleasedSalesOrder(
   binding: FulfillmentBinding,
   order: Record<string, unknown>,
@@ -7879,80 +8029,60 @@ async function assertShipmentCustomer(
     );
 }
 
-async function reservationRemainingForPosting(
+async function reservationsRemainingForPosting(
   client: PoolClient,
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  reservation: Record<string, unknown>,
-): Promise<bigint> {
-  const original = fulfillmentQuantity(
-    String(
-      reservation[
-        fulfillmentColumn(binding.reservation, 'reservation_quantity')
-      ],
-    ),
+  reservations: readonly Record<string, unknown>[],
+): Promise<(reservation: Record<string, unknown>) => bigint> {
+  const shippedOf = await shippedBy(
+    client,
+    binding,
+    context,
+    legalEntityId,
+    'shipment_line_reservation',
+    reservations.map((reservation) => String(reservation.record_id)),
   );
-  const consumed = await client.query<{ quantity: string }>(
-    `SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
-       FROM ${fulfillmentTable(binding.movement)} m
-       JOIN ${fulfillmentTable(binding.shipmentLine)} sl
-         ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-        AND sl.${quoteFulfillmentIdentifier(binding.shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}
-        AND sl.record_id::text=m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_line'))}
-      WHERE m.tenant_id=$1 AND m.environment_id=$2
-        AND m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
-        AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(binding, binding.shipmentLine, 'shipment_line_reservation'))}=$4
-        AND m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_type'))}='shipment'
-        AND m.archived_at IS NULL`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      reservation.record_id,
-    ],
-  );
-  return original - fulfillmentQuantity(consumed.rows[0]!.quantity);
+  return (reservation) =>
+    fulfillmentQuantity(
+      String(
+        reservation[
+          fulfillmentColumn(binding.reservation, 'reservation_quantity')
+        ],
+      ),
+    ) - shippedOf(String(reservation.record_id)).quantity;
 }
 
-async function shippedLedger(
+async function shippedLedgers(
   client: PoolClient,
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  orderLineId: string,
-): Promise<{ quantity: bigint; unit: string | null; count: number }> {
-  const result = await client.query<{
-    quantity: string;
+  orderLineIds: readonly string[],
+): Promise<
+  (orderLineId: string) => {
+    quantity: bigint;
     unit: string | null;
-    count: string;
-    units: string;
-  }>(
-    `SELECT coalesce(sum(-m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity,
-            min(m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_unit_id'))}) AS unit,
-            count(*)::text AS count,
-            count(DISTINCT m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_unit_id'))})::text AS units
-       FROM ${fulfillmentTable(binding.movement)} m
-       JOIN ${fulfillmentTable(binding.shipmentLine)} sl
-         ON sl.tenant_id=m.tenant_id AND sl.environment_id=m.environment_id
-        AND sl.${quoteFulfillmentIdentifier(binding.shipmentLine.legalEntity!.column)}=m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}
-        AND sl.record_id::text=m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_line'))}
-      WHERE m.tenant_id=$1 AND m.environment_id=$2
-        AND m.${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
-        AND sl.${quoteFulfillmentIdentifier(fulfillmentRelation(binding, binding.shipmentLine, 'shipment_line_order_line'))}=$4
-        AND m.${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_source_type'))}='shipment'
-        AND m.archived_at IS NULL`,
-    [context.tenantId, context.environmentId, legalEntityId, orderLineId],
+    count: number;
+  }
+> {
+  const shippedOf = await shippedBy(
+    client,
+    binding,
+    context,
+    legalEntityId,
+    'shipment_line_order_line',
+    orderLineIds,
   );
-  if (Number(result.rows[0]!.units) > 1)
-    throw postingError(
-      'FULFILLMENT_SHIPMENT_INVALID',
-      'Order-line shipment ledger contains multiple base units',
-    );
-  return {
-    quantity: fulfillmentQuantity(result.rows[0]!.quantity),
-    unit: result.rows[0]!.unit,
-    count: Number(result.rows[0]!.count),
+  return (orderLineId) => {
+    const { quantity, units, count } = shippedOf(orderLineId);
+    if (units.size > 1)
+      throw postingError(
+        'FULFILLMENT_SHIPMENT_INVALID',
+        'Order-line shipment ledger contains multiple base units',
+      );
+    return { quantity, unit: [...units][0] ?? null, count };
   };
 }
 
@@ -7994,65 +8124,67 @@ async function lockShipment(
   );
   assertReleasedSalesOrder(binding, order);
   await assertShipmentCustomer(client, binding, context, order);
-  const orderLines = new Map<string, Record<string, unknown>>();
-  for (const id of [
+  const orderLineIds = [
     ...new Set(command.lines.map((line) => line.orderLineId)),
-  ].sort())
-    orderLines.set(
-      id,
-      await fulfillmentRowForEntity(
-        client,
-        binding.orderLine,
-        context,
-        command.legalEntityId,
-        id,
-        true,
-      ),
-    );
-  const reservations = new Map<string, Record<string, unknown>>();
-  const priorReservationBalances = new Map<
-    string,
-    Record<string, unknown> | null
-  >();
-  for (const id of [
+  ].sort();
+  const orderLineOf = await fulfillmentRowsForEntity(
+    client,
+    binding.orderLine,
+    context,
+    command.legalEntityId,
+    orderLineIds,
+    true,
+  );
+  const orderLines = new Map(orderLineIds.map((id) => [id, orderLineOf(id)]));
+  const reservationIds = [
     ...new Set(command.lines.map((line) => line.reservationId)),
-  ].sort())
-    reservations.set(
-      id,
-      await fulfillmentRowForEntity(
-        client,
-        binding.reservation,
-        context,
-        command.legalEntityId,
-        id,
-        true,
-      ),
-    );
-  for (const id of reservations.keys()) {
-    const balanceId = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'reservation',
-      id,
+  ].sort();
+  const reservationOf = await fulfillmentRowsForEntity(
+    client,
+    binding.reservation,
+    context,
+    command.legalEntityId,
+    reservationIds,
+    true,
+  );
+  const reservations = new Map(
+    reservationIds.map((id) => [id, reservationOf(id)]),
+  );
+  // Projections, in the order of what they are of.
+  const lockProjection = async (
+    entity: StorageEntityTarget,
+    of: 'reservation' | 'shipped',
+    ids: readonly string[],
+  ) => {
+    const identities = ids.map((id) =>
+      fulfillmentProjectionIdentity(context, command.legalEntityId, of, id),
     );
     await client.query(
       'SET LOCAL ROLE north_star_fulfillment_projection_writer',
     );
-    const prior = await client.query<Record<string, unknown>>(
-      `SELECT * FROM ${fulfillmentTable(binding.reservationBalance)}
+    const { rows } = await client.query<Record<string, unknown>>(
+      `SELECT * FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2
-          AND ${qf(binding.reservationBalance.legalEntity!.column)}=$3
-          AND record_id=$4 FOR NO KEY UPDATE`,
+          AND ${qf(entity.legalEntity!.column)}=$3 AND record_id=ANY($4::uuid[])
+        ORDER BY array_position($4::uuid[],record_id) FOR NO KEY UPDATE`,
       [
         context.tenantId,
         context.environmentId,
         command.legalEntityId,
-        balanceId,
+        identities,
       ],
     );
     await client.query('SET LOCAL ROLE north_star_module_runtime');
-    priorReservationBalances.set(id, prior.rows[0] ?? null);
-  }
+    const byId = new Map(rows.map((row) => [String(row.record_id), row]));
+    return new Map(
+      ids.map((id, index) => [id, byId.get(identities[index]!) ?? null]),
+    );
+  };
+  const priorReservationBalances = await lockProjection(
+    binding.reservationBalance,
+    'reservation',
+    reservationIds,
+  );
   const lockedHeader = await fulfillmentRowForEntity(
     client,
     binding.shipment,
@@ -8084,32 +8216,11 @@ async function lockShipment(
       'INVENTORY_TRANSACTION_STATE_CONFLICT',
       'Shipment line set changed while posting locks were acquired',
     );
-  const priorProgress = new Map<string, Record<string, unknown> | null>();
-  for (const orderLineId of orderLines.keys()) {
-    const identity = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'shipped',
-      orderLineId,
-    );
-    await client.query(
-      'SET LOCAL ROLE north_star_fulfillment_projection_writer',
-    );
-    const progress = await client.query<Record<string, unknown>>(
-      `SELECT * FROM ${fulfillmentTable(binding.shipped)}
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${qf(binding.shipped.legalEntity!.column)}=$3 AND record_id=$4
-        FOR NO KEY UPDATE`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        identity,
-      ],
-    );
-    await client.query('SET LOCAL ROLE north_star_module_runtime');
-    priorProgress.set(orderLineId, progress.rows[0] ?? null);
-  }
+  const priorProgress = await lockProjection(
+    binding.shipped,
+    'shipped',
+    orderLineIds,
+  );
   return {
     header: lockedHeader,
     lines: linesResult.rows,
@@ -8178,10 +8289,9 @@ async function assertShipmentBounds(
 
   const attemptedByReservation = new Map<string, bigint>();
   const attemptedByOrderLine = new Map<string, bigint>();
+  const storedLines = new Map(locked.lines.map((row) => [row.record_id, row]));
   for (const line of command.lines) {
-    const stored = locked.lines.find(
-      (row) => row.record_id === line.shipmentLineId,
-    );
+    const stored = storedLines.get(line.shipmentLineId);
     const orderLine = locked.orderLines.get(line.orderLineId);
     const reservation = locked.reservations.get(line.reservationId);
     if (!stored || !orderLine || !reservation)
@@ -8301,14 +8411,15 @@ async function assertShipmentBounds(
     }
   }
   if (command.kind === 'initial') {
+    const remainingOf = await reservationsRemainingForPosting(
+      client,
+      binding,
+      context,
+      command.legalEntityId,
+      [...locked.reservations.values()],
+    );
     for (const [id, quantity] of attemptedByReservation) {
-      const remaining = await reservationRemainingForPosting(
-        client,
-        binding,
-        context,
-        command.legalEntityId,
-        locked.reservations.get(id)!,
-      );
+      const remaining = remainingOf(locked.reservations.get(id)!);
       if (quantity > remaining)
         throw postingError(
           'FULFILLMENT_RESERVATION_SHORTAGE',
@@ -8320,6 +8431,13 @@ async function assertShipmentBounds(
           },
         );
     }
+    const shippedOf = await shippedLedgers(
+      client,
+      binding,
+      context,
+      command.legalEntityId,
+      [...attemptedByOrderLine.keys()],
+    );
     for (const [id, quantity] of attemptedByOrderLine) {
       const line = locked.orderLines.get(id)!;
       const ordered = fulfillmentQuantity(
@@ -8332,13 +8450,7 @@ async function assertShipmentBounds(
           ],
         ),
       );
-      const shipped = await shippedLedger(
-        client,
-        binding,
-        context,
-        command.legalEntityId,
-        id,
-      );
+      const shipped = shippedOf(id);
       if (shipped.quantity + quantity > ordered)
         throw postingError(
           'FULFILLMENT_QUANTITY_OUT_OF_BOUNDS',
@@ -8392,35 +8504,57 @@ async function assertShipmentCompensation(
   );
   const used = new Set<string>();
   const remaining = new Map<string, bigint>();
-  for (const movement of movements.rows) {
-    const compensated = await client.query<{ quantity: string }>(
-      `SELECT coalesce(sum(${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_quantity_delta'))}),0)::text AS quantity
-         FROM ${fulfillmentTable(binding.movement)}
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
-          AND ${quoteFulfillmentIdentifier(fulfillmentColumn(binding.movement, 'inventory_movement_reversal_of_movement_id'))}=$4
-          AND archived_at IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        movement.record_id,
-      ],
-    );
+  const reversalOf = quoteFulfillmentIdentifier(
+    fulfillmentColumn(
+      binding.movement,
+      'inventory_movement_reversal_of_movement_id',
+    ),
+  );
+  const quantityColumn = fulfillmentColumn(
+    binding.movement,
+    'inventory_movement_quantity_delta',
+  );
+  const compensated = new Map(
+    (
+      await client.query<{ id: string; quantity: string }>(
+        `SELECT ${reversalOf} AS id, sum(${quoteFulfillmentIdentifier(quantityColumn)})::text AS quantity
+           FROM ${fulfillmentTable(binding.movement)}
+          WHERE tenant_id=$1 AND environment_id=$2
+            AND ${quoteFulfillmentIdentifier(binding.movement.legalEntity!.column)}=$3
+            AND ${reversalOf}=ANY($4::text[]) AND archived_at IS NULL
+          GROUP BY 1`,
+        [
+          context.tenantId,
+          context.environmentId,
+          command.legalEntityId,
+          movements.rows.map((movement) => String(movement.record_id)),
+        ],
+      )
+    ).rows.map((row) => [row.id, row.quantity]),
+  );
+  for (const movement of movements.rows)
     remaining.set(
       String(movement.record_id),
-      -fulfillmentQuantity(
-        String(
-          movement[
-            fulfillmentColumn(
-              binding.movement,
-              'inventory_movement_quantity_delta',
-            )
-          ],
-        ),
-      ) - fulfillmentQuantity(compensated.rows[0]!.quantity),
+      -fulfillmentQuantity(String(movement[quantityColumn])) -
+        fulfillmentQuantity(compensated.get(String(movement.record_id)) ?? '0'),
     );
-  }
+  const originals = new Map(
+    movements.rows.map((row) => [String(row.record_id), row]),
+  );
+  const sourceLineOf = (movement: Record<string, unknown>) =>
+    String(
+      movement[
+        fulfillmentColumn(binding.movement, 'inventory_movement_source_line')
+      ],
+    );
+  const originalLineOf = await fulfillmentRowsForEntity(
+    client,
+    binding.shipmentLine,
+    context,
+    command.legalEntityId,
+    movements.rows.map(sourceLineOf),
+    false,
+  );
   for (const line of command.lines) {
     if (used.has(line.reversalOfMovementId!))
       throw postingError(
@@ -8428,26 +8562,13 @@ async function assertShipmentCompensation(
         'A correction can reference an original movement only once',
       );
     used.add(line.reversalOfMovementId!);
-    const original = movements.rows.find(
-      (row) => row.record_id === line.reversalOfMovementId,
-    );
+    const original = originals.get(line.reversalOfMovementId!);
     if (!original)
       throw postingError(
         'FULFILLMENT_SHIPMENT_INVALID',
         'Compensated movement is not part of the linked shipment',
       );
-    const originalLine = await fulfillmentRowForEntity(
-      client,
-      binding.shipmentLine,
-      context,
-      command.legalEntityId,
-      String(
-        original[
-          fulfillmentColumn(binding.movement, 'inventory_movement_source_line')
-        ],
-      ),
-      false,
-    );
+    const originalLine = originalLineOf(sourceLineOf(original));
     if (
       originalLine[
         fulfillmentRelation(
@@ -8543,57 +8664,68 @@ async function writeShipmentConsequences(
       'Shipment changed while its posting consequences were written',
     );
 
-  await client.query('SET LOCAL ROLE north_star_fulfillment_projection_writer');
-  for (const orderLineId of locked.orderLines.keys()) {
-    const ledger = await shippedLedger(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      orderLineId,
-    );
-    const identity = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'shipped',
-      orderLineId,
-    );
-    await client.query(
-      `INSERT INTO ${fulfillmentTable(fulfillment.shipped)} AS progress
-        (tenant_id,environment_id,${quoteFulfillmentIdentifier(fulfillment.shipped.legalEntity!.column)},record_id,revision,archived_at,
-         ${quoteFulfillmentIdentifier(fulfillmentRelation(fulfillment, fulfillment.shipped, 'sales_order_shipped_order_line'))},
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_shipped_quantity'))},
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id'))})
-       VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)
-       ON CONFLICT (tenant_id,environment_id,${quoteFulfillmentIdentifier(fulfillment.shipped.legalEntity!.column)},record_id)
-       DO UPDATE SET revision=progress.revision+1,archived_at=NULL,
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_shipped_quantity'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_shipped_quantity'))},
-         ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id'))}`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        identity,
-        orderLineId,
-        fulfillmentDecimal(ledger.quantity),
-        ledger.unit,
-      ],
-    );
-  }
-  await client.query('SET LOCAL ROLE north_star_module_runtime');
+  const orderLineIds = [...locked.orderLines.keys()];
+  const shippedOf = await shippedLedgers(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    orderLineIds,
+  );
+  const shippedQuantity = fulfillmentColumn(
+    fulfillment.shipped,
+    'sales_order_shipped_shipped_quantity',
+  );
+  const shippedUnit = fulfillmentColumn(
+    fulfillment.shipped,
+    'sales_order_shipped_unit_id',
+  );
+  await writeProjectionRows(
+    client,
+    context,
+    command.legalEntityId,
+    fulfillment.shipped,
+    orderLineIds.map((orderLineId) => {
+      const ledger = shippedOf(orderLineId);
+      return {
+        record_id: fulfillmentProjectionIdentity(
+          context,
+          command.legalEntityId,
+          'shipped',
+          orderLineId,
+        ),
+        [fulfillmentRelation(
+          fulfillment,
+          fulfillment.shipped,
+          'sales_order_shipped_order_line',
+        )]: orderLineId,
+        [shippedQuantity]: fulfillmentDecimal(ledger.quantity),
+        [shippedUnit]: ledger.unit,
+      };
+    }),
+    [shippedQuantity, shippedUnit],
+  );
 
-  for (const reservation of locked.reservations.values()) {
-    const currentState = String(
-      reservation[
-        fulfillmentColumn(fulfillment.reservation, 'reservation_state')
-      ],
-    );
-    const released = fulfillmentOption(
-      fulfillment.reservation,
-      'reservation_state',
-      'released',
-    );
-    if (currentState === released) continue;
+  const stateColumn = fulfillmentColumn(
+    fulfillment.reservation,
+    'reservation_state',
+  );
+  const released = fulfillmentOption(
+    fulfillment.reservation,
+    'reservation_state',
+    'released',
+  );
+  const live = [...locked.reservations.values()].filter(
+    (reservation) => String(reservation[stateColumn]) !== released,
+  );
+  const remainingOf = await reservationsRemainingForPosting(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    live,
+  );
+  const changes = live.map((reservation) => {
     const original = fulfillmentQuantity(
       String(
         reservation[
@@ -8601,61 +8733,73 @@ async function writeShipmentConsequences(
         ],
       ),
     );
-    const remaining = await reservationRemainingForPosting(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      reservation,
-    );
+    const remaining = remainingOf(reservation);
     if (remaining < 0n || remaining > original)
       throw postingError(
         'FULFILLMENT_RESERVATION_STATE_CONFLICT',
         'Shipment consequences would put a reservation outside zero and its original quantity',
         { reservationId: String(reservation.record_id) },
       );
-    const state = fulfillmentOption(
-      fulfillment.reservation,
-      'reservation_state',
-      remaining === 0n
-        ? 'consumed'
-        : remaining === original
-          ? 'active'
-          : 'partially_consumed',
-    );
-    const updated = await client.query(
-      `UPDATE ${fulfillmentTable(fulfillment.reservation)}
-          SET ${quoteFulfillmentIdentifier(fulfillmentColumn(fulfillment.reservation, 'reservation_state'))}=$5,
-              revision=revision+1
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
-          AND record_id=$4 AND revision=$6`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        reservation.record_id,
-        state,
-        reservation.revision,
-      ],
-    );
-    if (updated.rowCount !== 1)
-      throw postingError(
-        'FULFILLMENT_RESERVATION_STATE_CONFLICT',
-        'Reservation changed while shipment consequences were applied',
-      );
-    await writeReservationBalanceForPosting(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      String(reservation.record_id),
-      fulfillmentDecimal(remaining),
-      String(
+    return {
+      reservationId: String(reservation.record_id),
+      revision: String(reservation.revision),
+      state: fulfillmentOption(
+        fulfillment.reservation,
+        'reservation_state',
+        remaining === 0n
+          ? 'consumed'
+          : remaining === original
+            ? 'active'
+            : 'partially_consumed',
+      ),
+      remaining: fulfillmentDecimal(remaining),
+      unitId: String(
         reservation[
           fulfillmentColumn(fulfillment.reservation, 'reservation_unit_id')
         ],
       ),
+    };
+  });
+  if (changes.length) {
+    const updated = await client.query(
+      `UPDATE ${fulfillmentTable(fulfillment.reservation)}
+          SET ${quoteFulfillmentIdentifier(stateColumn)}=$5::jsonb->>record_id::text,
+              revision=revision+1
+        WHERE tenant_id=$1 AND environment_id=$2
+          AND ${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
+          AND record_id=ANY($4::uuid[])
+          AND revision=($6::jsonb->>record_id::text)::bigint`,
+      [
+        context.tenantId,
+        context.environmentId,
+        command.legalEntityId,
+        changes.map(({ reservationId }) => reservationId),
+        JSON.stringify(
+          Object.fromEntries(
+            changes.map(({ reservationId, state }) => [reservationId, state]),
+          ),
+        ),
+        JSON.stringify(
+          Object.fromEntries(
+            changes.map(({ reservationId, revision }) => [
+              reservationId,
+              revision,
+            ]),
+          ),
+        ),
+      ],
+    );
+    if (updated.rowCount !== changes.length)
+      throw postingError(
+        'FULFILLMENT_RESERVATION_STATE_CONFLICT',
+        'Reservation changed while shipment consequences were applied',
+      );
+    await writeReservationBalancesForPosting(
+      client,
+      fulfillment,
+      context,
+      command.legalEntityId,
+      changes,
     );
   }
   await verifyShipmentPosting(
@@ -8671,44 +8815,78 @@ async function writeShipmentConsequences(
   return Number(changed.rows[0]!.revision);
 }
 
-async function writeReservationBalanceForPosting(
+async function writeReservationBalancesForPosting(
   client: PoolClient,
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   legalEntityId: string,
-  reservationId: string,
-  remainingQuantity: string,
-  unitId: string,
+  balances: readonly {
+    readonly reservationId: string;
+    readonly remaining: string;
+    readonly unitId: string;
+  }[],
 ): Promise<void> {
   const entity = binding.reservationBalance;
-  const id = fulfillmentProjectionIdentity(
+  const remaining = fulfillmentColumn(
+    entity,
+    'reservation_balance_remaining_quantity',
+  );
+  const unit = fulfillmentColumn(entity, 'reservation_balance_unit_id');
+  await writeProjectionRows(
+    client,
     context,
     legalEntityId,
-    'reservation',
-    reservationId,
+    entity,
+    balances.map((balance) => ({
+      record_id: fulfillmentProjectionIdentity(
+        context,
+        legalEntityId,
+        'reservation',
+        balance.reservationId,
+      ),
+      [fulfillmentRelation(binding, entity, 'reservation_balance_reservation')]:
+        balance.reservationId,
+      [remaining]: balance.remaining,
+      [unit]: balance.unitId,
+    })),
+    [remaining, unit],
   );
+}
+
+/** Rows of a projection of shipments, created or brought up to `kept`, by the
+ * one role that may write them. */
+async function writeProjectionRows(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  entity: StorageEntityTarget,
+  rows: readonly Record<string, string | null>[],
+  kept: readonly string[],
+): Promise<void> {
+  const company = entity.legalEntity!.column;
   await client.query('SET LOCAL ROLE north_star_fulfillment_projection_writer');
-  await client.query(
-    `INSERT INTO ${fulfillmentTable(entity)} AS balance
-      (tenant_id,environment_id,${quoteFulfillmentIdentifier(entity.legalEntity!.column)},record_id,revision,archived_at,
-       ${quoteFulfillmentIdentifier(fulfillmentRelation(binding, entity, 'reservation_balance_reservation'))},
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))},
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_unit_id'))})
-     VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)
-     ON CONFLICT (tenant_id,environment_id,${quoteFulfillmentIdentifier(entity.legalEntity!.column)},record_id)
-     DO UPDATE SET revision=balance.revision+1,archived_at=NULL,
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))},
-       ${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_unit_id'))}=EXCLUDED.${quoteFulfillmentIdentifier(fulfillmentColumn(entity, 'reservation_balance_unit_id'))}`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      id,
-      reservationId,
-      remainingQuantity,
-      unitId,
-    ],
+  const written = await writeRows(
+    client,
+    fulfillmentTable(entity),
+    {
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      [company]: legalEntityId,
+      revision: 1,
+      archived_at: null,
+    },
+    rows,
+    `ON CONFLICT (tenant_id,environment_id,${quoteFulfillmentIdentifier(company)},record_id)
+     DO UPDATE SET revision=stored.revision+1,archived_at=NULL,${kept
+       .map(quoteFulfillmentIdentifier)
+       .map((column) => `${column}=EXCLUDED.${column}`)
+       .join(',')}`,
   );
+  if (written !== rows.length)
+    throw postingError(
+      'INVENTORY_POSTING_STORAGE_REJECTED',
+      'the rows of a projection were not all written',
+    );
   await client.query('SET LOCAL ROLE north_star_module_runtime');
 }
 
@@ -8926,51 +9104,61 @@ async function verifyShipmentPosting(
   const fulfillment = binding.fulfillment!;
   const verify = async (
     entity: EntityBinding,
-    id: string,
-    authoredExpected: Record<string, unknown>,
+    wanted: readonly ExpectedRow[],
   ) => {
-    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query<Record<string, unknown>>(
       `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation"
          FROM ${table(binding, entity)} row
         WHERE tenant_id=$1 AND environment_id=$2
           AND ${quoted(entity.legalEntityColumn!)}=$3
-          AND ${quoted(entity.recordIdColumn)}=$4`,
-      [context.tenantId, context.environmentId, command.legalEntityId, id],
+          AND ${quoted(entity.recordIdColumn)}=ANY($4::uuid[])`,
+      [
+        context.tenantId,
+        context.environmentId,
+        command.legalEntityId,
+        wanted.map(([id]) => id),
+      ],
     );
-    if (result.rows.length !== 1)
-      throw postingError(
+    const stored = new Map(
+      result.rows.map((row) => [String(row[entity.recordIdColumn]), row]),
+    );
+    for (const [id, authoredExpected] of wanted) {
+      const expected = withEmptyTracking(binding, entity, authoredExpected);
+      const row = stored.get(id);
+      if (!row)
+        throw postingError(
+          'INVENTORY_POSTING_STORAGE_REJECTED',
+          'Shipment posting read-back row is missing',
+          { recordId: id },
+        );
+      const { __relation, ...actual } = row;
+      const equals = (value: unknown, wanted: unknown): boolean =>
+        value instanceof Date
+          ? value.toISOString() ===
+            (wanted instanceof Date ? wanted.toISOString() : wanted)
+          : value === wanted;
+      assertPersistedRowVerified(
+        `shipment posting ${id}`,
         'INVENTORY_POSTING_STORAGE_REJECTED',
-        'Shipment posting read-back row is missing',
+        entity,
+        actual,
         { recordId: id },
-      );
-    const { __relation, ...actual } = result.rows[0]!;
-    const equals = (value: unknown, wanted: unknown): boolean =>
-      value instanceof Date
-        ? value.toISOString() ===
-          (wanted instanceof Date ? wanted.toISOString() : wanted)
-        : value === wanted;
-    assertPersistedRowVerified(
-      `shipment posting ${id}`,
-      'INVENTORY_POSTING_STORAGE_REJECTED',
-      entity,
-      actual,
-      { recordId: id },
-      Object.entries(expected)
-        .filter(
-          ([column]) =>
-            column !== '__relation' &&
-            !entity.foldedColumns.some((folded) => folded.name === column),
-        )
-        .map(([column, value]) =>
-          verified(
-            column,
-            equals(actual[column], value),
-            'differs from committed shipment fact',
+        Object.entries(expected)
+          .filter(
+            ([column]) =>
+              column !== '__relation' &&
+              !entity.foldedColumns.some((folded) => folded.name === column),
+          )
+          .map(([column, value]) =>
+            verified(
+              column,
+              equals(actual[column], value),
+              'differs from committed shipment fact',
+            ),
           ),
-        ),
-    );
-    coverage.observed(verifyShipmentPosting, __relation);
+      );
+      coverage.observed(verifyShipmentPosting, __relation);
+    }
   };
   const base = (id: string) => ({
     tenant_id: context.tenantId,
@@ -8985,12 +9173,21 @@ async function verifyShipmentPosting(
     const abs = scaled < 0n ? -scaled : scaled;
     return `${scaled < 0n ? '-' : ''}${abs / 10n ** 18n}.${(abs % 10n ** 18n).toString().padStart(18, '0')}`;
   };
-  await verify(bindEntity(fulfillment.shipment), command.sourceId, {
-    ...locked.header,
-    revision: String(command.sourceRevision + 1),
-    [fulfillmentColumn(fulfillment.shipment, 'shipment_state')]:
-      fulfillmentOption(fulfillment.shipment, 'shipment_state', 'posted'),
-  });
+  const header = fulfillment.shipment;
+  await verify(bindEntity(header), [
+    [
+      command.sourceId,
+      {
+        ...locked.header,
+        revision: String(command.sourceRevision + 1),
+        [fulfillmentColumn(header, 'shipment_state')]: fulfillmentOption(
+          header,
+          'shipment_state',
+          'posted',
+        ),
+      },
+    ],
+  ]);
   const transaction: Record<string, unknown> = base(command.transactionId);
   for (const [name, value] of [
     [
@@ -9010,36 +9207,43 @@ async function verifyShipmentPosting(
     transaction[
       requiredField(binding.transaction, `inventory_transaction_${name}`).name
     ] = value;
-  await verify(binding.transaction, command.transactionId, transaction);
-  for (const line of command.lines) {
-    const expected: Record<string, unknown> = {
-      ...base(line.transactionLineId),
-      [binding.transactionLineRelationToTransactionColumn]:
-        command.transactionId,
-    };
-    for (const [name, value] of [
-      ['line_number', line.sourceLine],
-      ['item_id', line.itemId],
-      [
-        'from_location_id',
-        line.quantityDelta.startsWith('-') ? command.locationId : null,
-      ],
-      [
-        'to_location_id',
-        line.quantityDelta.startsWith('-') ? null : command.locationId,
-      ],
-      ['quantity', numeric(line.quantityDelta)],
-      ['unit_id', line.unitId],
-      ...enteredNumberField(binding, line),
-    ] as const)
-      expected[
-        requiredField(
-          binding.transactionLine,
-          `inventory_transaction_line_${name}`,
-        ).name
-      ] = value;
-    await verify(binding.transactionLine, line.transactionLineId, expected);
-  }
+  await verify(binding.transaction, [[command.transactionId, transaction]]);
+  await verify(
+    binding.transactionLine,
+    command.lines.map((line): ExpectedRow => {
+      const expected: Record<string, unknown> = {
+        ...base(line.transactionLineId),
+        [binding.transactionLineRelationToTransactionColumn]:
+          command.transactionId,
+      };
+      for (const [name, value] of [
+        ['line_number', line.sourceLine],
+        ['item_id', line.itemId],
+        [
+          'from_location_id',
+          line.quantityDelta.startsWith('-') ? command.locationId : null,
+        ],
+        [
+          'to_location_id',
+          line.quantityDelta.startsWith('-') ? null : command.locationId,
+        ],
+        ['quantity', numeric(line.quantityDelta)],
+        ['unit_id', line.unitId],
+        ...enteredNumberField(binding, line),
+      ] as const)
+        expected[companionLineField(binding, name)] = value;
+      return [line.transactionLineId, expected];
+    }),
+  );
+  const remainingOf = await reservationsRemainingForPosting(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    [...locked.reservations.values()],
+  );
+  const reservations: ExpectedRow[] = [];
+  const balances: ExpectedRow[] = [];
   for (const reservation of locked.reservations.values()) {
     const before = String(
       reservation[
@@ -9062,13 +9266,7 @@ async function verifyShipmentPosting(
         ],
       ),
     );
-    const remaining = await reservationRemainingForPosting(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      reservation,
-    );
+    const remaining = remainingOf(reservation);
     const expectedState = fulfillmentOption(
       fulfillment.reservation,
       'reservation_state',
@@ -9078,8 +9276,7 @@ async function verifyShipmentPosting(
           ? 'active'
           : 'partially_consumed',
     );
-    await verify(
-      bindEntity(fulfillment.reservation),
+    reservations.push([
       String(reservation.record_id),
       {
         ...reservation,
@@ -9087,71 +9284,86 @@ async function verifyShipmentPosting(
         [fulfillmentColumn(fulfillment.reservation, 'reservation_state')]:
           expectedState,
       },
-    );
+    ]);
     const balanceId = fulfillmentProjectionIdentity(
       context,
       command.legalEntityId,
       'reservation',
       String(reservation.record_id),
     );
-    await verify(bindEntity(fulfillment.reservationBalance), balanceId, {
-      ...base(balanceId),
-      revision: String(
-        Number(
-          locked.priorReservationBalances.get(String(reservation.record_id))
-            ?.revision ?? 0,
-        ) + 1,
-      ),
-      [fulfillmentRelation(
-        fulfillment,
-        fulfillment.reservationBalance,
-        'reservation_balance_reservation',
-      )]: reservation.record_id,
-      [fulfillmentColumn(
-        fulfillment.reservationBalance,
-        'reservation_balance_remaining_quantity',
-      )]: numeric(fulfillmentDecimal(remaining)),
-      [fulfillmentColumn(
-        fulfillment.reservationBalance,
-        'reservation_balance_unit_id',
-      )]:
-        reservation[
-          fulfillmentColumn(fulfillment.reservation, 'reservation_unit_id')
-        ],
-    });
+    balances.push([
+      balanceId,
+      {
+        ...base(balanceId),
+        revision: String(
+          Number(
+            locked.priorReservationBalances.get(String(reservation.record_id))
+              ?.revision ?? 0,
+          ) + 1,
+        ),
+        [fulfillmentRelation(
+          fulfillment,
+          fulfillment.reservationBalance,
+          'reservation_balance_reservation',
+        )]: reservation.record_id,
+        [fulfillmentColumn(
+          fulfillment.reservationBalance,
+          'reservation_balance_remaining_quantity',
+        )]: numeric(fulfillmentDecimal(remaining)),
+        [fulfillmentColumn(
+          fulfillment.reservationBalance,
+          'reservation_balance_unit_id',
+        )]:
+          reservation[
+            fulfillmentColumn(fulfillment.reservation, 'reservation_unit_id')
+          ],
+      },
+    ]);
   }
-  for (const orderLineId of locked.orderLines.keys()) {
-    const ledger = await shippedLedger(
-      client,
-      fulfillment,
-      context,
-      command.legalEntityId,
-      orderLineId,
-    );
-    const id = fulfillmentProjectionIdentity(
-      context,
-      command.legalEntityId,
-      'shipped',
-      orderLineId,
-    );
-    await verify(bindEntity(fulfillment.shipped), id, {
-      ...base(id),
-      revision: String(
-        Number(locked.priorProgress.get(orderLineId)?.revision ?? 0) + 1,
-      ),
-      [fulfillmentRelation(
-        fulfillment,
-        fulfillment.shipped,
-        'sales_order_shipped_order_line',
-      )]: orderLineId,
-      [fulfillmentColumn(
-        fulfillment.shipped,
-        'sales_order_shipped_shipped_quantity',
-      )]: numeric(fulfillmentDecimal(ledger.quantity)),
-      [fulfillmentColumn(fulfillment.shipped, 'sales_order_shipped_unit_id')]:
-        ledger.unit,
-    });
-  }
+  await verify(bindEntity(fulfillment.reservation), reservations);
+  await verify(bindEntity(fulfillment.reservationBalance), balances);
+  const orderLineIds = [...locked.orderLines.keys()];
+  const shippedOf = await shippedLedgers(
+    client,
+    fulfillment,
+    context,
+    command.legalEntityId,
+    orderLineIds,
+  );
+  await verify(
+    bindEntity(fulfillment.shipped),
+    orderLineIds.map((orderLineId): ExpectedRow => {
+      const ledger = shippedOf(orderLineId);
+      const id = fulfillmentProjectionIdentity(
+        context,
+        command.legalEntityId,
+        'shipped',
+        orderLineId,
+      );
+      return [
+        id,
+        {
+          ...base(id),
+          revision: String(
+            Number(locked.priorProgress.get(orderLineId)?.revision ?? 0) + 1,
+          ),
+          [fulfillmentRelation(
+            fulfillment,
+            fulfillment.shipped,
+            'sales_order_shipped_order_line',
+          )]: orderLineId,
+          [fulfillmentColumn(
+            fulfillment.shipped,
+            'sales_order_shipped_shipped_quantity',
+          )]: numeric(fulfillmentDecimal(ledger.quantity)),
+          [fulfillmentColumn(
+            fulfillment.shipped,
+            'sales_order_shipped_unit_id',
+          )]: ledger.unit,
+        },
+      ];
+    }),
+  );
 }
 
 async function verifyGoodsReceiptPosting(
@@ -9168,47 +9380,57 @@ async function verifyGoodsReceiptPosting(
   const receipt = binding.receipt!;
   const verify = async (
     entity: EntityBinding,
-    id: string,
-    authoredExpected: Record<string, unknown>,
+    wanted: readonly ExpectedRow[],
   ) => {
-    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query(
-      `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation" FROM ${table(binding, entity)} row WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(entity.legalEntityColumn!)}=$3 AND ${quoted(entity.recordIdColumn)}=$4`,
-      [context.tenantId, context.environmentId, command.legalEntityId, id],
+      `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation" FROM ${table(binding, entity)} row WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(entity.legalEntityColumn!)}=$3 AND ${quoted(entity.recordIdColumn)}=ANY($4::uuid[])`,
+      [
+        context.tenantId,
+        context.environmentId,
+        command.legalEntityId,
+        wanted.map(([id]) => id),
+      ],
     );
-    if (result.rows.length !== 1)
-      throw postingError(
+    const stored = new Map(
+      result.rows.map((row) => [String(row[entity.recordIdColumn]), row]),
+    );
+    for (const [id, authoredExpected] of wanted) {
+      const expected = withEmptyTracking(binding, entity, authoredExpected);
+      const row = stored.get(id);
+      if (!row)
+        throw postingError(
+          'RECEIPT_PROJECTION_DIVERGED',
+          'Receipt posting read-back row is missing',
+          { recordId: id },
+        );
+      const { __relation, ...actual } = row;
+      const equals = (value: unknown, wanted: unknown): boolean =>
+        value instanceof Date
+          ? value.toISOString() ===
+            (wanted instanceof Date ? wanted.toISOString() : wanted)
+          : value === wanted;
+      assertPersistedRowVerified(
+        `receipt posting ${id}`,
         'RECEIPT_PROJECTION_DIVERGED',
-        'Receipt posting read-back row is missing',
+        entity,
+        actual,
         { recordId: id },
-      );
-    const { __relation, ...actual } = result.rows[0]!;
-    const equals = (value: unknown, wanted: unknown): boolean =>
-      value instanceof Date
-        ? value.toISOString() ===
-          (wanted instanceof Date ? wanted.toISOString() : wanted)
-        : value === wanted;
-    assertPersistedRowVerified(
-      `receipt posting ${id}`,
-      'RECEIPT_PROJECTION_DIVERGED',
-      entity,
-      actual,
-      { recordId: id },
-      Object.entries(expected)
-        .filter(
-          ([column]) =>
-            column !== '__relation' &&
-            !entity.foldedColumns.some((folded) => folded.name === column),
-        )
-        .map(([column, value]) =>
-          verified(
-            column,
-            equals(actual[column], value),
-            'differs from the posted fact',
+        Object.entries(expected)
+          .filter(
+            ([column]) =>
+              column !== '__relation' &&
+              !entity.foldedColumns.some((folded) => folded.name === column),
+          )
+          .map(([column, value]) =>
+            verified(
+              column,
+              equals(actual[column], value),
+              'differs from the posted fact',
+            ),
           ),
-        ),
-    );
-    coverage.observed(verifyGoodsReceiptPosting, __relation);
+      );
+      coverage.observed(verifyGoodsReceiptPosting, __relation);
+    }
   };
   const base = (id: string) => ({
     tenant_id: context.tenantId,
@@ -9223,15 +9445,20 @@ async function verifyGoodsReceiptPosting(
     const abs = scaled < 0n ? -scaled : scaled;
     return `${scaled < 0n ? '-' : ''}${abs / 10n ** 18n}.${(abs % 10n ** 18n).toString().padStart(18, '0')}`;
   };
-  await verify(bindEntity(receipt.receipt), command.sourceId, {
-    ...locked.header,
-    revision: String(command.sourceRevision + 1),
-    [receiptColumn(receipt.receipt, 'goods_receipt_state')]: receiptOption(
-      receipt.receipt,
-      'goods_receipt_state',
-      'posted',
-    ),
-  });
+  await verify(bindEntity(receipt.receipt), [
+    [
+      command.sourceId,
+      {
+        ...locked.header,
+        revision: String(command.sourceRevision + 1),
+        [receiptColumn(receipt.receipt, 'goods_receipt_state')]: receiptOption(
+          receipt.receipt,
+          'goods_receipt_state',
+          'posted',
+        ),
+      },
+    ],
+  ]);
   await verifyQuantityCompanions(
     binding,
     posting,
@@ -9241,32 +9468,42 @@ async function verifyGoodsReceiptPosting(
     base,
     numeric,
   );
-  for (const [id] of locked.orderLines) {
-    // Independently recompute from persisted movements after the writer ran.
-    const ledger = await receivedLedger(
-      client,
-      receipt,
-      context,
-      command.legalEntityId,
-      id,
-    );
-    const rowId = receivedIdentity(context, command.legalEntityId, id);
-    await verify(bindEntity(receipt.received), rowId, {
-      ...base(rowId),
-      revision: String(Number(locked.priorProgress.get(id)?.revision ?? 0) + 1),
-      [receiptRelation(
-        receipt,
-        receipt.received,
-        'purchase_order_received_order_line',
-      )]: id,
-      [receiptColumn(
-        receipt.received,
-        'purchase_order_received_received_quantity',
-      )]: numeric(ledger.quantity),
-      [receiptColumn(receipt.received, 'purchase_order_received_unit_id')]:
-        ledger.unit,
-    });
-  }
+  // Independently recompute from persisted movements after the writer ran.
+  const ids = [...locked.orderLines.keys()];
+  const ledgerOf = await receivedLedgers(
+    client,
+    receipt,
+    context,
+    command.legalEntityId,
+    ids,
+  );
+  await verify(
+    bindEntity(receipt.received),
+    ids.map((id): ExpectedRow => {
+      const ledger = ledgerOf(id);
+      const rowId = receivedIdentity(context, command.legalEntityId, id);
+      return [
+        rowId,
+        {
+          ...base(rowId),
+          revision: String(
+            Number(locked.priorProgress.get(id)?.revision ?? 0) + 1,
+          ),
+          [receiptRelation(
+            receipt,
+            receipt.received,
+            'purchase_order_received_order_line',
+          )]: id,
+          [receiptColumn(
+            receipt.received,
+            'purchase_order_received_received_quantity',
+          )]: numeric(ledger.quantity),
+          [receiptColumn(receipt.received, 'purchase_order_received_unit_id')]:
+            ledger.unit,
+        },
+      ];
+    }),
+  );
 }
 
 /** A transfer's line names both locations; every other line names one side. */
@@ -9293,6 +9530,9 @@ function companionLineSides(
     : { from: null, to: location, quantity };
 }
 
+/** A row by its id, and what each of its columns must hold. */
+type ExpectedRow = readonly [id: string, columns: Record<string, unknown>];
+
 async function verifyQuantityCompanions(
   binding: PostingStorageBinding,
   posting:
@@ -9309,8 +9549,7 @@ async function verifyQuantityCompanions(
   actorId: string,
   verify: (
     entity: EntityBinding,
-    id: string,
-    expected: Record<string, unknown>,
+    rows: readonly ExpectedRow[],
   ) => Promise<void>,
   base: (id: string) => Record<string, unknown>,
   numeric: (value: string) => string,
@@ -9335,8 +9574,8 @@ async function verifyQuantityCompanions(
     header[
       requiredField(binding.transaction, `inventory_transaction_${name}`).name
     ] = value;
-  await verify(binding.transaction, command.transactionId, header);
-  for (const line of command.lines) {
+  await verify(binding.transaction, [[command.transactionId, header]]);
+  const lines = command.lines.map((line): ExpectedRow => {
     const { from, to, quantity } = companionLineSides(command, line);
     const expected: Record<string, unknown> = {
       ...base(line.transactionLineId),
@@ -9352,15 +9591,20 @@ async function verifyQuantityCompanions(
       ['unit_id', line.unitId],
       ...enteredNumberField(binding, line),
     ] as const)
-      expected[
-        requiredField(
-          binding.transactionLine,
-          `inventory_transaction_line_${name}`,
-        ).name
-      ] = value;
-    await verify(binding.transactionLine, line.transactionLineId, expected);
-  }
+      expected[companionLineField(binding, name)] = value;
+    return [line.transactionLineId, expected];
+  });
+  await verify(binding.transactionLine, lines);
 }
+
+/** The column of one field of a companion line, by the field's own part of its
+ * name. */
+const companionLineField = (
+  binding: PostingStorageBinding,
+  local: string,
+): string =>
+  requiredField(binding.transactionLine, `inventory_transaction_line_${local}`)
+    .name;
 
 /**
  * LOT-SERIAL-2: the companion line of a derived document carries the number its
@@ -9414,36 +9658,43 @@ async function verifyDocumentCompanions(
   const company = posting.command.legalEntityId;
   const verify = async (
     entity: EntityBinding,
-    id: string,
-    authoredExpected: Record<string, unknown>,
+    wanted: readonly ExpectedRow[],
   ) => {
-    const expected = withEmptyTracking(binding, entity, authoredExpected);
-    const {
-      rows: [row],
-    } = await client.query(
+    const { rows } = await client.query(
       `SELECT t.*,(SELECT relname FROM pg_class WHERE oid=t.tableoid) AS "__relation"
-      FROM ${table(binding, entity)} t WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
-      [context.tenantId, context.environmentId, company, id],
+      FROM ${table(binding, entity)} t WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
+        AND record_id=ANY($4::uuid[])`,
+      [
+        context.tenantId,
+        context.environmentId,
+        company,
+        wanted.map(([id]) => id),
+      ],
     );
-    if (!row) return stale();
-    const { __relation, ...actual } = row;
-    assertPersistedRowVerified(
-      'document stock companion',
-      'INVENTORY_POSTING_STORAGE_REJECTED',
-      entity,
-      actual,
-      { recordId: id },
-      Object.entries(expected).map(([key, value]) =>
-        verified(
-          key,
-          (actual[key] instanceof Date
-            ? actual[key].toISOString()
-            : actual[key]) === value,
-          'differs from reviewed stock document',
+    const stored = new Map(rows.map((row) => [String(row.record_id), row]));
+    for (const [id, authoredExpected] of wanted) {
+      const expected = withEmptyTracking(binding, entity, authoredExpected);
+      const row = stored.get(id);
+      if (!row) return stale();
+      const { __relation, ...actual } = row;
+      assertPersistedRowVerified(
+        'document stock companion',
+        'INVENTORY_POSTING_STORAGE_REJECTED',
+        entity,
+        actual,
+        { recordId: id },
+        Object.entries(expected).map(([key, value]) =>
+          verified(
+            key,
+            (actual[key] instanceof Date
+              ? actual[key].toISOString()
+              : actual[key]) === value,
+            'differs from reviewed stock document',
+          ),
         ),
-      ),
-    );
-    coverage.observed(verifyDocumentCompanions, __relation);
+      );
+      coverage.observed(verifyDocumentCompanions, __relation);
+    }
   };
   await verifyQuantityCompanions(
     binding,
@@ -9825,63 +10076,52 @@ async function writeCompanionTransaction(
     command.legalEntityId,
     [command.transactionId],
   );
-  for (const line of command.lines) {
-    const { from, to, quantity } = companionLineSides(command, line);
-    const lineFields = [
-      ['inventory_transaction_line_line_number', line.sourceLine],
-      ['inventory_transaction_line_item_id', line.itemId],
-      ['inventory_transaction_line_from_location_id', from],
-      ['inventory_transaction_line_to_location_id', to],
-      ['inventory_transaction_line_quantity', quantity],
-      ['inventory_transaction_line_unit_id', line.unitId],
-      ...enteredNumberField(binding, line).map(
-        ([, value]) =>
-          ['inventory_transaction_line_tracking_number', value] as const,
-      ),
-    ] as const;
-    const lineColumns = [
-      'tenant_id',
-      'environment_id',
-      binding.transactionLine.legalEntityColumn!,
-      binding.transactionLine.recordIdColumn,
+  const lineField = (local: string) => companionLineField(binding, local);
+  const written = await writeRows(
+    client,
+    table(binding, binding.transactionLine),
+    {
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      [binding.transactionLine.legalEntityColumn!]: command.legalEntityId,
       // A companion LINE is a create too, so the kernel writes its initial
       // revision rather than leaving the column default to supply it. Round 2
       // found the header doing this and the line not.
-      binding.transactionLine.revisionColumn,
-      ...lineFields.map(
-        ([local]) => requiredField(binding.transactionLine, local).name,
-      ),
-      binding.transactionLineRelationToTransactionColumn,
-    ];
-    const lineValues = [
-      context.tenantId,
-      context.environmentId,
-      command.legalEntityId,
-      line.transactionLineId,
-      companionInitialRevision,
-      ...lineFields.map(([, value]) => value),
-      command.transactionId,
-    ];
-    const written = await client.query(
-      `INSERT INTO ${table(binding, binding.transactionLine)}
-         (${lineColumns.map(quoted).join(', ')})
-       VALUES (${lineValues.map((_, index) => `$${String(index + 1)}`).join(', ')})`,
-      lineValues,
+      [binding.transactionLine.revisionColumn]: companionInitialRevision,
+      [binding.transactionLineRelationToTransactionColumn]:
+        command.transactionId,
+    },
+    command.lines.map((line) => {
+      const { from, to, quantity } = companionLineSides(command, line);
+      return {
+        [binding.transactionLine.recordIdColumn]: line.transactionLineId,
+        [lineField('line_number')]: line.sourceLine,
+        [lineField('item_id')]: line.itemId,
+        [lineField('from_location_id')]: from,
+        [lineField('to_location_id')]: to,
+        [lineField('quantity')]: quantity,
+        [lineField('unit_id')]: line.unitId,
+        ...Object.fromEntries(
+          enteredNumberField(binding, line).map(([local, value]) => [
+            lineField(local),
+            value,
+          ]),
+        ),
+      };
+    }),
+  );
+  if (written !== command.lines.length)
+    throw postingError(
+      'INVENTORY_POSTING_STORAGE_REJECTED',
+      `the lines of companion transaction ${command.transactionId} were not all written`,
+      { transactionId: command.transactionId },
     );
-    if (written.rowCount !== 1) {
-      throw postingError(
-        'INVENTORY_POSTING_STORAGE_REJECTED',
-        `companion transaction line ${line.transactionLineId} was not written`,
-        { transactionLineId: line.transactionLineId },
-      );
-    }
-    await recordCreations(
-      client,
-      companion(binding.transactionLine),
-      command.legalEntityId,
-      [line.transactionLineId],
-    );
-  }
+  await recordCreations(
+    client,
+    companion(binding.transactionLine),
+    command.legalEntityId,
+    command.lines.map((line) => line.transactionLineId),
+  );
   return revision;
 }
 
@@ -9901,67 +10141,78 @@ async function writeCompanionLineIdentities(
 ): Promise<ReadonlyMap<string, number>> {
   const { command } = posting;
   const written = new Map<string, number>();
-  for (const line of command.lines) {
-    // The source line is READ first so the advance can be observed rather than
-    // assumed. Its row is already held `FOR NO KEY UPDATE` by the evidence
-    // lock, so nothing can move it between this read and the update below.
-    const prior = await client.query<{ revision: number }>(
-      `SELECT ${quoted(binding.stockCountLine.revisionColumn)}::integer AS revision
-         FROM ${table(binding, binding.stockCountLine)}
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
-          AND ${quoted(binding.stockCountLine.recordIdColumn)} = $4
-          AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        line.stockCountLineId,
-      ],
-    );
-    const priorRevision = Number(prior.rows[0]?.revision);
-    if (!Number.isSafeInteger(priorRevision)) {
+  const ids = command.lines.map((line) => line.stockCountLineId);
+  // The source lines are READ first so the advance can be observed rather than
+  // assumed. Their rows are already held `FOR NO KEY UPDATE` by the evidence
+  // lock, so nothing can move them between this read and the update below.
+  const revisions = (rows: readonly { id: string; revision: number }[]) =>
+    new Map(rows.map((row) => [row.id, Number(row.revision)]));
+  const prior = revisions(
+    (
+      await client.query<{ id: string; revision: number }>(
+        `SELECT ${quoted(binding.stockCountLine.recordIdColumn)}::text AS id,
+                ${quoted(binding.stockCountLine.revisionColumn)}::integer AS revision
+           FROM ${table(binding, binding.stockCountLine)}
+          WHERE tenant_id = $1 AND environment_id = $2
+            AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
+            AND ${quoted(binding.stockCountLine.recordIdColumn)} = ANY($4::uuid[])
+            AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL`,
+        [context.tenantId, context.environmentId, command.legalEntityId, ids],
+      )
+    ).rows,
+  );
+  for (const id of ids)
+    if (!Number.isSafeInteger(prior.get(id)))
       throw postingError(
         'INVENTORY_COUNT_EVIDENCE_CONFLICT',
-        `stock-count line ${line.stockCountLineId} has no readable revision`,
-        { stockCountLineId: line.stockCountLineId },
+        `stock-count line ${id} has no readable revision`,
+        { stockCountLineId: id },
       );
-    }
-    // Writing the companion relation MUTATES this row, so its optimistic
-    // revision advances with it. Round 2 found the relation being written
-    // while the revision stood still, which makes the mutation invisible to
-    // any later operation holding a pre-posting expected revision.
-    const updated = await client.query<{ revision: number }>(
-      `UPDATE ${table(binding, binding.stockCountLine)}
-          SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} = $5::uuid,
-              ${quoted(binding.stockCountLine.revisionColumn)} = ${quoted(binding.stockCountLine.revisionColumn)} + 1
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
-          AND ${quoted(binding.stockCountLine.recordIdColumn)} = $4
-          AND ${quoted(binding.counts.line.count)} = $6
-          AND ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} IS NULL
-          AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL
-        RETURNING ${quoted(binding.stockCountLine.revisionColumn)}::integer AS revision`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        line.stockCountLineId,
-        line.transactionLineId,
-        command.stockCountId,
-      ],
-    );
-    if (
-      updated.rowCount !== 1 ||
-      Number(updated.rows[0]?.revision) !== priorRevision + 1
-    ) {
+  // Writing the companion relation MUTATES these rows, so their optimistic
+  // revision advances with it. Round 2 found the relation being written
+  // while the revision stood still, which makes the mutation invisible to
+  // any later operation holding a pre-posting expected revision.
+  const updated = revisions(
+    (
+      await client.query<{ id: string; revision: number }>(
+        `UPDATE ${table(binding, binding.stockCountLine)}
+            SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} =
+                  ($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid,
+                ${quoted(binding.stockCountLine.revisionColumn)} = ${quoted(binding.stockCountLine.revisionColumn)} + 1
+          WHERE tenant_id = $1 AND environment_id = $2
+            AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
+            AND ${quoted(binding.stockCountLine.recordIdColumn)} = ANY($4::uuid[])
+            AND ${quoted(binding.counts.line.count)} = $6
+            AND ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} IS NULL
+            AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL
+          RETURNING ${quoted(binding.stockCountLine.recordIdColumn)}::text AS id,
+                    ${quoted(binding.stockCountLine.revisionColumn)}::integer AS revision`,
+        [
+          context.tenantId,
+          context.environmentId,
+          command.legalEntityId,
+          ids,
+          JSON.stringify(
+            Object.fromEntries(
+              command.lines.map((line) => [
+                line.stockCountLineId,
+                line.transactionLineId,
+              ]),
+            ),
+          ),
+          command.stockCountId,
+        ],
+      )
+    ).rows,
+  );
+  for (const id of ids) {
+    if (updated.get(id) !== prior.get(id)! + 1)
       throw postingError(
         'INVENTORY_COUNT_EVIDENCE_CONFLICT',
-        `stock-count line ${line.stockCountLineId} would not accept its derived companion identity`,
-        { stockCountLineId: line.stockCountLineId },
+        `stock-count line ${id} would not accept its derived companion identity`,
+        { stockCountLineId: id },
       );
-    }
-    written.set(line.stockCountLineId, priorRevision + 1);
+    written.set(id, updated.get(id)!);
   }
   return written;
 }
@@ -11073,10 +11324,10 @@ async function assertStockCountCompensationAvailable(
   if (command.kind !== 'reversal') return;
   for (const line of command.lines) {
     const priorMovement = await client.query<Record<string, unknown>>(
-      `SELECT ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)}::text AS "itemId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)}::text AS "locationId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)} AS "unitId"
+      `SELECT ${quoted(binding.moves.item)}::text AS "itemId",
+              ${quoted(binding.moves.place)}::text AS "locationId",
+              ${quoted(binding.moves.quantity)}::text AS "quantityDelta",
+              ${quoted(binding.moves.unit)} AS "unitId"
               ${binding.tracking ? `, movement.${quoted(binding.tracking.movementTrackingColumn)}` : ''}
          FROM ${table(binding, binding.movement)} AS movement
          JOIN ${table(binding, binding.stockCountLine)} AS count_line
@@ -11116,44 +11367,58 @@ async function assertStockCountCompensationAvailable(
   }
 }
 
-const postedCounts = new WeakMap<StorageTargetPayloadV1, PostedCounts>();
+type Kept = Pick<PostingStorageBinding, 'counts' | 'moves'>;
+const kept = new WeakMap<StorageTargetPayloadV1, Kept>();
+function keptBy(target: StorageTargetPayloadV1): Kept {
+  const known = kept.get(target);
+  if (known) return known;
+  const { counts, moves } = resolvePostingStorage(target);
+  kept.set(target, { counts, moves });
+  return { counts, moves };
+}
 
 /** COUNT-ORDER-1: where this engine keeps the counts it posts, for whoever asks
  * which of them came later. */
-export function postedCountsOf(target: StorageTargetPayloadV1): PostedCounts {
-  const found =
-    postedCounts.get(target) ?? resolvePostingStorage(target).counts;
-  postedCounts.set(target, found);
-  return found;
-}
+export const postedCountsOf = (target: StorageTargetPayloadV1): PostedCounts =>
+  keptBy(target).counts;
+
+/** COUNT-ORDER-2: and its movements, for whoever asks what moved since. */
+export const stockMovesOf = (target: StorageTargetPayloadV1): StockMoves =>
+  keptBy(target).moves;
 
 /**
- * COUNT-ORDER-1. A count whose stock was counted again later, by a count that
- * is posted and stands, books no difference: the later one has seen it already.
- * Outside the books the ledger check below cannot tell, because it adds up only
- * what is dated up to this count's own moment.
+ * COUNT-ORDER-1, COUNT-ORDER-2. A count whose stock was counted again later, by
+ * a count that is posted and stands, books no difference: the later one has
+ * seen it already. Outside the books the ledger check below cannot tell, because
+ * it adds up only what is dated up to this count's own moment. Nor does a count
+ * book what a person wrote off by hand after it was made: it may be another
+ * piece, which nobody can know from here, so the line is to be counted again. A
+ * sale since is no difference and holds only in the books, where the ledger
+ * check below refuses it too. One refusal names all of these lines.
  */
-async function assertNoLaterCount(
+async function assertNotOvertaken(
   client: PoolClient,
-  counts: PostedCounts,
+  kept: Kept,
   context: TrustedRequestContext,
   posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
 ): Promise<void> {
   const { command } = posting;
-  const takesBack = command.kind === 'reversal';
-  const found = await settledLater(client, counts, context, {
+  const refused = await overtakenError(client, kept, context, {
     company: command.legalEntityId,
     locationId: command.locationId,
     countedAt: command.countedAt ?? command.effectiveAt,
-    takesBack: takesBack ? command.supersedesStockCountId : null,
+    bookedAt: command.countedAt === undefined ? null : command.effectiveAt,
+    takesBack:
+      command.kind === 'reversal' ? command.supersedesStockCountId : null,
     lines: command.lines.map((line) => ({
       line: line.sourceLine,
       itemId: line.itemId,
       trackingNumber: trackingNumberOf(line),
+      expected: line.expectedQuantity,
       difference: line.varianceQuantity,
     })),
   });
-  if (found.length) throw countedLaterError(found, takesBack);
+  if (refused) throw refused;
 }
 
 /**
@@ -11699,7 +11964,7 @@ function inventoryLineSetDigestSql(
  * every value it returned -- and every value the receipt then recorded -- was
  * whatever storage happened to hold.
  *
- * The sharpest instance: `insertMovement` writes TWO companion relations, the
+ * The sharpest instance: `insertMovements` writes TWO companion relations, the
  * direct transaction and the transaction line, and this read only the line.
  * Nothing in the model ties them together -- the compiler lowers each declared
  * relation to its own foreign key over scope plus record id, and asserts
@@ -11708,7 +11973,7 @@ function inventoryLineSetDigestSql(
  * both foreign keys satisfied, every companion projection assertion passing,
  * and the mismatch invisible until an unrelated natural replay compared them.
  *
- * It is now a verifier: every field `insertMovement` writes is read back and
+ * It is now a verifier: every field `insertMovements` writes is read back and
  * compared against what was planned, and the line's parent transaction is
  * joined and required to be the same transaction the movement names directly.
  */
@@ -12461,24 +12726,29 @@ async function capturePostedStockBalances(
   movements: readonly PlannedMovement[],
 ): Promise<PostedStockBalanceCapture> {
   const balances = new Map<string, PostedStockBalanceSnapshot>();
-  for (const identity of affectedStockIdentities(movements)) {
-    const prior = await client.query<{ priorRow: unknown; revision: number }>(
-      `SELECT to_jsonb(balance) AS "priorRow",
-              balance.${quoted(projection.entity.revisionColumn)}::integer AS revision
-         FROM ${table(binding, projection.entity)} AS balance
-        WHERE balance.tenant_id = $1 AND balance.environment_id = $2
-          AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
-          AND balance.${quoted(projection.itemColumn)} = $4
-          AND balance.${quoted(projection.locationColumn)} = $5
-          AND balance.${quoted(projection.entity.archiveColumn)} IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        legalEntityId,
-        identity.itemId,
-        identity.locationId,
-      ],
-    );
+  const identities = affectedStockIdentities(movements);
+  const read = await client.query<
+    { priorRow: unknown; revision: number } & Stock
+  >(
+    `SELECT to_jsonb(balance) AS "priorRow",
+            balance.${quoted(projection.entity.revisionColumn)}::integer AS revision,
+            balance.${quoted(projection.itemColumn)}::text AS "itemId",
+            balance.${quoted(projection.locationColumn)}::text AS "locationId"
+       FROM ${table(binding, projection.entity)} AS balance
+      WHERE balance.tenant_id = $1 AND balance.environment_id = $2
+        AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
+        AND ${ofStocks(`balance.${quoted(projection.itemColumn)}`, `balance.${quoted(projection.locationColumn)}`, 4)}
+        AND balance.${quoted(projection.entity.archiveColumn)} IS NULL`,
+    [
+      context.tenantId,
+      context.environmentId,
+      legalEntityId,
+      ...stockParameters(identities),
+    ],
+  );
+  const priorOf = Map.groupBy(read.rows, stockKey);
+  for (const identity of identities) {
+    const prior = { rows: priorOf.get(stockKey(identity)) ?? [] };
     if (prior.rows.length > 1) {
       throw postingError(
         'INVENTORY_POSTING_STORAGE_REJECTED',
@@ -12514,6 +12784,20 @@ async function capturePostedStockBalances(
   });
 }
 
+/** The same question of each stock, typed as the movements store it. */
+const askedStocks = (
+  binding: PostingStorageBinding,
+  stocks: readonly Stock[],
+): string =>
+  JSON.stringify(
+    stocks.map(({ itemId, locationId }) => ({
+      [requiredField(binding.movement, 'inventory_movement_item_id').name]:
+        itemId,
+      [requiredField(binding.movement, 'inventory_movement_location_id').name]:
+        locationId,
+    })),
+  );
+
 async function assertPostedStockBalancesReconcile(
   client: PoolClient,
   binding: PostingStorageBinding,
@@ -12525,40 +12809,87 @@ async function assertPostedStockBalancesReconcile(
   coverage: ExecutedVerifierCoverage,
 ): Promise<void> {
   const identities = affectedStockIdentities(movements);
-  for (const identity of identities) {
+  // The ledger recomputation. This is the same arithmetic reconciliation
+  // performs over the movement rows, run here so a divergence is a refusal
+  // rather than a later report -- and it recomputes from the FACTS, not from
+  // what this posting expected to add, so a balance that was already wrong
+  // before this posting is caught too.
+  const item = quoted(
+    requiredField(binding.movement, 'inventory_movement_item_id').name,
+  );
+  const location = quoted(
+    requiredField(binding.movement, 'inventory_movement_location_id').name,
+  );
+  const ledgerOf = byQuestion(
+    (
+      await client.query<{
+        asked: string;
+        total: string;
+        unitId: string | null;
+        units: number;
+      }>(
+        `SELECT asked.ordinality::text AS asked, ledger.*
+           FROM ${askedRows(table(binding, binding.movement), 4)}
+          CROSS JOIN LATERAL (
+            SELECT coalesce(sum(movement.${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}), 0)::text AS total,
+                   count(DISTINCT movement.${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)})::integer AS units,
+                   min(movement.${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)}::text) AS "unitId"
+              FROM ${table(binding, binding.movement)} AS movement
+             WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+               AND movement.${quoted(binding.movement.legalEntityColumn!)} = $3
+               AND movement.${item} = asked.${item}
+               AND movement.${location} = asked.${location}
+               AND movement.${quoted(binding.movement.archiveColumn)} IS NULL
+            OFFSET 0) ledger`,
+        [
+          context.tenantId,
+          context.environmentId,
+          legalEntityId,
+          askedStocks(binding, identities),
+        ],
+      )
+    ).rows,
+  );
+  const read = await client.query<Record<string, unknown> & Stock>(
+    `SELECT to_jsonb(balance) AS "persistedRow",
+            balance.tenant_id::text AS "tenantId",
+            balance.environment_id::text AS "environmentId",
+            balance.${quoted(projection.entity.legalEntityColumn!)}::text AS "legalEntityId",
+            balance.${quoted(projection.entity.recordIdColumn)}::text AS "recordId",
+            balance.${quoted(projection.entity.revisionColumn)}::integer AS revision,
+            balance.${quoted(projection.entity.archiveColumn)}::text AS "archivedAt",
+            balance.${quoted(projection.itemColumn)}::text AS "itemId",
+            balance.${quoted(projection.locationColumn)}::text AS "locationId",
+            balance.${quoted(projection.quantityColumn)}::text AS quantity,
+            balance.${quoted(projection.unitColumn)}::text AS "unitId",
+            ${postedStockBalanceIdentitySql('$6', '$7', '$8', `balance.${quoted(projection.itemColumn)}`, `balance.${quoted(projection.locationColumn)}`)} AS "derivedRecordId",
+            (SELECT relation.relname FROM pg_catalog.pg_class AS relation WHERE relation.oid = balance.tableoid) AS "observedRelation"
+       FROM ${table(binding, projection.entity)} AS balance
+      WHERE balance.tenant_id = $1 AND balance.environment_id = $2
+        AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
+        AND ${ofStocks(`balance.${quoted(projection.itemColumn)}`, `balance.${quoted(projection.locationColumn)}`, 4)}
+        AND balance.${quoted(projection.entity.archiveColumn)} IS NULL`,
+    // The identity derivation gets its OWN parameters, so that PostgreSQL is
+    // never asked to infer two types for one. Its item and place are the row's:
+    // the row is here because they are the ones that were asked for.
+    [
+      context.tenantId,
+      context.environmentId,
+      legalEntityId,
+      ...stockParameters(identities),
+      context.tenantId,
+      context.environmentId,
+      legalEntityId,
+    ],
+  );
+  const persistedOf = Map.groupBy(read.rows, stockKey);
+  for (const [question, identity] of identities.entries()) {
     const details = {
       itemId: identity.itemId,
       locationId: identity.locationId,
     } as const;
     const subject = `posted stock balance for item ${identity.itemId} at location ${identity.locationId}`;
-    // The ledger recomputation. This is the same arithmetic reconciliation
-    // performs over the movement rows, run here so a divergence is a refusal
-    // rather than a later report -- and it recomputes from the FACTS, not from
-    // what this posting expected to add, so a balance that was already wrong
-    // before this posting is caught too.
-    const ledger = await client.query<{
-      total: string;
-      unitId: string | null;
-      units: number;
-    }>(
-      `SELECT coalesce(sum(${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}), 0)::text AS total,
-              count(DISTINCT ${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)})::integer AS units,
-              min(${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)}::text) AS "unitId"
-         FROM ${table(binding, binding.movement)}
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.movement.legalEntityColumn!)} = $3
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)} = $4
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)} = $5
-          AND ${quoted(binding.movement.archiveColumn)} IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        legalEntityId,
-        identity.itemId,
-        identity.locationId,
-      ],
-    );
-    const recomputed = ledger.rows[0];
+    const [recomputed] = ledgerOf(question);
     if (
       !recomputed ||
       recomputed.units !== 1 ||
@@ -12571,43 +12902,7 @@ async function assertPostedStockBalancesReconcile(
         details,
       );
     }
-    const persisted = await client.query<Record<string, unknown>>(
-      `SELECT to_jsonb(balance) AS "persistedRow",
-              balance.tenant_id::text AS "tenantId",
-              balance.environment_id::text AS "environmentId",
-              balance.${quoted(projection.entity.legalEntityColumn!)}::text AS "legalEntityId",
-              balance.${quoted(projection.entity.recordIdColumn)}::text AS "recordId",
-              balance.${quoted(projection.entity.revisionColumn)}::integer AS revision,
-              balance.${quoted(projection.entity.archiveColumn)}::text AS "archivedAt",
-              balance.${quoted(projection.itemColumn)}::text AS "itemId",
-              balance.${quoted(projection.locationColumn)}::text AS "locationId",
-              balance.${quoted(projection.quantityColumn)}::text AS quantity,
-              balance.${quoted(projection.unitColumn)}::text AS "unitId",
-              ${postedStockBalanceIdentitySql('$6', '$7', '$8', '$9', '$10')} AS "derivedRecordId",
-              (SELECT relation.relname FROM pg_catalog.pg_class AS relation WHERE relation.oid = balance.tableoid) AS "observedRelation"
-         FROM ${table(binding, projection.entity)} AS balance
-        WHERE balance.tenant_id = $1 AND balance.environment_id = $2
-          AND balance.${quoted(projection.entity.legalEntityColumn!)} = $3
-          AND balance.${quoted(projection.itemColumn)} = $4
-          AND balance.${quoted(projection.locationColumn)} = $5
-          AND balance.${quoted(projection.entity.archiveColumn)} IS NULL`,
-      // The identity derivation gets its OWN five parameters. The projection's
-      // dimension columns are declared text, so binding the same placeholder
-      // to both a text predicate and a `::uuid` derivation would ask
-      // PostgreSQL to infer two types for one parameter.
-      [
-        context.tenantId,
-        context.environmentId,
-        legalEntityId,
-        identity.itemId,
-        identity.locationId,
-        context.tenantId,
-        context.environmentId,
-        legalEntityId,
-        identity.itemId,
-        identity.locationId,
-      ],
-    );
+    const persisted = { rows: persistedOf.get(stockKey(identity)) ?? [] };
     const row = persisted.rows[0];
     if (persisted.rows.length === 1 && row) {
       coverage.observed(
@@ -12745,40 +13040,60 @@ async function findNaturalReplay(
 ): Promise<InventoryPostingResultV1 | null> {
   const { command } = posting;
   const found: Array<{ expected: PlannedMovement; movementId: string }> = [];
+  // One read for the document: its movements share the source, and movements
+  // have no index by it, so a read for each went through all of them each time.
+  const effectOf = (
+    sourceLine: string,
+    sourceRevision: number,
+    postingRole: string,
+  ) => JSON.stringify([sourceLine, sourceRevision, postingRole]);
+  const stored = await client.query<Record<string, unknown>>(
+    `SELECT ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_source_line').name)} AS "sourceLine",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_source_revision').name)}::text AS "sourceRevision",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_posting_role').name)} AS "postingRole",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)}::text AS "itemId",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)}::text AS "locationId",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)} AS "unitId",
+            to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_reason_code').name)} AS "reasonCode",
+            ${quoted(requiredField(binding.movement, 'inventory_movement_reason_narrative').name)} AS "reasonNarrative",
+            ${quoted(binding.movementReversalOfMovementColumn)}::text AS "reversalOfMovementId",
+            ${quoted(binding.movementRelationToTransactionColumn)}::text AS "transactionId",
+            ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId",
+            ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
+       FROM ${table(binding, binding.movement)}
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.movement.legalEntityColumn!)} = $3
+        AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_type').name)} = $4
+        AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_id').name)} = $5`,
+    [
+      context.tenantId,
+      context.environmentId,
+      command.legalEntityId,
+      command.sourceType,
+      command.sourceId,
+    ],
+  );
+  const storedOf = new Map(
+    stored.rows.map((row) => [
+      effectOf(
+        String(row.sourceLine),
+        Number(row.sourceRevision),
+        String(row.postingRole),
+      ),
+      row,
+    ]),
+  );
   for (const movement of movements) {
-    const result = await client.query<Record<string, unknown>>(
-      `SELECT ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)}::text AS "itemId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)}::text AS "locationId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)} AS "unitId",
-              to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_reason_code').name)} AS "reasonCode",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_reason_narrative').name)} AS "reasonNarrative",
-              ${quoted(binding.movementReversalOfMovementColumn)}::text AS "reversalOfMovementId",
-              ${quoted(binding.movementRelationToTransactionColumn)}::text AS "transactionId",
-              ${quoted(binding.movementRelationToLineColumn)}::text AS "transactionLineId",
-              ${binding.tracking ? quoted(binding.tracking.movementTrackingColumn) : 'NULL::text'} AS "trackingNumber"
-         FROM ${table(binding, binding.movement)}
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND ${quoted(binding.movement.legalEntityColumn!)} = $3
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_type').name)} = $4
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_id').name)} = $5
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_line').name)} = $6
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_source_revision').name)} = $7
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_posting_role').name)} = $8`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        movement.sourceType,
-        movement.sourceId,
+    const row = storedOf.get(
+      effectOf(
         movement.sourceLine,
         movement.sourceRevision,
         movementPostingRole(binding, movement.postingRole),
-      ],
+      ),
     );
-    const row = result.rows[0];
     if (!row) continue;
     if (
       String(row.itemId) !== movement.itemId ||
@@ -14157,7 +14472,9 @@ export function translateInventoryPostingError(error: unknown): unknown {
                 (stockFinishSentence(named) ??
                 stockTransferSentence(named) ??
                 stockDifferenceSentence(named) ??
-                STOCK_BOOKS_REFUSALS[named])))
+                STOCK_BOOKS_REFUSALS[named] ??
+                // CURRENCY-1: goods priced in another currency than the books.
+                currencySentence(named))))
       : undefined;
   if (booksRefusal)
     return postingError(

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
-import type { AddressInfo } from 'node:net';
+import { Socket, type AddressInfo } from 'node:net';
 import test from 'node:test';
 import { mountDocumentHttp } from '../../apps/web/src/document-http.js';
 import type {
@@ -327,3 +327,151 @@ test('the API entry point refuses the demo scanner with an external database URL
     /The demo scanner requires a managed local demo database\./u,
   );
 });
+
+test(
+  'OUTSIDE-1: pictures of a page wait for their turn, and nobody waits behind them',
+  { timeout: 10_000 },
+  async () => {
+    const entry = {
+      run(_request: unknown, handler: (view: unknown) => Promise<void>) {
+        return handler({});
+      },
+    } as AuthenticatedRequestRuntimeEntryAdapter;
+    let ready = true;
+    let now = 0;
+    let most = 0;
+    let gate = Promise.withResolvers<void>();
+    let asked = Promise.withResolvers<void>();
+    const gateway: DocumentGateway = {
+      scannerLabel: 'test',
+      list: () => Promise.resolve([]),
+      upload: () => Promise.reject(new Error('unused')),
+      // Of a picture only its small copy is ever asked for.
+      async smallPicture() {
+        most = Math.max(most, ++now);
+        asked.resolve();
+        await gate.promise;
+        now--;
+        return ready ? { copy: Buffer.of(1) } : { why: 'waits' };
+      },
+      async read(_view, _target, link, _version, deliver) {
+        deliver(
+          {
+            linkId: link,
+            versionId: 'version',
+            fieldId: null,
+            categoryId: null,
+            fileName: 'file',
+            contentType: 'application/pdf',
+            byteLength: 1,
+          },
+          Buffer.of(1),
+        );
+      },
+    };
+    const handle = mountDocumentHttp(entry, gateway);
+    let arrived = 0;
+    const server = createServer((request, response) => {
+      arrived++;
+      void handle(
+        request,
+        response,
+        new URL(request.url!, 'http://localhost'),
+        true,
+      );
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const picture = (signal?: AbortSignal) =>
+      fetch(origin + '/?mode=picture', signal ? { signal } : {});
+    const allArrived = async (count: number) => {
+      while (arrived < count)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    try {
+      // One is read, 64 wait, and the next is told that it is busy.
+      const left = new AbortController();
+      const gone = picture(left.signal).catch(() => null);
+      await asked.promise;
+      const waiting = Array.from({ length: 64 }, () => picture());
+      await allArrived(65);
+      const busy = await picture();
+      assert.equal(busy.status, 429);
+      const download = await fetch(origin + '/?mode=download&link=download');
+      assert.equal(download.status, 200, 'a download waited behind pictures');
+      // Whoever leaves while being read gives the place to the next.
+      left.abort();
+      await gone;
+      gate.resolve();
+      const all = await Promise.all(waiting);
+      assert.deepEqual([...new Set(all.map(({ status }) => status))], [200]);
+      assert.equal(all[0]!.headers.get('content-type'), 'image/jpeg');
+      // Nothing says what the file was called.
+      assert.equal(all[0]!.headers.get('content-disposition'), null);
+      assert.equal(most, 1);
+      // Who leaves the queue takes no turn with them.
+      gate = Promise.withResolvers<void>();
+      asked = Promise.withResolvers<void>();
+      const first = picture();
+      await asked.promise;
+      const leaver = new AbortController();
+      const before = arrived;
+      const quit = picture(leaver.signal).catch(() => null);
+      await allArrived(before + 1);
+      leaver.abort();
+      await quit;
+      const last = picture();
+      await allArrived(before + 2);
+      gate.resolve();
+      assert.equal((await first).status, 200);
+      assert.equal((await last).status, 200);
+      // And one that is not made yet is none.
+      ready = false;
+      assert.equal((await picture()).status, 404);
+      assert.equal((await fetch(origin + '/?mode=preview')).status, 200);
+    } finally {
+      gate.resolve();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+);
+
+test(
+  'OUTSIDE-1: a response that never gets a connection gives its place back',
+  { timeout: 10_000 },
+  async () => {
+    const entry = {
+      run(_request: unknown, handler: (view: unknown) => Promise<void>) {
+        return handler({});
+      },
+    } as AuthenticatedRequestRuntimeEntryAdapter;
+    let reads = 0;
+    const gateway: DocumentGateway = {
+      scannerLabel: null,
+      list: () => Promise.resolve([]),
+      upload: () => Promise.reject(new Error('unused')),
+      read: () => Promise.reject(new Error('unused')),
+      smallPicture() {
+        reads++;
+        return Promise.resolve({ copy: Buffer.of(1) });
+      },
+    };
+    const handle = mountDocumentHttp(entry, gateway, 100);
+    // The second of two requests on one connection that is closed early.
+    const ask = () => {
+      const request = new IncomingMessage(new Socket());
+      request.method = 'GET';
+      return handle(
+        request,
+        new ServerResponse(request),
+        new URL('http://localhost/?mode=picture'),
+        true,
+      );
+    };
+    await ask();
+    await ask();
+    assert.equal(reads, 2);
+  },
+);

@@ -90,6 +90,9 @@ export const ITEM_FLOW_SENTENCES = Object.freeze({
     'Choose a number field on these lines for how many are already done, or none.',
   settledLater:
     'Choose a stock action on the same lines, item and quantity. Use issues for demand or matching receipts for open supply.',
+  /** SETS-1: the parts of these lines count, on a table of their own. */
+  sets: (record: string) =>
+    `The lines of ${record} stand for sets, and it is their parts that are needed. Counted here as well, everything would be bought twice. Choose the lines their parts are written on.`,
   lifecycle: (record: string) =>
     `${record} needs a lifecycle before its lines can count: they count only in the states you choose.`,
   states: (record: string) =>
@@ -158,6 +161,13 @@ export function declareItemFlow(
     );
   };
   if (!number(patch.quantity)) return invalid(ITEM_FLOW_SENTENCES.quantity);
+  const taking = lineStockBindings(authored).map(({ binding }) => binding.host);
+  if (
+    patch.direction === 'demand' &&
+    taking.some(({ sets }) => sets?.lines === patch.lines) &&
+    !taking.some(({ lines }) => lines === patch.lines)
+  )
+    return invalid(ITEM_FLOW_SENTENCES.sets(recordLabel));
   let settledStock: string | undefined;
   const receive =
     patch.settled.kind === 'lineStock' && patch.direction === 'supply';

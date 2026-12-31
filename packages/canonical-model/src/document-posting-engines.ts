@@ -1,4 +1,8 @@
 import {
+  AMOUNT_MATCHING_OPERATION_READER,
+  declaresAmountMatching,
+} from './amount-matching.js';
+import {
   declaresTickActions,
   TICK_ACTIONS_OPERATION_READER,
 } from './tick-actions.js';
@@ -24,6 +28,8 @@ import {
   declaresMarkedUpValues,
   declaresPricedStarts,
   declaresStartingValues,
+  CHOICE_MEMORY_OPERATION_READER,
+  declaresChoiceMemory,
   declaresStartPlaces,
   START_PLACES_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
@@ -57,9 +63,21 @@ import {
   declaresFileImport,
 } from './file-import.js';
 import {
+  PARTNER_CODE_OPERATION_READER,
+  declaresPartnerCodes,
+} from './partner-codes.js';
+import {
   RECORD_CODE_OPERATION_READER,
   declaresRecordCodes,
 } from './record-codes.js';
+import {
+  declaresRecordCopy,
+  RECORD_COPY_OPERATION_READER,
+} from './record-copy.js';
+import {
+  READY_BEFORE_OPERATION_READER,
+  declaresReadyBefore,
+} from './ready-before.js';
 import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
@@ -99,6 +117,8 @@ import {
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  BANK_MATCHED_OPERATION_READER,
+  declaresBankMatched,
   declaresHasLine,
   declaresNoOther,
   GIVEN_TEXT_OPERATION_READER,
@@ -118,6 +138,10 @@ import {
 } from './record-stays.js';
 import { declaresCreditLimit } from './credit-limit.js';
 import { declaresBillsPaid } from './bills-paid.js';
+import {
+  declaresFieldChanged,
+  FIELD_CHANGED_OPERATION_READER,
+} from './field-changed.js';
 import {
   declaresKeptRecords,
   KEPT_RECORDS_OPERATION_READER,
@@ -146,6 +170,8 @@ import {
 } from './quantity-entry-schema.js';
 import {
   declaresLinkConditions,
+  declaresTakenLimits,
+  TAKEN_LIMIT_OPERATION_READER,
   LINK_CONDITION_OPERATION_READER,
   SIGNED_MOVE_OPERATION_READER,
   declaresSignedMove,
@@ -212,6 +238,8 @@ import {
   LINE_STOCK_ORDERED_ON_OPERATION_READER,
   LINE_STOCK_WAITS_OPERATION_READER,
   LINES_FOLLOW_OPERATION_READER,
+  LINE_STOCK_SETS_OPERATION_READER,
+  hasLineStockSets,
   LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
@@ -254,7 +282,12 @@ import {
   hasClockStarts,
 } from './clock-starts.js';
 import { CLOCK_ASKS_OPERATION_READER, hasClockAsks } from './clock-asks.js';
-import { hasRateAsks, RATE_ASKS_OPERATION_READER } from './rate-asks.js';
+import {
+  hasRateAsks,
+  hasWideRateAsks,
+  RATE_ANY_FIELD_OPERATION_READER,
+  RATE_ASKS_OPERATION_READER,
+} from './rate-asks.js';
 import {
   GATHERED_COST_OPERATION_READER,
   hasGatheredCost,
@@ -275,7 +308,10 @@ import {
   CALENDAR_COUNT_OPERATION_READER,
   declaresCalculation,
   declaresCalendarCount,
+  declaresFunctions,
 } from './derived-calculation.js';
+import { FORMULA_FUNCTION_OPERATION_READER } from './formula-functions.js';
+import { declaresWorkedRules } from './worked-rule.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
   BOOKING_CORRECTION_OPERATION_READER,
@@ -394,7 +430,9 @@ import {
 } from './shared-names.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_HOLDS_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
+  declaresHoldTicks,
   declaresPartiesAdd,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
@@ -555,6 +593,9 @@ export function postingOperationReaderFloors(
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
   // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
   if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);
+  // PAY-FILE-1: a lower runtime would pay without naming what was changed.
+  if (declaresFieldChanged(revision))
+    declared.push(FIELD_CHANGED_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
@@ -572,6 +613,9 @@ export function postingOperationReaderFloors(
   // not ask whether the writer may read it.
   if (declaresStartPlaces(revision))
     declared.push(START_PLACES_OPERATION_READER);
+  // CHOICE-MEMORY-1: a lower runtime would take the field for its own source.
+  if (declaresChoiceMemory(revision))
+    declared.push(CHOICE_MEMORY_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))
@@ -606,6 +650,8 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_WAITS_OPERATION_READER);
   if (hasLinesFollow(revision) || hasOwnLines(revision))
     declared.push(LINES_FOLLOW_OPERATION_READER);
+  if (hasLineStockSets(revision))
+    declared.push(LINE_STOCK_SETS_OPERATION_READER);
   if (hasCostPlan(revision)) declared.push(COST_PLAN_OPERATION_READER);
   if (hasLineCostFor(revision) || waitsThroughLines(revision))
     declared.push(LINE_COST_OPERATION_READER);
@@ -623,6 +669,8 @@ export function postingOperationReaderFloors(
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // MADE-COST-1: an older runtime would drop what a rate is for.
   if (hasRateAsks(revision)) declared.push(RATE_ASKS_OPERATION_READER);
+  // COST-RATE-1: and refuse a field it does not know a rate can name.
+  if (hasWideRateAsks(revision)) declared.push(RATE_ANY_FIELD_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
@@ -694,9 +742,19 @@ export function postingOperationReaderFloors(
   // FACTS-OF-DATES-1: a lower runtime would refuse every save as unreadable.
   if (declaresLinkConditions(revision))
     declared.push(LINK_CONDITION_OPERATION_READER);
+  // TOTALS-RULE-1: a lower runtime would not ask the records that take.
+  if (declaresTakenLimits(revision))
+    declared.push(TAKEN_LIMIT_OPERATION_READER);
   // FACTS-OF-DATES-1: a lower runtime cannot count months, weeks and days.
   if (declaresCalendarCount(revision))
     declared.push(CALENDAR_COUNT_OPERATION_READER);
+  // FORMULAS-1: nor functions, texts, yes/no and choices in a stored value.
+  // And in a rule.
+  if (
+    declaresFunctions(revision, 'derivedDecimals') ||
+    declaresWorkedRules(revision)
+  )
+    declared.push(FORMULA_FUNCTION_OPERATION_READER);
   // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 135 refuses a formula
   // that reads a record its record links to.
   // Ruling 3: or a stored formula over a total of its record's lines.
@@ -805,6 +863,8 @@ export function postingOperationReaderFloors(
   if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
   if (declaresPartiesAdd(revision))
     declared.push(ROLE_PARTIES_OPERATION_READER);
+  // LOT-TRACE-1: nor that a role may hold stock, or let it go.
+  if (declaresHoldTicks(revision)) declared.push(ROLE_HOLDS_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);
@@ -848,12 +908,25 @@ export function postingOperationReaderFloors(
     declared.push(CHANGE_HISTORY_OPERATION_READER);
   // GOING-OUT-1: a runtime below this rung would warn after a year only.
   if (declaresFarDates(revision)) declared.push(FAR_DATES_OPERATION_READER);
+  // BANK-MATCH-1: a runtime below this rung would book no difference and say nothing.
+  if (declaresAmountMatching(revision))
+    declared.push(AMOUNT_MATCHING_OPERATION_READER);
+  if (declaresBankMatched(revision))
+    declared.push(BANK_MATCHED_OPERATION_READER);
   if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);
   // SCAN-1: a runtime below this rung finds no record by a code.
   if (declaresRecordCodes(revision))
     declared.push(RECORD_CODE_OPERATION_READER);
+  // COPY-RECORD-1: a runtime below this rung has no button that copies.
+  if (declaresRecordCopy(revision)) declared.push(RECORD_COPY_OPERATION_READER);
+  // PARTNER-CODES-1: one below this would let a code stand for two records.
+  if (declaresPartnerCodes(revision))
+    declared.push(PARTNER_CODE_OPERATION_READER);
+  // CLOSE-LIST-1: a runtime below this rung would let the press through.
+  if (declaresReadyBefore(revision))
+    declared.push(READY_BEFORE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // EXCEL-IN-1: nor rows that are lines, or a name that becomes a record.

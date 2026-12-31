@@ -315,6 +315,7 @@ export function dailyWorkRegistration(
     return [
       scheduleWorkRegistration({
         ...options,
+        ownKindsOnly: true,
         // Above the run's own limit, which ends its statements first.
         handlerLimitMs: DAILY_LIST_LIMIT_MS + 15_000,
         kinds: options.works.map((work) =>

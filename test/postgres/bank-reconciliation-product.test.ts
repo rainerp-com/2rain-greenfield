@@ -455,6 +455,85 @@ test('BANK-RECONCILIATION-1: deposits and a reconciliation commit through the ga
       );
 
       await t.test(
+        'BANK-MATCH-1: one line is matched with two entries, and taken back, from outside the database',
+        async () => {
+          const lineId = randomUUID();
+          const day = '2026-04-10';
+          await trusted(async (client) => {
+            await client.query('BEGIN');
+            const { rows } = await client.query<{ id: string }>(
+              `INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
+                   first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
+                 VALUES ($1,$2,$3,gen_random_uuid(),$4,'CAD','file','april.csv',repeat('a',64),$5,$5,false,1,0,gen_random_uuid(),gen_random_uuid())
+                 RETURNING import_id AS id`,
+              [tenantId, environmentId, company, accounts.bank, day],
+            );
+            await client.query(
+              `INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,line_id,account_id,currency_code,import_id,place,day,amount,words)
+                 VALUES ($1,$2,$3,$4,$5,'CAD',$6,1,$7,800,'TWO OF THEM')`,
+              [
+                tenantId,
+                environmentId,
+                company,
+                lineId,
+                accounts.bank,
+                rows[0]!.id,
+                day,
+              ],
+            );
+            await client.query('COMMIT');
+          });
+          const parts = [];
+          for (const amount of [500, 300]) {
+            const id = await write(
+              'manual',
+              day,
+              [
+                { accountId: accounts.bank, side: 'D', amount },
+                { accountId: accounts.revenue, side: 'C', amount },
+              ],
+              {
+                operationReceiptId: randomUUID(),
+                entryOrdinal: 1,
+                reasonCode: 'test.manual',
+              },
+            );
+            parts.push({
+              lineId,
+              entryNumber: await entryNumber(id),
+              lineNumber: 1,
+              amount: (amount / 100).toFixed(2),
+            });
+          }
+          const act = (args: Record<string, unknown>, actor?: 'buyer') =>
+            bank('match', args as Record<string, string>, actor);
+          const sets = async () =>
+            (
+              await pool.query<{ id: string; undone: boolean; parts: number }>(
+                `SELECT s.match_set AS id, s.undone_at IS NOT NULL AS undone, count(m.match_id) FILTER (WHERE m.live)::int AS parts
+                   FROM platform.bank_match_sets s JOIN platform.bank_reconciliation_matches m USING (match_set)
+                  WHERE m.line_id=$1 GROUP BY s.match_set, s.undone_at, s.recorded_at ORDER BY s.recorded_at`,
+                [lineId],
+              )
+            ).rows;
+          const denied = await act({ act: 'match', parts }, 'buyer');
+          assert.notEqual(denied.outcome, 'succeeded');
+          const short = await act({ act: 'match', parts: parts.slice(0, 1) });
+          assert.match(short.outcome, /bank\.partsDoNotAddUp: 3\.00 0\.00/u);
+          assert.deepEqual(await sets(), []);
+          const made = await act({ act: 'match', parts });
+          assert.equal(made.outcome, 'succeeded', made.outcome);
+          const [first] = await sets();
+          assert.deepEqual([first!.undone, first!.parts], [false, 2]);
+          const undone = await act({ act: 'undo', matchSet: first!.id });
+          assert.equal(undone.outcome, 'succeeded', undone.outcome);
+          assert.deepEqual(await sets(), [
+            { id: first!.id, undone: true, parts: 0 },
+          ]);
+        },
+      );
+
+      await t.test(
         "an AI employee's bank step is pinned to the issuance that consumed its approval",
         async () => {
           const ai = runtime.aiEmployees;

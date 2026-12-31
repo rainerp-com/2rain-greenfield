@@ -60,8 +60,8 @@
       "name": "lsk-c21-raw-quantity",
       "claim": "C21 (A9): a quantity of zero or less is wanted as nothing, never as a negative take.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "    const wanted = stockLine && quantity > 0n ? quantity : 0n;",
-      "replacement": "    const wanted = stockLine ? quantity : 0n;",
+      "original": "    const wanted = stockLine && !line.inParts && quantity > 0n ? quantity : 0n;",
+      "replacement": "    const wanted = stockLine && !line.inParts ? quantity : 0n;",
       "test": {
         "files": ["test/unit/line-stock-customize.test.ts"],
         "namePattern": "^C3, C21 \\(A9\\): no item, a non-stocked item, or a quantity of zero or less is not from stock$"

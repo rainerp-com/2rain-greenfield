@@ -1,4 +1,4 @@
-// postgres-suite: postgres-854 (estimate 120 s)
+// postgres-suite: postgres-794 (estimate 120 s)
 /**
  * LINES-AT-ONCE-1: "make this with thirty lines" is one act of the assistant.
  * One card with every line, one yes, and all of it or nothing; the type is one

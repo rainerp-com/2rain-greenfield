@@ -148,6 +148,7 @@ export interface DatesPriceRequest {
   readonly company: string;
   /** The booking role whose dates are asked about. */
   readonly slotId: string;
+  /** The first as it stands now, the others as they would be saved. */
   readonly dates: readonly {
     /** What the record's own dates would say, by field; others stay. */
     readonly record: Readonly<Record<string, string>>;
@@ -184,6 +185,10 @@ export type DatesPrice =
       /** An invoice stands by a rule that credits time not used itself, and bills
        * a longer time itself (CREDIT-AHEAD-1), and some use is left. */
       readonly givesBack?: true;
+      /** DATES-CREDIT-1: what still stands billed for an earlier booking whose
+       * hand-over was taken back, a sentence for each rule: Generate's own. It is
+       * in no balance. */
+      readonly earlier?: readonly string[];
     }
   | { readonly status: 'none' | 'withheld' }
   | { readonly status: 'refused'; readonly reason: string };
@@ -424,10 +429,17 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
       overBilled: rules.flatMap((rule) => rule.overBilled ?? []),
     }),
     ...(rules.some((rule) => rule.creditDrafts?.length) && {
-      creditDrafts: rules.flatMap((rule) => rule.creditDrafts ?? []),
+      creditDrafts: eachOnce(rules.flatMap((rule) => rule.creditDrafts ?? [])),
     }),
   };
 }
+
+/** DATES-CREDIT-2: one credit drafted for several rules or lines is one paper. */
+export const eachOnce = <T extends { readonly recordId: string }>(
+  papers: readonly T[],
+): readonly T[] => [
+  ...new Map(papers.map((one) => [one.recordId, one] as const)).values(),
+];
 
 /** Why a figure may still be 0.00 or incomplete, in words; empty when all of
  * it is worked out as time passes. */

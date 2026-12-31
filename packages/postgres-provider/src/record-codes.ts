@@ -157,6 +157,8 @@ export function createRecordCodesGateway(options: {
           view,
           company,
           queries,
+          // Another firm's word for a thing keeps no barcode off this one.
+          named: 'none',
           // The rows of a file share one connection.
           inOrder:
             recordWriterPolicyClient(

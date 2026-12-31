@@ -1,3 +1,4 @@
+import { askAhead, settlePress } from './ready-before.js';
 import {
   BookingIntervalValue,
   BookingOwnerLiveSchema,
@@ -904,6 +905,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (records(request.definition.booking) === 'losses')
       return this.#applyLoss(request, command);
     // Before any approval is attested, so a refusal spends no grant.
+    await askAhead(
+      this.service.pool,
+      request.context,
+      request.view,
+      request.definition.operationId,
+      input.recordId,
+      request.idempotencyKey,
+    );
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
@@ -1006,6 +1015,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
               );
               const applied = response.rows[0]!.result;
               if (settle && !applied.refused) await settle(client);
+              await this.#asksLists(client, request, command, applied);
               return applied;
             },
           ).catch((error: unknown) => {
@@ -1109,26 +1119,28 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const result = await withIdempotentTransaction(
       this.service.pool,
       request.context,
-      async (client) =>
-        (
-          await client.query<{ result: AppliedBooking }>(
-            'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
-            [
-              request.view.release.releaseId,
-              request.view.pointer.fence,
-              request.definition.operationId,
-              request.idempotencyKey,
-              command,
-              {
-                ...actor.actor,
-                ...(trial ? {} : { approvalGrantId: grantId }),
-                requestId: actor.requestId,
-                channel: request.channel,
-                policyVersion: request.policyVersion,
-              },
-            ],
-          )
-        ).rows[0]!.result,
+      async (client) => {
+        const { rows } = await client.query<{ result: AppliedBooking }>(
+          'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+          [
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            request.idempotencyKey,
+            command,
+            {
+              ...actor.actor,
+              ...(trial ? {} : { approvalGrantId: grantId }),
+              requestId: actor.requestId,
+              channel: request.channel,
+              policyVersion: request.policyVersion,
+            },
+          ],
+        );
+        const applied = rows[0]!.result;
+        await this.#asksLists(client, request, command, applied);
+        return applied;
+      },
     );
     if (result.refused) return refused(result.refused);
     return {
@@ -1146,6 +1158,20 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       },
       unsupportedReason: null,
     };
+  }
+
+  /** CLOSE-LIST-1: the lists this press waits for, in its own transaction. */
+  #asksLists(
+    client: PoolClient,
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+    applied: AppliedBooking,
+  ): Promise<void> {
+    return settlePress(this.service.pool, request.context, client, {
+      operationId: request.definition.operationId,
+      recordId: String(command.recordId),
+      invocationId: applied.refused ? undefined : applied.invocationId,
+    });
   }
 
   /**

@@ -519,7 +519,7 @@ export async function toldScenarios(t: TestContext, desk: FlowDesk) {
           .rows;
       const [one] = await askedOn(agreed);
       assert.deepEqual(
-        [one?.act, one?.says, one?.asked, one?.record.recordId],
+        [one?.act, one?.says, one?.asked, one?.record?.recordId],
         [PROBE, 'Every new quillon is probed.', true, agreed],
       );
       // Whoever may not decide is told of nothing.
@@ -715,7 +715,7 @@ export async function toldScenarios(t: TestContext, desk: FlowDesk) {
         assert.deepEqual(
           waits.map(({ workflowId, record, dropped }) => [
             workflowId,
-            record.recordId,
+            record!.recordId,
             dropped,
           ]),
           [['levy-over-250', second.outing, false]],

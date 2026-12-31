@@ -105,6 +105,18 @@ export type WorkflowEvent =
       readonly edgeGeneration: string;
       readonly revision: string;
       readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'clock';
+      readonly eventId: string;
+      readonly clockId: string;
+      readonly day: string;
+      readonly dueAt: string;
+      readonly late: 'true' | 'false';
+      /** Empty where the clock looks for no record. */
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =
@@ -750,4 +762,45 @@ function assertKeys(
 ): void {
   const problem = workflowKeyProblem(value, keys);
   if (problem) throw new Error(problem);
+}
+
+/**
+ * START-1: why a workflow that starts by the clock without a record cannot be
+ * saved: it may link what it makes to the record that began it and to no other
+ * (ADR-0073 A1), and nothing began this one. Null: it links nothing.
+ */
+export function linksWithoutRecord(
+  {
+    trigger,
+    grants,
+  }: { readonly trigger: unknown; readonly grants: WorkflowGrants },
+  examples: readonly {
+    readonly effects: readonly { readonly call: unknown }[];
+  }[],
+  catalog: readonly RegisteredOperationDefinition[],
+): string | null {
+  const { kind, each } = (
+    typeof trigger === 'object' ? (trigger ?? {}) : {}
+  ) as { readonly kind?: string; readonly each?: unknown };
+  if (kind !== 'clock' || each) return null;
+  const needs = catalog.find(
+    ({ operationId, inputContract }) =>
+      grants.operations.includes(operationId) &&
+      inputContract?.relationInputs.some(({ required }) => required),
+  );
+  const links = examples.some(({ effects }) =>
+    effects.some(({ call }) => {
+      const { kind: what, input } = call as {
+        readonly kind?: string;
+        readonly input?: { readonly relations?: object } | null;
+      };
+      return (
+        (what === 'operation' || what === 'requestApproval') &&
+        Object.keys(input?.relations ?? {}).length > 0
+      );
+    }),
+  );
+  return needs || links
+    ? 'This workflow starts by the clock and no record begins it, so what it makes by itself, after a yes or without one, cannot be linked to a record. Let it start once for each record of a view, or let it propose this to a person.'
+    : null;
 }

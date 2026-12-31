@@ -40,7 +40,7 @@ test(
               );
               assert.ok(!('withheld' in sheet), JSON.stringify(sheet));
               return toTakeRows(sheet).map(({ values }) =>
-                [K.place, K.needed, K.itemName, K.forName, K.which].map(
+                [K.place, K.needed, K.title, K.forName, K.which].map(
                   (id) => values[id],
                 ),
               );

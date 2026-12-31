@@ -1,4 +1,4 @@
-// postgres-suite: postgres-856 (estimate 120 s)
+// postgres-suite: postgres-763 (estimate 120 s)
 /**
  * LIST-SPEED-1 on the frozen design: the figures of the items beside the lines
  * of the retired orders, and those orders' own list. Only that design has these

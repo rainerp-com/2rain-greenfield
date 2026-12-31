@@ -82,6 +82,7 @@ import {
 import {
   frozenLineStockBindings,
   lineStockMachines,
+  LineStockStorage,
   type LineStockMachines,
 } from './line-stock-guard.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
@@ -1136,6 +1137,34 @@ async function figuresOf(
   const items = await itemFacts([
     ...new Set(lines.flatMap((row) => linkOf(row).recordId ?? [])),
   ]);
+  // SETS-1: the lines whose parts stand for them, as `linePartsSql` says it;
+  // here by this person's own reads, and only where it can matter.
+  const inParts = new Set(
+    (
+      await Promise.all(
+        (storage && [...items.values()].some(({ stocked }) => stocked)
+          ? new LineStockStorage(storage).partTables(host.lineEntity)
+          : []
+        ).map(async ({ entity: { entityId }, of }) =>
+          (
+            await rowsOf(
+              entityId,
+              'parentScope',
+              `${entityId.replace(':entity.', ':relation.')}_parent`,
+              hostId,
+              [
+                {
+                  relationId: of,
+                  of: host.lineEntity,
+                  fieldId: fieldOf(host.lineEntity, 'line_number'),
+                },
+              ],
+            )
+          ).flatMap((row) => linked(row, of)?.recordId ?? []),
+        ),
+      )
+    ).flat(),
+  );
   const hostLines = lines
     .map((row) => {
       const { recordId: itemId, label } = linkOf(row);
@@ -1149,7 +1178,8 @@ async function figuresOf(
         item: label,
         baseUnit: facts?.baseUnit ?? null,
         lineUnit: host.unit ? readable(row, host.unit) : null,
-        stocked: facts?.stocked === true,
+        stocked: facts?.stocked === true && !inParts.has(row.recordId),
+        ...(inParts.has(row.recordId) && { inParts: true as const }),
         direct:
           host.orderedOn?.direct !== undefined &&
           cell(row, host.orderedOn.direct.field) === 'true',

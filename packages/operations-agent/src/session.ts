@@ -1,3 +1,9 @@
+import {
+  READY_SENTENCES,
+  standingWords,
+} from '../../canonical-model/src/ready-before.js';
+import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -12,6 +18,7 @@ import {
 import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import { UNREAD_TOTALS } from '../../canonical-model/src/made-totals.js';
 import { withRunningClocks } from '../../canonical-model/src/time-totals.js';
 import {
   openedRecordSentence,
@@ -40,6 +47,10 @@ import {
   type RecordWithLinesReady,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
+import {
+  partnerCodesNamed,
+  thingsOf,
+} from '../../runtime/src/partner-codes.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -60,7 +71,9 @@ import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
  */
 import { createHash, randomUUID } from 'node:crypto';
 
+import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import type { ComposedApplicationRuntime } from '../../postgres-provider/src/composed-application-runtime.js';
+import { postingRuleWriteOf } from '../../postgres-provider/src/posting-rule-step.js';
 import {
   recordLabelFields,
   recordNumberAndName,
@@ -122,6 +135,7 @@ import {
   confirmationClassOf,
   operationRisk,
   planConfirmationClass,
+  planConfirmationClasses,
   settingsRunPlan,
   type ConfirmationClass,
   type ConfirmationSettings,
@@ -132,11 +146,15 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
+import type { CompiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
+import { catalogPostingRules } from '../../canonical-model/src/posted-amounts.js';
+import type { PostingRuleCatalogEntry } from '../../canonical-model/src/posting-rule.js';
 import { sumSentence } from './limit-words.js';
 import {
   deedAmount,
   deedMay,
   kindsOf,
+  moneyText,
   planMay,
   whyNot,
   type AiDeed,
@@ -215,8 +233,10 @@ export type AgentRuntime = Pick<
       | 'documentSends'
       | 'recordWithLines'
       | 'partOfTypes'
+      | 'ownMoney'
       | 'bulkJobs'
       | 'fileImport'
+      | 'readyBefore'
     >
   >;
 
@@ -262,13 +282,22 @@ export interface PlanForApproval {
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
   readonly kind: ConfirmationClass;
-  /** The other kinds of the same deed, as of a file. */
-  readonly also?: readonly ConfirmationClass[];
+  /** What the design says that it is besides (`run-rights.ts`). */
+  readonly also: readonly ConfirmationClass[];
   /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
-  /** What it moves, where the operation declares an amount; else `null`. Of
-   * many records it is all of them together, never less than the largest. */
+  /** What it moves, where the operation declares an amount or a posting rule
+   * books one; else `null`. Of many records it is all of them together, never
+   * less than the largest. */
   readonly amount: AiDeed['amount'];
+  /** Its operation, and those of a record that it opens. */
+  readonly steps: readonly string[];
+  /** Of which type each of them is, in the same order. */
+  readonly stepTypes: readonly string[];
+  /** Its record, where there is one already. */
+  readonly recordId: string | null;
+  /** The amounts of that record that a limit goes by (`run-rights.ts`). */
+  readonly by: NonNullable<AiDeed['by']> | null;
   /** BULK-1: one deed that changes many records. */
   readonly bulk?: true;
 }
@@ -281,8 +310,8 @@ export interface PlannedDeed extends DeedFacts {
   readonly input: Readonly<Record<string, ImmutableJsonValue>>;
   /** A person said yes to exactly this plan, or pressed Undo. */
   readonly byPerson: boolean;
-  /** Its amount as it was on the card; `null`: it was not known then. */
-  readonly shown: AiDeed['amount'];
+  /** Its amounts as they were on the card; `null`: not known then. */
+  readonly shown: Pick<DeedFacts, 'amount' | 'by'>;
 }
 
 /**
@@ -292,6 +321,8 @@ export interface PlannedDeed extends DeedFacts {
  * the host carries it out (`carryOut`). Every deed is written down first.
  */
 export interface DeedKeeper {
+  /** The limits that hold now: which amounts of a record have to be read. */
+  limits(): Promise<readonly AiLimit[]>;
   /** What the company's limits say to a plan with these steps, read now. */
   may(steps: readonly DeedFacts[]): Promise<AiMay>;
   /** The key to do it under and the input it had the first time, or why not. */
@@ -345,11 +376,64 @@ export interface KeptPlanState {
   readonly verified: boolean;
 }
 
+/** Questions about rights show nothing of a record. */
+const ASKS_RIGHTS = new Set(['previewTaskEligibility', 'mayTouchRecord']);
+const READS = new Set(['invoke', 'invokeAggregate']);
+/** The same product, and `note` is told of what is asked of its two gateways. */
+function noted<
+  R extends Pick<
+    ComposedApplicationRuntime,
+    'operationGateway' | 'queryGateway'
+  >,
+>(runtime: R, note: (id: string) => void): R {
+  const watched = <T extends object>(
+    gateway: T,
+    shows: (method: string) => boolean,
+    key: 'operationId' | 'queryId',
+  ): T =>
+    // A host that has none reads nothing.
+    (gateway as T | undefined) === undefined
+      ? gateway
+      : new Proxy(gateway, {
+          get(target, name) {
+            const value = Reflect.get(target, name, target) as unknown;
+            if (typeof value !== 'function') return value;
+            const call = value.bind(target) as (...input: unknown[]) => unknown;
+            if (typeof name !== 'string' || !shows(name)) return call;
+            return (...input: unknown[]) => {
+              const asked = input[1];
+              const id =
+                typeof asked === 'string'
+                  ? asked
+                  : (asked as Record<string, unknown> | undefined)?.[key];
+              note(typeof id === 'string' ? id : '?');
+              return call(...input);
+            };
+          },
+        });
+  return {
+    ...runtime,
+    operationGateway: watched(
+      runtime.operationGateway,
+      (method) => !ASKS_RIGHTS.has(method),
+      'operationId',
+    ),
+    queryGateway: watched(
+      runtime.queryGateway,
+      (method) => READS.has(method),
+      'queryId',
+    ),
+  };
+}
+
 /** What this session learned about records, to give to the one after it. */
 export interface SessionNews {
   readonly identities: readonly (readonly [string, 'candidate' | 'exact'])[];
   readonly currencies: readonly string[];
   readonly touched: readonly TouchedRecord[];
+  /** ASK-PERSON-1: the reads and acts of which something was shown to the AI.
+   * What was saved before that has none. */
+  readonly used?: readonly string[];
 }
 
 /** The person's answer to a plan. The model never supplies it. */
@@ -428,7 +512,11 @@ export interface TouchedRecord {
 /** The page the person is on, as the browser reports it: a claim, not a fact. */
 export interface AgentScreen {
   readonly search?: string;
+  /** Empty on a page that is about no list and no record. */
   readonly surfaceId: string;
+  /** CHAT-BLOCK-1: what a page of the company's own is called, as the person
+   * reads it at its head; also with a record open beside it. */
+  readonly page?: string;
   readonly recordId?: string | null;
 }
 
@@ -479,6 +567,10 @@ export type UndoOutcome =
 type StepRef = string | { readonly fromStep: number };
 type PartOfTypes = (entityId: string) => readonly string[];
 
+interface StepMoney {
+  readonly currency: string;
+  readonly total: string;
+}
 /** So long the AI does a job itself before it says that it runs on. */
 const BULK_WAIT_MILLISECONDS = 10_000;
 
@@ -522,7 +614,9 @@ interface PlanStep {
    */
   readonly noun?: string | null;
   /** AI-BASE-1: the amount that the operation goes by, as the record has it. */
-  readonly amount?: { readonly currency: string; readonly total: string };
+  readonly amount?: StepMoney;
+  /** The amounts of the record that limits of the company go by. */
+  readonly by?: Readonly<Record<string, StepMoney | null>>;
   /** A role this plan adds to a record it also makes: its step. */
   readonly partOf?: number;
   /** LINES-AT-ONCE-1: a record with its lines, made in one transaction. */
@@ -650,6 +744,14 @@ const hostOwnedKeys = new Set([
   'confirmationGrant',
 ]);
 
+const USE_ON_ITS_PAGE =
+  'A payment or credit is used on an invoice or a bill, or taken off it, on its own page: that shows what is open and, in another currency, what is gained or lost by it. Open the payment or the credit and press there.';
+/** A payment or credit is used on papers by it, or taken off them. */
+const usesPayment = (operation: RegisteredOperationDefinition): boolean =>
+  'openItem' in operation &&
+  (operation.openItem?.bindingVersion === 'openItem.apply/v1' ||
+    operation.openItem?.bindingVersion === 'openItem.unapply/v1');
+
 export class OperationsAgentSession {
   readonly #options: OperationsAgentSessionOptions;
   readonly #plans = new Map<string, StoredPlan>();
@@ -674,12 +776,23 @@ export class OperationsAgentSession {
   /** Executions in commit order, and the plans the host has verified. */
   #sequence = 0;
   readonly #verified = new Set<string>();
+  /** By its ID each read and act that was asked; `?` where none was named. */
+  readonly #used = new Set<string>();
+  readonly #newUsed = new Set<string>();
   /** Keys of `#identities` and `#touched` that nobody has fetched yet. */
   readonly #newIdentities = new Set<string>();
   readonly #newTouched = new Set<string>();
   readonly #newCurrencies = new Set<string>();
   constructor(options: OperationsAgentSessionOptions) {
-    this.#options = options;
+    // What the host changes in its options later still counts.
+    this.#options = Object.create(options, {
+      runtime: {
+        enumerable: true,
+        value: noted(options.runtime, (id) => {
+          this.#note(id);
+        }),
+      },
+    }) as OperationsAgentSessionOptions;
     this.#usable = options.eligibility ?? new Map();
     this.#mint = options.mintId ?? randomUUID;
   }
@@ -959,6 +1072,10 @@ export class OperationsAgentSession {
       const facts = this.#facts(view);
       const lines = [`Context (JSON): ${JSON.stringify(facts)}`];
       const named = screen ? screenFacts(view, screen) : null;
+      if (screen?.page)
+        lines.push(
+          `The person is on a page of the company's own. Its name: ${JSON.stringify(screen.page)}.${named ? ' What is named next is open beside it.' : ''}`,
+        );
       if (named) lines.push(named.text);
       if (named?.calendar && screen) {
         const { calendar, owner } = named.calendar;
@@ -1264,7 +1381,16 @@ export class OperationsAgentSession {
             : ISO_CURRENCY.test(value)
               ? value
               : null;
-      if (!code || !(field?.enumOptionIds.length || offered.includes(code)))
+      // AI-JOIN-1: a type that a company made has no list of its own; which
+      // currencies there are the platform says, not the form of some order.
+      if (
+        !code ||
+        !(
+          field?.enumOptionIds.length ||
+          offered.includes(code) ||
+          Object.hasOwn(CURRENCY_MINOR_UNITS_V0, code)
+        )
+      )
         return `${where}: ${localName(fieldId)} ${JSON.stringify(value)} is not a currency code such as CAD.`;
       if (
         code !== defaultCurrency &&
@@ -1614,7 +1740,7 @@ export class OperationsAgentSession {
 
   /** What was learned since it was last asked; `null` when nothing was. */
   takeNews(): SessionNews | null {
-    const news: SessionNews = {
+    const news = {
       identities: [...this.#newIdentities].map(
         (key) => [key, this.#identities.get(key)!] as const,
       ),
@@ -1623,11 +1749,16 @@ export class OperationsAgentSession {
         const record = this.#touched.get(id);
         return record ? [record] : [];
       }),
-    };
+      used: [...this.#newUsed],
+    } satisfies SessionNews;
+    this.#newUsed.clear();
     this.#newIdentities.clear();
     this.#newCurrencies.clear();
     this.#newTouched.clear();
-    return news.identities.length + news.currencies.length + news.touched.length
+    return news.identities.length +
+      news.currencies.length +
+      news.touched.length +
+      news.used.length
       ? news
       : null;
   }
@@ -1637,10 +1768,23 @@ export class OperationsAgentSession {
     for (const [key, evidence] of news.identities)
       this.#identities.set(key, evidence);
     for (const code of news.currencies) this.#recordCurrencies.add(code);
+    // A talk that was saved before there were questions has none.
+    for (const id of news.used ?? []) this.#used.add(id);
     for (const record of news.touched) {
       this.#touched.delete(record.recordId);
       this.#touched.set(record.recordId, record);
     }
+  }
+
+  #note(id: string): void {
+    if (this.#used.has(id)) return;
+    this.#used.add(id);
+    this.#newUsed.add(id);
+  }
+
+  /** Every read and act so far, of the sessions before this one too. */
+  used(): readonly string[] {
+    return [...this.#used];
   }
 
   keptPlan(planId: string): (KeptPlan & Pick<KeptPlanState, 'status'>) | null {
@@ -1770,18 +1914,64 @@ export class OperationsAgentSession {
     return results;
   }
 
-  #factsOf(step: PlanStep, partOf: PartOfTypes): DeedFacts {
-    const money = step.issue?.review.money ?? step.amount;
+  #factsOf(
+    view: RequestRuntimeView,
+    step: PlanStep,
+    partOf: PartOfTypes,
+  ): DeedFacts {
+    const catalog = pinnedCatalog(view);
+    // LINES-AT-ONCE-1: every kind of line made with a record is a step on its
+    // own type, and each line is an act: thirty of them are many at once.
+    const lines = step.together?.operations ?? [];
+    const acts =
+      1 +
+      (step.together?.request.lines ?? []).reduce(
+        (sum, { rows }) => sum + rows.length,
+        0,
+      );
     const types = step.file?.types ?? [
       step.entity,
       ...(step.opening ? [step.opening.entityId] : []),
+      ...lines.map((one) => catalog.operationEntity(one)),
+    ];
+    const opened = step.opening?.moves ?? [];
+    // EXCEL-IN-1: a file may make and change records of several types, each by
+    // a step of its own.
+    const done = step.file?.steps ?? [
+      step.operation.operationId,
+      ...opened,
+      ...lines.map(({ operationId }) => operationId),
     ];
     return {
-      amount: deedAmount(money?.currency, money?.total),
-      // A file is one deed of several kinds: it makes, changes, and books.
-      kind:
-        step.file?.kinds[0] ?? confirmationClassOf(step.operation, step.risk),
-      ...(step.file && { also: step.file.kinds.slice(1) }),
+      ...amountsOf(step),
+      steps: done,
+      stepTypes: step.file?.stepTypes ?? [
+        catalog.operationEntity(step.operation),
+        ...opened.map(() => step.opening!.entityId),
+        ...lines.map((one) => catalog.operationEntity(one)),
+      ],
+      // Of a job it is the job, and no one record is meant.
+      recordId:
+        typeof step.recordId === 'string' && !step.bulk ? step.recordId : null,
+      also: [
+        ...new Set<ConfirmationClass>([
+          ...(done.some((id) => {
+            const operation = catalog.operation(id);
+            return operation !== undefined && movesMoney(view, operation);
+          })
+            ? (['moneyMoving'] as const)
+            : []),
+          ...(step.file?.kinds ?? []),
+          ...lines.map((one) =>
+            confirmationClassOf(
+              one,
+              writeRisk(catalog, one, this.#options.immediateEdits, {}, null),
+            ),
+          ),
+          ...planConfirmationClasses([], acts),
+        ]),
+      ],
+      kind: confirmationClassOf(step.operation, step.risk),
       ...(step.bulk ? { bulk: true as const } : {}),
       recordTypeIds: [
         ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
@@ -1792,17 +1982,22 @@ export class OperationsAgentSession {
   /** The same right before the deed: with the amount that it has now. */
   async #factsNow(
     view: RequestRuntimeView,
-    { amount: _planned, ...step }: PlanStep,
+    { amount: _planned, by: _then, ...step }: PlanStep,
     recordId: string,
+    limits: readonly AiLimit[],
   ): Promise<DeedFacts> {
-    void _planned;
-    const now = await this.#declaredAmount(
+    void [_planned, _then];
+    const now = await this.#amounts(
       view,
       pinnedCatalog(view),
-      step,
-      recordId,
+      { ...step, recordId },
+      limits,
     );
-    return this.#factsOf({ ...step, ...now }, await this.#partOf(view));
+    return this.#factsOf(
+      view,
+      { ...step, recordId, ...now },
+      await this.#partOf(view),
+    );
   }
 
   /** Which types a type of lines is part of, as the release has it. */
@@ -1812,39 +2007,227 @@ export class OperationsAgentSession {
   }
 
   /**
-   * The amount that the operation declares for its approval (`amount` of
-   * `approval`), read as the person reads it. Nothing where it declares none,
-   * or they may not read it, or the record is not there yet: then nobody
-   * knows it, and a limit above an amount asks. Read when the plan is made and
-   * again right before the deed: what was done in between counts.
+   * What a step moves, read as the person reads it, when the plan is made and
+   * again right before the deed: what was done in between counts. First the
+   * amount that the operation declares for its approval (`amount` of
+   * `approval`). Where it declares none: what a posting rule books on it, and
+   * the amounts of its record that the limits go by. Nothing where they may not
+   * read it, or the record is not there yet: then nobody knows it, and a limit
+   * above an amount asks.
    */
-  async #declaredAmount(
+  async #amounts(
     view: RequestRuntimeView,
     catalog: PinnedCatalog,
-    { operation }: PlanStep,
-    recordId: StepRef,
-  ): Promise<Pick<PlanStep, 'amount'>> {
-    const { effect } = operation;
-    const declared =
-      effect.kind === 'transitionStateEffect'
-        ? effect.approval?.amount
-        : undefined;
-    if (!declared || typeof recordId !== 'string') return {};
-    const record = await readRecord(
-      this.#options.runtime,
-      view,
-      catalog,
-      declared.queryId,
-      recordId,
-      this.#options.companyId,
-    ).catch(() => null);
-    const total = record?.values[declared.fieldId];
-    const currency = declared.currencyFieldId
-      ? record?.values[declared.currencyFieldId]
-      : declared.currencyCode;
+    step: PlanStep,
+    limits: readonly AiLimit[],
+  ): Promise<Pick<PlanStep, 'amount' | 'by'>> {
+    const { operation, recordId, entity } = step;
+    if (step.issue?.review.money) return {};
+    const declared = declaredAmountOf(operation);
+    if (declared) {
+      const amount =
+        typeof recordId === 'string'
+          ? await this.#ownAmount(view, catalog, declared, recordId)
+          : null;
+      return amount ? { amount } : {};
+    }
+    const named = limits.flatMap(({ goesBy, recordTypeIds }) =>
+      goesBy && recordTypeIds.includes(entity) ? [goesBy] : [],
+    );
+    const money = named.length
+      ? ((await this.#options.runtime.ownMoney?.(view))?.(entity) ?? [])
+      : [];
+    const by: Record<string, StepMoney | null> = {};
+    for (const id of named) {
+      const one = money.find((own) => own.id === id);
+      by[id] = one ? await this.#goesBy(view, catalog, step, one.amount) : null;
+    }
+    const booked = await this.#booked(view, catalog, step);
+    return { by, ...(booked ? { amount: booked } : {}) };
+  }
+
+  /** An amount or total of a record as it stands, in its currency. */
+  async #ownAmount(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    amount: CompiledApprovalAmount,
+    recordId: string,
+    {
+      written = {},
+      fresh = false,
+      putAway = false,
+    }: {
+      /** What the step writes itself stands before what is there. */
+      readonly written?: Readonly<Record<string, ImmutableJsonValue>>;
+      /** There is no record yet. */
+      readonly fresh?: boolean;
+      /** The step is about one that was put away. */
+      readonly putAway?: boolean;
+    } = {},
+  ): Promise<StepMoney | null> {
+    // What the lines add up to is written only when the document is issued.
+    if (amount.kind === 'lines') return null;
+    const record = fresh
+      ? null
+      : await readRecord(
+          this.#options.runtime,
+          view,
+          catalog,
+          amount.queryId,
+          recordId,
+          this.#options.companyId,
+          putAway,
+        ).catch(() => null);
+    const values = { ...record?.values, ...written };
+    const total = values[amount.fieldId];
+    const currency = amount.currencyFieldId
+      ? values[amount.currencyFieldId]
+      : amount.currencyCode;
     return typeof total === 'string' && typeof currency === 'string'
-      ? { amount: { currency, total } }
-      : {};
+      ? { currency, total }
+      : null;
+  }
+
+  /**
+   * An amount of the record that a limit goes by, as it is after the step. Not
+   * known where the step may change it in a way that nobody can tell before:
+   * it writes something that a total may rest on, or the program fills it in.
+   */
+  async #goesBy(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { operation, recordId, values, patch, relations, ...step }: PlanStep,
+    amount: CompiledApprovalAmount,
+  ): Promise<StepMoney | null> {
+    if (
+      typeof recordId !== 'string' ||
+      step.arguments !== undefined ||
+      ('lineFill' in operation && operation.lineFill)
+    )
+      return null;
+    const written = { ...values, ...patch };
+    const fresh = effectKind(operation) === 'createRecordEffect';
+    if (
+      fresh ||
+      Object.keys(written).length > 0 ||
+      Object.keys(relations ?? {}).length > 0
+    ) {
+      const { resolvedValues = [], derivedFields = [] } =
+        operation.inputContract ?? {};
+      if (
+        amount.kind !== 'field' ||
+        JSON.stringify([resolvedValues, derivedFields]).includes(
+          JSON.stringify(amount.fieldId),
+        )
+      )
+        return null;
+    }
+    return this.#ownAmount(view, catalog, amount, recordId, {
+      written,
+      fresh,
+      putAway: effectKind(operation) === 'restoreRecordEffect',
+    });
+  }
+
+  /**
+   * What a posting rule books on this step: the larger of its two sides, as a
+   * leg may be "what is left". The same when it is taken back, for a posted
+   * record keeps its amounts.
+   */
+  async #booked(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { operation, recordId }: PlanStep,
+  ): Promise<StepMoney | null> {
+    const { effect } = operation;
+    if (
+      effect.kind !== 'transitionStateEffect' ||
+      typeof recordId !== 'string' ||
+      !booksByRule(view, effect.entity.targetId, effect.transition.targetId)
+    )
+      return null;
+    const rule = catalogPostingRules(view.projections.query.payload).find(
+      ({ sourceTypeId }) => sourceTypeId === effect.entity.targetId,
+    ) as unknown as PostingRuleCatalogEntry;
+    const read = async () => {
+      const record = await readRecord(
+        this.#options.runtime,
+        view,
+        catalog,
+        operation.readBackQueryId,
+        recordId,
+        this.#options.companyId,
+      );
+      const currency = record?.values[rule.currencyFieldId];
+      const ofLines = rule.legs.flatMap(({ scope, amount }) =>
+        amount.kind === 'lineSum' ||
+        (amount.kind === 'field' && scope === 'line')
+          ? [amount.fieldId]
+          : [],
+      );
+      const lines =
+        ofLines.length > 0 && rule.lines
+          ? await this.#linesOf(view, catalog, rule.lines, ofLines, recordId)
+          : [];
+      const sides = { D: 0n, C: 0n };
+      for (const { side, scope, amount } of rule.legs) {
+        if (amount.kind === 'balance') continue;
+        const rows =
+          amount.kind === 'lineSum' || scope === 'line' ? lines : [record];
+        for (const row of rows) {
+          const one = deedAmount(currency, row?.values[amount.fieldId]);
+          if (!one) return null;
+          sides[side] += one.amount;
+        }
+      }
+      return moneyText({
+        currency: currency as string,
+        amount: sides.D > sides.C ? sides.D : sides.C,
+      });
+    };
+    return read().catch(() => null);
+  }
+
+  /** Every line of a record; it throws where one could be missing. */
+  async #linesOf(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { entityId, relationId }: NonNullable<PostingRuleCatalogEntry['lines']>,
+    fieldIds: readonly string[],
+    recordId: string,
+  ): Promise<readonly SemanticRecordDto[]> {
+    const query = catalog.queries.find(
+      ({ queryType, sourceEntityId, selections }) =>
+        queryType === 'list' &&
+        sourceEntityId === entityId &&
+        fieldIds.every((id) => selections.some((one) => one.fieldId === id)),
+    );
+    if (!query) throw new ToolInputError('no list shows these lines');
+    const lines = new Map<string, SemanticRecordDto>();
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const page: {
+        records: readonly SemanticRecordDto[];
+        nextCursor: string | null;
+      } = await this.#list(
+        view,
+        query,
+        {
+          parent: { relationId, recordId },
+          scope: 'parentScope',
+          ...(cursor ? { cursor } : {}),
+        },
+        100,
+        catalog,
+      );
+      for (const line of page.records) lines.set(line.recordId, line);
+      cursor = page.nextCursor;
+      if (cursor && seen.has(cursor))
+        throw new ToolInputError('the pages of these lines do not advance');
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return [...lines.values()];
   }
 
   /**
@@ -2075,6 +2458,55 @@ export class OperationsAgentSession {
             candidate.queryType === 'list' &&
             localName(candidate.queryId) === `${entity}_list`,
         );
+        // PARTNER-CODES-1: what a partner calls it, each with whose code it is.
+        const type = (query ?? list)?.sourceEntityId;
+        const byCode = type
+          ? thingsOf(
+              (
+                await partnerCodesNamed(
+                  {
+                    view,
+                    company: this.#options.companyId,
+                    queries: this.#options.runtime.queryGateway,
+                    thingType: type,
+                  },
+                  text,
+                )
+              ).codes,
+            )
+          : [];
+        if (byCode.length) {
+          const known = new Set(byCode.map(({ thing }) => thing.recordId));
+          const own = query
+            ? (
+                await this.#options.runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: query.queryId,
+                  arguments: withScope(
+                    query,
+                    { text },
+                    this.#options.companyId,
+                  ),
+                })
+              ).records.filter(({ recordId }) => !known.has(recordId))
+            : [];
+          for (const { thing } of byCode)
+            this.#noteCandidate(type!, thing.recordId);
+          this.#learn(type!, own.slice(0, limit));
+          return {
+            mode,
+            queryId: (query ?? list)!.queryId,
+            outcome: byCode.length + own.length === 1 ? 'exact' : 'ambiguous',
+            candidates: [
+              ...byCode.map(({ thing, said }) => ({
+                recordId: thing.recordId,
+                ...(thing.label ? { name: thing.label } : {}),
+                partnerCode: said,
+              })),
+              ...own.map((record) => compactRecord(record)),
+            ].slice(0, limit),
+          };
+        }
         if (!query && !list)
           return {
             mode,
@@ -2350,6 +2782,11 @@ export class OperationsAgentSession {
         )
           throw new ToolInputError(
             'What this figure goes by is not shown to this person, so it cannot be given.',
+          );
+        const why = (error as { why?: unknown } | null)?.why;
+        if (code === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
+          throw new ToolInputError(
+            `No figure can be given. Say why, in these words: ${why}`,
           );
         throw code === 'SOURCE_LIST_TOO_MANY'
           ? new ToolInputError(
@@ -2715,11 +3152,30 @@ export class OperationsAgentSession {
     return { noun: roleNoun(words, kinds) };
   }
 
+  /** CURRENCY-1: what a posting rule books on this step in another currency, with what
+   * the plan fills in; null in the money of the books. */
+  #ruleWorth(
+    view: RequestRuntimeView,
+    operation: RegisteredOperationDefinition,
+    recordId: string,
+    answers: unknown,
+  ): Promise<string | null> {
+    return this.#options.runtime.operationGateway.previewRuleWorth(
+      view,
+      operation.operationId,
+      recordId,
+      this.#options.companyId,
+      answers as never,
+    );
+  }
+
   /** The owner's warnings for one move now, under this person's own reads. */
   async #moveWarnings(
     view: RequestRuntimeView,
     operation: RegisteredOperationDefinition,
     recordId: string,
+    /** What the plan fills in for the step, such as the day it is about. */
+    answers?: unknown,
   ): Promise<readonly string[]> {
     const { operationGateway } = this.#options.runtime;
     const { companyId } = this.#options;
@@ -2728,6 +3184,8 @@ export class OperationsAgentSession {
       operation.operationId,
       recordId,
       companyId,
+      [],
+      answers as never,
     );
     // JOB-RIGHT-1: what the press would be refused for.
     const stop = companyId
@@ -2743,7 +3201,35 @@ export class OperationsAgentSession {
       view.projections.operation.payload,
       operation.operationId,
     );
+    // CLOSE-LIST-1: what it waits for, in the words the press itself uses. A
+    // reason to go past it is a person's own, given on the page of the record.
+    const ready = await this.#options.runtime.readyBefore?.standing(view, {
+      operationId: operation.operationId,
+      recordId,
+      company: companyId,
+      input: { arguments: answers },
+    });
+    const open = (ready?.checks ?? []).flatMap(
+      ({ label, standing, mayPass }) =>
+        standing.state === 'empty'
+          ? []
+          : [{ said: standingWords(label, standing), mayPass }],
+    );
+    const waits =
+      open.length > 0
+        ? READY_SENTENCES.before(
+            ready!.label,
+            open.map(({ said }) => said),
+          )
+        : null;
     return [
+      ...(waits
+        ? [
+            open.every(({ mayPass }) => mayPass)
+              ? `${waits} ${READY_SENTENCES.passOnPage}`
+              : waits,
+          ]
+        : []),
       ...(stop ? [stop] : []),
       ...(unposted ? [unposted] : []),
       ...looked,
@@ -2865,6 +3351,8 @@ export class OperationsAgentSession {
           ('billAgain' in operation && operation.billAgain)
         )
           throw new ToolInputError(VOID_ON_ITS_PAGE);
+        // CURRENCY-1: what is open, and what a use gains or loses at home, is read there.
+        if (usesPayment(operation)) throw new ToolInputError(USE_ON_ITS_PAGE);
         if (intent.lines !== undefined && intent.lines !== null) {
           if (intents.length > 1)
             throw new ToolInputError(
@@ -3023,12 +3511,12 @@ export class OperationsAgentSession {
       const { limits } = this.#options;
       const partOf = await this.#partOf(view);
       // AI-BASE-1: a key that lets something be booked is never kept.
-      if (keeper || limits)
-        for (const [index, step] of steps.entries())
-          if (step.issue) {
-            if (keeper)
-              steps[index] = { ...step, issue: { review: step.issue.review } };
-          } else if (
+      if (keeper || limits) {
+        const holding = await (keeper ? keeper.limits() : limits!.read());
+        for (const [index, step] of steps.entries()) {
+          if (step.issue && keeper)
+            steps[index] = { ...step, issue: { review: step.issue.review } };
+          if (
             // BULK-1: the engine added up what a job moves.
             !step.bulk &&
             // What an earlier step makes of it is not known yet.
@@ -3041,27 +3529,48 @@ export class OperationsAgentSession {
               )
           )
             steps[index] = {
-              ...step,
-              ...(await this.#declaredAmount(
-                view,
-                catalog,
-                step,
-                step.recordId,
-              )),
+              ...steps[index]!,
+              ...(await this.#amounts(view, catalog, step, holding)),
             };
+        }
+      }
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of steps.entries()) {
         // BULK-1: a record with a warning is left out of a job, with the words.
-        if (!step.bulk && warnsBeforeMove(catalog.operations, step.operation))
+        if (step.bulk) continue;
+        const known =
+          typeof step.recordId === 'string' ? step.recordId : undefined;
+        const warnings =
+          warnsBeforeMove(catalog.operations, step.operation) ||
+          readyBeforePress(view, step.operation.operationId)
+            ? known
+              ? await this.#moveWarnings(
+                  view,
+                  step.operation,
+                  known,
+                  step.arguments,
+                )
+              : []
+            : undefined;
+        // CURRENCY-1: what a posting rule books in another currency; in the money
+        // of the books there is nothing to read.
+        const worth =
+          known && catalog.postsByRule(step.operation)
+            ? await this.#ruleWorth(view, step.operation, known, step.arguments)
+            : null;
+        if (warnings || worth !== null)
           steps[index] = {
             ...step,
-            warnings:
-              typeof step.recordId === 'string'
-                ? await this.#moveWarnings(view, step.operation, step.recordId)
-                : [],
+            warnings: [
+              ...new Set([
+                ...(warnings ?? []),
+                ...(worth === null ? [] : [worth]),
+              ]),
+            ],
           };
+      }
       const only = steps.length === 1 ? steps[0] : undefined;
       const told = steps.map((step) =>
         step.together ? differencesTold(step.together.ready.differs) : null,
@@ -3084,7 +3593,7 @@ export class OperationsAgentSession {
           : 'needsYes';
       // Asked of the company's limits, not of the model. The person's own Undo
       // is theirs to press.
-      const facts = steps.map((step) => this.#factsOf(step, partOf));
+      const facts = steps.map((step) => this.#factsOf(view, step, partOf));
       const may = personsUndo
         ? null
         : keeper
@@ -3226,27 +3735,10 @@ export class OperationsAgentSession {
       // panel) turns it on; anywhere else a reversible plan asks too.
       const ai = this.#options.aiEmployee;
       const stepClasses = ai
-        ? steps.flatMap((step) => [
-            confirmationClassOf(step.operation, step.risk),
-            // Every line is an act of its own: thirty of them are a bulk.
-            ...(step.together?.operations ?? []).flatMap((operation, kind) =>
-              step.together!.request.lines[kind]!.rows.map(() =>
-                confirmationClassOf(
-                  operation,
-                  writeRisk(
-                    catalog,
-                    operation,
-                    this.#options.immediateEdits,
-                    {},
-                    null,
-                  ),
-                ),
-              ),
-            ),
-          ])
+        ? facts.flatMap(({ kind, also }) => [kind, ...also])
         : [];
       const confirmationClass = ai
-        ? planConfirmationClass(stepClasses)
+        ? planConfirmationClass(stepClasses, steps.length)
         : undefined;
       const automatic =
         riskClass === 'reversible' &&
@@ -3270,7 +3762,7 @@ export class OperationsAgentSession {
         // Nor past a record the step opens beside itself.
         !steps.some((step) => step.opening) &&
         !steps.some((step) => targetIssueOf(step.operation)) &&
-        settingsRunPlan(await ai.confirmation(), stepClasses);
+        settingsRunPlan(await ai.confirmation(), stepClasses, steps.length);
       if (keeper) {
         // Two things still wait for a person where no limit asks: a warning
         // that the company wrote for a person to read, and a record that a
@@ -4083,7 +4575,7 @@ export class OperationsAgentSession {
       /** Asks the limits of a session without a keeper, and counts the deed. */
       const asked = async (
         facts: DeedFacts,
-        shown: DeedFacts['amount'],
+        shown: Pick<DeedFacts, 'amount' | 'by'>,
       ): Promise<string | null> => {
         const { limits } = this.#options;
         if (!limits || keeper || this.#undoPlans.has(planId)) return null;
@@ -4099,7 +4591,7 @@ export class OperationsAgentSession {
             plan.approvedByPerson
               ? {
                   showed: (limitId) => plan.showed?.has(limitId) === true,
-                  amount: shown,
+                  ...shown,
                 }
               : null,
           ),
@@ -4110,9 +4602,8 @@ export class OperationsAgentSession {
           plan.approvedByPerson ? plan.showed : undefined,
         );
         counted = {
+          ...facts,
           kinds: kindsOf(facts, plan.steps.length),
-          recordTypeIds: facts.recordTypeIds,
-          amount: facts.amount,
           answered,
           cleared: (limitId) => answered.has(limitId),
         };
@@ -4122,9 +4613,9 @@ export class OperationsAgentSession {
       try {
         if (step.together) {
           const facts = await this.#run(async (view) =>
-            this.#factsOf(step, await this.#partOf(view)),
+            this.#factsOf(view, step, await this.#partOf(view)),
           );
-          const refused = await asked(facts, facts.amount);
+          const refused = await asked(facts, amountsOf(step));
           if (refused !== null) {
             stopped = true;
             results.push({
@@ -4148,20 +4639,20 @@ export class OperationsAgentSession {
         }
         if (step.bulk) {
           // One deed: all its records together, from before it is begun.
-          const { amount, ...about } = await this.#run(async (view) =>
-            this.#factsOf(step, await this.#partOf(view)),
+          const about = await this.#run(async (view) =>
+            this.#factsOf(view, step, await this.#partOf(view)),
           );
+          const shown = amountsOf(step);
           const facts = {
             ...about,
-            amount,
-            shown: amount,
+            shown,
             planId,
             step: step.step,
             operationId: step.operation.operationId,
             input: { job: step.bulk.job.jobId },
             byPerson: plan.approvedByPerson,
           };
-          const refused = await asked(facts, amount);
+          const refused = await asked(about, shown);
           const written =
             refused !== null
               ? { refused }
@@ -4267,10 +4758,34 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          if (warnsBeforeMove(pinnedCatalog(view).operations, step.operation)) {
-            const unread = (
-              await this.#moveWarnings(view, step.operation, recordId)
-            ).filter((one) => !step.warnings?.includes(one));
+          const now = pinnedCatalog(view);
+          // CURRENCY-1: the writer books at what was read here and nothing else.
+          const worth = now.postsByRule(step.operation)
+            ? await this.#ruleWorth(
+                view,
+                step.operation,
+                recordId,
+                step.arguments,
+              )
+            : null;
+          if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
+          const warns =
+            warnsBeforeMove(now.operations, step.operation) ||
+            readyBeforePress(view, step.operation.operationId);
+          if (warns || worth !== null) {
+            const unread = [
+              ...new Set([
+                ...(warns
+                  ? await this.#moveWarnings(
+                      view,
+                      step.operation,
+                      recordId,
+                      step.arguments,
+                    )
+                  : []),
+                ...(worth === null ? [] : [worth]),
+              ]),
+            ].filter((one) => !step.warnings?.includes(one));
             if (unread.length) {
               notWarned = `${unread.join(' ')} The person has not read this, so the step did not run. Plan again and ask them.`;
               return null;
@@ -4284,9 +4799,14 @@ export class OperationsAgentSession {
           const { limits } = this.#options;
           const facts =
             keeper || limits
-              ? await this.#factsNow(view, step, recordId)
+              ? await this.#factsNow(
+                  view,
+                  step,
+                  recordId,
+                  await (keeper ? keeper.limits() : limits!.read()),
+                )
               : null;
-          const shown = this.#factsOf(step, () => []).amount;
+          const shown = amountsOf(step);
           if (facts) notBegun = await asked(facts, shown);
           if (notBegun !== null) return null;
           if (keeper) {
@@ -4675,7 +5195,7 @@ export class OperationsAgentSession {
       file: {
         ...card,
         ...(offered && { href: `${offered.href}&importJob=${jobId}` }),
-        kinds: this.#fileKinds(catalog, state, types, risk, act),
+        ...this.#fileActs(catalog, state, types, risk, act),
         types,
       },
       // In several currencies nobody can say how much it is together.
@@ -4685,20 +5205,26 @@ export class OperationsAgentSession {
   }
 
   /** All that a file does, as the limits of a company sort it. */
-  #fileKinds(
+  #fileActs(
     catalog: PinnedCatalog,
     { undo, review }: FileJobState,
     types: readonly string[],
     risk: PlanStep['risk'],
     /** What runs on each record beside that, or undoes it when it goes back. */
     act: string | undefined,
-  ): readonly ConfirmationClass[] {
+  ): Pick<PlannedFile, 'kinds' | 'steps' | 'stepTypes'> {
     const runs = act === undefined ? undefined : catalog.operation(act);
     const own =
       act === undefined
-        ? []
-        : // One that is not in the catalogue is of the riskiest kind.
-          [runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const)];
+        ? { kinds: [], steps: [], stepTypes: [] }
+        : {
+            // One that is not in the catalogue is of the riskiest kind.
+            kinds: [
+              runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const),
+            ],
+            steps: [act],
+            stepTypes: [runs ? catalog.operationEntity(runs) : types[0]!],
+          };
     if (undo && act !== undefined) return own;
     const effects = undo
       ? ['archiveRecordEffect', 'updateRecordEffect']
@@ -4706,18 +5232,24 @@ export class OperationsAgentSession {
           'createRecordEffect',
           ...(review?.change ? ['updateRecordEffect'] : []),
         ];
-    return [
-      ...new Set([
-        ...catalog.operations
-          .filter(
-            (one) =>
-              types.includes(catalog.operationEntity(one)) &&
-              effects.includes(effectKind(one)),
-          )
-          .map((one) => confirmationClassOf(one, risk)),
-        ...own,
-      ]),
-    ];
+    const acts = catalog.operations.filter(
+      (one) =>
+        types.includes(catalog.operationEntity(one)) &&
+        effects.includes(effectKind(one)),
+    );
+    return {
+      kinds: [
+        ...new Set([
+          ...acts.map((one) => confirmationClassOf(one, risk)),
+          ...own.kinds,
+        ]),
+      ],
+      steps: [...acts.map(({ operationId }) => operationId), ...own.steps],
+      stepTypes: [
+        ...acts.map((one) => catalog.operationEntity(one)),
+        ...own.stepTypes,
+      ],
+    };
   }
 
   get #bulkJobs() {
@@ -4839,6 +5371,8 @@ export class OperationsAgentSession {
             : error;
         });
     }
+    // A job reads its list itself, and its examples are shown to the AI.
+    this.#note(bulk.job.description.queryId);
     if (bulk.job.total === bulk.job.skipped)
       throw new ToolInputError(
         `There is nothing to change: ${bulk.job.total === 0 ? 'no record of the list is meant' : JSON.stringify(bulkLeft(bulk.left))}`,
@@ -4974,6 +5508,7 @@ export class OperationsAgentSession {
     job: BulkJob,
   ): Promise<ImmutableJsonValue> {
     const bulkJobs = this.#bulkJobs;
+    this.#note(job.description.queryId);
     const [left, notDone] =
       job.skipped + job.failed > 0
         ? await Promise.all([
@@ -5007,13 +5542,17 @@ export class OperationsAgentSession {
     const { companyId } = this.#options;
     const { jobId } = step.bulk!.job;
     let job = await this.#run(async (view) => {
-      const { kind, recordTypeIds } = this.#factsOf(
+      const { kind, also, recordTypeIds, steps, stepTypes } = this.#factsOf(
+        view,
         step,
         await this.#partOf(view),
       );
       return this.#bulkJobs.begin(view, companyId, jobId, key, {
-        kinds: step.file?.kinds ?? [kind],
+        // Asked of the limits before each piece, one that names steps too.
+        kinds: [...new Set([kind, ...also])],
         recordTypeIds,
+        steps,
+        stepTypes,
         amount: step.amount ?? null,
         byPerson: plan.approvedByPerson,
         showed,
@@ -5586,6 +6125,7 @@ function linesReview({
     ),
   };
 }
+
 const startOfUtcDay = (now: Date): string =>
   `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 
@@ -5654,6 +6194,71 @@ function executionReport(
         ? 'call erp_verify with this operationSessionId before reporting success'
         : 'earlier steps that succeeded stay committed; report exactly what happened',
   };
+}
+
+/** What the operation says that its approval goes by. */
+const declaredAmountOf = ({ effect }: RegisteredOperationDefinition) =>
+  'approval' in effect ? effect.approval?.amount : undefined;
+
+/** Its own amount, and those of its record where the step names none itself. */
+const amountsOf = ({
+  operation,
+  issue,
+  amount,
+  by = {},
+  bulk,
+}: PlanStep): Pick<DeedFacts, 'amount' | 'by'> => {
+  const read = (money: StepMoney | null | undefined) =>
+    deedAmount(money?.currency, money?.total);
+  return {
+    amount: read(issue?.review.money ?? amount),
+    by:
+      // What the engine added up over a job is what each step or its review
+      // names. Else it is not known here by which amount a limit goes.
+      issue?.review.money || declaredAmountOf(operation) || (bulk && amount)
+        ? null
+        : Object.fromEntries(
+            Object.entries(by).map(([id, money]) => [id, read(money)]),
+          ),
+  };
+};
+
+/**
+ * Whether a deed is about money by what its design declares, beside its tier: it
+ * names an amount for its approval, whatever that is now, or it is the step on
+ * which a posting rule books or takes back.
+ */
+function movesMoney(
+  view: RequestRuntimeView,
+  operation: RegisteredOperationDefinition,
+): boolean {
+  if (declaredAmountOf(operation)) return true;
+  const { effect } = operation;
+  const moves =
+    effect.kind === 'transitionStateEffect'
+      ? [[effect.entity.targetId, effect.transition.targetId] as const]
+      : effect.kind === 'registeredCapabilityEffect'
+        ? (effect.moves ?? []).map(
+            ({ entityId, transitionId }) => [entityId, transitionId] as const,
+          )
+        : [];
+  return moves.some(([entityId, transitionId]) =>
+    booksByRule(view, entityId, transitionId),
+  );
+}
+
+/** Whether a posting rule books, or takes back, on this move. */
+function booksByRule(
+  view: RequestRuntimeView,
+  entityId: string,
+  transitionId: string,
+): boolean {
+  const write = postingRuleWriteOf(
+    view.projections.query.payload,
+    entityId,
+    transitionId,
+  );
+  return write === 'post' || write === 'reverse';
 }
 
 async function readRecord(
@@ -5728,9 +6333,10 @@ export function compactRecord(
   // CLOCKS-1: a figure of clocked hours counts what still runs, as the page
   // does; what is billed, paid or booked is said beside it.
   const values = compactValues(withRunningClocks(record).values);
-  const running = Object.entries(record.runningTime ?? {}).filter(
-    ([key]) => !selection || selection.includes(key),
-  );
+  const asked = ([key]: readonly [string, unknown]) =>
+    !selection || selection.includes(key);
+  const running = Object.entries(record.runningTime ?? {}).filter(asked);
+  const unread = Object.entries(record.unreadTotals ?? {}).filter(asked);
   return {
     recordId: record.recordId,
     ...(record.archived ? { archived: true } : {}),
@@ -5739,6 +6345,13 @@ export function compactRecord(
           Object.entries(values).filter(([key]) => selection.includes(key)),
         )
       : values,
+    ...(unread.length
+      ? {
+          noFigureBecause: Object.fromEntries(
+            unread.map(([key, why]) => [key, UNREAD_TOTALS[why]]),
+          ),
+        }
+      : {}),
     ...(running.length
       ? {
           clockStillRunning: Object.fromEntries(

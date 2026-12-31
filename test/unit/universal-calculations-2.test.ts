@@ -132,7 +132,7 @@ test('(a) the editor reads [Link].[Field] into a path through the link and print
   const unknownField = parseFormula('[Client].[Credit]', HEADER_PICKER_2);
   assert.match(
     (unknownField as { message: string }).message,
-    /The record \[Client\] points to has no number named “Credit”/u,
+    /The record \[Client\] points to has no number or date named “Credit”/u,
   );
 });
 

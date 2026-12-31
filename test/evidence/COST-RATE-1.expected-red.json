@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "packet": "COST-RATE-1",
+  "entries": [
+    {
+      "name": "cr-equal-on-any-day",
+      "claim": "Two rates that say as much of one hour never stand beside each other, whatever days they start on: a raise of one cannot quietly change what an hour costs.",
+      "file": "db/migrations/0437_cost_rate.sql",
+      "original": "AND x.matches<>says AND (SELECT",
+      "replacement": "AND x.effective_from=day AND x.matches<>says AND (SELECT",
+      "test": {
+        "files": ["test/postgres/cost-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "two rates equally close are refused and named, whatever days they start; beside one that names both they stand",
+          "expected": "two rates that are equally close stand beside each other"
+        },
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "a raise of one rate never quietly takes the place of another: 40.00, 25.00 and then 41.00",
+          "expected": "a raise of one rate took the place of another"
+        }
+      ]
+    },
+    {
+      "name": "cr-equal-one-after-the-other",
+      "claim": "Two people who add equally close rates at the same moment are taken one after the other, so the second is refused.",
+      "file": "db/migrations/0437_cost_rate.sql",
+      "original": "hashtextextended('labour-rate:'||t::text",
+      "replacement": "hashtextextended('labour-rate:'||gen_random_uuid()::text",
+      "test": {
+        "files": ["test/postgres/cost-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "two people add equally close rates at the same moment: one of them is refused",
+          "expected": "two equally close rates were added at once"
+        }
+      ]
+    },
+    {
+      "name": "cr-booked-hour-keeps-its-rate",
+      "claim": "An hour that waits on an account or is in goods keeps the rate it was put there with: a later rate or a changed field books no difference for it, and the job shows it at that rate.",
+      "file": "db/migrations/0437_cost_rate.sql",
+      "original": "WHERE b.waiting+b.goods>0),",
+      "replacement": "WHERE false),",
+      "test": {
+        "files": ["test/postgres/cost-rate-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-rate-books.test.ts",
+          "name": "one of two pieces is finished and the rate corrected: the job shows for the rest what the next finish takes",
+          "expected": "the job shows its booked hours at another rate than the books"
+        },
+        {
+          "file": "test/postgres/cost-rate-books.test.ts",
+          "name": "an hour that waits keeps its rate whatever is changed after it; a new hour takes the new one",
+          "expected": "an hour in the books is worth another amount at the next press"
+        }
+      ]
+    },
+    {
+      "name": "cr-only-who-reads-the-record",
+      "claim": "A rate about something of a linked record is added only by who may read records of that type: the job’s figure answers no question about them.",
+      "file": "db/migrations/0437_cost_rate.sql",
+      "original": "IF one.field ? 'through' AND NOT",
+      "replacement": "IF false AND NOT",
+      "test": {
+        "files": ["test/postgres/cost-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "who may not read a linked type adds no rate about it, and is not told what another rate says of it",
+          "expected": "a rate asked about records its writer may not read"
+        }
+      ]
+    },
+    {
+      "name": "cr-linked-value-not-told",
+      "claim": "The list of rates and a refusal tell a value of a linked record only to who may read records of that type.",
+      "file": "db/migrations/0437_cost_rate.sql",
+      "original": "CASE WHEN position('/' IN m.key)=0 OR EXISTS",
+      "replacement": "CASE WHEN true OR EXISTS",
+      "test": {
+        "files": ["test/postgres/cost-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "who may not read a linked type adds no rate about it, and is not told what another rate says of it",
+          "expected": "the list tells a value of a record its reader may not read"
+        }
+      ]
+    },
+    {
+      "name": "cr-rate-of-one-company",
+      "claim": "A rate counts for the hours of its own company alone.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "l.worker_entity_id)=(t,e,block,company,worker_entity)\n     AND (l.worker_record_id IS NULL",
+      "replacement": "l.worker_entity_id)=(t,e,block,l.company_id,worker_entity)\n     AND (l.worker_record_id IS NULL",
+      "test": {
+        "files": ["test/postgres/cost-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "another company is untouched: its hours take no rate from here, and its rates are equal to none",
+          "expected": "a rate of one company counts in another"
+        },
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "a raise of one rate never quietly takes the place of another: 40.00, 25.00 and then 41.00",
+          "expected": "the later of the two old rates of this company does not count"
+        },
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "when what a rate names is gone, the hour goes to the next closest rate; missing only where there is none",
+          "expected": "an hour takes another rate than those of this company"
+        }
+      ]
+    },
+    {
+      "name": "cr-number-never-rounded",
+      "claim": "A number a rate names is kept as it was typed or refused, never rounded to what the field can hold.",
+      "file": "db/migrations/0437_cost_rate.sql",
+      "original": "IF kind='number' AND (kept#>>'{}')::numeric<>said::numeric THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/cost-rate.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-rate.test.ts",
+          "name": "a value a field cannot hold as it is typed is refused, never rounded or guessed",
+          "expected": "northstar.app:field.custom_glaze_batches_litres took 2.505"
+        }
+      ]
+    },
+    {
+      "name": "cr-of-a-person-one-link-away",
+      "claim": "A rate that names anything of a record that is a person is that person’s, so it never goes into the books.",
+      "file": "packages/canonical-model/src/rate-asks.ts",
+      "original": "              readPermission,\n              ...(standsForPerson(to) && { person: true as const }),",
+      "replacement": "              readPermission,",
+      "test": {
+        "files": ["test/unit/rate-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-asks.test.ts",
+          "name": "a link that leads to a person marks the rate as theirs, by its target",
+          "expected": "something of a person’s record is taken for a rate of work"
+        }
+      ]
+    }
+  ]
+}

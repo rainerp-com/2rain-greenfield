@@ -7,6 +7,11 @@
  * every part it hands out (0381).
  */
 import {
+  dayCell,
+  figureCell,
+  type FileCell,
+} from '../../runtime/src/excel-file.js';
+import {
   ledgerOwnerType,
   mayOpenTrialBalance,
   type LedgerFileAnswer,
@@ -84,13 +89,16 @@ const COLUMNS = [
   'Credit',
   'Balance',
 ];
-const headRows = (head: LedgerFileHead, company: string): string[][] => [
+const headRows = (head: LedgerFileHead, company: string): FileCell[][] => [
   ['Whole ledger', company],
-  ['From', head.from],
-  ['Through', head.through],
-  ['Books start', head.booksStart],
-  ['Books closed through', head.closedThrough ?? 'open'],
-  ['Lines', String(head.lines)],
+  ['From', dayCell(head.from)],
+  ['Through', dayCell(head.through)],
+  ['Books start', dayCell(head.booksStart)],
+  [
+    'Books closed through',
+    head.closedThrough === null ? 'open' : dayCell(head.closedThrough),
+  ],
+  ['Lines', figureCell(String(head.lines))],
   [`Read ${head.readInstant} · ${head.zone} · day starts ${head.boundary}`],
   [
     'A balance is debits less credits: one on the credit side is negative. It runs in the order of the entry numbers.',
@@ -101,7 +109,7 @@ const headRows = (head: LedgerFileHead, company: string): string[][] => [
 function cellsOf(
   { row, currency, code, label, day, balance, line }: LedgerFileRow,
   typeName: (type: string) => string,
-): string[] {
+): FileCell[] {
   const from = line?.from;
   return [
     currency,
@@ -110,7 +118,7 @@ function cellsOf(
     ...(line
       ? [
           'Entry',
-          day,
+          dayCell(day),
           line.entry,
           JOURNALS[line.kind] ?? line.kind,
           line.words,
@@ -119,15 +127,15 @@ function cellsOf(
             : from === 'withheld'
               ? 'Withheld'
               : `${typeName(from.type)} ${from.name}`.trim(),
-          line.debit,
-          line.credit,
+          figureCell(line.debit, currency),
+          figureCell(line.credit, currency),
         ]
       : [
           row === 'opening' ? 'Opening balance' : 'Closing balance',
-          day,
+          dayCell(day),
           ...['', '', '', '', '', ''],
         ]),
-    balance,
+    figureCell(balance, currency),
   ];
 }
 
@@ -224,11 +232,12 @@ export function ledgerFileEngine({
             ],
           },
         ],
+        givesFile: true,
         // Not how many lines: others go on posting, and the file says its own.
         agreed: { company, ...days },
         locks: null,
         run: async () => {
-          const rows: string[][] = [];
+          const rows: FileCell[][] = [];
           const label = (type: string) => typeLabel(view, type) ?? '';
           const answer = await files.whole(
             view,

@@ -11,32 +11,35 @@ import {
 } from '../../canonical-model/src/button-words.js';
 import type { Pool } from 'pg';
 
+import { STORED_CURRENCY_CODES } from '../../canonical-model/src/logical-field.js';
+
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
-  type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import {
-  parsePinnedOperationCatalog,
-  SEMANTIC_OPERATION_REQUEST_VERSION,
-  type SemanticOperationGateway,
-  type SemanticOperationMediationAuthority,
+import type {
+  SemanticOperationGateway,
+  SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
-import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
-import { booksRefused } from './books-refused.js';
-import { storageOf } from './charge-so-far.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
-import { postOf } from './journal-turn-back.js';
-import { recordChoices } from './record-choices.js';
 import {
-  commitConfirmedSteps,
-  withConfirmedStepRequest,
-  withRecordWrite,
-} from './record-writer-transaction.js';
-import { journalShapeOf, type JournalShape } from './repeating-journals.js';
+  currencySentence,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
+import { booksRefused } from './books-refused.js';
+import { ledgerOwnerType } from './ledger-file-read.js';
+import {
+  journalRecordOf,
+  ownMoneyJournal,
+  type Journal,
+  type OwnMoney,
+} from './own-money-journal.js';
+import { recordChoices } from './record-choices.js';
+import { commitConfirmedSteps } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { WorthChanged } from './worth-before-yes.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -45,25 +48,6 @@ import type {
   StepRefused,
 } from './step-engines.js';
 
-interface OwnMoney {
-  readonly booksStart: string;
-  readonly closedThrough: string | null;
-  readonly today: string;
-  /** The decimals of the currency; null where there is no such currency. */
-  readonly places: number | null;
-  readonly accounts: readonly {
-    readonly code: string;
-    readonly label: string;
-    readonly holds: readonly string[];
-  }[];
-}
-interface Journal {
-  readonly shape: JournalShape;
-  readonly post: string;
-  readonly ready: string;
-  /** Its Post wants the digest of what it posts. */
-  readonly reviewed: boolean;
-}
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
   reason,
@@ -81,73 +65,9 @@ export function moneyMoveEngine(options: {
   readonly queryGateway: SemanticQueryGateway;
   readonly receipts: FormReceipts;
 }): StepEngine {
-  const { pool, operationGateway, mediation, queryGateway } = options;
-  type View = Parameters<typeof operationGateway.invoke>[0];
-
-  const journalOf = async (
-    view: RequestRuntimeView,
-  ): Promise<Journal | null> => {
-    const shape = journalShapeOf(view, await storageOf(pool, view));
-    const post = shape && postOf(view, shape.entityId);
-    if (!post) return null;
-    const { state } = (
-      post as unknown as {
-        readonly documentPosting: { readonly state: { readonly from: string } };
-      }
-    ).documentPosting;
-    const ready = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    ).find(
-      ({ lifecycle, effect }) =>
-        lifecycle === 'active' &&
-        effect.kind === 'transitionStateEffect' &&
-        effect.toStateId === state.from,
-    );
-    return ready
-      ? {
-          shape,
-          post: post.operationId,
-          ready: ready.operationId,
-          reviewed: declaresJournalCostObject(post),
-        }
-      : null;
-  };
-  const moneyOf = async (
-    view: RequestRuntimeView,
-    { post }: Journal,
-    company: string,
-    currency: string,
-  ) =>
-    (
-      await withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        (client) =>
-          client.query<{ told: OwnMoney | null }>(
-            'SELECT platform.ledger_own_money($1,$2,$3,$4) AS told',
-            [view.release.releaseId, post, company, currency],
-          ),
-      )
-    ).rows[0]!.told;
-  const mayIn = async (view: RequestRuntimeView, company: string) => {
-    const journal = await journalOf(view);
-    if (!journal) return false;
-    for (const operationId of [
-      journal.shape.create,
-      journal.shape.createLine,
-      journal.ready,
-      journal.post,
-    ])
-      if (
-        (await operationGateway.previewTaskEligibility(
-          view as View,
-          [operationId],
-          company,
-        )) !== 'eligible'
-      )
-        return false;
-    return (await moneyOf(view, journal, company, '')) !== null;
-  };
+  const { pool, queryGateway } = options;
+  const { journalOf, moneyOf, mayIn, worthOf, write } =
+    ownMoneyJournal(options);
   /** The companies this person sees by name, where they may do it. */
   const own = async (view: RequestRuntimeView, chosen: readonly string[]) => {
     const type = ledgerOwnerType(view);
@@ -157,7 +77,6 @@ export function moneyMoveEngine(options: {
     return seen.filter((_, at) => may[at]);
   };
 
-  const recordOf = (key: string) => openedRecordKey(key, 'journal record');
   const doneAs = (
     journal: Journal,
     company: string,
@@ -168,7 +87,7 @@ export function moneyMoveEngine(options: {
     made: [
       {
         entityId: journal.shape.entityId,
-        recordId: recordOf(key),
+        recordId: journalRecordOf(key),
         company,
         label: 'Its journal',
       },
@@ -193,7 +112,7 @@ export function moneyMoveEngine(options: {
     if (other.length)
       return refused(
         'currency',
-        `${list(other.map((one) => `${one.code} ${one.label} holds ${list(one.holds)}`))}, and this amount is in ${currency}. Money that changes its currency on the way is not booked here: that needs a rate and an account for the difference. Nothing was booked.`,
+        `${list(other.map((one) => `${one.code} ${one.label} holds ${list(one.holds)}`))}, and this amount is in ${currency}. Money that changes its currency on the way has an act of its own, “Change money into another currency”, of the part Other currencies. Nothing was booked.`,
       );
     if (money.places === null)
       return refused('amount', `The books know no currency “${currency}”.`);
@@ -247,7 +166,11 @@ export function moneyMoveEngine(options: {
           (client) =>
             client.query<{ company: string | null }>(
               'SELECT platform.ledger_document_company($1,$2,$3)::text AS company',
-              [view.release.releaseId, journal.post, recordOf(requestKey)],
+              [
+                view.release.releaseId,
+                journal.post,
+                journalRecordOf(requestKey),
+              ],
             ),
         )
       ).rows;
@@ -257,12 +180,17 @@ export function moneyMoveEngine(options: {
       const journal = await journalOf(view);
       if (!journal) return refused('unavailable');
       if (!filled) {
-        const companies = await own(view, thing.company ? [thing.company] : []);
+        // On the page of a company it is that company.
+        const here =
+          thing.entityId === ledgerOwnerType(view)
+            ? thing.recordId
+            : thing.company;
+        const companies = await own(view, here ? [here] : []);
         const company =
           answers.company ||
           (companies.length === 1
             ? companies[0]!.id
-            : companies.find(({ id }) => id === thing.company)?.id) ||
+            : companies.find(({ id }) => id === here)?.id) ||
           '';
         const money = companies.some(({ id }) => id === company)
           ? await moneyOf(view, journal, company, '')
@@ -280,11 +208,16 @@ export function moneyMoveEngine(options: {
             ...(money && { day: money.today }),
             ...(held.size === 1 && { currency: [...held][0]! }),
           },
-          choices: { company: companies, from: accounts, to: accounts },
+          choices: {
+            company: companies,
+            from: accounts,
+            to: accounts,
+            currency: STORED_CURRENCY_CODES.map((id) => ({ id, label: id })),
+          },
           hints:
             money && accounts.length < 2
               ? [
-                  `This company has fewer than two cash or bank accounts in use. Add one with ${buttonNamed('putAccount')} first. ${whereButton('putAccount')}`,
+                  `This company has fewer than two accounts with statements in use. Add one with ${buttonNamed('putAccount')}, or say of another that it has statements. ${whereButton('putAccount')}`,
                 ]
               : [],
           problem: null,
@@ -309,6 +242,15 @@ export function moneyMoveEngine(options: {
       const shown = money.places
         ? `${whole}.${cents.padEnd(money.places, '0')}`
         : whole;
+      // CURRENCY-1: between two own accounts in another currency.
+      let worth: CurrencyWorth | null;
+      try {
+        worth = await worthOf(view, company, currency, day, amount);
+      } catch (error) {
+        const why = error instanceof Error && currencySentence(error.message);
+        if (why) return refused('refused', `${why} Nothing was booked.`);
+        throw error;
+      }
       const nameOf = (code: string) =>
         `${code} ${money.accounts.find((one) => one.code === code)!.label}`;
       const memo = words.trim() || `From ${nameOf(from)} to ${nameOf(to)}`;
@@ -338,8 +280,16 @@ export function moneyMoveEngine(options: {
           {
             kind: 'follows',
             sentences: [
+              ...(worth ? [worthWords(currency, worth)] : []),
               'It is one journal, posted at once. No bank is told: make the payment at your bank yourself.',
-              'Each account finds its own side when it is reconciled. No income, no cost, and no cash comes or goes.',
+              'Each account finds its own side when it is reconciled. It is no income and no cost.',
+              ...money.accounts
+                .filter(({ code, owes }) => owes && [from, to].includes(code))
+                .map(({ code }) =>
+                  code === to
+                    ? `${nameOf(code)} then owes that much less. What was bought on it counted as a cost when that was booked, and does not count again.`
+                    : `${nameOf(code)} then owes that much more.`,
+                ),
               'If it was wrong, turn its journal back.',
             ],
           },
@@ -353,22 +303,33 @@ export function moneyMoveEngine(options: {
           day,
           memo,
           closedThrough: money.closedThrough,
+          // The yes covers the rate it was shown.
+          ...(worth && { worth: { ...worth } }),
         },
         locks: null,
         run: async ({ requestKey }) => {
           try {
-            await book(view, journal, requestKey, {
-              company,
-              currency,
-              day,
-              memo,
-              amount,
-              lines: [
-                [to, 'debit'],
-                [from, 'credit'],
-              ],
-            });
+            await commitConfirmedSteps(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              requestKey,
+              () =>
+                write(view, journal, requestKey, {
+                  company,
+                  currency,
+                  day,
+                  memo,
+                  amount,
+                  worth,
+                  lines: [
+                    [to, 'debit'],
+                    [from, 'credit'],
+                  ],
+                }),
+            );
           } catch (error) {
+            if (error instanceof WorthChanged)
+              return refused('changed', error.sentence);
             // What moved since it was read; the ledger said no to all of it.
             const message = error instanceof Error ? error.message : '';
             if (message.startsWith('ledger.closedBooks'))
@@ -387,121 +348,4 @@ export function moneyMoveEngine(options: {
       };
     },
   } satisfies StepEngine);
-
-  /** Writes the journal, marks it ready and posts it, or does nothing. */
-  async function book(
-    view: RequestRuntimeView,
-    { shape, post, ready, reviewed }: Journal,
-    key: string,
-    wanted: {
-      readonly company: string;
-      readonly currency: string;
-      readonly day: string;
-      readonly memo: string;
-      readonly amount: string;
-      readonly lines: readonly (readonly [string, 'debit' | 'credit'])[];
-    },
-  ): Promise<void> {
-    const { company } = wanted;
-    const { roles, options: kinds } = shape;
-    const recordId = recordOf(key);
-    /** One operation under a request of its own; what it refuses ends all. */
-    const step = (
-      part: string,
-      operationId: string,
-      inputOf: (child: RequestRuntimeView) => Promise<ImmutableJsonValue>,
-      confirmed = false,
-    ) =>
-      withConfirmedStepRequest(
-        view,
-        openedRecordKey(key, `${part} request`),
-        async (child) => {
-          const input = await inputOf(child);
-          const done = await operationGateway.invoke(
-            child as View,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId,
-              input,
-              idempotencyKey: openedRecordKey(key, part),
-              // The person's one yes covers every step of it.
-              confirmationGrant: confirmed
-                ? mediation.issueConfirmationGrant(
-                    child as View,
-                    operationId,
-                    input as never,
-                  )
-                : null,
-            },
-            mediation.issueInvocation(child as View, 'UI', company),
-          );
-          if (done.outcome !== 'succeeded')
-            throw Object.assign(new Error('ledger.unavailable'), {
-              code: 'SEMANTIC_OPERATION_INPUT_INVALID',
-            });
-        },
-      );
-    await commitConfirmedSteps(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      key,
-      async () => {
-        await step('journal create', shape.create, () =>
-          Promise.resolve({
-            recordId,
-            legalEntityId: company,
-            relations: {},
-            values: {
-              [roles.kind]: kinds.manual,
-              [roles.currency]: wanted.currency,
-              [roles.date]: wanted.day,
-              [roles.memo]: wanted.memo,
-            },
-          }),
-        );
-        for (const [at, [account, side]] of wanted.lines.entries())
-          await step(`journal line ${String(at + 1)}`, shape.createLine, () =>
-            Promise.resolve({
-              recordId: openedRecordKey(key, `line ${String(at + 1)} record`),
-              legalEntityId: company,
-              relations: { [shape.relationId]: recordId },
-              values: {
-                [roles.number]: String(at + 1),
-                [roles.account]: account,
-                [roles.side]: kinds[side],
-                [roles.amount]: wanted.amount,
-              },
-            }),
-          );
-        await step('journal ready', ready, () =>
-          Promise.resolve({ recordId, expectedRevision: 1 }),
-        );
-        await step(
-          'journal post',
-          post,
-          async (child) => {
-            if (!reviewed) return { recordId, expectedRevision: 2 };
-            const { rows } = await withRecordWrite(
-              pool,
-              trustedContextForRequestRuntimeView(child),
-              (client) =>
-                client.query<{
-                  plan: { revision: number; postingDigest: string };
-                }>(
-                  'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
-                  [view.release.releaseId, post, company, recordId],
-                ),
-            );
-            const { revision, postingDigest } = rows[0]!.plan;
-            return {
-              recordId,
-              expectedRevision: revision,
-              arguments: { postingDigest },
-            };
-          },
-          true,
-        );
-      },
-    );
-  }
 }

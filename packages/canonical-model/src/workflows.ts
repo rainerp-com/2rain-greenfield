@@ -40,6 +40,10 @@ export const CONDITION_TRIGGER_READER = 76;
 /** The platform event type a conditionOnRecord definition persists. */
 export const CONDITION_TRUE_EVENT_TYPE =
   'northstar.runtime:event.record-condition-true';
+/** START-1: a workflow that a clock of the company starts. Provisional. */
+export const CLOCK_TRIGGER_SURFACE_READER = 304;
+/** The platform event type a definition that a clock starts persists. */
+export const CLOCK_DUE_EVENT_TYPE = 'northstar.runtime:event.clock-due';
 export const WORKFLOW_PAYLOAD_VERSION = 'northstar.workflow-payload/v1';
 export const WORKFLOW_PROJECTION_FAMILY =
   'northstar.compiler:projection-family.workflow';

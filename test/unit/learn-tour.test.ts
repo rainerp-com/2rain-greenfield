@@ -195,6 +195,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     // SCREENS-UPGRADE-1: Save, on a list row edited in place.
     '<button type="submit" class="primary-action" aria-label="${escapeHtml(`S': 1,
+    // NEW-BESIDE-1: "Use this one", for a record that is there already; and,
+    // hidden, what Enter presses: Save, not the "+ New" that stands before it.
+    '<button type="submit" class="secondary-action" name="${BESIDE_USE}" valu': 1,
+    '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">': 2,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
@@ -257,11 +261,19 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     anchored: 1,
     '<button class="primary-action" name="stepStage" value="review">': 1,
     // Review, yes, and to go on with an act done in parts.
-    '<button class="primary-action">': 3,
+    // BATCH-295: to go on past an open list, with the reason.
+    '<button class="primary-action">': 4,
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
-    '<button class="secondary-action">': 5,
-    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
+    // BATCH-295: to look again whether a list is empty now, or to edit.
+    '<button class="secondary-action">': 7,
+    // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
+    '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
+    // AI-BASE-1: “Update the choices below”, beside an ask others depend on.
+    // BOOKS-EASE-1: “Add up” under ticked rows.
+    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 4,
+    '<button class="secondary-action ask-leads" name="stepStage" value="edit"': 1,
+    '<button class="sr-only" tabindex="-1" aria-hidden="true" name="stepStage': 1,
   },
   'apps/web/src/surface-composition.ts': {
     // DEFERRED-REVENUE-1: the review door of a reviewed Task.
@@ -276,8 +288,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
     // that asks what found stock cost. EXCHANGE-ASKS-1 adds one.
     // RENT-STOPS-1 adds one: beside a moment that cannot be put right so.
-    '<button class="secondary-action" name="taskStage" value="edit">': 10,
-    '<button name="taskStage" value="confirm">': 3,
+    // CLOSE-LIST-1 adds one Edit and one Confirm: beside the lists a Task's
+    // press waits for, where a reason may go past them.
+    '<button class="secondary-action" name="taskStage" value="edit">': 11,
+    '<button name="taskStage" value="confirm">': 4,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
     // and its confirmation (BATCH-249B pins them; neither is anchored).
@@ -285,6 +299,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="dismissConfirm">': 1,
     // COUNT-BOOKS-1: + Retry, where a later step was refused.
     '<button name="taskStage" value="retry">': 3,
+    // COUNT-ORDER-2: a way out that a refused review offers.
+    '<button name="taskStage" value="way">': 1,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
@@ -370,7 +386,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SCAN-1: + Undo, of the last scan. No step of a declared Task.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 2,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
+    // PARTNER-CODES-1: + Remember a code. No step of a declared Task.
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 6,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
@@ -532,6 +549,39 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     /<a href="\/\?\$\{parameters\.toString\(\)\}"\$\{current \? ' aria-current="page"' : ''\} data-nav-id=/u,
   );
   assert.match(runtime, /class="surface-grid"[^`]*data-surface-id=/u);
+});
+
+test('LEARN-1 S2 item 6: a non-create tour opens the list, then follows the person to the record and its button', () => {
+  const archive = guide.document.tasks.find(
+    (candidate) =>
+      candidate.operationId === 'northstar.app:operation.legal_entity_archive',
+  )!;
+  const list = '/?surface=northstar.app%3Asurface.legal_entity_list';
+  const record = `/?surface=northstar.app%3Asurface.legal_entity_detail&record=r1`;
+  assert.deepEqual(
+    archive.steps.map((step) => step.kind),
+    ['open', 'open', 'press', 'approve', 'result'],
+  );
+  assert.equal(guideTourDestination(archive, 0, null), list);
+  // The record step never invents a record: the person stays where they are.
+  assert.equal(guideTourDestination(archive, 1, list), list);
+  assert.equal(guideTourDestination(archive, 2, record), record);
+  const state = { roleKey: 'admin', taskId: archive.taskId, step: 1 };
+  const opening = renderGuideTourBanner(archive, state, list);
+  assert.match(
+    opening,
+    /data-guide-tour-anchor="surface" data-guide-tour-target="northstar\.app:surface\.legal_entity_detail"/u,
+  );
+  assert.match(opening, /Open one from the list, and the tour follows you\./u);
+  const pressing = renderGuideTourBanner(
+    archive,
+    { ...state, step: 2 },
+    record,
+  );
+  assert.match(
+    pressing,
+    /data-guide-tour-anchor="action" data-guide-tour-target="northstar\.app:operation\.legal_entity_archive"/u,
+  );
 });
 
 test('BOOKS-PARTS-1: the guide of a new company teaches nothing of the books, which no page has', () => {

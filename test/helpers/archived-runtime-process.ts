@@ -98,7 +98,7 @@ interface LedgerRow {
  * presentations on one database never interleave. A killed test process
  * never restores, and a failed restore throws rather than retrying; both are
  * harmless because every caller uses its own throwaway container
- * (test/helpers/postgres.ts, withEphemeralPostgres).
+ * (test/helpers/postgres-container.ts, withEphemeralPostgres).
  *
  * Any packet that adds a migration passes through here unchanged.
  */

@@ -83,9 +83,12 @@ The last row is a fault that nobody was told of, so it has a control.
 
 **Limits**
 - **Between two jobs there is no order.** Receipts of 1 to 5 May are posted first; an issue of 2 May in a second job is then refused, and named.
+- **Two counts of one shelf in two jobs, or by hand, the later one first:** cured on main by COUNT-ORDER-1. The earlier one is refused and names the later count, so the piece leaves once; `bulk-stock-days` proves it for two jobs (AI-JOIN-1, second step). In the books a count is posted on the day of the yes, not on the moment it was counted.
 - **Adjustments and counts of a company that keeps its stock in the books cannot be posted by a job**: each is refused with "Nobody has read yet what this would book", since a person reads its figures first. That was so before and is not a matter of order. Transfers can.
 
-## For the owner: everything new in the database (migration `0410_bulk_jobs.sql`)
+## For the owner: everything new in the database (migration `0424_bulk_jobs.sql`)
+
+**Joined: the list that counts now is "FOR THE OWNER" in [AI-JOIN-1](AI-JOIN-1.md); this one stays as it was read.**
 
 Two new tables. No login can read or write them directly. No new login, role, permission or right on a table.
 
@@ -109,7 +112,7 @@ Fourteen functions can be called, thirteen by the pages and one by the worker. A
 | **new:** `bulk_job_company_stop` | for an owner of the business alone: stops one of them. What was done stays done |
 | `bulk_jobs_due` (worker only) | which jobs run, whose, in which company; not what they do. **Changed after the second read:** each time it also stops one job that was paused for 90 days, and empties one job whose time is over. **Changed after the third read:** and it pauses the jobs of whoever no longer works in the company |
 
-They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Four more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_left` (**new after the fourth read:** whether its person no longer works there), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over; **changed after the second read:** it also sets the 90 days when a job is paused). The number 0400 is provisional.
+They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Four more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_left` (**new after the fourth read:** whether its person no longer works there), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over; **changed after the second read:** it also sets the 90 days when a job is paused). The number was 0400; since AI-JOIN-1 it is 0411.
 
 ## WHAT OTHERS MAY USE
 

@@ -5,7 +5,7 @@
     {
       "name": "sched2b-paused-fresh",
       "claim": "A paused schedule never fires: only an active schedule's next occurrence is claimed.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "      WHERE (s.tenant_id, s.environment_id) = (t, e) AND s.state = 'active'\n",
       "replacement": "      WHERE (s.tenant_id, s.environment_id) = (t, e)\n",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "sched2b-paused-reclaim",
       "claim": "A lease that expires after its schedule was paused is skipped, never run again.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "    IF r.stop_on_expiry IS NOT NULL OR r.owner_ended OR r.schedule_state IN ('paused','suspended') THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "sched2b-a31-overlap",
       "claim": "Amendment 31: the next occurrence waits while the previous one is claimed.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "          WHERE (p.tenant_id, p.environment_id, p.schedule_id) = (t, e, s.schedule_id) AND p.state IN ('claimed','due'))\n",
       "replacement": "          WHERE false)\n",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "sched2b-run-out",
       "claim": "An exhausted rule still drains its waiting dates.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "    IF r.owner_ended OR r.schedule_state IN ('paused','suspended')\n",
       "replacement": "    IF r.schedule_state <> 'active'\n",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "sched2b-last-lease",
       "claim": "An exhausted rule reclaims an expired lease on its last date.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "    IF r.stop_on_expiry IS NOT NULL OR r.owner_ended OR r.schedule_state IN ('paused','suspended') THEN\n",
       "replacement": "    IF r.schedule_state <> 'active' THEN\n",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "sched2b-waiting-stale",
       "claim": "A waiting run cannot fire after becoming stale.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "       OR (r.stale_after IS NOT NULL AND decided > r.due_at + r.stale_after) THEN\n",
       "replacement": "       OR false THEN\n",
       "test": {
@@ -383,7 +383,7 @@
     {
       "name": "sched2b-waiting-claim",
       "claim": "A waiting run cannot overtake a claimed one.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "            AND (p.state = 'claimed' OR (p.state = 'due' AND p.occurrence_key < o.occurrence_key)))\n",
       "replacement": "            AND ((p.state = 'due' AND p.occurrence_key < o.occurrence_key)))\n",
       "test": {
@@ -401,7 +401,7 @@
     {
       "name": "sched2b-waiting-order",
       "claim": "Only the oldest waiting run can be claimed.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "            AND (p.state = 'claimed' OR (p.state = 'due' AND p.occurrence_key < o.occurrence_key)))\n",
       "replacement": "            AND p.state = 'claimed')\n",
       "test": {
@@ -419,7 +419,7 @@
     {
       "name": "sched2b-pause-resume",
       "claim": "Pausing a running lease precludes reclaim after resume.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "  UPDATE platform.schedule_occurrences o SET stop_on_expiry = 'paused'\n",
       "replacement": "  UPDATE platform.schedule_occurrences o SET stop_on_expiry = NULL\n",
       "test": {
@@ -473,7 +473,7 @@
     {
       "name": "sched2b-pause-waiting",
       "claim": "A pause action clears the waiting rows.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'paused', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.paused')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND o.state = 'due';\n",
       "replacement": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'paused', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.paused')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND false;\n",
       "test": {
@@ -491,7 +491,7 @@
     {
       "name": "sched2b-end-waiting",
       "claim": "A end action clears the waiting rows.",
-      "file": "db/migrations/0162_schedule_lifecycle.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'ended', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.ended')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND o.state = 'due';\n",
       "replacement": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'ended', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.ended')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND false;\n",
       "test": {

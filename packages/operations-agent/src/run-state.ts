@@ -73,6 +73,18 @@ export interface RunMoves {
   readonly recordTypeIds: readonly string[];
   readonly currency: string | null;
   readonly amount: string | null;
+  /** The operations it was, its record, and the amounts of that record that a
+   * limit went by (`AiDeed`). Absent in what was written before there were any. */
+  readonly steps?: readonly string[] | null;
+  /** Of which type each of them is, in the same order. */
+  readonly stepTypes?: readonly string[] | null;
+  readonly recordId?: string | null;
+  readonly by?: Readonly<
+    Record<
+      string,
+      { readonly currency: string; readonly amount: string } | null
+    >
+  > | null;
 }
 
 /** For each limit, up to which step of each run a yes has answered it. */
@@ -114,8 +126,15 @@ export type RunWaitFor =
       readonly deeds: number;
       readonly clears?: RunCleared;
     }
-  /** An answer or a deed of a person. */
-  | { readonly kind: 'person'; readonly taskId: string }
+  /**
+   * An answer or a deed of a person: of its own, or of another one that it
+   * asked (`run-asks.ts`), whose answer nobody else can give.
+   */
+  | {
+      readonly kind: 'person';
+      readonly taskId: string;
+      readonly who?: 'another';
+    }
   | { readonly kind: 'time' }
   | { readonly kind: 'happening'; readonly topic: string }
   | { readonly kind: 'helper'; readonly runId: string }
@@ -214,6 +233,8 @@ type OutsideEvent =
       readonly answer: 'yes' | 'no' | 'answered';
       /** For a yes or a no: the digest of the plan that was on the screen. */
       readonly plan: string | null;
+      /** When it was given, where the run hears of it only later. */
+      readonly givenAt?: number;
     })
   | (Base & { readonly kind: 'timeUp'; readonly waitId: string })
   | (Base & {
@@ -556,7 +577,14 @@ function fromOutside(
       if (wait.for.kind === 'yes' && wait.for.plan !== event.plan)
         refuse('otherPlan');
       if (['time', 'helper', 'chat'].includes(wait.for.kind)) refuse('badWait');
-      if (wait.until !== null && event.at >= wait.until) refuse('badWait');
+      const { givenAt = event.at } = event;
+      if (
+        event.givenAt !== undefined &&
+        (wait.for.kind !== 'person' || !(givenAt <= event.at))
+      )
+        refuse('badWait');
+      // In time is what was given in time, however late it is heard.
+      if (wait.until !== null && givenAt >= wait.until) refuse('badWait');
       return {
         ...endWait(event.waitId, event.answer),
         same: 0,
@@ -1016,6 +1044,8 @@ export interface RunStanding {
     | 'working'
     | 'needsYes'
     | 'waitsForPerson'
+    /** Somebody else was asked; its own person need do nothing. */
+    | 'waitsForAnother'
     | 'waitsForTime'
     | 'waitsForHelpers'
     | 'waitsForHappening'
@@ -1042,7 +1072,13 @@ export function runStanding(run: RunState): RunStanding {
     // What waits for a person is said first, also while other work goes on.
     if (waiting('yes')) return 'needsYes';
     if (!sleeping(run)) return 'working';
-    if (waiting('person')) return 'waitsForPerson';
+    if (
+      openWaits(run).some(
+        ({ for: it }) => it.kind === 'person' && it.who !== 'another',
+      )
+    )
+      return 'waitsForPerson';
+    if (waiting('person')) return 'waitsForAnother';
     if (waiting('helper')) return 'waitsForHelpers';
     if (waiting('happening')) return 'waitsForHappening';
     if (waiting('chat')) return 'waitsForChat';

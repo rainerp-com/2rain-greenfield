@@ -888,13 +888,20 @@ test('fixed assets and depreciation', async (t) => {
                currency_code, reverse_on, state) VALUES ($1,$2,$3,$4,'CAD','2026-04-07','due')`,
             [tenant, environment, a.id, cost],
           );
-          await writeEntry(
+          const undone = await writeEntry(
             a,
             'reversal',
             { civil: '2026-04-07' },
             null,
             { reversesEntryId: cost },
             cost,
+          );
+          // Done, as the run that posts it says (0154): nothing waits any more,
+          // so only the reversal in the books refuses this cost.
+          await admin.query(
+            `UPDATE platform.ledger_scheduled_reversals SET state='posted', reversal_entry_id=$4
+               WHERE (tenant_id, environment_id, company_id, original_entry_id) = ($1,$2,$3,$5)`,
+            [tenant, environment, a.id, undone, cost],
           );
           await assert.rejects(
             register(

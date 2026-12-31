@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "packet": "WEAR-1",
+  "entries": [
+    {
+      "name": "wear-half-is-half",
+      "claim": "Money: with half in the first year the first financial year takes exactly half of what the way gives in a year, whatever months it has left.",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "(div(year * k, 2 * half) - div(year * (k - 1), 2 * half))::bigint; END LOOP;",
+      "replacement": "(div(year * k, 24) - div(year * (k - 1), 24))::bigint; END LOOP;",
+      "test": {
+        "files": ["test/postgres/wear-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways.test.ts",
+          "name": "several hundred drawn wears are the same to the cent in SQL and in spread.ts",
+          "expected": "SQL and spread.ts differ"
+        },
+        {
+          "file": "test/postgres/wear-ways.test.ts",
+          "name": "half in the first year is half of a year in the financial year it is ready in",
+          "expected": "the first financial year is not half of a year"
+        },
+        {
+          "file": "test/postgres/wear-ways.test.ts",
+          "name": "the two examples worked out by hand",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "wear-sold-before-it-is-worn",
+      "claim": "Money: an asset whose wear runs past its life is not let go as if it were worn.",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "('platform.fixed_asset_dispose(uuid,uuid,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, north_star_internal.fixed_asset_last_month(a))$b$)",
+      "replacement": "('platform.fixed_asset_dispose(uuid,uuid,jsonb)', $a$least(k - 1, a.life_months)$a$, $b$least(k - 1, a.life_months + 0)$b$)",
+      "test": {
+        "files": ["test/postgres/wear-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways.test.ts",
+          "name": "sold after its six months more: the months of the half year count",
+          "expected": "an asset with half a year to wear was let go as if it were worn"
+        }
+      ]
+    },
+    {
+      "name": "wear-change-on-what-was-read",
+      "claim": "Money, once only: a yes changes only the months that were read; a month booked or a change made meanwhile refuses it.",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "  IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'wearSeen') THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/wear-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways.test.ts",
+          "name": "a month booked between the reading and the yes: the yes changes nothing",
+          "expected": "a yes to other months was taken"
+        }
+      ]
+    },
+    {
+      "name": "wear-booked-change-stays",
+      "claim": "Money: a change under which a month is booked is not taken back.",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "    IF k > gone.from_period THEN RAISE",
+      "replacement": "    IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/wear-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways.test.ts",
+          "name": "a change is taken back while no month is booked under it, and gives what was before to the cent",
+          "expected": "a change with a booked month was taken back"
+        }
+      ]
+    },
+    {
+      "name": "wear-own-equipment-as-read",
+      "claim": "Money: a piece of stock becomes equipment with the way and the months that were read, or not at all.",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "      'wears',CASE WHEN life IS NOT NULL THEN",
+      "replacement": "      'wears',CASE WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/wear-ways-own-equipment.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways-own-equipment.test.ts",
+          "name": "with one, the way and every month are read before the yes, and kept",
+          "expected": "with the wear above"
+        },
+        {
+          "file": "test/postgres/wear-ways-own-equipment.test.ts",
+          "name": "another way chosen between the reading and the yes: it is read again",
+          "expected": "it became equipment that wears another way than was read"
+        },
+        {
+          "file": "test/postgres/wear-ways-own-equipment.test.ts",
+          "name": "a life too short for the half year is refused in words",
+          "expected": "needs a useful life of 12 months or more"
+        }
+      ]
+    },
+    {
+      "name": "wear-plan-needs-the-right",
+      "claim": "Permissions, company separation: how equipment wears and what it would become is told only to who may set up assets in that company.",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "$b$  ELSIF kind IN ('wearAsked', 'wear') THEN\n    PERFORM north_star_internal.fixed_asset_require(company, 'assets_configure');",
+      "replacement": "$b$  ELSIF kind IN ('wearAsked', 'wear') THEN",
+      "test": {
+        "files": ["test/postgres/wear-ways-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways-button.test.ts",
+          "name": "the other company: not one of its accounts, and no word of it",
+          "expected": "who may only book wear was told how to change it"
+        }
+      ]
+    },
+    {
+      "name": "wear-before-is-the-same",
+      "claim": "Money: an asset set up before there was a choice wears the same amount in every month, to the cent.",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "SELECT array_agg(north_star_internal.fixed_asset_straight_line(value - residual, months, k) ORDER BY k)",
+      "replacement": "SELECT array_agg((value - residual) * k / months - (value - residual) * (k - 1) / months ORDER BY k)",
+      "test": {
+        "files": ["test/postgres/wear-ways-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/wear-ways-before.test.ts",
+          "name": "assets of before the ways of wear",
+          "expected": "an asset of before wears another amount"
+        }
+      ]
+    }
+  ]
+}

@@ -147,7 +147,7 @@
         {
           "file": "test/performance/page-budget.test.ts",
           "name": "SPEED-1 page budget, frozen design: each page and task step stays within its database work ceilings",
-          "expected": "purchase order detail: statements 39 exceeds 38"
+          "expected": "sales order detail: statements 57 exceeds 56"
         }
       ]
     },

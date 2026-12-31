@@ -1,4 +1,4 @@
-// postgres-suite: postgres-452 (estimate 120 s)
+// postgres-suite: postgres-452 (estimate 125 s)
 /**
  * COUNT-BOOKS-1: scrap and damage, by a stock document with a reason, in a
  * company that keeps its stock in the books; units followed by serial number,
@@ -11,6 +11,7 @@ import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { salesOrder } from '../agent/arrange.js';
 import { countBooks } from '../helpers/count-books-world.js';
+import { countOrder } from '../helpers/count-order-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
 import {
@@ -282,6 +283,51 @@ test(
             assert.deepEqual(await c.balances(), before);
             await c.post(await c.adjustment([{ item: seal, quantity: '-1' }]));
             await p.agrees('after the one that was free');
+          },
+        );
+
+        await t.test(
+          'COUNT-ORDER-2: written off by hand, then the count posted',
+          async () => {
+            const o = countOrder(w.pool, w.f.storage, c, w.location);
+            const item = await p.newItem();
+            await p.receive(item, [['20', '10']]);
+            const before = await c.balances();
+            /** What the accounts changed by: one piece at 10.00 left, once. */
+            const leftOnce = async () => {
+              await p.agrees('after the piece that is gone');
+              const now = await c.balances();
+              assert.deepEqual(
+                [
+                  now.stock - before.stock,
+                  now.differences - before.differences,
+                ],
+                [-1000, 1000],
+              );
+            };
+            const count = await c.counting([{ item, physical: '19' }]);
+            const step = await c.review(count);
+            const scrap = await c.adjustment([{ item, quantity: '-1' }]);
+            await c.post(scrap);
+            const refused = await o.outcome(step);
+            assert.equal(refused.code, 'INVENTORY_COUNT_EXPECTED_STALE');
+            assert.match(
+              refused.words,
+              /^Stock was written off, added, moved to or from another of your companies, or became your own equipment here after it was counted: line 1\. Line 1, .*taken out by an adjustment, 1 EA \(.+\)\. .*press Return to counting\./u,
+            );
+            await leftOnce();
+            // Read again without counting: refused, and what moved is named.
+            const back = await o.reopen(step);
+            const again = await o.reviewing(back);
+            assert.equal(again.code, 'INVENTORY_COUNT_EXPECTED_STALE');
+            assert.match(
+              again.words,
+              /^Stock moved here after it was counted/u,
+            );
+            await c.enterAgain(count.lines[0]!, '19');
+            await o.post(await c.review(back));
+            assert.equal(await o.onHand(item), '19');
+            await leftOnce();
           },
         );
       },

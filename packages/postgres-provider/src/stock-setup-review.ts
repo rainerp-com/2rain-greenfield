@@ -1,5 +1,8 @@
 import type { Pool, PoolClient } from 'pg';
-import { publishedPostingRoles } from '../../customization/src/published-posting-requirements.js';
+import {
+  publishedPostingRoles,
+  STOCK_ACCOUNTS_ONLY,
+} from '../../customization/src/published-posting-requirements.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -7,6 +10,7 @@ import {
 import {
   authorisedStockBooksSource,
   previewStockBooksChoices,
+  type FirstStock,
   type StockBooksSource,
 } from './published-stock-books-choices.js';
 import type { StockBooksFactsRead } from './published-stock-books-facts.js';
@@ -198,6 +202,69 @@ export async function namedStockActions(
   );
 }
 
+/**
+ * FIRST-STOCK-1: the choice of a company whose design has no stock action yet:
+ * the accounts now, the action once there is one. What gives stock its first
+ * cost is then the count of opening stock.
+ */
+export const ACCOUNTS_ONLY_ACTION: StockAction = Object.freeze({
+  operationId: STOCK_ACCOUNTS_ONLY,
+  label: 'Only the accounts, no stock action yet',
+});
+
+const STOCK_MOVED =
+  'Stock has moved in this company already, so it can no longer be kept in the books. Nothing was changed. The accounts are chosen before the first count, arrival or adjustment.';
+const OPENING_CLOSED =
+  'Bringing opening stock into the books is not open here yet, so the accounts cannot be chosen before a stock action is live. Nothing was changed. The owner can ask whoever set this system up to open it.';
+
+/** The choices of a company: the accounts alone only while it has none. */
+export function stockSetupChoices(
+  actions: readonly StockAction[],
+  read: StockBooksFactsRead,
+  first: FirstStock | undefined,
+): readonly StockAction[] {
+  return read.kind === 'facts' &&
+    !read.facts.enrolment &&
+    first?.moved === false &&
+    first.open.includes('openingStock')
+    ? [...actions, ACCOUNTS_ONLY_ACTION]
+    : actions;
+}
+
+/** What cannot be undone, and what comes next, before the yes. */
+export function firstStockNotice(
+  accountsOnly: boolean,
+  first: FirstStock | undefined,
+): string {
+  const closed = [
+    ['openingStock', 'opening stock'],
+    ['stockDifferences', 'counts with a difference, scrap and damage'],
+    ['stockTransfers', 'moving stock between places by hand'],
+  ]
+    .filter(([kind]) => first && !first.open.includes(kind!))
+    .map(([, words]) => words!);
+  return [
+    'This cannot be undone. From now on every movement of stock in this company is booked. Neither of the two accounts can be changed later, and keeping stock in the books cannot be switched off.',
+    'Choose the stock accounts before you enter what you have: stock that moved before can never be put in the books.',
+    'A stock action of your design that takes or receives pieces without a cost is refused in this company from then on, and it cannot be switched to “with cost” later: its record type has to be made again.',
+    ...(first?.day
+      ? [
+          `Opening stock is booked on ${first.day}, the day before your books start. ${first.closed ? 'That day is closed now, so open that month again first' : 'If the month of that day is closed, open it again first'}: until then opening stock is refused. An ordinary count would work, but it books the goods as a stock difference, so as profit.`,
+        ]
+      : []),
+    ...(accountsOnly
+      ? [
+          'Next, enter what lies on your shelves as a stock count of the type “Opening inventory”: it asks what each item cost. Once a record type brings goods in at a cost, come back here and enable its action with the same accounts.',
+        ]
+      : []),
+    ...(closed.length
+      ? [
+          `Not open here yet: ${closed.join('; ')}. After your yes these are refused in this company until whoever set this system up opens them.`,
+        ]
+      : []),
+  ].join(' ');
+}
+
 /** STOCK-BOOKS-CARRY-2: the actions nobody has enabled for this release yet
  * come first; each group keeps its order by name. */
 export function needingSetupFirst(
@@ -354,10 +421,24 @@ export async function prepareStockSetup(
 ): Promise<
   | (Extract<StockSetupReview, { kind: 'reviewed' }> & {
       readonly action: StockAction;
+      /** Said before the yes that puts the stock of a company in its books. */
+      readonly notice?: string;
     })
   | StockSetupRefusal
 > {
-  const actions = await namedStockActions(source, ask.releaseId);
+  const facts = await source.facts({
+    companyId: ask.companyId,
+    releaseId: ask.releaseId,
+    operationId: '',
+  });
+  const first = await source.firstStock?.();
+  if (facts.kind === 'facts' && !facts.facts.enrolment && first?.moved)
+    return refused(STOCK_MOVED);
+  const actions = stockSetupChoices(
+    await namedStockActions(source, ask.releaseId),
+    facts,
+    first,
+  );
   const named = actions.filter(
     (a) => a.label.toLowerCase() === ask.action.toLowerCase(),
   );
@@ -367,7 +448,9 @@ export async function prepareStockSetup(
         ? `Two stock actions are named ${ask.action}. Rename one in the design first.`
         : actions.length
           ? `Choose one of these stock actions: ${actions.map((a) => a.label).join(', ')}.`
-          : 'This design has no stock action that posts to accounts.',
+          : facts.kind === 'facts' && !facts.facts.enrolment && first
+            ? OPENING_CLOSED
+            : 'This design has no stock action that posts to accounts.',
     );
   const action = named[0]!;
   const chosen = (await source.chosen?.()) ?? [];
@@ -402,7 +485,16 @@ export async function prepareStockSetup(
     operationId: action.operationId,
     accounts,
   });
-  return review.kind === 'reviewed' ? { ...review, action } : review;
+  return review.kind === 'reviewed'
+    ? {
+        ...review,
+        action,
+        ...(facts.kind === 'facts' &&
+          !facts.facts.enrolment && {
+            notice: firstStockNotice(action === ACCOUNTS_ONLY_ACTION, first),
+          }),
+      }
+    : review;
 }
 
 /** One action input bound to an operation argument. */
@@ -436,6 +528,12 @@ export type TaskInputReview =
         readonly summary: string;
         readonly columns: readonly string[];
         readonly rows: readonly (readonly string[])[];
+      };
+      /** CURRENCY-1: the amount the act books on a day, for what it is worth at home. */
+      readonly books?: {
+        readonly currency: string;
+        readonly amount: string;
+        readonly day: string;
       };
     }
   | StockSetupRefusal;
@@ -544,16 +642,18 @@ export function stockSetupTaskInputReview(pool: Pool) {
       const input = inputOf?.get('operationId');
       if (!input) return null;
       const releaseId = view.release.releaseId.toLowerCase();
-      const actions = await inTransaction(view, company, async (_, source) =>
-        needingSetupFirst(
-          await namedStockActions(source, releaseId),
-          await source.facts({
-            companyId: company.toLowerCase(),
-            releaseId,
-            operationId: '',
-          }),
-        ),
-      ).catch(() => []);
+      const actions = await inTransaction(view, company, async (_, source) => {
+        const facts = await source.facts({
+          companyId: company.toLowerCase(),
+          releaseId,
+          operationId: '',
+        });
+        return stockSetupChoices(
+          needingSetupFirst(await namedStockActions(source, releaseId), facts),
+          facts,
+          await source.firstStock?.(),
+        );
+      }).catch(() => []);
       return { [input]: actions.map((a) => a.label) };
     },
     async review(
@@ -603,11 +703,19 @@ export function stockSetupTaskInputReview(pool: Pool) {
             : '';
         shown[input] = shownAccount(slot);
       }
-      const notice = costsOffered(
-        (view.projections.operation.payload as { operations?: unknown } | null)
-          ?.operations,
-        prepared.action.operationId,
-      );
+      const notice = [
+        prepared.notice,
+        costsOffered(
+          (
+            view.projections.operation.payload as {
+              operations?: unknown;
+            } | null
+          )?.operations,
+          prepared.action.operationId,
+        ),
+      ]
+        .filter(Boolean)
+        .join(' ');
       return {
         kind: 'reviewed',
         inputs: bound,

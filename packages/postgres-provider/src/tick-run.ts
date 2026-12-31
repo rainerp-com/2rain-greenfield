@@ -19,6 +19,7 @@ import {
   buttonEntry,
   STEP_CATALOG,
 } from '../../canonical-model/src/step-catalog.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { type CompiledTickAction } from '../../canonical-model/src/tick-actions.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
@@ -33,11 +34,13 @@ import {
   SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
+  type StepAnswersGiven,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { figuresDigest } from '../../runtime/src/step-actions.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import {
   operationOf,
+  standsForRow,
   TickFiguresChanged,
   TickRefusal,
   TickRowsLeft,
@@ -69,6 +72,7 @@ type Operations = Pick<
   | 'invoke'
   | 'prepareIssueConfirmation'
   | 'previewFollows'
+  | 'previewRuleWorth'
   | 'previewTaskEligibility'
   | 'mayTouchRecord'
 >;
@@ -94,6 +98,8 @@ export interface TickRequest {
   readonly beforeMove: (
     operationId: string,
     row: TickedRow,
+    /** CURRENCY-1: what the step fills in for this row. */
+    answers?: StepAnswersGiven,
   ) => Promise<readonly string[]>;
 }
 
@@ -233,18 +239,27 @@ export function tickRun(
       (op) => op.operationId === operationId && op.lifecycle === 'active',
     );
 
-  /** The input the row's own button sends; an issue sends its review's. */
-  const inputOf = (
+  /** What the action asks, as it was answered for this row. */
+  const askedOf = (
     action: CompiledTickAction,
     row: TickedRow,
     answers: TickAnswers,
-  ): Record<string, ImmutableJsonValue> => {
-    const asked = Object.fromEntries(
+  ): Record<string, ImmutableJsonValue> =>
+    Object.fromEntries(
       action.asks.flatMap(({ fieldId, per }) => {
         const from = per === 'row' ? row.answers : answers.once;
         return Object.hasOwn(from, fieldId) ? [[fieldId, from[fieldId]!]] : [];
       }),
     );
+  /** The input the row's own button sends; an issue sends its review's. */
+  const inputOf = (
+    action: CompiledTickAction,
+    row: TickedRow,
+    answers: TickAnswers,
+    /** CURRENCY-1: what a posting rule books at home, as `first` says it. */
+    worth: string | null = null,
+  ): Record<string, ImmutableJsonValue> => {
+    const asked = askedOf(action, row, answers);
     const entry = STEP_CATALOG[action.kind];
     return {
       recordId: row.recordId,
@@ -256,6 +271,7 @@ export function tickRun(
         : Object.keys(asked).length
           ? { arguments: asked }
           : {}),
+      ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
     };
   };
   const requestOf = (
@@ -290,6 +306,8 @@ export function tickRun(
         readonly sentences: readonly string[];
         /** Of the move itself; an error stands for what could not be read. */
         readonly first?: readonly string[] | Error;
+        /** CURRENCY-1: of it, what the writer compares with what it books. */
+        readonly worth?: string;
       }
     >();
     if (STEP_CATALOG[action.kind].posts) return found;
@@ -298,13 +316,24 @@ export function tickRun(
       const operationId = operationOf(action, row.entityId);
       const definition = operationId && definitionOf(view, operationId);
       if (!definition) continue;
+      const asked = askedOf(action, row, answers);
+      const worth =
+        action.kind === 'move'
+          ? await operations.previewRuleWorth(
+              own,
+              operationId,
+              row.recordId,
+              company,
+              asked,
+            )
+          : null;
       const told = await operations
         .previewFollows(
           own,
           requestOf(
             own,
             operationId,
-            inputOf(action, row, answers),
+            inputOf(action, row, answers, worth),
             randomUUID(),
             definition.confirmation === 'humanRequired',
           ),
@@ -312,16 +341,22 @@ export function tickRun(
         )
         // It cannot be done: the row itself then says why.
         .catch(() => null);
-      const first =
+      const words =
         action.kind === 'move'
-          ? await beforeMove(operationId, row).catch((error: unknown) =>
+          ? await beforeMove(operationId, row, asked).catch((error: unknown) =>
               error instanceof Error ? error : new Error(String(error)),
             )
           : undefined;
+      // What the yes is bound to is said, also where it changed in between.
+      const first =
+        worth === null || !words || words instanceof Error
+          ? words
+          : [...new Set([...words, worth])];
       if (told || first)
         found.set(row.recordId, {
           ...(told ?? { sentences: [] }),
           ...(first && { first }),
+          ...(worth !== null && { worth }),
         });
     }
     return found;
@@ -376,7 +411,14 @@ export function tickRun(
                       )
                     ).review
                   : null;
-                const input = review?.input ?? inputOf(action, row, answers);
+                const input =
+                  review?.input ??
+                  inputOf(
+                    action,
+                    row,
+                    answers,
+                    follows.get(row.recordId)?.worth,
+                  );
                 // What the review was made of is what the person read, or it is
                 // read again: nothing held the row between the two.
                 if (
@@ -489,7 +531,7 @@ export function tickRun(
                   AND ${entity!.legalEntity ? `x.${storage.company(entity!)} = $1::uuid` : '$1::uuid IS NOT DISTINCT FROM $1::uuid'}
                   AND x.${storage.archived(entity!)} IS NULL
                   AND x.${storage.id(entity!)} = ANY($2::uuid[])`,
-              [company, own.map(({ recordId }) => recordId)],
+              [company, [...new Set(own.map(standsForRow))]],
             );
             for (const { id, revision } of read)
               found.set(`${entity!.entityId} ${id}`, revision);
@@ -499,8 +541,8 @@ export function tickRun(
       },
     );
     const left = rows.filter(
-      ({ entityId, recordId, revision }) =>
-        now.get(`${entityId} ${recordId}`) !== revision,
+      ({ entityId, revision, ...row }) =>
+        now.get(`${entityId} ${standsForRow(row)}`) !== revision,
     );
     if (left.length) throw new TickRowsLeft(left.map((row) => row.recordId));
   };
@@ -633,7 +675,10 @@ export function tickRun(
   /** Rows this person may do something about. The others are not told of. */
   const own = async (
     { view, company, action }: Pick<TickRequest, 'view' | 'company' | 'action'>,
-    rows: readonly Pick<TickedRow, 'entityId' | 'recordId' | 'rowId'>[],
+    rows: readonly Pick<
+      TickedRow,
+      'entityId' | 'recordId' | 'rowId' | 'stands'
+    >[],
   ): Promise<ReadonlySet<string>> => {
     const allowed = await mayOn(view, company, action);
     const found = new Set<string>();
@@ -653,7 +698,7 @@ export function tickRun(
         (await operations.mayTouchRecord(
           view as OperationView,
           entityId,
-          recordId,
+          standsForRow(row),
         ))
       )
         found.add(recordId);
@@ -1051,15 +1096,17 @@ export function tickRun(
         company,
         action,
       }: Pick<TickRequest, 'view' | 'company' | 'action'>,
-      row: Pick<TickedRow, 'entityId' | 'recordId'>,
+      row: Pick<TickedRow, 'entityId' | 'recordId' | 'rowId' | 'stands'>,
     ): Promise<string | null> => {
       const papers = papersOf(action);
       if (papers) return papers.called?.({ view, company }, row) ?? null;
       return (
         engines.of(action.kind)?.called?.(view, {
-          ...row,
+          entityId: row.entityId,
+          recordId: standsForRow(row),
           company,
-          rowId: null,
+          // Only a row that is itself the thing: the others are known by their record.
+          rowId: row.stands === undefined ? null : row.recordId,
         }) ?? null
       );
     },
@@ -1078,7 +1125,10 @@ export function tickRun(
       view: RequestRuntimeView,
       company: string | null,
       action: CompiledTickAction,
-      rows: readonly Pick<TickedRow, 'entityId' | 'recordId' | 'rowId'>[],
+      rows: readonly Pick<
+        TickedRow,
+        'entityId' | 'recordId' | 'rowId' | 'stands'
+      >[],
     ): Promise<ReadonlyMap<string, TickStart | TickRefused>> => {
       const found = new Map<string, TickStart | TickRefused>();
       if (!action.asks.some(({ own }) => own)) return found;

@@ -39,8 +39,10 @@ export async function finishWorld(
 export async function finishSteps<W extends PartForRecordWorld>(
   w: W,
   pool: Pool,
+  /** What is enabled first, where the design receives nothing as Arrivals. */
+  first?: readonly string[],
 ) {
-  const b = await partForRecordBooks(w, pool);
+  const b = await partForRecordBooks(w, pool, first);
   await b.books.enable(IDS.finish);
   await b.books.enable(IDS.undoFinish);
   await b.books.enable(STOCK.returnOperationId);

@@ -22,6 +22,7 @@ import {
   bindLineTotals,
   currencyBindingOf,
   derivedOperandIds,
+  termReadsToday,
   isBookedTimeRollup,
   isMadeRollup,
   isTimeEntryRollup,
@@ -142,6 +143,23 @@ const countsWhatWasMade = (figures: WorkedFigures, fieldId: string): boolean =>
       (total.aggregandTotal !== undefined &&
         isMadeRollup(total.aggregandTotal)),
   );
+
+/** FORMULAS-1: what asks TODAY, itself or through a figure it reads. */
+const asksToday = (
+  figures: WorkedFigures,
+  fieldId: string,
+  seen: ReadonlySet<string> = new Set(),
+): boolean => {
+  const one = figures.derivedTotals?.find((total) => total.fieldId === fieldId);
+  return (
+    one !== undefined &&
+    !seen.has(fieldId) &&
+    (termReadsToday(one.expression) ||
+      [...derivedOperandIds(one.expression)].some((id) =>
+        asksToday(figures, id, new Set([...seen, fieldId])),
+      ))
+  );
+};
 
 /** The declared decimals of a total of this get; null for no total of it. */
 export const workedScale = (
@@ -392,6 +410,8 @@ export function workedRefusal(
   if (problem) return problem;
   if (countsClockedTime(figures, fieldId))
     return 'clocked time cannot be printed yet, because a paper could not tell later whether it changed.';
+  if (asksToday(figures, fieldId))
+    return 'a figure that asks TODAY cannot be printed, because a paper could not tell later whether it changed.';
   if (countsWhatWasMade(figures, fieldId))
     return 'what a button made or billed cannot be printed yet, because a paper could not tell later whether it changed.';
   if (total)

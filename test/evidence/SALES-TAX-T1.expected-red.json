@@ -424,7 +424,7 @@
     {
       "name": "t1-tax-account-changed",
       "claim": "A tax account somebody else chose is not replaced unseen.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "IF prior_tax.account_code IS DISTINCT FROM nullif(args->>'expectedTaxAccount', '') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -441,7 +441,7 @@
     {
       "name": "t1-tax-account-kind",
       "claim": "Put account chooses for the two tax roles only.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "IF kind_id <> tax_role THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -458,7 +458,7 @@
     {
       "name": "t1-tax-account-active",
       "claim": "A switched-off account is never the one for a tax.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "IF args->>'active' <> 'yes' THEN RAISE EXCEPTION 'ledger.taxAccountInactive'; END IF;",
       "replacement": "",
       "test": {
@@ -475,7 +475,7 @@
     {
       "name": "t1-tax-account-known-tax",
       "claim": "An account is chosen for a tax that is in the list, and the refusal says so.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "RAISE EXCEPTION 'ledger.taxUnknown'; END IF;",
       "replacement": "NULL; END IF;",
       "test": {

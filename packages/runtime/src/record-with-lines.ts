@@ -27,6 +27,9 @@ export interface GivenRecord {
   readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
   /** By link ID: the record's ID, or its name or code. */
   readonly links?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** Of these, the IDs that the design is to write itself, as it would today
+   * (COPY-RECORD-1): the given one is only told beside it, and never written. */
+  readonly anew?: readonly string[];
 }
 export interface GivenLines {
   /** The record type of these lines. */
@@ -55,9 +58,16 @@ export interface GivenPlace {
   /** From 1, as given; null: the record itself. */
   readonly line: number | null;
   readonly column: string | null;
+  /** The same for whoever asks again without it (COPY-RECORD-1): the record
+   * type, and the field or link of that column. Never shown. */
+  readonly entityId?: string;
+  readonly columnId?: string;
 }
 export interface GivenDoubt extends GivenPlace {
   readonly reason: string;
+  /** Not a wrong value but one this person may not give, or not so low: the
+   * design's own would do. */
+  readonly ownWouldDo?: true;
 }
 /** What was given, and what this company's design makes of it. */
 export interface GivenDifference extends GivenPlace {
@@ -98,6 +108,12 @@ export interface RecordWithLinesReady {
   }[];
   readonly differs: readonly GivenDifference[];
   readonly filled: readonly GivenFilled[];
+  /** Given values the design would fill in by itself, and finds nothing for
+   * today: they stand on what was given alone. */
+  readonly unfound: readonly GivenPlace[];
+  /** Everything asked `anew`. `empty`: the design wrote nothing there that this
+   * person may see, and the two are never told apart. */
+  readonly anew: readonly (GivenPlace & { readonly empty?: true })[];
 }
 export interface RecordWithLinesThere {
   readonly status: 'there';
@@ -198,7 +214,15 @@ export interface RecordWithLinesGateway {
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
     seen: string | RecordWithLinesJob,
+    /** Asked of what was really written, before it is kept: false undoes it. */
+    agrees?: (now: RecordWithLinesReady) => boolean,
   ): Promise<RecordWithLinesMade>;
+  /** What this person's own key made here already, or null. It makes nothing
+   * and looks at nothing else. */
+  made(
+    view: RequestRuntimeView,
+    request: Pick<RecordWithLinesRequest, 'entityId' | 'company' | 'key'>,
+  ): Promise<RecordWithLinesThere | null>;
 }
 
 /** "Line 17 of Parts, Quantity: …", for whoever has no page of its own. */
@@ -234,7 +258,7 @@ export const thereWords = ({
   ].join(' ');
 
 /** Each run of line numbers once: "2, 5 to 9". */
-const numbersWords = (lines: readonly number[]): string => {
+export const linesWords = (lines: readonly number[]): string => {
   const runs: [number, number][] = [];
   for (const line of lines) {
     const last = runs.at(-1);
@@ -260,7 +284,7 @@ export const filledWords = ({
   }
   return [...columns.values()].map(({ at, lines }) =>
     lines.length
-      ? `${at.column ?? ''} (${at.kind ?? ''} ${numbersWords(lines)})`
+      ? `${at.column ?? ''} (${at.kind ?? ''} ${linesWords(lines)})`
       : (at.column ?? ''),
   );
 };

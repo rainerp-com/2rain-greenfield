@@ -23,6 +23,7 @@ import {
   approvalAmountSentence,
   approvalOtherStepSentence,
   approvalReadSentence,
+  type ApprovalStepTold,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from './record-approvals.js';
@@ -191,6 +192,80 @@ export function groupedAmount(value: string): string {
   return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${fraction}`;
 }
 
+/** APPROVAL-STEPS-1: said instead of what a step goes by. */
+export const STEP_NOT_SHOWN = 'This step goes by something you may not see.';
+/** Of a request that was asked before the approval took another form. */
+const STEP_OTHER_FORM =
+  'Not shown: the approval goes by something else since this was asked.';
+const shownValues = (
+  values: readonly { readonly label: string; readonly shown: string }[] = [],
+) => values.map(({ label, shown }) => `${label}: ${shown}`).join('; ');
+
+/** Why a step is asked, or why it is not, with what it goes by. */
+export function stepBecause({
+  hidden,
+  because,
+  words,
+  values,
+  unknown,
+  only,
+}: Pick<
+  ApprovalStepTold,
+  'because' | 'hidden' | 'only' | 'unknown' | 'values' | 'words'
+>): string {
+  if (hidden) return STEP_NOT_SHOWN;
+  if (because === 'always' || !words) return 'Always';
+  const now = shownValues(values);
+  const stays = only ? ' This yes stays when something else changes.' : '';
+  switch (because) {
+    case 'unknown':
+      return `When ${words}. That cannot be told, so it is asked: ${(unknown ?? []).join('; ')}.`;
+    case 'not':
+      return `When ${words}. Now ${now}.`;
+    default:
+      return `When ${words}. Now ${now}.${stays}`;
+  }
+}
+
+const day = (at: string | undefined) => (at ? `, ${at.slice(0, 10)}` : '');
+/** Where a step stands, in words. */
+export function stepStanding(step: ApprovalStepTold): string {
+  const by = `${step.by ?? 'somebody'}${day(step.at)}`;
+  switch (step.state) {
+    case 'yes':
+      return `Yes: ${by}`;
+    case 'waits':
+      return step.nobody
+        ? 'Asked now. Nobody can answer it now'
+        : `Asked now${step.deciders?.length ? `: ${step.deciders.join(' or ')}` : ''}`;
+    case 'sentBack':
+      return `Sent back: ${by}${step.reason ? `. ${step.reason}` : ''}`;
+    case 'lapsed':
+      return `The yes of ${by} no longer counts. Somebody who may approve gives it again`;
+    case 'askAgain':
+      return 'Has to be asked again: something it covers changed';
+    case 'toAsk':
+      return 'Not asked yet';
+    case 'next':
+      return 'Comes after the one before';
+    case 'notNeeded':
+      return 'Not needed';
+    default:
+      return '';
+  }
+}
+
+/** The table of all steps, the same wherever it is told. */
+export const approvalStepsTable = (steps: readonly ApprovalStepTold[]) => ({
+  columns: ['Step', 'Who says yes', 'When it is asked', 'Now'],
+  rows: steps.map((step) => [
+    `${String(step.step)}${steps.some((one) => one !== step && one.round === step.round) ? ', at the same time as another' : ''}`,
+    step.who ?? 'The owner',
+    stepBecause(step),
+    stepStanding(step),
+  ]),
+});
+
 /* BILL-CONTROL-1: the lines of a record that are above their limit, each with
  * both figures, in the same words wherever they are told: on the record, before
  * the action that waits for them, and to whoever lets them through. */
@@ -344,9 +419,11 @@ export function approvalFactRows(
                     value:
                       request.amountUnread === 'missing'
                         ? 'The amount is missing.'
-                        : request.amountUnread
-                          ? 'Not shown: it could not be read just now.'
-                          : 'Not shown: you may not see it.',
+                        : request.amountUnread === 'otherForm'
+                          ? STEP_OTHER_FORM
+                          : request.amountUnread
+                            ? 'Not shown: it could not be read just now.'
+                            : 'Not shown: you may not see it.',
                     mark: { name: 'data-approval-amount-hidden' },
                   }
                 : {
@@ -361,6 +438,24 @@ export function approvalFactRows(
                 label: 'Changed since',
                 value: `Approved at ${groupedAmount(amountStep.amount ?? '')}, now ${amountNow.amount === null ? 'without an amount' : groupedAmount(amountNow.amount)}. Ask for the approval again before a bill or an order is made from this.`,
                 mark: { name: 'data-approval-amount-now' },
+              },
+            ]
+          : []),
+        // APPROVAL-STEPS-1: why this step is asked, with what it goes by.
+        ...(amountStep.inOrder
+          ? [
+              {
+                label: 'Why this is asked',
+                value:
+                  request.amountUnread === 'otherForm'
+                    ? STEP_OTHER_FORM
+                    : stepBecause({
+                        ...amountStep,
+                        ...(request.amountHidden
+                          ? { hidden: true as const }
+                          : {}),
+                      }),
+                mark: { name: 'data-approval-step-because' },
               },
             ]
           : []),

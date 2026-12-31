@@ -267,7 +267,7 @@ const corrections: Step = {
       slotId: SLOT,
     }),
 };
-const orderDates: Step = {
+export const orderDates: Step = {
   name: 'The order has dates of its own',
   draft: () =>
     set(

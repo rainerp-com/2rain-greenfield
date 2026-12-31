@@ -212,7 +212,10 @@ export function companyMoveEngines({
     thing: StepThing,
     answers: StepAnswers,
     search: StepAnswers,
-  ): Promise<StepAsking> => {
+  ): Promise<StepAsking | StepRefused> => {
+    const sentence = await moves.lacks(view);
+    if (sentence !== null)
+      return { kind: 'refused', reason: 'refused', sentence };
     const [item, place] = [typeOf(view, 'item'), typeOf(view, 'location')];
     const own = await moves.companies(view);
     const starts = {

@@ -1,0 +1,13 @@
+{
+  "packet": "PARTNER-CODES-1",
+  "rationale": {
+    "unobserved": "PARTNER-CODES-1 adds partnerCodes, the record types whose rows are the codes a partner uses. No first-party package declares it, so the coverage packages do not observe it. partnerCodeRefusal is its one check, called by Customize apply and the compiler; test/unit/declare-partner-codes-customize.test.ts observes it present, absent, changed and refused, with and without the words, and test/postgres/partner-codes.test.ts what it does on PostgreSQL. partner on a step of a printed place says whose code is printed: linkedPlaceRefusal is its one check, called by the compiler and the reader of papers; test/postgres/partner-codes-clicks.test.ts observes what is printed with it, without it and without the right."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].columns[].via[].partner.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].lines.columns[].via[].partner.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].via[].partner.$presence",
+    "authoredLanguage:$.partnerCodes.$presence",
+    "authoredLanguage:$.partnerCodes[].wordsFieldId.$presence"
+  ]
+}

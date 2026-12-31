@@ -3,6 +3,7 @@ import {
   BANK_CAPABILITY_IDS,
   bankArgumentsFromPage,
 } from '../../canonical-model/src/ledger-bank.js';
+import { dayText } from '../../canonical-model/src/day-text.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -80,8 +81,10 @@ const paymentKey = (line: {
   (line.lineNumber === 1 ? '' : ':' + String(line.lineNumber));
 const payments = (count: number) =>
   `${String(count)} payment${count === 1 ? '' : 's'}`;
+const calledPayment = (p: WaitingPayment) =>
+  p.number ?? p.reference?.replaceAll('_', ' ') ?? 'Payment';
 const shownPayment = (p: WaitingPayment) =>
-  `${p.number ?? p.reference?.replaceAll('_', ' ') ?? 'Payment'} · ${p.date} · ${p.currency} ${bankDecimal(p.amount, p.minorUnit)}`;
+  `${calledPayment(p)} · ${p.date} · ${p.currency} ${bankDecimal(p.amount, p.minorUnit)}`;
 
 /** Whether what waits to be banked is what undeposited funds holds. */
 export function waitingWords(review: DepositReview): string {
@@ -134,6 +137,8 @@ export function reviewDeposit(
       readonly receipts: string;
       readonly bank: string;
       readonly total: string;
+      readonly currency: string;
+      readonly amount: string;
     } {
   const waiting = new Map(review.waiting.map((p) => [paymentKey(p), p]));
   const chosen: WaitingPayment[] = [];
@@ -176,6 +181,8 @@ export function reviewDeposit(
     receipts: `${payments(chosen.length)}: ${chosen.map(shownPayment).join('; ')}`,
     bank: `${bank.code} ${bank.label}`,
     total: shownTotal + belowZero(review, first, total),
+    currency: first.currency,
+    amount: bankDecimal(String(total), first.minorUnit),
   };
 }
 
@@ -223,6 +230,19 @@ export function bankDepositTaskInputReview(pool: Pool) {
           options: review.waiting.slice(0, MOST_PAYMENTS).map((p) => ({
             value: paymentKey(p),
             label: shownPayment(p),
+            amount: {
+              value: bankDecimal(p.amount, p.minorUnit),
+              currency: p.currency,
+            },
+            cells: [
+              { label: 'Day', value: dayText(p.date) },
+              { label: 'Payment', value: calledPayment(p) },
+              {
+                label: 'Amount',
+                value: `${bankDecimal(p.amount, p.minorUnit)} ${p.currency}`,
+                figures: true as const,
+              },
+            ],
           })),
         };
       if (bank)
@@ -322,6 +342,11 @@ export function bankDepositTaskInputReview(pool: Pool) {
           [receipts.input]: checked.receipts,
           [bank.input]: checked.bank,
           [total.input]: checked.total,
+        },
+        books: {
+          currency: checked.currency,
+          amount: checked.amount,
+          day: at('date').value,
         },
       };
     },

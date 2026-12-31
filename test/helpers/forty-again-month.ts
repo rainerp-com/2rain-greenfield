@@ -308,7 +308,8 @@ export async function depreciated(shop: Shop) {
       'Put asset in service',
       {
         Description: `Loader L-${String(at + 1)}`,
-        'Purchase: journal entry number': row[2]!,
+        // One pick is the entry and its line.
+        'Purchase: journal entry number': `entry ${row[2]!}, line ${row[3]!}`,
         'Purchase: line number of the asset cost': row[3]!,
         'In service from (YYYY-MM-DD)': on(1),
         'Useful life in months': '48',

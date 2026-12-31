@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "packet": "FINISH-COST-1",
+  "entries": [
+    {
+      "name": "finish-cost-owner-only",
+      "claim": "While nothing in the design brings goods in at a cost, the amounts of a count and of opening stock are the owner's alone, whatever role somebody holds.",
+      "file": "db/migrations/0413_finish_cost.sql",
+      "original": "      AND north_star_internal.stock_cost_owner(c,released)",
+      "replacement": "      AND c IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/finish-cost-opening.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/finish-cost-opening.test.ts",
+          "name": "nobody but the owner, by no role, and the refusal says why",
+          "expected": "told by a role"
+        },
+        {
+          "file": "test/postgres/finish-cost-opening.test.ts",
+          "name": "the owner: 10 at 4.00 are 40.00",
+          "expected": "The amounts are not shown to you"
+        },
+        {
+          "file": "test/postgres/finish-cost-opening.test.ts",
+          "name": "rolled back: the owner who saw it goes on, nobody else",
+          "expected": "told by a role"
+        },
+        {
+          "file": "test/postgres/finish-cost-opening.test.ts",
+          "name": "activated again: 120.00 is told again",
+          "expected": "12600"
+        }
+      ]
+    },
+    {
+      "name": "finish-cost-seat-of-this-company",
+      "claim": "The owner's seat of one company opens no amount in another.",
+      "file": "db/migrations/0413_finish_cost.sql",
+      "original": "r.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=c)\n        AND NOT",
+      "replacement": "r.revoked_at IS NULL\n        AND NOT",
+      "test": {
+        "files": ["test/postgres/finish-cost-opening.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/finish-cost-opening.test.ts",
+          "name": "nobody but the owner, by no role, and the refusal says why",
+          "expected": "told by the seat of another company"
+        }
+      ]
+    },
+    {
+      "name": "finish-cost-day-before",
+      "claim": "After a rollback of a type by which nothing came in yet, who could not read it is told no amount by holding every right of today.",
+      "file": "db/migrations/0413_finish_cost.sql",
+      "original": "          UNION SELECT * FROM north_star_internal.stock_cost_rolled_back()) before",
+      "replacement": "          ) before",
+      "test": {
+        "files": ["test/postgres/cost-home-first-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "rolled back before anything came in: who could not see, cannot",
+          "expected": "every right of today is taken for the right of yesterday"
+        }
+      ]
+    },
+    {
+      "name": "finish-cost-gone-action",
+      "claim": "What an action of a rolled back type stored is told only to who held every read that action asked for.",
+      "file": "db/migrations/0413_finish_cost.sql",
+      "original": "array_agg(g.operation) FILTER (WHERE g.held)",
+      "replacement": "array_agg(g.operation) FILTER (WHERE g.held IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/cost-home-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "a type taken out later: its cost counts, and is told to who could read it",
+          "expected": "an arrival is told to who could not read what it was for"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "the type is back: the cost is told again",
+          "expected": "what is left after the type is back"
+        }
+      ]
+    },
+    {
+      "name": "finish-cost-gone-average",
+      "claim": "An average that a rolled back action is part of is told only to who could read that action.",
+      "file": "db/migrations/0413_finish_cost.sql",
+      "original": "  every_action:=NOT unread AND NOT EXISTS",
+      "replacement": "  every_action:=NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/cost-home-books-rollback.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-books-rollback.test.ts",
+          "name": "opening stock: its cost is an average of every arrival",
+          "expected": "told without the read of every action behind it"
+        }
+      ]
+    },
+    {
+      "name": "finish-cost-finish-told",
+      "claim": "After a rollback, finishing goods and undoing a finish show their cost only to who could read the type that is gone.",
+      "file": "db/migrations/0414_first_stock.sql",
+      "original": "WHERE need.permission IS NULL OR NOT north_star_internal.ledger_may(c,need.permission,need.resource)) THEN RETURN NULL;",
+      "replacement": "WHERE false) THEN RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/batch-276-finish-rollback.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-276-finish-rollback.test.ts",
+          "name": "rolled back: who could not read the type is refused, whole, and told no figure",
+          "expected": "Expected values to be strictly deep-equal|Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

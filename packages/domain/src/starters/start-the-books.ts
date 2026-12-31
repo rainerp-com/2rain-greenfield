@@ -49,6 +49,8 @@ const KINDS = {
   other_expense: 'Other costs',
   bank_fees: 'Bank fees',
   rounding_difference: 'Rounding',
+  exchange_gain: 'Exchange gains',
+  exchange_loss: 'Exchange losses',
   inventory_asset: 'Stock',
 } as const;
 const options = (of: Readonly<Record<string, string>>) =>

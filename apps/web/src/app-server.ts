@@ -1,4 +1,6 @@
+import { heldByFormerCopy } from '../../../packages/runtime/src/agreed-prices.js';
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import { STEP_FILE, STEP_FILE_BYTES } from './step-button.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_UNTOLD,
@@ -84,6 +86,15 @@ import {
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
+import {
+  MENU_OF_HEADER,
+  menuCountMemory,
+  menuSession,
+  menuTurns,
+  pressBegins,
+  pressOfDoor,
+  sessionNow,
+} from './menu-count.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import {
@@ -91,6 +102,16 @@ import {
   PICK_LIST_PARAMETER,
   pickChoiceFor,
 } from './daily-stock.js';
+import {
+  asksInOurFrame,
+  awayFromFrame,
+  drawAs,
+  drawnAs,
+  frameSources,
+  inOurFrame,
+} from './own-page.js';
+import { OWN_FRAME_CSP_HASH, OWN_PAGE_CSP_HASH } from './own-page-client.js';
+import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import type {
@@ -123,11 +144,19 @@ import {
   safeReturnPath,
   withGuideTourBanner,
 } from './guide-tour.js';
+import { DEFAULT_SIDE_PLACE } from '../../../packages/canonical-model/src/side-place-defaults.js';
 import {
-  ASSISTANT_PANEL_CSP_HASH,
-  withAssistantPanel,
-  type AssistantMount,
-} from './assistant-panel.js';
+  doorNamed,
+  listeningForSide,
+  servedBy,
+  toldSide,
+  withSidePlace,
+  type LiveDoor,
+} from './side-place.js';
+import { LIVE_PARTS_CSP_HASH } from './live-parts-client.js';
+import { withLiveParts } from './live-parts.js';
+import { SIDE_PARTS_CSP_HASH } from './side-parts-client.js';
+import { createLiveDoor, type LiveDoorOptions } from './live-door.js';
 import { DESIGN_CONTROLS, staffDesignChoice } from './staff-design-screen.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
 import type { StaffTransport } from './staff-names-screen.js';
@@ -157,8 +186,13 @@ import {
   renderSurfaceRuntime,
   renderTaxReport,
   renderDailyStock,
+  renderOutsidePreview,
   renderTaxSettings,
   loadShellMenu,
+  loadSidePanel,
+  MENU_COUNTS_PARAMETER,
+  menuStandsIn,
+  readMenuCounts,
   renderMyResult,
   renderOpenAccounts,
   renderStockNumberPage,
@@ -225,8 +259,9 @@ export interface SurfaceRuntimeServerOptions {
     request: IncomingMessage,
     response: ServerResponse,
   ) => Promise<StaffTransport | null>;
-  /** The assistant panel (AGENT-3; SIGNIN-KEY-1 in the ERP, off); absent, no panel. */
-  readonly assistant?: AssistantMount;
+  /** CHAT-BLOCK-1: the doors to what is live. A part of a page and the place at
+   * the side show what one of these serves; absent, there is neither. */
+  readonly live?: readonly LiveDoor[];
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
@@ -441,9 +476,8 @@ export function createSurfaceRuntimeServer(
               fills(url) ||
               // SIGNIN-KEY-1: the chat's JSON, on this one route only.
               (gateways &&
-                options.assistant &&
                 url.pathname === '/' &&
-                url.searchParams.has('assistant') &&
+                doorNamed(options.live, url) &&
                 (request.headers['content-type'] ?? '').startsWith(
                   'application/json',
                 )))
@@ -488,7 +522,23 @@ export function createSurfaceRuntimeServer(
           return;
         }
       }
+      // MENU-COUNT-1: whatever this person presses, the numbers of their menu
+      // are asked anew: those from before it, and those counted beside it.
+      const session = signInOf(request, response);
+      menuSession.enterWith(session);
       const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+      const asks =
+        url.pathname === '/' ? doorNamed(options.live, url) : undefined;
+      const pressed =
+        request.method === 'GET'
+          ? 'none'
+          : gateways && asks
+            ? pressOfDoor(url.searchParams.get(asks.name))
+            : 'press';
+      if (pressed !== 'none') {
+        const ended = pressBegins(session, pressed);
+        for (const done of ['finish', 'close']) response.once(done, ended);
+      }
       const reading = fills(url);
       if (reading)
         return reading.handle(
@@ -498,27 +548,36 @@ export function createSurfaceRuntimeServer(
           sameOriginRequest(request),
         );
       const page = () =>
-        handleRequest(
-          entry,
-          gateways && { ...gateways, offersList },
-          request,
-          response,
-          demoActors,
-          customize,
-          options.readSnapshot,
-          gateways ? options.assistant : undefined,
-          documents,
-          options.selectedDemoActor,
-          origins,
-          frames,
-          options.roleGuide,
-          tourMemory,
-          options.pageFailed,
-          options.goLivePatienceMs,
+        listeningForSide(() =>
+          handleRequest(
+            entry,
+            gateways && { ...gateways, offersList },
+            request,
+            response,
+            demoActors,
+            customize,
+            options.readSnapshot,
+            gateways ? options.live : undefined,
+            documents,
+            options.selectedDemoActor,
+            origins,
+            frames,
+            options.roleGuide,
+            tourMemory,
+            options.pageFailed,
+            options.goLivePatienceMs,
+          ),
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
-      return fill ? withFormFillOffer(page) : page();
+      const answer = () => (fill ? withFormFillOffer(page) : page());
+      // PAGES-1: the record beside a company's own page asks in a frame of ours.
+      // A drawing's frame is answered by a rule of its own.
+      return gateways &&
+        asksInOurFrame(request.headers) &&
+        url.searchParams.get(DRAWING) !== 'frame'
+        ? drawAs('frame', answer)
+        : answer();
     };
     const probe = options.requestWork;
     void (probe
@@ -532,7 +591,7 @@ export function createSurfaceRuntimeServer(
 
 async function handleRequest(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
-  gateways: SurfaceRuntimeGateways | undefined,
+  composed: SurfaceRuntimeGateways | undefined,
   request: IncomingMessage,
   response: ServerResponse,
   demoActors?: readonly { key: 'buyer' | 'manager'; label: string }[] | null,
@@ -540,7 +599,7 @@ async function handleRequest(
     view: RequestRuntimeView,
   ) => Promise<CustomizeScreenService | null>,
   readSnapshot?: SurfaceRuntimeServerOptions['readSnapshot'],
-  assistant?: AssistantMount,
+  live?: readonly LiveDoor[],
   documents?: ReturnType<typeof mountDocumentHttp>,
   selectedDemoActor?: (cookie: string | undefined) => 'buyer' | 'manager',
   origins?: ReturnType<typeof mapDisplayOrigins>,
@@ -550,14 +609,53 @@ async function handleRequest(
   pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
   goLivePatienceMs = 8_000,
 ): Promise<void> {
+  // CHAT-BLOCK-1: what is live for this person, asked once and only by a page
+  // that shows such a part or has the place at the side.
+  let liveHere: Promise<readonly LiveDoor[]> | undefined;
+  const doorsHere = async () => {
+    const doors: LiveDoor[] = [];
+    for (const one of live ?? [])
+      if (!one.offered || (await one.offered(request.headers.cookie)))
+        doors.push(one);
+    return doors;
+  };
+  const here = () => (liveHere ??= doorsHere());
+  /** For the parts of the page itself. */
+  const served = async () => servedOnPages(await here());
+  const gateways =
+    // Not in a frame: the record beside a page has no script of such parts, and
+    // the whole window shows them.
+    composed && live?.length && drawnAs() !== 'frame'
+      ? { ...composed, live: served }
+      : composed;
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
     'content-security-policy',
     // `connect-src 'self'` admits only the owned script's same-origin fragment
     // POSTs (ADR-0036 behaviour 7); script, style and form rules are unchanged.
-    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
+    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${live?.length ? ` '${LIVE_PARTS_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
+  // PAGES-1: only a page asked for by a frame of our own site may stand in one,
+  // and only our own site may hold it.
+  const framed = drawnAs() === 'frame';
+  if (framed) {
+    response.setHeader(
+      'content-security-policy',
+      String(response.getHeader('content-security-policy'))
+        .replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+        .replace('script-src ', `script-src '${OWN_FRAME_CSP_HASH}' `),
+    );
+    const asked = new URL(request.url ?? '/', 'http://surface-runtime.local');
+    if (
+      asked.pathname !== '/' ||
+      !asked.searchParams.has('surface') ||
+      WHOLE_WINDOW_ONLY.some((name) => asked.searchParams.has(name))
+    ) {
+      writeHtml(response, awayFromFrame(asked.pathname + asked.search));
+      return;
+    }
+  }
 
   if (request.method !== 'GET' && (request.method !== 'POST' || !gateways)) {
     // One code had two sentences here, branching on whether gateways are
@@ -572,6 +670,34 @@ async function handleRequest(
     );
     return;
   }
+
+  /** With the place at the side, and what the parts of the page need. */
+  const beside = async <T extends { statusCode: number; html: string }>(
+    page: T,
+    /** The pages of the platform itself have it without being asked. */
+    ask = true,
+  ): Promise<T> => {
+    if (!live?.length) return page;
+    const doors = ask ? await here() : live;
+    const placed = withSidePlace(page, {
+      place: DEFAULT_SIDE_PLACE,
+      served: servedBy(doors),
+      // Where doors serve the place alone, as behind the real sign-in, it is as
+      // it comes: nobody arranges it there.
+      ...(doors.some(({ sideOnly }) => !sideOnly) && { arranged: toldSide() }),
+    });
+    if (placed.html.includes(' data-side-asks='))
+      response.setHeader(
+        'content-security-policy',
+        String(response.getHeader('content-security-policy')).replace(
+          'script-src ',
+          `script-src '${SIDE_PARTS_CSP_HASH}' `,
+        ),
+      );
+    return placed.html.includes('data-live-holder=')
+      ? { ...placed, html: withLiveParts(placed.html) }
+      : placed;
+  };
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
   // GO-LIVE-WAIT-1: the release this request first saw; a page read again
@@ -1502,11 +1628,10 @@ async function handleRequest(
     writeStaticAsset(request, response, asset);
     return;
   }
+  const door = url.pathname === '/' ? doorNamed(live, url) : undefined;
   if (
-    assistant &&
-    url.pathname === '/' &&
-    url.searchParams.has('assistant') &&
-    (await assistant.handle(request, response, url).catch(() => {
+    door &&
+    (await door.handle(request, response, url).catch(() => {
       if (!response.headersSent) response.statusCode = 500;
       response.end();
       return true;
@@ -1686,6 +1811,39 @@ async function handleRequest(
       );
       return;
     }
+    // MENU-COUNT-1: the numbers of the menu, after its page was drawn. Each is
+    // a read of its own, so no snapshot is held while they are counted.
+    if (
+      gateways &&
+      request.method === 'GET' &&
+      url.pathname === '/' &&
+      url.searchParams.has(MENU_COUNTS_PARAMETER)
+    ) {
+      const company = url.searchParams.get('company');
+      // The AI changed something for this person: what was kept is old.
+      if (url.searchParams.get(MENU_COUNTS_PARAMETER) === 'anew')
+        menuCountMemory.pressed(sessionNow());
+      const answer = await entry.run(
+        { headers: request.headers },
+        // A page somebody else left open in this browser gets none of theirs.
+        (view) =>
+          request.headers[MENU_OF_HEADER] === view.principalId
+            ? menuCountMemory.ask(
+                view,
+                sessionNow(),
+                menuStandsIn(view, company),
+                () => response.destroyed,
+                (gone, begins) =>
+                  menuTurns.menu(gone, begins, (one) =>
+                    readMenuCounts(view, company, gateways, one),
+                  ),
+              )
+            : Promise.resolve({ age: 0, counts: {} }),
+      );
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify(answer));
+      return;
+    }
     // ONE-SHOP-ROLE-1.
     if (
       gateways?.ownResult &&
@@ -1783,6 +1941,29 @@ async function handleRequest(
       );
       return;
     }
+    // OUTSIDE-1: a page for people outside, as staff see it before anybody.
+    if (
+      gateways?.outsideRecords &&
+      url.searchParams.has(OUTSIDE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      // It is drawn as people outside will get it: a script of ours stands only
+      // in the band for staff, which puts it there itself.
+      livePages.delete(response);
+      const said = submission?.outsideDoor;
+      const press = said === 'open' || said === 'close' ? said : undefined;
+      if (submission && (!sameOriginRequest(request) || !press)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          renderOutsidePreview(view, url, gateways, press),
+        ),
+      );
+      return;
+    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -1800,10 +1981,11 @@ async function handleRequest(
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
           const asked =
-            submission &&
-            (await approvalGateway.worklist(view)).find(
-              ({ approvalId }) => approvalId === id,
-            );
+            submission && id
+              ? (await approvalGateway.worklist(view, undefined, id)).find(
+                  ({ approvalId }) => approvalId === id,
+                )
+              : undefined;
           const outcome = !submission
             ? null
             : id &&
@@ -2083,6 +2265,7 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           const service = await customize(view);
+          if (gateways) await loadSidePanel(view, gateways);
           return service
             ? withPickChoice(
                 // Its first page alone, and never after a press.
@@ -2100,6 +2283,10 @@ async function handleRequest(
                   trustedContextForRequestRuntimeView(view),
                   gateways?.companyQueries &&
                     queryTrial(view, gateways, gateways.companyQueries),
+                  heldByFormerCopy(view).map((one) => ({
+                    ...one,
+                    label: pageFieldLabels(view)(one.fieldId),
+                  })),
                 ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
@@ -2112,12 +2299,7 @@ async function handleRequest(
       );
       // The assistant links here ("Review it on the Customize screen"); the
       // panel comes along (end review X15).
-      writeHtml(
-        response,
-        assistant
-          ? withAssistantPanel(customizePage, assistant)
-          : customizePage,
-      );
+      writeHtml(response, await beside(customizePage, false));
       return;
     }
     // TIME-CLOCK (A1): the indicator's Clock out of the viewer's own entry.
@@ -2332,7 +2514,7 @@ async function handleRequest(
             )
           : rendered;
     const page = withLocalDemoIdentity(
-      gateways?.timeClock && request.method === 'GET'
+      !framed && gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(
             result,
             url,
@@ -2341,24 +2523,40 @@ async function handleRequest(
             takeTimeClockOutcome(request, response),
           )
         : result,
-      demoActors,
+      framed ? null : demoActors,
       (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
     );
-    if (origins && request.headers.host === origins.app.host && page.mapPage) {
+    const policy = String(response.getHeader('content-security-policy'));
+    response.setHeader(
+      'content-security-policy',
+      (page.ownPage
+        ? policy.replace('script-src ', `script-src '${OWN_PAGE_CSP_HASH}' `)
+        : policy) +
+        frameSources([
+          ...(origins &&
+          request.headers.host === origins.app.host &&
+          page.mapPage
+            ? [origins.maps.origin]
+            : []),
+          ...(page.holdsDrawing || page.ownPage || page.opensBeside
+            ? ["'self'"]
+            : []),
+        ]),
+    );
+    // NEW-BESIDE-1: only a small form stands in a frame, and only in ours.
+    if (page.besideForm)
       response.setHeader(
         'content-security-policy',
-        response.getHeader('content-security-policy') +
-          '; frame-src ' +
-          origins.maps.origin,
-      );
-    }
-    if (page.holdsDrawing)
-      response.setHeader(
-        'content-security-policy',
-        `${String(response.getHeader('content-security-policy'))}; frame-src 'self'`,
+        String(response.getHeader('content-security-policy')).replace(
+          "frame-ancestors 'none'",
+          "frame-ancestors 'self'",
+        ),
       );
     const toured =
-      roleGuide && request.method === 'GET' && page.statusCode === 200
+      !framed &&
+      roleGuide &&
+      request.method === 'GET' &&
+      page.statusCode === 200
         ? await withTourOnPage(
             entry,
             request,
@@ -2368,13 +2566,10 @@ async function handleRequest(
             pageView,
           )
         : page;
+    // NEW-BESIDE-1: the small form in a frame has no place at its side.
     writeHtml(
       response,
-      assistant &&
-        (!assistant.offered ||
-          (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(toured, assistant)
-        : toured,
+      framed || page.besideForm ? toured : await beside(toured),
     );
   } catch (error) {
     if (error instanceof AuthenticationRequiredError) {
@@ -2466,6 +2661,17 @@ function sameOriginRequest(request: IncomingMessage): boolean {
     return false;
   }
 }
+
+/** PAGES-1: pages that are never answered in a frame, whatever else their
+ * address says. */
+const WHOLE_WINDOW_ONLY = [
+  'customize',
+  'staff-names',
+  'importFile',
+  'guide',
+  'assistant',
+  OUTSIDE_PARAMETER,
+];
 
 /** AI-NEW-RECORD-1: the longest request the Builder's assistant reads. */
 const ASSISTANT_REQUEST_LIMIT = 2000;
@@ -3129,6 +3335,13 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
+/** One sign-in from another, for what is remembered of it alone. */
+const signInOf = (request: IncomingMessage, response: ServerResponse): string =>
+  staffResponses.get(response)?.csrf ??
+  /(?:^|;\s*)northstar-demo-actor=([^;]*)/u.exec(
+    request.headers.cookie ?? '',
+  )?.[1] ??
+  '';
 /** SCAN-1: the pages a signed-in person works on; the others run no script. */
 const livePages = new WeakSet<ServerResponse>();
 
@@ -3146,6 +3359,26 @@ async function acceptsImportMultipart(
   )
     // Signed in first: nothing is read from someone who is not.
     return entry.run({ headers: request.headers }, () => true);
+  if (
+    gateways?.stepButtons &&
+    url.pathname === '/' &&
+    (request.headers['content-type'] ?? '').startsWith('multipart/form-data;')
+  ) {
+    const takes = await entry.run({ headers: request.headers }, (view) =>
+      gateways.stepButtons!.takesFiles(view),
+    );
+    // A page of the older import keeps its own reading of what it is sent.
+    if (
+      takes &&
+      !(
+        gateways.recordImports &&
+        (await entry.run({ headers: request.headers }, (view) =>
+          isRecordImportSurface(view, url.href),
+        ))
+      )
+    )
+      return 'button' as const;
+  }
   return Boolean(
     gateways?.recordImports &&
     url.pathname === '/' &&
@@ -3163,15 +3396,51 @@ const FILE_IMPORT_UPLOAD_BYTES = 16 * 1024 * 1024;
 /** IMPORT-FILE-1: a 256 KB file in base64, form-encoded, and its choices. */
 const FILE_IMPORT_FORM_BYTES = 640 * 1024;
 
+/** BANK-LINES-1: the form of a button that asks for a file: its fields as ever, and
+ * each file under the name of its ask. A larger one is heard to its end, so that
+ * the page can say it; what is far beyond is not. */
+async function readButtonForm(
+  request: IncomingMessage,
+  contentType: string,
+): Promise<Readonly<Record<string, string>>> {
+  const most = STEP_FILE_BYTES + 256 * 1024;
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const part of request) {
+    const chunk = Buffer.from(part);
+    bytes += chunk.length;
+    if (bytes > 4 * most)
+      throw new Error('The upload exceeds the request limit.');
+    chunks.push(chunk);
+  }
+  const form = await new Response(Buffer.concat(chunks), {
+    headers: { 'content-type': contentType },
+  }).formData();
+  const found: Record<string, string> = {};
+  for (const [key, value] of form.entries()) {
+    if (Object.hasOwn({}, key) || Object.hasOwn(found, key))
+      throw new Error('Invalid upload.');
+    if (typeof value === 'string') found[key] = value;
+    else if (key.startsWith(STEP_FILE)) {
+      // No file was chosen: the browser sends one without a name.
+      if (!value.name && !value.size) continue;
+      found[key] = Buffer.from(await value.arrayBuffer()).toString('base64');
+      found[`fileName:${key.slice(STEP_FILE.length)}`] = value.name;
+    } else throw new Error('Invalid upload.');
+  }
+  return Object.freeze(found);
+}
+
 async function readFormSubmission(
   request: IncomingMessage,
-  importUpload = false,
+  importUpload: boolean | 'button' = false,
   // NUMBERS-MANY-1: 200 saved lines with a number each are about 80 KB.
   maximumBytes = 256 * 1024,
 ): Promise<Readonly<Record<string, string>>> {
   const prepared = staffForms.get(request);
   if (prepared) return prepared;
   const contentType = String(request.headers['content-type'] ?? '');
+  if (importUpload === 'button') return readButtonForm(request, contentType);
   if (importUpload) {
     const most =
       maximumBytes === FILE_IMPORT_FORM_BYTES
@@ -3364,6 +3633,8 @@ function writeHtml(
 ): void {
   const staff = staffResponses.get(response);
   if (staff) result = withStaffSession(result, staff);
+  if (drawnAs() === 'frame' && !result.download)
+    result = { ...result, html: inOurFrame(result.html) };
   if (livePages.has(response))
     result = { ...result, html: withPageScript(result.html) };
   response.statusCode = result.statusCode;
@@ -3409,12 +3680,36 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany } from './surface-runtime.js';
+import {
+  assistantCompany,
+  pageFieldLabels,
+  typeOfPage,
+} from './surface-runtime.js';
 export {
   assistantCompany,
   fileImportPages,
   type AssistantCompany,
 } from './surface-runtime.js';
+export type { LiveDoor } from './side-place.js';
+
+/** CHAT-BLOCK-1: the sources the pages themselves show by their form, for whom
+ * Customize offers one: what serves the place at the side alone is not there. */
+export const servedOnPages = (doors: readonly LiveDoor[]) =>
+  servedBy(doors.filter(({ sideOnly }) => !sideOnly));
+
+/** CHAT-BLOCK-1: the general door, with what the pages themselves know. */
+export const liveDoorOver = (
+  options: Pick<
+    LiveDoorOptions,
+    'entry' | 'rowsOfRecord' | 'queryGateway' | 'formActs'
+  >,
+): LiveDoor =>
+  createLiveDoor({
+    ...options,
+    sameOrigin: sameOriginRequest,
+    company: (view, page) => assistantCompany(view, options.queryGateway, page),
+    typeOf: typeOfPage,
+  });
 export type { FormFillEndpoint } from './form-fill.js';
 
 /** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */

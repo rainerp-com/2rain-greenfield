@@ -208,11 +208,19 @@ export function mergeDuplicateEngine(options: {
       choices: { other: offered, stays: STAYS },
       hints: [
         ...(found.length >= MOST_CHOICES
-          ? ['There are more. Search to find another one.']
+          ? [
+              {
+                ask: 'other',
+                says: 'There are more. Search to find another one.',
+              },
+            ]
           : []),
-        ...(offered.length ? [] : ['No other record matches.']),
+        ...(offered.length
+          ? []
+          : [{ ask: 'other', says: 'No other record matches.' }]),
       ],
       problem,
+      ...(problem && { problemAt: 'stays' }),
     };
   };
 

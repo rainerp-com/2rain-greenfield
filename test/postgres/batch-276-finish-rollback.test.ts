@@ -2,7 +2,8 @@
 /**
  * BATCH-276, MADE-UNIT-1 beside COST-HOME-1: parts came in by two types of
  * arrival, a unit was made of them, and the later type is taken out by a
- * rollback. The undo of the finish takes the goods, their value and the record
+ * rollback. Goods are finished and a finish is undone as before by who could read
+ * that type (FINISH-COST-1): the undo takes the goods, their value and the record
  * of the unit out together, to the cent, or none of them. By hand: 40
  * parts at 80.00 and 40 at 40.00 are 60.00 each, and a cart takes one.
  */
@@ -15,8 +16,14 @@ import {
   DELIVERY,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
-import { deliver } from '../helpers/cost-home-world.js';
-import { finishSteps } from '../helpers/finish-world.js';
+import {
+  deliver,
+  PEOPLE,
+  press,
+  review,
+  roleOf,
+} from '../helpers/cost-home-world.js';
+import { finishSteps, IDS } from '../helpers/finish-world.js';
 import { unitsDesign, unitsSteps } from '../helpers/made-unit-world.js';
 import { ns } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
@@ -29,7 +36,7 @@ const STOCK_FINISH_GONE = `INVENTORY_STOCK_ACCOUNTING_REFUSED: ${stockFinishSent
 const EVEN = [{ difference: '0', first: null }];
 
 test(
-  'with a type of arrival rolled back, the undo of a finish takes record and goods together or neither',
+  'with a type of arrival rolled back, the goods are finished and taken out, record and cost together',
   { timeout: 900_000 },
   async (t) => {
     const authored = withPurchases(unitsDesign());
@@ -75,55 +82,103 @@ test(
             parts: ['78', '4680.00'],
           });
 
-          // What a rollback stops is said before it is pressed.
+          // Bolts come by the later type alone: 10 at 4.00 are 40.00, two frames
+          // take four of them, 16.00.
+          const bolt = await w.item('BOLT');
+          const frame = await w.item('FRAME');
+          await deliver(
+            w,
+            { item: bolt, quantity: '10', cost: '4' },
+            w.now(120_000),
+          );
+          const frames = async (name: string) => {
+            const { recordId } = await w.making(name, frame, '2', [
+              [bolt, '4'],
+            ]);
+            await w.take(recordId);
+            return w.finished(recordId, frame, '2');
+          };
+          const shelf = async () => [await w.held(frame), await w.held(bolt)];
+
+          // What a rollback changes is said before it is pressed.
           assert.match(
             String((await w.service.status()).rollbackHides),
-            /Until then finished goods cannot be put into stock, and a finish cannot be undone\./u,
+            /shown only to who may read them today: .* Who sees them can still put finished goods into stock and undo a finish; nobody else can\./u,
           );
+          // Everything the owner has, but the read of the type that goes.
+          const role = await roleOf(w, pool);
+          await role([`${DELIVERY}_read`]);
           const rolled = await w.service.rollback();
           assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
 
-          // Nobody is told a cost while the type is out (COST-HOME-1), and the
-          // undo of a finish asks for it. It is refused whole: the record and
-          // its goods stay together. That it cannot be done meanwhile is a known
-          // limit, in the record of BUILT-IN-OUT-1.
-          let waiting = '';
+          const waiting = await w.undone(first, '1');
           await t.test(
-            'rolled back: SN-1 and its 60.00 stay together, neither goes alone',
+            'rolled back: who could not read the type is refused, whole, and told no figure',
             async () => {
-              waiting = await w.undone(first, '1');
-              await assert.rejects(w.takeOut(waiting), {
-                code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
-                // The true reason, never a right that is missing.
-                message: STOCK_FINISH_GONE,
-              });
+              const { BUYER } = PEOPLE;
+              const finish = await frames('Frames not theirs');
+              for (const [operation, id] of [
+                [IDS.undoFinish, waiting],
+                [IDS.finish, finish],
+              ] as const)
+                await assert.rejects(review(w, BUYER, operation, id), {
+                  code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+                  message: STOCK_FINISH_GONE,
+                });
+              // A yes that was given to somebody who saw it is not theirs.
+              const seen = await review(w, PEOPLE.MANAGER, IDS.finish, finish);
+              await assert.rejects(press(w, BUYER, IDS.finish, seen));
               assert.deepEqual(await stands(), {
                 units: ['SN-1', 'SN-2'],
                 carts: ['2', '120.00'],
                 parts: ['78', '4680.00'],
               });
+              assert.deepEqual(await shelf(), [
+                ['0', '0.00'],
+                ['6', '24.00'],
+              ]);
+              // Who sees the cost does it: 16.00 for two, and out again.
+              await w.putIn(finish);
+              assert.deepEqual(await shelf(), [
+                ['2', '16.00'],
+                ['6', '24.00'],
+              ]);
+              await w.takeOut(await w.undone(finish, '2'));
+              assert.deepEqual((await shelf())[0], ['0', '0.00']);
               assert.deepEqual(await w.reconciled(), EVEN);
             },
           );
           await t.test(
-            'with the type back SN-1 and its 60.00 go together, once',
+            'rolled back: SN-1 and its 60.00 go together, once, and SN-3 comes',
             async () => {
-              await w.publish(deliveriesChange(authored));
               await w.takeOut(waiting);
               assert.deepEqual(await stands(), {
                 units: ['SN-2'],
                 carts: ['1', '60.00'],
                 parts: ['78', '4680.00'],
               });
+              await made('SN-3');
+              assert.deepEqual(await stands(), {
+                units: ['SN-2', 'SN-3'],
+                carts: ['2', '120.00'],
+                parts: ['77', '4620.00'],
+              });
               assert.deepEqual(await w.reconciled(), EVEN);
             },
           );
-          await t.test('and then the other', async () => {
+          await t.test('with the type back all of it goes on', async () => {
+            await w.publish(deliveriesChange(authored));
             await w.takeOut(await w.undone(second, '1'));
-            const { units, carts } = await stands();
-            assert.ok(!units.includes('SN-2'));
-            assert.equal(Number(carts[0]), units.length);
-            assert.equal(Number(carts[1]), units.length * 60);
+            assert.deepEqual(await stands(), {
+              units: ['SN-3'],
+              carts: ['1', '60.00'],
+              parts: ['77', '4620.00'],
+            });
+            await w.putIn(await frames('Frames after'));
+            assert.deepEqual(await shelf(), [
+              ['2', '16.00'],
+              ['2', '8.00'],
+            ]);
             assert.deepEqual(await w.reconciled(), EVEN);
           });
         } finally {

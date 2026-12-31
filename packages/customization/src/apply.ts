@@ -6,11 +6,15 @@ import {
   roleReadsProblem,
   workflowBesideRoleProblem,
 } from '../../canonical-model/src/role-reads.js';
+import { firstPageSources } from '../../canonical-model/src/first-page.js';
+import { pagesProblem } from '../../canonical-model/src/own-page.js';
 import {
-  firstPageProblem,
-  firstPageSources,
-} from '../../canonical-model/src/first-page.js';
+  menuCountProblem,
+  menuCountSources,
+} from '../../canonical-model/src/menu-count.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
+import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
@@ -626,7 +630,7 @@ export function applyCustomizationPatches(
     // stops nothing.
     const given = recorded ? undefined : givenSources(authored);
     const gone = given
-      ? firstPageSources(authored).filter((id) => !given.has(id))
+      ? leanedSources(authored).filter((id) => !given.has(id))
       : [];
     if (gone.length && !givenBefore)
       return applyCustomizationPatches(
@@ -636,12 +640,8 @@ export function applyCustomizationPatches(
         checkLinksOnLastChange,
         recheckHeaderReads,
       );
-    const page = recorded
-      ? null
-      : firstPageProblem(
-          authored,
-          new Set(gone.filter((id) => givenBefore?.has(id))),
-        );
+    const taken = new Set(gone.filter((id) => givenBefore?.has(id)));
+    const page = recorded ? null : pagesProblem(authored, taken);
     if (deadline || page)
       return Object.freeze({
         status: 'refused' as const,
@@ -649,6 +649,33 @@ export function applyCustomizationPatches(
           ? ('CUSTOMIZE_STEP_DEADLINE_INVALID' as const)
           : ('CUSTOMIZE_FIRST_PAGE_INVALID' as const),
         message: deadline?.message ?? page!.rule,
+        patchIndex: patches.length - 1,
+      });
+    // OUTSIDE-1: a field, stage or link taken away, or a field that now tells
+    // a cost, while it is shown outside; whichever came last.
+    const outside = recorded ? null : outsideViewProblem(authored);
+    if (outside)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID' as const,
+        message: outside.rule,
+        patchIndex: patches.length - 1,
+      });
+    const outsidePage = recorded ? null : outsidePageProblem(authored);
+    if (outsidePage)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OUTSIDE_PAGE_INVALID' as const,
+        message: outsidePage.rule,
+        patchIndex: patches.length - 1,
+      });
+    // MENU-COUNT-1: the same for a number in the menu.
+    const counted = recorded ? null : menuCountProblem(authored, taken);
+    if (counted)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_MENU_COUNT_INVALID' as const,
+        message: counted.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
@@ -902,9 +929,15 @@ function memberOf(
   };
 }
 
-/** Of the sources of lists on first pages, those an engine declares. */
+/** The sources of the lists that first pages show and the menu counts. */
+const leanedSources = (authored: Json): readonly string[] => [
+  ...firstPageSources(authored),
+  ...menuCountSources(authored),
+];
+
+/** Of those sources, the ones an engine declares. */
 function givenSources(authored: Json): ReadonlySet<string> {
-  const shown = firstPageSources(authored);
+  const shown = leanedSources(authored);
   if (shown.length === 0) return new Set();
   const { sources } = engineCatalogue(authored);
   return new Set(shown.filter((id) => sources.has(id)));

@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "packet": "SETS-1",
+  "entries": [
+    {
+      "name": "sets-take-without-parts",
+      "claim": "Stock: Take names a line that stands for a set and has no parts. Without the question a slip takes the parts of the other lines and says nothing of this one.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "    if (asked.refused) refuse(asked.refused);",
+      "replacement": "    if (Date.now() < 0 && asked.refused) refuse(asked.refused);",
+      "test": {
+        "files": ["test/postgres/line-stock-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets.test.ts",
+          "name": "a line without its parts is named by Take, never taken short",
+          "expected": "it was not refused"
+        }
+      ]
+    },
+    {
+      "name": "sets-hold-without-parts",
+      "claim": "Stock: a move that holds names a line that stands for a set and has no parts. Without the question the record is agreed with nothing held for that line.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    if (refused)\n      throw refuse(LINE_STOCK_HOLD_REFUSED, `${refused} Nothing was held.`);",
+      "replacement": "    if (Date.now() < 0 && refused)\n      throw refuse(LINE_STOCK_HOLD_REFUSED, `${refused} Nothing was held.`);",
+      "test": {
+        "files": ["test/postgres/line-stock-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets.test.ts",
+          "name": "a line without its parts is named by Take, never taken short",
+          "expected": "it was not refused"
+        }
+      ]
+    },
+    {
+      "name": "sets-own-goods-twice",
+      "claim": "Stock: a new line of goods from the shelf leaves from the line itself and is never taken apart. Without the rule its goods stand among the parts of the other table.",
+      "file": "packages/postgres-provider/src/set-parts.ts",
+      "original": "    if (own?.stocked) {\n",
+      "replacement": "    if (Date.now() < 0 && own?.stocked) {\n",
+      "test": {
+        "files": ["test/postgres/line-stock-sets-shelf.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "a set in a set, by item: 3 wheels each, 15 for 5; the plain goods beside it leave once",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "7 wheels and 9 frames are 3 whole sets, for each place by itself",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "taken off again, the parts stay plain lines",
+          "expected": "strictly"
+        }
+      ]
+    },
+    {
+      "name": "sets-right-on-parts",
+      "claim": "Permissions: who may not write the stock lines cannot have them written by saving a priced line.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          if (!(await this.#mayWritePart(client, request, definition, company)))",
+      "replacement": "          if (Date.now() < 0 && !(await this.#mayWritePart(client, request, definition, company)))",
+      "test": {
+        "files": ["test/postgres/line-stock-sets-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets-doors.test.ts",
+          "name": "without the right on the parts nothing is saved, and no list is named",
+          "expected": "it was not refused"
+        }
+      ]
+    },
+    {
+      "name": "sets-company-lists",
+      "claim": "Company separation: the list that makes an item is read in the company of the record. Without the predicate a second company that sells the same item gets the parts of the first.",
+      "file": "packages/postgres-provider/src/set-parts.ts",
+      "original": "    `${alias}.${storage.company(type)} = $1::uuid`;\n",
+      "replacement": "    `$1::uuid IS NOT NULL AND ${alias}.${storage.company(type)} IS NOT NULL`;\n",
+      "test": {
+        "files": ["test/postgres/line-stock-sets-shelf.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "a second company that sells the same item knows nothing of its list",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sets-own-goods-beside-parts",
+      "claim": "Stock: while a line has live parts it is no stock line of its own. Without the one answer 3 sold leave as 6 where the priced lines take stock later, and an item kept in stock later leaves beside its parts.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "  return found.length ? `(${found.join(' OR ')})` : 'false';",
+      "replacement": "  return Date.now() < 0 && found.length ? `(${found.join(' OR ')})` : 'false';",
+      "test": {
+        "files": ["test/postgres/line-stock-sets-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "sets first, stock on the priced lines later: 3 leave for 3",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "5 carts, kept in stock while the order stands: 15 wheels and no cart",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "the way back with 3 of 5 out: no parts on top of them, and the page says why",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "a part by hand never takes the place of goods of the line itself",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "goods of the line out, and a part linked by hand: nothing more is offered, and what is out is to be put back",
+          "expected": "left the stock from the line itself[\\s\\S]*'it was not refused'"
+        }
+      ]
+    },
+    {
+      "name": "sets-parts-beside-own-goods",
+      "claim": "Stock: no parts are written while goods of the line itself are held or out. Without the question 3 carts are out and the parts of 5 leave on top of them.",
+      "file": "packages/postgres-provider/src/set-parts.ts",
+      "original": "      if (goods) {\n",
+      "replacement": "      if (Date.now() < 0 && goods) {\n",
+      "test": {
+        "files": ["test/postgres/line-stock-sets-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "the way back with 3 of 5 out: no parts on top of them, and the page says why",
+          "expected": "it was not refused"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "a part by hand never takes the place of goods of the line itself",
+          "expected": "strictly"
+        }
+      ]
+    }
+  ]
+}

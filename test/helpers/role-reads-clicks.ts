@@ -157,7 +157,11 @@ export async function technicianClicks({
     const other = await page
       .context()
       .request.get(at(`${JOB}_detail`, { record: hers.id }));
-    assert.doesNotMatch(await other.text(), /Bravo|3,?000/u);
+    // The page's scripts wait 3000 ms here and there; what is shown counts.
+    assert.doesNotMatch(
+      (await other.text()).replace(/<script[\s\S]*?<\/script>/gu, ''),
+      /Bravo|3,?000/u,
+    );
 
     // Saving a line does not empty the rate that is not shown to him.
     await o.visit(at(`${JOB}_form`, { record: his.id }));

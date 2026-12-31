@@ -1,10 +1,44 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3, the last, is built)
+Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is cured after its read)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7 and then at 2022dd7b20 (accepted). What is said of the code was read in it.
 
 **A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+
+## The cures of the read of slice 3 (`reviews/BOOKS-START-1-code-3.md`), and the merge of BATCH-299
+
+**Which commit is what.** The end of the cures is `06292362c1`, on this branch alone. The merge of `packet/BATCH-299` at exactly `7d7ed48c22` is the merge commit after it, with what the join itself needed; after it only this record and what the tests of the join found.
+
+**FOR THE OWNER, new beside the four points below**
+1. **`platform.ledger_start_rests`** (login `north_star_runtime`, reads): tells who may set up the books of a company what would keep the first day where it is if given openings went back: why, and at most three journal entries by number and day. No amount, no name. It changes nothing. Closed in the real sign-in with the page of sets.
+2. **`ledger_set_books_start`, LIVE, is said anew once more** with the same answers: its conditions moved into one inside function (`ledger_start_held`), which function 1 asks too, so that the two cannot part.
+3. Inside only, for sets: a guard (`ready_set_list_waits`) lets no new yes in while a list of the yes before is still coming in or going back. No new table, right, role or login.
+
+| What was wrong | How it holds now | Test (`ready-set-lists-…`) | Control |
+|---|---|---|---|
+| **Must 1.** Taking back began although it could not end | What has to stay is asked before the yes AND before each thing goes: an own entry, a payment on a paper, a closed month, a statement, stock, another person's list. Then nothing goes and the page says what and why. 5,000.00 and an own invoice of 99.99; papers of 1,200.00 (paid) and 300.00 | `-back`, `-edges` | `bs3-back-over-an-own-entry`, `-asked-only-before-the-yes`, `-back-over-a-paid-paper` |
+| A paper that went in between was lost by "Put back" | A step of its own brings what is missing; the rest stays that of the step before, and both go back with the set | `-back` | `bs3-missing-not-put-back` |
+| **Must 2.** The first day moved between the yes and the balances | "Booked on 30 April 2026" stands in the review and in the mark; at its turn the list stops: "The books start on another day than was agreed" | `-told` | `bs3-another-first-day` |
+| Should 1: old months without their notes | They are worked out before the yes, over the balances of the same yes: notes and differences are read there | `-told` | |
+| Should 2: a last list that came in in part | The page goes on saying so, also loaded again | `-told` | |
+| Should 3: "Change what is left" over a list under way | Refused, by the page and by the database | `-told` | `bs3-a-second-job-over-the-first` |
+| Should 4: missing tests | Put back with lists; a second person who takes back | `-back` | |
+| Should 5: found among the last 100 jobs | Found by its own key | `-told` (101 jobs in between) | |
+
+**Decided here.** An account that is used goes on staying by itself and is named, as in slice 2: it does not hold the rest. A paper that was voided by hand counts as gone when its list goes back; before, the list stuck on it.
+**Limits.** Between the last question and the first entry there are moments, and a list is taken back in pieces: an own entry booked just then stops it at the next step, and what went can be put back. While a list is under way "Take it back" waits too; it can be stopped on its own page. `ledger_start_rests` names an own entry that was turned back as well: the first day stays with it for good, as before.
+
+### The merge of BATCH-299
+0443, 0444 and 0445 are its text to the letter; our 0412 to 0414 are gone and 0415 is **0446**. It says `ledger_set_books_start` last and changes two phrases of `opening_bills_read` (the second: it tells the currency the books are kept in, to who may bring old papers in there). `file-import-jobs.ts` has this branch's one reading of a file and 299's `whose`; the cure of `placed-things.ts` stands once, this branch's, beside 299's `known` and `askedSources`.
+
+| What git joined silently wrong | Now | Test, control |
+|---|---|---|
+| Balances in USD, given or typed, were agreed to and refused halfway | Refused before the yes, in 299's words; nothing is done | `ready-set-lists-home`, `bs3-another-currency-agreed-to` |
+| Papers in USD were in no comparison with balances in CAD, and booked at a rate nobody read | **Ruled: refused before the yes** in words that say the way: leave them and the balances out, bring them in on their own page, then the balances | the same |
+| On its own page a list of papers in USD did not show its rate either | The rate of each stands before the yes | the same, last case |
+| Names were looked up without the codes of partners | A list of a set finds a thing as the job does, and whose numbers a column holds is in the mark | the same, `bs3-a-partners-code-unknown` |
+| The made-up set of the tests asked the kind of an account as text | A choice, as since BOOKS-EASE-1 | all of `ready-set-lists` |
 
 ## Slice 3: old books, typed or as lists, under the one yes
 
@@ -140,6 +174,9 @@ No new right, role, login or table.
 The owner's yes to the four points of slice 3 and the three live changes of slice 2, before the join. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
 
 ## Gates
+**Of the cures and the merge**
+- See the last commit of this record.
+
 **Of slice 3**
 - **PostgreSQL, green after the merge of 2022dd7b20:** `ready-set-*` (nine files, three of them new: 8, 7 and 6 parts), `books-start-clicks` (12), `moving-over*` (seven), `file-jobs*` (eight; `-assistant` was red once beside others and is green alone, as in `BOOKS-IN-1.md`), `file-import*`, `import-rows*`, `record-with-lines*`, `books-in-back`, `-entries`, `-papers`, `-twice`, `-told`, `books-parts*` (five), `bulk-*` (four), `opening-bills`, `open-item-carry-in*`, `ledger-books-by-hand`, `ledger-journal-core`, `staff-books-start`, `staff-open-*`, `starter-*` (eight), `sales-tax-clicks`, `migrations`. Before that merge only: `books-in-chat`, `-clicks`, `-tax`, `-many`, `bulk-stock-days`, `application-grants`, `engine-grants-explicit`.
 - **Both type checks (`--noEmit`) and the lint of the touched files are clean**; the shipped release is unchanged; both pictures of the database and the shared lists are current.

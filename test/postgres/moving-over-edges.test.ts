@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 200 s)
+// postgres-suite: postgres-900 (estimate 200 s)
 /**
  * BOOKS-IN-1, part 2: what a list of balances meets in ordinary old books. One
  * account on several rows, accounts that only payments write, stock before anybody
@@ -116,29 +116,58 @@ test('balances of ordinary old books', { timeout: 900_000 }, async (t) =>
       assert.equal(stands, false);
     });
     await t.test('taken back, a row written twice counts once', async () => {
-      // A statement was matched to its line on the bank: it stays until then.
+      // Its line on the bank was matched: it stays until then, whether a
+      // reconciliation holds the line of the bank or none does yet.
+      const line = randomUUID();
+      const set = randomUUID();
+      const scoped =
+        'tenant_id,environment_id,company_id,account_id,currency_code';
+      const of = `x AS (SELECT l.* FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+              WHERE l.company_id=$1 AND a.account_code='1010')`;
       await setClosedThroughAsOwner(
         w.pool,
-        `WITH x AS (SELECT l.* FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
-              WHERE l.company_id=$1 AND a.account_code='1010'),
+        `WITH ${of},
+            i AS (INSERT INTO platform.bank_imports (${scoped},import_id,way,file_name,file_sha256,first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
+              SELECT ${scoped},gen_random_uuid(),'file','bank.csv',repeat('b',64),'2026-01-05','2026-01-05',false,1,0,gen_random_uuid(),gen_random_uuid() FROM x RETURNING *),
+            b AS (INSERT INTO platform.bank_lines (${scoped},import_id,line_id,place,day,amount,words)
+              SELECT ${scoped},import_id,$2,1,'2026-01-05',500000,'Came with it' FROM i),
+            s AS (INSERT INTO platform.bank_match_sets (${scoped},match_set,principal_id,invocation_id)
+              SELECT ${scoped},$3,gen_random_uuid(),gen_random_uuid() FROM x)
+          INSERT INTO platform.bank_reconciliation_matches(tenant_id,environment_id,company_id,match_set,line_id,entry_id,entry_line,amount,invocation_id)
+            SELECT tenant_id,environment_id,company_id,$3,$2,entry_id,line_number,500000,gen_random_uuid() FROM x`,
+        [COMPANY, line, set],
+      );
+      try {
+        const free = await w.back(JOURNAL, first);
+        assert.match(
+          free.text,
+          /A bank statement was matched with these balances: account 1010, a line of 2026-01-05 on no reconciliation yet\. Undo that match first\./u,
+          free.text,
+        );
+        await setClosedThroughAsOwner(
+          w.pool,
+          `WITH ${of},
             r AS (INSERT INTO platform.bank_reconciliations SELECT tenant_id,environment_id,company_id,gen_random_uuid(),account_id,'CAD','2026-01-01','2026-01-31',0,500000,repeat('a',64),'completed',1,now()
               FROM x RETURNING *)
-            INSERT INTO platform.bank_reconciliation_matches(tenant_id,environment_id,company_id,reconciliation_id,statement_line,entry_id,entry_line,invocation_id)
-              SELECT x.tenant_id,x.environment_id,x.company_id,r.reconciliation_id,1,x.entry_id,x.line_number,gen_random_uuid() FROM x,r`,
-        [COMPANY],
-      );
-      const held = await w.back(JOURNAL, first);
-      assert.match(
-        held.text,
-        /A bank statement was matched with these balances: account 1010, through 2026-01-31, which is finished\. Undo that match first\./u,
-        held.text,
-      );
-      await setClosedThroughAsOwner(
-        w.pool,
-        'UPDATE platform.bank_reconciliation_matches SET live=false,unmatch_invocation_id=gen_random_uuid() WHERE company_id=$1',
-        [COMPANY],
-      );
-      await w.back(JOURNAL, first);
+          INSERT INTO platform.bank_statement_lines (tenant_id,environment_id,company_id,reconciliation_id,line_number,statement_date,amount,description,line_id,held)
+            SELECT tenant_id,environment_id,company_id,reconciliation_id,1,'2026-01-05',500000,'Came with it',$2,true FROM r`,
+          [COMPANY, line],
+        );
+        const held = await w.back(JOURNAL, first);
+        assert.match(
+          held.text,
+          /A bank statement was matched with these balances: account 1010, through 2026-01-31, which is finished\. Undo that match first\./u,
+          held.text,
+        );
+      } finally {
+        // Also where it is told wrongly: what comes after begins without them.
+        await setClosedThroughAsOwner(
+          w.pool,
+          'UPDATE platform.bank_reconciliation_matches SET live=false,unmatch_invocation_id=gen_random_uuid() WHERE company_id=$1',
+          [COMPANY],
+        );
+        await w.back(JOURNAL, first);
+      }
       assert.deepEqual(await w.net(), {});
       const twice = [
         HEAD,

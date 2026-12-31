@@ -75,6 +75,30 @@ export class LineStockStorage {
       ?.targetEntityId;
   }
 
+  /**
+   * SETS-1: the tables whose lines are, or were made as, parts of lines of this
+   * type, each with the link that says of which (`chooseSets`). Read from what
+   * is stored and not from the choice: taken off again, the parts stay.
+   */
+  partTables(
+    lineEntityId: string,
+  ): readonly { readonly entity: StorageEntity; readonly of: string }[] {
+    return this.target.relations.flatMap(({ relationId, ...link }) => {
+      const own = link.sourceEntityId;
+      const entity = this.target.entities.find((e) => e.entityId === own);
+      return link.targetEntityId === lineEntityId &&
+        relationId === `${own.replace(':entity.', ':relation.')}_part_of` &&
+        entity?.legalEntity &&
+        entity.columns.some(
+          (c) =>
+            c.canonicalFieldId ===
+            `${own.replace(':entity.', ':field.')}_for_one`,
+        )
+        ? [{ entity, of: relationId }]
+        : [];
+    });
+  }
+
   id(entity: StorageEntity): string {
     return quote(entity.recordIdentity.column);
   }
@@ -368,6 +392,31 @@ export function lineDeliveredSql(
   return mark === undefined
     ? 'false'
     : `COALESCE(${alias}.${storage.column(storage.entity(binding.host.lineEntity), mark)}, false)`;
+}
+
+/**
+ * SETS-1: whether parts stand for this line now. THE one answer to "goods of
+ * its own, or parts": while a line has live parts it is no stock line itself,
+ * whatever its item says by then. Hold, Take, what is owed, what is needed and
+ * what is billed by what was taken all ask it here. The other half is in
+ * `set-parts.ts`: no parts are written while goods of the line are held or out.
+ */
+export function linePartsSql(
+  storage: LineStockStorage,
+  lineEntityId: string,
+  alias: string,
+): string {
+  const line = storage.entity(lineEntityId);
+  const found = storage.partTables(lineEntityId).map(
+    ({ entity, of }) => `EXISTS (
+              SELECT 1 FROM ${storage.table(entity)} set_part
+               WHERE set_part.tenant_id = ${alias}.tenant_id
+                 AND set_part.environment_id = ${alias}.environment_id
+                 AND set_part.${storage.company(entity)} = ${alias}.${storage.company(line)}
+                 AND set_part.${storage.relation(entity, of)} = ${alias}.${storage.id(line)}
+                 AND set_part.${storage.archived(entity)} IS NULL)`,
+  );
+  return found.length ? `(${found.join(' OR ')})` : 'false';
 }
 
 /**

@@ -52,6 +52,9 @@ import type {
 /** What moving in rests on (`ledger_moving_in`). */
 export interface MovingIn {
   readonly booksStart: string | null;
+  /** The currency the books are kept in, where the company said one: lists of
+   * balances and of old months come in in that one alone. */
+  readonly home?: string | null;
   /** The first day of the year that day lies in. */
   readonly yearFrom: string;
   /** Months of old books that stand. */
@@ -103,6 +106,8 @@ export interface Opening {
   readonly day: string | null;
   readonly closedThrough: string | null;
   readonly refusal: string | null;
+  /** Of `notHome`: the currency of the books. */
+  readonly home?: string;
   readonly standing?: number | null;
   /** Months of old books that stand and are later than this one. */
   readonly later?: readonly string[];
@@ -132,8 +137,11 @@ interface Back {
   readonly months: readonly string[];
   readonly matched: readonly {
     readonly account: string;
-    readonly through: string;
+    /** Null where no reconciliation holds the line of the bank yet. */
+    readonly through: string | null;
     readonly finished: boolean;
+    /** And then its day. */
+    readonly line: string | null;
   }[];
   readonly refusal: 'already' | 'closed' | 'matched' | 'months' | null;
   readonly amount: string;
@@ -188,6 +196,8 @@ export function problemOf(found: Opening): StepRefused | null {
         'refused',
         `The books do not know the currency “${currency}”. Use its three capital letters, for example CAD.`,
       );
+    case 'notHome':
+      return refusedAs('refused', notHome(currency, found.home!));
     case 'closed':
       return refusedAs(
         'closed',
@@ -274,6 +284,9 @@ export function problemOf(found: Opening): StepRefused | null {
       return { kind: 'refused', reason: 'unavailable' };
   }
 }
+/** CURRENCY-1: neither has a rate of its own, so for now they come in at none. */
+export const notHome = (currency: string, home: string) =>
+  `This list is in ${currency}. For now, balances and old months can be brought in only in ${home}, the currency of your books.`;
 export const noBalances = (currency: string, day: string) =>
   `The balances of ${repeatDayWords(day)} in ${currency} are not in yet. Bring them in first: old books are held against them.`;
 const monthList = (months: readonly string[]) => months.map(monthWords);
@@ -437,9 +450,10 @@ export function openingPresses(options: Acting) {
       return refusedAs(
         'refused',
         `A bank statement was matched with these balances: ${found.matched
-          .map(
-            ({ account, through, finished }) =>
-              `account ${account}, through ${through}${finished ? ', which is finished' : ''}`,
+          .map(({ account, through, finished, line }) =>
+            through
+              ? `account ${account}, through ${through}${finished ? ', which is finished' : ''}`
+              : `account ${account}, a line of ${line ?? 'the bank'} on no reconciliation yet`,
           )
           .join('; ')}. Undo that match first.`,
       );
@@ -469,6 +483,16 @@ export function openingPresses(options: Acting) {
 
   /** Of a list as a whole: the day it rests on, and what keeps it. */
   const whole = {
+    async notBeside(
+      view: RequestRuntimeView,
+      thing: StepThing,
+      currencies: readonly string[],
+    ) {
+      const acts = actsOf(view, thing);
+      const home = acts && (await movingIn(view, thing, acts.post))?.home;
+      const other = currencies.find((one) => one && home && one !== home);
+      return other ? notHome(other, home!) : null;
+    },
     async restsOn(view: RequestRuntimeView, thing: StepThing) {
       const acts = actsOf(view, thing);
       const now = acts && (await movingIn(view, thing, acts.post));

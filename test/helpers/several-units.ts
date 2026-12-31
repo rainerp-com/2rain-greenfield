@@ -82,8 +82,12 @@ export async function severalUnits(
   const amounts = (w.authored().fields as Json[]).some(
     (f) => f.fieldId === field(`${UNIT}_amount`),
   );
-  const order = async (customer: string, name = 'Order') => {
-    const id = await w.create(ORDER, { name, currency: 'CAD' }, { customer });
+  const order = async (customer: string, name = 'Order', more: Json = {}) => {
+    const id = await w.create(
+      ORDER,
+      { name, currency: 'CAD', ...more },
+      { customer },
+    );
     let lines = 0;
     /** One line of the order: a unit with dates of its own. */
     const unit = async (starts: string, ends: string) => {

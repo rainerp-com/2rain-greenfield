@@ -13,6 +13,7 @@ import {
   BOOKS_WHY_PAID_SOURCE,
   GOODS_CHOICE,
   GOODS_COUNT,
+  markColumns,
   OTHER_RECORD,
 } from '../../canonical-model/src/books-sources.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
@@ -162,6 +163,16 @@ function jobJoins(at: EngineReadAt) {
   return { joins, cases, values };
 }
 
+/** The kinds of mark this release declares, as its catalogue holds them. */
+const marksOf = (at: EngineReadAt) =>
+  (
+    at.view.projections.query.payload as {
+      ledgerDimensions?: {
+        kinds?: readonly { dimensionId: string; entityId: string }[];
+      };
+    }
+  ).ledgerDimensions?.kinds ?? [];
+
 /** The types whose documents are journals a person wrote. */
 const journalTypes = (at: EngineReadAt): readonly string[] =>
   parsePinnedOperationCatalog(at.view.projections.operation.payload).flatMap(
@@ -202,6 +213,12 @@ registerEngineSourceReader({
       net: C.net,
       account_group: C.group,
     };
+    const atHome = {
+      home_debit: C.homeDebit,
+      home_credit: C.homeCredit,
+      home_net: C.homeNet,
+      home_currency: C.homeCurrency,
+    };
     if (sourceId === BOOKS_BALANCES_SOURCE) {
       if (at.day === undefined) throw new Error('Balances stand at a day');
       return {
@@ -209,7 +226,7 @@ registerEngineSourceReader({
         text: `SELECT b.*,${groupSql()} AS account_group
           FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,${bind(at.day)}::date) b`,
         values,
-        columns: { ...account, this_year: C.thisYear },
+        columns: { ...account, ...atHome, this_year: C.thisYear },
         said,
       };
     }
@@ -243,6 +260,31 @@ registerEngineSourceReader({
       sourceId === BOOKS_WHY_PAID_SOURCE
         ? { joins: [], sql: 'NULL::text' }
         : named(C.job, () => jobJoins(at));
+    const marks = marksOf(at).flatMap(({ dimensionId, entityId }, i) => {
+      const ids = markColumns(dimensionId);
+      if (!Object.values(ids).some(wanted)) return [];
+      const alias = `m${String(i)}`;
+      const called = recordNameSql(at.view, at.storage, entityId, alias);
+      if (!called) return [];
+      const [kind, type] = [bind(dimensionId), bind(entityId)];
+      const id = `(b.marks->>${kind}::text)`;
+      // Who is told this column may read the list, so none is `hidden` here;
+      // one that is all the same stands in a row of its own, never as if the
+      // line had no mark.
+      const said = (sql: string | null) =>
+        `CASE WHEN ${id}='hidden' THEN 'One that is not shown to you' ELSE ${sql ?? 'NULL::text'} END`;
+      return [
+        {
+          join: called.on(`nullif(${id},'hidden')`, '$1'),
+          columns: [
+            [alias, ids.record, `${type}::text||' '||${id}`],
+            [`${alias}_title`, ids.title, said(called.sql)],
+            [`${alias}_name`, ids.name, said(called.name)],
+            [`${alias}_code`, ids.code, said(called.code)],
+          ] as const,
+        },
+      ];
+    });
     const papers = at.declared?.columns.find(
       (c) => c.columnId === C.from,
     )?.value;
@@ -303,12 +345,18 @@ registerEngineSourceReader({
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
-          ${party.sql} AS party,${job.sql} AS job
+          ${party.sql} AS party,${job.sql} AS job${marks
+            .flatMap(({ columns }) =>
+              columns.map(([as, , sql]) => `,${sql} AS mark_${as}`),
+            )
+            .join('')}
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
-        ${[...party.joins, ...job.joins].join(' ')}`,
+        ${[...party.joins, ...job.joins, ...marks.map(({ join }) => join)].join(' ')}`,
       values,
       columns: {
         ...account,
+        ...atHome,
+        booked_with: C.bookedWith,
         day: C.day,
         entry: C.entry,
         how: C.how,
@@ -317,6 +365,11 @@ registerEngineSourceReader({
         came_from: C.from,
         party: C.party,
         job: C.job,
+        ...Object.fromEntries(
+          marks.flatMap(({ columns }) =>
+            columns.map(([as, columnId]) => [`mark_${as}`, columnId]),
+          ),
+        ),
       },
       said,
     };

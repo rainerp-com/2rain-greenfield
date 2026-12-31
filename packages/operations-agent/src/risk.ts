@@ -244,8 +244,10 @@ export function confirmationClassOf(
 /** The classes a plan touches: its steps', plus bulk when it is large. */
 export function planConfirmationClasses(
   classes: readonly ConfirmationClass[],
+  /** How many steps they are of; a step may be of two. */
+  steps = classes.length,
 ): readonly ConfirmationClass[] {
-  return classes.length > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
+  return steps > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
 }
 
 /**
@@ -256,8 +258,9 @@ export function planConfirmationClasses(
 export function settingsRunPlan(
   settings: ConfirmationSettings,
   classes: readonly ConfirmationClass[],
+  steps = classes.length,
 ): boolean {
-  return planConfirmationClasses(classes).every(
+  return planConfirmationClasses(classes, steps).every(
     (value) => settings[value] !== 'ask',
   );
 }
@@ -265,10 +268,11 @@ export function settingsRunPlan(
 /** The riskiest class of a plan, counting a large plan as bulk. */
 export function planConfirmationClass(
   classes: readonly ConfirmationClass[],
+  steps = classes.length,
 ): ConfirmationClass {
   const rank = (value: ConfirmationClass) =>
     CONFIRMATION_CLASSES.indexOf(value);
-  return planConfirmationClasses(classes).reduce<ConfirmationClass>(
+  return planConfirmationClasses(classes, steps).reduce<ConfirmationClass>(
     (riskiest, value) => (rank(value) > rank(riskiest) ? value : riskiest),
     'read',
   );

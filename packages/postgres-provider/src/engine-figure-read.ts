@@ -3,7 +3,8 @@
  * its page that shows them. Like the list over a source it names no engine: it
  * takes the declarations out of the release, asks the person's rights to all
  * they rest on, and lets each provider's reader answer, all in one read-only
- * snapshot.
+ * snapshot. One that is known for shown records only is asked for this record
+ * after it, by itself.
  */
 import type { Pool } from 'pg';
 
@@ -20,12 +21,14 @@ import {
   type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { companyDays } from './condition-sql.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { columnText, engineRelationSql } from './engine-relation-sql.js';
 import { personOf } from './engine-read-common.js';
 import {
   engineSourceReader,
+  shownFigureValues,
   type EngineReadAt,
   type EngineRow,
 } from './engine-source-reads.js';
@@ -45,13 +48,16 @@ export type FiguresOfRecord = (
   asked: {
     readonly company: string;
     readonly recordId: string;
+    /** Asked by a figure known for shown records only; without it that one is
+     * unread. A workflow, which is offered none of them, leaves it out. */
+    readonly revision?: number;
     readonly figureIds: readonly string[];
   },
 ) => Promise<readonly FigureOfRecord[]>;
 
 export function figuresOfRecord(options: {
   readonly pool: Pool;
-  readonly queryGateway: RestsAsker['gateway'];
+  readonly queryGateway: SemanticQueryGateway;
   readonly policy: (view: RequestRuntimeView) => Promise<CurrentPolicyGateway>;
   readonly storage: (
     releaseId: string,
@@ -59,7 +65,7 @@ export function figuresOfRecord(options: {
   readonly mayDo?: RestsAsker['mayDo'];
 }): FiguresOfRecord {
   const { pool, queryGateway: gateway, mayDo } = options;
-  return async (view, { company, recordId, figureIds }) => {
+  return async (view, { company, recordId, revision, figureIds }) => {
     const figures = (view.engines?.figures ?? []).filter(({ figureId }) =>
       figureIds.includes(figureId),
     );
@@ -82,9 +88,10 @@ export function figuresOfRecord(options: {
         if (rests && !(await ask(rests))) whole = false;
       if (may && whole) allowed.push({ figure, ...may });
     }
+    const every = allowed.filter(({ figure }) => figure.known !== 'shown');
     const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
     const remaining = () => Math.max(1, Math.floor(end - performance.now()));
-    const storage = allowed.length
+    const storage = every.length
       ? await options.storage(view.release.releaseId)
       : null;
     const told = new Map<string, EngineRow>();
@@ -107,7 +114,7 @@ export function figuresOfRecord(options: {
             await withModuleRuntimeRole(client, async () => {
               const companies = await companyDays(client, [company]);
               const person = await personOf(client);
-              for (const { figure, own, hidden } of allowed) {
+              for (const { figure, own, hidden } of every) {
                 const at: EngineReadAt = {
                   client,
                   view,
@@ -155,6 +162,20 @@ export function figuresOfRecord(options: {
           },
         ),
       ).catch(() => told.clear());
+    const at = { view, company, pool, queryGateway: gateway };
+    const notTheirs = new Set<string>();
+    for (const { figure } of allowed)
+      if (figure.known === 'shown')
+        await withoutReadSnapshot(async () => {
+          if (revision === undefined) throw new Error('No revision to read');
+          const reader = engineSourceReader(figure.provider);
+          if (figure.judged && !(await reader.mayFigure?.(at, figure.figureId)))
+            return notTheirs.add(figure.figureId);
+          const found = await shownFigureValues(at, figure, [
+            { recordId, revision },
+          ]);
+          return told.set(figure.figureId, found.get(recordId) ?? {});
+        }).catch(() => undefined);
     return figures.map((figure) => {
       const values = told.get(figure.figureId);
       return values
@@ -162,7 +183,9 @@ export function figuresOfRecord(options: {
         : {
             figure,
             values: {},
-            state: allowed.some((one) => one.figure === figure)
+            state: allowed.some(
+              (one) => one.figure === figure && !notTheirs.has(figure.figureId),
+            )
               ? ('unread' as const)
               : ('withheld' as const),
           };

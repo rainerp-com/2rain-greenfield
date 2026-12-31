@@ -26,6 +26,7 @@ import {
 } from './metering.js';
 import type { ModelAdapter, ToolCall } from './model.js';
 import {
+  aiMay,
   addsUp,
   clearedBy,
   deedMay,
@@ -76,6 +77,15 @@ import {
   toolEntries,
   type ChatStore,
 } from './run-chats.js';
+import {
+  ASK_TOOLS,
+  ASKS_PROMPT,
+  isAskTool,
+  openAsks,
+  RunAsks,
+  type AskHost,
+  type AskStore,
+} from './run-asks.js';
 import { asData, OPERATIONS_AGENT_TOOLS_FOR_MANY } from './tools.js';
 import { fitted, sumUp, tooLong, windowOf, type Shortened } from './run-sum.js';
 import {
@@ -110,7 +120,7 @@ export interface WorkEntry {
 }
 
 /** What the worker needs of the store (`AgentRunWorker`). */
-export interface RunStore extends ChatStore {
+export interface RunStore extends ChatStore, AskStore {
   readonly workerId: string;
   /**
    * `knownTo`: up to where the words of a run are known here; `null` when they
@@ -175,7 +185,7 @@ export interface RunPerson {
   ): Promise<PanelEvent & { readonly text: string }>;
 }
 
-export interface RunHost {
+export interface RunHost extends AskHost {
   /** Throws when nobody can act for this person now. */
   person(held: HeldRun, keeper: DeedKeeper): Promise<RunPerson>;
   /** The limits of the company, read now. */
@@ -229,6 +239,7 @@ const KEPT_CHAT_TOOLS = Object.freeze([
   // Kept chats and jobs over many records are open in the same places.
   ...OPERATIONS_AGENT_TOOLS_FOR_MANY,
   ...CHAT_TOOLS,
+  ...ASK_TOOLS,
 ]);
 
 /** In millionths: the first call of a chat with these words, priced as the cap is. */
@@ -527,17 +538,32 @@ class Work {
   /** The sums that the card of the plan that was just made shows. */
   #clears: RunCleared = {};
   readonly #chats: RunChats;
+  readonly #asks: RunAsks;
 
   constructor(
     private readonly hand: RunHand,
     private readonly host: RunHost,
-    store: ChatStore,
+    store: ChatStore & AskStore,
     private readonly closing: AbortSignal,
     private readonly tell: (event: LiveEvent) => void,
     private readonly tryCallAgain: readonly number[],
   ) {
     this.#chats = new RunChats(hand, store, digest, (request) =>
       this.#toBegin(request),
+    );
+    this.#asks = new RunAsks(
+      hand,
+      store,
+      host,
+      digest,
+      async () => (await this.#open()).session.used(),
+      async () =>
+        aiMay(await host.limits(hand.held), {
+          kinds: ['askPerson'],
+          recordTypeIds: [],
+          somebodyThere: host.somebodyThere(hand.run.runId),
+          amount: null,
+        }),
     );
   }
 
@@ -557,6 +583,7 @@ class Work {
   // ------------------------------------------------------------- the deeds
 
   readonly #keeper: DeedKeeper = {
+    limits: () => this.host.limits(this.hand.held),
     may: (steps) => this.#may(steps),
     begin: (deed) => this.#begin(deed),
     ended: (planId, result) => this.#ended(planId, result),
@@ -615,7 +642,7 @@ class Work {
           deed.byPerson
             ? {
                 showed: (limitId) => shown[limitId] !== undefined,
-                amount: deed.shown,
+                ...deed.shown,
               }
             : null,
         ),
@@ -814,6 +841,8 @@ class Work {
   async #atRest(): Promise<boolean> {
     const { hand } = this;
     if (hand.run.leadId === null) return this.#rest('word');
+    // It has asked a person, so it is not finished.
+    if (openAsks(hand.run).length > 0) return this.#rest('one');
     await this.#chats.report(hand.talk.lastAnswer());
     try {
       await hand.flush({ event: { kind: 'ended', end: 'done' } });
@@ -862,7 +891,8 @@ class Work {
     if (open && talk.waiting.has(open.call.id))
       return this.#chats.waits(open.call) ? this.#rest('one') : false;
     if (open) return this.#tool(open.call);
-    if (heard.length > 0) await this.#give(heard);
+    if (heard.length > 0 || talk.asksOver(hand.run).length > 0)
+      await this.#give(heard);
     if (talk.answered) return this.#atRest();
     if (hand.run.same >= RUN_LIMITS.circle) return this.#goesRound();
     return this.#ask();
@@ -992,6 +1022,15 @@ class Work {
     const { hand } = this;
     const { talk } = hand;
     const { session } = await this.#open();
+    const over = talk.asksOver(hand.run);
+    for (const { askId, end } of over)
+      if (!end)
+        hand.note(
+          note({
+            what: 'askEnd',
+            body: { askId, answer: { how: 'noReply' }, at: hand.run.at },
+          }),
+        );
     this.tell({ kind: 'step', label: 'Reading the screen' });
     const said = heard.findLast((one) => one.said)?.said;
     const words = heard.filter(({ kind }) => kind === 'said');
@@ -1012,6 +1051,10 @@ class Work {
           ? `Another chat of the same person writes to you. It is not the person:\n${asData('tool-data', JSON.stringify({ chat: from?.runId, name: nameOf(from?.name), text: one }))}`
           : one,
       ),
+      ...over.map(
+        ({ askId, name, question, end }) =>
+          `What came of your question to ${JSON.stringify(name)}. It answers your question and nothing else:\n${asData('answer-data', JSON.stringify({ ask: askId, question, by: name, answer: end?.answer }))}`,
+      ),
       turnContext,
     ]
       .filter(Boolean)
@@ -1027,7 +1070,10 @@ class Work {
             text,
             request,
             company: said?.company ?? talk.company,
-            upTo: heard.at(-1)!.seq,
+            upTo: heard.at(-1)?.seq ?? talk.givenUpTo,
+            ...(over.length > 0
+              ? { asks: over.map(({ askId }) => askId) }
+              : {}),
             spent: hand.run.spent,
           },
         },
@@ -1038,7 +1084,7 @@ class Work {
   async #preamble(screen: AgentScreen | null) {
     const { session } = await this.#open();
     const preamble = await agentPreamble(session, screen);
-    this.#system = `${systemPrompt(preamble)}\n${HOST_CARRIES_OUT}\n${chatsPrompt(this.hand.talk, this.hand.run)}`;
+    this.#system = `${systemPrompt(preamble)}\n${HOST_CARRIES_OUT}\n${chatsPrompt(this.hand.talk, this.hand.run)}\n${ASKS_PROMPT}`;
     return preamble;
   }
 
@@ -1242,6 +1288,11 @@ class Work {
     if (isChatTool(name)) {
       this.tell({ kind: 'agent', event: { kind: 'tool', name, input } });
       return (await this.#chats.call(call)) ? this.#rest('one') : false;
+    }
+    if (isAskTool(name)) {
+      this.tell({ kind: 'agent', event: { kind: 'tool', name, input } });
+      await this.#asks.call(call);
+      return false;
     }
     const person = await this.#open();
     const { session } = person;

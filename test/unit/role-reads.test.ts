@@ -476,7 +476,7 @@ test('a hidden field that a price starts from takes the price and its evidence w
   ]);
   // A rule of an older release says what its price may be a plain copy of.
   const [former] = startsIn(
-    Buffer.from(JSON.stringify(normal(authored))),
+    JSON.parse(JSON.stringify(normal(authored))) as never,
   ).filter(({ fieldId }) => fieldId === SELLING);
   assert.ok(former!.from.includes(costOfMaterial));
   assert.ok(!former!.copies.includes(costOfMaterial));

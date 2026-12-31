@@ -50,6 +50,26 @@ export type StockAdjustmentDocuments = NonNullable<
   ReturnType<typeof stockAdjustmentDocuments>
 >;
 
+/** The acts that write such a document, and what each does to a piece. */
+export const ADJUSTMENT_PRESSES = {
+  'company-move': {
+    out: 'Moved to another of your companies',
+    into: 'Moved here from another of your companies',
+  },
+  'own-equipment': {
+    out: 'Became your own equipment',
+    into: 'Own equipment came back into stock',
+  },
+} as const;
+export type AdjustmentPress = keyof typeof ADJUSTMENT_PRESSES;
+/** The request key under which an act makes, and posts, its document. The
+ * receipt under it tells such a document from one that a person wrote. */
+export const adjustmentKey = (
+  press: AdjustmentPress,
+  recordId: string,
+  does: 'make' | 'post',
+) => uuidV5(recordId, `${press}|${does}`);
+
 /** What the document says of one line; goods that leave have a minus sign. */
 export interface StockAdjustmentLine {
   readonly recordId: string;
@@ -67,8 +87,8 @@ export interface StockAdjustment {
   readonly at: string;
   readonly reason: { readonly code: string; readonly narrative: string };
   readonly lines: readonly StockAdjustmentLine[];
-  /** Names the press in every key it gives away, for example "company-move". */
-  readonly press: string;
+  /** Names the press in every key it gives away. */
+  readonly press: AdjustmentPress;
 }
 
 /**
@@ -102,7 +122,7 @@ export function stockAdjustmentPress(
           schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
           operationId,
           input,
-          idempotencyKey: uuidV5(recordId, `${press}|make`),
+          idempotencyKey: adjustmentKey(press, recordId, 'make'),
           confirmationGrant: null,
         },
         ports.mediation.issueInvocation(child, 'UI', company),
@@ -186,7 +206,7 @@ export function stockAdjustmentPress(
             },
             channel: 'UI',
             effectiveAt: one.at,
-            idempotencyKey: uuidV5(document, `${press}|post`),
+            idempotencyKey: adjustmentKey(press, document, 'post'),
             legalEntityId: one.company,
             lines: one.lines.map((l) => ({
               itemId: l.itemId,

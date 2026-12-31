@@ -28,6 +28,7 @@ import {
   QUERIES,
   trades,
 } from '../helpers/company-query-fixture.js';
+import '../helpers/company-code-here.js';
 
 const { compiled, ...QUERY } = coldKilns();
 const FORM = {

@@ -29,6 +29,7 @@ import {
 import { startedDrawing } from '../helpers/drawing-start.js';
 import { applied, patch } from '../helpers/line-host-fixture.js';
 import { readApp } from '../helpers/time-totals-fixture.js';
+import '../helpers/company-code-here.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';

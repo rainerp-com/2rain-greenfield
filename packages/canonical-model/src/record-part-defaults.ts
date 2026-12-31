@@ -330,6 +330,7 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'records',
     'when',
     'above',
+    'by',
   ]),
   part(
     'body, every page',

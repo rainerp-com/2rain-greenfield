@@ -36,7 +36,7 @@ export const LINK_ONLY_A_NAME: readonly RegExp[] = [
   // Lists, saved views ("mine" too), search, columns, figures, metric cards.
   /^surfaces\[\]\.list\.(?!progress\b)/u,
   /^surfaces\[\]\.(?:launcher|map|measure|report|timeline|board|calendar)\b/u,
-  /^(?:changeHistories|fileImports|recordCodes|firstPages|documentTemplateRevisions)\[\]\./u,
+  /^(?:changeHistories|fileImports|recordCodes|readyBefore|partnerCodes|recordCopies|newBeside|firstPages|ownPages|documentTemplateRevisions)\[\]\./u,
   /^queries\[\]\.(?:selections|sorts?|search|filter)\b/u,
   // Totals and counts, worked out at each read.
   /^(?:rollups|derivedTotals)\[\]\./u,
@@ -174,6 +174,10 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'changeHistories',
   'fileImports',
   'recordCodes',
+  'recordCopies',
+  'partnerCodes',
+  'newBeside',
+  'readyBefore',
   'connectorBindings',
   'createOnlyFields',
   'customerLinks',
@@ -185,9 +189,11 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'entities',
   'fields',
   'firstPages',
+  'ownPages',
   'formulaRules',
   'logicalFields',
   'mapPlacements',
+  'outsideViews',
   'permissions',
   'queries',
   'resolvedValues',
@@ -318,6 +324,25 @@ export function startedLinkProblem(
 export const moreThanAName = (name: string, why: string): string =>
   `“${name}” cannot be filled in by itself from a linked record, because ${why}. Take that rule off (“What a field starts as”) or let it only suggest a value on the form; or leave this change out.`;
 
+/** CHOICE-MEMORY-1: the fields that are remembered, each after those it is
+ * remembered by, as far as they do not wait for each other. */
+export function memoriesInOrder(
+  starts: readonly StartingValueDeclaration[],
+): readonly StartingValueDeclaration[] {
+  const waiting = [...starts];
+  const order: StartingValueDeclaration[] = [];
+  while (waiting.length) {
+    const at = waiting.findIndex(
+      ({ remembers }) =>
+        !remembers?.same.some(({ fieldId }) =>
+          waiting.some((one) => one.fieldId === fieldId),
+        ),
+    );
+    order.push(...waiting.splice(Math.max(at, 0), 1));
+  }
+  return order;
+}
+
 /**
  * The links that start, each after those it is looked up through, so that a
  * value that starts through a link finds it filled. `circle`: the links that
@@ -347,6 +372,10 @@ export function startingLinksInOrder(
       start,
       ...(start.next ?? []),
       ...(start.otherwise?.kind === 'linked' ? [start.otherwise] : []),
+      // CHOICE-MEMORY-1: by which links of the record it is remembered.
+      ...(start.remembers?.same ?? []).flatMap((one) =>
+        one.via.length ? [] : [{ relationId: one.fieldId }],
+      ),
     ]) {
       const circle =
         relationId === undefined ? null : visit(relationId, [...above, id]);

@@ -37,6 +37,10 @@ import {
   type CompiledApprovalStep,
 } from '../../canonical-model/src/approval-amount.js';
 import type { LineOver } from '../../canonical-model/src/approval-lines.js';
+import type {
+  CoveredValue,
+  StepNow,
+} from '../../canonical-model/src/approval-steps.js';
 import { approvedMoveOf } from '../../runtime/src/approved-move.js';
 import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -359,6 +363,53 @@ export interface ApprovalStepBinding {
   readonly currency?: string | null;
   /** BILL-CONTROL-1: the lines over their limit, where one is. */
   readonly over?: readonly LineOver[];
+  /** APPROVAL-STEPS-1: a step asked by a condition; the SQL of `approval_steps` reads it. */
+  readonly inOrder?: true;
+  /** One person may give several steps. */
+  readonly several?: true;
+  /** What each asked step covers now, by its number: any other request of the
+   * record is withdrawn. */
+  readonly live?: Readonly<Record<string, string>>;
+  /** What the condition read, for what is held after the action. */
+  readonly goes?: readonly CoveredValue[];
+  readonly because?: StepNow['because'];
+  readonly words?: string;
+  readonly values?: StepNow['values'];
+  readonly unknown?: readonly string[];
+  readonly only?: true;
+}
+
+const STEP_IMAGE_VERSION = 'northstar.approval-step-image/v1';
+/**
+ * APPROVAL-STEPS-1: what a yes to one step covers: the whole record, with what
+ * the step's condition read of other records; or, where the company says that
+ * the yes stays, only what it read. Every older approval: the record.
+ */
+export function stepImage(
+  approval: { readonly inOrder?: unknown },
+  now: ApprovalAmountNow | undefined,
+  step: number,
+  image: MoveApprovalImage,
+  entityId: string,
+  recordId: string,
+  /** The design it is asked under: another one asks again. */
+  { release, pointer }: Pick<RequestRuntimeView, 'pointer' | 'release'>,
+): string {
+  const at = approval.inOrder ? now?.steps?.[step - 1] : undefined;
+  return at
+    ? sha256(
+        JSON.stringify([
+          STEP_IMAGE_VERSION,
+          entityId,
+          recordId,
+          release.releaseId,
+          pointer.fence,
+          step,
+          at.goes,
+          at.only ? null : image.digest,
+        ]),
+      )
+    : image.digest;
 }
 
 /** The binding of one step, or nothing for an approval without steps. */
@@ -367,11 +418,32 @@ export function approvalStepBinding(
     readonly deciderPermissionId: string;
     readonly amount?: unknown;
     readonly steps?: readonly CompiledApprovalStep[];
+    readonly inOrder?: { readonly severalByOne?: true | undefined };
   },
   now: ApprovalAmountNow | undefined,
   step: number,
   of: number,
+  /** APPROVAL-STEPS-1: what every asked step covers now. */
+  live: Readonly<Record<string, string>> = {},
 ): ApprovalStepBinding | undefined {
+  if (approval.inOrder) {
+    const at = now?.steps?.[step - 1];
+    return at?.asked
+      ? {
+          step,
+          of,
+          inOrder: true,
+          ...(approval.inOrder.severalByOne && { several: true as const }),
+          live,
+          goes: at.goes,
+          because: at.because,
+          values: at.values,
+          ...(at.words !== undefined && { words: at.words }),
+          ...(at.unknown && { unknown: at.unknown }),
+          ...(at.only && { only: at.only }),
+        }
+      : undefined;
+  }
   return approval.steps?.length &&
     now &&
     (now.amount !== null || !approval.amount)
@@ -507,7 +579,18 @@ export async function consumeMoveApproval(
         client,
         entity.entityId,
         recordId,
-        image,
+        {
+          ...image,
+          digest: stepImage(
+            approval,
+            now,
+            step,
+            image,
+            entity.entityId,
+            recordId,
+            request.view,
+          ),
+        },
         request,
         approval,
         approvalArgumentsDigest(

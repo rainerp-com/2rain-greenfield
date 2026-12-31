@@ -1,3 +1,4 @@
+import { settlePart } from './ready-before.js';
 import { openEntryHere } from './time-clock.js';
 import {
   passingCauseOf,
@@ -77,6 +78,7 @@ import {
   type AttestedStock,
   type StepStock,
 } from './linked-step-stock.js';
+import { takenPart } from './taken-limits.js';
 import type { UnitStockRelease } from './unit-stock-transfer.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
 import { RECORD_STILL_HAS } from './record-finish.js';
@@ -754,10 +756,12 @@ export function refusalForMoveCode(
     // hold rule) refuses as the step's rule, with its sentence.
     case 'MODULE_TRANSITION_GUARD_REFUSED':
     case 'MODULE_METER_READING_REFUSED': // SERVICE-DUE-1: a lower reading, in the meter's words.
+    case 'MODULE_PARTNER_CODE_TAKEN': // PARTNER-CODES-1: B's code stands for something else there.
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'LINE_STOCK_PARTS_OUT': // TAKEN-LINE-1: parts are out for B's line; says how many.
+    case 'LINE_STOCK_SET_PARTS': // SETS-1: the parts of a set on B cannot be worked out; says why.
     case 'LINE_COST_OTHER_RECORD': // PARTS-BY-SECTION-1: B's line would be for a record of another one.
     case 'MODULE_NOT_OWN_LINE': // LINES-FOLLOW-1: another person made B, and this role moves only its own lines.
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
@@ -2101,7 +2105,7 @@ export async function runLinkedMove(
     return stays(now.outcome === 'wrongState' ? now.outcome : 'needsApproval');
   // Before the hold: a refused step that takes B leaves none behind.
   const mayPass = step.whenRefused === 'goOn' && reviewed.expect === 'move';
-  if (mayPass) await client.query('SAVEPOINT linked_move_optional');
+  const part = mayPass ? await takenPart(client, 'linked_move_optional') : null;
   // In A's transaction and under B's row lock: A has B from here on, or no
   // longer. One that had it and keeps it has it by this move now, which says
   // the stage an exchanged one takes over. Before B moves, or A's own hold
@@ -2110,6 +2114,11 @@ export async function runLinkedMove(
   else if (now.does === 'keeps') await hold('took');
   // COMPANY-RULES-1: only with its own move, or where that is done already.
   if (now.does === 'asked' && !letsGoOfAll) await hold('letGo');
+  const passedOver = async (why: LinkedStepRefusal, message?: string) => {
+    await part!.back();
+    await client.query('RELEASE SAVEPOINT linked_move_optional');
+    return stays(why, message);
+  };
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {
@@ -2124,6 +2133,9 @@ export async function runLinkedMove(
         b.company,
         step.stepId,
       );
+      // TOTALS-RULE-1: a limit passes it over as any other rule of B does.
+      const tooMuch = await part?.tooMuch();
+      if (tooMuch) return await passedOver('rule', tooMuch.message);
       // Released on both ways out: a row written later in the list must carry
       // the list's own transaction number, not this step's (0082, 0114).
       if (mayPass) await client.query('RELEASE SAVEPOINT linked_move_optional');
@@ -2135,16 +2147,13 @@ export async function runLinkedMove(
       const code = moduleCode(error);
       const reason = refusalForMoveCode(code);
       if (reason === null) throw error;
-      if (mayPass && passes(reason)) {
-        await client.query('ROLLBACK TO SAVEPOINT linked_move_optional');
-        await client.query('RELEASE SAVEPOINT linked_move_optional');
-        return stays(
+      if (mayPass && passes(reason))
+        return passedOver(
           reason,
           reason === 'rule' && error instanceof Error
             ? error.message
             : undefined,
         );
-      }
       throw refuse(
         reason,
         code,
@@ -2500,9 +2509,9 @@ export async function runLinkedSteps(
         stock,
       ));
     if (!stocked && outcomeActs(reviewed.expect)) {
-      let answer: { refused?: string };
+      let answer: { refused?: string; invocationId?: string };
       try {
-        const response = await client.query<{ result: { refused?: string } }>(
+        const response = await client.query<{ result: typeof answer }>(
           'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
           [
             request.view.release.releaseId,
@@ -2544,6 +2553,12 @@ export async function runLinkedSteps(
           answer.refused,
         );
       }
+      // CLOSE-LIST-1: the step waits for lists of its own.
+      await settlePart(client, {
+        operationId: step.operationId,
+        recordId: String(prepared.command?.recordId),
+        invocationId: answer.invocationId,
+      });
     }
     let row: {
       rows: { result: { handedOverBy: string; handedOverAt: string } }[];

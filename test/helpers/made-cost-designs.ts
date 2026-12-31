@@ -46,8 +46,11 @@ export const withButtons = (authored: Json, patch: Json): Json =>
   );
 
 /** The jobs with clocked hours and rates of work, and no cost line yet. */
-export function clockedJobs(application?: unknown): Json {
-  let design = finishDesign(application);
+export const clockedJobs = (application?: unknown): Json =>
+  withClocks(finishDesign(application));
+/** The same added to a company that makes things already. */
+export function withClocks(made: Json, by: readonly string[] = []): Json {
+  let design = made;
   for (const patch of [
     {
       kind: 'addField',
@@ -75,7 +78,7 @@ export function clockedJobs(application?: unknown): Json {
     entity: entity(JOB),
     worker: entity('party'),
     forWork: 'yes',
-    by: [WORK],
+    by: [WORK, ...by],
   });
 }
 export const madeCostDesign = (application?: unknown): Json =>

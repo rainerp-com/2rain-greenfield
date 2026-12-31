@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "packet": "COUNT-ORDER-2",
+  "entries": [
+    {
+      "name": "count-again-books-only",
+      "claim": "In every company Review refuses a figure that was typed before its stock moved. The mutant asks only where stock is in the books, as before, and 19 stand for 15.",
+      "file": "packages/postgres-provider/src/stock-count-route.ts",
+      "original": "  await assertNothingMovedSinceCounted(\n",
+      "replacement": "  if (books) await assertNothingMovedSinceCounted(\n",
+      "test": {
+        "files": ["test/postgres/count-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "Monday read again on Wednesday: count again",
+          "expected": "old figures got the moment of today"
+        },
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "taken while it was being counted",
+          "expected": "INVENTORY_COUNT_EXPECTED_STALE"
+        },
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "written off by hand, then the count posted",
+          "expected": "INVENTORY_COUNT_EXPECTED_STALE"
+        },
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "lots and serials: by number",
+          "expected": "INVENTORY_COUNT_EXPECTED_STALE"
+        }
+      ]
+    },
+    {
+      "name": "count-adjusted-unchecked",
+      "claim": "A count books no difference that a person wrote down by hand after it was made. The mutant does not look, and the same pieces come in twice.",
+      "file": "packages/postgres-provider/src/count-overtaken.ts",
+      "original": "  const adjusted = takesBack\n",
+      "replacement": "  const adjusted = count.lines.length\n",
+      "test": {
+        "files": ["test/postgres/inventory-stock-count.test.ts"],
+        "namePattern": "stock-count order: a count behind an adjustment"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-stock-count.test.ts",
+          "name": "stock-count order: a count behind an adjustment of the same kind is refused and posts nothing",
+          "expected": "without the look for adjustments the same pieces come in twice"
+        }
+      ]
+    },
+    {
+      "name": "count-again-number-as-typed",
+      "claim": "A lot is the same lot however its number was typed. The mutant compares it as typed, so what moved of it is not seen.",
+      "file": "packages/postgres-provider/src/moved-since-count.ts",
+      "original": "  trackingNumber?.trim() ? canonicalStockTrackingNumber(trackingNumber) : null;\n",
+      "replacement": "  trackingNumber?.trim() ? trackingNumber : null;\n",
+      "test": {
+        "files": ["test/postgres/count-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "lots and serials: by number",
+          "expected": "INVENTORY_COUNT_EXPECTED_STALE"
+        }
+      ]
+    },
+    {
+      "name": "count-again-other-company",
+      "claim": "What moved in another company says nothing about this one's shelf. The mutant reads the movements of all of them.",
+      "file": "packages/postgres-provider/src/moved-since-count.ts",
+      "original": "           AND m.${quoted(moves.company)} = $3\n           AND m.${quoted(moves.place)} = $4\n           AND m.${quoted(moves.item)} = l.item\n           AND (l.number IS NULL",
+      "replacement": "           AND $3::uuid IS NOT NULL\n           AND m.${quoted(moves.place)} = $4\n           AND m.${quoted(moves.item)} = l.item\n           AND (l.number IS NULL",
+      "test": {
+        "files": ["test/postgres/count-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "another company is another shelf",
+          "expected": "INVENTORY_COUNT_EXPECTED_STALE"
+        }
+      ]
+    },
+    {
+      "name": "count-again-unread-told",
+      "claim": "What moved, how much and on which paper is told only to a person who may read stock movements. The mutant tells everybody.",
+      "file": "packages/postgres-provider/src/moved-since-words.ts",
+      "original": "  const may = await mayReadMovements(\n    reader.queryGateway,\n    view,\n    storage,\n    company,\n  );\n",
+      "replacement": "  const may = true;\n",
+      "test": {
+        "files": ["test/postgres/count-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "Monday read again on Wednesday: count again",
+          "expected": "The input was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "count-line-out-rights",
+      "claim": "A line is taken out of a reviewed count only by a person who may remove a line and review the count as well, as it always was. The mutant asks for the right to return a count to counting alone.",
+      "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
+      "original": "      ...(takeOut && { alsoNeeds: takeOut.needs }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/count-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "only by who may do each part of it",
+          "expected": "taken out without stock_count_line_archive"
+        }
+      ]
+    }
+  ]
+}

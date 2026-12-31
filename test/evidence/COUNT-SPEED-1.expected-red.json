@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "packet": "COUNT-SPEED-1",
+  "entries": [
+    {
+      "name": "count-speed-line-left-over",
+      "claim": "A count in the books posts only when each confirmed line has its movement. The mutant takes the lines out once and never asks whether one is left over: a line somebody said yes to moves nothing and nobody is told.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
+      "replacement": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
+      "test": {
+        "files": ["test/postgres/count-speed.test.ts"],
+        "namePattern": "COUNT-SPEED-1 in the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-speed.test.ts",
+          "name": "a confirmed line without a movement is refused",
+          "expected": "a count was posted"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-receipt-line-left-over",
+      "claim": "The same for a receipt and every other posting of the older kind.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
+      "replacement": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"],
+        "namePattern": "COUNT-SPEED-1: a goods receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "COUNT-SPEED-1: a goods receipt in the books asks once for all its lines",
+          "expected": "a receipt was posted"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-excuses-what-moved",
+      "claim": "Only a movement of nothing needs no fact. The mutant excuses every movement of a posting that is under way, so stock moves with a fact that says something else.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "AND (fact->>(ent.value->>'quantity'))::numeric=0)\n    AND NOT EXISTS (SELECT FROM platform.active_release_pointers p",
+      "replacement": "AND (fact->>(ent.value->>'quantity'))::numeric IS NOT NULL)\n    AND NOT EXISTS (SELECT FROM platform.active_release_pointers p",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "a transfer with two facts and no outcome rolls back",
+          "expected": "a transfer committed without its outcome"
+        },
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "deferred completeness matches the signed quantity and stock identity of each fact",
+          "expected": "a mismatched transfer fact committed"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-columns-stated",
+      "claim": "The columns the check reads are written by the database itself. The mutant keeps what the row says, and the check of each movement looks where it is told to.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "  NEW.moved:=CASE WHEN released IS NOT NULL THEN north_star_internal.stock_moved_columns(released) END;",
+      "replacement": "  NEW.moved:=coalesce(NEW.moved,CASE WHEN released IS NOT NULL THEN north_star_internal.stock_moved_columns(released) END);",
+      "test": {
+        "files": ["test/postgres/count-speed.test.ts"],
+        "namePattern": "COUNT-SPEED-1 in the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-speed.test.ts",
+          "name": "nobody states the columns: the database does",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/count-speed.test.ts",
+          "name": "a release that names no movement table",
+          "expected": "a release that names no movement table was let through"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-move-line-left-over",
+      "claim": "The same for each side of a move between two companies.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "replacement": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "test": {
+        "files": ["test/postgres/company-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a confirmed line of a move without a movement is refused",
+          "expected": "a move was posted"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-line-twice",
+      "claim": "As many movements as lines is not enough: one line moved twice and another not at all is refused here. The mutant does not ask it; for a count or an adjustment the digest of what was read then still refuses, in other words, so nothing is posted either way.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
+      "replacement": "IF n=0 OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  PERFORM north_star_internal.stock_book_difference(a,tx,shown);",
+      "test": {
+        "files": ["test/postgres/count-speed.test.ts"],
+        "namePattern": "COUNT-SPEED-1 in the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-speed.test.ts",
+          "name": "a line moved twice beside one without a movement is refused",
+          "expected": "stockDifference.changed"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-receipt-line-twice",
+      "claim": "The same for a receipt and every other posting of the older kind.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
+      "replacement": "IF n=0 OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"],
+        "namePattern": "COUNT-SPEED-1: a goods receipt"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "COUNT-SPEED-1: a goods receipt in the books asks once for all its lines",
+          "expected": "a receipt was posted"
+        }
+      ]
+    },
+    {
+      "name": "count-speed-move-line-twice",
+      "claim": "The same for each side of a move between two companies.",
+      "file": "db/migrations/0420_count_speed.sql",
+      "original": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "replacement": "IF n<>jsonb_array_length(x.lines) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;",
+      "test": {
+        "files": ["test/postgres/company-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "a line of a move moved twice beside one that did not is refused",
+          "expected": "a move was posted"
+        }
+      ]
+    }
+  ]
+}

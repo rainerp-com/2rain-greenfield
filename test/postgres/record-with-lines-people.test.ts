@@ -1,4 +1,4 @@
-// postgres-suite: postgres-851 (estimate 120 s)
+// postgres-suite: postgres-815 (estimate 120 s)
 /**
  * LINES-AT-ONCE-1: whose record it is. A second company finds nothing of it, a
  * person makes only what their role may, a source whose record was archived may
@@ -203,6 +203,75 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       // Its number is the next of the series, whoever looked at it before.
       assert.match(made.label, /\d/u);
     });
+
+    await t.test(
+      'the rights of all its lines stand still until it is kept',
+      async () => {
+        const maker = await w.add('custom_kite_maker', { name: 'Slow Winds' });
+        const rows = kites(1);
+        rows[0]!.links[of(KITES, 'relation', 'maker')] = maker.recordId;
+        const request = w.ask({
+          lines: [
+            { entityId: STALLS, rows: stalls(3) },
+            { entityId: KITES, rows },
+          ],
+        });
+        const seen = await w.look(request, 'buyer');
+        assert.ok(seen.status === 'ready', JSON.stringify(seen));
+        const before = await w.counts();
+        // Somebody holds the maker, so the press stops at its last line.
+        const hold = await w.f.pool.connect();
+        const change = await w.f.pool.connect();
+        let press: ReturnType<typeof w.make> | undefined;
+        let over = false;
+        try {
+          await hold.query('BEGIN');
+          await hold.query(
+            `SELECT 1 FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.custom_kite_maker')}
+              WHERE record_id = $1 FOR UPDATE`,
+            [maker.recordId],
+          );
+          press = w.make(request, seen.seen, 'buyer');
+          const ended = () => void (over = true);
+          press.then(ended, ended);
+          for (let waits = false; !waits;) {
+            assert.ok(!over, 'the press never came to the line that is held');
+            const { rows: found } = await change.query<{ waits: boolean }>(
+              `SELECT count(*) > 0 AS waits FROM pg_catalog.pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+            );
+            waits = found[0]!.waits;
+          }
+          // A right is taken away meanwhile: that waits for the press, whose
+          // lines are all made by the rights it began with, or not at all.
+          await change.query("BEGIN; SET LOCAL lock_timeout = '300ms'");
+          await assert.rejects(
+            change.query(
+              `UPDATE platform.current_policy_memberships SET revoked_at = now()
+                WHERE principal_id = $1 AND revoked_at IS NULL`,
+              [w.principals.buyer],
+            ),
+            { code: '55P03' },
+            'the rights were changed under a press that had read them',
+          );
+          await change.query('ROLLBACK');
+          await hold.query('ROLLBACK');
+          const made = await press;
+          assert.equal(made.status, 'made', JSON.stringify(made));
+          assert.deepEqual(
+            await w.counts(),
+            before.map((n, i) => n + [1, 1, 3][i]!),
+          );
+        } finally {
+          await hold.query('ROLLBACK');
+          await change.query('ROLLBACK');
+          hold.release();
+          change.release();
+          // Whatever went wrong here, the next test finds nothing under way.
+          await press?.catch(() => undefined);
+        }
+      },
+    );
 
     await t.test('five hundred lines at once, and not one more', async () => {
       const before = await w.counts();

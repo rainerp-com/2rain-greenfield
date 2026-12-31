@@ -236,6 +236,8 @@ const NEVER_A_STEP = {
   MODULE_LINK_SET_TARGET_UNAVAILABLE: 'a step sets no link',
   // MADE-UNIT-1.
   MODULE_PIECE_STAYS: 'a finish and its undo are no steps of an action',
+  MODULE_MOVE_APPROVAL_ASKED_BY_GIVER:
+    'only whoever asks for an approval is told it, and a step asks for none',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'only whoever asks for an approval is told it, and a step asks for none',
   MODULE_STARTING_VALUE_REFUSED:

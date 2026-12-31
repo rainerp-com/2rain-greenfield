@@ -19,6 +19,7 @@ import {
   moveInWorld,
   NS,
 } from '../helpers/move-in-world.js';
+import { correctRate, useOtherCurrencies } from '../helpers/other-currency.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -87,6 +88,8 @@ test(
             await said(but(4, '0.00'), /has to be more than nothing/u);
             await said(but(4, '-5.00'), /has to be more than nothing/u);
             await said(but(4, 'USD 5'), /The file says USD here/u);
+            // CURRENCY-1: home money is no question of a rate, so its own fault is said.
+            await said(but(4, '10.123'), /decimals/u);
             const twice = await w.read(INVOICE, [HEAD, good, good]);
             assert.match(twice.text, /3 .*The same Number as row 2/u);
             const four = await w.read(INVOICE, [good.slice(0, 4)]);
@@ -675,6 +678,56 @@ test(
               assert.match(again.text, /2 records had been undone before/u);
               const anew = await w.read(INVOICE, TWO, '1,500.00');
               assert.match(anew.text, /Bring in: 2 rows/u, anew.text);
+            },
+          );
+
+          await t.test(
+            'one in another currency says what it is worth at home, and comes in at that alone',
+            async () => {
+              await useOtherCurrencies(pool, COMPANY, {
+                USD: [['2026-01-14', '1.35']],
+              });
+              const read = () =>
+                w.read(
+                  INVOICE,
+                  [['Aspen', 'USD-1', '2025-11-20', '', '10.00']],
+                  undefined,
+                  undefined,
+                  { [`currency:${LEFT}`]: 'USD' },
+                );
+              const booked = async () =>
+                (
+                  await pool.query<{ one: string }>(
+                    `SELECT l.side||l.amount||'='||l.home_amount AS one FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+                      WHERE x.company_id=$1 AND x.currency_code='USD' ORDER BY l.line_number`,
+                    [COMPANY],
+                  )
+                ).rows.map(({ one }) => one);
+              const seen = await read();
+              assert.match(
+                seen.text,
+                /USD 10\.00 at 1\.35 of 2026-01-14: CAD 13\.50\./u,
+                seen.text.slice(0, 1500),
+              );
+              await correctRate(pool, COMPANY, 'USD', '2026-01-14', '1.4');
+              await w.confirm(INVOICE, seen);
+              assert.deepEqual(
+                await booked(),
+                [],
+                'an old invoice came in at a rate that nobody read',
+              );
+              const again = await read();
+              assert.match(again.text, /at 1\.4 of 2026-01-14: CAD 14\.00\./u);
+              const done = await w.confirm(INVOICE, again);
+              assert.match(
+                done.text,
+                /Added 1 record/u,
+                done.text.slice(0, 900),
+              );
+              assert.deepEqual((await booked()).sort(), [
+                'C1000=1400',
+                'D1000=1400',
+              ]);
             },
           );
 

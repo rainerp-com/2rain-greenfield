@@ -1,5 +1,9 @@
 import { compareCodeUnits } from './diagnostics.js';
 import { z } from 'zod';
+import { pagePartKey, pagePartSchemas } from './page-parts.js';
+
+import { formedSources, standsAnywhere } from './engine-sources.js';
+import { type SourceFormKind } from './source-forms.js';
 
 /**
  * FIRST-PAGE-1: what each role of the company meets first, in the company's
@@ -11,28 +15,18 @@ import { z } from 'zod';
 export const FIRST_PAGE_SURFACE_READER = 233;
 export const MAX_FIRST_PAGE_PARTS = 12;
 
-const part = (id: z.ZodType<string>) =>
-  z.discriminatedUnion('kind', [
-    /** How many records a list, or one saved view of it, holds, or their sum. */
-    z.strictObject({
-      kind: z.literal('card'),
-      surface: id,
-      view: id.optional(),
-      sumField: id.optional(),
-    }),
-    /** The first rows of a list, or of one saved view of it. */
-    z.strictObject({
-      kind: z.literal('list'),
-      surface: id,
-      view: id.optional(),
-    }),
-    z.strictObject({ kind: z.literal('report'), surface: id }),
-    /** The empty form of a record type. */
-    z.strictObject({ kind: z.literal('create'), surface: id }),
-    /** The older spelling of a card of the list “Late”, kept as companies stored
-     * it; nobody is offered it any more (`lateCard`). */
-    z.strictObject({ kind: z.literal('late') }),
+const part = (id: z.ZodType<string>) => {
+  const { card, list, report, create, known, late } = pagePartSchemas(id);
+  // A list shows its first rows here.
+  return z.discriminatedUnion('kind', [
+    card,
+    list,
+    report,
+    create,
+    known,
+    late,
   ]);
+};
 
 export const firstPageSchemas = (id: z.ZodType<string>) => ({
   firstPages: z
@@ -66,15 +60,8 @@ export interface FirstPage {
 }
 
 /** One spelling of a part: what a form and the assistant choose it by. */
-export function firstPagePartKey(one: FirstPagePart): string {
-  if (one.kind === 'late') return one.kind;
-  return [
-    one.kind,
-    one.surface,
-    ...('view' in one && one.view ? [`view=${one.view}`] : []),
-    ...('sumField' in one && one.sumField ? [`sum=${one.sumField}`] : []),
-  ].join(' ');
-}
+export const firstPagePartKey = (one: FirstPagePart): string =>
+  pagePartKey(one);
 
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
@@ -88,6 +75,20 @@ export const firstPagesOf = (def: unknown) =>
   rows(def, 'firstPages') as unknown as readonly FirstPage[];
 export const declaresFirstPages = (def: unknown): boolean =>
   firstPagesOf(def).length > 0;
+/** CHAT-BLOCK-1: the sources whose rows a page shows by their form, on a role's
+ * first page or on one of the company's own. An older reader refuses such a
+ * part. */
+export const formSourcesOnPages = (def: unknown): readonly string[] =>
+  [...rows(def, 'firstPages'), ...rows(def, 'ownPages')].flatMap((page) =>
+    rows(page, 'parts').flatMap((one) =>
+      one.kind === 'known' ? [String(one.source)] : [],
+    ),
+  );
+const FORM_NAMES: Readonly<Record<SourceFormKind, string>> = {
+  talk: 'Talk',
+  standing: 'What runs, and where it stands',
+  ticks: 'Tasks to tick off',
+};
 
 export interface FirstPageChoice {
   readonly value: string;
@@ -223,23 +224,38 @@ export function firstPageChoices(
       ref(operation.permission),
     );
   }
+  for (const source of formedSources(def).values())
+    if (standsAnywhere(source) && !gone?.has(source.sourceId))
+      add(
+        { kind: 'known', source: source.sourceId, show: source.form.kind },
+        `${FORM_NAMES[source.form.kind]}: ${source.label}`,
+        null,
+      );
   return choices;
 }
 
-/** The sources of the lists that first pages show. */
+/** The sources of the lists that first pages and own pages show. */
 export function firstPageSources(def: unknown): readonly string[] {
   const shown = new Set(
-    firstPagesOf(def).flatMap(({ parts }) =>
-      parts.flatMap((one) => ('surface' in one ? [one.surface] : [])),
+    // PAGES-1: a company's own pages show lists as well.
+    [...rows(def, 'firstPages'), ...rows(def, 'ownPages')].flatMap((page) =>
+      rows(page, 'parts').flatMap((one) =>
+        typeof one.surface === 'string' ? [one.surface] : [],
+      ),
     ),
   );
+  const known = formSourcesOnPages(def);
   return shown.size === 0
-    ? []
-    : rows(def, 'surfaces').flatMap(({ surfaceId, list }) => {
-        const source = (list as Row | undefined)?.source as
-          { readonly sourceId: string } | undefined;
-        return source && shown.has(String(surfaceId)) ? [source.sourceId] : [];
-      });
+    ? known
+    : known.concat(
+        rows(def, 'surfaces').flatMap(({ surfaceId, list }) => {
+          const source = (list as Row | undefined)?.source as
+            { readonly sourceId: string } | undefined;
+          return source && shown.has(String(surfaceId))
+            ? [source.sourceId]
+            : [];
+        }),
+      );
 }
 
 /** The role a page of the design is for, and what is wrong with it. */
@@ -265,7 +281,12 @@ export function firstPageProblem(
         subject: page.roleKey,
         rule: `Nobody has the role “${page.roleKey}” any more. Take its first page off first.`,
       };
-    const gone = page.parts.find((one) => !known.has(firstPagePartKey(one)));
+    // What an engine gives is idle once it is gone, as in a part of a record
+    // page: it is not there, and stops no other change.
+    const gone = page.parts.find(
+      (one): one is Exclude<FirstPagePart, { kind: 'known' }> =>
+        one.kind !== 'known' && !known.has(firstPagePartKey(one)),
+    );
     if (gone)
       return {
         subject: page.roleKey,

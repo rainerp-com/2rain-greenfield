@@ -1,4 +1,4 @@
-// postgres-suite: postgres-856 (estimate 200 s)
+// postgres-suite: postgres-820 (estimate 200 s)
 /**
  * ENTRY-SPEED-1: opening a list proves the company by one record of it, not by
  * all. Who may open what is judged against the way it was before: the whole

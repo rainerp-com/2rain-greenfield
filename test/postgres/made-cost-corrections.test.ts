@@ -1,4 +1,4 @@
-// postgres-suite: postgres-718 (estimate 200 s)
+// postgres-suite: postgres-899 (estimate 200 s)
 /**
  * MADE-COST-1, example E: hours put right, a finish undone, a bill after the
  * finish, three of five finished. What waits goes back to where it came from;

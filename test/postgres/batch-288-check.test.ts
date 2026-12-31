@@ -1,4 +1,4 @@
-// postgres-suite: postgres-858 (estimate 150 s)
+// postgres-suite: postgres-776 (estimate 150 s)
 /**
  * BATCH-288: TAX-IN-COST-1 and MADE-COST-1 each state the check of stock against
  * the books in full. The one that stands holds both clauses, and here both are

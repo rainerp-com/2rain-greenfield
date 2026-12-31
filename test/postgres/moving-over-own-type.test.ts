@@ -1,4 +1,4 @@
-// postgres-suite: postgres-883 (estimate 150 s)
+// postgres-suite: postgres-902 (estimate 150 s)
 /**
  * BOOKS-IN-1, part 2: balances and an old month on a journal type that this test
  * makes: the notes of a harbour, with words of its own for its two sides and its

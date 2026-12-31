@@ -39,7 +39,13 @@ export const BLOCKS = {
   link: { label: 'Links', kinds: ['addLink'], engines: [] },
   line: {
     label: 'Lines',
-    kinds: ['addLineTable', 'declareLineFill', 'declareStructure'],
+    // COPY-RECORD-1: a copy takes a record and its lines, as a fill takes lines.
+    kinds: [
+      'addLineTable',
+      'declareLineFill',
+      'declareRecordCopy',
+      'declareStructure',
+    ],
     engines: [],
   },
   stage: {
@@ -51,6 +57,8 @@ export const BLOCKS = {
     label: 'Rules',
     kinds: [
       'addValidation',
+      // TOTALS-RULE-1: a rule on what other records may take from a record.
+      'declareTakenLimit',
       'guardMove',
       'declareKeptWhile',
       'declareKeptLinks',
@@ -87,6 +95,7 @@ export const BLOCKS = {
       'declareBuyingOrders',
       'declareOrderedCost',
       'declareMadePlan',
+      'declareExpectedNeed',
       'declareCostPlan',
     ],
     engines: ['stock-posting'],
@@ -210,12 +219,18 @@ export const BLOCKS = {
       'addMetricCard',
       'declareChangeHistory',
       'declareFarDates',
+      'declareMatching',
       'declareFileImport',
       'declareRecordCodes',
+      'declarePartnerCodes',
+      'declareNewBeside',
+      'declareReadyBefore',
       'declareBudget',
       'declareMonthlyBooks',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.
       'declareCompanyLook',
+      // MENU-COUNT-1: how many a view holds, beside an entry of the menu.
+      'declareMenuCount',
     ],
     engines: [],
   },
@@ -228,6 +243,9 @@ export const BLOCKS = {
       'saveStaffRole',
       'declareRoleReads',
       'declareFirstPage',
+      // OUTSIDE-1: who may see what of a type, for people without a role.
+      'declareOutsideView',
+      'declareOutsidePage',
     ],
     engines: [],
   },
@@ -430,7 +448,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Every type gets a list and a page.',
       CU + 'targets.ts',
-      'customizationTargets(definition: {',
+      'export function customizationTargets(',
     ],
     [
       'role',
@@ -2215,7 +2233,10 @@ export const CHOICES = {
     linksAgree: ['link+rule'],
     numberGiven: ['record+rule', 'stage+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    bankMatched: ['link+rule', 'stage+rule', 'rule+books'],
     noOther: ['record+rule', 'stage+rule'],
+    // PAY-FILE-1: a field of the record, or of the one a link leads to.
+    unchangedFor: ['record+rule', 'link+rule', 'stage+rule'],
     filesGiven: ['rule+paper', 'stage+paper'],
     whenThen: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
@@ -2244,7 +2265,10 @@ export const CHOICES = {
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    bankMatched: ['link+rule', 'stage+rule', 'rule+books'],
     noOther: ['record+rule', 'stage+rule'],
+    // PAY-FILE-1: a field of the record, or of the one a link leads to.
+    unchangedFor: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
     // GOING-OUT-1: asked again when what it booked or takes from stock goes.
     billsPaid: ['stage+rule', 'rule+booking', 'rule+stock', 'rule+books'],
@@ -2273,9 +2297,12 @@ export const CHOICES = {
     engineFactChanged: ['booking+auto', 'time+auto'],
     scheduledOnField: ['record+auto', 'price+auto'],
     conditionOnRecord: ['auto+calc', 'link+auto', 'count+auto'],
+    // Once for each record that a saved view finds, or for none at all.
+    clock: ['record+auto'],
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {
+    'packages/canonical-model/src/bank-matched.ts': ['books+auto'],
     'packages/canonical-model/src/booking.ts': ['booking+auto'],
     'packages/canonical-model/src/time-clock.ts': ['time+auto'],
   },

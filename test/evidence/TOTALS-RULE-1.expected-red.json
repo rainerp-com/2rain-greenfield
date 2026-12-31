@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "packet": "TOTALS-RULE-1",
+  "entries": [
+    {
+      "name": "totals-rule-lock",
+      "claim": "The record that is taken from is held before it is read. Without the lock two people at once both take the last of it.",
+      "file": "packages/postgres-provider/src/taken-limits.ts",
+      "original": "  if (!wanted.length) return;\n",
+      "replacement": "  if (wanted.length >= 0) return;\n",
+      "test": {
+        "files": ["test/postgres/totals-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "two moves at once, or two that come back",
+          "expected": "both were held"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a busy record is not a refused starting value",
+          "expected": "\"kind\":\"changed\""
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link set later waits its turn",
+          "expected": "kind\\\\\":\\\\\"changed[\\s\\S]*kind\\\\\":\\\\\"changed[\\s\\S]*\\n0 !== 1\\n"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link that is tried again waits its turn, too",
+          "expected": "kind\\\\\":\\\\\"changed[\\s\\S]*kind\\\\\":\\\\\"changed[\\s\\S]*\\n0 !== 1\\n"
+        }
+      ]
+    },
+    {
+      "name": "totals-rule-empty-line",
+      "claim": "A line without an amount takes nothing. Counted as \"no total\", one unfinished line opens the record to everybody.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    emptyIsNothing: true as const,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/totals-rule-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule-ways.test.ts",
+          "name": "a line without an amount yet does not open the box",
+          "expected": "20 is left"
+        }
+      ]
+    },
+    {
+      "name": "totals-rule-old-record",
+      "claim": "A link that is moved asks the record it leaves as well as the one it goes to.",
+      "file": "packages/postgres-provider/src/taken-limits.ts",
+      "original": "      links[relation.relationId],\n      write.links",
+      "replacement": "      write.links?.[relation.relationId] === undefined\n        ? links[relation.relationId]\n        : null,\n      write.links",
+      "test": {
+        "files": ["test/postgres/totals-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule.test.ts",
+          "name": "the record a link leaves is asked, too: a draw that gave back goes",
+          "expected": "More than the pool still has"
+        }
+      ]
+    },
+    {
+      "name": "totals-rule-end-of-press",
+      "claim": "What a press leaves is asked at its end. Without it nothing a press writes is asked at all.",
+      "file": "packages/postgres-provider/src/taken-limits.ts",
+      "original": "  if (!act.asked.size && !act.later.size) return;\n",
+      "replacement": "  if (act.asked.size >= 0) return;\n",
+      "test": {
+        "files": ["test/postgres/totals-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a list of steps is judged whole",
+          "expected": "Too much of the frame"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "an action is asked again after its own steps",
+          "expected": "A draw of this round is held"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "two moves at once, or two that come back",
+          "expected": "both were held"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link that fills itself in waits its turn",
+          "expected": "Too much of the frame"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a step that was passed over leaves no rule behind",
+          "expected": "A draw of this round is held"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a step that may stay undone is passed over by a limit",
+          "expected": "Too much of the frame"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link set later waits its turn",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link that is tried again waits its turn, too",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "totals-rule-figures",
+      "claim": "The figures are told only where the page of the record shows the total. By the right to open the list alone, a person who sees only their own records reads what others took.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          if (totals.some((id) => withheld.has(id))) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/totals-rule-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule-told.test.ts",
+          "name": "who sees only their own is stopped without one",
+          "expected": "is left"
+        }
+      ]
+    },
+    {
+      "name": "totals-rule-company",
+      "claim": "Each company counts its own records, also where two records have the same number.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}",
+      "replacement": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${scope}",
+      "test": {
+        "files": ["test/postgres/totals-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule.test.ts",
+          "name": "a second company has none of it",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "totals-rule-notes-go-back",
+      "claim": "What an act noted goes back with its savepoint. PostgreSQL gives up the lock with it; an act that still notes the record as held writes without one, and two people at once take the last of it.",
+      "file": "packages/postgres-provider/src/taken-limits.ts",
+      "original": "    if (act) Object.assign(act, notesOf(noted!));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/totals-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link that is tried again waits its turn, too",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a step that was passed over leaves no rule behind",
+          "expected": "A draw of this round is held"
+        }
+      ]
+    }
+  ]
+}

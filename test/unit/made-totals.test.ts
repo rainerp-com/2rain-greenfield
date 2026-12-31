@@ -16,6 +16,7 @@ import {
   CustomizationPatchSchema,
   draftMadeTotal,
 } from '../../packages/customization/src/index.js';
+import { compactRecord } from '../../packages/operations-agent/src/session.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
 import { designed, REQUEST } from '../helpers/many-makers-fixture.js';
@@ -170,5 +171,22 @@ test('a total without a value says why, on the page and in the list', async () =
   assert.deepEqual(rows.get('r'), {
     [BILLED]: { missing: 'Not worked out: more than 50,000 lines' },
     [LEFT]: { missing: 'Not one amount: an invoice is in another currency' },
+  });
+});
+
+test('TOTALS-ROOM-1: the assistant reads why a figure is not there, never that there is none', () => {
+  const record = {
+    recordId: 'r',
+    values: { [BILLED]: null, [LEFT]: '3.50' },
+    unreadTotals: { [BILLED]: 'tooLarge' },
+  } as never;
+  assert.deepEqual(compactRecord(record), {
+    recordId: 'r',
+    values: { [LEFT]: '3.5' },
+    noFigureBecause: { [BILLED]: 'Too large to show here' },
+  });
+  assert.deepEqual(compactRecord(record, [LEFT]), {
+    recordId: 'r',
+    values: { [LEFT]: '3.5' },
   });
 });

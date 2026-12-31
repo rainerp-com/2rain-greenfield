@@ -6,17 +6,21 @@
 import { canonicalize } from './canonicalize.js';
 import {
   engineSourceIndex,
+  type EngineSourceDeclaration,
   type EngineSourceIndex,
   type ProvidedSource,
 } from './engine-sources.js';
 import { ReportBodyV5Schema, type ReportBodyV5 } from './schemas.js';
 import {
+  oneSideMisfit,
   perOf,
   SOURCE_REPORT_VERSION,
   sourceReportMisfit,
   sourceReportProblem,
+  theirChoices,
   type SourceReportChoices,
 } from './source-report.js';
+import { meetingColumns, meetingsOf } from './source-beside.js';
 import { conditionColumns } from './source-condition.js';
 
 /** A lower runtime does not know the body and could not run the report. */
@@ -34,6 +38,8 @@ export interface SourceReport {
   readonly source: ProvidedSource;
   /** Where its movements stood, when the report shows a start and an end. */
   readonly stood?: ProvidedSource;
+  /** REPORT-TWO-1: what the second side reads, when there is one. */
+  readonly theirs?: ProvidedSource;
 }
 
 /** The body, or what the author has to change, in words. */
@@ -81,10 +87,20 @@ export function sourceReportBindingProblem(
     canonicalize(bodyOf(host, body.engine)) !== canonicalize(body)
   )
     return body.source.queryId;
-  // No engine is asked: what its source is today does not matter here.
-  return sources.ofCompany(body.engine.sourceId)
-    ? sourceReportProblem(body.engine, (id) => sources.of(id))
-    : null;
+  // No engine is asked: what its source is today does not matter here. Of two
+  // sides each is asked that is the company's own, and both together only then.
+  const of = (id: string) => sources.of(id);
+  const theirs = theirChoices(body.engine);
+  const own = sources.ofCompany(body.engine.sourceId);
+  if (!theirs) return own ? sourceReportProblem(body.engine, of) : null;
+  const other = sources.ofCompany(theirs.sourceId);
+  return own && other
+    ? sourceReportProblem(body.engine, of)
+    : own
+      ? oneSideMisfit(body.engine, of)
+      : other
+        ? oneSideMisfit(theirs, of)
+        : null;
 }
 
 /** The columns a report uses, and those their figures cannot do without. */
@@ -105,7 +121,12 @@ export function usedSourceColumns(
           ),
           ...(rows.restBy ? [rows.restBy] : []),
         ]),
-    ...(source.together ? [source.together.columnId] : []),
+    ...(source.together
+      ? [
+          source.together.columnId,
+          ...(source.together.several ? [source.together.several] : []),
+        ]
+      : []),
     ...(source.takesBack ? [source.takesBack.columnId] : []),
     ...source.order.map((one) => one.columnId),
   ]);
@@ -118,11 +139,30 @@ export function usedSourceColumns(
   }
   return used;
 }
+/** The column that names the record a row opens, and what it is called. */
+export const opensBy = (
+  source: EngineSourceDeclaration,
+): ReadonlySet<string> => {
+  const id = source.standsFor?.columnId;
+  const value = source.columns.find((c) => c.columnId === id)?.value;
+  return new Set([
+    ...(id === undefined ? [] : [id]),
+    ...(value?.kind === 'record' && value.title ? [value.title.columnId] : []),
+  ]);
+};
 const only = (
   source: ProvidedSource,
   choices: SourceReportChoices,
+  /** A figure of two sides opens its rows: what names one is kept too. */
+  opens = false,
+  /** What its rows meet the other side by. */
+  meets: readonly string[] = [],
 ): ProvidedSource => {
-  const used = usedSourceColumns(source, choices);
+  const used = new Set([
+    ...usedSourceColumns(source, choices),
+    ...(opens ? opensBy(source) : []),
+    ...meets,
+  ]);
   return {
     ...source,
     columns: source.columns.filter((c) => used.has(c.columnId)),
@@ -143,9 +183,26 @@ export function openedSourceReport(
     choices.balance && source.stoodAt !== undefined
       ? sources.of(source.stoodAt)
       : undefined;
+  const beside = theirChoices(choices);
+  const theirs = beside && sources.of(beside.sourceId);
+  const met = (theirs && meetingsOf(choices, source, theirs)) ?? [];
   return {
     choices,
-    source: only(source, choices),
+    source: only(
+      source,
+      choices,
+      beside !== undefined,
+      meetingColumns(source, met, 'ours'),
+    ),
     ...(stood && { stood: only(stood, choices) }),
+    ...(beside &&
+      theirs && {
+        theirs: only(
+          theirs,
+          beside,
+          true,
+          meetingColumns(theirs, met, 'theirs'),
+        ),
+      }),
   };
 }

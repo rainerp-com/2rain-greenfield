@@ -44,7 +44,7 @@
     {
       "name": "count-books-cost-right",
       "claim": "Only a person who may read item costs states one, also past the page. The mutant does not ask when the document is posted.",
-      "file": "db/migrations/0309_opening_stock.sql",
+      "file": "db/migrations/0420_count_speed.sql",
       "original": "IF coalesce(image->'foundCosts','{}')<>'{}' AND NOT shown THEN",
       "replacement": "IF false AND NOT shown THEN",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "count-books-booked-unit",
       "claim": "A count that costs money does not take a unit whose booking stands. The mutant takes it.",
-      "file": "db/migrations/0309_opening_stock.sql",
+      "file": "db/migrations/0420_count_speed.sql",
       "original": "IF image->>'effect'<>'adjustment' THEN PERFORM north_star_internal.booking_stock_keep(",
       "replacement": "IF false THEN PERFORM north_star_internal.booking_stock_keep(",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "count-books-unread",
       "claim": "A yes sent without any figures is refused for what it is, before the first fact is written. The mutant writes on, and only the comparison of the figures stops it.",
-      "file": "db/migrations/0309_opening_stock.sql",
+      "file": "db/migrations/0420_count_speed.sql",
       "original": "IF image->>'differenceDigest' IS NULL AND EXISTS",
       "replacement": "IF false AND EXISTS",
       "test": {
@@ -459,8 +459,8 @@
       "name": "count-books-review-moved",
       "claim": "Stock that moved after a line was counted is not absorbed by the review: a loss would disappear behind the movement. The mutant does not look.",
       "file": "packages/postgres-provider/src/stock-count-route.ts",
-      "original": "  if (rows.length === 0) return;\n  const moved = new Set(",
-      "replacement": "  if (rows.length >= 0) return;\n  const moved = new Set(",
+      "original": "  if (found.length) throw movedSinceError(found",
+      "replacement": "  if (found.length < 0) throw movedSinceError(found",
       "test": {
         "files": ["test/postgres/count-books-together.test.ts"]
       },

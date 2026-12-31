@@ -8,8 +8,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { NEVER_OUT_UNSEEN } from '../../packages/customization/src/rate-price-words.js';
 import { done, put, says } from '../helpers/hire-corrections.js';
-import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
+import {
+  hireInvoices,
+  publishedEarlier,
+  withoutInvoices,
+} from '../helpers/hire-invoices.js';
 import {
   controls,
   DAY,
@@ -101,7 +106,15 @@ test(
             says(
               await on.refused(),
               'It was never handed over, so there is nothing to charge.',
+              ' still asks CAD 300.00 for it and can no longer be issued: archive that draft, its lines first.',
             );
+            for (const unseen of await withoutInvoices({ pool }, on.refused)) {
+              says(
+                unseen,
+                ' still asks something for it and can no longer be issued: somebody who may see the invoices must archive that draft, its lines first.',
+              );
+              assert.doesNotMatch(unseen, /300\.00/u);
+            }
           },
         );
 
@@ -159,6 +172,11 @@ test(
               await on.refused(),
               'It was never handed over. CAD 210.00 is billed: give a credit for CAD 210.00 on ',
             );
+            // OUTSIDE-1: no amount and no number for who may not read them.
+            for (const unseen of await withoutInvoices({ pool }, on.refused)) {
+              says(unseen, NEVER_OUT_UNSEEN);
+              assert.doesNotMatch(unseen, /210\.00|give a credit|HI-\d/u);
+            }
             await (
               await books.credit(party, line!, '210', '2026-05-12')
             ).issue();

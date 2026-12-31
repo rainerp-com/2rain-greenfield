@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "packet": "EXCEL-OUT-1",
+  "entries": [
+    {
+      "name": "excel-out-money-currency",
+      "claim": "An amount in an Excel file carries the currency it is stored in.",
+      "file": "packages/runtime/src/excel-file.ts",
+      "original": "currency && CURRENCY.test(currency)",
+      "replacement": "currency && !CURRENCY.test(currency)",
+      "test": {
+        "files": ["test/unit/excel-file.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/excel-file.test.ts",
+          "name": "money keeps its amount and its currency, a figure its decimals, a code its zeros",
+          "expected": "money lost its currency"
+        },
+        {
+          "file": "test/unit/excel-file.test.ts",
+          "name": "the tax report as Excel: amounts are money in their currency, the account code stays text",
+          "expected": "tax money lost its currency"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import {
+  heldRights,
   recordWriterPolicyClient,
   recordWriterRights,
 } from './record-writer-transaction.js';
@@ -384,6 +385,15 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         : reusable && readSnapshotAcceptsReads(this.pool)
           ? null
           : invocationDecisionReadOf(request);
+    // COPY-RECORD-1: a record with its lines holds the epoch these grants are
+    // read at until it commits, so they are read once for all of its lines. With
+    // the same exceptions: those are asked of the database every time.
+    const heldGrants =
+      lockedClient && !agent && !standing && !this.grantCeiling
+        ? heldRights(this.pool, context, () =>
+            readLiveGrantsAtEpoch(lockedClient, context),
+          )
+        : null;
     // BULK-1: a record of a piece of a bulk job, on the client that writes it:
     // one live read for the record. Never for an AI employee or work with
     // nobody present, never under a grant ceiling, as above.
@@ -412,7 +422,9 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             ),
             context,
           )
-      : recordGrants;
+      : heldGrants
+        ? async () => liveGrantsFor(await heldGrants(), context)
+        : recordGrants;
     if (!binding || missingOperation || scope.status === 'invalid') {
       return Object.freeze({
         decision: 'DENY' as const,

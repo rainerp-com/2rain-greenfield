@@ -89,7 +89,9 @@ export async function engineFigurePlan(
       throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
     // Never an empty figure, which would say that there is none.
     if (relation.kind === 'refused')
-      throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+      throw relation.why === undefined
+        ? new SourceListRefusal('SOURCE_LIST_CHANGED')
+        : new SourceListRefusal('SOURCE_LIST_REFUSED', relation.why);
     read.push({
       as: `nsm_engine_${String(index)}`,
       relation,

@@ -1,3 +1,4 @@
+import { isNumbered, layoutColumns } from './file-layout.js';
 import type {
   SurfaceComposition,
   SurfaceList,
@@ -16,6 +17,7 @@ import {
   itemFlowsOf,
   stockSettlementRead,
 } from './item-flow.js';
+import { expectedProblem } from './expected-design.js';
 import {
   BUYING_ORDER_LIST,
   buyingOrdersOf,
@@ -31,6 +33,7 @@ import {
   listConditionValues,
   ofTheDesign,
 } from './list-conditions.js';
+import type { EnoughDeclaration } from './enough.js';
 import {
   madePlanOf,
   makingLists,
@@ -328,8 +331,76 @@ function buyingOrdersProblem(
     held(into.unit, [line], 'textFieldType') &&
     held(into.price, [line], 'exactDecimalFieldType') &&
     held(into.amount, [line], 'exactDecimalFieldType')
-    ? null
+    ? into.enough
+      ? enoughProblem(
+          model,
+          into.enough,
+          relation(flow.itemRelationId)?.targetEntity.targetId,
+          relation(into.supplier)?.targetEntity.targetId,
+        )
+      : null
     : 'an order made from a List fills active fields of that order and its lines';
+}
+
+/** BUY-ENOUGH-1: why what is enough of an item cannot be read, or null. */
+function enoughProblem(
+  model: VersionedNormalizedApplicationPackage,
+  { sizes = [], spare, neededOn }: EnoughDeclaration,
+  item: string | undefined,
+  supplier: string | undefined,
+): string | null {
+  const field = (id: string) =>
+    model.fields.find((f) => f.fieldId === id && f.lifecycle === 'active');
+  const links = (id: string, from: string, to: string | undefined) =>
+    model.relations.some(
+      (r) =>
+        r.relationId === id &&
+        r.lifecycle === 'active' &&
+        r.cardinality === 'manyToOne' &&
+        r.ownership === 'reference' &&
+        r.sourceEntity.targetId === from &&
+        r.targetEntity.targetId === to,
+    );
+  const places = [
+    ...sizes.map((one) => ({
+      fields: [one.smallest, one.pack].filter((id) => id !== undefined),
+      ...one,
+    })),
+    ...(spare
+      ? [{ fields: [spare.field], item: spare.item, supplier: undefined }]
+      : []),
+  ];
+  for (const place of places) {
+    const found = place.fields.map(field);
+    const on = found[0]?.entity.targetId;
+    if (
+      on === undefined ||
+      found.some(
+        (f) =>
+          f?.entity.targetId !== on ||
+          !['exactDecimalFieldType', 'integerFieldType'].includes(
+            f.fieldType.kind,
+          ),
+      ) ||
+      (place.item === undefined
+        ? on !== item || place.supplier !== undefined
+        : !links(place.item, on, item)) ||
+      (place.supplier !== undefined && !links(place.supplier, on, supplier))
+    )
+      return 'a smallest order, a pack size and a spare amount are numbers of the item, or of a record type that links to it and to a supplier';
+  }
+  const dated = itemFlowsOf(model).flatMap((f) => {
+    const own =
+      f.direction === 'demand' &&
+      model.relations.find((r) => r.relationId === f.parentRelationId);
+    return own ? [own.sourceEntity.targetId, own.targetEntity.targetId] : [];
+  });
+  const day = neededOn === undefined ? null : field(neededOn);
+  return day === null ||
+    (day?.fieldType.kind === 'dateFieldType' &&
+      dated.includes(day.entity.targetId))
+    ? null
+    : 'the day an order needs its goods is a date of a record whose lines are promised';
 }
 
 /** MADE-PLAN-1: why the plan of a List cannot hold, or null. */
@@ -1608,6 +1679,10 @@ export function validateSurfaceLists(
       const problem = madePlanProblem(model, id, list.madePlan);
       if (problem) fail(id, problem);
     }
+    if (list.expected) {
+      const problem = expectedProblem(model, id, list.expected);
+      if (problem) fail(id, problem);
+    }
     // CATALOG-EXTRAS: a search that also finds a row through its children,
     // each through its own relation once.
     if (list.searchChildren) {
@@ -1741,6 +1816,26 @@ export function validateSurfaceLists(
       );
       for (const option of filter.options)
         filterable(filter.field, option.value, filter.filterId);
+    }
+    // PAY-FILE-1: a file writes what its own view shows.
+    for (const view of list.views) {
+      if (!view.file) continue;
+      const shown =
+        view.layout?.columns ?? list.columns.map(({ columnId }) => columnId);
+      if (
+        view.file.layout &&
+        layoutColumns(view.file.layout).some(
+          (one) => !(shown as readonly string[]).includes(one),
+        )
+      )
+        fail(view.viewId, 'a file writes only columns that its view shows');
+      if (view.file.layout && isNumbered(view.file.layout) && !view.file.once)
+        fail(view.viewId, 'a file with a number is one that is kept');
+      if (view.file.once && list.source)
+        fail(
+          view.viewId,
+          'only a file of records can keep each of them to one',
+        );
     }
     if (
       (list.export || list.views.some((view) => view.file)) &&

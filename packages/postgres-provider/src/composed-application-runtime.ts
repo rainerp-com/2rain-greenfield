@@ -1,7 +1,10 @@
+import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
+import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import { unplacedIn } from '../../canonical-model/src/placed-things.js';
+import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -25,15 +28,19 @@ import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
+import type { OutsideDoorsGateway } from './outside-door.js';
+import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
+import type { MatchItself } from './match-steps.js';
 import type { FilePages, ReadySetGateway } from './ready-set-run.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -141,6 +148,7 @@ import {
   LogicBlockReleaseRefusal,
   releaseLogicBlockIssues,
 } from './logic-block-runtime.js';
+import { companyCodeRunsHere } from './company-code-place.js';
 import type {
   QueryPolicyNarrowingGateway,
   SemanticQueryGateway,
@@ -195,10 +203,12 @@ import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { priceOfTime } from './price-of-time.js';
 import { drawingGateway } from './drawings.js';
 import type { DrawingGateway } from '../../runtime/src/drawings.js';
 import { preparedBills } from './prepared-bills.js';
@@ -224,6 +234,7 @@ import {
 } from './record-invoiced-read.js';
 import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { stockNumberTraceRead } from './stock-number-trace.js';
+import { heldWordsRead } from './held-words.js';
 import { stockNumbersRead } from './stock-numbers-read.js';
 import { dailyStockScreens } from './daily-stock-screens.js';
 import { STOCK_PARTS_SHOWN } from './lot-expiry-screens.js';
@@ -286,6 +297,8 @@ export type ComposedApplicationRuntimeOptions = (
     readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
+  /** BANK-LINES-1: see `composeServingGateways`. */
+  readonly paperServices?: PaperServices;
   readonly environmentSlug?: string;
   readonly inventoryScopeProvisioning?: InventoryScopeProvisioning;
   readonly metrics?: ObservabilityMetrics;
@@ -385,6 +398,8 @@ export interface ComposedApplicationRuntime {
   readonly openAccounts: OpenAccountsGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
+  readonly outsideDoors: OutsideDoorsGateway;
+  readonly outsideRecords: OutsideRecordsGateway;
   readonly heldRoles: HeldRolesGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
   readonly ownResult: OwnResultGateway;
@@ -392,6 +407,10 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
+  /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
+  readonly readyBefore: ReadyBeforeGateway;
+  /** PAY-FILE-1: the files made of a saved view that keeps them. */
+  readonly listFiles: ListFilesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
   /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
@@ -406,12 +425,17 @@ export interface ComposedApplicationRuntime {
   readonly workflowAnswers: WorkflowAnswers;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
+  readonly matchItself: MatchItself;
   /** BOOKS-START-1: ready-made sets that ask and act. The local app only, until
    * the owner opens them where people sign in. */
   readonly readySets: ReadySetGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
+  /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
+   * provider. */
+  readonly formActs: FormActs;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -421,6 +445,8 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** OUTSIDE-1: what the agreed time of a record comes to, before it is out. */
+  readonly priceOfTime: ReturnType<typeof priceOfTime>;
   /** CODE-SCREEN-1: the local demo only, until a company's programs run in a
    * process without logins (ADR-0096, 10). */
   readonly drawings: DrawingGateway;
@@ -429,6 +455,8 @@ export interface ComposedApplicationRuntime {
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** COUNT-BOOKS-1: what a posted count or stock document booked. */
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
+  /** AI-BASE-1: the amounts of money of a type, as its release has them. */
+  ownMoney: ReturnType<typeof composeServingGateways>['ownMoney'];
   /** AI-BASE-1: the types that a type of lines is part of, up to the top. */
   partOfTypes(
     view: RequestRuntimeView,
@@ -481,7 +509,7 @@ export interface ComposedApplicationRuntime {
   readonly draftProofs: ReturnType<typeof draftProofsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
-  };
+  } & ReturnType<typeof heldWordsRead>;
   /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
   readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
@@ -576,6 +604,9 @@ export async function createComposedApplicationRuntime(
       'local demo identity and verified request authentication are mutually exclusive',
     );
   }
+  // CODE-ROOM-1: the local demo holds no customer's login. Anybody else has said
+  // where a company's programs run, or they do not run.
+  if (options.localDemoIdentity) companyCodeRunsHere();
   if (options.tenantSlug.trim() === '') {
     throw new TypeError('tenantSlug must not be blank');
   }
@@ -732,6 +763,7 @@ export async function createComposedApplicationRuntime(
     const {
       companyCivilDays,
       companyQueries,
+      ownMoney,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -744,10 +776,14 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      outsideDoors,
+      outsideRecords,
       heldRoles,
       ownResult,
       recordChanges,
       recordCodes,
+      readyBefore,
+      listFiles,
       fileImports,
       recordWithLines,
       pressTold,
@@ -759,6 +795,7 @@ export async function createComposedApplicationRuntime(
       engines,
       ledgerFiles,
       stepButtons,
+      matchItself,
       readySets,
       figuresOfRecord,
       rowsOfRecord,
@@ -868,10 +905,14 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      outsideDoors,
+      outsideRecords,
       heldRoles,
       ownResult,
       recordChanges,
       recordCodes,
+      readyBefore,
+      listFiles,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
       pressTold,
@@ -882,13 +923,16 @@ export async function createComposedApplicationRuntime(
       workflowAnswers,
       engines,
       stepButtons,
+      matchItself,
       readySets,
       figuresOfRecord,
       rowsOfRecord,
+      formActs: formActsOver(runtimePool),
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDiscardTaskInputReview(runtimePool),
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
@@ -897,6 +941,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      priceOfTime: priceOfTime(runtimePool, queryGateway),
       drawings: drawingGateway(runtimePool),
       preparedBills: preparedBills(runtimePool, queryGateway),
       stockDifferences: stockDifferenceRead(runtimePool, queryGateway),
@@ -985,6 +1030,7 @@ export async function createComposedApplicationRuntime(
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),
+        ...heldWordsRead(runtimePool, queryGateway),
       },
       creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
@@ -1021,6 +1067,7 @@ export async function createComposedApplicationRuntime(
       queryGateway,
       companyCivilDays,
       companyQueries,
+      ownMoney,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },
@@ -2646,11 +2693,14 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
  */
 async function refuseReleaseFailingItsExamples(
   release: ParsedRelease,
+  /** Its places in the rooms are counted as this company's own. */
+  company: string,
 ): Promise<void> {
   const logicIssues = await releaseLogicBlockIssues(
     JSON.parse(
       Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
     ) as object,
+    { company },
   );
   if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
 }
@@ -2667,7 +2717,7 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2717,7 +2767,7 @@ export async function admitReleaseVerifiedHere(
     readonly record: (resultSetDigest: string) => Promise<void>;
   },
 ): Promise<void> {
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   const verification = new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,

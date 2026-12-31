@@ -1,0 +1,16 @@
+{
+  "packet": "PAGES-1",
+  "rationale": {
+    "unobserved": "The pages a company makes for its own people (ownPages). No first-party package declares one, so the coverage packages do not observe them. ownPageProblem is their one check, called by Customize apply and the compiler; test/unit/own-page.test.ts takes every kind of part and every option through apply, normalization, compilation, the refusals and the words, and test/postgres/own-pages.test.ts and own-pages-clicks.test.ts what they do on PostgreSQL. Observe them here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.ownPages.$presence",
+    "authoredLanguage:$.ownPages[].menu.$presence",
+    "authoredLanguage:$.ownPages[].menu.module.$presence",
+    "authoredLanguage:$.ownPages[].opensFirstFor.$presence",
+    "authoredLanguage:$.ownPages[].parts[].kind",
+    "authoredLanguage:$.ownPages[].parts[].sumField.$presence",
+    "authoredLanguage:$.ownPages[].parts[].view.$presence",
+    "authoredLanguage:$.ownPages[].schemaVersion"
+  ]
+}

@@ -35,7 +35,7 @@ import {
   engineKeepsToPerson,
   WHOM_IT_TELLS,
 } from '../../../canonical-model/src/notice-source.js';
-import { ADDS, arrangeLayout, saysWhichCompany } from './list-view.js';
+import { ADDS, arrangeLayout, sourcePageQuery } from './list-view.js';
 import {
   type Json,
   type Outcome,
@@ -222,7 +222,12 @@ function settledView(
   if (
     patch.tells !== undefined &&
     !patch.filters.some((filter) => 'viewer' in filter) &&
-    !engineKeepsToPerson(patch.conditions, catalogue.figures)
+    !engineKeepsToPerson(
+      patch.conditions,
+      source
+        ? new Map(source.columns.map((one) => [one.columnId, one]))
+        : catalogue.figures,
+    )
   )
     return invalid(WHOM_IT_TELLS);
   const settled: EngineWritten = {};
@@ -238,13 +243,7 @@ function settledView(
 
   if (made) {
     // The query only says in which company the page is.
-    const query = source!.parts
-      .flatMap(({ rests }) => rests.queryIds)
-      .find((id) =>
-        list(authored, 'queries').some(
-          (one) => one.queryId === id && saysWhichCompany(one),
-        ),
-      );
+    const query = sourcePageQuery(source!, list(authored, 'queries'));
     if (query === undefined)
       return invalid(
         `“${source!.label}” is not kept for each company, so it cannot be a list of its own.`,

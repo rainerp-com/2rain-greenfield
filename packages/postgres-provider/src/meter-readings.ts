@@ -40,11 +40,16 @@ const quoted = (identifier: string) => {
 };
 
 /** Physical names of one company-owned type, from the pinned storage. */
-export function dueStorage(storage: StorageTargetPayloadV1, entityId: string) {
+export function dueStorage(
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  /** `shared`: also a type that belongs to all companies together. */
+  also?: 'shared',
+) {
   const entity: StorageEntityTarget | undefined = storage.entities.find(
     (e) => e.entityId === entityId,
   );
-  if (!entity?.legalEntity)
+  if (!entity || (!entity.legalEntity && also !== 'shared'))
     throw new Error(`due storage is missing ${entityId}`);
   const column = (id: string) => {
     const name =
@@ -67,7 +72,7 @@ export function dueStorage(storage: StorageTargetPayloadV1, entityId: string) {
     live: (alias: string) =>
       `${alias}.tenant_id = north_star_internal.trusted_tenant_id()
        AND ${alias}.environment_id = north_star_internal.trusted_environment_id()
-       AND ${alias}.legal_entity_id = $1::uuid AND ${alias}.${archived} IS NULL`,
+       AND ${entity.legalEntity ? `${alias}.legal_entity_id = $1::uuid` : '$1::uuid IS NOT NULL'} AND ${alias}.${archived} IS NULL`,
   };
 }
 

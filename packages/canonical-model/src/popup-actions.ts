@@ -24,6 +24,7 @@ import {
   type StepButtonEntry,
   type StepOn,
 } from './step-catalog.js';
+import { engineSourceIndex, type EngineSourceIndex } from './engine-sources.js';
 import type {
   CanonicalId,
   CompiledPopupSchema,
@@ -44,7 +45,10 @@ export const OWN_RIGHT_ACTION_SURFACE_READER = 289;
 export const SCAN_START_SURFACE_READER = PAPER_CODE_SURFACE_READER;
 /** BOOKS-PARTS-1: more buttons in one place than sixteen, which a lower runtime
  * refuses to compile again. */
-export const FULL_PAGE_SURFACE_READER = 293;
+export const FULL_PAGE_SURFACE_READER = 314;
+/** BOOKS-EASE-1: a question that a company lets be picked from a list, which a
+ * lower runtime does not know. */
+export const PICKED_ASK_SURFACE_READER = 315;
 const FULL_BEFORE = 16;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
@@ -206,6 +210,19 @@ export const PopupRevisionSchema = z.strictObject({
         /** A fixed value or one of the record is what it starts with: the
          * person still may change it. */
         asked: z.literal(true).optional(),
+        /** BOOKS-EASE-1: what is asked as text is picked from a list instead:
+         * a source of an engine, or the records of a list of the company. Only
+         * what is on it is taken. */
+        from: z
+          .strictObject({
+            schemaVersion: version,
+            sourceId: id,
+            /** The column that is the answer. */
+            columnId: id,
+            /** What stands beside it, so that people know which one it is. */
+            beside: id.optional(),
+          })
+          .optional(),
       }),
     )
     .max(24),
@@ -267,6 +284,56 @@ export class ComparedValues {
     return undefined;
   }
 }
+/** BOOKS-EASE-1: the lists a text question can be picked from, worked out when
+ * somebody looks; no part of what is sent. */
+export class PickLists {
+  readonly #index: EngineSourceIndex;
+  #all: readonly PickList[] | undefined;
+  constructor(definition: unknown) {
+    this.#index = engineSourceIndex(definition);
+  }
+  /** Every list by name. */
+  get names(): readonly { readonly id: string; readonly label: string }[] {
+    return this.#index.names.map(({ sourceId, label }) => ({
+      id: sourceId,
+      label,
+    }));
+  }
+  of(sourceId: string): PickList | null {
+    const source = this.#index.of(sourceId);
+    if (source?.speaksOf !== 'now') return null;
+    const shown = source.columns.map(({ columnId, label, value }) => ({
+      id: columnId,
+      label,
+      kind: value.kind,
+    }));
+    const answers = shown.filter(({ kind }) => kind === 'text');
+    return answers.length
+      ? {
+          id: sourceId,
+          label: source.label,
+          answers,
+          beside: shown.filter(
+            ({ kind }) => kind !== 'page' && kind !== 'record',
+          ),
+        }
+      : null;
+  }
+  all(): readonly PickList[] {
+    return (this.#all ??= this.names.flatMap(({ id }) => this.of(id) ?? []));
+  }
+  toJSON(): undefined {
+    return undefined;
+  }
+}
+export interface PickList {
+  readonly id: string;
+  readonly label: string;
+  /** The columns whose text can be the answer. */
+  readonly answers: readonly { readonly id: string; readonly label: string }[];
+  /** Those that can stand beside it. */
+  readonly beside: readonly { readonly id: string; readonly label: string }[];
+}
 export interface PopupOption {
   surface: string;
   page: string;
@@ -291,6 +358,8 @@ export interface PopupOption {
   /** SCAN-1: what a condition on a scanned record of this page can go by; worked
    * out when somebody looks. Absent: a scanned record does not start it. */
   compared?: ComparedValues;
+  /** BOOKS-EASE-1: what its text questions can be picked from. */
+  lists?: PickLists;
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
   /** Its place on the page has the most buttons it can have. */
@@ -340,7 +409,12 @@ export const placeOf = (
 export const buttonContract = ({ kind, button }: StepButtonEntry): string => {
   const shape = (ask: StepAsk | StepAskLines): Row =>
     ask.type === 'lines'
-      ? { id: ask.id, type: ask.type, asks: ask.asks.map(shape) }
+      ? {
+          id: ask.id,
+          type: ask.type,
+          ...(ask.optional && { optional: true }),
+          asks: ask.asks.map(shape),
+        }
       : { id: ask.id, type: ask.type, required: ask.required };
   return layoutDigest({
     kind,
@@ -368,6 +442,38 @@ export const flatAsks = (
       ? ask.asks.map((one) => ({ path: [ask.id, one.id], ask: one }))
       : []),
   ]);
+
+/** BOOKS-EASE-1: the sources the buttons of these pages read: those their
+ * questions are picked from, which they cannot be asked without; and with
+ * `offers` also those an engine only betters its offers by. */
+export const askedSources = (
+  surfaces: readonly {
+    readonly lifecycle?: string;
+    readonly popupActions?: readonly unknown[];
+  }[],
+  offers = false,
+): readonly string[] =>
+  surfaces.flatMap(({ lifecycle, popupActions = [] }) =>
+    lifecycle === 'retired'
+      ? []
+      : (popupActions as readonly PopupRevision[]).flatMap(
+          ({ status, target, inputs }) => {
+            const button =
+              status === 'active' && target.kind === 'engineAction'
+                ? buttonEntry(target.action)?.button
+                : undefined;
+            return button
+              ? [
+                  ...((offers && button.offersFrom) || []),
+                  ...flatAsks(button.asks).flatMap(({ ask }) =>
+                    ask.type !== 'lines' && ask.from ? [ask.from.sourceId] : [],
+                  ),
+                  ...inputs.flatMap(({ from }) => from?.sourceId ?? []),
+                ]
+              : [];
+          },
+        ),
+  );
 
 /** What a company may fill in beforehand. A choice, a record and a company are
  * filled in by what they are called, so a design names no ID of a record. */
@@ -405,6 +511,7 @@ export function stepOptions(
   offers: ButtonOffers,
   /** Values of the record are offered from a normalized design only. */
   withSources = true,
+  lists = new PickLists(def),
 ): PopupOption[] {
   const role = surface.surfaceRole;
   if (role !== 'record' && role !== 'list') return [];
@@ -429,6 +536,7 @@ export function stepOptions(
     page: String(surface.label),
     slot,
     sources: [] as Field[],
+    lists,
   };
   const compared = comparedOf(def, entity);
   const { source } = (surface.list ?? {}) as {
@@ -440,10 +548,11 @@ export function stepOptions(
         entry.button.on === 'page' ||
         (entry.button.on === 'list') === (role === 'list'),
     ),
-    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row.
+    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row;
+    // MAIL-1: and above them, what acts on the whole of the source.
     ...(role === 'list' && source?.sourceId
-      ? (offers.get(source.sourceId) ?? []).filter(
-          ({ entry }) => placeOf(entry.button.on, role) === 'row',
+      ? (offers.get(source.sourceId) ?? []).filter(({ entry }) =>
+          ['row', 'list'].includes(placeOf(entry.button.on, role)),
         )
       : []),
   ];
@@ -496,12 +605,12 @@ export function stepOptions(
       id: stepAskId(surfaceId, ...path),
       label: ask.label,
       type: ask.type,
-      required: ask.type === 'lines' || ask.required,
+      required: ask.type === 'lines' ? !ask.optional : ask.required,
       automatic: path.length === 1 && FILLED_IN.has(ask.type),
       contractVersion: layoutDigest({
         id: ask.id,
         type: ask.type,
-        required: ask.type === 'lines' || ask.required,
+        required: ask.type === 'lines' ? !ask.optional : ask.required,
       }),
       ...(path.length > 1 ? { within: stepAskId(surfaceId, path[0]!) } : {}),
       ...(ask.type !== 'lines' && ask.scanned && { scanned: ask.scanned }),
@@ -558,8 +667,12 @@ export function popupOptions(
   def: LayoutDefinition,
   surface: Row,
   offers: ButtonOffers = buttonOffers(def),
+  lists?: PickLists,
 ): PopupOption[] {
-  return [...taskOptions(def, surface), ...stepOptions(def, surface, offers)];
+  return [
+    ...taskOptions(def, surface),
+    ...stepOptions(def, surface, offers, true, lists),
+  ];
 }
 
 /** The stored values of a record, as a condition asks of them. */
@@ -597,7 +710,10 @@ const fieldOf = (field: Row, entity: string | undefined): Field => {
 /** The options of every page of a design, in one walk of its steps. */
 export function allPopupOptions(def: LayoutDefinition): PopupOption[] {
   const offers = buttonOffers(def);
-  return def.surfaces.flatMap((surface) => popupOptions(def, surface, offers));
+  const lists = new PickLists(def);
+  return def.surfaces.flatMap((surface) =>
+    popupOptions(def, surface, offers, lists),
+  );
 }
 
 function taskOptions(def: LayoutDefinition, surface: Row): PopupOption[] {
@@ -813,7 +929,8 @@ export function checkEngineButton(
   options: readonly PopupOption[],
   revision: PopupRevision,
 ): void {
-  checkedPopup(options, revision, ({ engine, fields, sources, target }) => {
+  checkedPopup(options, revision, (option) => {
+    const { engine, fields, sources, target, lists } = option;
     if (!engine || target.kind !== 'engineAction')
       throw new Error('This button starts no engine action.');
     if (
@@ -822,8 +939,22 @@ export function checkEngineButton(
       revision.target.needs !== target.needs
     )
       throw new Error('The operation contract changed.');
-    for (const { binding, source, asked } of revision.inputs) {
+    for (const { binding, source, asked, from } of revision.inputs) {
       const field = fields.find((f) => f.id === binding)!;
+      if (from) {
+        if (field.type !== 'text' || source.kind !== 'userEntry')
+          throw new Error(
+            'Only a question that a person answers in text can be picked from a list.',
+          );
+        const list = lists?.of(from.sourceId);
+        if (
+          !list?.answers.some(({ id }) => id === from.columnId) ||
+          (from.beside && !list.beside.some(({ id }) => id === from.beside))
+        )
+          throw new Error(
+            `The list or the column that “${field.label}” is picked from is not there. Choose another one.`,
+          );
+      }
       if (source.kind === 'userEntry') {
         if (asked) throw new Error('This input is asked already.');
         continue;
@@ -1034,7 +1165,7 @@ function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
   // Nothing would read them: a Task is worded where it is made.
   if (
     revision.words ||
-    revision.inputs.some(({ label, asked }) => label ?? asked)
+    revision.inputs.some(({ label, asked, from }) => label ?? asked ?? from)
   )
     throw new Error(
       'A button of a Task has no words of its own but its label.',
@@ -1138,6 +1269,9 @@ const startsTask = ({ kind }: PopupRevision['target']): boolean =>
 export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
   const acts = buttons.filter(({ target }) => target.kind === 'engineAction');
   if (!acts.length) return 0;
+  // The highest is answered first: a full page with such a question needs both.
+  if (acts.some(({ inputs }) => inputs.some(({ from }) => from)))
+    return PICKED_ASK_SURFACE_READER;
   const places = new Map<string, number>();
   for (const one of buttons)
     if (one.status === 'active' && one.target.kind !== 'tickedRows')

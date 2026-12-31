@@ -1,3 +1,5 @@
+import { ROLE_CHOICE_LABELS } from '../../customization/src/role-choice-words.js';
+import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import {
   cancelledStagesOf,
   stageFieldOf,
@@ -31,6 +33,7 @@ import {
   DOCUMENT_PAGE_SIZE,
   documentDeadline,
   type DocumentMetadata,
+  type SmallPictureShown,
   type DocumentTarget,
   type DocumentUpload,
   type FileChanges,
@@ -112,6 +115,7 @@ import {
 } from './document-template-sources.js';
 import { leftOutSentence, PAPER_PARENT } from './document-linked-sources.js';
 import {
+  addedOrderReader,
   asIssuedReader,
   linkedRecordReads,
   mayReadLinkedNames,
@@ -659,7 +663,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
   ): Promise<{ bytes: Buffer; fileName: string }> {
     if (!uuid.test(outcomeId)) throw notFound();
     // The bundle holds the paper itself, so it opens to whom the paper does.
-    const { shown, whole } = await this.withRecord(
+    const asked = await this.withRecord(
       view,
       target,
       [DOCUMENT_PERMISSIONS.view],
@@ -671,10 +675,15 @@ export class PostgresDocumentGateway implements DocumentGateway {
           .find(({ o }) => o.outcomeId === outcomeId);
         return signed
           ? this.paperAsked(c, view, record, signed.o.versionId)
-          : { shown: null, whole: null };
+          : null;
       },
     );
-    await this.mayOpen(view, target, shown, documentDeadline(), false, whole);
+    if (asked) {
+      const { shown, whole } = asked;
+      await this.mayOpen(view, target, shown, documentDeadline(), false, whole);
+    }
+    const withheld =
+      asked !== null && (await this.printsWithheld(view, target, asked));
     const { failed, bundle } = await this.withRecord(
       view,
       target,
@@ -687,6 +696,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
           .find((x) => x.o.outcomeId === outcomeId);
         // Not on this record, or on a paper this person may not read.
         if (!found) return { failed: checked.failed, bundle: undefined };
+        if (withheld) {
+          const { rows } = await c.query<{ file_name: string }>(
+            'SELECT file_name FROM platform.signature_staff_bundle($1,$2)',
+            [record.scope, outcomeId],
+          );
+          if (!rows[0]) throw notFound();
+          throw paperWithheld(rows[0].file_name, target);
+        }
         if (found.verified.length === 0 || !checked.keys)
           return { failed: checked.failed, bundle: null };
         const row = (
@@ -771,7 +788,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
   async list(
     view: RequestRuntimeView,
     target: DocumentTarget,
-    page: { after: string | null; limit: number } = {
+    page: { after: string | null; limit: number; files?: true } = {
       after: null,
       limit: DOCUMENT_PAGE_SIZE,
     },
@@ -790,7 +807,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       [],
       deadline,
       async (client, record) => {
-        const papers = await this.papersAfter(client, view, record, page);
+        const papers = page.files
+          ? null
+          : await this.papersAfter(client, view, record, page);
         // Without the tick, what is asked and refused is what it was before.
         if (!papers)
           await this.authorizeFor(client, view, record.scope, [
@@ -814,6 +833,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         );
         return { files: result.rows.map((row) => row.metadata), papers };
       },
+      { noTotals: page.files === true },
     );
     if (!papers) return files;
     // ROLE-PDF-1: a paper that shows something this person may not see is not
@@ -890,7 +910,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline = documentDeadline(),
   ): Promise<void> {
     if (!uuid.test(linkId) || !uuid.test(versionId)) throw notFound();
-    const { shown, whole, byTick, rights, sent } = await this.withRecord(
+    const asked = await this.withRecord(
       view,
       target,
       [],
@@ -906,6 +926,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
             return {
               shown: paper.shown,
               whole: null,
+              ticked: true,
               byTick: true,
               rights,
               sent,
@@ -929,7 +950,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         };
       },
     );
+    const { shown, whole, byTick, rights, sent } = asked;
     await this.mayOpen(view, target, shown, deadline, byTick, whole);
+    const withheld = await this.printsWithheld(view, target, asked);
     if (byTick || (sent && (await this.maySee(view, target, sent, deadline))))
       await this.noteOpening(view, target, versionId, rights);
     await this.withRecord(
@@ -958,9 +981,51 @@ export class PostgresDocumentGateway implements DocumentGateway {
             );
         const row = result.rows[0];
         if (!row) throw notFound();
+        // Said here, by the name of a file that would have opened.
+        if (withheld) throw paperWithheld(row.metadata.fileName, target);
         deadline.remainingMilliseconds();
         deliver(row.metadata, row.bytes);
       },
+    );
+  }
+
+  async smallPicture(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    company: string,
+    linkId: string,
+    versionId: string,
+    onlyWhether = false,
+    deadline = documentDeadline(),
+  ): Promise<SmallPictureShown> {
+    if (![company, linkId, versionId].every((id) => uuid.test(id)))
+      throw notFound();
+    return this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download],
+      deadline,
+      async (client, record) => {
+        const { rows } = await client.query<{
+          why: Extract<SmallPictureShown, { why: unknown }>['why'] | null;
+          copy: Buffer;
+        }>(
+          `SELECT why${onlyWhether ? ", ''::bytea AS copy" : ', copy'}
+             FROM platform.outside_picture_preview($1,$2,$3,$4,$5,$6)`,
+          [
+            company,
+            record.scope,
+            record.entity.entityId,
+            record.recordId,
+            linkId,
+            versionId,
+          ],
+        );
+        const [row] = rows;
+        if (!row) throw notFound();
+        return row.why === null ? { copy: row.copy } : { why: row.why };
+      },
+      { noTotals: true },
     );
   }
 
@@ -1593,6 +1658,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
                   ...(origin !== undefined && { origin }),
                 };
           },
+          addedOrderReader(this.pool, view),
         ),
         brand: await this.companyBrand.resolve(
           view,
@@ -1620,7 +1686,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         409,
         `${leftOutSentence(leftOut)} Nothing was made. ${
           agreedWithout === undefined
-            ? 'Only a whole paper can be sent: ask somebody who may see all of it.'
+            ? leftOut.every(({ untold }) => untold)
+              ? 'Only a whole paper can be sent.'
+              : 'Only a whole paper can be sent: ask somebody who may see all of it.'
             : 'Press Generate PDF again to make it without them. It is then for use inside the company: it cannot be sent or signed.'
         }`,
         { without: leftOutDigest },
@@ -1930,7 +1998,11 @@ export class PostgresDocumentGateway implements DocumentGateway {
         'This paper shows something you may not see, so it does not open for you.',
       );
     const companies = target.companyId ? [target.companyId] : [];
-    if (whole && (await this.keptFromRoles(view, whole, companies)))
+    if (
+      whole &&
+      roleReadsOfView(view).length &&
+      (await this.keptFromRoles(view, whole, companies))
+    )
       throw refuse();
     if (!shown) return;
     // PAPER-NAMES-1: the names on it, by the right to those very records.
@@ -2037,8 +2109,40 @@ export class PostgresDocumentGateway implements DocumentGateway {
     return false;
   }
 
-  /** What is asked before a paper opens; `whole` only where some role of the
-   * design does not see everything. */
+  /**
+   * COST-LATER-1: whether a kept paper prints an amount this person may not
+   * read. Who may open the files of a record opens it only if they may read
+   * all of it, or if a role of theirs has the tick for papers of that type.
+   */
+  private async printsWithheld(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    {
+      whole,
+      ticked,
+    }: {
+      readonly whole: readonly PaperShows[] | null;
+      readonly ticked: boolean;
+    },
+  ): Promise<boolean> {
+    if (!whole || ticked) return false;
+    const { policy } = await this.release(view.release.releaseId);
+    const printed = whole.flatMap(({ fieldIds, worked = [] }) => [
+      ...fieldIds,
+      ...worked,
+    ]);
+    const withheld = await fieldsWithheldFrom(
+      policy,
+      view,
+      printed,
+      undefined,
+      target.companyId ? [target.companyId] : [],
+    );
+    return printed.some((fieldId) => withheld.has(fieldId));
+  }
+
+  /** What is asked before a paper opens: `whole` is all it prints, null for a
+   * file that somebody added. */
   private async paperAsked(
     client: PoolClient,
     view: RequestRuntimeView,
@@ -2047,9 +2151,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
   ) {
     return {
       shown: await this.paperShows(client, record, versionId),
-      whole: roleReadsOfView(view).length
-        ? ((await this.wholePaper(client, record, versionId))?.shown ?? null)
-        : null,
+      whole: (await this.wholePaper(client, record, versionId))?.shown ?? null,
+      ticked: await this.holdsPapers(client, view, record),
     };
   }
 
@@ -2476,7 +2579,13 @@ export class PostgresDocumentGateway implements DocumentGateway {
     permissions: readonly string[],
     deadline: DocumentDeadline,
     work: (client: PoolClient, record: GoverningRecord) => Promise<T>,
-    options: { onCommitStart?: () => void; lockSources?: boolean } = {},
+    options: {
+      onCommitStart?: () => void;
+      lockSources?: boolean;
+      /** OUTSIDE-1: `work` looks at no value of the record, so its totals are
+       * not worked out: they read other tables, and wait where one is held. */
+      noTotals?: boolean;
+    } = {},
   ): Promise<T> {
     const context = trustedContextForRequestRuntimeView(view);
     deadline.remainingMilliseconds();
@@ -2561,21 +2670,25 @@ export class PostgresDocumentGateway implements DocumentGateway {
     const scopeParam = query.legalEntityScope?.operand.parameterId;
     if (Boolean(scopeParam) !== Boolean(target.companyId)) throw notFound();
     const readBack = await this.queryGateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: target.recordId,
-          ...(scopeParam && target.companyId
-            ? {
-                [scopeParam]:
-                  query.legalEntityScope?.cardinality === 'exactlyOne'
-                    ? target.companyId
-                    : [target.companyId],
-              }
-            : {}),
+      .invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            recordId: target.recordId,
+            ...(scopeParam && target.companyId
+              ? {
+                  [scopeParam]:
+                    query.legalEntityScope?.cardinality === 'exactlyOne'
+                      ? target.companyId
+                      : [target.companyId],
+                }
+              : {}),
+          },
         },
-      })
+        options.noTotals ? { onlyTotals: new Set<string>() } : undefined,
+      )
       .catch(() => {
         throw notFound();
       });
@@ -2677,6 +2790,9 @@ function ownPartsOf(template: DocumentTemplateRevision): readonly PaperShows[] {
               queryId: block.queryId,
               fieldIds: fields([
                 block.currencyFieldId,
+                block.order && isOwnPlace(block.order)
+                  ? block.order.fieldId
+                  : null,
                 ...block.columns.filter(isOwnPlace).map((one) => one.fieldId),
               ]),
             },
@@ -2748,6 +2864,18 @@ interface FailedSeal {
   kid: string;
   reason: string | null;
 }
+
+/** COST-LATER-1: the files of the record still name it; it does not open. */
+const paperWithheld = (fileName: string, { companyId }: DocumentTarget) =>
+  new DocumentRequestError(
+    404,
+    `“${fileName}” prints an amount you may not see, so it does not open for you. ${
+      companyId
+        ? `The owner of your company can let your role open it: in Customize, “Staff role”, tick “${ROLE_CHOICE_LABELS.makePapers}”.`
+        : // That tick is for the records of one company.
+          'Ask somebody who may see it, or the owner of your company to let your role see such amounts.'
+    }`,
+  );
 
 const errorLine = (a: Record<string, unknown>) =>
   console.error(JSON.stringify({ level: 'error', service: 'documents', ...a }));

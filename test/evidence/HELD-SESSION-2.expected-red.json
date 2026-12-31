@@ -74,8 +74,8 @@
       "name": "hs2-total-asks-elsewhere",
       "claim": "A rule’s total is decided on the connection that holds the session.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        ? this.#decideOnWrite(client, request.context, () =>\n            this.#authorizeAggregateRead(\n              request,\n              queryId,\n              permissionId,\n              legalEntityId,\n            ),\n          )\n",
-      "replacement": "        ? this.#authorizeAggregateRead(\n            request,\n            queryId,\n            permissionId,\n            legalEntityId,\n          )\n",
+      "original": "      authorize: (client, queryId, permissionId, legalEntityId) =>\n        this.#decideOnWrite(\n          client,\n          request.context,\n          async () =>\n            (await current(client)) &&\n            this.#authorizeAggregateRead(\n              request,\n              queryId,\n              permissionId,\n              legalEntityId,\n            ),\n        ),\n",
+      "replacement": "      authorize: async (client, queryId, permissionId, legalEntityId) =>\n        (await asTrustedRuntimeLogin(client, () => current(client))) &&\n        this.#authorizeAggregateRead(\n          request,\n          queryId,\n          permissionId,\n          legalEntityId,\n        ),\n",
       "test": {
         "files": ["test/postgres/held-session.test.ts"]
       },

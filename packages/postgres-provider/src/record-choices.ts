@@ -2,6 +2,11 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
+import {
+  partnerCodesNamed,
+  thingsOf,
+  type LinkedRecord,
+} from '../../runtime/src/partner-codes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -112,11 +117,25 @@ export async function recordChoices(
   /** For a type whose records belong to companies: the one they are of. */
   company: string | null = null,
   most = 50,
+  /** PARTNER-CODES-1: what the record it is chosen for names already. */
+  named: readonly LinkedRecord[] = [],
 ): Promise<readonly { readonly id: string; readonly label: string }[]> {
   const fields = recordLabelFields(view, entityId);
   const name = fields.title ?? fields.code;
   const list = listOf(view, entityId, name);
   const found = new Map<string, string>();
+  /** Found by what a partner calls it: these stand first, each with whose. */
+  const coded = new Map<string, string>();
+  for (const search of new Set(searches))
+    for (const { thing, said } of thingsOf(
+      (
+        await partnerCodesNamed(
+          { view, company, queries: queryGateway, thingType: entityId, named },
+          search,
+        )
+      ).codes,
+    ))
+      coded.set(thing.recordId, said);
   const scope = list?.legalEntityScope;
   // A list that needs a company offers nothing until there is one.
   if (list && name && (!scope || company))
@@ -150,7 +169,9 @@ export async function recordChoices(
       } catch (error) {
         if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
       }
-  const lost = [...new Set(chosen)].filter((id) => id && !found.has(id));
+  const lost = [...new Set([...chosen, ...coded.keys()])].filter(
+    (id) => id && !found.has(id),
+  );
   if (lost.length)
     for (const [id, label] of await readRecordLabels(
       queryGateway,
@@ -163,6 +184,13 @@ export async function recordChoices(
       // One of another company, or one they may not open, is no choice.
       if (label !== UNOPENABLE_RECORD) found.set(id, label);
   return [...found]
-    .map(([id, label]) => ({ id, label }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'en'));
+    .map(([id, label]) => ({
+      id,
+      label: coded.has(id) ? `${label}, ${coded.get(id)!}` : label,
+    }))
+    .sort(
+      (a, b) =>
+        Number(coded.has(b.id)) - Number(coded.has(a.id)) ||
+        a.label.localeCompare(b.label, 'en'),
+    );
 }

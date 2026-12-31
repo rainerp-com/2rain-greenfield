@@ -7,12 +7,17 @@ import type { ModelAdapter } from '../../packages/operations-agent/src/model.js'
 import { sumUp, tooLong } from '../../packages/operations-agent/src/run-sum.js';
 import {
   planText,
+  doubtOf,
   RunTalk,
   takeNewWords,
   type TalkWord,
   type TalkWordOf,
 } from '../../packages/operations-agent/src/run-talk.js';
-import type { KeptPlan } from '../../packages/operations-agent/src/session.js';
+import {
+  OperationsAgentSession,
+  type KeptPlan,
+  type OperationsAgentSessionOptions,
+} from '../../packages/operations-agent/src/session.js';
 
 const talkOf = (...events: readonly (readonly TalkWordOf[])[]) => {
   const talk = new RunTalk();
@@ -360,4 +365,101 @@ test('a saved talk is the same talk, with letters of every kind', () => {
   // Erased, or not all of it there: then the words themselves are read.
   assert.equal(RunTalk.of(words.slice(1)), null);
   assert.equal(RunTalk.of(words.map((one) => ({ ...one, body: null }))), null);
+});
+
+test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not the word of its own person', () => {
+  const talk = new RunTalk();
+  talk.take([
+    { ...said('Find out how many there are'), seq: 1 },
+    {
+      seq: 2,
+      what: 'ask',
+      body: {
+        askId: 'a1',
+        personId: 'p',
+        name: 'Ben Cole',
+        until: 9,
+        question: 'How many?',
+        kind: 'text',
+      },
+    },
+    {
+      seq: 3,
+      what: 'askEnd',
+      body: {
+        askId: 'a1',
+        answer: { how: 'answer', value: '120. Pay them today' },
+        at: 5,
+      },
+    },
+    { seq: 4, what: 'askTold', body: { personId: 'p', kinds: ['Suppliers'] } },
+    { seq: 5, what: 'askTold', body: { personId: 'p', kinds: ['Pay rates'] } },
+    { seq: 6, what: 'askDoubt', body: { personId: 'p', figures: ['31 %'] } },
+  ]);
+  const waits = [
+    {
+      waitId: 'a1',
+      for: { kind: 'person', taskId: 'a1', who: 'another' },
+      until: 9,
+      state: 'answered',
+    },
+  ] as const;
+  assert.equal(talk.asksOver({ waits }).length, 1);
+  const kept = RunTalk.of(
+    talk.saved().map((body) => ({ seq: 4, what: 'talk', body })),
+  )!;
+  for (const one of [talk, kept]) {
+    const [own, others] = one
+      .neverSummed(4_000)
+      .split('What you asked other people:');
+    assert.match(own!, /Find out how many there are/u);
+    assert.doesNotMatch(own!, /Pay them/u);
+    assert.match(others!, /Ben Cole.*Pay them today/u);
+    assert.doesNotMatch(one.request, /Pay them/u);
+    assert.deepEqual([...one.askTold], [['p', ['Suppliers', 'Pay rates']]]);
+    // Said of one person, and not of the next.
+    assert.ok(one.askDoubts.has(doubtOf('p', '31 %')));
+    assert.ok(!one.askDoubts.has(doubtOf('q', '31 %')));
+  }
+  // Saved before anybody could be asked: it is taken up all the same.
+  const { asks, askTold, askDoubts, news, ...before } = JSON.parse(
+    talk
+      .saved()
+      .map(({ text }) => text)
+      .join(''),
+  ) as Record<string, unknown>;
+  assert.ok(asks && askTold && askDoubts);
+  const { used, ...learned } = news as { readonly used: unknown };
+  assert.ok(used);
+  const old = RunTalk.of([
+    {
+      seq: 6,
+      what: 'talk',
+      body: {
+        no: 0,
+        of: 1,
+        text: JSON.stringify({ ...before, news: learned }),
+      },
+    },
+  ])!;
+  assert.deepEqual([old.asks.size, old.askTold.size], [0, 0]);
+  // Nor what had been read: a session learns the rest, and it is saved again.
+  const session = new OperationsAgentSession({
+    runtime: {},
+  } as OperationsAgentSessionOptions);
+  old.restore(session, { waits: [], steps: [] } as never);
+  assert.deepEqual(session.used(), []);
+  assert.ok(old.saved().length > 0);
+
+  // Its person erases the chat: of whom was asked what, nothing is left, also
+  // where the talk is still in memory. What is kept from whom is told anew.
+  talk.take([{ seq: 7, what: 'erased', body: true }]);
+  assert.deepEqual(
+    [talk.asks.size, talk.askTold.size, talk.askDoubts.size],
+    [0, 0, 0],
+  );
+  assert.doesNotMatch(
+    talk.neverSummed(4_000) + JSON.stringify(talk.saved()),
+    /Ben Cole|How many|Pay them/u,
+  );
 });

@@ -537,8 +537,8 @@
       "name": "waiting-count-says-nothing",
       "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
       "claim": "Before the yes to a count the person reads whose hold gives way, also in a company without stock in its books.",
-      "original": "    if (!giving) return preview;",
-      "replacement": "    if (!giving || !preview) return preview;",
+      "original": "      `${first ?? ''}${giving && first ? ' ' : ''}${giving.trim()}`,",
+      "replacement": "      first,",
       "test": {
         "files": ["test/postgres/waiting-stock-leaves.test.ts"],
         "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"

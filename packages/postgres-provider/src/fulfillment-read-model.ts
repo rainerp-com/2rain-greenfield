@@ -19,21 +19,43 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
-import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 
 /** Stock readers and the executor must select the same released projection. */
 export function isStockAvailabilityBinding(binding: unknown): boolean {
   return binding === FULFILLMENT_READ_MODEL_BINDINGS.stock;
 }
 
+/**
+ * LOT-TRACE-1: takes what is held off what is free at one place. The holds are
+ * the platform's, so they come from no query of the release.
+ */
+export type UnheldAt = (
+  view: RequestRuntimeView,
+  company: string,
+  item: string,
+  location: string,
+) => Promise<(free: bigint) => bigint>;
+
 /** Read model uses only declared dependency queries; each re-enters current policy and scope. */
-export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
-  view,
-  definition,
-  arguments: args,
-  result,
-  gateway,
-}) => {
+export const fulfillmentReadModel =
+  (unheldAt: UnheldAt): SemanticQueryReadModelExecutor =>
+  (request) =>
+    answerOf(unheldAt, request);
+
+const answerOf = async (
+  unheldAt: UnheldAt,
+  {
+    view,
+    definition,
+    arguments: args,
+    result,
+    gateway,
+  }: Parameters<SemanticQueryReadModelExecutor>[0],
+): ReturnType<SemanticQueryReadModelExecutor> => {
   const model = definition.readModel!;
   const ns = definition.sourceEntityId.split(':')[0]!;
   const scope = definition.legalEntityScope;
@@ -168,6 +190,14 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
     }
     return known;
   };
+  const availableAt = async (
+    item: ImmutableJsonValue,
+    location: ImmutableJsonValue,
+    free: bigint,
+  ) =>
+    (await usableAt(location))
+      ? (await unheldAt(view, scopeId, String(item), String(location)))(free)
+      : 0n;
   const remaining = async (reservation: SemanticRecordDto) => {
     const balanceId = fulfillmentProjectionIdentity(
       view,
@@ -277,7 +307,11 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
     let known = freeStock.get(item);
     if (!known) {
       known = (async () => {
-        let onHand = 0n;
+        // By place: what is held is no free stock of its own place, and what is
+        // reserved there is reserved of nothing that could be free.
+        const places = new Map<string, bigint>();
+        const add = (place: ImmutableJsonValue | undefined, more: bigint) =>
+          places.set(String(place), (places.get(String(place)) ?? 0n) + more);
         for (const balance of await list('stock', {
           fieldFilters: [
             {
@@ -286,31 +320,30 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
             },
           ],
         }))
-          if (
-            await usableAt(
-              balance.values[`${ns}:field.posted_stock_balance_location_id`],
-            )
-          )
-            onHand += fulfillmentQuantity(
+          add(
+            balance.values[`${ns}:field.posted_stock_balance_location_id`],
+            fulfillmentQuantity(
               String(
                 balance.values[
                   `${ns}:field.posted_stock_balance_posted_quantity`
                 ],
               ),
-            );
-        let reserved = 0n;
+            ),
+          );
         for (const reservation of await list('stockReservations', {
           fieldFilters: [
             { fieldId: `${ns}:field.reservation_item_id`, value: item },
           ],
         }))
-          if (
-            await usableAt(
-              reservation.values[`${ns}:field.reservation_location_id`],
-            )
-          )
-            reserved += await remaining(reservation);
-        return onHand - reserved;
+          add(
+            reservation.values[`${ns}:field.reservation_location_id`],
+            -(await remaining(reservation)),
+          );
+        let free = 0n;
+        for (const [place, quantity] of places)
+          if (await usableAt(place))
+            free += (await unheldAt(view, scopeId, item, place))(quantity);
+        return free;
       })();
       freeStock.set(item, known);
     }
@@ -447,7 +480,7 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
       emit('on_hand', onHand);
       emit('reserved', reserved);
       // Nothing is available at a location whose stock is not usable.
-      emit('available', (await usableAt(location)) ? onHand - reserved : 0n);
+      emit('available', await availableAt(item, location, onHand - reserved));
     } else if (isStockAvailabilityBinding(model.binding)) {
       // One posted balance of an item at a location, as the item page shows
       // it: what reservations still hold there and what is left -- nothing
@@ -457,12 +490,10 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
       );
       const location =
         row.values[`${ns}:field.posted_stock_balance_location_id`]!;
-      const reserved = await reservedAt(
-        row.values[`${ns}:field.posted_stock_balance_item_id`]!,
-        location,
-      );
+      const item = row.values[`${ns}:field.posted_stock_balance_item_id`]!;
+      const reserved = await reservedAt(item, location);
       emit('reserved', reserved);
-      emit('available', (await usableAt(location)) ? onHand - reserved : 0n);
+      emit('available', await availableAt(item, location, onHand - reserved));
     } else throw new Error('Unknown fulfillment read-model binding');
     rows.push({ ...row, values });
   }

@@ -157,6 +157,7 @@ export interface LogicBlockCatalogOperation {
       readonly relationId?: string;
       readonly sourceFieldId?: string;
       readonly atLeastFieldId?: string;
+      readonly remembers?: object;
     }[];
     readonly createOnlyFieldIds?: readonly string[];
     readonly quantityEntries?: readonly QuantityEntry[];
@@ -283,7 +284,11 @@ function startsPriceFrom(
     own.flatMap((op) =>
       (op.inputContract?.resolvedValues ?? [])
         .filter(
-          (rule) => rule.kind === 'start' && rule.relationId === undefined,
+          (rule) =>
+            rule.kind === 'start' &&
+            rule.relationId === undefined &&
+            // CHOICE-MEMORY-1: what was chosen before is no cost beside it.
+            !rule.remembers,
         )
         .flatMap((rule) => [rule.sourceFieldId, rule.atLeastFieldId]),
     ),

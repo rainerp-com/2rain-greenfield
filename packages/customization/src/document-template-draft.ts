@@ -20,6 +20,13 @@ import {
   isLabel,
   LABEL_SIZE_IDS,
 } from '../../canonical-model/src/label-paper.js';
+import {
+  AMOUNT_WORDS,
+  AMOUNT_WORDS_LANGUAGES,
+  isWordable,
+  wordsToken,
+  type AmountWordsLanguage,
+} from '../../canonical-model/src/amount-words.js';
 import { slug } from './apply/shared.js';
 import type {
   DocumentTemplateChoice,
@@ -41,19 +48,60 @@ const allOf = (source: Shows | undefined): readonly Choice[] => [
   ...(source?.fields ?? []),
   ...(source?.names ?? []),
 ];
+/** PAY-FILE-1: an amount of the header, printed in words. */
+type WordsChoice = Choice & {
+  readonly words: AmountWordsLanguage;
+  /** What stands before it on the paper; `label` is what the form offers. */
+  readonly printed: string;
+};
+export const wordsChoices = (
+  source: Shows | undefined,
+): readonly WordsChoice[] =>
+  allOf(source).flatMap((choice) =>
+    isWordable(choice.kind)
+      ? AMOUNT_WORDS_LANGUAGES.map((words) => ({
+          ...choice,
+          fieldId: `${choice.fieldId}${wordsToken(words)}`,
+          label: `${choice.label}, in words (${AMOUNT_WORDS[words].label})`,
+          words,
+          printed: `${choice.label.slice(0, 71)} in words`,
+        }))
+      : [],
+  );
+const headerOf = (source: Shows | undefined): readonly Choice[] => [
+  ...allOf(source),
+  ...wordsChoices(source),
+];
+/** A place of the header as it is chosen: with the language of its words. */
+export const printedToken = (place: {
+  readonly fieldId: string;
+  readonly via?: PaperVia | undefined;
+  readonly words?: AmountWordsLanguage | undefined;
+}): string => `${placeToken(place)}${wordsToken(place.words)}`;
 /** What the layout holds of a choice: its field, and through which links. */
-const placeOf = (choice: Choice) =>
-  'place' in choice
-    ? {
-        fieldId: choice.place.fieldId,
-        label: choice.label.slice(0, 80),
-        via: choice.place.via.map((link) => ({ ...link })),
-      }
-    : { fieldId: choice.fieldId, label: choice.label };
+const placeOf = (choice: Choice): Printed => {
+  const said = 'words' in choice ? (choice as WordsChoice) : undefined;
+  const words = said?.words;
+  return {
+    ...('place' in choice
+      ? {
+          fieldId: choice.place.fieldId,
+          via: choice.place.via.map((link) => ({ ...link })),
+        }
+      : {
+          fieldId: words
+            ? choice.fieldId.slice(0, -wordsToken(words).length)
+            : choice.fieldId,
+        }),
+    label: said?.printed ?? choice.label.slice(0, 80),
+    ...(words && { words }),
+  };
+};
 interface Printed {
   readonly fieldId: string;
   readonly label: string;
   readonly via?: PaperVia | undefined;
+  readonly words?: AmountWordsLanguage | undefined;
 }
 
 export const unsupportedTemplateLayout =
@@ -148,7 +196,12 @@ export function canReviseTemplateInForm(
     )
       return false;
     if (block.kind === 'code') return target.codes === true;
-    if (block.kind === 'field') return hasPlace(header, block);
+    if (block.kind === 'field')
+      return block.words
+        ? wordsChoices(header).some(
+            ({ fieldId }) => fieldId === printedToken(block),
+          )
+        : hasPlace(header, block);
     if (block.kind === 'worked') return hasField(header.worked, block.fieldId);
     if (block.kind === 'linkedTable') {
       const linked = target.linked?.find(
@@ -186,6 +239,7 @@ export function canReviseTemplateInForm(
     );
     return (
       block.columns.every((column) => hasPlace(table, column)) &&
+      (!block.order || hasPlace(table, block.order)) &&
       (!block.currencyFieldId || hasField(table?.fields, block.currencyFieldId))
     );
   });
@@ -245,7 +299,7 @@ export function templatePatchFromForm(
       throw new Error(
         'The issued number, header fields and currency must use the same record query.',
       );
-    return findField(own ? header.fields : allOf(header), fieldId);
+    return findField(own ? header.fields : headerOf(header), fieldId);
   };
   const previousFields = previous?.layout.filter(
     (block) => block.kind === 'field',
@@ -255,14 +309,27 @@ export function templatePatchFromForm(
   const labelled = (prior: readonly Printed[] | undefined) => {
     const seen = new Map<string, number>();
     return (field: Printed) => {
-      const place = placeToken(field);
+      const place = printedToken(field);
       const nth = seen.get(place) ?? 0;
       seen.set(place, nth + 1);
-      const same = (prior ?? []).filter((one) => placeToken(one) === place);
+      const same = (prior ?? []).filter((one) => printedToken(one) === place);
       return same[nth]?.label ?? field.label;
     };
   };
   const headerLabel = labelled(previousFields);
+  /** PAPERS-GAPS-1: each slot with its own answer for an empty field. */
+  const slots = (prefix: string) =>
+    Array.from({ length: 24 }, (_, index) => index).flatMap((index) =>
+      form[prefix + String(index)]
+        ? [{ entry: form[prefix + String(index)]!, index }]
+        : [],
+    );
+  const whenEmpty = (answer: string | undefined) => {
+    if (!answer) return {};
+    if (answer !== 'leaveOut' && answer !== 'stop')
+      throw new Error('Choose what an empty field does.');
+    return { empty: answer } as const;
+  };
   const layout: DocumentTemplateRevision['layout'] = [
     { kind: 'heading', text: form.heading ?? '' },
     ...(form.body?.trim() ? [{ kind: 'text' as const, text: form.body }] : []),
@@ -275,12 +342,13 @@ export function templatePatchFromForm(
         );
       return [{ kind: 'code' as const, draw }];
     }),
-    ...selected('field_').map((entry) => {
+    ...slots('field_').map(({ entry, index }) => {
       const field = fromHeader(entry);
       return {
         kind: 'field' as const,
         ...inLayout(field),
         label: headerLabel(field),
+        ...whenEmpty(form[`empty_${String(index)}`]),
       };
     }),
   ];
@@ -306,10 +374,17 @@ export function templatePatchFromForm(
     const columnLabel = labelled(
       previousTable?.kind === 'table' ? previousTable.columns : undefined,
     );
-    const shown = columns.map((entry) => {
+    const shown = slots('column_').map(({ entry, index }) => {
       const field = fromTable(entry);
-      return { ...inLayout(field), label: columnLabel(field) };
+      return {
+        ...inLayout(field),
+        label: columnLabel(field),
+        ...(form[`needed_${String(index)}`] === 'on' && {
+          empty: 'stop' as const,
+        }),
+      };
     });
+    const sortedBy = form.lineOrder ? fromTable(form.lineOrder) : null;
     ownFirst(shown, table.label);
     layout.push({
       kind: 'table',
@@ -320,13 +395,23 @@ export function templatePatchFromForm(
       currencyFieldId: form.lineCurrency
         ? fromTable(form.lineCurrency, true).fieldId
         : null,
+      ...(sortedBy && {
+        order: {
+          ...inLayout(sortedBy),
+          direction:
+            form.lineOrderDirection === 'descending'
+              ? ('descending' as const)
+              : ('ascending' as const),
+        },
+      }),
     });
-  }
+  } else if (form.lineOrder)
+    throw new Error('Choose the columns of the lines before their order.');
   layout.push(...linkedTableFromForm(form, target, previous, labelled));
   const workedLabel = labelled(
     previous?.layout.filter((block) => block.kind === 'worked'),
   );
-  for (const entry of selected('under_')) {
+  for (const { entry, index } of slots('under_')) {
     const [queryId, fieldId] = entry.split('/');
     const figure =
       queryId === headerQueryId &&
@@ -337,7 +422,12 @@ export function templatePatchFromForm(
     layout.push(
       figure
         ? { kind: 'worked', ...figureOf(field), label: workedLabel(field) }
-        : { kind: 'field', ...inLayout(field), label: headerLabel(field) },
+        : {
+            kind: 'field',
+            ...inLayout(field),
+            label: headerLabel(field),
+            ...whenEmpty(form[`underEmpty_${String(index)}`]),
+          },
     );
   }
   // Refused here, not when somebody presses Generate PDF on a live record.
@@ -657,6 +747,18 @@ export const TemplateEditSchema = z.strictObject({
     .optional()
     .describe('Header fields to show after the current ones'),
   removeFields: ids.optional().describe('Header fields to stop showing'),
+  whenEmpty: z
+    .array(
+      z.strictObject({
+        field: place,
+        do: z.enum(['blank', 'leaveOut', 'stop']),
+      }),
+    )
+    .max(24)
+    .optional()
+    .describe(
+      'For shown header fields, only when the person says so: blank (the default) prints nothing after the name, leaveOut drops the line, stop makes no paper and names the field',
+    ),
   table: z
     .strictObject({
       relation: id.describe('A listed line table relation ID'),
@@ -671,6 +773,21 @@ export const TemplateEditSchema = z.strictObject({
         .nullable()
         .optional()
         .describe('The line currency; omit keeps it, null clears it'),
+      needed: z
+        .array(place)
+        .max(6)
+        .optional()
+        .describe('Columns without which no paper is made (replaces the list)'),
+      sortBy: z
+        .strictObject({
+          field: place,
+          direction: z.enum(['ascending', 'descending']),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          'Sort the lines by a field of the line or of a linked record; null prints them in their own order',
+        ),
     })
     .nullable()
     .optional()
@@ -840,7 +957,7 @@ export function draftDocumentTemplate(
     headerQueryId = pick(
       withIdentity,
       edit.query,
-      (query) => lists(allOf(query), wanted),
+      (query) => lists(headerOf(query), wanted),
       'header query',
       'Choose the issued number from the listed header fields.',
     ).queryId;
@@ -848,7 +965,7 @@ export function draftDocumentTemplate(
   const headerListed =
     target.queries.find(({ queryId }) => queryId === headerQueryId)?.fields ??
     [];
-  const headerPlaces = allOf(
+  const headerPlaces = headerOf(
     target.queries.find(({ queryId }) => queryId === headerQueryId),
   );
   // Only exactly listed ids are composed into 'query/field' entries.
@@ -883,7 +1000,7 @@ export function draftDocumentTemplate(
   const above = under < 0 ? previous?.layout : previous?.layout.slice(0, under);
   let headerFields =
     edit.fields ??
-    (above ?? []).flatMap((b) => (b.kind === 'field' ? [placeToken(b)] : []));
+    (above ?? []).flatMap((b) => (b.kind === 'field' ? [printedToken(b)] : []));
   if (edit.fields && new Set(edit.fields).size !== edit.fields.length)
     throw new Error('Show each header field once.');
   if (edit.removeFields) {
@@ -920,8 +1037,22 @@ export function draftDocumentTemplate(
       b.kind === 'code' ? [b.draw] : [],
     ))
     form[`code_${draw}`] = 'on';
+  // PAPERS-GAPS-1: what each shown field did when empty, unless said anew.
+  const answers = new Map<string, string>(
+    (previous?.layout ?? []).flatMap((b) =>
+      b.kind === 'field' && b.empty ? [[placeToken(b), b.empty]] : [],
+    ),
+  );
+  for (const { field, do: answer } of edit.whenEmpty ?? [])
+    answers.set(field, answer === 'blank' ? '' : answer);
+  const answered = new Set<string>();
+  const answerOf = (fieldId: string) => {
+    answered.add(fieldId);
+    return answers.get(fieldId) ?? '';
+  };
   headerFields.forEach((fieldId, index) => {
     form[`field_${index}`] = at(fieldId);
+    form[`empty_${index}`] = answerOf(fieldId);
   });
   const currency =
     edit.currencyField === undefined
@@ -930,6 +1061,11 @@ export function draftDocumentTemplate(
   if (currency) form.currencyField = at(currency);
 
   const priorTable = block('table');
+  type Table = NonNullable<typeof priorTable>;
+  const neededOf = (columns: Table['columns']) =>
+    columns.filter(({ empty }) => empty).map(placeToken);
+  const orderOf = ({ order }: Table) =>
+    order ? { field: placeToken(order), direction: order.direction } : null;
   const table =
     edit.table === null
       ? null
@@ -980,6 +1116,20 @@ export function draftDocumentTemplate(
                   : request.currencyField === null
                     ? null
                     : listedColumn(request.currencyField),
+              needed:
+                request.needed ??
+                (sameTable ? neededOf(priorTable.columns) : []),
+              sortBy:
+                request.sortBy === undefined
+                  ? sameTable
+                    ? orderOf(priorTable)
+                    : null
+                  : request.sortBy === null
+                    ? null
+                    : {
+                        field: listedColumn(request.sortBy.field),
+                        direction: request.sortBy.direction,
+                      },
             };
           })()
         : priorTable
@@ -989,6 +1139,8 @@ export function draftDocumentTemplate(
               label: priorTable.label,
               columns: priorTable.columns.map(placeToken),
               currencyFieldId: priorTable.currencyFieldId,
+              needed: neededOf(priorTable.columns),
+              sortBy: orderOf(priorTable),
             }
           : null;
   if (table) {
@@ -997,7 +1149,15 @@ export function draftDocumentTemplate(
     form.tableLabel = table.label;
     table.columns.forEach((fieldId, index) => {
       form[`column_${index}`] = line(fieldId);
+      if (table.needed.includes(fieldId)) form[`needed_${index}`] = 'on';
     });
+    const unshown = table.needed.find((one) => !table.columns.includes(one));
+    if (edit.table?.needed && unshown !== undefined)
+      throw new Error('Only a shown column can be needed.');
+    if (table.sortBy) {
+      form.lineOrder = line(table.sortBy.field);
+      form.lineOrderDirection = table.sortBy.direction;
+    }
     if (table.currencyFieldId) form.lineCurrency = line(table.currencyFieldId);
   }
 
@@ -1009,16 +1169,22 @@ export function draftDocumentTemplate(
     edit.under ??
     (under < 0 ? [] : previous!.layout.slice(under)).flatMap((b) =>
       b.kind === 'field'
-        ? [placeToken(b)]
+        ? [printedToken(b)]
         : b.kind === 'worked'
           ? [b.fieldId]
           : [],
     )
   ).forEach((fieldId, index) => {
-    form[`under_${index}`] = figures.some((one) => one.fieldId === fieldId)
+    const figure = figures.some((one) => one.fieldId === fieldId);
+    form[`under_${index}`] = figure
       ? `${headerQueryId}/${fieldId}`
       : at(fieldId);
+    if (!figure) form[`underEmpty_${index}`] = answerOf(fieldId);
   });
+  if (edit.whenEmpty?.some(({ field }) => !answered.has(field)))
+    throw new Error(
+      'Say what an empty field does only for a header field that is shown.',
+    );
 
   const base = previous?.format ?? FORMAT_DEFAULTS;
   const set = edit.format ?? {};

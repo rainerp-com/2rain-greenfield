@@ -4,6 +4,7 @@ import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
 import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
+import { FileLayoutSchema } from '../../canonical-model/src/file-layout.js';
 import {
   canonicalId,
   label,
@@ -57,8 +58,15 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { ExpectedNeedPatch } from './change-kinds/declare-expected-need.js';
+import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
+import { TakenLimitPatch } from './change-kinds/declare-taken-limit.js';
+import { NewBesidePatch } from './change-kinds/declare-new-beside.js';
+import { MenuCountPatch } from './change-kinds/declare-menu-count.js';
 import { ReadySetPatch } from './change-kinds/declare-ready-set.js';
 import { EnginePartPatch } from './change-kinds/declare-engine-part.js';
+import { ReadyBeforePatch } from './change-kinds/declare-ready-before.js';
+import { MatchingPatch } from './change-kinds/declare-matching.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -72,10 +80,13 @@ import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
 import { BudgetPatch } from './change-kinds/declare-budget.js';
 import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
 import { FirstPagePatch } from './change-kinds/declare-first-page.js';
+import { OutsidePagePatch } from './change-kinds/declare-outside-page.js';
+import { OutsideViewPatch } from './change-kinds/declare-outside-view.js';
 import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { FileImportPatch } from './change-kinds/declare-file-import.js';
+import { PartnerCodesPatch } from './change-kinds/declare-partner-codes.js';
 import { RecordCodesPatch } from './change-kinds/declare-record-codes.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
@@ -109,6 +120,7 @@ import {
   canonicalize,
   OperationRoleKeySchema,
   ApprovalAmountSchema,
+  ApprovalInOrderSchema,
   ApprovalApproverSchema,
   ApprovalLinesSchema,
   ApprovalStepSchema,
@@ -432,6 +444,21 @@ const extendLifecycle = z
          * chooses its item later. Said once; it is not taken back.
          */
         itemLater: z.literal(true).optional(),
+        /**
+         * SETS-1: these lines are also made by another lines table of the same
+         * record: `thing` is the link there to a parts list, or to an item,
+         * and `quantity` how many. The link back and "how many for one" are
+         * added with it. null takes the choice off.
+         */
+        sets: z
+          .strictObject({
+            thing: canonicalId,
+            quantity: canonicalId,
+            // What the line is sold for, for a report of its margin.
+            amount: canonicalId.optional(),
+          })
+          .nullable()
+          .optional(),
       })
       .refine(
         (value) =>
@@ -440,7 +467,8 @@ const extendLifecycle = z
           value.beforeApproval !== undefined ||
           value.waitsFrom !== undefined ||
           value.linesFollow !== undefined ||
-          value.itemLater !== undefined,
+          value.itemLater !== undefined ||
+          value.sets !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
@@ -497,8 +525,27 @@ const requireApproval = z
     // BILL-CONTROL-1: asked while a line is over a limit, and who lets it
     // through. Alone, or before the steps by amount.
     lines: ApprovalLinesSchema.optional(),
+    // APPROVAL-STEPS-1: up to five steps, each asked by any condition of the
+    // record, one after the other or some at the same time. In the place of
+    // everything else that says who approves.
+    inOrder: ApprovalInOrderSchema.optional(),
     required: z.boolean().optional(),
   })
+  .refine(
+    (patch) =>
+      !patch.inOrder ||
+      (patch.action !== undefined &&
+        patch.required !== false &&
+        !patch.steps &&
+        !patch.lines &&
+        !patch.approver &&
+        !patch.argumentFields &&
+        patch.requesterMayDecide !== true),
+    {
+      message:
+        'an approval in steps is put on one action, says who approves and from which amount in its steps only, and the person who asks does not decide',
+    },
+  )
   .refine(
     (patch) => (patch.amount === undefined) === (patch.steps === undefined),
     {
@@ -763,6 +810,10 @@ const saveListView = z.strictObject({
   tells: z.string().trim().min(1).max(NOTICE_WORDS).optional(),
   // BILL-CONTROL-1: this view is a file for another program: how it writes a day.
   fileDates: z.enum(LIST_FILE_DATES).optional(),
+  // PAY-FILE-1: how the rows of that file are written, where not as a CSV, and
+  // that each record stands in one file at a time. Both only beside `fileDates`.
+  fileLayout: FileLayoutSchema.optional(),
+  fileOnce: z.literal(true).optional(),
   written: EngineWrittenSchema.optional(),
 });
 
@@ -1073,6 +1124,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ChangeHistoryPatch,
   FileImportPatch,
   RecordCodesPatch,
+  PartnerCodesPatch,
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
@@ -1087,6 +1139,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BudgetPatch,
   OrderedCostPatch,
   FirstPagePatch,
+  OutsideViewPatch,
+  OutsidePagePatch,
   HeldMoneyPatch,
   StepDeadlinePatch,
   CompanyLookPatch,
@@ -1097,8 +1151,15 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CostLinesPatch,
   OwnCompanyBillsPatch,
   ResultMarkPatch,
+  ExpectedNeedPatch,
+  MenuCountPatch,
+  MatchingPatch,
   FarDatesPatch,
+  RecordCopyPatch,
+  TakenLimitPatch,
+  NewBesidePatch,
   EnginePartPatch,
+  ReadyBeforePatch,
   ReadySetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -1315,7 +1376,8 @@ const validationPatch: z.ZodObject<
   z.core.$strict
 > = z.strictObject({
   kind: z.literal('addValidation'),
-  rule: FormulaValidationRuleDefinitionSchema,
+  // TOTALS-RULE-1: a limit on what is taken is a kind of its own.
+  rule: FormulaValidationRuleDefinitionSchema.omit({ taken: true }),
   /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
    * record behind one, so whoever admits a change sees it without reading it. */
   whenThen: z.literal(true).optional(),

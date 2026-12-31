@@ -2,7 +2,7 @@ import '../../../../test/helpers/use-orders-design.js';
 import { expect, test } from '@playwright/test';
 
 import { startComposedApplication } from '../../../api/src/composition-root.js';
-import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 
 import {
   DatabaseStatistics,

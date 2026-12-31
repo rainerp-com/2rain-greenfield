@@ -106,6 +106,7 @@ async function factsOf(
       lineNumber: Number(l.number),
       itemId: l.item,
       stocked: l.stocked,
+      inParts: l.inParts,
       direct: l.direct,
       quantity: l.quantity,
     })),

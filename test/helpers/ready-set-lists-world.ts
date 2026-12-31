@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 
+import { ACCOUNT_KIND_CHOICES } from '../../packages/canonical-model/src/account-kinds.js';
 import type { ReadySet } from '../../packages/canonical-model/src/ready-set.js';
 import {
   fileImportDeclarations,
@@ -32,6 +33,10 @@ const amount = (questionId: string, label: string) => ({
   label,
   type: 'amount' as const,
 });
+const KINDS = ACCOUNT_KIND_CHOICES.map(({ id, label }) => ({
+  optionId: id,
+  label,
+}));
 export const WITH_LISTS = {
   setId: LISTS_ID,
   label: 'Open with old lists',
@@ -56,7 +61,13 @@ export const WITH_LISTS = {
       asks: [
         { questionId: 'code', label: 'Number', type: 'text', required: true },
         { questionId: 'name', label: 'Name', type: 'text', required: true },
-        { questionId: 'kind', label: 'Kind', type: 'text', required: true },
+        {
+          questionId: 'kind',
+          label: 'Kind',
+          type: 'choice',
+          required: true,
+          options: KINDS,
+        },
         amount('holds', 'It holds'),
         amount('owes', 'It owes'),
       ],
@@ -115,26 +126,37 @@ export const WITH_LISTS = {
       answers: [],
     },
   ],
-} as const satisfies ReadySet;
+} satisfies ReadySet;
 export const saved = (set: ReadySet) => ({
   name: `Set ${set.setId}`,
   draft: () => ({ kind: 'declareReadySet', show: true, set }),
 });
 
-let made: ReturnType<typeof composeSteps> | undefined;
-export const listsDesign = () =>
-  (made ??= composeSteps([
-    ...MOVE_IN_STEPS,
-    openBills(PAYMENT),
-    pageStep(COMPANIES),
-    pageStep(JOURNAL, 'openBooks'),
-    pageStep(JOURNAL, 'oldBooks'),
-    saved(WITH_LISTS),
-  ] as Parameters<typeof composeSteps>[0]));
+const NONE: readonly unknown[] = [];
+const made = new Map<readonly unknown[], ReturnType<typeof composeSteps>>();
+/** `more`: changes of the owner's that come before the other pages of files. */
+export const listsDesign = (more: readonly unknown[] = NONE) =>
+  made.get(more) ??
+  made
+    .set(
+      more,
+      composeSteps([
+        ...MOVE_IN_STEPS,
+        ...more,
+        openBills(PAYMENT),
+        pageStep(COMPANIES),
+        pageStep(JOURNAL, 'openBooks'),
+        pageStep(JOURNAL, 'oldBooks'),
+        saved(WITH_LISTS),
+      ] as Parameters<typeof composeSteps>[0]),
+    )
+    .get(more)!;
 
 export type ListsWorld = Awaited<ReturnType<typeof listsWorld>>;
-async function listsWorld(w: Awaited<ReturnType<typeof moveInWorld>>) {
-  const design = listsDesign();
+async function listsWorld(
+  w: Awaited<ReturnType<typeof moveInWorld>>,
+  design: ReturnType<typeof listsDesign>,
+) {
   const over = worldOf(
     w,
     fileImportDeclarations(design.authored).map((one) => ({
@@ -267,6 +289,7 @@ async function listsWorld(w: Awaited<ReturnType<typeof moveInWorld>>) {
 export const withLists = (
   slug: string,
   run: (w: ListsWorld) => Promise<void>,
+  more?: readonly unknown[],
 ) =>
   withEphemeralPostgres(
     slug,
@@ -275,10 +298,10 @@ export const withLists = (
         connection as never,
         pool,
         slug,
-        listsDesign(),
+        listsDesign(more),
       );
       try {
-        await run(await listsWorld(w));
+        await run(await listsWorld(w, listsDesign(more)));
       } finally {
         await w.close();
       }

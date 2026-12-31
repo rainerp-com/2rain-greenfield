@@ -541,7 +541,7 @@ test(
                   async dispatch(pin, call, key) {
                     dispatchScope = {
                       companyId: pin.legal_entity_id,
-                      receiptId: pin.trigger_record_id,
+                      receiptId: pin.trigger_record_id!,
                     };
                     return gateways.dispatch(pin, call, key);
                   },
@@ -1220,7 +1220,11 @@ test(
               (run) => run.runId === runId,
             );
             assert.deepEqual(
-              [failed?.workflowId, failed?.status, failed?.record.recordTypeId],
+              [
+                failed?.workflowId,
+                failed?.status,
+                failed?.record?.recordTypeId,
+              ],
               [
                 'permanent-guest-error',
                 'QUARANTINED',

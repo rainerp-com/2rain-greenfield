@@ -11,6 +11,7 @@ import {
   type ConditionValue,
 } from './condition.js';
 import type { ValidationScalar } from './formula-validation.js';
+import { isSourceForm, SOURCE_FORMS, type SourceForm } from './source-forms.js';
 
 /**
  * RECORD-PARTS-1: "What the system knows", a part of a record page that an
@@ -27,7 +28,15 @@ const id = z.string().min(1).max(512);
 const words = z.string().trim().min(1).max(240);
 export const PART_ID = /^part\/[0-9a-f-]{36}$/u;
 export const MAX_PARTS = 40;
-export const PartShowSchema = z.enum(['sentence', 'table', 'figures']);
+/** The last three only for a source whose rows have that form. */
+export const PartShowSchema = z.enum([
+  'sentence',
+  'table',
+  'figures',
+  ...SOURCE_FORMS,
+]);
+/** CHAT-BLOCK-1: an older reader refuses a part that shows a form. */
+export const FORM_PART_SURFACE_READER = 310;
 
 export const RecordPartEntrySchema = z.strictObject({
   /** A source of `engine-sources.ts`. One that is gone is idle, never an error. */
@@ -104,6 +113,41 @@ export const holdsParts = (surfaces: readonly object[]) =>
     ).layouts?.some(({ body }) => body.parts),
   );
 
+/** TOTALS-LINE-1: whether a stored layout shows a total of the rows of a part,
+ * of these totals; a linked record's stands under the link's own column. */
+export const holdsPartTotals = (
+  surfaces: readonly object[],
+  totalIds: ReadonlySet<string>,
+) =>
+  surfaces.some((surface) =>
+    (
+      surface as { layouts?: readonly { readonly body: ArrangedParts }[] }
+    ).layouts?.some(({ body }) =>
+      body.parts?.some(({ entries }) =>
+        entries.some(
+          ({ source, columns }) =>
+            source.startsWith('page:') &&
+            columns.some(
+              ({ columnId }) =>
+                totalIds.has(columnId) || columnId.includes(':linked.'),
+            ),
+        ),
+      ),
+    ),
+  );
+
+/** Whether one of its parts shows rows by their form. */
+export const holdsFormParts = (surfaces: readonly object[]) =>
+  surfaces.some((surface) =>
+    (
+      surface as { layouts?: readonly { readonly body: ArrangedParts }[] }
+    ).layouts?.some(({ body }) =>
+      body.parts?.some(({ entries }) =>
+        entries.some(({ show }) => isSourceForm(show)),
+      ),
+    ),
+  );
+
 // ---- What an engine answers for one record ----
 
 export interface PartCell {
@@ -113,6 +157,8 @@ export interface PartCell {
   readonly value?: string;
   /** The record it names, where this person may open it. */
   readonly record?: { readonly entityId: string; readonly recordId: string };
+  /** TOTALS-LINE-1: the page with the records a total counted. */
+  readonly open?: string;
 }
 /** A way on from a part: it opens a page and does nothing by itself. */
 export interface PartWay {
@@ -174,6 +220,20 @@ export interface RecordPartAnswer {
     readonly label: string;
     readonly value: string;
     readonly beside: readonly (readonly [name: string, value: string])[];
+  };
+  /** CHAT-BLOCK-1: the rows are asked for by the page's script, at the door
+   * that serves them to this person, and shown by the form they have. */
+  readonly live?: {
+    readonly form: SourceForm;
+    readonly door: string;
+    readonly many: boolean;
+    /** One talk, that of the page: of its record, or of the person. */
+    readonly fixed?: true;
+    readonly called?: readonly [string, string];
+    readonly notice?: string | undefined;
+    /** Of a door with many talks: the list whose rows open them. A talk that
+     * stands without it offers it itself, so that each can be reached. */
+    readonly others?: { readonly source: string; readonly form: SourceForm };
   };
 }
 /** The name of that box for one source: each part looks for itself. */

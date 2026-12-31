@@ -21,6 +21,7 @@ import {
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import { booksRefused } from './books-refused.js';
+import { worthAtHome } from './worth-before-yes.js';
 import { postOf } from './journal-turn-back.js';
 import { insidePress, withRecordRead } from './record-writer-transaction.js';
 import type { StepEngine, StepRefused, StepThing } from './step-engines.js';
@@ -291,23 +292,43 @@ export function postJournalEngine(
         // A journal whose lines carry marks (a job, a shop) is posted only with
         // the grant of its own review. The caller's one yes covers it: looking
         // gives none and stores none, and the press below makes its own.
+        const { day, currency, debit, credit, places } = found;
+        const amount = (text: string) => plain(tenThousandths(text), places!);
+        // CURRENCY-1: in another currency than the books the yes is to its rate:
+        // it is said, and the digest of the review holds the ledger to it.
+        const worth = await worthAtHome(pool, view, {
+          company: thing.company!,
+          currency,
+          day,
+          amount: amount(debit),
+          operationId: acts.post,
+        });
         const prepared = acts.reviewed
-          ? await operationGateway.prepareIssueConfirmation(
-              view as View,
-              acts.post,
-              recordId,
-              thing.company!,
-              undefined,
-              undefined,
-              false,
-            )
-          : null;
-        const input = prepared?.review.input ?? {
+          ? (
+              await operationGateway.prepareIssueConfirmation(
+                view as View,
+                acts.post,
+                recordId,
+                thing.company!,
+                undefined,
+                undefined,
+                false,
+              )
+            ).review
+          : worth
+            ? await operationGateway.reviewWorth(
+                view as View,
+                acts.post,
+                recordId,
+                thing.company!,
+              )
+            : null;
+        if (worth && !prepared)
+          return { kind: 'refused', reason: 'unavailable' };
+        const input = prepared?.input ?? {
           recordId,
           expectedRevision: revision,
         };
-        const { day, currency, debit, credit, places } = found;
-        const amount = (text: string) => plain(tenThousandths(text), places!);
         return {
           kind: 'review',
           parts: [
@@ -318,9 +339,27 @@ export function postJournalEngine(
                 { label: 'Credit', amount: amount(credit), currency },
               ],
             },
+            ...(worth
+              ? [
+                  {
+                    kind: 'follows' as const,
+                    rate: true as const,
+                    sentences: [
+                      `What is in ${currency} is booked in ${worth.currency} at ${worth.rate}, the rate of ${worth.day}.`,
+                    ],
+                  },
+                ]
+              : []),
           ],
           moves: { currency, amount: amount(debit) },
-          agreed: { day, currency, debit, credit, input },
+          agreed: {
+            day,
+            currency,
+            debit,
+            credit,
+            input,
+            ...(worth && { worth: { ...worth } }),
+          },
           locks: null,
           run: async (yes) => {
             try {
@@ -330,7 +369,7 @@ export function postJournalEngine(
                 acts.post,
                 input as ImmutableJsonValue,
                 yes.requestKey,
-                prepared
+                prepared && acts.reviewed
                   ? mediation.issueJournalGrant(
                       view as View,
                       acts.post,

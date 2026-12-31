@@ -32,15 +32,46 @@ import {
   field,
   type ClocksWorld,
 } from '../helpers/clocks-world.js';
-import { applied } from '../helpers/line-host-fixture.js';
+import { applied, patch } from '../helpers/line-host-fixture.js';
 import { outcome } from '../helpers/time-clock-world.js';
+
+/** FORMULAS-1: twice the hours from 2020 on: a figure that asks TODAY. */
+const COUNTED = `${NS}:field.${WORK}_counted_hours`;
+const counted = patch({
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: `${NS}:entity.${WORK}`,
+  value: {
+    kind: 'derivedTotal',
+    label: 'Counted hours',
+    scale: 2,
+    expression: {
+      kind: 'conditional',
+      when: {
+        kind: 'compare',
+        operator: 'lessThan',
+        left: { kind: 'dateLiteral', value: '2020-01-01' },
+        right: { kind: 'call', name: 'today', args: [] },
+      },
+      then: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'value', label: 'Hours on steps' },
+        right: { kind: 'decimalLiteral', value: '2' },
+      },
+      else: { kind: 'value', label: 'Hours on steps' },
+      emptyIs: 'no',
+    },
+  },
+});
+const withCounted = () => {
+  const plain = fabricationAuthored();
+  return { ...applied(plain, [counted]), package: plain.package };
+};
 
 let shared: Promise<ClocksWorld> | undefined;
 const world = () =>
-  (shared ??= clocksWorld(
-    'clocks-fabrication',
-    releaseOf(fabricationAuthored()),
-  ));
+  (shared ??= clocksWorld('clocks-fabrication', releaseOf(withCounted())));
 async function work({ w }: ClocksWorld, name: string, planned?: string) {
   const recordId = randomUUID();
   const made = await w.world.invoke(`${WORK}_create`, {
@@ -88,6 +119,11 @@ test('planned against real counts the running clock on the page: 4.00 planned, 2
     'what is billed, paid or booked counts a running clock',
   );
   assert.equal(record.runningTime![WORK_HOURS]!.clocks, 1);
+  assert.deepEqual(
+    [shown[COUNTED], ended[COUNTED]],
+    ['5.5', '4.5'],
+    'the figure with the running time takes the branch of another day',
+  );
   // The shift ends the step's clock with it, at one moment.
   assert.ok(!('refused' in (await c.stop(w.ana, true))));
   assert.deepEqual(

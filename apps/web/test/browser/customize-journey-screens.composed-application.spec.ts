@@ -14,7 +14,7 @@ import {
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 import { equipmentList } from './customize-journey-shared.js';
 
 /** Waits for what Customize should show next; if it refuses, says its words. */

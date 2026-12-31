@@ -48,17 +48,20 @@ export type AgreedTotal = NonNullable<
   Awaited<ReturnType<typeof agreedPriceOf>>
 >;
 
+/** Whether records of this type can have an agreed total at all. */
+export const mayAgreeATotal = (
+  view: StandsScope['view'],
+  entityId: string,
+): boolean =>
+  billButtonsOf(view, entityId).some(
+    ({ rules }) => agreedOptions(rules).length,
+  );
 /** Null for a record of a type without such a mark, without a read. */
 export async function agreedTotalOf(
   scope: StandsScope,
   record: RecordKey,
 ): Promise<AgreedTotal | null> {
-  if (
-    !billButtonsOf(scope.view, record.entityId).some(
-      ({ rules }) => agreedOptions(rules).length,
-    )
-  )
-    return null;
+  if (!mayAgreeATotal(scope.view, record.entityId)) return null;
   const found = await agreedPriceOf(scope, record, null, true);
   return found?.total ? found : null;
 }

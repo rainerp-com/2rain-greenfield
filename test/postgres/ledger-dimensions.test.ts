@@ -18,6 +18,7 @@ import {
   UNIT_LINK,
 } from '../helpers/ledger-cost-object-fixture.js';
 import { applicationFromFixture } from '../helpers/open-item-fixture.js';
+import { writerOfBefore } from '../helpers/other-currency.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -31,12 +32,11 @@ function x21Writer(): string {
   );
   const end = sql.indexOf('RETURN entry; END $$;', start);
   assert.ok(start >= 0 && end > start);
-  return sql
-    .slice(start, end + 'RETURN entry; END $$;'.length)
-    .replace(
-      'north_star_internal.ledger_write_entry(',
-      'north_star_internal.ledger_write_entry_x21(',
-    );
+  const writer = sql.slice(start, end + 'RETURN entry; END $$;'.length);
+  return writerOfBefore(writer).replace(
+    'north_star_internal.ledger_write_entry(',
+    'north_star_internal.ledger_write_entry_x21(',
+  );
 }
 
 test(

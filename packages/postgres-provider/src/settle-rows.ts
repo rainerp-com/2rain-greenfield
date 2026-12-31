@@ -11,6 +11,7 @@
  * order, a second read of the documents, the drafts, then the plan of all
  * entries. After the plan nothing is waited for. Nothing leaves the program.
  */
+import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import {
   isOpenItemIssue,
@@ -62,6 +63,8 @@ import { withTrustedRequestRead } from './request-context.js';
 import { tickedOnly, type StepEngine } from './step-engines.js';
 import { lockStepRecords } from './step-locks.js';
 
+const CASH_ACCOUNT_OPEN = `ledger.ambiguousRole: ${LEDGER_CASH_ROLE}`;
+
 interface Shape {
   /** The new document. */
   readonly pays: OpenItemTypeBinding;
@@ -78,6 +81,20 @@ interface Shape {
   readonly create: string;
   readonly issue: string;
 }
+
+/** The cash accounts of a company a person may pick for the new document. */
+export const cashChoices = async (
+  client: PoolClient,
+  view: RequestRuntimeView,
+  { issue }: Pick<Shape, 'issue'>,
+  company: string,
+): Promise<readonly CashAccountChoice[]> =>
+  (
+    await client.query<{ choices: CashAccountChoice[] | null }>(
+      'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+      [view.release.releaseId, issue, company],
+    )
+  ).rows[0]?.choices ?? [];
 
 /** What the released application of one document to these rows is made of. */
 function shapeOf(
@@ -307,7 +324,7 @@ export function settleRows(
   queries: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>,
   operations: Pick<
     SemanticOperationGateway,
-    'invoke' | 'prepareIssueConfirmation'
+    'invoke' | 'prepareIssueConfirmation' | 'reviewUse'
   >,
   mediation: Pick<
     SemanticOperationMediationAuthority,
@@ -487,21 +504,51 @@ export function settleRows(
         series: documentsMade.map(() => shape.pays.number.sequenceId),
       }),
     );
+    // CURRENCY-1: an account takes one currency. The one a person picked is for
+    // the documents in it; the others go through the one account of theirs.
+    const picked =
+      typeof account === 'string' && UUID.test(account) ? account : undefined;
+    const offered = picked
+      ? await withRecordWrite(pool, context, (client) =>
+          cashChoices(client, view, shape, company),
+        )
+      : [];
+    const pickedIn = offered.find((one) => one.accountId === picked)?.currency;
+    const accountFor = (currency: string) =>
+      pickedIn === undefined || pickedIn === currency ? picked : undefined;
     const results: TickResult[] = [];
     for (const one of documentsMade) {
       const review = await step(one, 'issue', async (child) => {
-        const prepared = await operations.prepareIssueConfirmation(
-          child as OperationView,
-          shape.issue,
-          one.recordId,
-          company,
-          undefined,
-          typeof account === 'string' && UUID.test(account)
-            ? account
-            : undefined,
-          // The one yes of this press covers it: no token of its own leaves.
-          false,
-        );
+        const prepared = await operations
+          .prepareIssueConfirmation(
+            child as OperationView,
+            shape.issue,
+            one.recordId,
+            company,
+            undefined,
+            accountFor(one.currency),
+            // The one yes of this press covers it: no token of its own leaves.
+            false,
+          )
+          .catch((error: unknown) => {
+            // The refusal ended the transaction, so it comes as the books said it.
+            const why = error instanceof Error ? error.message : '';
+            const [, home] = /^ledger\.cashMovedNeeded: .*, (\w+), \w+$/u.exec(
+              why,
+            ) ?? [undefined, pickedIn];
+            if (
+              home !== undefined &&
+              home !== one.currency &&
+              (why.startsWith('ledger.cashMovedNeeded:') ||
+                why === CASH_ACCOUNT_OPEN)
+            )
+              throw new TickRefusal(
+                offered.some(({ currency }) => currency === one.currency)
+                  ? `The account you picked is in ${home}. For what is owed in ${one.currency} there is not one account to take by itself. Tick the papers in one currency at a time.`
+                  : `The money would go through an account in ${home}, and there is none in ${one.currency}. What the bank shows for each payment in ${one.currency} has to be typed, and there is no place for it here. Pay these one at a time, each with a payment of its own.`,
+              );
+            throw error;
+          });
         await invoke(
           child,
           shape.issue,
@@ -514,33 +561,40 @@ export function settleRows(
       let revision =
         (review.input as { readonly expectedRevision: number })
           .expectedRevision + 1;
+      // CURRENCY-1: what each use gains or loses in the currency of the books.
+      const said: string[] = [];
       for (const { item, apply } of shape.opens) {
         const own = one.own.filter((open) => open.entityId === item.entityId);
         if (!own.length) continue;
         const expectedRevision = revision;
         revision += 1;
-        await step(one, `apply ${item.entityId}`, (child) =>
-          invoke(
+        await step(one, `apply ${item.entityId}`, async (child) => {
+          const input = {
+            recordId: one.recordId,
+            expectedRevision,
+            arguments: {
+              lines: own.map((open) => ({
+                applicationId: openedRecordKey(key, `applied ${open.recordId}`),
+                target: open.recordId,
+                amount: decimal(units(open.balance, scale), scale),
+              })),
+            },
+          };
+          const words = await operations.reviewUse(
+            child as OperationView,
+            apply,
+            input,
+            company,
+          );
+          if (words) said.push(words);
+          await invoke(
             child,
             apply,
-            {
-              recordId: one.recordId,
-              expectedRevision,
-              arguments: {
-                lines: own.map((open) => ({
-                  applicationId: openedRecordKey(
-                    key,
-                    `applied ${open.recordId}`,
-                  ),
-                  target: open.recordId,
-                  amount: decimal(units(open.balance, scale), scale),
-                })),
-              },
-            },
+            input,
             `${one.part} apply ${item.entityId}`,
             true,
-          ),
-        );
+          );
+        });
       }
       results.push({
         recordIds: one.own.map((open) => open.recordId),
@@ -548,7 +602,11 @@ export function settleRows(
         summary: review.summary,
         columns: review.columns,
         rows: review.rows,
-        said: [],
+        said,
+        // The yes covers them: read again at the press, and compared.
+        ...(said.length && {
+          read: createHash('sha256').update(JSON.stringify(said)).digest('hex'),
+        }),
         money: { currency: one.currency, amount: one.amount },
         parts: Object.fromEntries(
           one.own.map((open) => [
@@ -576,23 +634,15 @@ export function settleRows(
     ],
     /** Several accounts could carry it: a person picks one. */
     async questionOf({ view, company, action }, error) {
-      if (
-        !(error instanceof Error) ||
-        error.message !== `ledger.ambiguousRole: ${LEDGER_CASH_ROLE}`
-      )
+      if (!(error instanceof Error) || error.message !== CASH_ACCOUNT_OPEN)
         return null;
       const shape = shapeOf(view, await storageOf(pool, view), action);
       if (!shape || !company) return null;
-      const { rows } = await withTrustedRequestRead(
+      const choices = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
-        (client) =>
-          client.query<{ choices: CashAccountChoice[] | null }>(
-            'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
-            [view.release.releaseId, shape.issue, company],
-          ),
+        (client) => cashChoices(client, view, shape, company),
       );
-      const choices = rows[0]?.choices ?? [];
       return choices.length
         ? {
             name: SETTLE_ACCOUNT,

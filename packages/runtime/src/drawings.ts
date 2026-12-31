@@ -77,6 +77,7 @@ export const DRAWING_WORDS = Object.freeze({
     'This drawing is larger than one may be. Narrow it with the filters.',
   tooLong: 'This drawing took longer than allowed and was stopped.',
   busy: 'Other drawings are being worked out right now. Try again in a moment.',
+  noRoom: 'Drawings cannot be worked out right now. Try again in a moment.',
   misfit: 'A value in a record does not fit what the drawing expects.',
   failed: 'The drawing’s program stopped with an error.',
   wrong: 'The program gave something that a drawing may not hold.',

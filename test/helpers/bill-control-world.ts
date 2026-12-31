@@ -74,6 +74,8 @@ export async function withBillControl(
   chain: readonly Json[] = [...billControl(), ticksToPay()],
   /** One more person, with a role of the company's own. */
   also?: { readonly name: string; readonly role: string },
+  /** And others, in this order. */
+  others: readonly { readonly name: string; readonly role: string }[] = [],
 ) {
   await withMonthlyBooks(slug, chain, async (books) => {
     const url = new URL(books.world.databaseUrl);
@@ -122,8 +124,11 @@ export async function withBillControl(
             );
             return (work) => entry.run({}, work);
           };
+          const more: Run[] = [];
+          for (const one of others) more.push(await person(one.name, one.role));
           await run(
             await worldOf(books, {
+              more,
               owner: (work) => ownerEntry.run({}, work),
               cho: await person('Cho Checker', 'Checker'),
               hana: await person('Hana Head', 'Head'),
@@ -142,6 +147,7 @@ async function worldOf(
   w: MonthlyBooksWorld,
   people: Readonly<Record<'owner' | 'cho' | 'hana', Run>> & {
     readonly also?: Run;
+    readonly more: readonly Run[];
   },
 ) {
   const made = async (local: string, input: Json) => {
@@ -279,6 +285,7 @@ async function worldOf(
     );
     return {
       status: answer.statusCode,
+      to: 'location' in answer ? answer.location : undefined,
       html: /<main[\s\S]*<\/main>/u.exec(answer.html)?.[0] ?? answer.html,
       file: 'download' in answer ? String(answer.download?.body) : undefined,
     };

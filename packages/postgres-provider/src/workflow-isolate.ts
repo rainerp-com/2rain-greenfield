@@ -3,6 +3,9 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 import { canonicalize } from '@north-star/canonical-model';
+import { z } from 'zod';
+
+import { CompanyCodeNoRoom, companyCodePlace } from './company-code-place.js';
 
 export const MAXIMUM_WORKFLOW_SOURCE_BYTES = 1024 * 1024;
 export const MAXIMUM_WORKFLOW_EFFECT_BYTES = 16 * 1024;
@@ -35,21 +38,83 @@ export interface WorkflowIsolateOptions {
   readonly cpuMs?: number;
   readonly legacyWait?: boolean;
   readonly traceMethods?: readonly string[];
+  /** The customer whose workflow it is: a room counts its places by it. */
+  readonly company?: string;
   /** The supervisor arms this timer when the worker is ready to evaluate. */
   readonly startWatchdog?: (expire: () => void) => () => void;
 }
 
+/** What a step can say; a room's words are held against it (CODE-ROOM-1). */
+const Outcome = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.enum(['execution-failed', 'invalid-call', 'cpu-limit']),
+  }),
+  z.strictObject({
+    kind: z.literal('done'),
+    sites: z.array(z.int().min(0)).max(MAXIMUM_WORKFLOW_EFFECTS).optional(),
+  }),
+  z.strictObject({ kind: z.literal('call'), request: z.string() }),
+  z.strictObject({
+    kind: z.enum(['changed-request', 'unconsumed-prefix']),
+    cursor: z.int().min(0),
+  }),
+]);
+
+/**
+ * One step of a workflow, in a room of its own where this process holds a login
+ * (`company-code-place.ts`). A step has no effect before its call is journaled,
+ * so one that found no room is an ordinary fault: the next pass takes it again.
+ */
 export async function runWorkflowIsolate(
   executable: string,
   input: string,
   options: WorkflowIsolateOptions = {},
 ): Promise<WorkflowIsolateOutcome> {
+  const place = companyCodePlace();
+  if (place === 'here') return runWorkflowThread(executable, input, options);
+  assertStepSize(executable, input);
+  if (place === 'nowhere') throw new CompanyCodeNoRoom();
+  const said = await place.step(
+    {
+      ...(options.company === undefined ? {} : { company: options.company }),
+      rank: 'background',
+      patience: { leftMs: 5_000 },
+    },
+    {
+      executable,
+      input,
+      cpuMs: options.cpuMs ?? 100,
+      legacyWait: options.legacyWait === true,
+      ...(options.traceMethods ? { traceMethods: options.traceMethods } : {}),
+    },
+  );
+  if (said.kind === 'time-limit') throw new WorkflowWatchdogExpired();
+  // A room that the step ended, or that says nonsense, is the step's own doing;
+  // one that ended because other rooms took all memory is `no-room` above.
+  if (said.kind !== 'outcome') return { kind: 'execution-failed' };
+  try {
+    return Outcome.parse(JSON.parse(said.outcome)) as WorkflowIsolateOutcome;
+  } catch {
+    return { kind: 'execution-failed' };
+  }
+}
+
+function assertStepSize(executable: string, input: string): void {
   if (Buffer.byteLength(input) > MAXIMUM_WORKFLOW_REPLAY_BYTES) {
     throw new Error('Workflow replay exceeds the byte limit');
   }
   if (Buffer.byteLength(executable) > MAXIMUM_WORKFLOW_SOURCE_BYTES) {
     throw new Error('Workflow executable exceeds the byte limit');
   }
+}
+
+/** One step in a fresh thread of this process, which holds no login. */
+export async function runWorkflowThread(
+  executable: string,
+  input: string,
+  options: WorkflowIsolateOptions,
+): Promise<WorkflowIsolateOutcome> {
+  assertStepSize(executable, input);
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
   const worker = new Worker(
     new URL(`./workflow-isolate-worker.${extension}`, import.meta.url),

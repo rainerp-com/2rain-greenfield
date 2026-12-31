@@ -5226,8 +5226,11 @@ async function installTransferRollbackProbe(
      CREATE TRIGGER g3p4_reject_transfer_second_side
        BEFORE INSERT ON ${table(database.binding, database.binding.movement)}
        FOR EACH ROW EXECUTE FUNCTION public.g3p4_reject_transfer_second_side();
-     CREATE TRIGGER g3p4_observe_transfer_first_side
-       AFTER INSERT ON ${table(database.binding, database.binding.movement)}
+     -- Both sides are written by one statement (COUNT-SPEED-1), and what comes AFTER
+     -- a row waits for its end. So a side is counted BEFORE, once the refusal, which
+     -- goes first by its name, has let it pass: one, and then the second is refused.
+     CREATE TRIGGER g3p4_side_that_passed
+       BEFORE INSERT ON ${table(database.binding, database.binding.movement)}
        FOR EACH ROW EXECUTE FUNCTION public.g3p4_observe_transfer_first_side()`,
   );
 }
@@ -5252,7 +5255,7 @@ async function removeTransferRollbackProbe(
   await database.adminPool.query(
     `DROP TRIGGER IF EXISTS g3p4_reject_transfer_second_side
        ON ${table(database.binding, database.binding.movement)};
-     DROP TRIGGER IF EXISTS g3p4_observe_transfer_first_side
+     DROP TRIGGER IF EXISTS g3p4_side_that_passed
        ON ${table(database.binding, database.binding.movement)};
      DROP FUNCTION IF EXISTS public.g3p4_reject_transfer_second_side();
      DROP FUNCTION IF EXISTS public.g3p4_observe_transfer_first_side();

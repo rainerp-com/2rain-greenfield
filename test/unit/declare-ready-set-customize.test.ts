@@ -402,7 +402,7 @@ test('the form and the assistant make the same set from a choice of acts', async
   );
   assert.match(
     set.questions.map(({ label }) => label).join('; '),
-    /Set books start: Books start.*Put account: Account code/u,
+    /Set the first day of the books \(books start\): Books start.*Add or change an account \(put account\): Account number/u,
   );
   asSaved(base, built);
 

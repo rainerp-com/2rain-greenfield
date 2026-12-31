@@ -1,0 +1,49 @@
+# CODE-ROOM-1: the keeper of the rooms where a company's programs run.
+# Copy to /etc/systemd/system/, put the paths of this server in, then:
+#   systemctl daemon-reload && systemctl enable --now erp-code-room
+[Unit]
+Description=Rooms for the programs that companies write
+After=network.target apparmor.service
+
+[Service]
+User=erp-room
+# The group of the ERP's and the staff worker's accounts, for the socket alone.
+Group=erp-code-room
+WorkingDirectory=/srv/erp
+ExecStart=/srv/erp/node/bin/node --import tsx apps/api/src/staff-main.ts room
+Environment=CODE_ROOM_SOCKET=/run/erp-code-room/room.sock
+Environment=CODE_ROOM_FOLDER=/var/lib/erp-code-room
+Environment=ICU_TIMEZONE_FILES_DIR=/srv/erp/zone-data/icu
+RuntimeDirectory=erp-code-room
+RuntimeDirectoryMode=0750
+StateDirectory=erp-code-room
+StateDirectoryMode=0700
+UMask=0007
+
+# All rooms and the keeper together. The keeper does not start without them.
+MemoryMax=3G
+MemorySwapMax=0
+TasksMax=400
+CPUWeight=50
+# The keeper ends with everything it started, and is started again.
+KillMode=control-group
+OOMPolicy=continue
+Restart=always
+RestartSec=1
+
+# Lets this one service make its rooms on an Ubuntu server, and no other program.
+AppArmorProfile=erp-code-room
+
+# The keeper itself: no login, no key, no network, no home, no new rights.
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+# A /tmp of its own: Node's loader keeps its cache there, and the rest is read only.
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+LimitCORE=1
+
+# So that `systemctl enable` starts it with the server.
+[Install]
+WantedBy=multi-user.target

@@ -20,6 +20,7 @@ import type { CustomizationPatch } from '../../packages/customization/src/index.
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { installableRelease } from './combined-business.js';
 import { previewPosting } from './billing-drafts-world.js';
 import {
   composeHires,
@@ -96,6 +97,9 @@ export interface HiresOptions extends DesignOptions {
   readonly onTestClock?: boolean;
   /** RENT-STOPS-1: a hire that is made makes a record that follows it. */
   readonly followed?: true;
+  /** Its rules are there from the start, as a company that was installed with
+   * them, and no change is saved. */
+  readonly installed?: true;
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
@@ -114,29 +118,37 @@ async function openHires(
     more,
     prepared,
     followed,
+    installed,
   }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
     tenantSlug: name,
   };
-  const app = await startComposedApplication({ ...options, port: 0 });
-  const opened = await openCustomizeService(options);
+  const drafts = (types: readonly HireRule[]) =>
+    composeHires(types, eachPeriod, {
+      ...(unitRates && { unitRates }),
+      ...(credits && { credits }),
+      ...(payments && { payments }),
+      ...(visits && { visits }),
+      ...(more && { more }),
+      ...(prepared && { prepared }),
+    });
+  const { first, second } = drafts(types);
+  const application = {
+    ...options,
+    ...(installed && {
+      compiledApplication: installableRelease([...first, ...second]),
+    }),
+  };
+  const app = await startComposedApplication({ ...application, port: 0 });
+  const opened = await openCustomizeService(application);
 
   const close = async () => {
     await opened.close();
     await app.close();
   };
   try {
-    const drafts = (types: readonly HireRule[]) =>
-      composeHires(types, eachPeriod, {
-        ...(unitRates && { unitRates }),
-        ...(credits && { credits }),
-        ...(payments && { payments }),
-        ...(visits && { visits }),
-        ...(more && { more }),
-        ...(prepared && { prepared }),
-      });
     const ship = async (patches: readonly CustomizationPatch[]) => {
       if (!patches.length) return;
       const change = await opened.service.draft(
@@ -150,9 +162,10 @@ async function openHires(
         'activated',
       );
     };
-    const { first, second } = drafts(types);
-    await ship(first);
-    await ship(second);
+    if (!installed) {
+      await ship(first);
+      await ship(second);
+    }
     // Booking's decision clock, held by the test.
     const startClock = async (at: Date) => {
       await pool.query(

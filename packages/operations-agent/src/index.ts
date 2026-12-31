@@ -6,6 +6,7 @@ export {
   type OperationsAgentSessionOptions,
   type PlanApprover,
   type PlanForApproval,
+  type TouchedRecord,
   type ToolCallRecord,
   type ToolOutcome,
 } from './session.js';
@@ -44,6 +45,7 @@ export {
   type RunState,
 } from './run-state.js';
 export { nameOf } from './run-chats.js';
+export { openAsks, type AskAnswer, type AskBody } from './run-asks.js';
 export { readTaskBoard, type TaskOnBoard } from './task-board.js';
 export { TaskRefusal } from './task-list.js';
 export {
@@ -96,7 +98,7 @@ export {
   renderBusinessMap,
   type BusinessMapStructure,
 } from './business-map.js';
-export { limitSentence, limitWords } from './limit-words.js';
+export { limitWords } from './limit-words.js';
 export type { AiLimit } from './run-rights.js';
 export { SomebodyThere, THERE_MILLISECONDS } from './run-there.js';
 export {

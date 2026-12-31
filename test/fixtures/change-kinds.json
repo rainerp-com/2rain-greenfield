@@ -4702,6 +4702,18 @@
       "versions": []
     }
   },
+  "declareMenuCount": {
+    "change": {
+      "kind": "declareMenuCount",
+      "entry": "northstar.app:surface.custom_repair_order_list",
+      "counts": "card northstar.app:surface.custom_repair_order_list"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareStepDeadline": {
     "change": {
       "kind": "declareStepDeadline",
@@ -4841,6 +4853,38 @@
       "versions": []
     }
   },
+  "declareOutsideView": {
+    "change": {
+      "kind": "declareOutsideView",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "audience": "everyone",
+      "fields": ["northstar.app:field.custom_repair_order_name"],
+      "lines": ["northstar.app:field.custom_repair_order_lines_qty"],
+      "stages": ["northstar.app:state.custom_repair_order_done"]
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:outside_view.custom_repair_order_everyone_repair_order"
+      ],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareOutsidePage": {
+    "change": {
+      "kind": "declareOutsidePage",
+      "audience": "everyone",
+      "title": "What we repaired",
+      "parts": [
+        "cards northstar.app:outside_view.custom_repair_order_everyone_repair_order"
+      ]
+    },
+    "writes": {
+      "ids": ["northstar.app:outside_page.custom_what_we_repaired"],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareCompanyLook": {
     "change": {
       "kind": "declareCompanyLook",
@@ -4889,6 +4933,99 @@
       "versions": ["gatheredCost/v1"]
     }
   },
+  "declareExpectedNeed": {
+    "change": {
+      "kind": "declareExpectedNeed",
+      "entity": "northstar.app:entity.custom_kiln_outlook",
+      "expecting": "fromPast",
+      "every": "week",
+      "ahead": "12",
+      "thing": "northstar.app:relation.custom_kiln_outlook_what",
+      "day": "northstar.app:field.custom_kiln_outlook_from",
+      "likely": "northstar.app:field.custom_kiln_outlook_maybe",
+      "low": "northstar.app:field.custom_kiln_outlook_at_least",
+      "high": "northstar.app:field.custom_kiln_outlook_at_most",
+      "reason": "northstar.app:field.custom_kiln_outlook_because",
+      "until": "northstar.app:field.custom_kiln_outlook_up_to",
+      "madeBy": "northstar.app:field.custom_kiln_outlook_how",
+      "past": "northstar.app:relation.custom_kiln_firings_what",
+      "pastAmount": "northstar.app:field.custom_kiln_firings_so_many",
+      "pastDay": "northstar.app:field.custom_kiln_firings_fired",
+      "eats": ["northstar.app:entity.custom_client_orders"],
+      "eatsNot": [
+        "northstar.app:state.custom_client_orders_draft",
+        "northstar.app:state.custom_client_orders_cancelled"
+      ],
+      "standsFor": "orders"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareRecordCopy": {
+    "change": {
+      "kind": "declareRecordCopy",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "name": "Again",
+      "along": [
+        "northstar.app:field.custom_repair_order_name",
+        "northstar.app:relation.custom_repair_order_take_from",
+        "northstar.app:field.custom_repair_order_lines_description",
+        "northstar.app:field.custom_repair_order_lines_qty",
+        "northstar.app:field.custom_repair_order_lines_price",
+        "northstar.app:relation.custom_repair_order_lines_item"
+      ],
+      "starts": "asTheyWere"
+    },
+    "writes": {
+      "ids": ["northstar.app:copy.custom_repair_order_again"],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareTakenLimit": {
+    "change": {
+      "kind": "declareTakenLimit",
+      "entity": "northstar.app:entity.custom_pool",
+      "total": "northstar.app:field.custom_pool_drawn",
+      "atMost": "northstar.app:field.custom_pool_agreed"
+    },
+    "writes": {
+      "ids": ["northstar.app:rule.custom_taken_pool_drawn"],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declarePartnerCodes": {
+    "change": {
+      "kind": "declarePartnerCodes",
+      "entity": "northstar.app:entity.custom_tag",
+      "codes": "on",
+      "partner": "northstar.app:relation.custom_tag_grower",
+      "thing": "northstar.app:relation.custom_tag_bulb",
+      "code": "northstar.app:field.custom_tag_mark",
+      "words": "northstar.app:field.custom_tag_their_words"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareNewBeside": {
+    "change": {
+      "kind": "declareNewBeside",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "where": "everywhere"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareEnginePart": {
     "change": {
       "kind": "declareEnginePart",
@@ -4909,6 +5046,29 @@
         "northstar.app:action.custom_start_reconciliation_legal_entity_detail",
         "northstar.app:action.custom_void_deposit_legal_entity_detail"
       ],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareReadyBefore": {
+    "change": {
+      "kind": "declareReadyBefore",
+      "step": "northstar.app:operation.custom_assembly_action_start",
+      "list": "northstar.app:surface.custom_assembly_list"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareMatching": {
+    "change": {
+      "kind": "declareMatching",
+      "days": "3"
+    },
+    "writes": {
+      "ids": [],
       "types": {},
       "versions": []
     }

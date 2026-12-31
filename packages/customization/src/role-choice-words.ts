@@ -29,6 +29,8 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     reportFigures: 'Reads figures in reports',
     addParties: 'May add customers and suppliers',
     prepareMonth: 'May book the month’s due costs and prepare the bank',
+    holdStock: 'May hold stock, so that it cannot leave',
+    releaseStock: 'May release held stock',
   });
 
 /** What is offered, in its order on the form and in every text. */
@@ -44,6 +46,8 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'reportFigures',
   'ownResult',
   'prepareMonth',
+  'holdStock',
+  'releaseStock',
   'addParties',
 ]);
 
@@ -252,13 +256,17 @@ export function roleChoiceOpens(
     addFiles:
       'Adds files and photos to every record of its company that this role may see. It does not make the PDF of such a record.',
     makePapers:
-      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper and not a customer’s statement. Sending a paper to a customer needs a right of its own. The role has to be given again after each new record type.',
+      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open; but a person whose role also opens files opens, with this box, a kept paper that prints an amount hidden from them. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper and not a customer’s statement. Sending a paper to a customer needs a right of its own. The role has to be given again after each new record type.',
     sendPapers:
       'Sends a paper this person can open to the customer of that record: by email, also as a reminder of an unpaid document, or by a link to read or to sign, and withdraws such a link. Each time the person reads who it goes to and which paper, and says yes; nothing goes by itself. An email goes only to the address on the customer’s record, never to a typed one, with that paper and nothing else; who may not see the address is told so and is not shown it. At most five a person in 15 minutes. The history names who sent what to whom. A link needs a customer whose passkey was registered before, and registering or replacing one stays with who has that right today. Not a customer’s statement, not a link that asks for files or for a yes or no, not signing for your company, and not one mail to many. When this box is taken off, or a person no longer has this role, what they sent this way and what still waits stops as well: their open links, one that waits for a signature included, and an email that has not left yet. The role has to be given again after each new record type.',
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
     addParties:
       'Adds a customer or supplier (contact) for the company where the person holds the role: number, name, contact text (phone and contact person stand there), an address, and that it is a customer or a supplier. All companies share this list, so the new contact stands on the list of your other companies too. Corrects the name, the contact text and the address only of a contact that no other company uses, because another company would see the new name at once. Never the credit limit, the hold, the currency, the payment terms, the tax code or a field your company added, and it archives and merges nothing. A name that is there already is shown before the person says yes. Items and locations stay with the owner.',
+    holdStock:
+      'Holds a lot, a serial number or a place of the company where the person holds the role, each time with a reason. From then on nothing of it leaves by any way, by nobody, until it is released: not shipped, used, moved, counted off or sent back, unless the hold lets it go back to the supplier. It takes the person’s right to see the stock of that company as well. It releases nothing: that is a box of its own.',
+    releaseStock:
+      'Releases what is held in the company where the person holds the role, each time with a reason. The stock can then leave again. Who held it and why, and who released it and why, stay to be read. It takes the person’s right to see the stock of that company as well. It holds nothing: that is a box of its own.',
     prepareMonth:
       'On the page of the company where the person holds the role, and of no other: books the months of prepaid costs that are due (costs spread over months), after reading each amount; brings in the lines of a bank statement; matches them with the entries it is shown, and takes back a match it made itself. The person then sees the lines and balances of the bank statement, the entries of the bank account of this company, and the amounts and accounts of the costs it books. It does not end a cost early, take back a booked month, book revenue or depreciate equipment (that is a run of its own). It does not complete, reopen or discard a reconciliation, book a fee or interest, close or reopen a month, write a journal or change an account: those are not on its page. When revenue is due in the same run, the owner books that run.',
   }[choice];

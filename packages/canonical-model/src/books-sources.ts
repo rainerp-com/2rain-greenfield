@@ -12,6 +12,7 @@ import {
 } from './engine-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
+import { nameFieldsOf } from './record-name-fields.js';
 import { ACCOUNT_KINDS } from './account-kinds.js';
 
 export { ACCOUNT_KINDS };
@@ -56,6 +57,13 @@ export const BOOKS_COLUMNS = {
   debit: `${NS}debit`,
   credit: `${NS}credit`,
   net: `${NS}net`,
+  /** CURRENCY-1: the same in the currency of the books. */
+  homeDebit: `${NS}home_debit`,
+  homeCredit: `${NS}home_credit`,
+  homeNet: `${NS}home_net`,
+  homeCurrency: `${NS}home_currency`,
+  /** What one act booked: the entry, or both of money that changed its currency. */
+  bookedWith: `${NS}booked_with`,
   how: `${NS}how_posted`,
   from: `${NS}came_from`,
   party: `${NS}party`,
@@ -119,6 +127,31 @@ const GOODS: EngineSourceChoice = {
     label,
   })),
 };
+/**
+ * REPORT-TWO-1: what a company marks its income and its costs with ("Result
+ * by"): the record a line names, and what it is called. The kind is the
+ * company's own; the ledger knows it by its ID alone.
+ */
+const snake = (dimensionId: string) =>
+  dimensionId.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`);
+export const markColumns = (dimensionId: string) => ({
+  record: `${NS}mark.${snake(dimensionId)}`,
+  title: `${NS}mark.${snake(dimensionId)}.title`,
+  name: `${NS}mark.${snake(dimensionId)}.name`,
+  code: `${NS}mark.${snake(dimensionId)}.code`,
+});
+export const markKinds = (
+  definition: unknown,
+): readonly {
+  readonly dimensionId: string;
+  readonly entityId: string;
+  readonly label: string;
+}[] =>
+  rows(definition, 'ledgerDimensions').map((kind) => ({
+    dimensionId: String(kind.dimensionId),
+    entityId: String(kind.entityId),
+    label: String(kind.label ?? kind.dimensionId),
+  }));
 export const OTHER_RECORD = 'other';
 /** BOOKS-GAPS-1: where an entry is taken back, if it can be. */
 const UNDONE_AT = {
@@ -166,6 +199,29 @@ const ACCOUNT: readonly EngineColumnDeclaration[] = [
   money(BOOKS_COLUMNS.debit, 'Debit'),
   money(BOOKS_COLUMNS.credit, 'Credit'),
   money(BOOKS_COLUMNS.net, 'Debit less credit'),
+];
+const atHome = (columnId: string, label: string): EngineColumnDeclaration => ({
+  columnId,
+  label,
+  value: {
+    kind: 'money',
+    currency: { columnId: BOOKS_COLUMNS.homeCurrency },
+  },
+  adds: true,
+});
+/** What it is worth in the one currency a company keeps its books in. */
+const AT_HOME: readonly EngineColumnDeclaration[] = [
+  atHome(BOOKS_COLUMNS.homeDebit, 'Debit, in the currency of the books'),
+  atHome(BOOKS_COLUMNS.homeCredit, 'Credit, in the currency of the books'),
+  atHome(
+    BOOKS_COLUMNS.homeNet,
+    'Debit less credit, in the currency of the books',
+  ),
+  {
+    columnId: BOOKS_COLUMNS.homeCurrency,
+    label: 'Currency of the books',
+    value: { kind: 'text' },
+  },
 ];
 
 /** The record types whose papers post to the books, with their customer or
@@ -334,6 +390,12 @@ export const booksSources = (
           value: { kind: 'text' },
         },
         ...ACCOUNT,
+        ...AT_HOME,
+        {
+          columnId: BOOKS_COLUMNS.bookedWith,
+          label: 'Booked together with',
+          value: { kind: 'text' },
+        },
         {
           columnId: BOOKS_COLUMNS.how,
           label: 'How it was posted',
@@ -342,6 +404,46 @@ export const booksSources = (
         cameFrom,
         ...party,
         ...job,
+        ...markKinds(definition).flatMap(
+          ({ dimensionId, entityId, label }): EngineColumnDeclaration[] => {
+            const lists = listsOf(definition, [entityId]);
+            // Without a list there is no right to ask for the name.
+            if (!lists.length) return [];
+            const ids = markColumns(dimensionId);
+            const by = nameFieldsOf(definition, entityId);
+            // The whole list, and every field it is called by: who may not see
+            // one of them is not told which record a line is marked with.
+            const rests = {
+              ...wholeLists(lists),
+              fieldIds: Object.values(by),
+            };
+            const text = (columnId: string, called: string) => ({
+              columnId,
+              label: called,
+              empty: true as const,
+              value: { kind: 'text' as const },
+              rests,
+            });
+            return [
+              {
+                columnId: ids.record,
+                label,
+                empty: true,
+                value: {
+                  kind: 'record',
+                  typeIds: [entityId],
+                  title: { columnId: ids.title },
+                  ...(by.name && { name: { columnId: ids.name } }),
+                  ...(by.code && { code: { columnId: ids.code } }),
+                },
+                rests,
+              },
+              text(ids.title, `${label}, as it is called`),
+              ...(by.name ? [text(ids.name, `${label}, its name`)] : []),
+              ...(by.code ? [text(ids.code, `${label}, its code`)] : []),
+            ];
+          },
+        ),
         {
           columnId: BOOKS_COLUMNS.takesBack,
           label: 'Takes an earlier entry back',
@@ -357,7 +459,11 @@ export const booksSources = (
       companies: 'one',
       speaksOf: 'period',
       stoodAt: BOOKS_BALANCES_SOURCE,
-      together: { columnId: BOOKS_COLUMNS.entry },
+      together: {
+        columnId: BOOKS_COLUMNS.bookedWith,
+        named: 'Journal entry',
+        several: BOOKS_COLUMNS.entry,
+      },
       takesBack: { columnId: BOOKS_COLUMNS.takesBack },
       order: [
         { columnId: BOOKS_COLUMNS.day, direction: 'ascending' },
@@ -372,6 +478,7 @@ export const booksSources = (
       row: 'what one account holds in one currency at the end of a day',
       columns: [
         ...ACCOUNT,
+        ...AT_HOME,
         {
           columnId: BOOKS_COLUMNS.thisYear,
           label: 'Of the fiscal year of that day',

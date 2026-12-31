@@ -21,10 +21,11 @@ const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
 /**
  * An upsert of a managed table writes columns as an UPDATE does (s1 review
  * finding 1): `INSERT INTO <managed> ... ON CONFLICT ... DO UPDATE SET`,
- * within one SQL template.
+ * within one SQL template. COUNT-SPEED-1: or a call of `writeRows` that says
+ * what an existing row becomes.
  */
 const UPSERT =
-  /INSERT\s+INTO\s+(?:north_star_module\.|\$\{)[^`;]*?ON\s+CONFLICT\b[^`;]*?DO\s+UPDATE\s+SET/giu;
+  /INSERT\s+INTO\s+(?:north_star_module\.|\$\{)[^`;]*?ON\s+CONFLICT\b[^`;]*?DO\s+UPDATE\s+SET|\bwriteRows\((?!\s*(?:client:|view\b))(?:(?!\n\})[\s\S])*?ON\s+CONFLICT\b(?:(?!\n\})[\s\S])*?DO\s+UPDATE\s+SET/giu;
 /** Every ON CONFLICT DO UPDATE, whatever its target (s1b review finding 1). */
 const DO_UPDATE = /DO\s+UPDATE\s+SET/giu;
 /**
@@ -142,9 +143,9 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     },
     'packages/postgres-provider/src/inventory-posting-service.ts': {
       updates: 6,
-      upserts: 2,
+      upserts: 1,
       reason:
-        'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder); the upserts write shipped-progress and balance projections.',
+        'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder); the one upsert (writeProjectionRows) writes the shipped-progress and reservation balance projections.',
     },
     'packages/postgres-provider/src/document-stock.ts': {
       updates: 1,
@@ -156,9 +157,15 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'The quantity a return line no longer owes, on the lines of a confirmed return; no state column is written.',
     },
+    'packages/postgres-provider/src/set-parts.ts': {
+      updates: 1,
+      reason:
+        'The moment a part left becomes that of its line; no state column is written.',
+    },
     'packages/postgres-provider/src/stock-count-route.ts': {
-      updates: 2,
-      reason: 'Stock count state is a choice field; lines take counts.',
+      updates: 3,
+      reason:
+        'Stock count state is a choice field; lines take counts, or leave the count.',
     },
     'packages/postgres-provider/src/open-item-capability-executor.ts': {
       updates: 3,
@@ -196,7 +203,7 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       updates: 0,
       upserts: 1,
       reason:
-        'The upsert (goods-receipt.ts ~536) writes a received quantity and unit on the received-progress projection; the purchase order machine is only read (released check).',
+        'The upsert (writeReceivedProjection) writes a received quantity and unit on the received-progress projection; the purchase order machine is only read (released check).',
     },
     'packages/postgres-provider/src/module-storage-materializer.ts': {
       updates: 2,
@@ -275,7 +282,15 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
         'SALES-TAX-T7A re-declares the journal definer (0154): the same Ready-to-Posted move after its guarded header update, plus what a hand line on a tax account is for.',
       holdsNothing: SUPPLIED,
     },
-    'db/migrations/0413_moving_over.sql': {
+    'db/migrations/0438_home_currency.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason:
+        'CURRENCY-1 re-declares the journal definer (0317): the same Ready-to-Posted move after its guarded header update; an entry in another currency names what it takes back.',
+      holdsNothing: SUPPLIED,
+    },
+    'db/migrations/0444_moving_over.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
@@ -469,7 +484,8 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0203_customer_decision_stock_moves.sql',
     'db/migrations/0264_record_holds.sql',
     'db/migrations/0317_supplier_tax.sql',
-    'db/migrations/0413_moving_over.sql',
+    'db/migrations/0438_home_currency.sql',
+    'db/migrations/0444_moving_over.sql',
   ]);
   assert.deepEqual(
     found,
@@ -700,6 +716,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Archives draft invoice lines: moves no record.',
     'packages/postgres-provider/src/line-stock-owed.ts':
       'A quantity of a stock documentPosting line: moves no record.',
+    'packages/postgres-provider/src/set-parts.ts':
+      'The archive mark of a stock line, which has no stage: moves no record.',
     'packages/postgres-provider/src/stock-count-route.ts':
       'Choice fields, no machine: postingRule.step.',
     'packages/postgres-provider/src/open-item-capability-executor.ts':
@@ -727,7 +745,9 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0317_supplier_tax.sql':
       'Bookkeeping draft: postingRule.kernelMoved.',
-    'db/migrations/0413_moving_over.sql':
+    'db/migrations/0438_home_currency.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0444_moving_over.sql':
       'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0127_customer_link_decisions.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
@@ -760,6 +780,8 @@ test('every state writer says how a posting rule cannot be skipped or doubled (P
 const EXECUTOR_CALLERS: Readonly<Record<string, string>> = Object.freeze({
   '#executeOperation':
     'The press: recordMoveAfter posts after the write (post, reverse, or the edit guard).',
+  '#keepSetParts':
+    'The parts of a line that stands for a set are made, changed and taken off as lines; no record is moved, so no posting rule can be met.',
   '#runLinkedMove':
     'A linked move: recordMoveAfter, built before the write, refuses a ruled step (linkedMoveBypassesRule; the compile refuses it first).',
 });

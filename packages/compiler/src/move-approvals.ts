@@ -21,6 +21,7 @@
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import {
   type ApprovalBindingProblem,
+  type CompiledMoveApproval,
   compiledApprovalBindings,
   issueOperations,
 } from '../../canonical-model/src/move-approval.js';
@@ -72,6 +73,22 @@ function readPermission(
  * READ-RIGHT-1: asked of the query that reads the type, never of another
  * query it has, such as its bookings.
  */
+/** APPROVAL-STEPS-1: the linked types this approver's own steps read. */
+const readByStepsOf = (
+  { inOrder, steps = [] }: CompiledMoveApproval,
+  roleKey: string,
+): readonly string[] => {
+  const keys = new Set(
+    steps.flatMap(({ approver, order }) =>
+      approver.kind === 'role' && approver.roleKey === roleKey
+        ? (order?.reads ?? [])
+        : [],
+    ),
+  );
+  return (inOrder?.known ?? []).flatMap(({ key, from }) =>
+    from.kind === 'linked' && keys.has(key) ? [from.entityId] : [],
+  );
+};
 /** What `compiledLinkedSteps` reads of a design. */
 type MoveSource = Parameters<typeof compiledLinkedSteps>[0];
 
@@ -79,6 +96,7 @@ function approverReads(
   revision: VersionedNormalizedApplicationPackage,
   subject: string,
   entityId: string,
+  linked: readonly string[] = [],
 ) {
   return [
     entityId,
@@ -87,6 +105,8 @@ function approverReads(
         mergedSteps(revision as unknown as MoveSource),
       ).moves.get(subject) ?? []
     ).map(({ targetEntityId }) => targetEntityId),
+    // APPROVAL-STEPS-1: and every linked type its steps go by.
+    ...new Set(linked),
   ].map((id) => ({ id, permissionId: readPermission(revision, id) }));
 }
 
@@ -216,7 +236,12 @@ function namedApproverProblems(
       approval.deciderPermissionId,
       'stateIds' in approval ? operation?.permission?.targetId : undefined,
     ];
-    const read = approverReads(revision, subject, entity.entityId);
+    const read = approverReads(
+      revision,
+      subject,
+      entity.entityId,
+      readByStepsOf(approval, roleKey),
+    );
     const recordable = ![
       ...always,
       ...earlierReads(

@@ -1,0 +1,13 @@
+{
+  "packet": "COPY-RECORD-1",
+  "rationale": {
+    "unobserved": "COPY-RECORD-1 adds recordCopies, what of a record goes along into a new one. No first-party package declares it, so the coverage packages do not observe it. recordCopyRefusal and recordCopyProblem are its one check, called by Customize apply and the compiler; test/unit/declare-record-copy-customize.test.ts observes a copy present, absent, changed, taken off and refused, with and without the link back and with either value of starts. test/postgres/record-copy.test.ts and record-copy-prices.test.ts observe what each choice does on PostgreSQL, asksLink and asksField included."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.recordCopies.$presence",
+    "authoredLanguage:$.recordCopies[].asksField.$presence",
+    "authoredLanguage:$.recordCopies[].asksLink.$presence",
+    "authoredLanguage:$.recordCopies[].backLink.$presence",
+    "authoredLanguage:$.recordCopies[].starts"
+  ]
+}

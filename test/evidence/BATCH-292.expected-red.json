@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "BATCH-292",
+  "entries": [
+    {
+      "name": "b292-several-records-on-a-page",
+      "claim": "A row of a page that asks for several records at once reads them by itself: one shared row answers for one record, and the others would be missing.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ('besides' in request && request.besides?.length) ||",
+      "replacement": "    ('besides' in request && request.besides?.length === 0) ||",
+      "test": {
+        "files": ["test/postgres/charge-speed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "a row of a page that asks for several records at once is told all of them",
+          "expected": "is read by itself"
+        }
+      ]
+    },
+    {
+      "name": "b292-number-of-a-page-not-in-the-menu",
+      "claim": "The number beside a page of the company's own is told only to who has that page in their menu: to anybody else it would tell that there is such a page.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    ({ entry }) => inMenu.has(entry) || ownPages.has(entry),",
+      "replacement": "    ({ entry }) => inMenu.has(entry) || ownPages.has(entry) || gateways,",
+      "test": {
+        "files": ["test/postgres/menu-count-own-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/menu-count-own-page.test.ts",
+          "name": "a page of the company’s own says its number to who has it in their menu, and to nobody else",
+          "expected": "a page not in the menu"
+        }
+      ]
+    },
+    {
+      "name": "b292-held-goods-off-what-is-free",
+      "claim": "What is free at many places at once leaves out what is held there: else held goods are given to whoever waits for them.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  const unheld = await heldOffFree(client, cols.binding, company, shelves);",
+      "replacement": "  const unheld = await heldOffFree(client, cols.binding, company, []);",
+      "test": {
+        "files": ["test/postgres/stock-hold-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-free.test.ts",
+          "name": "the place is held: a job keeps nothing of what lies there",
+          "expected": "held goods are kept for a job"
+        }
+      ]
+    }
+  ]
+}

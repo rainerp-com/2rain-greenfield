@@ -120,8 +120,10 @@ import {
   withRecordWrite,
   withRecordWriterChildRequest,
   type RecordWriterMode,
+  rowPastOthers,
 } from './record-writer-transaction.js';
-import { nameQuery, recordNamed } from './record-by-name.js';
+import { ownLookup } from '../../runtime/src/named-records.js';
+import { linkNamed, partnerColumns } from './named-link.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
 import {
   plainSentence,
@@ -144,6 +146,9 @@ import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines
 import type { BulkJobs } from './bulk-jobs.js';
 import { fileImportJobs } from './file-import-jobs.js';
 import { fileImportReturns, type StoodBefore } from './file-import-return.js';
+import { pinnedPartnerCodes } from '../../canonical-model/src/partner-codes.js';
+import { partnerCodeTakenSentence } from './partner-code-guard.js';
+import { partnerCodeStandsFor } from './partner-code-refusal.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
 /**
@@ -179,6 +184,8 @@ export interface Target {
     /** Null: a link, resolved by name and given to the create beside it. */
     readonly scalar: ScalarImportField | null;
   })[];
+  /** PARTNER-CODES-1: the links a row may name by a partner's code. */
+  readonly coded: readonly string[];
   /** A currency field no column names takes what the person said for all. */
   readonly currencies: readonly ImportField[];
   /** The type's own Edit, where a row may replace what stands on a record and
@@ -228,6 +235,8 @@ interface Checked {
 type Links = (
   column: number,
   cell: string,
+  /** The whole row: whose code it is may stand in another column. */
+  cells: readonly string[],
 ) => { readonly id: string } | { readonly reason: string } | undefined;
 
 /**
@@ -368,7 +377,7 @@ export function recordFileImport(
         const { targetEntityId } = relation;
         return targetEntityId &&
           form?.kind === 'link' &&
-          nameQuery(view, targetEntityId)
+          ownLookup(view, targetEntityId)
           ? [
               {
                 ...form,
@@ -620,6 +629,7 @@ export function recordFileImport(
       owned,
       part,
       currencies,
+      coded: codedLinks(view, fields),
       ...(await editing(view, input, part, owner)),
       ...(lines && { lines }),
       ...(first?.kind === 'ask' && { start: first.starts }),
@@ -752,29 +762,80 @@ export function recordFileImport(
     t: Target,
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
+    file: FileImportFile,
   ): Promise<Links> {
-    const found: Map<string, { readonly id: string } | { reason: string }>[] =
-      [];
-    for (const [column, field] of choices.entries()) {
-      const names = new Map<string, { id: string } | { reason: string }>();
-      found.push(names);
+    const found = choices.map(
+      () => new Map<string, { readonly id: string } | { reason: string }>(),
+    );
+    const { order, namedIn, keyOf } = partnerColumns(view, choices);
+    const known = (column: number, cell: string) => found[column]!.get(cell);
+    for (const [column, field] of order) {
       if (!field?.linkTo) continue;
       for (const cells of csv.rows) {
         const name = cells[column]!.trim();
-        if (name && !names.has(name))
-          names.set(
-            name,
-            await recordNamed(
+        const named = namedIn(cells, column, known);
+        const key = keyOf(name, named);
+        if (name && !found[column]!.has(key))
+          found[column]!.set(
+            key,
+            await linkNamed(
               queries,
               view,
               t.input.company,
               { entityId: field.linkTo, label: field.label },
               name,
+              named,
+              file.whose?.[column] ?? null,
             ),
           );
       }
     }
-    return (column, cell) => found[column]!.get(cell.trim());
+    return (column, cell, cells) =>
+      found[column]!.get(keyOf(cell.trim(), namedIn(cells, column, known)));
+  }
+
+  /** PARTNER-CODES-1: a row that brings a code in use says for what it stands,
+   * to who may open that. */
+  async function tellTaken(
+    view: RequestRuntimeView,
+    t: Target,
+    csv: FileRead,
+    choices: readonly (Target['fields'][number] | null)[],
+    links: Links,
+    refused: readonly CellRefusal[],
+  ): Promise<readonly CellRefusal[]> {
+    const type = pinnedPartnerCodes(view.projections.surface.payload).find(
+      ({ entityId }) => entityId === t.input.entityId,
+    );
+    const at = (id: string) => choices.findIndex((one) => one?.fieldId === id);
+    if (!type) return refused;
+    const told: CellRefusal[] = [];
+    for (const one of refused) {
+      const cells = csv.rows[one.row - 2];
+      const code = cells?.[at(type.codeFieldId)]?.trim();
+      const link = (id: string) => {
+        const cell = cells?.[at(id)];
+        const to = cell === undefined ? undefined : links(at(id), cell, cells!);
+        return to && 'id' in to ? to.id : null;
+      };
+      const partner = link(type.partnerRelationId);
+      const name =
+        code && partner && one.reason === partnerCodeTakenSentence(code)
+          ? await partnerCodeStandsFor(
+              queries,
+              view,
+              t.input.company,
+              type.entityId,
+              partner,
+              code,
+              link(type.thingRelationId),
+            )
+          : null;
+      told.push(
+        name ? { ...one, reason: partnerCodeTakenSentence(code!, name) } : one,
+      );
+    }
+    return told;
   }
 
   /** Whether the release and the person's rights are as this request read them;
@@ -849,7 +910,7 @@ export function recordFileImport(
       for (const [column, field] of choices.entries()) {
         const cell = csv.rows[row - 2]![column]!;
         if (!field?.linkTo || !cell.trim()) continue;
-        const to = links(column, cell);
+        const to = links(column, cell, csv.rows[row - 2]!);
         if (to && 'id' in to) own[field.fieldId] = to.id;
         else {
           ok = false;
@@ -1169,6 +1230,7 @@ export function recordFileImport(
               file: csv.sha256,
               name: file.name,
               currencies: file.currencies ?? [],
+              ...(file.whose?.some(Boolean) && { whose: file.whose }),
               kinds: file.kinds ?? [],
               links: [...linked],
               choices: choices.map((c) => c?.fieldId ?? null),
@@ -1521,34 +1583,36 @@ export function recordFileImport(
     };
     const { operationId, confirmation } = t.edit!;
     try {
-      const done = await withRecordWriterChildRequest(view, (child) =>
-        operations.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId,
-            input,
-            confirmationGrant:
-              confirmation === 'humanRequired'
-                ? mediation.issueOrdinaryGrant(child, operationId, input)
-                : null,
-            idempotencyKey: recordWriterRequestKey(
-              mode,
-              derivedUuid([
-                'northstar.file-import.replace/v1',
-                one.id,
-                one.revision,
-                canonicalize(one.patch),
-              ]),
-              1,
-              one.row,
-              1,
-            ),
-          },
-          mediation.issueInvocation(
+      const done = await rowPastOthers(() =>
+        withRecordWriterChildRequest(view, (child) =>
+          operations.invoke(
             child,
-            'IMPORT',
-            t.owned ? t.input.company : null,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input,
+              confirmationGrant:
+                confirmation === 'humanRequired'
+                  ? mediation.issueOrdinaryGrant(child, operationId, input)
+                  : null,
+              idempotencyKey: recordWriterRequestKey(
+                mode,
+                derivedUuid([
+                  'northstar.file-import.replace/v1',
+                  one.id,
+                  one.revision,
+                  canonicalize(one.patch),
+                ]),
+                1,
+                one.row,
+                1,
+              ),
+            },
+            mediation.issueInvocation(
+              child,
+              'IMPORT',
+              t.owned ? t.input.company : null,
+            ),
           ),
         ),
       );
@@ -1621,30 +1685,32 @@ export function recordFileImport(
     const companion = t.part.companion!;
     const create = createOf(view, companion.entityId)!;
     for (const [index, kind] of (file.kinds ?? []).entries()) {
-      const done = await withRecordWriterChildRequest(view, (child) =>
-        operations.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: create.operationId,
-            input: {
-              recordId: kindRecordId(recordId, kind),
-              values: {
-                [companion.kindFieldId]: kind,
-                [companion.statusFieldId]: companion.activeOptionId,
+      const done = await rowPastOthers(() =>
+        withRecordWriterChildRequest(view, (child) =>
+          operations.invoke(
+            child,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: create.operationId,
+              input: {
+                recordId: kindRecordId(recordId, kind),
+                values: {
+                  [companion.kindFieldId]: kind,
+                  [companion.statusFieldId]: companion.activeOptionId,
+                },
+                relations: { [companion.relationId]: recordId },
               },
-              relations: { [companion.relationId]: recordId },
+              confirmationGrant: null,
+              idempotencyKey: recordWriterRequestKey(
+                mode,
+                jobId,
+                1,
+                row,
+                index + 2,
+              ),
             },
-            confirmationGrant: null,
-            idempotencyKey: recordWriterRequestKey(
-              mode,
-              jobId,
-              1,
-              row,
-              index + 2,
-            ),
-          },
-          mediation.issueInvocation(child, 'IMPORT'),
+            mediation.issueInvocation(child, 'IMPORT'),
+          ),
         ),
       );
       if (done.outcome !== 'succeeded')
@@ -1725,6 +1791,8 @@ export function recordFileImport(
         .map((f) => f.label),
       ...(choices ? { choices } : {}),
       ...(currencies ? { currencies } : {}),
+      ...(t.coded.length && { coded: t.coded }),
+      ...(file.whose ? { whose: file.whose } : {}),
       ...(problem ? { problem } : {}),
     };
   }
@@ -1819,7 +1887,13 @@ export function recordFileImport(
     file: FileImportFile,
   ) {
     const attempt = randomUUID();
-    const { before, links, storage } = await beforehand(view, t, csv, choices);
+    const { before, links, storage } = await beforehand(
+      view,
+      t,
+      csv,
+      choices,
+      file,
+    );
     const context = trustedContextForRequestRuntimeView(view);
     const once = (tried?: ReadonlyMap<number, Tried>) =>
       boundedImportAttempt(
@@ -1849,7 +1923,21 @@ export function recordFileImport(
         limitsOf(csv).totalMs,
       );
     const first = await once();
-    if (!first.planned) return first;
+    if (!first.planned)
+      return {
+        ...first,
+        state: {
+          ...first.state,
+          refused: await tellTaken(
+            view,
+            t,
+            csv,
+            choices,
+            links,
+            first.state.refused,
+          ),
+        },
+      };
     // Every row is tried whole, its record and its step, each in a transaction
     // of its own that is undone: the ledger takes one opening entry in each.
     const tried = new Map<number, Tried>();
@@ -1881,8 +1969,10 @@ export function recordFileImport(
       seats.set(said, one.row);
       tried.set(
         one.row,
-        await rehearseConfirmedSteps(pool, context, randomUUID(), () =>
-          stepRow(view, t, file, choices, one, null),
+        await rowPastOthers(() =>
+          rehearseConfirmedSteps(pool, context, randomUUID(), () =>
+            stepRow(view, t, file, choices, one, null),
+          ),
         ).catch(refusalOf),
       );
     }
@@ -1950,34 +2040,36 @@ export function recordFileImport(
     for (const one of checked.planned!) {
       try {
         const { agreed } = checked.tried!.get(one.row) as { agreed: string };
-        await commitConfirmedSteps(pool, context, randomUUID(), async () => {
-          await withRecordWrite(pool, context, (client) =>
-            lockType(client, view, t),
-          );
-          await stepRow(view, t, file, choices, one, agreed);
-          await withRecordWrite(pool, context, (client) =>
-            client.query(
-              'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-              [
-                importId,
-                t.input.entityId,
-                t.owned ? t.input.company : null,
-                file.name,
-                csv.sha256,
-                JSON.stringify([
-                  {
-                    e: t.input.entityId,
-                    r: one.recordId,
-                    n: seatOf(csv, one.row),
-                  },
-                ]),
-                importIdOf(t.part),
-                step.operationId,
-                step.undo,
-              ],
-            ),
-          );
-        });
+        await rowPastOthers(() =>
+          commitConfirmedSteps(pool, context, randomUUID(), async () => {
+            await withRecordWrite(pool, context, (client) =>
+              lockType(client, view, t),
+            );
+            await stepRow(view, t, file, choices, one, agreed);
+            await withRecordWrite(pool, context, (client) =>
+              client.query(
+                'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+                [
+                  importId,
+                  t.input.entityId,
+                  t.owned ? t.input.company : null,
+                  file.name,
+                  csv.sha256,
+                  JSON.stringify([
+                    {
+                      e: t.input.entityId,
+                      r: one.recordId,
+                      n: seatOf(csv, one.row),
+                    },
+                  ]),
+                  importIdOf(t.part),
+                  step.operationId,
+                  step.undo,
+                ],
+              ),
+            );
+          }),
+        );
         wrote.push(one);
       } catch (error) {
         const answer = refusalOf(error) as { reason: string; cause?: unknown };
@@ -2106,6 +2198,7 @@ export function recordFileImport(
     t: Target,
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
+    file: FileImportFile,
   ) {
     const storage = await options.storage(view.release.releaseId);
     if (!storage) throw new RecordImportRefusal('import.targetUnavailable');
@@ -2113,7 +2206,7 @@ export function recordFileImport(
       before: t.part.same
         ? { already: [], byHand: new Map(), ids: new Map() }
         : await addedBefore(view, t, csv, storage),
-      links: await linksOf(view, t, csv, choices),
+      links: await linksOf(view, t, csv, choices, file),
       storage,
     };
   }
@@ -2589,13 +2682,16 @@ export function recordFileImport(
       }
       const attempt = randomUUID();
       let committed: Checked;
+      let looked: Links = () => undefined;
       try {
         const { before, links, storage } = await beforehand(
           view,
           t,
           csv,
           choices,
+          file,
         );
+        looked = links;
         committed = await boundedImportAttempt(
           (onEvaluated) =>
             commitRecordWrites(
@@ -2693,8 +2789,16 @@ export function recordFileImport(
           return matching(t, csv, file, jobProblem(again));
         }
       }
-      const { already, leftOut, totals, filled, refused, typed, replaces } =
+      const { already, leftOut, totals, filled, typed, replaces } =
         committed.state;
+      const refused = await tellTaken(
+        view,
+        t,
+        csv,
+        choices,
+        looked,
+        committed.state.refused,
+      );
       const done = {
         ...companyOf(t),
         stage: 'done' as const,
@@ -2704,7 +2808,7 @@ export function recordFileImport(
         ...(filled ? { filled } : {}),
         ...(typed ? { typed } : {}),
         ...(replaces ? { replaced: replaces.length } : {}),
-        refused: seated(csv, committed.state).refused,
+        refused: seated(csv, { ...committed.state, refused }).refused,
         ...refusedFile(csv, file, refused),
         importId: attempt,
       };
@@ -2737,6 +2841,7 @@ export function recordFileImport(
         isMine: files.isMine,
         keep: files.keep,
         kept: files.kept,
+        held: files.held,
         read: files.read,
       },
     }),
@@ -3247,6 +3352,23 @@ function createOf(view: RequestRuntimeView, entityId: string) {
   );
   return creates.length === 1 ? creates[0] : undefined;
 }
+
+/** Links to what a partner has codes for, where a row can name the partner. */
+const codedLinks = (
+  view: RequestRuntimeView,
+  fields: readonly ImportField[],
+): readonly string[] => {
+  const to = new Set(fields.map(({ linkTo }) => linkTo));
+  const things = new Set(
+    pinnedPartnerCodes(view.projections.surface.payload).flatMap(
+      ({ partner, thing }) =>
+        to.has(partner.entityId) ? [thing.entityId] : [],
+    ),
+  );
+  return fields.flatMap(({ fieldId, linkTo }) =>
+    linkTo && things.has(linkTo) ? [fieldId] : [],
+  );
+};
 
 const kindRecordId = (recordId: string, kind: string) =>
   derivedUuid(['northstar.file-import.kind/v1', recordId, kind]);

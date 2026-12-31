@@ -131,7 +131,7 @@
     {
       "name": "aba-closed-database",
       "claim": "The database refuses limits nobody opened, whatever the worker says (wider rights).",
-      "file": "db/migrations/0407_bill_first.sql",
+      "file": "db/migrations/0416_stock_holds.sql",
       "original": "      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").steps'))",
       "replacement": "      ('approvalAmount',false)",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "aba-one-person-one-step",
       "claim": "An owner who gave another step does not give the owner’s step too while another active person could give one of them (wrong amount goes through on one person’s word).",
-      "file": "db/migrations/0300_approve_by_amount.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "  IF p_target.staged_input ? 'approvalStep' IS NOT TRUE THEN RETURN NULL; END IF;",
       "replacement": "  IF p_target.staged_input ? 'approvalStep' IS NOT TRUE OR p_role = '@owner' THEN RETURN NULL; END IF;",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "aba-asker-gives-no-step",
       "claim": "Whoever asked again for a waiting step gives no other step of that approval (nobody approves their own request).",
-      "file": "db/migrations/0300_approve_by_amount.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "\n    OR (p_step.status = 'PENDING' AND p_step.requested_by = p_person), false)",
       "replacement": ", false)",
       "test": {

@@ -23,6 +23,7 @@ import {
   KINDS,
   SECTIONS,
 } from '../helpers/kept-records-fixture.js';
+import { pressInMenu } from '../helpers/own-button-clicks.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -125,14 +126,7 @@ test('what was agreed stays, by clicking', { timeout: 900_000 }, async (t) => {
         /** Archive and its confirmation, as the page offers them. */
         const archive = async () => {
           // The page keeps it behind its "More" menu.
-          await page.locator('main details').evaluateAll((menus) => {
-            for (const menu of menus) (menu as HTMLDetailsElement).open = true;
-          });
-          await page
-            .locator('main')
-            .getByRole('button', { name: 'Archive', exact: true })
-            .first()
-            .click();
+          await pressInMenu(page.locator('main'), 'Archive');
           const confirm = page.getByRole('button', { name: /^Confirm/u });
           if (await confirm.count()) await confirm.first().click();
           await page.waitForLoadState('load');

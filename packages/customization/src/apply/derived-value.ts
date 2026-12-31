@@ -6,18 +6,26 @@
 import {
   bindLineTotals,
   DEFAULT_MAXIMUM_LINES,
+  MAXIMUM_QUOTIENT_SCALE,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
+import { MAXIMUM_SHOWN_TEXT } from '../../../canonical-model/src/line-totals-schema.js';
 import { BOOKED_TIME_SENTENCES } from '../../../canonical-model/src/booked-time.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../../canonical-model/src/time-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
 import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
+import {
+  MAXIMUM_FUNCTION_SCALE,
+  functionShape,
+} from '../../../canonical-model/src/formula-functions.js';
+import { formulaChildren } from '../../../canonical-model/src/derived-calculation.js';
 import { declaresHeaderReads } from '../../../canonical-model/src/header-reads.js';
 import {
   DEFAULT_NESTED_QUOTIENT_SCALE,
   type DerivedValueCondition,
   type DerivedValueTerm,
 } from '../derived-value.js';
+import { sayingWhatIsRead } from '../formula-holds.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { placeTotal, totalPlaces } from './place-field.js';
 import {
@@ -66,7 +74,16 @@ export function addDerivedValue(
   };
   let missing: string | null = null;
   const resolve = (term: DerivedValueTerm, ownScale: number): Json => {
-    const placed = placeDerivedTerm(term, ownScale, byLabel);
+    const placed = placeDerivedTerm(
+      sayingWhatIsRead(term, (read) =>
+        heldBy(
+          authored,
+          read.kind === 'value' ? byLabel(read.label) : read.fieldId,
+        ),
+      ),
+      ownScale,
+      byLabel,
+    );
     missing ??= placed.missing;
     return placed.expression;
   };
@@ -185,6 +202,7 @@ export function addDerivedValue(
         fieldId: value.fieldId,
         entityId: patch.entity,
         expression,
+        ...(value.typed ? { typed: value.typed } : {}),
         // BILLING-RULES-REDO-1: a priced line rounds once, half to even.
         rounding: value.pricing ? 'halfEven' : 'halfAwayFromZero',
         ...(value.savedRecords ? { keepsSaved: true } : {}),
@@ -349,7 +367,13 @@ export function addDerivedValue(
           ...(value.aggregandFieldId !== undefined
             ? { aggregandFieldId: value.aggregandFieldId }
             : {}),
-          maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
+          // Every total over one link counts the same number of records.
+          maximumLines:
+            value.maximumLines ??
+            ((authored.rollups ?? []) as readonly Json[]).find(
+              (one) => one.relationId === value.relationId,
+            )?.maximumLines ??
+            DEFAULT_MAXIMUM_LINES,
           materialize: 'onRead',
           ...(filter ? { filter } : {}),
           ...(value.window
@@ -380,14 +404,52 @@ export function addDerivedValue(
         entityId: patch.entity,
         label: value.label,
         expression,
+        ...(value.typed ? { typed: value.typed } : {}),
+        ...(value.gives ? { gives: value.gives } : {}),
         rounding: 'halfAwayFromZero',
-        precision: value.precision ?? MAXIMUM_ROLLUP_PRECISION,
-        scale: value.scale,
+        // A text keeps up to 400 letters; a yes/no or a date has no digits.
+        precision: value.gives
+          ? value.gives === 'text'
+            ? MAXIMUM_SHOWN_TEXT
+            : 1
+          : (value.precision ?? MAXIMUM_ROLLUP_PRECISION),
+        scale: value.gives ? 0 : value.scale,
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
       });
       return place(fieldId, value.label);
     }
   }
+}
+
+/** FORMULAS-1: what a field or a value of the design holds; a number: nothing. */
+function heldBy(authored: Json, fieldId: string | null) {
+  const shown = (
+    authored.derivedTotals === undefined ? [] : list(authored, 'derivedTotals')
+  ).find((entry) => entry.fieldId === fieldId);
+  if (shown?.gives)
+    return shown.gives as Exclude<
+      Extract<DerivedValueTerm, { kind: 'field' }>['as'],
+      undefined
+    >;
+  if (
+    (authored.dateTimeFields as readonly Json[] | undefined)?.some(
+      (entry) => entry.fieldId === fieldId,
+    )
+  )
+    return 'date' as const;
+  const field = list(authored, 'fields').find(
+    (entry) => entry.fieldId === fieldId,
+  );
+  const kinds = {
+    textFieldType: 'text',
+    booleanFieldType: 'yesNo',
+    enumFieldType: 'choice',
+    dateFieldType: 'date',
+  } as const;
+  const kind = String((field?.fieldType as Json | undefined)?.kind);
+  return Object.hasOwn(kinds, kind)
+    ? kinds[kind as keyof typeof kinds]
+    : undefined;
 }
 
 /** The buying list no longer names an amount the line now works out itself. */
@@ -429,15 +491,26 @@ function readsHeader(term: DerivedValueTerm): boolean {
         readsHeader(term.then) ||
         readsHeader(term.else)
       );
+    case 'call':
+    case 'choose':
+    case 'test':
+      return formulaChildren(term).some(readsHeader);
     default:
       return false;
   }
 }
 
 function conditionReadsHeader(condition: DerivedValueCondition): boolean {
-  return condition.kind === 'compare'
-    ? readsHeader(condition.left) || readsHeader(condition.right)
-    : condition.terms.some(conditionReadsHeader);
+  switch (condition.kind) {
+    case 'compare':
+      return readsHeader(condition.left) || readsHeader(condition.right);
+    case 'not':
+      return conditionReadsHeader(condition.term);
+    case 'yes':
+      return readsHeader(condition.of);
+    default:
+      return condition.terms.some(conditionReadsHeader);
+  }
 }
 
 type Condition = NonNullable<
@@ -666,22 +739,36 @@ export function placeDerivedTerm(
     term: DerivedValueTerm,
     top = false,
     rounded: number | null = null,
+    // FORMULAS-1: inside a function, and deeper under a rounding, a division
+    // keeps all its places: the evaluator holds it as an exact fraction.
+    whole = false,
   ): Json => {
     switch (term.kind) {
       case 'value': {
         const fieldId = byLabel(term.label);
         if (!fieldId) missing ??= term.label;
-        return { kind: 'field', fieldId: fieldId ?? '' };
+        return {
+          kind: 'field',
+          fieldId: fieldId ?? '',
+          ...(term.as ? { as: term.as } : {}),
+        };
       }
       case 'arithmetic':
         return {
           kind: 'arithmetic',
           operator: term.operator,
-          left: resolve(term.left),
-          right: resolve(term.right),
+          left: resolve(term.left, false, null, whole || rounded !== null),
+          right: resolve(term.right, false, null, whole || rounded !== null),
           ...(term.operator === 'divide'
             ? {
-                scale: term.scale ?? rounded ?? (top ? ownScale : nestedScale),
+                scale:
+                  term.scale ??
+                  rounded ??
+                  (top
+                    ? ownScale
+                    : whole
+                      ? MAXIMUM_QUOTIENT_SCALE
+                      : nestedScale),
                 rounding: 'halfAwayFromZero',
               }
             : {}),
@@ -704,36 +791,83 @@ export function placeDerivedTerm(
       case 'greatest':
         return {
           kind: term.kind,
-          left: resolve(term.left, false, rounded),
-          right: resolve(term.right, false, rounded),
+          left: resolve(term.left, false, rounded, whole),
+          right: resolve(term.right, false, rounded, whole),
         };
       case 'round':
-        return { ...term, operand: resolve(term.operand, false, term.scale) };
+        return {
+          ...term,
+          operand: resolve(term.operand, false, term.scale, whole),
+        };
+      // FORMULAS-1: a root or a power that no fraction holds is rounded to the
+      // places of the value it fills; inside a larger formula it carries
+      // twelve more. (An average is exact; the places are those of its type.)
+      case 'call':
+        return {
+          kind: 'call',
+          name: term.name,
+          args: term.args.map((arg) => resolve(arg, false, null, true)),
+          ...(functionShape(term.name).scaled
+            ? {
+                scale:
+                  term.scale ??
+                  (top
+                    ? ownScale
+                    : Math.min(MAXIMUM_FUNCTION_SCALE, nestedScale + 12)),
+              }
+            : {}),
+        };
+      case 'choose':
+        return {
+          kind: 'choose',
+          cases: term.cases.map((one) => ({
+            when: resolveCondition(one.when, whole || term.emptyIs === 'no'),
+            then: resolve(one.then, false, rounded, whole),
+          })),
+          ...(term.else
+            ? { else: resolve(term.else, false, rounded, whole) }
+            : {}),
+          ...(term.emptyIs ? { emptyIs: term.emptyIs } : {}),
+        };
+      case 'test':
+        return { kind: 'test', when: resolveCondition(term.when, true) };
       case 'dayCount':
       case 'calendarCount':
         return { ...term, from: resolve(term.from), to: resolve(term.to) };
       case 'conditional':
         return {
           kind: 'conditional',
-          when: resolveCondition(term.when),
-          then: resolve(term.then, false, rounded),
-          else: resolve(term.else, false, rounded),
+          when: resolveCondition(term.when, whole || term.emptyIs === 'no'),
+          then: resolve(term.then, false, rounded, whole),
+          else: resolve(term.else, false, rounded, whole),
+          ...(term.emptyIs ? { emptyIs: term.emptyIs } : {}),
         };
       default:
         return { ...term };
     }
   };
-  const resolveCondition = (condition: DerivedValueCondition): Json =>
-    condition.kind === 'compare'
-      ? {
+  const resolveCondition = (
+    condition: DerivedValueCondition,
+    whole = false,
+  ): Json => {
+    switch (condition.kind) {
+      case 'compare':
+        return {
           kind: 'compare',
           operator: condition.operator,
-          left: resolve(condition.left),
-          right: resolve(condition.right),
-        }
-      : {
-          kind: condition.kind,
-          terms: condition.terms.map(resolveCondition),
+          left: resolve(condition.left, false, null, whole),
+          right: resolve(condition.right, false, null, whole),
         };
+      case 'not':
+        return { kind: 'not', term: resolveCondition(condition.term, whole) };
+      case 'yes':
+        return { kind: 'yes', of: resolve(condition.of, false, null, true) };
+      default:
+        return {
+          kind: condition.kind,
+          terms: condition.terms.map((one) => resolveCondition(one, whole)),
+        };
+    }
+  };
   return { expression: resolve(term, true), missing };
 }

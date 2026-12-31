@@ -208,7 +208,10 @@ export function documentMarkEngine(
                 ...(own
                   ? []
                   : [
-                      `This company’s own day is not known here (it may have no business calendar yet), so enter the day yourself. By UTC it is ${instant.toISOString().slice(0, 10)} now; where you are it may be another day.`,
+                      {
+                        ask: 'sentOn',
+                        says: `This company’s own day is not known here (it may have no business calendar yet), so enter the day yourself. By UTC it is ${instant.toISOString().slice(0, 10)} now; where you are it may be another day.`,
+                      },
                     ]),
               ],
         problem: wrong ? DOCUMENT_SEND_REFUSALS[wrong]! : null,

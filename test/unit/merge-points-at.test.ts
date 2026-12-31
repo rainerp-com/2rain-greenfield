@@ -31,6 +31,9 @@ const ASKED: Answers = {
   'a customer sign-in and a live customer link: `require_record_archivable`':
     words(`
     contact_accounts contact_grants`),
+  'who was let in for a customer: it ends in the commit that merges them away, `outside_access_lapsed`':
+    words(`
+    outside_accesses`),
   'a connected system that keeps the record: `require_record_archivable`':
     words(`
     connection_links`),
@@ -67,6 +70,9 @@ const ASKED: Answers = {
     words(`
     stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules
     stock_part_switches`),
+  'a hold on a lot, a number or a place: an item followed by number is never merged away (`trackedItems`), and a merge takes nothing out of a held place (`stock_hold_check`)':
+    words(`
+    stock_holds stock_hold_releases`),
   'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`':
     words(`
     stock_cost_shares`),
@@ -86,7 +92,7 @@ const HISTORY: Answers = {
     bill_clearing_settlements custody_events customer_statement_captures
     docgen_raised_records document_match_evaluations
     document_tax_assessments fixed_asset_depreciations fixed_asset_numbers
-    fixed_asset_run_lines inventory_document_grants ledger_entries
+    fixed_asset_run_lines fixed_asset_wear_changes inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
     open_item_line_accounts
@@ -130,10 +136,14 @@ const HISTORY: Answers = {
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
+  'what a step of the record waited for when it was taken, and why somebody went past it; nobody acts on it again and it keeps the name it had':
+    words('ready_before_answers'),
   'a ready-made set is filled in for a company, and names no record of any type':
     words('ready_set_passed ready_set_runs ready_set_stops ready_set_versions'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
+  'a small copy of a file for outside; the worker takes it away once its record is archived':
+    words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
     document_email_events document_email_queue document_email_signatures
@@ -175,6 +185,9 @@ const GAPS: Answers = {
   'a job of many changes that still has the record to do: the merge changes it, so the job leaves it as it is and says why; what it did before is history':
     words(`
     bulk_job_records`),
+  'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
+    words(`
+    list_file_rows`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -210,14 +223,19 @@ const NO_RECORD = [
     `
     active_release_pointers address_installation_history
     address_installations address_quota agent_limits agent_messages
-    agent_run_events agent_run_saves agent_runs agent_task_events
-    agent_task_lists ai_employee_accounts
+    agent_run_events agent_run_saves agent_runs
+    agent_task_events agent_task_lists ai_employee_accounts
     ai_employee_decisions ai_employee_issuances ai_settings
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
-    bank_deposit_items bank_deposits bank_line_posts
+    choice_memory_forgotten
+    bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
+    bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
+    bank_entry_totals bank_line_totals bank_match_proofs bank_match_sets
+    outside_feeds outside_fetches outside_row_versions outside_rows
+    outside_services outside_takers
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_versions
@@ -231,6 +249,7 @@ const NO_RECORD = [
     contact_realms contact_sessions contact_submissions
     contact_upload_stages current_policy_epochs current_policy_memberships
     current_policy_permission_grants current_policy_roles
+    currency_exchanges currency_month_ends currency_setups open_item_settlements
     custody_grant_uses customer_statement_lines customization_patches
     customization_upgrade_refusals customization_upgrades dated_factors
     discussion_notice_occurrences document_attachment_audit
@@ -238,6 +257,7 @@ const NO_RECORD = [
     document_tax_line_rules document_tax_lines document_tax_withdrawals
     document_tolerances
     environments fixed_asset_account_settings fixed_asset_runs
+    fixed_asset_wear_choices wear_ways
     fresh_tenant_install_evidence
     fresh_tenant_intermediate_release_admissions
     immutable_release_write_guard inventory_legacy_grants
@@ -249,9 +269,11 @@ const NO_RECORD = [
     ledger_dimension_sets ledger_entry_counters
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
-    ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
+    ledger_recognition_postings ledger_scheduled_reversals list_files open_item_approval_grants
+    outside_doors outside_notes outside_plans outside_sessions
     paper_openings pick_list_sources
-    open_item_number_counters progress_chain_releases receipt_key_events
+    open_item_number_counters progress_chain_releases ready_before_boundaries
+    receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts
     record_move_approval_decisions record_template_assignments
@@ -298,7 +320,8 @@ const NO_RECORD = [
     workflow_body_blobs workflow_deferred_starts workflow_definitions
     workflow_effect_outbox workflow_event_occurrences
     workflow_event_sources workflow_event_waits workflow_journal
-    workflow_pending_approvals workflow_receipt_scan_positions
+    workflow_owners workflow_pending_approvals
+    workflow_receipt_scan_positions
     workflow_record_dispositions workflow_record_start_skips
     workflow_retry_decisions workflow_runs workflow_timers
     workflow_verification_evidence workflow_waits`,
@@ -401,11 +424,17 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',
+  newBeside: 'names a record type and its fields; no record of it',
   recordCodes:
     'names a record type; a code stays with its record, whose page says where a merged one leads',
+  recordCopies:
+    'names a record type and what of it goes along; no record of it',
+  partnerCodes:
+    'names a record type and its links; a code is a live record that links to the one that goes, and is asked as any other: it blocks',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   recordFollowers:
@@ -424,11 +453,17 @@ const DESIGN: Readonly<Record<string, string>> = {
       'stockBack',
       'fileImports',
       'recordCodes',
+      'recordCopies',
+      'partnerCodes',
+      'newBeside',
+      'readyBefore',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
       'documentTaxes',
       'firstPages',
+      'ownPages',
+      'menuCounts',
       'formulaRules',
       'hashAlgorithm',
       'impactAnalyses',
@@ -442,6 +477,8 @@ const DESIGN: Readonly<Record<string, string>> = {
       'normalizationProfileVersion',
       'operationRoleNarrowings',
       'ownCompanyBills',
+      'outsidePages',
+      'outsideViews',
       'package',
       'permissions',
       'placedThings',
@@ -521,6 +558,7 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   costPlan:
     'kept as planned then: it names the part of that day, as its issues do',
   costFor: 'asked: the link of the line to what its parts are for, like any',
+  sets: 'asked: what a line names, and each part of it, are links like any',
 };
 test('every part of a take from stock has an answer', () => {
   assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);

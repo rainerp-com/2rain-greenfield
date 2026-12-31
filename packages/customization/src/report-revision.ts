@@ -209,6 +209,7 @@ export function draftSourceReport(
   if (!host || (reportId && !previous) || (!previous && status === 'retired'))
     throw new Error('This report revision is unavailable.');
   const source = choices && sources.of(choices.sourceId);
+  const theirs = choices?.beside && sources.of(choices.beside.sourceId);
   const body =
     status === 'retired'
       ? previous!.body
@@ -216,7 +217,7 @@ export function draftSourceReport(
         ? resolveSourceReport(
             sources,
             host.source,
-            source ? boundSourceReport(source, choices) : choices,
+            source ? boundSourceReport(source, choices, theirs) : choices,
           )
         : previous?.body;
   if (!body || typeof body === 'string')

@@ -25,6 +25,12 @@ export interface DocumentUpload {
   readonly contentType: string;
 }
 
+/** OUTSIDE-1: a picture as people outside would get it, or why there is no such
+ * copy; `waits`: none is made yet. */
+export type SmallPictureShown =
+  | { readonly copy: Buffer }
+  | { readonly why: 'waits' | 'kind' | 'broken' | 'large' };
+
 export class DocumentRequestError extends Error {
   readonly code = 'DOCUMENT_REQUEST_REFUSED';
   constructor(
@@ -358,7 +364,9 @@ export interface DocumentGateway {
   list(
     view: RequestRuntimeView,
     target: DocumentTarget,
-    page?: { after: string | null; limit: number },
+    /** `files`: only what is kept in fields, refused to whoever may not open
+     * files, also when a tick opens the papers of the record to them. */
+    page?: { after: string | null; limit: number; files?: true },
     deadline?: DocumentDeadline,
   ): Promise<readonly DocumentMetadata[]>;
   read(
@@ -369,6 +377,18 @@ export interface DocumentGateway {
     deliver: (metadata: DocumentMetadata, bytes: Buffer) => void,
     deadline?: DocumentDeadline,
   ): Promise<void>;
+  /** OUTSIDE-1: the small copy that people outside get of this picture by the
+   * pages of `company`, for who may open the file itself; `onlyWhether`: none
+   * of its bytes. */
+  smallPicture?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    company: string,
+    linkId: string,
+    versionId: string,
+    onlyWhether?: boolean,
+    deadline?: DocumentDeadline,
+  ): Promise<SmallPictureShown>;
   upload(
     view: RequestRuntimeView,
     target: DocumentTarget,

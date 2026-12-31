@@ -13,6 +13,7 @@
  * Spend is capped per conversation at USD 1.50 (AGENT-3 decision), priced at
  * the model's list prices; a run never starts a model call past the cap.
  */
+import { AI_CHAT_FORMS } from '../../../packages/canonical-model/src/ai-chats-source.js';
 import type { ImmediateEditDeclaration } from '../../../packages/canonical-model/src/reversibility.js';
 import { changeSetEffectsSentence } from '../../../packages/customization/src/change-set-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,6 +35,7 @@ import {
   type ModelAdapter,
   type ModelPrices,
   type PlanForApproval,
+  type TouchedRecord,
 } from '@north-star/operations-agent';
 import { FILE_ROWS_LIMITS } from '../../../packages/postgres-provider/src/file-rows.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -188,12 +190,14 @@ const RUN_ACTIONS = [
   'stop',
   // The list of chats, one of them live, and the tasks they share.
   'chats',
+  'list',
   'say',
   'watch',
   'rename',
   'stopAll',
   'tasks',
   'task',
+  'tick',
 ] as const;
 export type RunAction = (typeof RUN_ACTIONS)[number];
 const isRunAction = (action: string): action is RunAction =>
@@ -284,6 +288,9 @@ interface Conversation {
 }
 
 export interface AssistantEndpoint {
+  /** CHAT-BLOCK-1: the door to the AI's sources, for any part that shows them. */
+  readonly name: 'assistant';
+  readonly forms: typeof AI_CHAT_FORMS;
   /** Handles `/?assistant=...`; false when the request is not the panel's. */
   handle(
     request: IncomingMessage,
@@ -512,6 +519,8 @@ export function createAssistantEndpoint(
   };
 
   return {
+    name: 'assistant',
+    forms: AI_CHAT_FORMS,
     files: files !== undefined,
     kept: options.runs !== undefined && !options.signedIn,
     async dropSignedOut() {
@@ -554,7 +563,12 @@ export function createAssistantEndpoint(
         await keepFile(request, response, url);
         return true;
       }
-      const body = await readJson(request);
+      const sent = await readJson(request);
+      // A talk says with whom it is; here that is an AI employee.
+      const body: typeof sent =
+        sent.who === undefined || sent.employee !== undefined
+          ? sent
+          : { ...sent, employee: sent.who };
       let principalId: string;
       try {
         principalId = await principalOf(request);
@@ -637,13 +651,13 @@ export function createAssistantEndpoint(
         const selected = new URLSearchParams(search).getAll('surface');
         if (
           selected.length > 1 ||
-          (selected[0] && screen && screen.surfaceId !== selected[0])
+          (selected[0] && screen?.surfaceId && screen.surfaceId !== selected[0])
         )
           return Promise.resolve(null);
         return options
           .company({
             cookie: String(request.headers.cookie ?? ''),
-            surfaceId: selected[0] ?? screen?.surfaceId ?? null,
+            surfaceId: selected[0] || screen?.surfaceId || null,
             search,
           })
           .catch(() => null);
@@ -1306,7 +1320,10 @@ export function linkedChanges(
 }
 
 /** The records written, and those the answer names. */
-export const namedRecords = (session: OperationsAgentSession, answer: string) =>
+export const namedRecords = (
+  session: OperationsAgentSession,
+  answer: string,
+): TouchedRecord[] =>
   session
     .touchedRecords()
     .filter(
@@ -1492,13 +1509,22 @@ function planDigest(plan: PlanForApproval, companyId: string): string {
 
 function screenOf(
   value: unknown,
-): { surfaceId: string; recordId: string | null } | null {
+): { surfaceId: string; recordId: string | null; page?: string } | null {
   if (typeof value !== 'object' || value === null) return null;
-  const screen = value as { surfaceId?: unknown; recordId?: unknown };
-  if (typeof screen.surfaceId !== 'string' || screen.surfaceId.length > 200)
-    return null;
+  const screen = value as {
+    surfaceId?: unknown;
+    recordId?: unknown;
+    page?: unknown;
+  };
+  // A page of the company's own is about no list: it says what it is called.
+  const page =
+    typeof screen.page === 'string' ? screen.page.trim().slice(0, 80) : '';
+  const surfaceId =
+    typeof screen.surfaceId === 'string' ? screen.surfaceId : '';
+  if ((!surfaceId && !page) || surfaceId.length > 200) return null;
   return {
-    surfaceId: screen.surfaceId,
+    surfaceId,
+    ...(page && { page }),
     recordId:
       typeof screen.recordId === 'string' && screen.recordId.length <= 64
         ? screen.recordId

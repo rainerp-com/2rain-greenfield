@@ -67,8 +67,8 @@
       "name": "link-start-asks-no-right",
       "claim": "What the writer may not read is not filled in.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  const asks = rule.referenceValueFieldId === undefined;",
-      "replacement": "  const asks = false as boolean;",
+      "original": "      rule.referenceValueFieldId === undefined,\n      company,\n      reads,",
+      "replacement": "      false,\n      company,\n      reads,",
       "test": {
         "files": ["test/postgres/link-start-rights.test.ts"]
       },

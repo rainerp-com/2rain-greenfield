@@ -159,8 +159,8 @@
       "name": "b270-post-refusal-lost",
       "claim": "A company without stock in its books gets no review of Post, so Post itself names what is wrong with a stock document.",
       "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
-      "original": "          draft.legalEntityId,\n        ))\n      )\n        return this.#movedBefore(request, draft, later);",
-      "replacement": "          draft.legalEntityId,\n        )) &&\n        draft.lines.length === 0\n      )\n        return this.#movedBefore(request, draft, later);",
+      "original": "          draft.legalEntityId,\n        ))\n      ) {",
+      "replacement": "          draft.legalEntityId,\n        )) &&\n        draft.lines.length === 0\n      ) {",
       "test": {
         "files": ["test/postgres/inventory-documents.test.ts"]
       },

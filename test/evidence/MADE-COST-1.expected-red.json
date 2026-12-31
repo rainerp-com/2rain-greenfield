@@ -27,7 +27,7 @@
     {
       "name": "mc-rate-through-a-link-is-a-persons",
       "claim": "A rate that leads to a person by a link is kept as that person's, so it can never be taken for a rate of work that goes into the books.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "named := named OR coalesce((one.field->>'person')::boolean,false);",
       "replacement": "named := named;",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "mc-rate-names-its-own-company",
       "claim": "A rate never names a record of another company.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "||CASE WHEN spec ? 'legalEntity' THEN",
       "replacement": "||CASE WHEN false THEN",
       "test": {
@@ -78,9 +78,9 @@
     {
       "name": "mc-rate-of-a-person-never-booked",
       "claim": "What one person costs never goes into the books: a finish takes only rates of work, so nobody can work the person’s rate out of the cost.",
-      "file": "db/migrations/0406_made_cost.sql",
-      "original": "north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),true) r ON true",
-      "replacement": "north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),false) r ON true",
+      "file": "db/migrations/0437_cost_rate.sql",
+      "original": "labour_hours_rated(released,entity,record,true) h",
+      "replacement": "labour_hours_rated(released,entity,record,false) h",
       "test": {
         "files": ["test/postgres/made-cost.test.ts"]
       },
@@ -112,7 +112,7 @@
     {
       "name": "mc-hours-of-another-company",
       "claim": "An hour of another company is in no cost of this one, also at the same rate.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "sum(h.seconds*h.rate) FILTER (WHERE h.company=c AND h.way ? hour_line",
       "replacement": "sum(h.seconds*h.rate) FILTER (WHERE h.way ? hour_line",
       "test": {
@@ -163,9 +163,9 @@
     {
       "name": "mc-wear-before-the-way-back",
       "claim": "Own equipment never goes back into stock with months of wear that nobody posted.",
-      "file": "db/migrations/0406_made_cost.sql",
-      "original": "IF posted<>greatest(least(k-1,a.life_months),0) THEN",
-      "replacement": "IF false THEN",
+      "file": "db/migrations/0436_ways_of_wear.sql",
+      "original": "$b$least(k-1,north_star_internal.fixed_asset_last_month(a))$b$",
+      "replacement": "$b$posted$b$",
       "test": {
         "files": ["test/postgres/own-equipment.test.ts"]
       },
@@ -214,7 +214,7 @@
     {
       "name": "mc-overhead-in-another-currency",
       "claim": "An amount an hour in another currency is refused, never counted as nothing: goods do not go into stock too low without a word.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "  IF other IS NOT NULL THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -236,7 +236,7 @@
     {
       "name": "mc-older-hours-are-named",
       "claim": "Hours whose day has an older amount an hour in another currency are left out only with a word: day, hours and why stand in the review before the yes.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n),'[]')",
       "replacement": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n) FILTER (WHERE false),'[]')",
       "test": {

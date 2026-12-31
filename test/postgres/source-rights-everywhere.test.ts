@@ -10,6 +10,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import {
+  ACCOUNTS_COLUMNS,
+  ACCOUNTS_SOURCE,
+  CURRENCIES_SOURCE,
+} from '../../packages/canonical-model/src/accounts-source.js';
 import { BOOKS_COLUMNS } from '../../packages/canonical-model/src/books-sources.js';
 import { STOCK_COLUMNS } from '../../packages/canonical-model/src/stock-sources.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
@@ -155,6 +160,11 @@ test(
       const why = seen.get('northstar.ledger:source.why_when_paid') ?? [];
       for (const column of ['party', 'from', 'paper'] as const)
         assert.ok(why.includes(BOOKS_COLUMNS[column]), column);
+      // BOOKS-EASE-1: the accounts and the currencies are among them.
+      const accounts = seen.get(ACCOUNTS_SOURCE) ?? [];
+      for (const column of ['account', 'kind', 'currency'] as const)
+        assert.ok(accounts.includes(ACCOUNTS_COLUMNS[column]), column);
+      assert.ok(seen.get(CURRENCIES_SOURCE)?.includes(BOOKS_COLUMNS.currency));
       assert.ok(taken > 20, String(taken));
     });
   },

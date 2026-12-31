@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "packet": "BATCH-290",
+  "entries": [
+    {
+      "name": "b290-copy-parts-once",
+      "claim": "The parts of a set are written with its line. Copied beside it as well, the new record needs and takes every part twice.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "      const lines = kind.partOf\n",
+      "replacement": "      const lines = false\n",
+      "test": {
+        "files": ["test/postgres/batch-290-one-company.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-290-one-company.test.ts",
+          "name": "the order is copied: its cart has its parts once",
+          "expected": "are parts of another line"
+        },
+        {
+          "file": "test/postgres/batch-290-one-company.test.ts",
+          "name": "the total stops a price too many",
+          "expected": "must be a UUID"
+        },
+        {
+          "file": "test/postgres/batch-290-one-company.test.ts",
+          "name": "both carts leave, 30.00 each",
+          "expected": "must be a UUID"
+        },
+        {
+          "file": "test/postgres/batch-290-one-company.test.ts",
+          "name": "a count with a line whose goods moved: that line is taken out",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "b290-counted-since",
+      "claim": "Goods whose paper came late may have been found by a count since. Not said, they come into stock a second time.",
+      "file": "packages/postgres-provider/src/copy-day.ts",
+      "original": "      ...(await countedSince(read, stocks, at.company, start, day)),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-first-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-chain.test.ts",
+          "name": "goods that a count found before their paper",
+          "expected": "Counted since"
+        }
+      ]
+    },
+    {
+      "name": "b290-busy-is-no-refusal",
+      "claim": "A starting value that meets somebody else on the record was refused by no rule. Taken for a refusal, the record is saved without it and nobody is told.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        code === TAKEN_BUSY\n      )\n",
+      "replacement": "        code === undefined\n      )\n",
+      "test": {
+        "files": ["test/postgres/totals-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a busy record is not a refused starting value",
+          "expected": "\"kind\":\"changed\""
+        }
+      ]
+    },
+    {
+      "name": "b290-file-kind-kept",
+      "claim": "A file that is asked for again is of the kind that was asked for the first time.",
+      "file": "apps/web/src/step-button.ts",
+      "original": "  const file = page.fileFormat ? hidden('fileFormat', page.fileFormat) : '';",
+      "replacement": "  const file = '';",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "EXCEL-OUT-1: asked again, a file is of the kind that was asked for",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

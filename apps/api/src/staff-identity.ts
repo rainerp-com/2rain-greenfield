@@ -38,6 +38,11 @@ import {
 } from '@simplewebauthn/server';
 import type pg from 'pg';
 import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
+import {
+  countOrUnknown,
+  type OutsideCount,
+} from '../../../packages/postgres-provider/src/outside-door.js';
+import { outsideCountsSaid } from '../../web/src/outside-door.js';
 import { wakeStaffWorker } from '@north-star/postgres-provider/staff-worker-wake';
 
 function field(value: unknown, limit: number): string {
@@ -640,10 +645,53 @@ export class StaffIdentity {
       input.kind === 'release' || input.kind === 'customize'
         ? customerLinksEndSentence(await this.scoped(readOpenCustomerLinks))
         : '';
+    // OUTSIDE-1: beside what an owner signs, and no part of it.
+    const outside =
+      input.kind === 'openOutside'
+        ? await countOrUnknown<{
+            /** Null: a table was held just then. */
+            readonly views: OutsideCount[] | null;
+            /** What this yes leaves off, for they may not read it now. */
+            readonly off: string[];
+          } | null>(
+            (work) => this.scoped(work),
+            async (c) => {
+              const { company, targets } = selection(input);
+              const { rows } = await c.query<{
+                beside: { views: OutsideCount[] | null; off: string[] } | null;
+              }>(
+                'SELECT platform.outside_door_counted($1,$2,$3,$4,$5) AS beside',
+                [
+                  this.realm.tenantId,
+                  this.realm.environmentId,
+                  digest(identity),
+                  company,
+                  targets[0],
+                ],
+              );
+              return rows[0]!.beside;
+            },
+          )
+        : null;
     return {
       ...reviewed,
       words: roleSentence(reviewed.terms, chosen),
       ...(links && { links }),
+      ...((outside === 'unknown' || (outside && !outside.views)) && {
+        counted:
+          'How many records go out with this yes is not known now. The number is not part of what you sign.',
+      }),
+      ...(outside === 'unknown' && {
+        off: 'Whether a part stays off because you may not read it is not known now either. Look again in a moment.',
+      }),
+      ...(outside !== 'unknown' &&
+        outside?.views?.length && {
+          counted: `Records that go out now with this yes: ${outsideCountsSaid(outside.views)}. This number changes with your records and is not part of what you sign.`,
+        }),
+      ...(outside !== 'unknown' &&
+        outside?.off.length && {
+          off: `Stays off with this yes, for you may not read it now: ${outside.off.join(', ')}. It is shown when you may. This is not part of what you sign.`,
+        }),
     };
   }
   async receipt(reference: unknown, identity: string) {
@@ -758,13 +806,14 @@ export class StaffIdentity {
     // SCHED-3A: scheduled work is switched off, so no page offers its decision.
     // SIGNIN-YES-1: nor a workflow step; a waiting one brings its own choice.
     // SEND-MAIL-1: an app that has not added "Send by email" does not see it.
+    // OUTSIDE-1: nor "Show pages outside" without the installer's word.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) ORDER BY display_order,kind",
         [this.realm.tenantId, this.realm.environmentId],
       )
     ).rows;
@@ -782,6 +831,23 @@ export class StaffIdentity {
               field(company, 36),
             ],
           )
+        ).rows,
+    );
+  }
+  /** OUTSIDE-1: whose account keeps a company's pages open outside. */
+  async outsideHolders() {
+    return this.scoped(
+      async (c) =>
+        (
+          await c.query<{
+            holder: string;
+            name: string;
+            company: string;
+            audience: 'customer' | 'everyone';
+          }>('SELECT * FROM platform.outside_door_holders($1,$2)', [
+            this.realm.tenantId,
+            this.realm.environmentId,
+          ])
         ).rows,
     );
   }

@@ -20,6 +20,15 @@ export type OwedThrough = (
   through: number,
 ) => bigint | null;
 
+/** OUTSIDE-1: what a least amount or a least time of a rule added to its whole
+ * price, in the cents of its lines. */
+export interface LeastAdded {
+  /** By part of the rule; null where a least one is stated and what it added
+   * cannot be told apart. */
+  readonly parts: Readonly<Record<string, string | null>>;
+  /** Its least time ends after what is agreed, and all of it is charged. */
+  readonly longer?: true;
+}
 /** What an occurrence charges for, read from its own stored key: time or a
  * recurring fee is for days, and so is a percentage of either. */
 export function periodKind(

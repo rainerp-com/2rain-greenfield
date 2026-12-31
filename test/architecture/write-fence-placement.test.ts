@@ -65,7 +65,9 @@ test('the trust service fences a receipt miss before any allocation, owner or te
       'throw new BusinessWriteFenceError(',
       'await lockAfterFence?.(client);',
       'await authorizeBeforeReplay?.(client);',
-      'await mutate(client)',
+      // CLOSE-LIST-1: the lists a press waits for are asked around the write.
+      'await asked.during(client, binding.actionId, () =>',
+      'mutate(client)',
     ],
     'executeIdempotentAcceptedMutation',
   );
@@ -139,7 +141,9 @@ test('the approval service fences its writing transactions before any pinned rea
   // APPROVED-AMOUNT-1: and one reads whether an approved amount is another now.
   // SOURCES-MORE-1: the first reads what waits for a person, for the sentence of a list.
   // BILL-CONTROL-1: and one reads which lines are above their limit.
+  // APPROVAL-STEPS-1: and one reads where each step of a record stands.
   assert.deepEqual(flags, [
+    'false',
     'false',
     'false',
     'false',
@@ -158,6 +162,7 @@ test('the approval service fences its writing transactions before any pinned rea
     ['async review(', 'false'],
     ['async worklist(', 'false'],
     ['async stepsNeeded(', 'false'],
+    ['async stepsOf(', 'false'],
     ['async #changedSince(', 'false'],
     ['#linkedSteps(\n    view: RequestRuntimeView,', 'false'],
   ] as const)

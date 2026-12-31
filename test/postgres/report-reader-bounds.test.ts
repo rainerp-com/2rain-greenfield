@@ -211,6 +211,17 @@ test('the PostgreSQL Invoice candidate probe uses the named date index and stops
       const all = await run(3, 2, true);
       assert.ok(!('kind' in all));
       assert.equal(all.totals[1]?.cells[0]?.recordsWithoutMeasure, 1);
+      // TOTALS-ROOM-1: a sum longer than 38 digits is written whole.
+      await client.query('SAVEPOINT large');
+      for (let i = 0; i < 2; i += 1)
+        await insert(tenantId, 'A', '99999999999999999999', 'CAD');
+      const large = await run(10, 2, false);
+      assert.ok(!('kind' in large));
+      assert.equal(
+        large.totals[0]!.cells[0]!.value,
+        '200000000000000000010.000000000000000000',
+      );
+      await client.query('ROLLBACK TO SAVEPOINT large');
       await insert(tenantId, 'C', null, null, false);
       await insert(tenantId, 'D', null, null, false);
       assert.deepEqual(await run(3, 2, false, { [customer]: 'nonexistent' }), {

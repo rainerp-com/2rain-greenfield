@@ -11,6 +11,12 @@ import {
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { assertUuid } from '../../platform-runtime/src/trust/contracts.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  askActNow,
+  TAKEN_BUSY,
+  takenInOneAct,
+  takenSavepoint,
+} from './taken-limits.js';
 
 import {
   bindWriterChildSession,
@@ -82,6 +88,8 @@ export interface RecordWriterAttempt {
   /** STEPS-2: the list has locked and compared all it touches (`openStepList`):
    * what is changed after that, this very press changed. */
   opened?: true;
+  /** COPY-RECORD-1: set by `holdRights`. */
+  rights?: { read?: Promise<unknown> };
 }
 
 const held = new AsyncLocalStorage<HeldWriter>();
@@ -133,7 +141,18 @@ async function hostWrites<T>(
     active: true,
   };
   try {
-    const value = await held.run(writer, () => work(client));
+    const value = await held.run(writer, () =>
+      // TOTALS-RULE-1: a list kept or thrown away whole is asked at its end,
+      // also when it is only looked at and thrown away after.
+      attempt?.whole
+        ? takenInOneAct(
+            client,
+            { verifying: false, tells: null },
+            (ask) => withModuleRuntimeRole(client, ask),
+            () => work(client),
+          )
+        : work(client),
+    );
     writer.active = false;
     if (writer.pending)
       throw new Error('Record writer child outlived its transaction callback');
@@ -333,7 +352,7 @@ export async function withRecordWriterChildRequest<T>(
       }),
     };
     const client = parent.client;
-    await client.query('SAVEPOINT record_writer_request');
+    const back = await takenSavepoint(client, 'record_writer_request');
     try {
       await enterChildRequest(client, parent.context, child.context);
       const result = await held.run(child, () => run(viewForRow));
@@ -344,7 +363,7 @@ export async function withRecordWriterChildRequest<T>(
       await client.query('RELEASE SAVEPOINT record_writer_request');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK TO SAVEPOINT record_writer_request');
+      await back();
       await client.query('RELEASE SAVEPOINT record_writer_request');
       throw error;
     } finally {
@@ -359,6 +378,26 @@ export async function withRecordWriterChildRequest<T>(
   } finally {
     delete parent.pending;
   }
+}
+
+/**
+ * TOTALS-RULE-1: a row of a file that meets somebody else on the record it takes
+ * from is no wrong row. What `write` wrote is undone and its locks are given
+ * back, so it is tried again after a moment, three times at most; the file's own
+ * time ends it sooner.
+ */
+export async function rowPastOthers<T>(write: () => Promise<T>): Promise<T> {
+  for (let tried = 0; ; tried += 1)
+    try {
+      return await write();
+    } catch (error) {
+      if (
+        tried === 3 ||
+        (error as { readonly code?: unknown } | null)?.code !== TAKEN_BUSY
+      )
+        throw error;
+      await new Promise((again) => setTimeout(again, 100 * 2 ** tried));
+    }
 }
 
 /**
@@ -440,6 +479,38 @@ export function recordWriterPolicyClient(
   return writer?.active && writer.pool === pool && writer.context === context
     ? writer.client
     : undefined;
+}
+
+/**
+ * COPY-RECORD-1: from here to its end this transaction holds the policy epoch,
+ * which every change of a role, a membership or a grant has to move first. So
+ * what the person may do cannot change under it, and their grants are read once
+ * (`heldRights`) for all that is still to be written; each decision is taken of
+ * them anew. Asked by the host itself, between two of its children: a savepoint
+ * undone would let the epoch go.
+ */
+export async function holdRights(
+  pool: Pool,
+  context: TrustedRequestContext,
+): Promise<void> {
+  const attempt = recordWriterAttempt(pool, context);
+  if (!attempt) throw new Error('Only a press of its own holds the rights');
+  await withRecordWrite(pool, context, (client) =>
+    client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [
+      context.tenantId,
+      context.environmentId,
+    ]),
+  );
+  attempt.rights = {};
+}
+/** Reads them once under that hold; null: nothing holds them here. */
+export function heldRights<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  read: () => Promise<T>,
+): (() => Promise<T>) | null {
+  const rights = recordWriterAttempt(pool, context)?.rights;
+  return rights ? () => (rights.read ??= read()) as Promise<T> : null;
 }
 
 /** BULK-1: the rights this very record shares among its decisions, if any. */
@@ -562,6 +633,86 @@ export const inActionList = (): boolean =>
 export function actionLineOwner(recordId: string): string | undefined {
   const attempt = held.getStore()?.attempt;
   return attempt && actionLines.get(attempt)?.get(recordId);
+}
+
+/**
+ * COPY-RECORD-1: a record that is made together with its lines, each by its own
+ * create. A rule of it that reads a total is not asked at its create, where it
+ * has no line yet, but once, after its last one (`askPutOffTotals`), as for a
+ * create that inserts its lines itself.
+ */
+interface PutOffTotals {
+  /** The request that made the record: its rights are asked again. */
+  readonly context: TrustedRequestContext;
+  readonly ask: Write<void>;
+}
+const comesWithLines = new WeakMap<
+  RecordWriterAttempt,
+  Map<string, PutOffTotals | null>
+>();
+export function letRecordComeWithLines(recordId: string): void {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt) throw new Error('Only a whole record comes with its lines');
+  const all = comesWithLines.get(attempt) ?? new Map();
+  comesWithLines.set(attempt, all.set(recordId, null));
+}
+/** Keeps the question for the end; false: this record comes by itself. */
+export function putOffTotals(
+  recordId: string,
+  context: TrustedRequestContext,
+  ask: Write<void>,
+): boolean {
+  const attempt = held.getStore()?.attempt;
+  const all = attempt && comesWithLines.get(attempt);
+  if (!all?.has(recordId)) return false;
+  all.set(recordId, { context, ask });
+  return true;
+}
+/** Asks what was put off, once, under the request that made the record. */
+export async function askPutOffTotals(recordId: string): Promise<void> {
+  const parent = held.getStore();
+  if (!parent?.active || parent.pending || !parent.attempt)
+    throw new Error('The totals of a record are asked by its own host');
+  const all = comesWithLines.get(parent.attempt);
+  const put = all?.get(recordId);
+  all?.delete(recordId);
+  if (!put) return;
+  const { client } = parent;
+  const child: HeldWriter = {
+    pool: parent.pool,
+    client,
+    attempt: parent.attempt,
+    active: true,
+    context: put.context,
+  };
+  const work = async () => {
+    try {
+      await enterChildRequest(client, parent.context, child.context);
+      await held.run(child, () => put.ask(client));
+      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        parent.context.requestId,
+      ]);
+    } finally {
+      child.active = false;
+      await child.pending;
+    }
+  };
+  const pending = work();
+  parent.pending = pending;
+  try {
+    await pending;
+  } finally {
+    delete parent.pending;
+  }
+}
+
+/** TOTALS-RULE-1: what the whole act owes at its end, asked by its host here
+ * (`askActNow`). */
+export async function askWholeAct(): Promise<void> {
+  const host = held.getStore();
+  if (!host?.active || host.pending || !host.attempt?.whole)
+    throw new Error('A whole act is asked by its own host');
+  await askActNow(host.client);
 }
 
 /** STEPS-2: whether what is written now belongs to a rehearsal, which the
@@ -808,13 +959,14 @@ export async function triedInRehearsal<T>(
   )
     throw new Error('Only a step of a rehearsal can be tried');
   const { client } = writer;
-  await client.query('SAVEPOINT rehearsed_step');
+  const back = await takenSavepoint(client, 'rehearsed_step');
   try {
     const value = await step();
     await client.query('RELEASE SAVEPOINT rehearsed_step');
     return value;
   } catch (error) {
-    await client.query('ROLLBACK TO SAVEPOINT rehearsed_step');
+    // With what the step noted of limits: a set may hold an act that writes records.
+    await back();
     await client.query('RELEASE SAVEPOINT rehearsed_step');
     throw error;
   }

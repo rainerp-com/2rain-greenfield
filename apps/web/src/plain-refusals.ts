@@ -91,6 +91,8 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_RETURN_NOT_CARRIED',
   // SHOP-STOCK-1: a lot past its date. The lot is the one the person took.
   'INVENTORY_LOT_EXPIRED',
+  // LOT-TRACE-1: held stock, with the day and the reason of the hold.
+  'INVENTORY_STOCK_HELD',
   // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
   'INVENTORY_STOCK_BOOKED',
   // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
@@ -203,6 +205,8 @@ export function plainRefusalSentence(error: unknown): string | null {
       'openItem.lineTaxCodeMissing',
       // MONEY-ASKS-1: a deposit above what its record is worth.
       'openItem.holdAboveWorth',
+      // PAY-FILE-1: a rule on Issue, with what it found.
+      'openItem.waits',
       // SALES-TAX-T4A: those the company's tax rules have no answer for.
       'openItem.lineTaxAnswer',
     ].includes(error.message) &&
@@ -266,6 +270,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'LINE_STOCK_PARTS_OUT' ||
+      // SETS-1: names the set, and a list only to a person who may read it.
+      code === 'LINE_STOCK_SET_PARTS' ||
       // PARTS-BY-SECTION-1: names the line and two kinds of record, no figure.
       code === 'LINE_COST_OTHER_RECORD' ||
       // LINES-FOLLOW-1: fixed sentences of an item that is chosen later, and
@@ -294,6 +300,7 @@ export function plainRefusalSentence(error: unknown): string | null {
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_MOVE_APPROVAL_NOT_NEEDED' ||
       code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN' ||
+      code === 'MODULE_MOVE_APPROVAL_ASKED_BY_GIVER' ||
       code === 'MODULE_MOVE_APPROVAL_REASON_REQUIRED')
   )
     return message;
@@ -325,6 +332,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_METER_READING_REFUSED'
+  )
+    return message;
+  // PARTNER-CODES-1: one fixed sentence with the code the person wrote.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_PARTNER_CODE_TAKEN'
   )
     return message;
   if (

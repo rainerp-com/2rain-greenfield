@@ -251,7 +251,7 @@ export const figureColumnsOf = (choices: SourceReportChoices) => [
 /** Between the title and the record: a row sorts by its title, and two records
  * of one name stay two. */
 export const RECORD_MARK = '\u001f';
-const recordOf = (key: string | null): SourceRecord | null => {
+export const recordOf = (key: string | null): SourceRecord | null => {
   const [typeId, recordId] = key?.split(RECORD_MARK)[1]?.split(' ') ?? [];
   return typeId && recordId ? { typeId, recordId } : null;
 };
@@ -320,7 +320,7 @@ export function composeSourceReport(input: ComposeInput): SourceReportPart[] {
     : composeStatement(input);
 }
 
-const answerLabel = (source: EngineSourceDeclaration) => {
+export const answerLabel = (source: EngineSourceDeclaration) => {
   const columns = new Map(source.columns.map((c) => [c.columnId, c]));
   return (id: string, value: string | null) => {
     const column = columns.get(id);
@@ -411,7 +411,10 @@ function composeGroups({
     .map((id) => rows.columns.findIndex((c) => c.columnId === id) + 1)
     .toSorted((a, b) => b - a);
   const names = (keys: readonly (string | null)[]) =>
-    keys.map((key, i) => named(rows.columns[i]!.columnId, key));
+    keys.map(
+      (key, i) =>
+        named(rows.columns[i]!.columnId, key) ?? rows.columns[i]!.none ?? null,
+    );
   const body = sorted.flatMap((keys, at): SourceReportRow[] => {
     const id = keyOf(keys);
     const opens = keys.map(recordOf);

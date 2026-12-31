@@ -25,7 +25,7 @@ import {
   tickedOptionId,
 } from '../../packages/customization/src/ticked-button.js';
 import { STAFF_PARTS_CLOSED } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { tickTotals } from '../../apps/web/src/tick-actions.js';
+import { tickTotals } from '../../packages/canonical-model/src/amount-totals.js';
 import {
   cleaningRule,
   HIRE,

@@ -264,6 +264,42 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       'none',
     ),
     'northstar.ledger:capability.books': one('unknown', MODULE_WIDE),
+    // CURRENCY-1: the resource of the right to type rates; nothing runs under it.
+    'northstar.ledger:capability.currency': one(
+      'none',
+      'exchange rates and what they are for (0416)',
+      'none',
+    ),
+    'northstar.ledger:capability.currency_account': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.currency_exchange': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.currency_exchange_void': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.currency_month_end': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.currency_rate': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
+    'northstar.ledger:capability.currency_setup': one(
+      'none',
+      LEDGER_TABLES,
+      'none',
+    ),
     [LEDGER_DOCUMENT_POSTING_ENGINE.capabilityId]: {
       // Without a declared posting its stage move would be undeclared.
       variants: { '*': 'unknown', document: 'none' },
@@ -527,6 +563,21 @@ function withLines(revision: Revision, entityId: string): string[] {
       .map((relation) => relation.sourceEntity.targetId),
   ];
 }
+
+/**
+ * TOTALS-RULE-1: the button "Make …" inserts its record and its lines through
+ * the ordinary create, each under the lock of every record that totals it, and
+ * counted and asked its limits like a typed one
+ * (test/postgres/totals-rule-made.test.ts). So a total may count them. For any
+ * other question they are records a server makes.
+ */
+export const madeByOrdinaryCreate = (
+  operation: Operation,
+  revision: Revision,
+): boolean =>
+  operation.effect.kind === 'registeredCapabilityEffect' &&
+  operation.effect.capability.targetId === DOCGEN &&
+  capabilityVariant(operation, revision) === 'create';
 
 /**
  * What this registered capability operation inserts into module records

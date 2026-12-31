@@ -5,7 +5,7 @@
     {
       "name": "workflow-worklist-retried-wait-fence",
       "claim": "The approval worklist resolves each pending approval's trigger company only at the run's current fence, so a waiting approval that staff Retry moved to a new fence is listed once, not once per PENDING fence row.",
-      "file": "db/migrations/0070_record_creation_occurrences.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "       AND a.fence = r.execution_fence\n",
       "replacement": "",
       "test": {

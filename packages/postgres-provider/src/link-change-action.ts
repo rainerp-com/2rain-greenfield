@@ -38,6 +38,7 @@ import {
   LINK_SET_REFUSALS,
   ModuleRuntimeInterpreterError,
 } from './module-runtime-interpreter.js';
+import { partnersOf } from '../../runtime/src/partner-codes.js';
 import { recordChoices } from './record-choices.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { rehearseConfirmedSteps } from './record-writer-transaction.js';
@@ -696,6 +697,12 @@ export function changeLinkEngine(options: {
               to ? [to] : [],
               thing.company,
               MOST_CHOICES,
+              given.search.to?.trim()
+                ? await partnersOf(
+                    { view, company: thing.company, queries: queryGateway },
+                    { entityId: thing.entityId!, recordId: thing.recordId! },
+                  )
+                : [],
             )
           ).filter(({ id }) => id !== chosen!.now && id !== thing.recordId)
         : [];
@@ -736,12 +743,26 @@ export function changeLinkEngine(options: {
           })),
           to: offered,
         },
+        ...(chosen &&
+          relation && {
+            of: {
+              to: {
+                entityId: relation.targetEntityId,
+                linkId: chosen.relationId,
+              },
+            },
+          }),
         hints: [
           ...(offered.length >= MOST_CHOICES - 1
-            ? ['There are more. Search to find another one.']
+            ? [
+                {
+                  ask: 'to',
+                  says: 'There are more. Search to find another one.',
+                },
+              ]
             : []),
           ...(relation && !offered.length
-            ? ['No other one that you may choose matches.']
+            ? [{ ask: 'to', says: 'No other one that you may choose matches.' }]
             : []),
         ],
         problem,

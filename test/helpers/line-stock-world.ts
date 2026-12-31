@@ -61,6 +61,8 @@ interface LineStockOptions {
   hold?: { on: string[]; releaseOn?: string[] };
   /** APPROVAL-COMPOSES-1: changes shipped after the host, before line stock. */
   before?: readonly unknown[];
+  /** SETS-1: false where a test brings a record type of its own. */
+  host?: false;
   /** APPROVAL-COMPOSES-1: more keys on the line-stock member. */
   member?: Record<string, unknown>;
 }
@@ -129,7 +131,7 @@ async function furnishLineStockWorld(
     assert.equal(activated.status, 'activated', JSON.stringify(activated));
     return drafted;
   };
-  await ship(hostChange());
+  if (options.host ?? true) await ship(hostChange());
   for (const change of options.before ?? []) await ship(change);
   // BOM-5 reads the repair order without taking stock on it.
   if (options.lineStock ?? true)

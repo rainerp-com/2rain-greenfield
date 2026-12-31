@@ -57,6 +57,14 @@ const probe =
   );
 
 test('the running services: only the ERP process is started with the key, and none keeps it in its environment', async () => {
+  // CODE-ROOM-1: the room shares an account with no other, so it runs by itself.
+  await Promise.all(
+    [services.filter((one) => one !== 'room'), ['room'] as const].map(
+      holdsNoKey,
+    ),
+  );
+});
+async function holdsNoKey(services: readonly StaffService[]) {
   const child = spawn(
     process.execPath,
     [
@@ -113,4 +121,4 @@ test('the running services: only the ERP process is started with the key, and no
       `${mode} held provider settings at its ${when}`,
     );
   assert.doesNotMatch(output, /made-up/u, 'a value was printed');
-});
+}

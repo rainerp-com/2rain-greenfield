@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 import {
   CanonicalIdSchema,
+  workflowTriggerRecordType,
   type WorkflowTrigger,
   type WorkflowTriggerMember,
 } from './schemas.js';
 import {
+  CLOCK_TRIGGER_SURFACE_READER,
   CONDITION_TRIGGER_READER,
   ENGINE_FACT_TRIGGER_READER,
   ENGINE_HAPPENED_TRIGGER_READER,
@@ -15,6 +17,9 @@ import {
   SCHEDULED_FIELD_TRIGGER_READER,
   WORKFLOW_PROPOSES_SURFACE_READER,
 } from './workflows.js';
+import type { ClockViewTarget } from './clock-start.js';
+import { BANK_MATCHED_FACT } from './bank-matched.js';
+import { BANK_MATCHED_OPERATION_READER } from './move-condition.js';
 import { TIME_CLOCK_STATE_FACT } from './time-clock.js';
 import type { WorkflowScheduleFieldTarget } from './workflow-schedule.js';
 import type { WorkflowConditionFieldTarget } from './workflow-condition.js';
@@ -75,6 +80,19 @@ export const WORKFLOW_TRIGGER_EVENT_FIELDS = Object.freeze({
     'revision',
     'legalEntityId',
   ]),
+  // START-1: the occurrence (eventId, one for each clock and day), whose clock,
+  // the day it is for, the moment it was due and whether it started late. With
+  // `each` also the record found; without it both are the empty text.
+  clock: Object.freeze([
+    'eventId',
+    'clockId',
+    'day',
+    'dueAt',
+    'late',
+    'recordTypeId',
+    'recordId',
+    'legalEntityId',
+  ]),
 } satisfies Record<WorkflowTriggerMember, readonly string[]>);
 
 /**
@@ -89,6 +107,7 @@ export const WORKFLOW_TRIGGER_READER = Object.freeze({
   engineFactChanged: ENGINE_FACT_TRIGGER_READER,
   scheduledOnField: SCHEDULED_FIELD_TRIGGER_READER,
   conditionOnRecord: CONDITION_TRIGGER_READER,
+  clock: CLOCK_TRIGGER_SURFACE_READER,
 } satisfies Record<Exclude<WorkflowTrigger, string>['kind'], number>);
 
 /** The highest member rung a set of workflow triggers needs. */
@@ -114,7 +133,10 @@ export function workflowTriggerReaderFloor(
           : trigger.kind === 'engineFactChanged' &&
               trigger.factId === TIME_CLOCK_STATE_FACT
             ? ENGINE_HAPPENED_TRIGGER_READER
-            : WORKFLOW_TRIGGER_READER[trigger.kind],
+            : trigger.kind === 'engineFactChanged' &&
+                trigger.factId === BANK_MATCHED_FACT
+              ? BANK_MATCHED_OPERATION_READER
+              : WORKFLOW_TRIGGER_READER[trigger.kind],
     ),
   );
 }
@@ -148,9 +170,12 @@ export function workflowEventDeclaration(trigger: WorkflowTrigger): string {
   const literal = (value: string) => JSON.stringify(value).replaceAll('"', "'");
   const pinned = (field: string): string | undefined => {
     if (typeof trigger === 'string') return undefined;
-    if (field === 'recordTypeId') return trigger.recordTypeId;
+    if (field === 'recordTypeId')
+      return workflowTriggerRecordType(trigger) ?? '';
     if (trigger.kind === 'scheduledOnField')
       return field === 'fieldId' ? trigger.fieldId : undefined;
+    if (trigger.kind === 'clock')
+      return field === 'recordId' && !trigger.each ? '' : undefined;
     if (trigger.kind === 'engineFactChanged') {
       if (field === 'factId') return trigger.factId;
       if (field === 'toValueId') return trigger.toValueId;
@@ -230,6 +255,17 @@ export const WorkflowFixtureEventSchema = z.discriminatedUnion('type', [
     revision: z.string().regex(/^[1-9]\d{0,17}$/u),
     legalEntityId: z.uuid(),
   }),
+  z.strictObject({
+    type: z.literal('clock'),
+    eventId: z.uuid(),
+    clockId: z.uuid(),
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
+    dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
+    late: z.enum(['true', 'false']),
+    recordTypeId: z.union([CanonicalIdSchema, z.literal('')]),
+    recordId: z.union([z.uuid(), z.literal('')]),
+    legalEntityId: z.uuid(),
+  }),
 ]);
 export type WorkflowFixtureEvent = z.infer<typeof WorkflowFixtureEventSchema>;
 
@@ -244,15 +280,18 @@ export function fixtureEventMatchesTrigger(
     readonly fromValueId?: unknown;
     readonly toValueId?: unknown;
     readonly fieldId?: unknown;
+    readonly recordId?: unknown;
   },
   trigger: WorkflowTrigger,
 ): boolean {
   if (typeof trigger === 'string') return event.type === trigger;
   if (
     event.type !== trigger.kind ||
-    event.recordTypeId !== trigger.recordTypeId
+    event.recordTypeId !== (workflowTriggerRecordType(trigger) ?? '')
   )
     return false;
+  if (trigger.kind === 'clock')
+    return (event.recordId === '') === !trigger.each;
   if (trigger.kind === 'scheduledOnField')
     return event.fieldId === trigger.fieldId;
   if (trigger.kind === 'engineFactChanged')
@@ -329,6 +368,7 @@ export function workflowTriggerDrafterLines(
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
   oldStart = false,
+  clockViews: readonly ClockViewTarget[] = [],
 ): readonly string[] {
   const fields = (member: WorkflowTriggerMember) =>
     WORKFLOW_TRIGGER_EVENT_FIELDS[member].join(', ');
@@ -402,5 +442,15 @@ export function workflowTriggerDrafterLines(
           )
           .join('; ')}.`
       : 'No record type in this release has a field a condition can read yet.',
+    `trigger {kind:"clock", triggerVersion:"v1", each?:{recordTypeId, viewId, again:"once"|"eachTime"}}: a clock of the company starts it ("every Monday at 7", "the last working day of the month"). Never put the time in the workflow: a person sets it afterwards on the list of clocks, and you say so. Without each it is one run with no record. With each ("tell me at 5 which have no photo yet") it is one run for each record the saved view viewId of recordTypeId finds then; grant that type's list query. Fixture event {type:"clock", ${fields('clock')}}: day YYYY-MM-DD, dueAt a UTC instant, late "true" or "false", recordTypeId and recordId "" without each, UUIDs for the rest.`,
+    clockViews.length
+      ? `each names one of these saved views: ${clockViews
+          .slice(0, 60)
+          .map(
+            ({ recordTypeId, viewId, label }) =>
+              `${viewId} (${JSON.stringify(label)}, recordTypeId ${recordTypeId})`,
+          )
+          .join('; ')}.`
+      : 'No saved view keeps to something yet, so each cannot be used: say that a saved view with the condition has to be made first.',
   ];
 }

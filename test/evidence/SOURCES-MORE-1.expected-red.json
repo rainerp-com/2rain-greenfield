@@ -32,8 +32,8 @@
     {
       "name": "sm1-who-asked-never-decides",
       "claim": "A request is \"mine to decide\" only for whom the approval engine lets decide it now (silent harm: who asked says yes to themselves).",
-      "file": "db/migrations/0399_engine_rows.sql",
-      "original": "      coalesce(w.viewer_basis <> 'selfRefused' AND w.instead IS NULL,false) AS mine,\n",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "      coalesce(w.viewer <> 'selfRefused' AND w.instead IS NULL,false) AS mine,\n",
       "replacement": "      true AS mine,\n",
       "test": {
         "files": ["test/postgres/source-own-records.test.ts"]

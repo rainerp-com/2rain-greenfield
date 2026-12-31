@@ -17,8 +17,15 @@ import {
   InventoryPostingError,
   type InventoryStockCountPostingCommandV2,
 } from './inventory-posting-service.js';
-import { loadInventoryPostingConfiguration } from './migrations.js';
 import {
+  movedSinceEntered,
+  movedSinceError,
+  type StockMoves,
+} from './moved-since-count.js';
+import { loadInventoryPostingConfiguration } from './migrations.js';
+import { keptAfterArchive } from './kept-records.js';
+import {
+  assertNoActiveDependents,
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
@@ -43,6 +50,13 @@ type StorageColumnTarget = StorageEntityTarget['columns'][number];
 
 export type StockCountCommand =
   'start' | 'review' | 'post' | 'reopen' | 'cancel';
+/** The lines that leave, and the action that removes a line by itself: what is
+ * written down of each is what that action writes. */
+export interface LinesTakenOut {
+  readonly lines: readonly string[];
+  readonly archiveOperationId: string;
+  readonly storage: StorageTargetPayloadV1;
+}
 /** Each command's states before and after; Post is the kernel's own. */
 const TRANSITIONS: Readonly<
   Record<
@@ -55,6 +69,7 @@ const TRANSITIONS: Readonly<
   reopen: [['reviewed'], 'counting'],
   cancel: [['draft', 'counting', 'reviewed'], 'cancelled'],
 };
+const EVENT_SCHEMA = 'northstar.inventory-stock-count-event/v1';
 type CountState = 'cancelled' | 'counting' | 'draft' | 'posted' | 'reviewed';
 
 export interface StockCountBinding {
@@ -131,6 +146,8 @@ export interface HydratedStockCount {
   readonly supersedesStockCountId: string | null;
   readonly values: Readonly<Record<string, ImmutableJsonValue>>;
 }
+type CountLine = HydratedStockCount['lines'][number];
+const idOf = (line: CountLine) => line.stockCountLineId;
 
 /** The count's storage, resolved once from the compiled target. */
 export function stockCountBinding(
@@ -336,6 +353,10 @@ export function stockCountPostingCommand(
  * entries and clears the figures derived at Review. Cancel count (draft,
  * counting or reviewed -> cancelled) ends a count without changing its lines.
  *
+ * COUNT-ORDER-2: Return to counting that names lines takes only those out. The
+ * count stays reviewed, at the moment it was counted, so what was sold since
+ * from the others need not be counted again.
+ *
  * Each runs as an idempotent accepted mutation: a key with a receipt replays
  * it whatever the count's revision is now, and only a new execution is held
  * to the shown revision, the reversal rule and the declared precondition,
@@ -344,9 +365,14 @@ export function stockCountPostingCommand(
 export async function executeStockCountChange(
   context: PostgresCapabilityOperationExecutorContext,
   binding: StockCountBinding,
+  moves: StockMoves,
   request: RegisteredCapabilityOperationExecutionRequest,
   command: Exclude<StockCountCommand, 'post'>,
-  input: { readonly expectedRevision: number; readonly recordId: string },
+  input: {
+    readonly expectedRevision: number;
+    readonly recordId: string;
+    readonly takeOut?: LinesTakenOut;
+  },
   authorizedLegalEntityId: string,
 ): Promise<{
   readonly changeDocumentId: string;
@@ -380,32 +406,32 @@ export async function executeStockCountChange(
               tenantId: request.context.tenantId,
             })
           : null;
-      // OWNER-COUNT-1, COUNT-BOOKS-1: only where a difference is money. When
-      // each line's physical count was last entered, read from the change
-      // history before the module role is assumed. The count and its lines are
-      // locked first and stay locked, so no entry changes between this read
-      // and the review.
+      // OWNER-COUNT-1, COUNT-ORDER-2: when each line's physical count was last
+      // entered, read from the change history before the module role is
+      // assumed. The count and its lines are locked first and stay locked, so
+      // no entry changes between this read and the review.
       const books =
         command === 'review' &&
         (await withModuleRuntimeRole(client, () =>
           stockInBooks(client, authorizedLegalEntityId),
         ));
-      const entered = books
-        ? await readPhysicalEntries(
-            client,
-            binding,
-            request.context,
-            await withModuleRuntimeRole(client, () =>
-              readStockCount(
-                client,
-                binding,
-                request.context,
-                input.recordId,
-                true,
+      const entered =
+        command === 'review'
+          ? await readPhysicalEntries(
+              client,
+              binding,
+              request.context,
+              await withModuleRuntimeRole(client, () =>
+                readStockCount(
+                  client,
+                  binding,
+                  request.context,
+                  input.recordId,
+                  true,
+                ),
               ),
-            ),
-          )
-        : null;
+            )
+          : null;
       return withModuleRuntimeRole(client, async () => {
         const count = await readStockCount(
           client,
@@ -421,10 +447,7 @@ export async function executeStockCountChange(
         // one before this runs), so the count must still be as it was shown,
         // and the operation's declared precondition must hold on it now.
         if (count.currentRevision !== input.expectedRevision) {
-          throw new InventoryPostingError(
-            'INVENTORY_TRANSACTION_STATE_CONFLICT',
-            'the count changed since it was shown',
-          );
+          throw conflict('the count changed since it was shown');
         }
         // A reversal's lines are derived from the count it reverses, never
         // counted, so it is not returned to counting: a reviewed reversal is
@@ -447,18 +470,21 @@ export async function executeStockCountChange(
               : 'the count precondition does not hold',
           );
         }
-        const [states, to] = TRANSITIONS[command];
+        const { takeOut } = input;
+        const [states, after] = TRANSITIONS[command];
+        const to = takeOut ? 'reviewed' : after;
         const from = states.find(
           (state) => count.state === binding.states[state],
         );
         if (!from) {
-          throw new InventoryPostingError(
-            'INVENTORY_TRANSACTION_STATE_CONFLICT',
-            'the count changed since it was shown',
-          );
+          throw conflict('the count changed since it was shown');
         }
         let lineCount = 0;
-        if (command === 'start') {
+        let left: readonly CountLine[] = [];
+        if (takeOut) {
+          left = await takeLinesOut(client, binding, request, count, takeOut);
+          lineCount = left.length;
+        } else if (command === 'start') {
           lineCount = await startCount(client, binding, request, count, now);
         } else if (command === 'review') {
           const role = count.kind === 'initial' ? 'count' : 'correction';
@@ -491,7 +517,9 @@ export async function executeStockCountChange(
                   request,
                   count,
                   now,
-                  entered,
+                  moves,
+                  entered!,
+                  books,
                 );
         } else if (command === 'reopen') {
           for (const line of count.lines) {
@@ -528,10 +556,7 @@ export async function executeStockCountChange(
           updated.rowCount !== 1 ||
           updated.rows[0]!.revision !== input.expectedRevision + 1
         ) {
-          throw new InventoryPostingError(
-            'INVENTORY_TRANSACTION_STATE_CONFLICT',
-            'the count changed while it was being updated',
-          );
+          throw conflict('the count changed while it was being updated');
         }
         const metadata = {
           lines: { classification: 'INTERNAL' as const, value: lineCount },
@@ -540,27 +565,66 @@ export async function executeStockCountChange(
             value: request.definition.operationId,
           },
         };
-        return {
-          mutationResult: {
-            legalEntityId: count.legalEntityId,
-            recordId: input.recordId,
+        const common = {
+          actionId: request.definition.operationId,
+          causationId: null,
+          channel: request.channel,
+          correlationId: randomUUID(),
+          metadata,
+          releaseContentHash: request.view.release.contentHash,
+          releaseId: request.view.release.releaseId,
+          policy: {
+            decision: 'ALLOW' as const,
+            evaluatorVersion: request.policyEvaluatorVersion,
+            policyVersion: request.policyVersion,
+            relevantInputs: metadata,
+            schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
           },
-          command: {
-            actionId: request.definition.operationId,
-            causationId: null,
-            channel: request.channel,
-            correlationId: randomUUID(),
+        };
+        const mutationResult = {
+          legalEntityId: count.legalEntityId,
+          recordId: input.recordId,
+        };
+        if (takeOut) {
+          // Each line that left has the history of any line that was removed.
+          const [command, ...furtherCommands] = left.map((line) => ({
+            ...common,
             invocationId: randomUUID(),
-            metadata,
-            releaseContentHash: request.view.release.contentHash,
-            releaseId: request.view.release.releaseId,
-            policy: {
-              decision: 'ALLOW' as const,
-              evaluatorVersion: request.policyEvaluatorVersion,
-              policyVersion: request.policyVersion,
-              relevantInputs: metadata,
-              schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+            change: {
+              changeDocumentId: randomUUID(),
+              recordId: idOf(line),
+              recordType: binding.line.entityId,
+              revision: line.revision + 1,
+              changes: [
+                {
+                  classification: 'INTERNAL' as const,
+                  fieldId: 'archiveStatus',
+                  oldState: { state: 'VALUE' as const, value: false },
+                  newState: { state: 'VALUE' as const, value: true },
+                },
+              ],
             },
+            event: {
+              eventId: randomUUID(),
+              eventSchemaVersion: EVENT_SCHEMA,
+              eventType: takeOut.archiveOperationId.replace(
+                ':operation.',
+                ':event.',
+              ),
+              payload: metadata,
+            },
+            outbox: {
+              outboxId: randomUUID(),
+              deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}:${idOf(line)}`,
+            },
+          }));
+          return { mutationResult, command: command!, furtherCommands };
+        }
+        return {
+          mutationResult,
+          command: {
+            ...common,
+            invocationId: randomUUID(),
             change: {
               changeDocumentId: randomUUID(),
               recordId: input.recordId,
@@ -603,7 +667,7 @@ export async function executeStockCountChange(
             },
             event: {
               eventId: randomUUID(),
-              eventSchemaVersion: 'northstar.inventory-stock-count-event/v1',
+              eventSchemaVersion: EVENT_SCHEMA,
               eventType: request.definition.operationId.replace(
                 ':operation.',
                 ':event.',
@@ -619,6 +683,68 @@ export async function executeStockCountChange(
       });
     },
   );
+}
+
+/**
+ * The lines leave as any line that is removed, and nothing of the others is
+ * written. The count's own revision moves, so a Post that was read before with
+ * these lines in it is refused.
+ */
+async function takeLinesOut(
+  client: PoolClient,
+  binding: StockCountBinding,
+  request: RegisteredCapabilityOperationExecutionRequest,
+  count: {
+    readonly recordId: string;
+    readonly legalEntityId: string;
+    readonly lines: readonly CountLine[];
+  },
+  { lines, storage }: LinesTakenOut,
+): Promise<readonly CountLine[]> {
+  const asked = new Set(lines);
+  const left = count.lines.filter((line) => asked.has(idOf(line)));
+  if (left.length !== asked.size)
+    throw inputError('a line to take out is not on this count');
+  if (left.length === count.lines.length) {
+    const words =
+      'These are all the lines of this count. Put it away with Cancel count instead. Nothing was changed.';
+    throw inputError(words, words);
+  }
+  const stays = keptAfterArchive(request.view.projections.operation.payload);
+  const revision = quoted(binding.line.optimisticRevision.column);
+  const archived = quoted(binding.line.archive.archivedAtColumn);
+  for (const line of left) {
+    await client.query(
+      'SELECT north_star_internal.require_record_archivable($1,$2)',
+      [binding.line.entityId, idOf(line)],
+    );
+    await assertNoActiveDependents(
+      client,
+      storage,
+      binding.line,
+      idOf(line),
+      stays,
+    );
+  }
+  const { rowCount } = await client.query(
+    `UPDATE ${table(binding.line)}
+        SET ${archived} = clock_timestamp(), ${revision} = ${revision} + 1
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.legalEntityColumn)} = $3
+        AND ${quoted(binding.lineSessionColumn)} = $4
+        AND ${quoted(binding.line.recordIdentity.column)} = ANY($5::uuid[])
+        AND ${archived} IS NULL`,
+    [
+      request.context.tenantId,
+      request.context.environmentId,
+      count.legalEntityId,
+      count.recordId,
+      left.map(idOf),
+    ],
+  );
+  if (rowCount !== left.length)
+    throw conflict('a count line changed while it was taken out');
+  return left;
 }
 
 async function startCount(
@@ -728,12 +854,13 @@ async function reviewCountedLines(
   request: RegisteredCapabilityOperationExecutionRequest,
   count: HydratedStockCount,
   now: string,
-  /** Null outside the books: the review is what it always was there. */
-  entered: ReadonlyMap<string, string> | null,
+  moves: StockMoves,
+  entered: ReadonlyMap<string, string>,
+  books: boolean,
 ): Promise<number> {
   // COUNT-BOOKS-1: in the books a refusal says what to do. Elsewhere the page
   // says what it always said.
-  const plain = (sentence: string) => (entered ? sentence : undefined);
+  const plain = (sentence: string) => (books ? sentence : undefined);
   if (count.lines.length === 0) {
     throw inputError(
       'add at least one product before the count is reviewed',
@@ -775,15 +902,14 @@ async function reviewCountedLines(
       );
     }
   }
-  if (entered)
-    await assertNothingMovedSinceCounted(
-      client,
-      binding,
-      request,
-      count,
-      now,
-      entered,
-    );
+  await assertNothingMovedSinceCounted(
+    client,
+    moves,
+    request,
+    count,
+    now,
+    entered,
+  );
   const m = binding.movementFields;
   const number = binding.tracking
     ? quoted(binding.tracking.movement)
@@ -876,7 +1002,7 @@ async function readPhysicalEntries(
       context.tenantId,
       context.environmentId,
       binding.line.entityId,
-      count.lines.map((line) => line.stockCountLineId),
+      count.lines.map(idOf),
       auditFieldId(
         canonicalFieldId(binding.line, 'stock_count_line_physical_quantity'),
       ),
@@ -890,55 +1016,35 @@ async function readPhysicalEntries(
  * stock of the product moved at this location since, its book no longer means
  * what the counter saw: one missing of 7, then one shipped, reads "6 expected,
  * 6 counted" and the loss disappears. So Review refuses and names the lines to
- * count again; entering a line again answers it. Two transactions are ordered
- * by their database transaction ids, never by a clock. Which transaction
- * wrote a movement is its row's xmin (movements are never updated).
+ * count again; entering a line again answers it. COUNT-ORDER-2: in every
+ * company, for Review gives an old figure the moment of today.
  */
 async function assertNothingMovedSinceCounted(
   client: PoolClient,
-  binding: StockCountBinding,
+  moves: StockMoves,
   request: RegisteredCapabilityOperationExecutionRequest,
   count: HydratedStockCount,
   now: string,
   entered: ReadonlyMap<string, string>,
 ): Promise<void> {
-  const m = binding.movementFields;
-  const { rows } = await client.query<{ line: string }>(
-    `SELECT l.line
-       FROM unnest($5::text[], $6::text[], $7::text[], $9::text[]) AS l(line, item, xid, number)
-      WHERE EXISTS (
-        SELECT FROM ${table(binding.movement)} m
-         WHERE m.tenant_id = $1 AND m.environment_id = $2
-           AND m.${quoted(binding.legalEntityColumn)} = $3
-           AND m.${quoted(m.locationId)} = $4
-           AND m.${quoted(m.itemId)}::text = l.item
-           AND (l.number IS NULL OR ${binding.tracking ? `m.${quoted(binding.tracking.movement)}` : 'NULL::text'} = l.number)
-           AND m.${quoted(m.effectiveAt)} <= $8::timestamptz
-           AND m.${quoted(binding.movement.archive.archivedAtColumn)} IS NULL
-           AND (l.xid IS NULL
-             OR age(m.xmin) < age((l.xid::numeric % 4294967296)::text::xid)))`,
-    [
-      request.context.tenantId,
-      request.context.environmentId,
-      count.legalEntityId,
-      count.locationId,
-      count.lines.map((line) => line.lineNumber),
-      count.lines.map((line) => line.itemId),
-      count.lines.map((line) => entered.get(line.stockCountLineId) ?? null),
-      now,
-      count.lines.map((line) => line.trackingNumber),
-    ],
-  );
-  if (rows.length === 0) return;
-  const moved = new Set(rows.map((row) => row.line));
-  const lines = count.lines.filter((line) => moved.has(line.lineNumber));
-  throw new InventoryPostingError(
-    'INVENTORY_COUNT_EXPECTED_STALE',
-    `stock moved at the count's location after ${lineWords(lines)} was counted; count again`,
+  const found = await movedSinceEntered(
+    client,
+    moves,
     {
-      sentence: `Stock moved here after it was counted: ${lineWords(lines)}. Count again: press Edit, empty the physical count and save, then enter what is there now and save. Then review it again.`,
+      tenantId: request.context.tenantId,
+      environmentId: request.context.environmentId,
+      company: count.legalEntityId,
+      locationId: count.locationId,
     },
+    count.lines.map((line) => ({
+      line: line.lineNumber,
+      itemId: line.itemId,
+      trackingNumber: line.trackingNumber,
+      enteredBy: entered.get(idOf(line)) ?? null,
+    })),
+    now,
   );
+  if (found.length) throw movedSinceError(found, { lines: count.lines.length });
 }
 
 /**
@@ -1231,7 +1337,7 @@ async function updateLine(
   binding: StockCountBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   count: HydratedStockCount,
-  line: HydratedStockCount['lines'][number],
+  line: CountLine,
   figures: {
     readonly counted: string;
     readonly expected: string;
@@ -1254,7 +1360,7 @@ async function updateLine(
       request.context.tenantId,
       request.context.environmentId,
       count.legalEntityId,
-      line.stockCountLineId,
+      idOf(line),
       figures.expected,
       figures.counted,
       figures.variance,
@@ -1262,8 +1368,7 @@ async function updateLine(
     ],
   );
   if (updated.rowCount !== 1) {
-    throw new InventoryPostingError(
-      'INVENTORY_TRANSACTION_STATE_CONFLICT',
+    throw conflict(
       `count line ${line.lineNumber} changed while updating its review figures`,
     );
   }
@@ -1382,6 +1487,10 @@ function safeIdentifier(value: string): string {
 function invalid(message: string): never {
   throw inputError(message);
 }
+
+/** Somebody else changed it since it was shown. */
+const conflict = (message: string) =>
+  new InventoryPostingError('INVENTORY_TRANSACTION_STATE_CONFLICT', message);
 
 /** `sentence`: what the page says instead of the code (plain-refusals.ts). */
 function inputError(message: string, sentence?: string): InventoryPostingError {

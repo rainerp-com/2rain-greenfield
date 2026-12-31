@@ -253,7 +253,7 @@ export const operationsAgentTools = (
  * the delimiter early or open another.
  */
 export function asData(
-  name: 'record-data' | 'tool-data',
+  name: 'record-data' | 'tool-data' | 'answer-data',
   json: string,
 ): string {
   return `<${name}>${json.replaceAll('<', '\\u003c')}</${name}>`;

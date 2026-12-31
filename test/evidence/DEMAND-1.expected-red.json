@@ -1,0 +1,517 @@
+{
+  "version": 1,
+  "packet": "DEMAND-1",
+  "entries": [
+    {
+      "name": "en-expected-and-ordered-added",
+      "claim": "In each week or month the larger of expected and really ordered counts, never both (silent harm: ordered twice).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "exactUnits(time.likely) - ordered",
+      "replacement": "exactUnits(time.likely)",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "9 short in week 4, order now; not 19, and from orders alone nothing",
+          "expected": "'19' !== '9'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "an order half delivered eats up all of its expected number",
+          "expected": "'19' !== '9'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a month is laid over its days: 10 and 22.5, never more a day",
+          "expected": "'34.112903226'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "made from 3 lengths each, 20 on hand: 7 to buy",
+          "expected": "'19'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "needs of made parts come on top, unless the past holds them too",
+          "expected": "'16' !== '10'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "one written this week uses up this week’s number, open as a draft",
+          "expected": "'70' !== '40'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a part without a number of its own keeps its day: 37 rods, not 7",
+          "expected": "'19' !== '9'"
+        }
+      ]
+    },
+    {
+      "name": "en-use-swallowed",
+      "claim": "Days without an expected number and times with one are two stretches, then added (silent harm: too little is ordered).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "if (expected) against = now(wanted.filter((one) => !covered(one)));",
+      "replacement": "if (expected) against = now(wanted);",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "use and expected need are two stretches, then added: 41, not 25",
+          "expected": "'25' !== '41'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "past use counts only for the days no expected number covers",
+          "expected": "'30' !== '44'"
+        }
+      ]
+    },
+    {
+      "name": "en-far-takes-stock",
+      "claim": "Looking further ahead for the parts changes nothing of what is proposed for the thing itself (silent harm: made too early).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "const missing = missingOf(wanted);",
+      "replacement": "const missing = missingOf([...wanted, ...later]);",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "looking further ahead changes nothing of what is proposed for the thing itself",
+          "expected": "'10' !== '0'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "made from 3 lengths each, 20 on hand: 7 to buy",
+          "expected": "'19' !== '9'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a part without a number of its own keeps its day: 37 rods, not 7",
+          "expected": "'19' !== '9'"
+        }
+      ]
+    },
+    {
+      "name": "en-month-made-up-at-its-end",
+      "claim": "A month never asks for more a day than its number divided by its days (silent harm: bought too early).",
+      "file": "packages/canonical-model/src/expected-need.ts",
+      "original": "const all = left < most ? left : most;",
+      "replacement": "const all = left;",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a month is laid over its days: 10 and 22.5, never more a day",
+          "expected": "'92.5'"
+        }
+      ]
+    },
+    {
+      "name": "en-method-saw-its-months",
+      "claim": "No method is judged on months it has seen (silent harm: a number looks surer than it is).",
+      "file": "packages/canonical-model/src/expected-need.ts",
+      "original": "const next = goingOn(seen, method, year);",
+      "replacement": "const next = goingOn(past, method, year);",
+      "test": {
+        "files": ["test/unit/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-need.test.ts",
+          "name": "last year and 5 % more is least wrong, and says how wrong each was",
+          "expected": "kind: 'line'"
+        },
+        {
+          "file": "test/unit/expected-need.test.ts",
+          "name": "no method has seen the months it is judged by",
+          "expected": "90000000000000000000000000000000n"
+        },
+        {
+          "file": "test/unit/expected-need.test.ts",
+          "name": "a straight rise is gone on with, and never below none",
+          "expected": "'average' !== 'line'"
+        }
+      ]
+    },
+    {
+      "name": "en-estimate-of-a-part",
+      "claim": "An estimate is told only to who may read all of the past and of the numbers (silent harm: a part shown as the whole).",
+      "file": "packages/canonical-model/src/expected-source.ts",
+      "original": "    wholeQueryIds: own,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-expected-need-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-expected-need-customize.test.ts",
+          "name": "the lists, their rights and the button",
+          "expected": "a part of the past is told as the whole"
+        }
+      ]
+    },
+    {
+      "name": "en-plan-of-a-part",
+      "claim": "A plan that counts expected numbers rests on them (silent harm: a smaller number without a word).",
+      "file": "packages/canonical-model/src/buying-needs-source.ts",
+      "original": "          ...expectedLists,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-expected-need-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-expected-need-customize.test.ts",
+          "name": "the lists, their rights and the button",
+          "expected": "does not say it rests on them"
+        }
+      ]
+    },
+    {
+      "name": "en-text-says-whose",
+      "claim": "Whose a number is comes from the stored record of the press, never from its text (silent harm: a person’s number replaced).",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "      method: same ? (row.made_by ?? 'Worked out from the past') : null,",
+      "replacement": "      method: row.made_by,",
+      "test": {
+        "files": ["test/postgres/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need.test.ts",
+          "name": "a person’s number stands above it, and no press touches it",
+          "expected": "the sum takes a person’s number for a method’s"
+        }
+      ]
+    },
+    {
+      "name": "en-person-overwritten",
+      "claim": "No press puts a number where a person’s stands (silent harm: a person’s number replaced).",
+      "file": "packages/postgres-provider/src/expected-needs.ts",
+      "original": "      (stands.method === null ||\n",
+      "replacement": "      (false ||\n",
+      "test": {
+        "files": ["test/postgres/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need.test.ts",
+          "name": "a person’s number stands above it, and no press touches it",
+          "expected": "a press wrote over the weeks of a person"
+        }
+      ]
+    },
+    {
+      "name": "en-kept-twice",
+      "claim": "Two people at once keep a number once.",
+      "file": "packages/postgres-provider/src/expected-needs.ts",
+      "original": "if (!one || markOf(now, one) !== mark)",
+      "replacement": "if (!one)",
+      "test": {
+        "files": ["test/postgres/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need.test.ts",
+          "name": "two people at once keep it once",
+          "expected": "kept by both"
+        }
+      ]
+    },
+    {
+      "name": "en-old-order-eats-each-week",
+      "claim": "An open order without a day belongs to the week it was written in (silent harm: it eats up each new week).",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "const mine = `(${lineId} = ANY($4::uuid[]) OR ${hostId} = ANY($4::uuid[]))`;",
+      "replacement": "const mine = `($4::uuid[] IS NOT NULL)`;",
+      "test": {
+        "files": ["test/postgres/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need.test.ts",
+          "name": "an order without a day is of the week it was written in, once",
+          "expected": "'5 EA' !== '15 EA'"
+        }
+      ]
+    },
+    {
+      "name": "en-another-company",
+      "claim": "Numbers and orders of another company count nowhere.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "`${alias}.${quote(entity.legalEntity.column)} = ${company}`",
+      "replacement": "`${company} IS NOT NULL`",
+      "test": {
+        "files": ["test/postgres/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need.test.ts",
+          "name": "a second company sees and gets nothing",
+          "expected": "tells of another company"
+        }
+      ]
+    },
+    {
+      "name": "en-finished-order-forgotten",
+      "claim": "A finished order goes on eating what was expected of its week (silent harm: ordered twice).",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "AND NOT (h.${storage.column(host, one.flow.stateFieldId)}::text = ANY($2::text[]))`;",
+      "replacement": "AND $2::text[] IS NOT NULL AND h.${storage.column(host, one.flow.stateFieldId)}::text = ANY(ARRAY[${one.flow.states.map((s) => `'${s}'`).join(',')}])`;",
+      "test": {
+        "files": ["test/postgres/expected-need-real.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "an order of this week eats, open and once it is closed",
+          "expected": "'20 EA' !== '16 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "a draft of an order eats nothing",
+          "expected": "'20 EA' !== '16 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "without the numbers there is no plan, and no smaller one",
+          "expected": "'19 EA' !== '15 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "closed after a part went out and written again, it eats once",
+          "expected": "'40 EA' !== '26 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "a hidden quantity or day of the orders tells nothing",
+          "expected": "'19 EA' !== '15 EA'"
+        }
+      ]
+    },
+    {
+      "name": "en-tried-is-ordered",
+      "claim": "A number that is only tried in a plan never counts in earnest (silent harm: 40 a week ordered).",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "THEN ${link} IS NULL",
+      "replacement": "THEN TRUE",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "both side by side, and nothing changes",
+          "expected": "Buy 80 EA"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not see what the supplier asks is told no cost",
+          "expected": "Buy 80 EA"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "a role that a price is hidden from is told no cost",
+          "expected": "Buy 80 EA"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "what cannot be counted or is not kept in stock is named",
+          "expected": "VISIT"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "what refuses one list refuses it whole, whatever is typed",
+          "expected": "'80 EA' !== '20 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "an archived plan counts nowhere",
+          "expected": "'80 EA' !== '20 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "it comes true by one yes of one person",
+          "expected": "Tick the rows first"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "5,000 items and three plans; 21 plans",
+          "expected": "What if Show archived All 15000"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "why there is no list is said, and names nothing that is hidden",
+          "expected": "'80 EA' !== '20 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not open the items, or not see their name, is told none by the press",
+          "expected": "without the list of items: .*Tick the rows first"
+        }
+      ]
+    },
+    {
+      "name": "en-judged-afterwards",
+      "claim": "A number kept after its week began judges nothing (silent harm: a method looks right).",
+      "file": "packages/canonical-model/src/expected-need.ts",
+      "original": "const writes = one.writes.filter(({ at: when }) => when <= began);",
+      "replacement": "const { writes } = one;",
+      "test": {
+        "files": ["test/unit/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-need.test.ts",
+          "name": "the number that counted when a week began is judged, none kept afterwards",
+          "expected": "'14' !== '10'"
+        }
+      ]
+    },
+    {
+      "name": "en-link-forgotten",
+      "claim": "Set up again, the numbers of plans are kept apart again (silent harm: they are ordered in earnest).",
+      "file": "packages/customization/src/apply/declare-expected-need.ts",
+      "original": "if (apart !== null && patch.triedIn !== apart)",
+      "replacement": "if (apart !== null && false)",
+      "test": {
+        "files": ["test/unit/declare-expected-need-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-expected-need-customize.test.ts",
+          "name": "numbers that are only tried stay apart, whatever is done to the design",
+          "expected": "\\{\"authored\""
+        }
+      ]
+    },
+    {
+      "name": "en-part-loses-its-day",
+      "claim": "Where numbers are expected, a part without one of its own goes by its own day (silent harm: ordered too late).",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
+      "original": "more.expects);",
+      "replacement": "fact.enough.expected !== undefined);",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a part without a number of its own keeps its day: 37 rods, not 7",
+          "expected": "'7' !== '37'"
+        }
+      ]
+    },
+    {
+      "name": "en-old-job-eats-each-week",
+      "claim": "A record that should have begun before uses up only the week it was written in (silent harm: too little is ordered, each week again).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": ": written === null\n",
+      "replacement": ": written === ''\n",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "an old job does not eat the number of a new week: 70, not 40",
+          "expected": "'40' !== '70'"
+        }
+      ]
+    },
+    {
+      "name": "en-split-order-eats-twice",
+      "claim": "A line finished after a part of it went out uses up that part alone (silent harm: written again for the rest, it hides a need).",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "return out > 0n && out < whole ?",
+      "replacement": "return out > 0n && out > whole ?",
+      "test": {
+        "files": ["test/postgres/expected-need-real.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "closed after a part went out and written again, it eats once",
+          "expected": "'20 EA' !== '26 EA'"
+        }
+      ]
+    },
+    {
+      "name": "en-asked-price-told",
+      "claim": "Who may not see what a supplier asks is told no cost by What if, and no price by the button (silent harm: a hidden price is told).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "[shape.price, ...offerFields(rule)],",
+      "replacement": "[],",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not see what the supplier asks is told no cost",
+          "expected": "a cost is told to who may not see price"
+        }
+      ]
+    },
+    {
+      "name": "en-spare-tells-the-orders",
+      "claim": "Take as spare amount tells nothing to who may not see a counted field of the orders (silent harm: a hidden quantity is told).",
+      "file": "packages/postgres-provider/src/expected-misses.ts",
+      "original": "? eatenFields(view, target, numbers)",
+      "replacement": "? eatenFields(view, target, numbers).slice(0, 0)",
+      "test": {
+        "files": ["test/postgres/expected-need-judged.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-judged.test.ts",
+          "name": "the button tells nothing to who may not see what was ordered",
+          "expected": "it is told to who may not see"
+        }
+      ]
+    },
+    {
+      "name": "en-need-tells-the-orders",
+      "claim": "What must be ordered tells nothing to who may not see a counted field of the orders (silent harm: another number without a word).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "...eatenFields(view, target, numbers),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/expected-need-judged.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-judged.test.ts",
+          "name": "the button tells nothing to who may not see what was ordered",
+          "expected": "'withheld'"
+        }
+      ]
+    },
+    {
+      "name": "en-refusal-names-what-is-hidden",
+      "claim": "Why there is no list names no parts list whose name is hidden from the reader (silent harm: a hidden name is told).",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
+      "original": "read.unsaid ? UNSAID : error.message",
+      "replacement": "error.message",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "why there is no list is said, and names nothing that is hidden",
+          "expected": "custom_what_if_list buyer"
+        }
+      ]
+    }
+  ]
+}

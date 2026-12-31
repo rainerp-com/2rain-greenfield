@@ -58,6 +58,7 @@ import {
   partyRuntimeProjections,
 } from '../fixtures/g2/party/compiler.js';
 import { PARTY_IDS } from '../fixtures/g2/party/definition.js';
+import '../helpers/company-code-here.js';
 
 const event: WorkflowEvent = {
   type: 'goodsReceiptPosted',

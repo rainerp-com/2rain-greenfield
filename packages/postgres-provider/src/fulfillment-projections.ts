@@ -319,7 +319,10 @@ export async function rebuildFulfillmentProjectionsOnClient(
       ],
     );
   const shipped = shippingOf(b)?.shipped;
-  for (const entity of [b.reservationBalance, ...(shipped ? [shipped] : [])])
+  for (const entity of [
+    projectionOf(b, 'reservation'),
+    ...(shipped ? [shipped] : []),
+  ])
     await client.query(
       `UPDATE ${fulfillmentTable(entity)} SET archived_at=transaction_timestamp(),revision=revision+1
         WHERE tenant_id=$1 AND environment_id=$2

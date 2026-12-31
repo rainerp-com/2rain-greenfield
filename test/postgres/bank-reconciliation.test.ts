@@ -1071,15 +1071,19 @@ test(
                 await client.query('SAVEPOINT raw');
                 const twice = await settled(
                   client.query(
-                    `INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,reconciliation_id,
-                       statement_line,entry_id,entry_line,invocation_id)
-                     VALUES ($1,$2,$3,$4,2,$5,1,gen_random_uuid())`,
-                    [tenant, environment, a.id, id, depositEntry],
+                    `WITH other AS (SELECT * FROM platform.bank_statement_lines WHERE reconciliation_id=$4 AND line_number=2),
+                       made AS (INSERT INTO platform.bank_match_sets (tenant_id,environment_id,company_id,match_set,account_id,currency_code,
+                           principal_id,invocation_id)
+                         VALUES ($1,$2,$3,gen_random_uuid(),$6,'CAD',gen_random_uuid(),gen_random_uuid()) RETURNING match_set)
+                     INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,match_set,line_id,
+                         entry_id,entry_line,amount,invocation_id)
+                       SELECT $1,$2,$3,made.match_set,other.line_id,$5,1,1,gen_random_uuid() FROM made, other`,
+                    [tenant, environment, a.id, id, depositEntry, a.bank],
                   ),
                 );
                 assert.match(
                   twice.outcome,
-                  /bank_matches_entry_once/u,
+                  /bank_(?:entry|line)_totals_wall/u,
                   `a journal line was matched to two statement lines: ${twice.outcome}`,
                 );
                 await client.query('ROLLBACK TO SAVEPOINT raw');
@@ -1311,7 +1315,8 @@ test(
                 );
                 assert.equal(discarded.outcome, 'admitted', discarded.outcome);
                 const live = await client.query<{ n: number }>(
-                  'SELECT count(*)::int AS n FROM platform.bank_reconciliation_matches WHERE reconciliation_id=$1 AND live',
+                  `SELECT count(*)::int AS n FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h USING (line_id)
+                    WHERE h.reconciliation_id=$1 AND m.live`,
                   [id],
                 );
                 assert.equal(live.rows[0]!.n, 0);
@@ -2294,8 +2299,9 @@ test(
                   (
                     await client.query(
                       `SELECT r.state, r.revision, r.completed_at,
-                        (SELECT jsonb_agg(jsonb_build_array(m.statement_line, m.entry_id, m.entry_line, m.live) ORDER BY m.statement_line, m.entry_id)
-                           FROM platform.bank_reconciliation_matches m WHERE m.reconciliation_id = r.reconciliation_id) AS matches,
+                        (SELECT jsonb_agg(jsonb_build_array(h.line_number, m.entry_id, m.entry_line, m.live) ORDER BY h.line_number, m.entry_id)
+                           FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h USING (line_id)
+                          WHERE h.reconciliation_id = r.reconciliation_id) AS matches,
                         (SELECT jsonb_agg(jsonb_build_array(o.completion, o.entry_id, o.entry_line, o.amount) ORDER BY o.completion, o.entry_id)
                            FROM platform.bank_outstanding_items o WHERE o.reconciliation_id = r.reconciliation_id) AS items
                          FROM platform.bank_reconciliations r WHERE r.reconciliation_id = $1`,
@@ -2822,15 +2828,15 @@ test(
                 !hasYes(early.html),
                 'the Complete review offered Confirm while the month could not complete',
               );
-              // Match with nothing typed: the review lists the candidate.
+              // Match with nothing ticked: the form lists the candidate.
               const blind = decoded(
                 (await prepare('match', { bank: '1000' })).html,
               );
               assert.ok(
                 blind.includes(
-                  `Statement line 1 · 2026-06-02 · 10.00 · Counter deposit: entry ${await number(opening)} · 2026-06-02 · 10.00`,
+                  `Jun 2, 2026 · 10.00 CAD · Counter deposit is Entry ${await number(opening)} of Jun 2, 2026`,
                 ),
-                'the Match review does not list the candidates with date and amount',
+                'the Match form does not list the candidates with date and amount',
               );
               const matchReview = await prepare('match', {
                 bank: '1000',
@@ -2886,14 +2892,69 @@ test(
                 [{ state: 'open', items: 0 }],
                 'a month completed on a review from before the change',
               );
+              // The items change between page 1 and page 2 of one review: page 1
+              // is read and held, a cheque of an earlier day is booked, and only
+              // then page 2 is read. That cheque was on no page.
+              const read = 'platform.bank_completion_review';
+              const takes = '(uuid,uuid,bigint,jsonb)';
+              await pool.query(
+                `ALTER FUNCTION ${read}${takes} RENAME TO bank_completion_review_held;
+                 CREATE FUNCTION ${read}${takes} RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+                   SET search_path = pg_catalog, pg_temp AS $held$
+                   DECLARE page jsonb := platform.bank_completion_review_held($1,$2,$3,$4);
+                   BEGIN
+                     -- The button looks at the same list first, for its choices.
+                     IF pg_catalog.current_query() LIKE '% AS r' THEN PERFORM pg_advisory_xact_lock_shared(859001); END IF;
+                     RETURN page;
+                   END $held$;
+                 REVOKE ALL ON FUNCTION ${read}${takes} FROM PUBLIC;
+                 GRANT EXECUTE ON FUNCTION ${read}${takes} TO north_star_runtime`,
+              );
+              const holder = await owner.connect();
+              let mixed: { readonly html: string };
+              try {
+                await holder.query('SELECT pg_advisory_lock(859001)');
+                const reviewing = prepare('complete', { bank: '1000' });
+                try {
+                  for (let held = false, tries = 0; !held; tries += 1) {
+                    assert.ok(tries < 200, 'page 1 was never read');
+                    await new Promise((go) => setTimeout(go, 25));
+                    held = (
+                      await pool.query<{ held: boolean }>(
+                        `SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
+                           AND objid=859001 AND NOT granted) AS held`,
+                      )
+                    ).rows[0]!.held;
+                  }
+                  await cash('2026-06-01', -7);
+                } finally {
+                  await holder.query('SELECT pg_advisory_unlock(859001)');
+                }
+                mixed = await reviewing;
+              } finally {
+                holder.release();
+                await pool.query(
+                  `DROP FUNCTION ${read}${takes};
+                   ALTER FUNCTION platform.bank_completion_review_held${takes} RENAME TO bank_completion_review`,
+                );
+              }
+              assert.ok(
+                !hasYes(mixed.html),
+                'a page read after the items changed was shown as part of the same review',
+              );
+              assert.match(
+                decoded(mixed.html),
+                /The outstanding items changed while they were being reviewed/u,
+              );
+              assert.doesNotMatch(mixed.html, /[Tt]ype (?:a )?page/u);
               const done = await confirm(
                 await prepare('complete', { bank: '1000' }),
               );
               assert.equal(done.status, 200, done.html.slice(0, 400));
               assert.deepEqual(
                 await state(),
-                [{ state: 'completed', items: 55 }],
-                'the confirmed month did not complete with all 55 reviewed items',
+                [{ state: 'completed', items: 56 }],
+                'the confirmed month did not complete with all 56 reviewed items',
               );
               // July: an empty statement of the second account, reviewed, then
               // discarded and started again before the confirmation.

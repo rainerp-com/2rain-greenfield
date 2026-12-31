@@ -20,6 +20,7 @@ import {
   laterStand,
   type MovingIn,
   noBalances,
+  notHome,
   NOT_STARTED,
   type Opening,
   openingPresses,
@@ -120,6 +121,8 @@ export function turnedMonths(
     says: [],
     records: listed.map(({ at }) => ({ at, why: wrong.get(at) ?? ANOTHER })),
   });
+  if (now.home && now.home !== currency)
+    return stop(notHome(currency, now.home));
   if (!now.standing.some((one) => one.currency === currency))
     return stop(noBalances(currency, now.day));
   for (const { at } of listed)

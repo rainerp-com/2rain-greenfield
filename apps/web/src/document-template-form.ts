@@ -3,6 +3,8 @@
 export {
   DEFAULT_TEMPLATE_DATE_STYLE,
   canReviseTemplateInForm,
+  printedToken,
   templatePatchFromForm,
   unsupportedTemplateLayout,
+  wordsChoices,
 } from '../../../packages/customization/src/document-template-draft.js';

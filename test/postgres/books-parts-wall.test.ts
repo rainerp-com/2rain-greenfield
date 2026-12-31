@@ -13,6 +13,8 @@ import test from 'node:test';
 import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
 import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { wordsOf } from '../helpers/ask-boxes.js';
+import { calledAct } from '../helpers/books-act-press.js';
 import { booksGaps, LOG, logType } from '../helpers/books-gaps-world.js';
 import { firstOf, withMonthlyBooks } from '../helpers/monthly-books-world.js';
 import { addTo, partOn, withoutBooks } from '../helpers/no-books-design.js';
@@ -52,23 +54,40 @@ test(
         };
 
         await t.test('it begins, and starts a statement', async () => {
-          // The world here opened its books already: the act says so in words.
-          const start = g.at(LOG, record, actionOf('Set books start'));
-          const asked = { company: COMPANY, date: firstOf(-2) };
-          const told = await start.yes(await start.review(asked));
-          assert.match(told.text, /“Current books start” was left empty/u);
-          const [now] = /\d{4}-\d{2}-\d{2}/u.exec(told.text)!;
-          await press('Set books start', {
-            date: firstOf(-2),
-            expectedPrior: now,
-          });
-          await press('Put account', {
+          // The world here opened its books already: the form says so in words,
+          // and nobody types the day it is now.
+          const first = calledAct('setBooksStart');
+          const form = await g.at(LOG, record, actionOf(first)).open();
+          assert.match(
+            form.text,
+            /The books start on [A-Z][a-z]+ \d+, \d+ now/u,
+          );
+          await press(first, { date: firstOf(-2) });
+          await press(calledAct('putAccount'), {
             code: '1015',
             kind: 'cash',
             label: 'River bank',
             active: 'yes',
           });
-          await press('Start bank reconciliation', {
+          // BOOKS-EASE-1: the accounts are picked from their list without the
+          // statements placed; who may not read the books is told so instead.
+          const start = actionOf(calledAct('startReconciliation'));
+          const statement = await g.at(LOG, record, start).open();
+          assert.deepEqual(wordsOf(statement.html, 'bankAccountId'), [
+            '1000 Till',
+            '1010 Bank',
+            '1015 River bank',
+          ]);
+          await g.holds('buyer', null, [
+            'northstar.ledger:permission.journal_read',
+          ]);
+          const kept = await g
+            .at(LOG, record, start, { actor: 'buyer' })
+            .open();
+          assert.equal(kept.status, 200, kept.text.slice(0, 500));
+          assert.match(kept.text, /You may not see the list/u);
+          assert.doesNotMatch(kept.html, /River bank|1010/u);
+          await press(calledAct('startReconciliation'), {
             bankAccountId: '1015',
             currency: 'CAD',
             periodStart: day,
@@ -126,7 +145,7 @@ test(
                 );
             const page = await w.visit(w.recordUrl(LOG, record));
             assert.equal(page.status, 200);
-            assert.match(page.text, /Deposit receipts/u);
+            assert.match(page.text, /deposit receipts/u);
             assert.doesNotMatch(page.html, /Journal drafts|bookkeeping_draft/u);
             for (const surface of [
               'bookkeeping_draft_list',
@@ -159,7 +178,7 @@ test(
           ),
         );
       },
-      design,
+      { authored: design },
     );
   },
 );

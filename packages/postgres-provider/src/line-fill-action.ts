@@ -187,6 +187,57 @@ export function fillLinesEngine(options: {
     };
   };
 
+  /** A line that cannot be saved as it would be filled: the design leaves out
+   * what it needs, or the record it is filled from has none. */
+  const missingIn = (
+    view: RequestRuntimeView,
+    fill: LineFillBinding,
+    { rows }: LineFillPreview,
+  ): StepRefused | null => {
+    const contract = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      ({ operationId }) => operationId === fill.createOperation,
+    )?.inputContract;
+    if (!contract) return null;
+    const words = designWords(view, fill.targetEntity);
+    // What the setup starts by itself is filled in when the line is saved.
+    const started = new Set<string>(
+      (contract.resolvedValues ?? []).map(({ fieldId }) => fieldId),
+    );
+    const missing = [
+      ...contract.fields
+        .filter(
+          ({ required, fieldId }) =>
+            required &&
+            !started.has(fieldId) &&
+            rows.some(({ values }) => {
+              const value = values[fieldId];
+              return typeof value === 'string'
+                ? value.trim() === ''
+                : value === undefined || value === null;
+            }),
+        )
+        .map(({ fieldId }) => fieldId),
+      ...contract.relationInputs
+        .filter(
+          ({ required, relationId }) =>
+            required &&
+            !started.has(relationId) &&
+            relationId !== fill.targetLines &&
+            rows.some(({ relations }) => !relations[relationId]),
+        )
+        .map(({ relationId }) => relationId),
+    ].map((id) => `“${words.column(fill.targetLines, id)}”`);
+    return missing.length
+      ? {
+          kind: 'refused',
+          reason: 'leavesOut',
+          sentence: `A line cannot be saved without ${missing.join(', ')}, and ${words.link(fill.sourceLink)} gives none for every line. Nothing was added. Add the lines by hand, or ask whoever sets up the app to have ${missing.length === 1 ? 'it' : 'them'} copied too.`,
+        }
+      : null;
+  };
+
   const reviewing = async (
     view: RequestRuntimeView,
     thing: StepThing,
@@ -199,6 +250,8 @@ export function fillLinesEngine(options: {
       fill.id,
       recordId!,
     );
+    const leftOut = missingIn(view, fill, preview);
+    if (leftOut) return leftOut;
     const invoke = (grant: string, key: string) => ({
       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
       operationId: fill.id,
@@ -345,6 +398,7 @@ export function fillLinesEngine(options: {
             })),
           },
           problem: filled ? 'Say from which one the lines come.' : null,
+          problemAt: 'from',
         };
       try {
         return await reviewing(view, thing, chosen.fill, about);

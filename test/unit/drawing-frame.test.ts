@@ -28,6 +28,7 @@ import {
 import { checkLogicBlock } from '../../packages/postgres-provider/src/logic-block.js';
 import { withCompiledLogicBlock } from '../../packages/postgres-provider/src/logic-block-verification.js';
 import { yardBlock, YARD } from '../helpers/drawing-fixture.js';
+import '../helpers/company-code-here.js';
 
 const column = (columnId: string, field: string, more: object = {}) => ({
   columnId,

@@ -408,6 +408,15 @@ export async function taxReportWorld(
       client.release();
     }
   };
+  /** The columns of a table that are written, not worked out by the database. */
+  const written = async (table: string) =>
+    (
+      await pool.query<{ name: string }>(
+        `SELECT quote_ident(attname) AS name FROM pg_attribute
+          WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum`,
+        [table],
+      )
+    ).rows.map(({ name }) => name);
   /**
    * `count` more bills like an issued one, `perDay` on each day from `from`:
    * the document itself, its stored tax, its entry and its disposition, copied
@@ -480,13 +489,7 @@ export async function taxReportWorld(
           ],
         ] as const
       ).map(async ([table, changed, where]) => {
-        const columns = (
-          await pool.query<{ name: string }>(
-            `SELECT quote_ident(attname) AS name FROM pg_attribute
-              WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum`,
-            [table],
-          )
-        ).rows.map(({ name }) => name);
+        const columns = await written(table);
         await planted(
           `INSERT INTO ${table} (${columns.join(',')})
            SELECT ${columns.map((name) => `(made.r).${name}`).join(',')} FROM (
@@ -506,8 +509,10 @@ export async function taxReportWorld(
     const id = (tag: string) => `md5('${tag}'||n||x.entry_id::text)::uuid`;
     const ofBills = `FROM platform.ledger_entries x CROSS JOIN generate_series(1,${String(each)}) n`;
     const bills = `x.company_id = $1 AND x.reason_code = 'openItem.issue' AND x.source_type_id = '${NS}:entity.custom_fee_note'`;
+    const lines = await written('platform.ledger_lines');
     await planted(
-      `INSERT INTO platform.ledger_lines SELECT (made.r).* FROM (
+      `INSERT INTO platform.ledger_lines (${lines.join(',')})
+       SELECT ${lines.map((name) => `(made.r).${name}`).join(',')} FROM (
          SELECT jsonb_populate_record(NULL::platform.ledger_lines, to_jsonb(l) || jsonb_build_object('entry_id',${id('m')}) || side.changed) AS r
            ${ofBills} JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id)
            CROSS JOIN (SELECT '{"side":"C"}'::jsonb AS changed UNION ALL

@@ -192,6 +192,7 @@ export interface FileListParts {
     t: Target,
     choices: readonly (string | null)[],
     records: readonly PlannedRecord[],
+    whose: FileImportFile['whose'],
   ): Promise<readonly string[]>;
   /** Each row done as its act, in the open transaction; what refused it. */
   tryActs(
@@ -445,7 +446,9 @@ export function fileLists(parts: FileListParts): FileLists {
       why === undefined ? [] : [`Row ${String(first?.row ?? 0)}: ${why}`],
     );
     const chosen = head.choices ?? file.choices ?? [];
-    problems.push(...(await parts.unknownNames(view, t, chosen, good)));
+    problems.push(
+      ...(await parts.unknownNames(view, t, chosen, good, file.whose)),
+    );
     const untried = step?.act === true && trying && good.length > TRIED;
     if (step?.act && trying && !untried && !problems.length)
       problems.push(...(await parts.tryActs(view, t, chosen, good)));
@@ -469,8 +472,12 @@ export function fileLists(parts: FileListParts): FileLists {
         ]);
       }
     const { sides } = t.part;
+    const beside = await engine?.notBeside?.(view, thingOf(t.input), [
+      ...sums.keys(),
+    ]);
+    if (beside) problems.push(beside);
     // What a step reads as a whole it is held against when its turn comes.
-    if (sides && engine?.against && !step?.turned && list.given && coming)
+    else if (sides && engine?.against && !step?.turned && list.given && coming)
       for (const [currency, rows] of by) {
         const against = await engine.against(view, thingOf(t.input), {
           currency,
@@ -536,6 +543,7 @@ export function fileLists(parts: FileListParts): FileLists {
         chosen,
         head.currencies ?? file.currencies ?? null,
         file.way ?? null,
+        file.whose ?? null,
         records.map((one) => [
           one.content,
           one.same,

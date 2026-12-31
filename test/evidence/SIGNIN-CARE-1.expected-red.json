@@ -168,9 +168,9 @@
     {
       "name": "care-close-says-why",
       "claim": "A close refused for a reversal says which journals stop it.",
-      "file": "apps/web/src/surface-composition.ts",
-      "original": "if (current.next === 0 && reversalStopsClose(failure)) {",
-      "replacement": "if (current.next < 0 && reversalStopsClose(failure)) {",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "  if (!due?.journals.length) return why;\n",
+      "replacement": "  if (!due?.journals.length || due.total > 0) return why;\n",
       "test": {
         "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
       },

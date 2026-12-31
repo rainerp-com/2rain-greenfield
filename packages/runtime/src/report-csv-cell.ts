@@ -1,3 +1,5 @@
+import { fileText, type FileCell } from './excel-file.js';
+
 /** Words that a spreadsheet would run instead of showing them. */
 const runs = (value: string) =>
   /^[=+@-]/u.test(value.trimStart()) ||
@@ -7,6 +9,22 @@ export function csvCell(value: string, numeric = false) {
   const text = !numeric && runs(value) ? "'" + value : value;
   return '"' + text.replaceAll('"', '""') + '"';
 }
+
+/** EXCEL-OUT-1: a report's rows as its file; a figure is never quoted. */
+export const csvOfCells = (rows: readonly (readonly FileCell[])[]): string =>
+  rows
+    .map((row) =>
+      row
+        .map((cell) =>
+          csvCell(
+            fileText(cell),
+            typeof cell === 'object' &&
+              (cell?.kind === 'number' || cell?.kind === 'money'),
+          ),
+        )
+        .join(','),
+    )
+    .join('\r\n') + '\r\n';
 
 // EXCEL-IN-1: the rows a file gives back are read again by the same page, so
 // what is quoted here has to come back as it was. A plain number runs nothing,

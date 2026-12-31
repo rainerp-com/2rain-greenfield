@@ -11,12 +11,16 @@ import {
   lineStockApprovalGate,
   lineStockCancellingMoves,
   lineStockEndingMoves,
+  lineStockSetsProblem,
+  soldAmounts,
   lineStockWaits,
   returnsByLine,
+  type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import { HOLD_EDIT_SENTENCES } from './apply/line-stock-edit.js';
 import { isTenantId } from './apply/shared.js';
 import type { LineStockMoveRole } from './patch.js';
+import { relationLabels } from './relation-labels.js';
 
 type Row = Record<string, unknown>;
 const rows = (source: unknown, key: string): Row[] => {
@@ -89,10 +93,90 @@ export interface LineStockEditTarget {
   /** LINES-FOLLOW-1: a line may stand without its item: the field its words
    * are in, once chosen; null while every line names one. */
   readonly itemLater: string | null;
+  /** SETS-1: the links of its other lines that can stand for parts, each with
+   * its number, and the one chosen (`thing quantity`). */
+  readonly sets: {
+    readonly ways: readonly {
+      readonly value: string;
+      readonly label: string;
+    }[];
+    readonly chosen: string | null;
+  };
   /** The names allowed before the approval today, by label. */
   readonly beforeApproval: {
     readonly take: readonly string[];
     readonly hold: readonly string[];
+  };
+}
+
+/** SETS-1: one way as the form sends it. */
+const setsWay = ({ thing, quantity, amount }: Row): string =>
+  [thing, quantity, amount].filter((one) => one !== undefined).join(' ');
+
+/** SETS-1: every link of another lines table of the record, with a number of
+ * the same lines, that could stand for the parts these lines take. */
+function waysToStand(source: unknown, host: Row): LineStockEditTarget['sets'] {
+  const relations = rows(source, 'relations').filter(
+    (r) => r.lifecycle !== 'retired',
+  );
+  const words = relationLabels(source);
+  const label = (entityId: string | undefined) =>
+    String(
+      rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId,
+    );
+  const now = isObject(host.sets) ? host.sets : undefined;
+  const ways = relations
+    .filter(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        targetOf(r.targetEntity) === host.entity &&
+        r.relationId !== host.lines,
+    )
+    .flatMap((parent) => {
+      const from = targetOf(parent.sourceEntity);
+      return relations
+        .filter((r) => targetOf(r.sourceEntity) === from)
+        .flatMap((link) =>
+          rows(source, 'fields')
+            .filter(
+              (f) =>
+                f.lifecycle !== 'retired' &&
+                targetOf(f.entity) === from &&
+                !String(f.fieldId).endsWith('_line_number') &&
+                lineStockSetsProblem(
+                  source,
+                  {
+                    ...(host as unknown as LineStockBinding['host']),
+                    sets: {
+                      lines: String(parent.relationId),
+                      thing: String(link.relationId),
+                      quantity: String(f.fieldId),
+                      of: String(link.relationId),
+                      each: String(f.fieldId),
+                    },
+                  },
+                  true,
+                ) === null,
+            )
+            .flatMap((f) => {
+              const value = `${String(link.relationId)} ${String(f.fieldId)}`;
+              const says = `${label(from)}: what “${words(String(link.relationId))}” names, as many as “${String(f.label)}” says`;
+              return [
+                { value, label: says },
+                ...soldAmounts(source, from!, String(parent.relationId)).map(
+                  ({ amount }) => ({
+                    value: `${value} ${amount}`,
+                    label: `${says}, sold for “${String(rows(source, 'fields').find(({ fieldId }) => fieldId === amount)?.label ?? amount)}”`,
+                  }),
+                ),
+              ];
+            }),
+        );
+    });
+  return {
+    ways,
+    chosen: now ? setsWay(now) : null,
   };
 }
 
@@ -225,6 +309,7 @@ export function lineStockEditTargets(source: unknown): LineStockEditTarget[] {
             )?.label,
           )
         : null,
+      sets: waysToStand(source, host),
       beforeApproval: {
         take: ((stored.takeStates as string[] | undefined) ?? []).map((s) =>
           stateLabel(s),
@@ -274,6 +359,9 @@ export interface LineStockEditChoice {
   readonly shownLinesFollow?: LinesFollowChoice;
   /** LINES-FOLLOW-1: ticked now; said once and not taken back. */
   readonly itemLater?: boolean;
+  /** SETS-1: `thing quantity`, null for none; and as shown. */
+  readonly sets?: string | null;
+  readonly shownSets?: string | null;
   readonly shownBeforeApproval?: {
     readonly take: readonly string[];
     readonly hold: readonly string[];
@@ -398,13 +486,37 @@ export function draftLineStockEdit(
     linesFollow = choice.linesFollow;
   }
   const itemLater = choice.itemLater === true && target.itemLater === null;
+  let sets:
+    { thing: string; quantity: string; amount?: string } | null | undefined;
+  if (
+    choice.sets !== undefined &&
+    choice.sets !==
+      (choice.shownSets === undefined ? target.sets.chosen : choice.shownSets)
+  ) {
+    if (
+      choice.shownSets !== undefined &&
+      choice.shownSets !== target.sets.chosen
+    )
+      throw stale('which lines stand for their parts');
+    if (
+      choice.sets !== null &&
+      !target.sets.ways.some(({ value }) => value === choice.sets)
+    )
+      throw new Error(HOLD_EDIT_SENTENCES.sets.lines(target.label));
+    const [thing = '', quantity = '', amount] = choice.sets?.split(' ') ?? [];
+    sets =
+      choice.sets === null
+        ? null
+        : { thing, quantity, ...(amount && { amount }) };
+  }
   if (
     !moves.length &&
     !takeIn &&
     !before &&
     waitsFrom === undefined &&
     !linesFollow &&
-    !itemLater
+    !itemLater &&
+    sets === undefined
   )
     throw new Error(
       'Change what a move does to held stock, or the steps where Take works.',
@@ -422,6 +534,7 @@ export function draftLineStockEdit(
       ...(waitsFrom !== undefined && { waitsFrom }),
       ...(linesFollow && { linesFollow }),
       ...(itemLater && { itemLater: true as const }),
+      ...(sets !== undefined && { sets }),
     },
   };
 }
@@ -481,6 +594,24 @@ export function linesFollowSentences(
 /** LINES-FOLLOW-1: a line without its item, for the approver. */
 export const itemLaterSentence = (label: string, words?: string): string =>
   `A line of ${label} may be written in words alone${words ? ` (“${words}”)` : ''}, and its item chosen later on the same line. Until then nothing is held or taken for it, it has no cost, and no bill takes it: the page and the bill button name it. Whoever may edit the line chooses the item on its page, under the same refusals as any edit of it; the assistant, links and automatic steps cannot. This is not taken back, and no permission is added.`;
+
+/** SETS-1: what a line that stands for a set does, for the approver. */
+export function setsSentences(
+  label: string,
+  linesLabel: string,
+  { ways, chosen }: LineStockEditTarget['sets'],
+): string[] {
+  if (chosen === null)
+    return [
+      `No line of ${label} stands for its parts any more. The parts already written stay on ${linesLabel} as plain lines, and what was taken stays taken.`,
+    ];
+  const way = ways.find(({ value }) => value === chosen)?.label ?? chosen;
+  return [
+    `A line of ${label} can stand for a set. ${way}. When such a line is saved, its parts are written on ${linesLabel} in the same save, each as many as the set needs times that number. Goods kept in stock are their own only part, or leave from their own line where those lines take stock; what nothing makes has none. Holding, taking, delivering and putting back then work on the parts. The line keeps its one price and its one row.`,
+    `The parts stay as the list said when the line was added: a later version of the list changes no saved line; remove the line and add it again for that. They follow the number on their line, and go and come back with it. A person may take another number of one part, take it off or add one, and that stays so. A line and its parts do not move to another record.`,
+    `${linesLabel} gets a link “Part of” and a number “For one” for it. Whoever saves such a line needs the right to do the same on ${linesLabel}, and whoever reads ${linesLabel} reads what is in a set; no permission is added. A line saved before this gets its parts when its number changes or it is saved again as it is, but not where ${linesLabel} names goods by hand already: those are taken as they are. Holding stock and Take name each line that has no parts.`,
+  ];
+}
 
 /** Review L3: the take steps, before and after; none means every step. */
 function takeSentence(was: readonly string[], now: readonly string[]): string {
@@ -544,6 +675,13 @@ export function lineStockEditSentences(
       ...linesFollowSentences(target.label, target.follow, stock.linesFollow),
     );
   if (stock.itemLater) lines.push(itemLaterSentence(target.label));
+  if (stock.sets !== undefined)
+    lines.push(
+      ...setsSentences(target.label, target.linesLabel, {
+        ...target.sets,
+        chosen: stock.sets && setsWay(stock.sets),
+      }),
+    );
   const holdsNow = target.moves.filter((m) => m.does === 'holds');
   const holding = (stock.moves ?? [])
     .filter((m) => m.does === 'holds')
@@ -595,6 +733,10 @@ export function lineStockChangeSentences(from: unknown, to: unknown): string[] {
     );
     if (target.itemLater !== null && was.itemLater === null)
       follows.push(itemLaterSentence(target.label, target.itemLater));
+    if (target.sets.chosen !== was.sets.chosen)
+      follows.push(
+        ...setsSentences(target.label, target.linesLabel, target.sets),
+      );
     if (
       !moves.length &&
       !takeChanged &&

@@ -52,6 +52,7 @@ export interface FileImportPage {
   readonly name?: string;
   readonly choices?: readonly (string | null)[];
   readonly currencies?: readonly (string | null)[];
+  readonly whose?: readonly (string | null)[];
   readonly kinds?: readonly string[];
   /** What the person said of rows that are the same. */
   readonly repeats?: 'each' | 'one';
@@ -94,6 +95,10 @@ const NEW_FIELD_WORDS: Readonly<Record<string, string>> = {
   date: 'date',
   yesNo: 'yes or no',
 };
+const WHOSE = [
+  ['theirs', 'Their numbers'],
+  ['ours', 'Our names and codes'],
+] as const;
 const CURRENCIES = [...ISO_4217_CODES].sort();
 const count = (n: number) => `${String(n)} ${n === 1 ? 'record' : 'records'}`;
 const nobody = 'somebody whose name you may not see';
@@ -138,6 +143,9 @@ export function renderFileImportPage(page: FileImportPage): string {
       .join('') +
     (page.currencies ?? [])
       .map((code, i) => (code ? hidden('currency-' + String(i + 1), code) : ''))
+      .join('') +
+    (page.whose ?? [])
+      .map((one, i) => (one ? hidden('whose-' + String(i + 1), one) : ''))
       .join('') +
     (page.kinds ?? []).map((kind) => hidden('kind:' + kind, 'yes')).join('');
   // Two companies in two tabs look alike: every step names its own.
@@ -243,6 +251,7 @@ export function renderFileImportPage(page: FileImportPage): string {
           : null;
     };
     const money = new Set(match.money);
+    const coded = new Set(match.coded);
     const rows = match.columns
       .map((column, i) => {
         const { proposal } = column;
@@ -275,7 +284,11 @@ export function renderFileImportPage(page: FileImportPage): string {
         const currency = money.size
           ? `<td><select name="currency-${at}" aria-label="Currency of ${h(column.header)}"><option value="">${money.has(choice(i) ?? '') ? 'Say the currency' : 'No amounts'}</option>${CURRENCIES.map((code) => `<option${code === said ? ' selected' : ''}>${code}</option>`).join('')}</select></td>`
           : '';
-        return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${at}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${at}" name="column-${at}"><option value="ignore">Leave out</option>${match.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td>${currency}<td>${note}</td></tr>`;
+        // PARTNER-CODES-1: which column goes to such a link is chosen here too.
+        const whose = coded.size
+          ? `<td><select name="whose-${at}" aria-label="Whose numbers ${h(column.header)} holds"><option value="">${coded.has(choice(i) ?? '') ? 'Look for both' : 'No link'}</option>${WHOSE.map(([value, label]) => `<option value="${value}"${match.whose?.[i] === value ? ' selected' : ''}>${label}</option>`).join('')}</select></td>`
+          : '';
+        return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${at}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${at}" name="column-${at}"><option value="ignore">Leave out</option>${match.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td>${currency}${whose}<td>${note}</td></tr>`;
       })
       .join('');
     const fieldForms = page.mayPropose

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-853 (estimate 300 s)
+// postgres-suite: postgres-881 (estimate 300 s)
 // BULK-1: the AI changes many records with one plan: the kept runs of the AI,
 // the real gateway and the real database. The model is scripted.
 import assert from 'node:assert/strict';
@@ -41,6 +41,7 @@ import {
   PLACE,
 } from '../helpers/barrel-orders.js';
 import { ACCOUNTS, firstOf } from '../helpers/monthly-books-world.js';
+import { dayOfCompany } from '../helpers/one-day.js';
 import { supplierTypes } from '../helpers/monthly-books-designs.js';
 
 const COOKIE = 'northstar-demo-actor=manager';
@@ -423,9 +424,7 @@ test('the AI changes many records at once', async (t) => {
               {
                 name: `Bill of ${price ?? 'nothing'}`,
                 currency: 'CAD',
-                document_date: new Date(Date.now() - 86_400_000)
-                  .toISOString()
-                  .slice(0, 10),
+                document_date: dayOfCompany(),
               },
               { supplier: cascade },
             );

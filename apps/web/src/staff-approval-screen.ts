@@ -1,4 +1,9 @@
-import { CanonicalIdSchema } from '@north-star/canonical-model';
+import {
+  CanonicalIdSchema,
+  type Condition,
+  type ConditionValue,
+} from '@north-star/canonical-model';
+import { conditionNames, typedCondition } from './customize-condition.js';
 
 /**
  * APPROVAL-FORM-1: the approval of a move, on the signed-in Customize page.
@@ -19,6 +24,8 @@ export interface StaffApprovalChoice {
   readonly byAmount?: StaffApprovalByAmount;
   /** BILL-CONTROL-1: how far its lines may be above, and who lets one through. */
   readonly byLines?: StaffApprovalByLines;
+  /** APPROVAL-STEPS-1: steps by any condition, in place of all of these. */
+  readonly inOrder?: StaffApprovalInOrder;
   /** PAIRS-FIX-1: where Take works, asked when the record takes stock. */
   readonly stock?: {
     readonly takeIn: readonly string[];
@@ -37,6 +44,34 @@ export interface StaffApprovalByAmount {
       | { readonly kind: 'role'; readonly roleKey: string }
       | { readonly kind: 'owner' };
   }[];
+}
+
+/** The rows of a condition as they were typed; the provider reads them. */
+export interface TypedCondition {
+  readonly match: 'all' | 'any';
+  readonly rows: readonly {
+    readonly of: string;
+    readonly is: string;
+    readonly a: string;
+    readonly b: string;
+    readonly currency: string;
+  }[];
+  /** One that no rows say, as it stood: it stays while the rows are empty. */
+  readonly kept?: string;
+}
+export interface StaffApprovalInOrder {
+  /** The record type the steps were drawn for. */
+  readonly of: string;
+  readonly steps: readonly {
+    readonly approver: StaffApprover;
+    readonly when?: Condition | undefined;
+    readonly said?: TypedCondition | undefined;
+    readonly onlyWhatItReads?: true | undefined;
+    readonly withPrevious?: true | undefined;
+  }[];
+  readonly severalByOne?: true | undefined;
+  /** How many steps were asked for, where they are not drawn yet. */
+  readonly open?: number;
 }
 
 type StaffApprover = StaffApprovalByAmount['steps'][number]['approver'];
@@ -71,6 +106,7 @@ export interface StaffApprovalOffer {
         readonly requesterMayDecide: boolean;
         readonly byAmount?: true;
         readonly byLines?: true;
+        readonly inOrder?: true;
       };
     }[];
     /** BILL-CONTROL-1: offered only where it was opened. */
@@ -110,6 +146,15 @@ export interface StaffApprovalOffer {
   }[];
   /** READ-RIGHT-1: live roles that may approve what they may not read. */
   readonly blind?: readonly string[];
+  /** APPROVAL-STEPS-1: offered only where it was opened. */
+  readonly stepsOpen?: true;
+  /** What the steps of the chosen record type can be asked by. */
+  readonly stepValues?: {
+    readonly of: string;
+    readonly label: string;
+    readonly values: readonly ConditionValue[];
+    readonly ofCompany: boolean;
+  };
   /** PAIRS-FIX-1: the stages to answer for, when the approval asks. */
   readonly stockQuestion?: {
     readonly label: string;
@@ -211,6 +256,13 @@ export const STAFF_APPROVAL_LINES = [1, 2, 3, 4].map((at) => ({
   unit: `previewApprovalUnit${String(at)}`,
   unitThere: `previewApprovalUnitThere${String(at)}`,
 }));
+/** APPROVAL-STEPS-1: what each step is posted under. */
+export const STAFF_APPROVAL_STEPS = [1, 2, 3, 4, 5].map((at) => ({
+  by: `previewApprovalStep${String(at)}By`,
+  beside: `previewApprovalStep${String(at)}With`,
+  stays: `previewApprovalStep${String(at)}Stays`,
+  prefix: `previewApprovalStep${String(at)}`,
+}));
 /** The owner's seat in "who approves"; no staff role has this key. */
 export const STAFF_APPROVAL_OWNER = '@owner';
 export const STAFF_APPROVAL_CURRENCIES = ['CAD', 'USD'] as const;
@@ -226,6 +278,15 @@ export const STAFF_APPROVAL_CONTROLS = [
   ...STAFF_APPROVAL_LIMITS.flat(),
   'previewApprovalThrough',
   ...STAFF_APPROVAL_LINES.flatMap((names) => Object.values(names)),
+  'previewApprovalSteps',
+  'previewApprovalStepsOf',
+  'previewApprovalSeveral',
+  ...STAFF_APPROVAL_STEPS.flatMap(({ by, beside, stays, prefix }) => [
+    by,
+    beside,
+    stays,
+    ...conditionNames(prefix),
+  ]),
   ...STAFF_APPROVAL_STAGES,
 ] as const;
 
@@ -397,6 +458,52 @@ function lineAnswers(
   };
 }
 
+/** Undefined: no steps. Null: not this page's form. */
+function stepAnswers(
+  form: Readonly<Record<string, string>>,
+  entity: string,
+): StaffApprovalInOrder | null | undefined {
+  const count = form.previewApprovalSteps ?? '0';
+  if (!/^[0-5]$/u.test(count)) return null;
+  if (count === '0') return undefined;
+  const [drawnOf = '', drawn = ''] = (form.previewApprovalStepsOf ?? '').split(
+    '|',
+  );
+  const several =
+    form.previewApprovalSeveral === 'yes'
+      ? { severalByOne: true as const }
+      : {};
+  const names = STAFF_APPROVAL_STEPS.slice(
+    0,
+    drawnOf === entity ? Math.min(Number(drawn), Number(count)) : 0,
+  );
+  const steps = names.map(({ by, beside, stays, prefix }) => ({
+    approver: approverOf(form[by] ?? ''),
+    said: typedCondition(form, prefix),
+    ...(form[beside] === 'yes' && { withPrevious: true as const }),
+    ...(form[stays] === 'yes' && { onlyWhatItReads: true as const }),
+  }));
+  if (
+    names.some(({ by }) => (form[by] ?? '').length > 64) ||
+    steps.some(
+      ({ said }) =>
+        (said.kept?.length ?? 0) > 20_000 ||
+        said.rows.some(
+          (row) =>
+            row.of.length > 600 ||
+            [row.is, row.a, row.b, row.currency].some((v) => v.length > 240),
+        ),
+    )
+  )
+    return null;
+  return {
+    of: entity,
+    steps,
+    ...several,
+    ...(steps.length < Number(count) && { open: Number(count) }),
+  };
+}
+
 /** `1,000.50` is `1000.5`; what is no number stays as it was typed. */
 function plainNumber(typed: string): string {
   const match = /^(\d{1,15}|\d{1,3}(?:,\d{3}){1,4})(?:\.(\d{1,6}))?$/u.exec(
@@ -438,7 +545,9 @@ export function previewApproval(
   const stock = stageAnswers(form);
   const byAmount = amountAnswers(form);
   const byLines = lineAnswers(form);
-  if (stock === null || byAmount === null || byLines === null) return null;
+  const steps = stepAnswers(form, entity);
+  if (stock === null || byAmount === null || byLines === null || steps === null)
+    return null;
   return {
     entity,
     action,
@@ -447,6 +556,7 @@ export function previewApproval(
     requesterMayDecide: required && asker === 'yes',
     ...(required && byAmount && { byAmount }),
     ...(required && byLines && { byLines }),
+    ...(required && steps && { inOrder: steps }),
     ...(required && stock && { stock }),
   };
 }
@@ -487,6 +597,32 @@ const linesKey = ({ byLines }: StaffApprovalChoice, open: readonly number[]) =>
     ],
   );
 
+/** The provider gives back what was typed only with the condition it stores. */
+const stepsKey = ({ inOrder }: StaffApprovalChoice) =>
+  JSON.stringify(
+    inOrder && [
+      inOrder.of,
+      inOrder.severalByOne === true,
+      inOrder.open ?? 0,
+      inOrder.steps.map((step) => [
+        step.approver.kind === 'owner'
+          ? STAFF_APPROVAL_OWNER
+          : step.approver.roleKey,
+        step.withPrevious === true,
+        step.onlyWhatItReads === true,
+        step.said?.match,
+        step.said?.rows.map((row) => [
+          row.of,
+          row.is,
+          row.a,
+          row.b,
+          row.currency,
+        ]),
+        step.said?.kept ?? '',
+      ]),
+    ],
+  );
+
 export function sameApproval(
   a: StaffApprovalChoice,
   b: StaffApprovalChoice,
@@ -500,6 +636,7 @@ export function sameApproval(
     a.requesterMayDecide === b.requesterMayDecide &&
     amountKey(a) === amountKey(b) &&
     linesKey(a, open) === linesKey(b, open) &&
+    stepsKey(a) === stepsKey(b) &&
     JSON.stringify([a.stock?.takeIn, a.stock?.early]) ===
       JSON.stringify([b.stock?.takeIn, b.stock?.early])
   );

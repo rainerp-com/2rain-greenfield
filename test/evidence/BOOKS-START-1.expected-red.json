@@ -5,7 +5,7 @@
     {
       "name": "bs1-answers-without-every-right",
       "claim": "Who lacks one of the rights of a set reads no answer and no amount. The mutant answers them as anybody.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "  IF missing<>'{}' THEN RETURN jsonb_build_object('missing',to_jsonb(missing),'begun',v.run_id IS NOT NULL,'passed',passed); END IF;\n",
       "replacement": "  missing:='{}';\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "bs1-a-step-under-anothers-yes",
       "claim": "A step is done only by the person whose yes it is. The mutant lets anybody with the rights go on under it.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "    IF v.state NOT IN ('agreed','back') OR v.principal_id<>me THEN RAISE EXCEPTION 'readySet.notYourYes'; END IF;\n    SELECT s.one",
       "replacement": "    IF v.state NOT IN ('agreed','back') THEN RAISE EXCEPTION 'readySet.notYourYes'; END IF;\n    SELECT s.one",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "bs1-an-assistant-says-yes",
       "claim": "Neither an AI employee nor a robot ever says yes to a set, whatever rights it holds.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "  IF north_star_internal.is_not_a_person(tn,en,me) THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "bs1-what-is-done-rewritten",
       "claim": "A new yes carries on what is done, all of it and unchanged. The mutant takes a rewritten step.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "        OR EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one=s.one)) THEN\n",
       "replacement": "        OR false AND EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one=s.one)) THEN\n",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "bs1-another-companys-run",
       "claim": "What was filled in and done in one company is not there in another.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "    WHERE (r.tenant_id,r.environment_id,r.company_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),company,wanted)\n      AND",
       "replacement": "    WHERE (r.tenant_id,r.environment_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),wanted)\n      AND",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "bs1-taken-back-in-another-order",
       "claim": "What stands is told in the order it was done, also halfway a taking back. The mutant tells it from the plan as it lies.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "CASE WHEN state='back' THEN -s.at ELSE s.at END",
       "replacement": "s.at",
       "test": {
@@ -201,7 +201,7 @@
     {
       "name": "bs1-a-taking-back-that-never-ends",
       "claim": "Once nothing is left to take back the company may begin again. The mutant keeps the run.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "(v.state<>'back' OR EXISTS",
       "replacement": "(true OR EXISTS",
       "test": {
@@ -270,7 +270,7 @@
     {
       "name": "bs1-used-told-to-anybody",
       "claim": "Only who may set up the accounts learns whether one is used.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "  IF NOT coalesce(north_star_internal.ledger_may(",
       "replacement": "  IF false AND NOT coalesce(north_star_internal.ledger_may(",
       "test": {
@@ -287,7 +287,7 @@
     {
       "name": "bs1-rights-of-the-set-of-today-alone",
       "claim": "Who lacks a right to what was done reads nothing, also when the set was changed since. The mutant asks what its caller names.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "  missing:=north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]'));",
       "replacement": "  missing:=north_star_internal.ready_set_missing(company,needs);",
       "test": {
@@ -321,7 +321,7 @@
     {
       "name": "bs1-named-inside-json",
       "claim": "An account that a repeating journal or a chosen cost way names inside its JSON is in use. The mutant asks only what has a key.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "  SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(tn,en,company);\n  -- A journal that repeats",
       "replacement": "  RETURN NULL;\n  -- A journal that repeats",
       "test": {
@@ -343,7 +343,7 @@
     {
       "name": "bs1-rights-of-before-to-write",
       "claim": "Whoever writes to a run holds every right of what was done before too, whatever the caller leaves out. The mutant asks those of today alone.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "  IF north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]')) IS DISTINCT FROM '{}'::text[] THEN\n    RAISE EXCEPTION 'readySet.notAllowed'; END IF;\n  RETURN v;",
       "replacement": "  RETURN v;",
       "test": {
@@ -360,7 +360,7 @@
     {
       "name": "bs1-first-day-over-an-own-entry",
       "claim": "The first day of the books never moves or goes once the company has an entry of its own, also where its entries come to nothing.",
-      "file": "db/migrations/0415_ready_set_lists.sql",
+      "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "AND coalesce(o.entry_kind,x.entry_kind)<>'opening')\n    OR",
       "replacement": "AND false)\n    OR",
       "test": {
@@ -377,7 +377,7 @@
     {
       "name": "bs1-first-day-by-the-whole-sum",
       "claim": "Openings that were taken back come to nothing on every single day. The mutant adds up all days together.",
-      "file": "db/migrations/0415_ready_set_lists.sql",
+      "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "GROUP BY x.accounting_date,l.account_id",
       "replacement": "GROUP BY l.account_id",
       "test": {
@@ -433,7 +433,7 @@
     {
       "name": "bs1-first-day-over-a-carried-paper",
       "claim": "The first day stays while a paper that was carried in stands, also when two of them come to nothing together.",
-      "file": "db/migrations/0415_ready_set_lists.sql",
+      "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))\n",
       "replacement": "",
       "test": {
@@ -494,7 +494,7 @@
     {
       "name": "bs1-switched-on-without-books",
       "claim": "Without a first day an account can be switched off and nothing else. The mutant lets it be switched on.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "OR args->>'active' = 'no' AND args->>'expectedActive' = 'yes')",
       "replacement": "OR args->>'expectedActive' IS NOT NULL)",
       "test": {
@@ -511,7 +511,7 @@
     {
       "name": "bs1-first-day-over-a-closed-month",
       "claim": "The first day neither moves nor goes once a month is closed.",
-      "file": "db/migrations/0415_ready_set_lists.sql",
+      "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "AND c.closed_through IS NOT NULL)\n      OR",
       "replacement": "AND false)\n      OR",
       "test": {
@@ -533,7 +533,7 @@
     {
       "name": "bs1-first-day-over-a-statement",
       "claim": "The first day neither moves nor goes once a statement of a bank is begun.",
-      "file": "db/migrations/0415_ready_set_lists.sql",
+      "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "AND b.state<>'discarded') THEN",
       "replacement": "AND false) THEN",
       "test": {
@@ -555,7 +555,7 @@
     {
       "name": "bs1-what-is-done-put-away",
       "claim": "A run of which something is done is never put away: it could not be taken back any more.",
-      "file": "db/migrations/0414_ready_sets.sql",
+      "file": "db/migrations/0445_ready_sets.sql",
       "original": "    IF v.state NOT IN ('open','agreed') OR jsonb_array_length(stands)<>0 THEN",
       "replacement": "    IF v.state NOT IN ('open','agreed') THEN",
       "test": {
@@ -641,7 +641,7 @@
     {
       "name": "bs3-back-in-part-is-back",
       "claim": "A list counts as taken back only when nothing of it is left. The mutant takes the end of the job for that, and the papers under balances that stayed go next.",
-      "file": "db/migrations/0415_ready_set_lists.sql",
+      "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "        AND (step#>>'{list,act}'='true' OR b.done=b.total))",
       "replacement": "        )",
       "test": {
@@ -827,7 +827,7 @@
     {
       "name": "bs3-a-second-job-over-the-first",
       "claim": "No new yes comes over a list that is under way. The mutant lets the database take it.",
-      "file": "db/migrations/0415_ready_set_lists.sql",
+      "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "THEN RAISE EXCEPTION 'readySet.listUnderWay'; END IF;",
       "replacement": "THEN RETURN NEW; END IF;",
       "test": {
@@ -838,6 +838,50 @@
           "file": "test/postgres/ready-set-lists-told.test.ts",
           "name": "no new yes while a list is under way",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs3-another-currency-agreed-to",
+      "claim": "A set takes no list in another currency than that of the books: balances have no rate, and what papers come to would be booked at a rate nobody read. The mutant agrees to them, and finds out when their turn comes.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "if (beside) problems.push(beside);",
+      "replacement": "if (beside === '') problems.push(beside);",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "typed balances in another currency",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "a list of balances in another currency",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "papers in another currency",
+          "expected": "200 !== 422"
+        }
+      ]
+    },
+    {
+      "name": "bs3-a-partners-code-unknown",
+      "claim": "A list of a set finds a thing by what the partner in the same row calls it, as the job that brings it in does. The mutant looks by our own names alone, and refuses the list before its yes.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "            const partners = namedIn(cells, at, (column) => found.get(column));\n            const key = `${String(at)}",
+      "replacement": "            const partners = namedIn(cells, at, () => undefined);\n            const key = `${String(at)}",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "a thing by the code of the partner",
+          "expected": "200"
         }
       ]
     }

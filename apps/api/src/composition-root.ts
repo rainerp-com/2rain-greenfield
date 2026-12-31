@@ -52,6 +52,8 @@ import {
 } from '@north-star/postgres-provider/workflow-worker';
 import {
   assistantCompany,
+  liveDoorOver,
+  servedOnPages,
   createSurfaceRuntimeServer,
   fileImportPages,
   mapDisplayOrigins,
@@ -74,6 +76,7 @@ import {
   DISTRIBUTOR_COMPANY_NAME,
   type ComposedApplicationSeedProfile,
 } from '../../../packages/domain/src/app/seed.js';
+import { limitNames } from '../../../packages/postgres-provider/src/ai-limit-names.js';
 import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
 import {
   narrowAcknowledgementToDeclared,
@@ -123,10 +126,14 @@ export interface ComposedApplicationServerOptions {
   readonly assistantModel?: () => Promise<
     ModelAdapter | { unavailable: string }
   >;
+  /** How many runs of the AI this process works on at once; 0 leaves them to
+   * another process. Without it the worker's own number. */
+  readonly assistantRunsAtOnce?: number;
   /**
    * FILL-FROM-FILE-2: what "Fill from file" reads and scans with. No provider
    * reads files yet, so nothing deployed passes it; absent, no form draws the
-   * button and the route does not exist.
+   * button and the route does not exist. BANK-LINES-1: a button that takes a
+   * file reads a PDF or a picture with the same two.
    */
   readonly formFill?: FormFillServices;
 }
@@ -188,12 +195,23 @@ export async function startComposedApplication(
   // TIME-ZONE-DATA-1: refuse to start on zone data older than current IANA
   // data (Node's or PostgreSQL's), with one plain operator sentence.
   await assertZoneDataCurrentAt(options.databaseUrl);
-  const runtime = await openComposedApplicationRuntime(options);
+  const runtime = await openComposedApplicationRuntime({
+    ...options,
+    // TOTALS-RULE-1: this server configures no additional per-query filters,
+    // so a rule may read a total here, as it may on the signed-in server.
+    queryPolicyNarrowing: 'none',
+  });
   // The Customize screen's service opens on first use (CUSTOMIZE), so a
   // server nobody customizes holds no extra connections.
   let customization: ReturnType<typeof openCustomizeService> | undefined;
+  const generalDoor = liveDoorOver(runtime);
+  const doors = () => [...(assistant ? [assistant] : []), generalDoor];
   const customize = async () => {
-    customization ??= openCustomizeService(options).catch((error: unknown) => {
+    customization ??= openCustomizeService({
+      ...options,
+      servesForm: (source) =>
+        servedOnPages(doors()).of(source.sourceId, source) !== undefined,
+    }).catch((error: unknown) => {
       customization = undefined;
       throw error;
     });
@@ -266,6 +284,9 @@ export async function startComposedApplication(
       runs = createAssistantRuns({
         ...shared,
         workerPool: runWorkerPool,
+        ...(options.assistantRunsAtOnce === undefined
+          ? {}
+          : { atOnce: options.assistantRunsAtOnce }),
         cookies: (runtime.localDemoActors ?? []).map(
           ({ key }) => `northstar-demo-actor=${key}`,
         ),
@@ -301,7 +322,11 @@ export async function startComposedApplication(
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
         // The local demo holds no customer's login.
-        { ...options.workflowScheduler, companyCodeHere: true },
+        {
+          ...options.workflowScheduler,
+          companyCodeHere: true,
+          narrowsNoQuery: true,
+        },
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },
@@ -383,6 +408,7 @@ export async function startComposedApplication(
         returnCredit: runtime.returnCredit,
         stockDifferences: runtime.stockDifferences,
         chargesSoFar: runtime.chargesSoFar,
+        priceOfTime: runtime.priceOfTime,
         // TICK-ACT-1: only a design an installer put there has such a button.
         tickRun: runtime.tickRun,
         bulkJobs: runtime.bulkJobs,
@@ -410,6 +436,7 @@ export async function startComposedApplication(
           ...(agentRuns && {
             aiLimits: (view, companyId) =>
               agentRuns.limitsOf(view, companyId).list(),
+            aiLimitNames: (view) => limitNames(view, runtime.ownMoney),
           }),
           ...(runtime.bulkJobs && {
             companyJobs: (view, companyId) =>
@@ -439,10 +466,14 @@ export async function startComposedApplication(
         viewer: runtime.viewer as never,
         openAccounts: runtime.openAccounts as never,
         dueAgain: runtime.dueAgain as never,
+        outsideDoors: runtime.outsideDoors,
+        outsideRecords: runtime.outsideRecords as never,
         heldRoles: runtime.heldRoles as never,
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
         recordCodes: runtime.recordCodes as never,
+        readyBefore: runtime.readyBefore as never,
+        listFiles: runtime.listFiles,
         fileImport: runtime.fileImport,
         pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
@@ -465,7 +496,7 @@ export async function startComposedApplication(
         selectedDemoActor: localDemoActor,
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
-        ...(assistant ? { assistant } : {}),
+        live: doors(),
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),
@@ -595,7 +626,11 @@ export async function openComposedApplicationRuntime(
     | 'documentDemoScanner'
     | 'stagedScanner'
     | 'workflowScheduler'
-  >,
+    | 'formFill'
+  > & {
+    /** Left out it stays unstated: a rule's read of a total fails closed. */
+    readonly queryPolicyNarrowing?: 'none';
+  },
 ): Promise<ComposedApplicationRuntime> {
   let compiledApplication: unknown;
   return createComposedApplicationRuntime({
@@ -632,6 +667,7 @@ export async function openComposedApplicationRuntime(
       },
     },
     databaseUrl: options.databaseUrl,
+    ...(options.formFill && { paperServices: options.formFill }),
     documents: options.stagedScanner
       ? { stagedScanner: options.stagedScanner }
       : options.documentDemoScanner
@@ -640,6 +676,9 @@ export async function openComposedApplicationRuntime(
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     localDemoIdentity: true,
     filePages: fileImportPages,
+    ...(options.queryPolicyNarrowing && {
+      queryPolicyNarrowing: options.queryPolicyNarrowing,
+    }),
     ...(options.workflowScheduler
       ? { localDemoWorkflowApprovals: true as const }
       : {}),
@@ -695,6 +734,10 @@ export async function openCustomizeService(
     | 'draftingProvider'
     | 'starters'
   > & {
+    /** CHAT-BLOCK-1: which sources this server's pages show by their form. */
+    readonly servesForm?: Parameters<
+      typeof openCustomizationService
+    >[0]['servesForm'];
     /**
      * The isolated compile's wall-clock bound. The live eval raises it on a
      * loaded host so a slow machine is not scored as a failed draft; the app
@@ -730,6 +773,7 @@ export async function openCustomizeService(
         unknown
       >);
   return openCustomizationService({
+    ...(options.servesForm && { servesForm: options.servesForm }),
     acknowledgement: servedAcknowledgement(
       authoredPath,
       String((firstPartyAuthored.package as Record<string, unknown>).packageId),

@@ -2,6 +2,7 @@ import { recordReadQuery } from '../../canonical-model/src/record-read-query.js'
 import {
   copiesFromFields,
   releaseDesign,
+  type FieldCopy,
 } from '../../canonical-model/src/design-writes.js';
 import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
 import {
@@ -11,7 +12,10 @@ import {
   startingValues,
   type CompiledStartingValue,
 } from '../../canonical-model/src/starting-value-schema.js';
-import { namesField } from '../../canonical-model/src/item-costs.js';
+import {
+  AGREED_PRICE_TYPES as PRICE_LISTS,
+  namesField,
+} from '../../canonical-model/src/item-costs.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';
 import {
   holdsReads,
@@ -30,6 +34,7 @@ import {
 } from './role-reads.js';
 import type {
   CurrentPolicyGateway,
+  FormerCopy,
   FormerStart,
   RequestRuntimeView,
 } from './request-runtime-view.js';
@@ -50,13 +55,6 @@ import type { SemanticRecordDto } from './semantic-query-gateway.js';
  * Orders are not covered: whoever reads an order reads its prices.
  */
 
-/** The record types whose reads together show what each customer pays. */
-const PRICE_LISTS = [
-  ':entity.price_list',
-  ':entity.price_list_entry',
-  ':entity.price_list_assignment',
-] as const;
-
 type Rows = readonly Readonly<Record<string, unknown>>[];
 const rowsAt = (payload: unknown, key: string): Rows => {
   const rows =
@@ -68,12 +66,15 @@ const rowsAt = (payload: unknown, key: string): Rows => {
 
 /**
  * LOOKUP-KEEP-1 (review B2): what the guarded fields of a view are worked out
- * from: its release, and the rules of releases that were live before it.
+ * from: its release, and the rules and copies of releases live before it.
  */
 const keyOf = (view: RequestRuntimeView): object | null => {
   const payload = view.projections.query.payload;
   return (
+    // One list of these is made for each release that is loaded.
+    view.formerUnread ??
     view.formerStarts ??
+    view.formerCopies ??
     (typeof payload === 'object' && payload !== null ? payload : null)
   );
 };
@@ -125,9 +126,13 @@ export function agreedPriceFieldIds(
       .map((b) => String(b.fieldId)),
   );
   // An older release may not know the price a value was made of.
-  for (const { prices } of view.formerStarts ?? [])
+  for (const { prices } of [
+    ...(view.formerStarts ?? []),
+    ...(view.formerCopies ?? []),
+  ])
     for (const price of prices)
       if (shared.has(price.entityId)) found.add(price.fieldId);
+  if (found.size > 0) unread(view).forEach((id) => found.add(id));
   // A price the company shows to a role is shown with an agreed price in it.
   if (found.size > 0)
     followed(
@@ -173,10 +178,11 @@ function costFieldIds(
   if (before) return before;
   const costs = itemCostFieldIds(view);
   const started = new Set(
-    [...startedValues(view, shown), ...copiesOf(view)]
+    [...startedValues(view, shown), ...copiesOf(view), ...formerOf(view)]
       .filter(({ from }) => namesField(from, costs))
       .map(({ fieldId }) => fieldId),
   );
+  if (costs.size > 0) unread(view).forEach((id) => started.add(id));
   let found = costs;
   if (started.size > 0) {
     followed(started, workedOut(view, shown));
@@ -256,7 +262,9 @@ export function markUpsOf(
  * values started from another record or were copied onto them. The binder
  * refuses every such total beside a guarded amount itself.
  */
-function totalsOnRead(view: RequestRuntimeView): WorkedOut {
+function totalsOnRead(
+  view: Pick<RequestRuntimeView, 'projections'>,
+): WorkedOut {
   return rowsAt(view.projections.query.payload, 'queries').flatMap((query) => [
     ...rowsAt(query, 'rollups').map((total) => ({
       fieldId: String(total.fieldId),
@@ -279,12 +287,35 @@ export function workedOut(
   view: RequestRuntimeView,
   prices = NOTHING_SHOWN,
 ): WorkedOut {
-  const shown = view.projections.formulaRule?.payload;
   const started = startedValues(view, prices);
-  const copies = copiesOf(view);
+  const copies = [...copiesOf(view), ...formerOf(view)];
   return [
     ...started,
     ...(started.length || copies.length ? totalsOnRead(view) : []),
+    ...copies,
+    ...formulasOf(view),
+  ];
+}
+
+/** COST-LATER-1: what a release live before copied, or worked out. */
+const formerOf = (view: RequestRuntimeView): WorkedOut =>
+  view.formerCopies ?? [];
+
+/** Those that may hold a copy nobody has read of yet: withheld, never shown. */
+const unread = (view: RequestRuntimeView): readonly string[] =>
+  (view.formerUnread ?? []).map(({ fieldId }) => fieldId);
+
+/** The fields this release itself works out, stored, shown or added up. */
+export const workedOutToday = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+): ReadonlySet<string> =>
+  new Set(
+    [...totalsOnRead(view), ...formulasOf(view)].map(({ fieldId }) => fieldId),
+  );
+
+function formulasOf(view: Pick<RequestRuntimeView, 'projections'>): WorkedOut {
+  const shown = view.projections.formulaRule?.payload;
+  return [
     ...rowsAt(view.projections.operation.payload, 'operations').flatMap(
       (operation) =>
         rowsAt(operation.inputContract, 'derivedFields').map((field) => ({
@@ -293,7 +324,6 @@ export function workedOut(
           from: [field.expression, field.pricing ?? null, field.totals ?? null],
         })),
     ),
-    ...copies,
     ...(typeof shown === 'object' &&
     shown !== null &&
     Object.hasOwn(shown, 'calculatedFields')
@@ -341,15 +371,23 @@ function copiesOf(view: RequestRuntimeView): WorkedOut {
           (effect as { entity?: { targetId?: string } }).entity?.targetId,
       ),
   ]);
-  return copiesFromFields(releaseDesign(view.projections))
-    .filter(
-      ({ to, on, charged, amounts }) =>
-        !charged &&
-        (amounts || !invoices.has(on)) &&
-        to.includes(':field.custom_'),
-    )
-    .map(({ to, from }) => ({ fieldId: to, from }));
+  return copiesFollowed(releaseDesign(view.projections), invoices).map(
+    ({ to, from }) => ({ fieldId: to, from }),
+  );
 }
+
+/** The copies of a design that tell what they came from, by the rule above;
+ * `invoices` are its bills and the lines of one. */
+export const copiesFollowed = (
+  design: unknown,
+  invoices: ReadonlySet<string | undefined>,
+): readonly FieldCopy[] =>
+  copiesFromFields(design).filter(
+    ({ to, on, charged, amounts }) =>
+      !charged &&
+      (amounts || !invoices.has(on)) &&
+      to.includes(':field.custom_'),
+  );
 
 /**
  * Whether the person may read the price lists, their prices and who they are
@@ -389,6 +427,29 @@ export function guardedFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
   return prices.size || evidence.length || roles.size
     ? new Set([...costs, ...prices, ...evidence, ...roles])
     : costs;
+}
+
+/**
+ * COST-LATER-1: the copies of releases live before for which alone a field is
+ * still withheld, so that Customize can say why, and what a company may do.
+ */
+export function heldByFormerCopy(
+  view: RequestRuntimeView,
+): readonly FormerCopy[] {
+  const { formerCopies = [], formerStarts, formerUnread, ...today } = view;
+  if (!formerCopies.length) return [];
+  const now = guardedFieldIds(view);
+  // Lists of its own (`keyOf`): else this is answered from what is remembered
+  // of the view with its copies, or remembered for it.
+  const without = guardedFieldIds({
+    ...today,
+    formerStarts: [...(formerStarts ?? [])],
+    ...(formerUnread ? { formerUnread: [...formerUnread] } : {}),
+  });
+  return formerCopies.filter(
+    ({ fieldId, from }) =>
+      now.has(fieldId) && !without.has(fieldId) && namesField(from, now),
+  );
 }
 
 /** What says where a value came from, and what it was then. */

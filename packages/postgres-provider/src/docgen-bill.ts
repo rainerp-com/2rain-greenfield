@@ -2547,9 +2547,11 @@ export async function executeBill(
       if (taken) {
         // Lines this button never bills, on every press: another button
         // cannot bill them either (the line table is billed one way).
-        const stocked = await taken.stocked(client, [
-          ...new Set(read.lines.flatMap((l) => l.cells.item ?? [])),
-        ]);
+        const stocked = await taken.stocked(
+          client,
+          company,
+          read.lines.map((line) => line.record_id),
+        );
         const out = new Set(
           takenUnits
             .filter((u) => compareDecimal(u.out, '0') > 0)
@@ -2558,7 +2560,7 @@ export async function executeBill(
         for (const line of read.lines)
           if (
             !read.unchosen.has(line.record_id) &&
-            !stocked.has(line.cells.item ?? '') &&
+            !stocked.has(line.record_id) &&
             !out.has(line.record_id) &&
             !leftOut.has(line.record_id) &&
             (await otherBill(line.record_id)) === undefined

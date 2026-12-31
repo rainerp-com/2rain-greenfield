@@ -5,6 +5,12 @@ import type {
   TaxReportFigure,
   TaxReportGateway,
 } from '../../../packages/postgres-provider/src/tax-report.js';
+import {
+  dayCell,
+  figureCell,
+  fileText,
+  type FileCell,
+} from '../../../packages/runtime/src/excel-file.js';
 import { csvSheet } from './list-declaration.js';
 import { groupedAmount, zeroAmount } from './open-accounts.js';
 
@@ -71,6 +77,22 @@ export const TAX_COUNTING = {
     'Whether tax to claim back that was entered by hand, without a bill, belongs in the difference. Here it stands beside it.',
   ],
 } as const;
+/** CURRENCY-1: one more question, only where the report holds a second currency. */
+export const countingPoints = (
+  report: Pick<TaxReport, 'sales' | 'taxes'>,
+): readonly string[] => {
+  const held = [
+    ...new Set(
+      [...report.sales, ...report.taxes].map(({ currency }) => currency),
+    ),
+  ].sort();
+  return held.length > 1
+    ? [
+        ...TAX_COUNTING.points,
+        `What sales in another currency are worth on the return. Here ${held.join(' and ')} stand apart, each in its own money, and are never added up.`,
+      ]
+    : TAX_COUNTING.points;
+};
 export const TAX_HAND_NOTE =
   'Entries by hand and tax brought over are not in these figures or in the difference; they stand below, by account. Only tax to claim back that was entered by hand has a column here, beside the difference.';
 export const bareNote = (count: number) =>
@@ -97,7 +119,7 @@ export interface TaxReportAsk {
   readonly through: string | null;
   readonly behind: TaxReportFigure | null;
   readonly page: number;
-  readonly output: 'page' | 'print' | 'csv';
+  readonly output: 'page' | 'print' | 'csv' | 'xlsx';
 }
 const NAMES = [
   TAX_REPORT_PARAMETER,
@@ -143,7 +165,12 @@ export function readTaxReportAsk(url: URL): TaxReportAsk | null {
   const output = one('output') ?? 'page';
   if (
     !/^[1-9]\d{0,3}$/u.test(page) ||
-    !(output === 'page' || output === 'print' || output === 'csv')
+    !(
+      output === 'page' ||
+      output === 'print' ||
+      output === 'csv' ||
+      output === 'xlsx'
+    )
   )
     return null;
   return {
@@ -229,22 +256,27 @@ const UNPOSTED: Readonly<Record<string, string>> = {
 };
 export const unpostedWords = (reason: string) => UNPOSTED[reason] ?? reason;
 
+/** The same as a CSV carries it. */
+export const taxReportCsv = (
+  ...args: Parameters<typeof taxReportRows>
+): string => csvSheet(taxReportRows(...args).map((row) => row.map(fileText)));
+
 /** The whole report, or the rows behind one figure, as the page shows it. */
-export function taxReportCsv(
+export function taxReportRows(
   report: TaxReport,
   company: string,
   typeName: (type: string) => string,
   behind: TaxReportFigure | null,
-): string {
+): FileCell[][] {
   const { from, through } = report.meta;
   const name = (document: TaxReport['broken'][number]['document']) =>
     document
       ? `${typeName(document.type)} ${document.number ?? ''}`.trim()
       : 'A document you may not open';
-  const head = [
+  const head: FileCell[][] = [
     [TAX_REPORT_TITLE, company],
-    ['From', from],
-    ['Through', through],
+    ['From', dayCell(from)],
+    ['Through', dayCell(through)],
     [madeAt(report)],
     [
       'Agrees with the books',
@@ -259,7 +291,7 @@ export function taxReportCsv(
         [TIE_WARNING],
         ...leftOver.map((row) => [leftOverSentence(row)]),
         ...report.broken.map((row) => [
-          row.day,
+          dayCell(row.day),
           brokenSentence(row, name(row.document)),
         ]),
         ...(report.brokenCount > report.broken.length
@@ -272,10 +304,10 @@ export function taxReportCsv(
         [],
         ['Older than the books', earlyNote(report.meta.booksStart)],
         ...report.early.map((row) => [
-          row.day,
+          dayCell(row.day),
           name(row.document),
           row.currency,
-          row.stored,
+          figureCell(row.stored, row.currency),
         ]),
         ...(report.earlyCount > report.early.length
           ? [[`And ${String(report.earlyCount - report.early.length)} more`]]
@@ -286,7 +318,7 @@ export function taxReportCsv(
     [],
     [TAX_COUNTING.title],
     [TAX_COUNTING.lead],
-    ...TAX_COUNTING.points.map((point) => [point]),
+    ...countingPoints(report).map((point) => [point]),
     ['Nothing is filed from here.'],
   ];
   const { unposted } = report;
@@ -294,7 +326,7 @@ export function taxReportCsv(
     ? unposted.counts.reduce((sum, row) => sum + row.count, 0)
     : 0;
   if (behind && report.behind)
-    return csvSheet([
+    return [
       ...head,
       ['Figure', TAX_FIGURE_WORDS[behind.figure]],
       [
@@ -312,18 +344,25 @@ export function taxReportCsv(
       [],
       ['Date', 'Entry', 'Document', 'What', 'Currency', 'Amount'],
       ...report.behind.rows.map((row) => [
-        row.day,
+        dayCell(row.day),
         row.entry ?? '',
         row.document || row.source ? name(row.document) : 'Journal entry',
         originWords(row),
         behind.currency,
-        row.amount,
+        figureCell(row.amount, behind.currency),
       ]),
-      ['Total', '', '', '', behind.currency, report.behind.sum],
+      [
+        'Total',
+        '',
+        '',
+        '',
+        behind.currency,
+        figureCell(report.behind.sum, behind.currency),
+      ],
       ...broken,
       ...counting,
-    ]);
-  return csvSheet([
+    ];
+  return [
     ...head,
     [],
     [
@@ -336,7 +375,7 @@ export function taxReportCsv(
       row.currency,
       taxReportName(row),
       row.place ?? '',
-      ...TAX_COLUMNS.map((column) => row[column]),
+      ...TAX_COLUMNS.map((column) => figureCell(row[column], row.currency)),
     ]),
     [],
     [TAX_HAND_NOTE],
@@ -346,7 +385,7 @@ export function taxReportCsv(
       ...TAX_SALES_ROWS.map((figure) => [
         row.currency,
         TAX_FIGURE_WORDS[figure],
-        row[figure],
+        figureCell(row[figure], row.currency),
       ]),
       ...(row.bareCount ? [[row.currency, bareNote(row.bareCount)]] : []),
     ]),
@@ -362,8 +401,10 @@ export function taxReportCsv(
       row.currency,
       row.code,
       row.label,
-      ...TAX_ACCOUNT_COLUMNS.map((column) => row[column]),
-      row.difference,
+      ...TAX_ACCOUNT_COLUMNS.map((column) =>
+        figureCell(row[column], row.currency),
+      ),
+      figureCell(row.difference, row.currency),
     ]),
     ...broken,
     ...early,
@@ -373,11 +414,11 @@ export function taxReportCsv(
       ? [
           ...unposted.counts.map((row) => [
             row.currency ?? 'No currency',
-            String(row.count),
+            figureCell(String(row.count)),
             unpostedWords(row.reason),
           ]),
           ...unposted.rows.map((row) => [
-            row.day ?? '',
+            dayCell(row.day),
             name(row.document),
             row.currency ?? 'No currency',
             unpostedWords(row.reason),
@@ -389,7 +430,7 @@ export function taxReportCsv(
         ]
       : [['Could not be counted']]),
     ...counting,
-  ]);
+  ];
 }
 
 export const originWords = (row: {

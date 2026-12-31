@@ -5,6 +5,10 @@
 import { tellsProblem } from '../../../canonical-model/src/notice-source.js';
 import { LIST_FILE_ROWS } from '../../../canonical-model/src/list-file.js';
 import {
+  fileActOf,
+  layoutProblem,
+} from '../../../canonical-model/src/file-layout.js';
+import {
   CONTEXT_OPERAND_IDS,
   linkedListQueryId,
   type LinkedViewFilter,
@@ -320,6 +324,43 @@ export const saysWhichCompany = (query: Json): boolean =>
   query.lifecycle !== 'retired' &&
   (query.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne';
 
+/** The query of the page of a list over a source: it only says in which company
+ * the page is. One that the source rests on; START-1: an engine that asks its own
+ * rights for each row rests on none, and then any list of ours says it, and is
+ * asked for nothing else. */
+export function sourcePageQuery(
+  source: {
+    readonly parts: readonly {
+      readonly rests: { readonly queryIds: readonly string[] };
+    }[];
+    /** ASK-PERSON-1: the lists by which such a page can say it. */
+    readonly companyBy?: readonly string[];
+  },
+  queries: readonly Json[],
+): string | undefined {
+  const byId = new Map(queries.map((one) => [String(one.queryId), one]));
+  const rests = [
+    ...source.parts.flatMap((part) => part.rests.queryIds),
+    ...(source.companyBy ?? []),
+  ];
+  return (
+    rests.length
+      ? rests
+      : queries
+          .filter(
+            (one) =>
+              one.queryType === 'list' &&
+              one.lifecycle !== 'retired' &&
+              !String(one.queryId).includes(':query.custom_'),
+          )
+          .map((one) => String(one.queryId))
+          .sort()
+  ).find((id) => {
+    const query = byId.get(id);
+    return query !== undefined && saysWhichCompany(query);
+  });
+}
+
 /** What a view may add up. */
 export const ADDS =
   'Add up only columns this view shows and that can be added up.';
@@ -423,6 +464,52 @@ function sourceListPage(
   if (prior) surfaces[surfaces.indexOf(prior)] = surface;
   else push(authored, 'surfaces', surface);
   return { surface };
+}
+
+const NUMBERS: ReadonlySet<unknown> = new Set([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
+/** PAY-FILE-1: why the file of this view cannot be written as it asks. */
+function fileProblem(
+  authored: Json,
+  patch: Extract<CustomizationPatch, { kind: 'saveListView' }>,
+  shown: readonly string[],
+  columns: ReadonlyMap<string, Json>,
+  of: { readonly overSource: boolean; readonly entityId: string },
+): string | null {
+  if (!patch.fileLayout && !patch.fileOnce) return null;
+  if (!patch.fileDates)
+    return 'Say how the file writes a day; without it the view is no file.';
+  if (patch.fileOnce && of.overSource)
+    return 'Only records can be kept to one file. The rows of this list are worked out anew each time, so its files are not kept.';
+  if (patch.fileOnce && !fileActOf(authored, of.entityId))
+    return 'Nobody can change or post these records, so nobody could make a file of them that is kept.';
+  if (!patch.fileLayout) return null;
+  const kinds = new Map(
+    list(authored, 'fields').map((field) => [
+      field.fieldId,
+      (field.fieldType as Json | undefined)?.kind,
+    ]),
+  );
+  return layoutProblem(
+    patch.fileLayout,
+    shown.map((id) => {
+      const column = columns.get(id);
+      return {
+        columnId: id,
+        label: String(column?.label ?? id),
+        // What an engine works out says itself what it is, when it is written.
+        number:
+          of.overSource ||
+          column?.figure === true ||
+          NUMBERS.has(kinds.get(column?.field)),
+      };
+    }),
+    patch.fileOnce === true,
+  );
 }
 
 export function saveListView(
@@ -643,6 +730,11 @@ export function saveListView(
     : null;
   if (compared && 'refusal' in compared) return compared.refusal;
 
+  const wrongFile = fileProblem(authored, patch, shown, columns, {
+    overSource,
+    entityId: String((query?.sourceEntity as Json | undefined)?.targetId ?? ''),
+  });
+  if (wrongFile) return refusal('CUSTOMIZE_LIST_VIEW_INVALID', wrongFile);
   // BILL-CONTROL-1: only that view is downloaded; the list reads that many.
   if (patch.fileDates && !overSource)
     query!.exportMaximumResultCount ??= LIST_FILE_ROWS;
@@ -703,7 +795,13 @@ export function saveListView(
     ...(compared && { conditions: compared.conditions }),
     ...(patch.totals && { totals: patch.totals }),
     ...(patch.tells !== undefined && { tells: patch.tells }),
-    ...(patch.fileDates && { file: { dates: patch.fileDates } }),
+    ...(patch.fileDates && {
+      file: {
+        dates: patch.fileDates,
+        ...(patch.fileLayout && { layout: patch.fileLayout }),
+        ...(patch.fileOnce && { once: patch.fileOnce }),
+      },
+    }),
     layout: { columns: shown, sort },
   };
   const telling = tellsProblem(view as never, overSource);

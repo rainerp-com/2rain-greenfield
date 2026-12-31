@@ -29,6 +29,7 @@ import {
 
 const NOT_USABLE = {
   expired: 'expired',
+  held: 'on hold',
   kept: 'kept for something else',
   gone: 'not here any more',
 } as const;
@@ -131,7 +132,7 @@ export function toTakeRows(
         item.lines.map((line) =>
           row(line.record, {
             [C.takes]: 'goods',
-            [C.itemName]: item.what,
+            [C.title]: item.what,
             [C.unit]: item.unit,
             [C.there]:
               item.there === null
@@ -147,7 +148,7 @@ export function toTakeRows(
       ...group.units.map((unit) =>
         row(unit.record, {
           [C.takes]: 'unit',
-          [C.itemName]: unit.what,
+          [C.title]: unit.what,
           [C.unit]: null,
           [C.there]: 'booked',
           [C.needed]: unit.take,

@@ -3,11 +3,14 @@ import {
   whereButton,
 } from '../../canonical-model/src/button-words.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { nothingSaysCosts } from '../../runtime/src/item-costs.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { goodsMarkColumns } from './result-marks.js';
 import { randomUUID } from 'node:crypto';
 
-import type { Pool } from 'pg';
+import { escapeIdentifier, type Pool } from 'pg';
+
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 
 import {
   parseStockDifferenceInput,
@@ -20,10 +23,11 @@ import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
 } from '../../runtime/src/request-runtime-view.js';
-import type {
-  RegisteredCapabilityOperationExecutionRequest,
-  TaskStepPreview,
-  TaskStepPreviewRequest,
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredCapabilityOperationExecutionRequest,
+  type TaskStepPreview,
+  type TaskStepPreviewRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -32,11 +36,13 @@ import {
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { approvalRequired } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { linesTakenOutWords } from './count-lines-out.js';
 import { getOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { stockInBooks } from './record-merge-carry.js';
 import { reservedFor, reservedForWords } from './reserved-unit-refusal.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { LEDGER_STOCK_SETUP_CAPABILITY_ID } from './stock-setup-review.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 
 /**
@@ -95,7 +101,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   'stockDifference.currencies':
     'The products on this document are kept in different currencies, and one entry has one currency. Nothing was posted and stock did not change. Use one document for each currency.',
   'stockDifference.costRight':
-    'Something was found that has no known cost, and only a person who may see what items cost can state one. Nothing was posted and stock did not change. Ask somebody with that right to post this.',
+    'Something was found that has no known cost, and only a person who may see what items cost can state one. Nothing was posted and stock did not change. Ask somebody with that right to post this. While no record type brings goods in at a cost, only the owner can, and after such a type was taken out only an owner who could read it.',
   'stockDifference.leftSince':
     'Stock that was found on this count has left since, so the count cannot be reversed. Nothing was changed. Count these products again instead.',
   'stockOpening.notOpen':
@@ -155,6 +161,48 @@ const inBooks = (
     withModuleRuntimeRole(client, () => stockInBooks(client, company)),
   );
 export const companyKeepsStockInBooks = inBooks;
+
+const FIRST_STOCK =
+  "Do you want this company's stock in the books? Choose the two accounts first; after the first count it is no longer possible.";
+
+/** FIRST-STOCK-1: said once, before the first stock of a company comes in outside
+ * its books. Null: it is in them, something moved here already, or the design
+ * has no task that chooses the accounts. */
+export async function firstStockWords(
+  context: PostgresCapabilityOperationExecutorContext,
+  request: Pick<TaskStepPreviewRequest, 'context' | 'view'>,
+  storage: StorageTargetPayloadV1,
+  company: string,
+): Promise<string | null> {
+  const movement = storage.entities.find((e) => e.factStorage);
+  if (
+    !movement ||
+    !parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    ).some(
+      (operation) =>
+        operation.lifecycle === 'active' &&
+        operation.effect.kind === 'registeredCapabilityEffect' &&
+        operation.effect.capability.targetId ===
+          LEDGER_STOCK_SETUP_CAPABILITY_ID,
+    )
+  )
+    return null;
+  return withTrustedRequestTransaction(
+    context.pool,
+    request.context,
+    (client) =>
+      withModuleRuntimeRole(client, async () => {
+        if (await stockInBooks(client, company)) return null;
+        const { rows } = await client.query<{ moved: boolean }>(
+          `SELECT EXISTS (SELECT FROM north_star_module.${escapeIdentifier(movement.physicalTableName)}
+             WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)) AS moved`,
+          [request.context.tenantId, request.context.environmentId, company],
+        );
+        return rows[0]!.moved ? null : FIRST_STOCK;
+      }),
+  );
+}
 
 /** MOVE-IN-1: the instant a count of opening stock is booked at, or null when
  * it is none: outside the books, or not opened here. `source`: the count that
@@ -441,7 +489,11 @@ export async function previewDifference(
       if (!preview.mayState)
         return {
           kind: 'refused',
-          message: `${asked.map((l) => `Line ${l.number}, ${label(l)}, ${wants}.`).join(' ')} Only a person who may see what items cost can state one: ask somebody with that right to post this. Until then it waits. Nothing was posted and stock did not change.`,
+          message: `${asked.map((l) => `Line ${l.number}, ${label(l)}, ${wants}.`).join(' ')} ${
+            nothingSaysCosts(request.view)
+              ? 'No record type brings goods in at a cost now, so only the owner can state one, and after such a type was taken out only an owner who could read it. Until then'
+              : 'Only a person who may see what items cost can state one: ask somebody with that right to post this. Until then'
+          } it waits. Nothing was posted and stock did not change.`,
         };
       const asks = asked.map((l) => ({
         id: l.id,
@@ -613,19 +665,26 @@ export const placeNames = namesOf('location', 'place');
 
 /**
  * What a posted count or stock document booked, for its own page: sentences,
- * and none outside the books. The entry, the amounts and a cost somebody
+ * and none of the books outside them. A count says too what was taken out of it. The entry, the amounts and a cost somebody
  * stated only for a person who may read what items cost.
  */
 export function stockDifferenceRead(
   pool: Pool,
   queryGateway: PostgresCapabilityOperationExecutorContext['queryGateway'],
 ) {
-  return async (
+  type Page = readonly [
     view: TaskStepPreviewRequest['view'],
     company: string,
     entityId: string,
     recordId: string,
-  ): Promise<readonly string[]> => {
+  ];
+  return async (...page: Page): Promise<readonly string[]> => [
+    ...(await booking(...page)),
+    ...(await linesTakenOutWords(pool, queryGateway, ...page)),
+  ];
+  async function booking(
+    ...[view, company, entityId, recordId]: Page
+  ): Promise<readonly string[]> {
     const booked = await withTrustedRequestTransaction(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -689,5 +748,5 @@ export function stockDifferenceRead(
         : `It was posted on ${booked.bookedOn}${counted}, and there was nothing to book.`,
       ...lines,
     ];
-  };
+  }
 }

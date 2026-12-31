@@ -18,6 +18,7 @@ import {
   MAX_LINKED_HERE,
   partsReads,
   type FactCatalogs,
+  type CompiledFact,
   type FactRead,
 } from '../../canonical-model/src/record-fact.js';
 import { showsText } from '../../canonical-model/src/given-text.js';
@@ -34,7 +35,9 @@ import { readTakePosition } from './line-stock-draft.js';
 import { partsOutFact } from './parts-out.js';
 import { creditLimitFact } from './credit-limit-fact.js';
 import { billsPaidFact } from './bills-paid-fact.js';
+import { listEmptyFact } from './ready-before.js';
 import { noOtherFact } from './same-record.js';
+import { fieldChangedFact } from './field-changed.js';
 import { linkedActiveFact, linksAgreeFact } from './linked-record-facts.js';
 
 /** One live booking of a record as the thing booked (migration 0263). */
@@ -228,7 +231,7 @@ export interface Asked<C> {
   readonly condition: C;
   readonly names: ConditionNames;
 }
-type Kind = CompiledMoveCondition['kind'];
+type Kind = CompiledFact['kind'];
 /**
  * FACTS-1: what stands in the way, as a value, so that a page can show it
  * without reading the sentence. It holds what the sentence may tell this
@@ -266,7 +269,7 @@ export const hidden = (sentence: string): FactAnswer => ({
 });
 /** Null when the fact holds. */
 type Answer<K extends Kind> = (
-  asked: Asked<Extract<CompiledMoveCondition, { kind: K }>>,
+  asked: Asked<Extract<CompiledFact, { kind: K }>>,
 ) => Promise<FactAnswer | null>;
 
 /** The compiled catalogs of a request, as `record-fact.ts` reads them. */
@@ -394,6 +397,71 @@ const hasLineFact: Answer<'hasLine'> = async ({
     may,
   );
   return may ? tells(sentence, condition.lineEntityId, 0) : hidden(sentence);
+};
+
+/** BANK-MATCH-1: whether the bank showed what the linked records booked, as the ledger keeps it. */
+const bankMatchedFact: Answer<'bankMatched'> = async ({
+  client,
+  storage,
+  given,
+  condition,
+  names,
+}) => {
+  const link = storage.relations.find(
+    (one) => one.relationId === condition.relationId,
+  );
+  const own = storage.entities.find((one) => one.entityId === given.entityId);
+  const other = storage.entities.find(
+    (one) => one.entityId === condition.entityId,
+  );
+  if (!link || !own || !other?.legalEntity)
+    throw new Error(`move condition ${condition.relationId} has no storage`);
+  const column = q(link.relationColumn.physicalName);
+  const { over } = condition;
+  const stage = other.columns.find(
+    (one) => one.canonicalFieldId === over?.stateFieldId,
+  );
+  if (over && !stage)
+    throw new Error(`move condition ${condition.relationId} has no storage`);
+  // Its books are those of its own company.
+  const { rows } = await client.query<{
+    stands: 'matched' | 'waits' | 'void' | 'none';
+    stage: string | null;
+  }>(
+    `SELECT north_star_internal.bank_record_matched(o.${q(other.legalEntity.column)}, $2, o.${q(other.recordIdentity.column)}) AS stands,
+            ${stage ? `o.${q(stage.physicalName)}::text` : 'NULL::text'} AS stage
+       FROM north_star_module.${q(other.physicalTableName)} o
+      WHERE o.tenant_id = north_star_internal.trusted_tenant_id()
+        AND o.environment_id = north_star_internal.trusted_environment_id()
+        AND ${
+          condition.here
+            ? `o.${column} = $1 AND o.${q(other.archive.archivedAtColumn)} IS NULL`
+            : `o.${q(other.recordIdentity.column)} = (SELECT s.${column} FROM north_star_module.${q(own.physicalTableName)} s
+                 WHERE s.tenant_id = o.tenant_id AND s.environment_id = o.environment_id AND s.${q(own.recordIdentity.column)} = $1)`
+        }`,
+    [given.recordId, condition.entityId],
+  );
+  // One that was made void and never matched is no money the bank could show; nor is one with
+  // nothing in the books that no action leads back to posting: cancelled for good.
+  const linked = rows.filter(
+    ({ stands, stage }) =>
+      stands !== 'void' &&
+      !(stands === 'none' && stage && over?.stateIds.includes(stage)),
+  );
+  const open = linked.filter(({ stands }) => stands !== 'matched').length;
+  if (linked.length && !open) return null;
+  const may = names.mayRead(condition.readQueryId);
+  const sentence = MOVE_CONDITION_SENTENCES.notMatched(
+    given.subject,
+    condition.label,
+    linked.length,
+    open,
+    // How many there are is not told to who sees only their own.
+    may && !names.onlyTheirs(condition.entityId),
+  );
+  return may && !names.onlyTheirs(condition.entityId)
+    ? tells(sentence, condition.entityId, open)
+    : hidden(sentence);
 };
 
 /** GREEN-TAG-1: lines whose parts were asked for and not taken, or taken and
@@ -1015,7 +1083,11 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   countedInFull: countedFact,
   textGiven: textFact,
   hasLine: hasLineFact,
+  bankMatched: bankMatchedFact,
   noOther: (asked) => noOtherFact(asked),
+  // CLOSE-LIST-1.
+  listEmpty: (asked) => listEmptyFact(asked),
+  unchangedFor: (asked) => fieldChangedFact(asked),
   partsBack: partsOutFact,
   partsBilled: partsOutFact,
   creditLimit: creditLimitFact,

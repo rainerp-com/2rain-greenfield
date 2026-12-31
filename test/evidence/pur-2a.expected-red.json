@@ -75,8 +75,8 @@
       "name": "source-line-companion-column-never-written",
       "claim": "Line-level companion identity is written per source line, not implied by the header. Writing null instead still satisfies the update's own row count -- the guard is `IS NULL` and the row stays null -- so only the read-back catches it. This is the vacuity vector where a write reports success and the fact does not hold. `NULLIF($5, $5)` keeps the bound parameter referenced, for the reason recorded on `source-companion-column-never-written`.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "          SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} = $5::uuid",
-      "replacement": "          SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} = NULLIF($5::uuid, $5::uuid)",
+      "original": "($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid,\n",
+      "replacement": "NULLIF(($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid, ($5::jsonb ->> ${quoted(binding.stockCountLine.recordIdColumn)}::text)::uuid),\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -193,8 +193,8 @@
       "name": "companion-line-created-at-a-derived-revision",
       "claim": "A companion LINE is a create, so it carries the compiled optimistic-revision contract's `initialValue: '1'` written explicitly by the kernel -- the same rule the header follows. Round 2 found the header writing its revision while the line relied silently on the column default, so the create invariant was never certified for lines even though it held by accident. This mutation writes a source-derived revision instead, which is what the header did before round 1 corrected it.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "      line.transactionLineId,\n      companionInitialRevision,",
-      "replacement": "      line.transactionLineId,\n      command.sourceRevision + 1,",
+      "original": "[binding.transactionLine.revisionColumn]: companionInitialRevision,",
+      "replacement": "[binding.transactionLine.revisionColumn]: command.sourceRevision + 1,",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -216,8 +216,8 @@
       "name": "source-line-revision-does-not-advance",
       "claim": "Writing the derived companion relation MUTATES the source stock-count line, so its optimistic revision must advance. Round 2 found the relation being written while the revision stood still, which makes the mutation invisible to optimistic concurrency: `stock_count_line` receives ordinary generated operations, and a later one holding a pre-posting expected revision could not tell that posting had changed the row. This mutation restores that behaviour. NARROWED ON REVIEW: the kill is observed at the writer's IMMEDIATE `RETURNING` guard, which throws before `assertCompanionIdentitiesPersisted` is ever called, so this entry holds THAT guard and nothing else. An earlier version claimed the persisted comparison refuses it too; it is never reached. `source-line-revision-recorded-wrongly-for-comparison` is the entry that holds the persisted comparison.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "          SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} = $5::uuid,\n              ${quoted(binding.stockCountLine.revisionColumn)} = ${quoted(binding.stockCountLine.revisionColumn)} + 1",
-      "replacement": "          SET ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} = $5::uuid",
+      "original": "::uuid,\n                ${quoted(binding.stockCountLine.revisionColumn)} = ${quoted(binding.stockCountLine.revisionColumn)} + 1\n",
+      "replacement": "::uuid\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -285,8 +285,8 @@
       "name": "source-line-revision-recorded-wrongly-for-comparison",
       "claim": "The PERSISTED source-line revision is compared against the revision the writer recorded, and this entry holds THAT comparison alone. The mutation leaves the SQL untouched -- the row really does advance -- and corrupts only the expectation the writer hands forward, so the immediate `RETURNING` guard passes and nothing before the persisted query can notice. It is the complement of `source-line-revision-does-not-advance`, which dies at that guard and never reaches this comparison: delete the persisted comparison and that entry reproduces unchanged while this one goes green. Round 4 was right that one mutation cannot hold both.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    written.set(line.stockCountLineId, priorRevision + 1);",
-      "replacement": "    written.set(line.stockCountLineId, priorRevision);",
+      "original": "    written.set(id, updated.get(id)!);",
+      "replacement": "    written.set(id, updated.get(id)! - 1);",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -308,8 +308,8 @@
       "name": "movement-names-a-foreign-companion-header",
       "claim": "A movement carries TWO companion relations -- the transaction directly, and the transaction line -- and nothing in the storage model ties them together. The compiler lowers each declared relation to its own foreign key over scope plus record id and asserts nothing about a movement's transaction being the parent of its own line, so a movement naming one posting's header and another posting's line satisfies both keys. This mutation builds exactly that: a correction's movement points at the SUPERSEDED count's companion header while keeping its own correction line. Every companion projection assertion still passes, the source still names the correction's companion, and the line still belongs to it; the returned result and the receipt still record the correct transaction while the persisted movement names a different one. It is invisible until an unrelated natural replay compares the two relations, which is what makes it silent-until-reconciled. An initial count has nothing to supersede, so the mutation is inert there and this dies alone in the projection test.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    command.transactionId,\n    movement.transactionLineId,\n  ];",
-      "replacement": "    isStockCountPosting(posting) && posting.command.supersedesStockCountId\n      ? deriveInventoryPostingCompanionId({\n          capabilityId: posting.family.capabilityId,\n          companionFamilyId: posting.family.companion!.companionEntityId,\n          familyId: posting.family.familyId,\n          sourceRecordId: posting.command.supersedesStockCountId,\n        })\n      : command.transactionId,\n    movement.transactionLineId,\n  ];",
+      "original": "      [binding.movementRelationToTransactionColumn]: command.transactionId,\n",
+      "replacement": "      [binding.movementRelationToTransactionColumn]:\n        isStockCountPosting(posting) && posting.command.supersedesStockCountId\n          ? deriveInventoryPostingCompanionId({\n              capabilityId: posting.family.capabilityId,\n              companionFamilyId: posting.family.companion!.companionEntityId,\n              familyId: posting.family.familyId,\n              sourceRecordId: posting.command.supersedesStockCountId,\n            })\n          : command.transactionId,\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"
@@ -362,8 +362,8 @@
       "name": "movement-created-at-a-wrong-revision",
       "claim": "A movement is a create, so the kernel writes the compiled optimistic-revision contract's initial value explicitly -- the rule the companion header and line already followed. Round 7 found the movement the last writer still relying on the column default, with neither its revision nor its archive state read back, so a schema-valid create-contract violation survived the insert, the row-count check, every field comparison and every parent check. This mutation writes revision 2 with all other values correct.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    movement.movementId,\n    companionInitialRevision,",
-      "replacement": "    movement.movementId,\n    companionInitialRevision + 1,",
+      "original": "      [binding.movement.revisionColumn]: companionInitialRevision,\n",
+      "replacement": "      [binding.movement.revisionColumn]: companionInitialRevision + 1,\n",
       "test": {
         "files": ["test/postgres/inventory-stock-count.test.ts"],
         "namePattern": "companion derivation"

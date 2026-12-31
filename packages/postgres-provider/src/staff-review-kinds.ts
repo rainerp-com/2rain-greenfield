@@ -130,8 +130,14 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBudget',
   'declareChangeHistory',
   'declareFarDates',
+  // BANK-MATCH-1: what is booked with a match.
+  'declareMatching',
   'declareFileImport',
   'declareRecordCodes',
+  'declareRecordCopy',
+  'declarePartnerCodes',
+  'declareNewBeside',
+  'declareReadyBefore',
   'declareClockStages',
   'declareClockStart',
   'declareClockAsks',
@@ -164,7 +170,10 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   // BOOKS-START-1: it stands here until its own review.
   'declareReadySet',
   'declareOrderedCost',
+  'declareOutsideView',
+  'declareOutsidePage',
   'declareMadePlan',
+  'declareExpectedNeed',
   'declareCostPlan',
   'declareStartingValue',
   'declareDueTerms',
@@ -174,7 +183,9 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareStockCosts',
   'declareTimeCorrections',
   'declareStructure',
+  'declareTakenLimit',
   'declareFirstPage',
+  'declareMenuCount',
   'declareCompanyLook',
   'declareStepDeadline',
   'limitBookingStates',
@@ -248,6 +259,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // IMPORT-BOOKS-1: a step on every record of a list, which may post.
     declareFileImport: ['step'],
     declareBudget: ['step'],
+    // BANK-MATCH-1: what is booked with nobody asked.
+    declareMatching: ['byItself'],
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
@@ -258,6 +271,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'via',
       'kind=code',
       'documentKind=label',
+      // PAY-FILE-1: an amount in words.
+      'words',
     ],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
@@ -313,7 +328,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=rules',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
-    addValidation: ['whenThen'],
+    // FORMULAS-1: and a rule with a formula.
+    addValidation: ['whenThen', 'expression'],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
@@ -345,8 +361,12 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=linksAgree',
       'throughLines',
       'kind=hasLine',
+      // BANK-MATCH-1: what waits until the bank showed its money.
+      'kind=bankMatched',
       // BILL-FIRST-1: the same one is never dealt with twice.
       'kind=noOther',
+      // PAY-FILE-1: who pays is told who changed a field, and when.
+      'kind=unchangedFor',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
@@ -389,6 +409,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'off',
       'totals',
       'written',
+      // PAY-FILE-1: a file in a layout, and each record in one alone.
+      'fileLayout',
+      'fileOnce',
     ],
     arrangeLayout: ['written'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
@@ -399,6 +422,20 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'savedRecords',
       'kind=booking',
       'kind=calendarCount',
+      // FORMULAS-1: texts, days and yes or no in a formula.
+      'kind=call',
+      'kind=choose',
+      'kind=test',
+      'kind=textLiteral',
+      'kind=dateLiteral',
+      'kind=yesNoLiteral',
+      'kind=not',
+      'kind=yes',
+      'as',
+      'gives',
+      'emptyIs',
+      'rounding=awayFromZero',
+      'rounding=towardZero',
     ],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
@@ -434,6 +471,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and BILL-CONTROL-1, rights by what a line says (migration 0396):
  *   approvalLines  who lets a line through that is above what was agreed
+ * and APPROVAL-STEPS-1, rights by any condition (migration `approval_steps`):
+ *   approvalSteps  who says yes, in steps that follow each other
  * and money (migration 0396):
  *   supplierMoney  money paid to a supplier before the bill, or paid back
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -455,6 +494,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
+ * and OUTSIDE-1, no part of a design, asked by the door itself (migration
+ * `outside_door`): without it no page of a company opens to anybody outside:
+ *   outsideDoor    an owner may open pages for people outside with a passkey
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
@@ -470,6 +512,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'companyMoves',
   'approvalAmount',
   'approvalLines',
+  'approvalSteps',
   'supplierMoney',
   'roleChoices',
   'rolePapers',
@@ -482,23 +525,35 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'directDelivery',
   'billArrivalAlone',
   'takeOffFiles',
+  'stockHold',
+  'outsideDoor',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
+/** `stockRelease` is no name of its own to open: it goes with `stockHold`. */
+type TickPart = StaffPart | 'stockRelease';
+
 /** A tick that waits for a yes of its own beside the ticks': ROLE-PDF-1,
  * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
-export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
+export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    holdStock: 'stockHold',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    // Open with `stockHold`, and while anything is held (`stock_holds`).
+    releaseStock: 'stockRelease',
     sendPapers: 'roleSends',
   });
-const tickParts = (change: unknown): readonly StaffPart[] => {
+const tickParts = (change: unknown): readonly TickPart[] => {
   const choices = (change as { role?: { choices?: unknown } }).role?.choices;
   return Array.isArray(choices)
-    ? choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? [])
+    ? [
+        ...new Set(
+          choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? []),
+        ),
+      ]
     : [];
 };
 
@@ -511,7 +566,7 @@ const namesResultPerson = (change: unknown): boolean => {
   );
 };
 
-const partsHeld = (change: unknown): readonly StaffPart[] => {
+const partsHeld = (change: unknown): readonly TickPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
   const members = (change as { patches?: unknown }).patches;
   return [
@@ -547,6 +602,12 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
         one.kind === 'requireApproval' && one.lines !== undefined,
     )
       ? ['approvalLines' as const]
+      : []),
+    ...((Array.isArray(members) ? members : [change]).some(
+      (one: { kind?: unknown; inOrder?: unknown }) =>
+        one.kind === 'requireApproval' && one.inOrder !== undefined,
+    )
+      ? ['approvalSteps' as const]
       : []),
     ...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),
     ...(carries(change, 'arrivalAccountRelationId')
@@ -623,6 +684,16 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, 'lineAccounts'))) ||
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
+        // BANK-MATCH-1: booked with nobody asked, or waiting for the bank.
+        (one.kind === 'declareMatching' && carries(one, 'byItself')) ||
+        (one.kind === 'guardMove' &&
+          (carries(one, 'kind=bankMatched') ||
+            // PAY-FILE-1: who changed a field; and below, a file in a layout or
+            // kept, and an amount in words on a paper.
+            carries(one, 'kind=unchangedFor'))) ||
+        (one.kind === 'saveListView' &&
+          (carries(one, 'fileLayout') || carries(one, 'fileOnce'))) ||
+        (one.kind === 'addDocumentTemplateRevision' && carries(one, 'words')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&
@@ -649,7 +720,12 @@ export type OpenedKinds = ReadonlySet<string>;
 
 export const openedKinds = (kinds: readonly string[] | null | undefined) =>
   new Set(
-    (kinds ?? []).filter((kind) => !STAFF_KINDS_NEVER_OPENED.includes(kind)),
+    (kinds ?? [])
+      .filter((kind) => !STAFF_KINDS_NEVER_OPENED.includes(kind))
+      // LOT-TRACE-1: the tick to release is never closed where holding is open.
+      .flatMap((kind) =>
+        kind === 'stockHold' ? [kind, 'stockRelease'] : [kind],
+      ),
   ) as OpenedKinds;
 
 /** Whether a saved change of this kind and channel may be reviewed at all. */
@@ -801,6 +877,7 @@ export function mayLoosenApproval(
           // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
           (member.steps !== undefined ||
             member.lines !== undefined ||
+            member.inOrder !== undefined ||
             (change.kind === 'changeSet' &&
               (member.required === false || member.approver !== undefined))) &&
           live.entities.some(({ entityId }) => entityId === member.entity),

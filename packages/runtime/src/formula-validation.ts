@@ -7,8 +7,10 @@ import {
   sameValidationValue,
   UNANSWERED,
   type ResolvedOperand,
+  type RuleOperand,
   type ValidationScalar,
 } from '../../canonical-model/src/formula-validation.js';
+import { readWorked } from '../../canonical-model/src/worked-rule.js';
 
 type RawValues = Readonly<Record<string, unknown>>;
 type FieldType = BoundFormulaValidation['watchedFields'][string];
@@ -146,7 +148,10 @@ export function observeValidationRefusals(
     }
     if (!watchedValueChanged) continue;
 
-    const evaluated = inspectValidation(rule.predicate, (operand) => {
+    const read = (
+      operand: Exclude<RuleOperand, { kind: 'literal' }>,
+    ): ResolvedOperand => {
+      if (operand.kind === 'worked') return readWorked(operand, read);
       // FACTS-OF-DATES-1: the record's own link, never what it leads to.
       if (operand.kind === 'link') {
         const key = mutation.relationKeys?.[operand.relationId];
@@ -207,7 +212,8 @@ export function observeValidationRefusals(
             };
       }
       return resolved.get(operand.fieldId) ?? unreadable;
-    });
+    };
+    const evaluated = inspectValidation(rule.predicate, read);
     // X3 A1: a guard (TRUE-only) admits only TRUE; unknown refuses. Every
     // other rule keeps three-valued acceptance (unknown admits).
     if (

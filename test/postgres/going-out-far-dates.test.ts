@@ -137,7 +137,9 @@ test(
                   ),
                 );
                 assert.ok(
-                  done.status < 400 && !done.html.includes('role="alert"'),
+                  // The panel at the side keeps an empty one ready, hidden.
+                  done.status < 400 &&
+                    !/role="alert"(?![^>]*\bhidden\b)/u.test(done.html),
                   `${String(done.status)} ${words(done.html).slice(-1500)}`,
                 );
               },

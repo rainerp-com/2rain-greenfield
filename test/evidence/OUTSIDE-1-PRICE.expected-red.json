@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1",
+  "entries": [
+    {
+      "name": "outside-price-unknown-is-zero",
+      "claim": "A part whose price is not known leaves no total; it never counts as 0 (silent harm: an order told too cheap).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "one === null || one === 'none' ? [] : [one]",
+      "replacement": "one === null || one === 'none' ? [] : [one.cents === undefined ? { ...one, cents: 0n, made: addedUp([]), shown: { ...one.shown, amount: '0.00', currency: 'CAD' } } : one]",
+      "test": {
+        "files": ["test/postgres/price-of-time-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "units in no stage that is billed: each says so, in the words of the bill",
+          "expected": "CAD 0.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "agreed, and no price is published",
+          "expected": "CAD 0.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "one of its prices is missing: the others are told, and no total",
+          "expected": "CAD 720.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "a line that has no price yet leaves no total; taken off, it is there again",
+          "expected": "CAD 1220.00"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "by kind: one is priced for its booking, two are not",
+          "expected": "two at the price of one"
+        },
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "booked for five days where three were agreed; then billed as asked",
+          "expected": "CAD 500.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-part-one-currency",
+      "claim": "Two price rules of one part in two currencies give no amount of it (silent harm: dollars of two countries added).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "      why.add('Its price rules use two currencies.');",
+      "replacement": "      why.delete('');",
+      "test": {
+        "files": ["test/postgres/price-of-time-currencies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-currencies.test.ts",
+          "name": "of one part: no amount of that part",
+          "expected": "Hose: USD 47.00|Hose: CAD 47.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-total-one-currency",
+      "claim": "Parts in two currencies are never added to one total (silent harm: a total in a currency it is not).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "if (shown.some((part) => part.currency !== currency))",
+      "replacement": "if (shown.some(() => false))",
+      "test": {
+        "files": ["test/postgres/price-of-time-currencies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-currencies.test.ts",
+          "name": "of two parts: each by itself, and no total",
+          "expected": "two currencies are added"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-may-read",
+      "claim": "Whoever may not read the prices is told so and nothing else; behind it the current policy still refuses each price.",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "if (!(await mayRead(view, company, family)))",
+      "replacement": "if (!(await Promise.resolve(true)))",
+      "test": {
+        "files": ["test/postgres/price-of-time-meter.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-meter.test.ts",
+          "name": "without the prices nothing is told",
+          "expected": "current policy denied query"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-meter-named",
+      "claim": "A rule that also goes by a meter has no price beforehand (silent harm: the use still to come told as nothing).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "const meters = metersOf(view, rule);",
+      "replacement": "const meters = null as ReturnType<typeof metersOf>;",
+      "test": {
+        "files": ["test/postgres/price-of-time-meter.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-meter.test.ts",
+          "name": "the meter is named, and there is no amount",
+          "expected": "a meter is left unsaid"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-time-inside-a-group",
+      "claim": "The time limit is asked before each part of every record but the first, also inside one group of parts (silent harm: a page of long records holds up everybody).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "if (!id.startsWith('0.') && now() > until) throw new OutOfTime();",
+      "replacement": "if (!id.startsWith('0.') && now() < 0) throw new OutOfTime();",
+      "test": {
+        "files": ["test/postgres/price-of-time-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "the time runs out between two records of one group: the first is whole, another is whole or has no amount",
+          "expected": "the time is not asked inside a group"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-bill-taken-back",
+      "claim": "What was billed for a hand-over that was taken back does not hold its old prices for another booking (silent harm: 270.00 told where 300.00 is billed).",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "    return { since: next, again: undefined };",
+      "replacement": "    return { since: undefined, again: undefined };",
+      "test": {
+        "files": ["test/postgres/price-of-time-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-again.test.ts",
+          "name": "booked again from another day: the price of now, as the bill asks",
+          "expected": "asked is not billed"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-cancelled-never-out",
+      "claim": "A record whose rule bills by use, that was cancelled and never went out, comes to nothing whenever its agreed start was (silent harm: 100.00 told where nothing is billed).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "  if (neverOut && calledOffSince(evidence) !== null) return nothing;\n",
+      "replacement": "  if (neverOut && calledOffSince(evidence) === undefined) return nothing;\n",
+      "test": {
+        "files": ["test/postgres/price-of-time-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-cancelled.test.ts",
+          "name": "by its use, called off after its agreed start and never out: 0.00, as its bill",
+          "expected": "CAD 100.00"
+        }
+      ]
+    }
+  ]
+}

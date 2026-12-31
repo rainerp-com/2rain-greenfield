@@ -183,11 +183,9 @@ const taxOn = (type: string): Step => ({
     entity: entity(type),
   }),
 });
-test('CANNOT BE SET UP 22: hours of a work order whose tasks a button makes', () => {
-  assert.match(
-    refusedWith(workHours),
-    /A total cannot count records the server writes itself .*“Make work orders” makes Tasks itself\. Total records that people add themselves, or take that action off first\./u,
-  );
+// Refused before TOTALS-RULE-1: a button makes them by the ordinary create.
+test('22: hours of a work order whose tasks a button makes', () => {
+  assert.equal(refusedWith(workHours), 'compiles');
 });
 test('CANNOT BE SET UP 10: a paper that prints the worked-out total, or the sections of the job', () => {
   for (const [block, words] of [

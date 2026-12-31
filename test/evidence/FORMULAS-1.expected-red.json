@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "packet": "FORMULAS-1",
+  "entries": [
+    {
+      "name": "old-formula-keeps-its-value",
+      "claim": "An amount of a formula that stands stays empty where the value it asks about is empty; only a formula typed from now on answers no. Without the mark being read, stored amounts would change at the next save.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    const holds = asked(term.when, term.emptyIs === 'no', whole);\n    if (typeof holds === 'boolean') return holds;",
+      "replacement": "    const holds = asked(term.when, true, whole);\n    if (typeof holds === 'boolean') return holds;",
+      "test": {
+        "files": ["test/unit/formula-before-after.test.ts"],
+        "namePattern": "every formula of the repository gives what it gave, to the last digit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/formula-before-after.test.ts",
+          "name": "every formula of the repository gives what it gave, to the last digit",
+          "expected": "(?:\\n'-?\\d+(?:\\.\\d+)? -?\\d+' !== 'absent'|\\n\\+ '-?\\d+(?:\\.\\d+)? -?\\d+'\\n- 'absent')\\n"
+        }
+      ]
+    },
+    {
+      "name": "division-by-nothing-is-told",
+      "claim": "A division by nothing leaves the amount empty and says why; a condition over it is an error, never a no that picks the other amount.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "          if (right.coefficient === 0n) fault = 'dividedByNothing';\n          return exactQuotient(left, right, term.scale ?? 0);",
+      "replacement": "          return exactQuotient(left, right, term.scale ?? 0);",
+      "test": {
+        "files": ["test/unit/formula-functions.test.ts"],
+        "namePattern": "what goes wrong leaves the value empty and says why in one sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/formula-functions.test.ts",
+          "name": "what goes wrong leaves the value empty and says why in one sentence",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "approval-amount-never-asks-today",
+      "claim": "An approval never goes by an amount that asks TODAY, itself or through a value it reads: it would be another amount tomorrow, and who was asked too few.",
+      "file": "packages/canonical-model/src/approval-amount.ts",
+      "original": "  if (derived.some(({ expression }) => termReadsToday(expression)))",
+      "replacement": "  if (derived.some(() => false))",
+      "test": {
+        "files": ["test/unit/approve-by-amount.test.ts"],
+        "namePattern": "an amount that asks TODAY is no amount to approve by, itself or through a value it reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approve-by-amount.test.ts",
+          "name": "an amount that asks TODAY is no amount to approve by, itself or through a value it reads",
+          "expected": "which is another amount tomorrow"
+        }
+      ]
+    },
+    {
+      "name": "today-needs-its-day",
+      "claim": "A formula that asks TODAY is never worked out without a day: empty would pick the amount of another day in silence.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  if (typeof values[TODAY_KEY] !== 'string' && asksForToday(field.expression))",
+      "replacement": "  if (false && asksForToday(field.expression))",
+      "test": {
+        "files": ["test/unit/formula-functions.test.ts"],
+        "namePattern": "who asks a formula with TODAY for its value gives the day"
+      },
+      "kills": [
+        {
+          "file": "test/unit/formula-functions.test.ts",
+          "name": "who asks a formula with TODAY for its value gives the day",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "fraction-until-the-rounding",
+      "claim": "A division inside a function or under a rounding is the exact fraction until the one rounding: 4 / 12 x 3 cut off is 1, not 0.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "          if (whole && isWhole(term) && right.coefficient !== 0n)",
+      "replacement": "          if (false && isWhole(term) && right.coefficient !== 0n)",
+      "test": {
+        "files": ["test/unit/formula-functions.test.ts"],
+        "namePattern": "the five examples of the review: an amount is rounded once, at the end|whatever cuts, counts, compares or writes a number reads the exact fraction"
+      },
+      "kills": [
+        {
+          "file": "test/unit/formula-functions.test.ts",
+          "name": "the five examples of the review: an amount is rounded once, at the end",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/formula-functions.test.ts",
+          "name": "whatever cuts, counts, compares or writes a number reads the exact fraction",
+          "expected": "Expected|ROUND"
+        }
+      ]
+    },
+    {
+      "name": "root-never-rounded-twice",
+      "claim": "A root that is worked with under a rounding has no exact value to keep, so it is refused, never rounded twice.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (root && inRound && !rounded) return true;",
+      "replacement": "      if (false) return true;",
+      "test": {
+        "files": ["test/unit/formula-rule.test.ts"],
+        "namePattern": "what has no exact value to round is refused, the rest is made"
+      },
+      "kills": [
+        {
+          "file": "test/unit/formula-rule.test.ts",
+          "name": "what has no exact value to round is refused, the rest is made",
+          "expected": "A rounding is applied once"
+        }
+      ]
+    }
+  ]
+}

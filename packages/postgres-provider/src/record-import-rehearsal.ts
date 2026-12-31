@@ -1,3 +1,4 @@
+import { inOneChoicePress } from './choice-memory.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -43,6 +44,7 @@ import {
   withRecordWriterChildRequest,
   recordWriterRequestKey,
   type RecordWriterMode,
+  rowPastOthers,
 } from './record-writer-transaction.js';
 
 export const CAME_OUT_OTHERWISE = 'import.cameOutOtherwise';
@@ -135,7 +137,14 @@ export async function rehearseScalarRecordRows(
   return { rows, commitInput };
 }
 
-export async function evaluateScalarRecordRows(
+/** CHOICE-MEMORY-1: the rows of a file are one press; what was chosen before is
+ * asked for all of them in one read. */
+export const evaluateScalarRecordRows = (
+  ...given: Parameters<typeof evaluateRows>
+): ReturnType<typeof evaluateRows> =>
+  inOneChoicePress(() => evaluateRows(...given));
+
+async function evaluateRows(
   client: PoolClient,
   mode: RecordWriterMode,
   gateway: SemanticOperationGateway,
@@ -199,6 +208,28 @@ export async function evaluateScalarRecordRows(
     invocationId: string;
     requestKey: string;
   }[] = [];
+  await gateway.askChoicesTogether(
+    view,
+    job.operationId,
+    job.recordIds.flatMap((_id, index) => {
+      const row = job.firstRow + index;
+      try {
+        return [
+          {
+            values: {
+              ...importRecordValues(columns, csv.rows[row - 1]!, row, company),
+              ...job.more,
+            },
+            links: job.links?.(row) ?? {},
+          },
+        ];
+      } catch {
+        // Its own turn refuses it, by name.
+        return [];
+      }
+    }),
+    company,
+  );
   for (const [index, recordId] of job.recordIds.entries()) {
     const row = job.firstRow + index;
     const remaining = requestDeadline.getStore();
@@ -224,27 +255,29 @@ export async function evaluateScalarRecordRows(
         ...(systemInput ? { [systemInput.argumentKey]: company } : {}),
       };
       const keyRow = job.keyOf?.(row) ?? row;
-      const result = await withRecordWriterChildRequest(
-        view,
-        (child) =>
-          gateway.invoke(
-            child,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId: job.operationId,
-              input,
-              confirmationGrant: null,
-              idempotencyKey: recordWriterRequestKey(
-                mode,
-                job.jobId,
-                job.revision,
-                keyRow,
-                1,
-              ),
-            },
-            mediation.issueInvocation(child, 'IMPORT'),
-          ),
-        job.rights,
+      const result = await rowPastOthers(() =>
+        withRecordWriterChildRequest(
+          view,
+          (child) =>
+            gateway.invoke(
+              child,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: job.operationId,
+                input,
+                confirmationGrant: null,
+                idempotencyKey: recordWriterRequestKey(
+                  mode,
+                  job.jobId,
+                  job.revision,
+                  keyRow,
+                  1,
+                ),
+              },
+              mediation.issueInvocation(child, 'IMPORT'),
+            ),
+          job.rights,
+        ),
       ).catch((error: unknown) => {
         // Field and validation errors are mapped below. Provider faults keep
         // their SQLSTATE so the host can enforce its retry/timeout policy.

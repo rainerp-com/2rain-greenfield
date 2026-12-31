@@ -1,7 +1,21 @@
+import type { GonePast } from '../../../packages/canonical-model/src/ready-before.js';
+import {
+  duringPress,
+  holdingBack,
+  readyBeforePress,
+  type ReadyBeforeGateway,
+  type ReadyStanding,
+} from '../../../packages/runtime/src/ready-before-press.js';
+import {
+  gonePastOf,
+  readyBeforeHtml,
+  readyListHref,
+} from './ready-before-page.js';
+import type { FigureOfField } from './list-file-pages.js';
 import type { LineOver } from '../../../packages/canonical-model/src/approval-lines.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
-  PAGE_ROWS,
+  pageRowsShown,
   type PageRows,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import type { PressToldGateway } from './press-told.js';
@@ -11,7 +25,13 @@ import {
   type RecordCondition,
 } from '../../../packages/canonical-model/src/record-condition.js';
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
-import { rateAskArgument } from '../../../packages/canonical-model/src/rate-asks.js';
+import {
+  rateAskArgument,
+  rateAskKey,
+  rateAskValue,
+  rateAskWords,
+  type RateAsk,
+} from '../../../packages/canonical-model/src/rate-asks.js';
 import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import {
   NOT_SHOWN_FOR_ROLE,
@@ -21,6 +41,14 @@ import {
   isCompanyEntity,
   pressTickOf,
 } from '../../../packages/canonical-model/src/role-choices.js';
+import { recordColumnPath } from '../../../packages/canonical-model/src/record-sources.js';
+import {
+  opensRecords,
+  totalOpens,
+  totalsBehind,
+  type OpenedTotal,
+} from '../../../packages/runtime/src/total-records.js';
+import { RECORDS_PER_PAGE, type OpenedRecord } from './report-records.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
@@ -70,6 +98,7 @@ import type {
   DescribeStepDraft,
   LineCells,
   LinkedActionReviewLine,
+  StepWayOut,
   UnpaidBill,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
@@ -101,6 +130,8 @@ import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
 } from '../../../packages/canonical-model/src/booking.js';
+import { RULE_WORTH_SEEN } from '../../../packages/canonical-model/src/currency-words.js';
+import { readsOfPostingStep } from '../../../packages/canonical-model/src/posted-amounts.js';
 import {
   cancelledOnlyStates,
   compiledStateField,
@@ -118,6 +149,8 @@ import {
   type SemanticRecordDto,
   type SemanticQueryGateway,
   MAXIMUM_RELATION_TARGETS,
+  totalsRead,
+  type RegisteredQueryDefinition,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
@@ -162,6 +195,13 @@ import {
 import { compactCardFacts } from './compact-card.js';
 import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
+import { filledLink } from '../../../packages/canonical-model/src/new-beside.js';
+import {
+  BESIDE_CHOSEN,
+  besideButton,
+  besideDefault,
+  besideOffer,
+} from './new-beside.js';
 import {
   lineTableLook,
   pageLook,
@@ -423,6 +463,7 @@ import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
   approvalFormOffered,
+  type ApprovalStepTold,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
@@ -436,6 +477,7 @@ import {
   approvalTargetRows,
   groupedAmount,
   linesNotShown,
+  approvalStepsTable,
   linesOverTable,
   nameApprovalSteps,
   recordTypeWords,
@@ -457,11 +499,26 @@ export const reviewPairs = (
 
 export {
   displayFieldValue,
+  fieldFileCell,
   logicalSuffix,
   presentedField,
   valueInFile,
 } from './field-value-format.js';
 /** TICK-ACT-1: how the pages of ticked rows write a value, a number, a table. */
+/** PAY-FILE-1: what a field of any record is, for a file that has to write it
+ * exactly: whether it is a number, and the currency or unit it stands in. */
+export const figureOfField =
+  (view: RequestRuntimeView): FigureOfField =>
+  (fieldId, record) => {
+    const field = presentedField(view, fieldId);
+    return field
+      ? {
+          kind: field.kind,
+          unit: field.logical ? logicalSuffix(field.logical, record) : null,
+          money: field.logical?.logicalType === 'money',
+        }
+      : null;
+  };
 export const tickDraw = (view: RequestRuntimeView): TickDraw => ({
   value: (record, fieldId, value) =>
     displayFieldValue(view, record, fieldId, value),
@@ -522,6 +579,8 @@ function taskCanApplyDirectly(
 type Row = {
   record: SemanticRecordDto;
   cells: Readonly<Record<string, string>>;
+  /** TOTALS-LINE-1: by column, the way from a total to what it counted. */
+  opens?: Readonly<Record<string, string>>;
 };
 export interface CompositionData {
   /** SCREENS-UPGRADE-1: buttons this person may use on every row of a line table. */
@@ -565,6 +624,11 @@ export interface CompositionData {
     readonly action: string;
     readonly count: number;
     readonly rows?: readonly LineOver[];
+  }[];
+  /** APPROVAL-STEPS-1: the steps of each action that waits for them here. */
+  approvalSteps?: readonly {
+    readonly action: string;
+    readonly steps: readonly ApprovalStepTold[];
   }[];
   /** COUNT-BOOKS-1: what this posted count or stock document booked. */
   stockBooked?: readonly string[];
@@ -884,7 +948,7 @@ export async function readRowsOf(
         schemaVersion: SHARED_LIST_QUERY_VERSION,
         cursor: null,
         matchMode: 'substring',
-        pageSize: Math.min(PAGE_ROWS, list.maximumResultCount),
+        pageSize: Math.min(pageRowsShown(kind), list.maximumResultCount),
         search: '',
         sort: [],
         relationLabels: [],
@@ -1816,6 +1880,7 @@ export async function loadSurfaceComposition(
     );
   data.billStops = billStopSentences(view, record, ownerLabel(surface), offers);
   data.linesOver = await linesOverNow(view, gateways, record, scope);
+  data.approvalSteps = await approvalStepsNow(view, gateways, record, scope);
   const agreed = await agreedPriceStop(
     view,
     gateways.unbilledLines,
@@ -2117,6 +2182,13 @@ export async function loadSurfaceComposition(
         record.values,
       ),
     };
+    const opens = totalLinks(view, record.entityId, scope);
+    data.fields.opens = Object.fromEntries(
+      composition.fields.flatMap(({ columnId, field }) => {
+        const href = opens(record, field);
+        return href ? [[columnId, href]] : [];
+      }),
+    );
   } catch {
     data.fieldsFailed = true;
   }
@@ -2390,6 +2462,59 @@ async function linesOverNow(
   );
   return found.flatMap(({ action, over }) =>
     over?.count ? [{ action, ...over }] : [],
+  );
+}
+
+/** APPROVAL-STEPS-1: where every step of this record's actions stands now, for
+ * whoever the approval itself tells. A read that fails says nothing. */
+async function approvalStepsNow(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  record: SemanticRecordDto,
+  company: string | null,
+): Promise<NonNullable<CompositionData['approvalSteps']>> {
+  const read = gateways.recordApprovals?.stepsOf;
+  if (!read) return [];
+  const found = [];
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const move =
+      operation.lifecycle === 'active' ? approvedMoveOf(operation) : undefined;
+    if (
+      move?.entityId !== record.entityId ||
+      !move.approval.inOrder ||
+      record.values[move.stateFieldId] !== move.fromStateId
+    )
+      continue;
+    const steps = await read(
+      view,
+      operation.operationId,
+      record.recordId,
+      company,
+    ).catch(() => undefined);
+    if (steps?.length)
+      found.push({ action: operation.label ?? 'This action', steps });
+  }
+  return found;
+}
+
+/** The table of all steps, on the record and before the action is asked for. */
+export function approvalStepsHtml(
+  steps: readonly ApprovalStepTold[],
+  lead: string,
+): string {
+  const { columns, rows } = approvalStepsTable(steps);
+  return (
+    `<section data-approval-steps><p role="note">${h(lead)}</p>` +
+    `<div class="data-table-wrap"><table><thead><tr>${columns.map((label) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>` +
+    rows
+      .map(
+        (row, at) =>
+          `<tr data-approval-step="${String(steps[at]!.step)}"${steps[at]!.state ? ` data-step-state="${steps[at]!.state!}"` : ''}>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`,
+      )
+      .join('') +
+    '</tbody></table></div></section>'
   );
 }
 
@@ -2713,6 +2838,32 @@ function payRateOperation(view: RequestRuntimeView, entityId: string) {
       op.timeClock.entityId === entityId,
   );
 }
+/** COST-RATE-1: the rate a new one would be as close as, in words. */
+function tiedRate(
+  view: RequestRuntimeView,
+  entityId: string,
+  failure: unknown,
+):
+  | { readonly from: string; readonly words: string; readonly closer: boolean }
+  | undefined {
+  const { tied } = failure as {
+    tied?: {
+      from: string;
+      matches: Readonly<Record<string, string | null>>;
+      closer: boolean;
+    };
+  };
+  const { timeClock } = (payRateOperation(view, entityId) ?? {}) as {
+    readonly timeClock?: { readonly by?: readonly RateAsk[] };
+  };
+  return (
+    tied && {
+      from: tied.from,
+      closer: tied.closer,
+      words: rateAskWords(timeClock?.by, tied.matches),
+    }
+  );
+}
 /**
  * LABOUR-COST-2: the Pay rates list of a record page. The server answers null
  * to anyone who may not read rates, and then the page has no section at all.
@@ -2739,17 +2890,7 @@ async function loadPayRates(
   }
   if (rows === null) return undefined;
   const { timeClock } = operation as {
-    readonly timeClock?: {
-      readonly by?: readonly {
-        readonly fieldId: string;
-        readonly kind: string;
-        readonly label?: string;
-        readonly options?: readonly {
-          readonly id: string;
-          readonly label: string;
-        }[];
-      }[];
-    };
+    readonly timeClock?: { readonly by?: readonly RateAsk[] };
   };
   const task = composition.actions.find((action) =>
     action.steps.some(
@@ -2783,26 +2924,32 @@ async function loadPayRates(
   )
     ? await namesOf(task?.inputs.find(({ type }) => type === 'reference'))
     : new Map<string, string>();
-  // MADE-COST-1: what each rate is for, a choice or a record.
+  // MADE-COST-1: what each rate is for, a value or a record.
   const work = new Map<
     string,
-    { readonly label: string; readonly names: ReadonlyMap<string, string> }
+    {
+      readonly label: string;
+      readonly named: (value: string) => string | undefined;
+    }
   >();
-  for (const fieldId of new Set(
+  for (const key of new Set(
     rows.flatMap(({ matches }) => Object.keys(matches ?? {})),
   )) {
-    const field = timeClock?.by?.find((one) => one.fieldId === fieldId);
+    const field = timeClock?.by?.find((one) => rateAskKey(one) === key);
     const bound = task?.steps[0]?.bindings.find(
       ({ path, value }) =>
-        path[1] === rateAskArgument(fieldId) && value.source === 'input',
+        path[1] === rateAskArgument(key) && value.source === 'input',
     )?.value as { readonly inputId?: string } | undefined;
-    work.set(fieldId, {
-      label: field?.label ?? 'Something no longer asked',
-      names: field?.options
-        ? new Map(field.options.map(({ id, label }) => [id, label]))
+    const names =
+      field && field.kind !== 'link'
+        ? null
         : await namesOf(
             task?.inputs.find(({ inputId }) => inputId === bound?.inputId),
-          ),
+          );
+    work.set(key, {
+      label: field?.label ?? 'Something no longer asked',
+      named: (value) =>
+        names ? names.get(value) : rateAskValue(field!, value),
     });
   }
   return {
@@ -2815,9 +2962,9 @@ async function loadPayRates(
           : (people.get(row.workerRecordId) ?? null)),
       ...(row.matches && {
         about: Object.entries(row.matches)
-          .map(([fieldId, value]) => {
-            const field = work.get(fieldId)!;
-            return `${field.label}: ${field.names.get(value) ?? 'not shown to you'}`;
+          .map(([key, value]) => {
+            const field = work.get(key)!;
+            return `${field.label}: ${(value !== null && field.named(value)) || 'not shown to you'}`;
           })
           .join(', '),
       }),
@@ -3116,7 +3263,9 @@ function renderCompositionFacts(
       quiet: !column?.showWhenEmpty && isQuietFigure(value),
     };
   });
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), h(facts[index]!.value)) ?? h(facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+  const said = (id: string, value: string) =>
+    totalLink(data.fields.opens?.[id], h(value));
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
 /**
@@ -4096,7 +4245,7 @@ function renderCompositionTotals(
     ? data.fields.cells[print.currency]
     : undefined;
   const last = totals.at(-1);
-  return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl>`;
+  return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${totalLink(data.fields.opens?.[id], h(data.fields.cells[id] ?? '—'))}</dd></div>`).join('')}</dl>`;
 }
 
 /**
@@ -4115,7 +4264,7 @@ function renderTotalsUnderRows(
     .map((id) => {
       const column = surface.composition!.fields.find((c) => c.columnId === id);
       return column
-        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`
+        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${totalLink(data.fields.opens?.[id], h(data.fields.cells[id] ?? '—'))}</dd></div>`
         : '';
     })
     .join('')}</dl>`;
@@ -4257,10 +4406,11 @@ export function renderCompositionFields(
         // replayed fact), so only a declared header's always-show is honoured:
         // an owner-built record type, which has none, folds its empty fields.
         const quiet = !(header && column.showWhenEmpty) && isQuietFigure(value);
+        const text = totalLink(data.fields.opens?.[column.columnId], h(value));
         return {
           orderKey: column.orderKey,
           quiet,
-          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, h(value)) ?? h(value)}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
+          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, text) ?? text}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
         };
       }),
     ...blocks.map((block) => {
@@ -4339,6 +4489,7 @@ export function renderCompositionChildren(
       APPROVED: { label: 'Approved', role: 'success' },
       DECLINED: { label: 'Declined', role: 'blocked' },
       CONSUMED: { label: 'Applied', role: 'success' },
+      WITHDRAWN: { label: 'Ended', role: 'neutral' },
     };
     rail.push(
       data.approvals === 'failed'
@@ -4359,7 +4510,7 @@ export function renderCompositionChildren(
                     ' data-record-approval-decide',
                   )
                 : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' && request.status !== 'WITHDRAWN' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
@@ -4537,6 +4688,9 @@ export function renderCompositionActions(
           one,
           `“${one.action}” waits until somebody lets these lines through:`,
         ),
+      ),
+      (data.approvalSteps ?? []).map(({ action, steps }) =>
+        approvalStepsHtml(steps, `Who has to say yes before “${action}”:`),
       ),
       (data.billStops ?? []).map(
         (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
@@ -5150,9 +5304,18 @@ interface TaskSession {
     readonly arriving?: readonly ArrivingLotView[];
     /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
     readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
+    /** CLOSE-LIST-1: what its steps wait for, by the step's action, as it stood
+     * when it was reviewed, and what the person goes past with the yes. */
+    readonly ready?: Readonly<Record<string, ReadyStanding>>;
+    readonly past?: Readonly<Record<string, readonly GonePast[]>>;
+    /** CURRENCY-1: what a posting step books at home, by operation and record. */
+    readonly worths?: Readonly<Record<string, string>>;
   } | null;
   /** LINES-MOVE-1: the lines and records to choose from, as first read. */
   offers?: TaskInputOffers;
+  /** COUNT-ORDER-2: what a refused review offers instead, each with the one
+   * request key of its press. */
+  ways?: readonly (StepWayOut & { readonly key: string })[];
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: the same for until when it did not work. */
@@ -5216,6 +5379,17 @@ interface TaskJournalFrame {
   };
 }
 
+/** The lot or serial number a line of a stock paper names, if any. */
+const numberOfRow = (record: SemanticRecordDto | undefined): string | null => {
+  const found = Object.entries(record?.values ?? {}).find(([field]) =>
+    field.endsWith('_tracking_number'),
+  )?.[1];
+  return typeof found === 'string' && found ? found : null;
+};
+/** LOT-TRACE-1: a status of a place refuses nothing (ADR-0069, decision 4). */
+const markedPlaceSentence = (place: string) =>
+  `${place} is not marked as usable. That alone does not stop anything from leaving; only holding the place does.`;
+
 /** Advisory changes are calculated from current governed stock reads. */
 async function stockImpactRows(
   view: RequestRuntimeView,
@@ -5238,6 +5412,11 @@ async function stockImpactRows(
     }
   >();
   const sections: string[] = [];
+  /** LOT-TRACE-1: what leaves a place that is marked, and what is held. */
+  const marked = new Set<string>();
+  const leaving: Parameters<
+    NonNullable<StockNumbersGateway['heldGoods']>
+  >[2][number][] = [];
   try {
     for (const impact of impacts) {
       const datasetId =
@@ -5376,6 +5555,14 @@ async function stockImpactRows(
             : '0',
         };
         planned.set(key, after);
+        if (impact.onHand !== 'unchanged' && onHandDelta.startsWith('-')) {
+          if (!before.usable) marked.add(before.location);
+          leaving.push({
+            itemId: item,
+            locationId: location,
+            number: numberOfRow(row?.record),
+          });
+        }
         const measures = [
           ['onHand', 'On hand'],
           ['reserved', 'Reserved'],
@@ -5389,8 +5576,27 @@ async function stockImpactRows(
   } catch {
     return '<p role="status">Stock impact is unavailable. Refresh the document to try again.</p>';
   }
+  const held = data.scope
+    ? await gateways.stockNumbers
+        ?.heldGoods?.(view as never, data.scope, leaving)
+        .catch(() => undefined)
+    : undefined;
+  const says = [
+    ...[...marked].map(markedPlaceSentence),
+    ...new Set(
+      leaving.flatMap(({ number }, at) =>
+        held?.[at]
+          ? [
+              `${number ?? 'What is taken here'} is ${held[at]}. Only somebody who may hold stock moves it, to where it stays held; it cannot leave in any other way.`,
+            ]
+          : [],
+      ),
+    ),
+  ];
   return (
-    sections.join('') || '<p>Enter the line details to see stock impact.</p>'
+    sections.join('') +
+      says.map((one) => `<p data-stock-held>${h(one)}</p>`).join('') ||
+    '<p>Enter the line details to see stock impact.</p>'
   );
 }
 /** Every run of the Task has committed and was read back. */
@@ -5926,6 +6132,8 @@ async function submitTaskStage(
     outcome?: { readonly inline: boolean; readonly html: string },
   ) => CompositionResponse,
   track: { token?: string; session?: TaskSession },
+  /** COUNT-ORDER-2: what a way out just did, said above what comes next. */
+  doneBefore?: string,
 ): Promise<CompositionResponse> {
   // One reader for this page or press: the check and the page it draws agree.
   const stockNumbers =
@@ -5935,6 +6143,8 @@ async function submitTaskStage(
   let displayChoices: Record<string, SemanticRecordDto[]> = {};
   // BOOKING-EDGES-1 (N7): why a record offered to be booked is not free.
   let displayTaken: ReadonlyMap<string, string> | null = null;
+  // LOT-TRACE-1: which of them are held: booked all the same, not handed over.
+  let displayHeld: ReadonlyMap<string, string> | undefined;
   // The hours a Hold is for: those typed or reviewed, else the record's own.
   const statusWords =
     (entityId: string) =>
@@ -5986,15 +6196,18 @@ async function submitTaskStage(
   // Presentation is reloaded through governed reads at every response boundary.
   // Never refresh the frozen execution context, step inputs, keys or outcomes.
   const taskDocument = async (
-    html: () => string,
+    body: () => string,
     inputs = session?.inputs ?? {},
     preparation: TaskSession['prepared'] = null,
     outcome?: () => string,
   ) => {
+    const html = () =>
+      `${doneBefore ? `<div role="status" data-task-way-done><p>${h(doneBefore)}</p></div>` : ''}${body()}`;
     renderData = null;
     displayInputs = { ...inputs };
     displayChoices = {};
     displayTaken = null;
+    displayHeld = undefined;
     if (session) {
       try {
         await readTaskJournalsFirst(
@@ -6052,13 +6265,23 @@ async function submitTaskStage(
           );
           displayChoices[input.inputId] = choices;
           const hold = holdInputs(view, session.action);
-          if (hold?.resourceInputId === input.inputId && !preparation)
+          if (hold?.resourceInputId === input.inputId && !preparation) {
             displayTaken = await freeFor(
               session,
               fresh,
               choices,
               inputs[hold.intervalInputId] ?? '',
             );
+            if (choices[0] && session.data.scope)
+              displayHeld = await gateways.stockNumbers
+                ?.heldUnits?.(
+                  view as never,
+                  session.data.scope,
+                  choices[0].entityId,
+                  choices.map(({ recordId }) => recordId),
+                )
+                .catch(() => undefined);
+          }
           if (inputs[input.inputId]) {
             const selected = choices.find(
               (choice) => choice.recordId === inputs[input.inputId],
@@ -6943,6 +7166,29 @@ async function submitTaskStage(
     }
     return `Confirm ${taskLabel(current.action, current.data)}`;
   };
+  /** CLOSE-LIST-1: what is still open before a step, with the boxes for why. */
+  const readyOf = () =>
+    Object.entries(current.prepared?.ready ?? {}).map(
+      ([operationId, standing]) => ({ operationId, standing }),
+    );
+  const readyOpen = (typed: Readonly<Record<string, string | undefined>>) =>
+    readyOf()
+      .map(({ operationId, standing }) =>
+        readyBeforeHtml(
+          standing,
+          gonePastOf(typed),
+          readyListHref(
+            view,
+            operationId,
+            current.data.scope ?? current.data.record.recordId,
+          ),
+        ),
+      )
+      .join('');
+  const readyStops = () =>
+    readyOf().some(({ standing }) =>
+      holdingBack(standing, []).some(({ mayPass }) => !mayPass),
+    );
   const requestApprovalButton = approvalOperation
     ? '<button name="taskStage" value="requestApproval">Request approval</button>'
     : '';
@@ -7112,6 +7358,26 @@ async function submitTaskStage(
   const rowErrors = new Map<string, string>();
   let rowsError = '';
   let applyPrepared = false;
+  // NEW-BESIDE-1: back from the small form of a linked type: the form as it
+  // was typed, with nothing checked and nothing reviewed yet.
+  if (submission.taskStage === 'draw' && !current.confirmed) {
+    ++current.preparation;
+    current.prepared = null;
+    current.inputs = Object.fromEntries(
+      headerInputs.flatMap((input) =>
+        input.presentation?.kind === 'derived' || input.type === 'interval'
+          ? []
+          : [[input.inputId, submittedInput(submission, input.inputId)]],
+      ),
+    );
+    for (const input of headerInputs)
+      if (input.type === 'interval')
+        intervalEntries[input.inputId] = intervalEntry(
+          input.inputId,
+          submission,
+        );
+    if (taskRowsDeclared) current.rowInputs = enteredRows();
+  }
   if (
     submission.taskStage === 'fill' &&
     taskRowsDeclared?.fillLabel &&
@@ -7189,6 +7455,73 @@ async function submitTaskStage(
           })
       : null;
   };
+  /** COUNT-ORDER-2: a button for each way out of a refused review. */
+  const waysOut = () =>
+    (current.ways ?? [])
+      .map(
+        (way, index) =>
+          `<form class="composition-task-footer" method="post" action="${h(url)}" data-task-way>${hidden}<input type="hidden" name="taskWay" value="${String(index)}"><button name="taskStage" value="way">${h(way.label)}</button></form>`,
+      )
+      .join('');
+  if (submission.taskStage === 'way') {
+    const way = current.ways?.[Number(submission.taskWay)];
+    if (!way || current.confirmed)
+      return taskDocument(() =>
+        compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+      );
+    if (current.busy)
+      return taskDocument(
+        () => `${compositionMessage('COMPOSITION_BUSY', 'status')}${back}`,
+      );
+    current.busy = true;
+    try {
+      const done = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: way.operationId,
+          input: way.input,
+          confirmationGrant: null,
+          idempotencyKey: way.key,
+        },
+        gateways.operationMediation.issueInvocation(
+          view,
+          'UI',
+          current.data.scope,
+        ),
+      );
+      if (done.outcome !== 'succeeded')
+        throw new Error('The operation was refused.');
+    } catch (failure) {
+      const listed = refusalWords(failure);
+      const words =
+        stockDifferenceRefusal(failure) ??
+        (listed?.certain
+          ? listed.sentence
+          : typedRefusal(failure)
+            ? 'This was refused, perhaps because you may not do it any more. Nothing was changed. Open it again to see how the record stands.'
+            : null);
+      // Not known whether it was done: the same press asks for its receipt.
+      return taskDocument(
+        () =>
+          `<div role="alert" data-plain-refusal><p>${h(words ?? 'It is not known whether this was done. Press it again: it is never done twice.')}</p></div>${words ? '' : waysOut()}${back}`,
+      );
+    } finally {
+      current.busy = false;
+    }
+    // Then the same review once more, on the record as it is now.
+    sessions.delete(token!);
+    return submitTaskStage(
+      view,
+      surface,
+      requestUrl,
+      { compositionAction: current.action.actionId, taskStage: 'prepare' },
+      gateways,
+      renderTask,
+      track,
+      way.done,
+    );
+  }
   // PRICE-FORMS-2: a price published after the review changes what the step
   // does. The first confirmation works it out again; when it is not what the
   // person was shown, nothing runs and the new figures are reviewed instead.
@@ -8136,11 +8469,14 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
-      if (stepPreview?.kind === 'refused')
+      if (stepPreview?.kind === 'refused') {
+        const ways = ('ways' in stepPreview && stepPreview.ways) || [];
+        current.ways = ways.map((way) => ({ ...way, key: randomUUID() }));
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${waysOut()}${('asks' in stepPreview && stepPreview.asks) || current.offers ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
         );
+      }
       const opened = opensSentence(
         view,
         current.action.steps.map((step) => step.operation.targetId),
@@ -8151,13 +8487,22 @@ async function submitTaskStage(
       // An exchange moves the other one by its own action: so do its rules.
       const looked: string[] = [...(exchange?.warnings ?? [])];
       const unlooked = new Set<string>();
+      const worths: Record<string, string> = {};
       const pinned = parsePinnedOperationCatalog(
         view.projections.operation.payload,
       );
       const ruled = ({ effect }: (typeof pinned)[number]) =>
         effect.kind === 'transitionStateEffect' &&
         effect.conditions !== undefined;
-      const moves = pinned.filter(
+      // CURRENCY-1: it books by a posting rule, maybe in another currency.
+      const booksByRule = ({ effect }: (typeof pinned)[number]) =>
+        effect.kind === 'transitionStateEffect' &&
+        readsOfPostingStep(
+          view.projections.query.payload,
+          effect.entity.targetId,
+          effect.transition.targetId,
+        ) !== null;
+      const warns = pinned.filter(
         (operation) =>
           ruled(operation) ||
           // SELL-HOME-1: which slip its stock still needs.
@@ -8170,6 +8515,9 @@ async function submitTaskStage(
               ),
             )),
       );
+      const moves = [
+        ...new Set([...warns, ...pinned.filter((one) => booksByRule(one))]),
+      ];
       for (const step of current.action.steps) {
         if (!moves.some((m) => m.operationId === step.operation.targetId))
           continue;
@@ -8193,6 +8541,29 @@ async function submitTaskStage(
               : [];
         for (const id of ids)
           if (typeof id === 'string' && id) {
+            // CURRENCY-1: what the step fills in, as far as it is known by now.
+            const answers = Object.fromEntries(
+              step.bindings.flatMap(({ path, value }) =>
+                path.length === 2 &&
+                path[0] === 'arguments' &&
+                ['record', 'input', 'selected', 'literal'].includes(
+                  value.source,
+                )
+                  ? [
+                      [
+                        path[1]!,
+                        resolveValue(
+                          value,
+                          current.data,
+                          { ...inputs, ...preparedRows[id] },
+                          {},
+                          {},
+                        ),
+                      ],
+                    ]
+                  : [],
+              ),
+            );
             // SELL-HOME-1: a press that would be refused is not offered.
             const stop = current.data.scope
               ? await gateways.operationGateway.previewMoveStop(
@@ -8214,9 +8585,52 @@ async function submitTaskStage(
                 step.operation.targetId,
                 id,
                 current.data.scope,
+                [],
+                answers,
               )),
             );
+            // CURRENCY-1: the yes holds for the rate it was shown.
+            const worth = await gateways.operationGateway.previewRuleWorth(
+              view as never,
+              step.operation.targetId,
+              id,
+              current.data.scope,
+              answers,
+            );
+            if (worth !== null) {
+              worths[`${step.operation.targetId} ${id}`] = worth;
+              looked.push(worth);
+            }
           }
+      }
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      // CLOSE-LIST-1: the lists a step waits for, before the yes.
+      const ready: Record<string, ReadyStanding> = {};
+      for (const { operation, bindings } of current.action.steps) {
+        const { targetId } = operation;
+        if (!gateways.readyBefore || !readyBeforePress(view, targetId))
+          continue;
+        const given: Record<string, Record<string, unknown>> = {};
+        let recordId: unknown;
+        for (const { path, value } of bindings) {
+          if (value.source === 'step' || value.source === 'generated') continue;
+          const bound = resolveValue(value, current.data, inputs, {}, {});
+          if (path.length === 1 && path[0] === 'recordId') recordId = bound;
+          else if (path.length === 2)
+            (given[path[0]!] ??= {})[path[1]!] = bound;
+        }
+        if (typeof recordId !== 'string') continue;
+        const company = current.data.scope ?? recordId;
+        const standing = await gateways.readyBefore.standing(view, {
+          operationId: targetId,
+          recordId,
+          company,
+          input: given,
+        });
+        if (standing) ready[targetId] = standing;
       }
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
@@ -8279,10 +8693,13 @@ async function submitTaskStage(
               `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
             ]
           : []),
-        ...[...unlooked].map(
-          (operationId) =>
-            `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
-        ),
+        // CURRENCY-1: of a posting rule alone the books say it, and only in another currency.
+        ...[...unlooked]
+          .filter((id) => warns.some((m) => m.operationId === id))
+          .map(
+            (operationId) =>
+              `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
+          ),
       ].join('');
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.
@@ -8354,6 +8771,7 @@ async function submitTaskStage(
             : current.offers
               ? Object.freeze(moveLinesShown(current.offers, inputs))
               : null,
+        ...(Object.keys(worths).length && { worths }),
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
         ...(exchangeFollow ?? bookingFollow ?? {}),
@@ -8408,10 +8826,12 @@ async function submitTaskStage(
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
         ...(arriving.length && { arriving }),
         ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
+        ...(Object.keys(ready).length && { ready }),
       });
       current.prepared = prepared;
       if (
         apply &&
+        !readyOpen({}) &&
         !farSaid.length &&
         !earlyNotice &&
         !arriving.length &&
@@ -8435,7 +8855,7 @@ async function submitTaskStage(
                     .map((note) => `<li>${h(note)}</li>`)
                     .join('')}</ul>`
                 : ''
-            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}">${renderArrivingLots(arriving, {})}${readyOpen({})}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -8460,6 +8880,33 @@ async function submitTaskStage(
     ((submission.taskStage === 'retry' || submission.taskStage === 'finish') &&
       current.confirmed)
   ) {
+    // CLOSE-LIST-1: the reasons belong to the yes; without one for each list
+    // that is open the Task asks again. A retry keeps what was confirmed.
+    if (
+      current.prepared?.ready &&
+      !current.confirmed &&
+      submission.taskStage !== 'requestApproval'
+    ) {
+      const typed = gonePastOf(submission);
+      if (readyOf().some(({ standing }) => holdingBack(standing, typed).length))
+        return taskDocument(
+          () =>
+            `<div role="alert" data-ready-before-refused><p>Something is still open. ${readyStops() ? 'It has to be empty first.' : 'Say why you go past it, or finish it first.'}</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(current.prepared?.id ?? '')}">${readyOpen(submission)}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button>${readyStops() ? '' : `<button name="taskStage" value="confirm">${h(confirmLabel())}</button>`}</form>${back}`,
+          current.inputs,
+          current.prepared,
+        );
+      current.prepared = Object.freeze({
+        ...current.prepared,
+        past: Object.fromEntries(
+          readyOf().map(({ operationId, standing }) => [
+            operationId,
+            typed.filter(({ key }) =>
+              standing.checks.some((one) => one.key === key),
+            ),
+          ]),
+        ),
+      });
+    }
     // LOT-EXPIRY-1: the days are kept before anything is posted, so that a
     // typed day is never lost. A lot that got another day since stops it.
     const lots = current.prepared!.arriving;
@@ -8669,6 +9116,12 @@ async function submitTaskStage(
       const moved = moveLinesAnswers(current.action, values);
       if (moved) object.arguments = moved;
       Object.assign(object, current.prepared?.stepCarries);
+      // CURRENCY-1: what a posting rule books at home, as it was shown.
+      const worth =
+        current.prepared?.worths?.[
+          `${step.operation.targetId} ${String(object.recordId)}`
+        ];
+      if (worth) object[RULE_WORTH_SEEN] = worth;
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -8910,14 +9363,36 @@ async function submitTaskStage(
             continue;
           }
         }
+        const past = current.prepared?.past?.[operation.operationId] ?? [];
+        const given = input;
         const grant =
           operation.confirmation === 'humanRequired'
-            ? gateways.operationMediation.issueOrdinaryGrant(
-                view,
-                operation.operationId,
-                input,
+            ? await duringPress(
+                {
+                  view,
+                  operationId: operation.operationId,
+                  input: given,
+                  past,
+                  byPerson: true,
+                },
+                () =>
+                  Promise.resolve(
+                    gateways.operationMediation.issueOrdinaryGrant(
+                      view,
+                      operation.operationId,
+                      given,
+                    ),
+                  ),
               )
             : null;
+        const goesPast = (
+          invocation: ReturnType<
+            typeof gateways.operationMediation.issueInvocation
+          >,
+        ) =>
+          past.length
+            ? gateways.operationMediation.goingPast(view, invocation, past)
+            : invocation;
         runningOperationId = operation.operationId;
         invokedRun = current.next;
         const tickCompany =
@@ -8935,14 +9410,20 @@ async function submitTaskStage(
             idempotencyKey: current.keys[current.next]!,
           },
           tickCompany
-            ? gateways.operationMediation.issueTickPress(view, tickCompany)
-            : gateways.operationMediation.issueInvocation(
-                view,
-                'UI',
-                current.data.scope,
-                undefined,
-                (current.prepared?.dates?.follows ?? current.prepared?.follows)
-                  ?.digest,
+            ? goesPast(
+                gateways.operationMediation.issueTickPress(view, tickCompany),
+              )
+            : goesPast(
+                gateways.operationMediation.issueInvocation(
+                  view,
+                  'UI',
+                  current.data.scope,
+                  undefined,
+                  (
+                    current.prepared?.dates?.follows ??
+                    current.prepared?.follows
+                  )?.digest,
+                ),
               ),
         );
         if (result.outcome !== 'succeeded')
@@ -9163,6 +9644,7 @@ async function submitTaskStage(
             })
             .map(({ label }) => `“${label ?? ''}”`),
           approved: (failure as { said?: { by: string; at: string } }).said,
+          tied: tiedRate(view, current.data.record.entityId, failure),
           payRate:
             payRateOperation(view, current.data.record.entityId)
               ?.operationId === current.action.steps[0]?.operation.targetId,
@@ -9492,6 +9974,7 @@ async function submitTaskStage(
       const value = current.inputs[input.inputId] ?? '';
       let control: string;
       let unknownFree = '';
+      let addHere = '';
       const offeredHere = displayOffers?.inputs[input.inputId];
       if (offeredHere?.options.length)
         return `<div class="composition-input">${renderOfferedInput(input, offeredHere, value, invalid, input.required)}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
@@ -9526,7 +10009,27 @@ async function submitTaskStage(
         const chosen =
           current.inputs[input.inputId] ??
           referenceDefault(input, renderData, choices);
-        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(view, choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
+        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(view, choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null, hold?.resourceInputId === input.inputId ? displayHeld : undefined)}</select>`;
+        const listed = registeredSemanticQueryFromPinnedView(
+          view,
+          input.query.targetId,
+        );
+        // NEW-BESIDE-1: what a Task may choose from is asked again at its review.
+        addHere = besideButton(
+          besideOffer(
+            view,
+            listed?.sourceEntityId,
+            filledLink(current.action, input.inputId),
+          ),
+          input.inputId,
+          {
+            chosen: {
+              [input.inputId]: BESIDE_CHOSEN,
+              taskStage: 'draw',
+            },
+            cancelled: { taskStage: 'draw' },
+          },
+        );
         // Not known is said, never shown as free.
         if (
           hold?.resourceInputId === input.inputId &&
@@ -9576,7 +10079,7 @@ async function submitTaskStage(
       // The problem describes the input (aria-describedby); it is not part of
       // its accessible name, so it sits after the label.
       const utc = utcInstantInput(view, current.action, input) ? ' (UTC)' : '';
-      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${unknownFree}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
+      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${addHere}${unknownFree}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
     });
     if (move)
       controls.unshift(
@@ -9693,7 +10196,7 @@ async function submitTaskStage(
       : (current.action.presentation?.task?.confirmation.reviewLabel ??
         `Review ${taskLabel(current.action, current.data)}`);
     const liveReview = !direct;
-    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
+    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel || besideDefault(controls.join(''), 'yes') ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
 }
 
@@ -9722,11 +10225,13 @@ function referenceOptions(
   labelField: string,
   chosen: string,
   taken: ReadonlyMap<string, string> | null,
+  held?: ReadonlyMap<string, string>,
 ): string {
   const names = referenceNames(view, choices, labelField);
   const option = (record: SemanticRecordDto) => {
     const why = taken?.get(record.recordId);
-    const label = names.get(record.recordId)!;
+    const hold = held?.get(record.recordId);
+    const label = `${names.get(record.recordId)!}${hold ? ` (${hold})` : ''}`;
     return `<option value="${h(record.recordId)}" ${chosen === record.recordId ? 'selected' : ''}>${h(why ? `${label} (not available: ${why})` : label)}</option>`;
   };
   const free = choices.filter((one) => !taken?.has(one.recordId));
@@ -10348,6 +10853,8 @@ export interface CompositionGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** LOT-EXPIRY-1: which lots a Task brings in, and the day of each. */
   readonly dailyStock?: Pick<DailyStockGateway, 'arriving' | 'setDates'>;
+  /** CLOSE-LIST-1: what a step waits for, before its yes. */
+  readonly readyBefore?: ReadyBeforeGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
   /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
@@ -11648,4 +12155,352 @@ export function stepDraftPages(
     html: () => drawnParts.map(({ html }) => html()).join(''),
     made,
   };
+}
+
+/*
+ * TOTALS-LINE-1: totals on the pages. A figure opens exactly the records it
+ * counted, on the page of its own record; and the totals of many rows are read
+ * at once, for a table of them. It names no record type: what a total counts
+ * and which page a record has is read from the design.
+ */
+type TotalsGet = RegisteredQueryDefinition;
+
+/** The page of a record type, and the read its totals come with. */
+export function totalPage(
+  view: RequestRuntimeView,
+  entityId: string,
+): {
+  readonly surface: CompiledSurfaceDefinition;
+  readonly get: TotalsGet;
+} | null {
+  for (const surface of readCompiledSurfaceManifest(view).surfaces) {
+    if (surface.lifecycle !== 'active' || surface.surfaceRole !== 'record')
+      continue;
+    const get = registeredSemanticQueryFromPinnedView(
+      view,
+      surface.dataSourceQueryId,
+    );
+    if (get?.queryType === 'get' && get.sourceEntityId === entityId)
+      return { surface, get };
+  }
+  return null;
+}
+
+/** The record type a total belongs to. */
+export function typeOfTotal(
+  view: RequestRuntimeView,
+  fieldId: string,
+): string | undefined {
+  const { queries = [] } = view.projections.query.payload as unknown as {
+    readonly queries?: readonly TotalsGet[];
+  };
+  return queries.find((query) =>
+    [...(query.rollups ?? []), ...(query.derivedTotals ?? [])].some(
+      (total) => total.fieldId === fieldId,
+    ),
+  )?.sourceEntityId;
+}
+
+const addressOf = (
+  page: NonNullable<ReturnType<typeof totalPage>>,
+  recordId: string,
+  company: string | null,
+  open?: { readonly fieldId: string; readonly offset?: number },
+): string => {
+  const to = new URLSearchParams({
+    surface: page.surface.surfaceId,
+    record: recordId,
+  });
+  const scope = page.get.legalEntityScope;
+  if (scope && company) to.set(scope.operand.parameterId, company);
+  if (open) {
+    to.set('open', open.fieldId);
+    if (open.offset) to.set('openFrom', String(open.offset));
+  }
+  return `/?${to.toString()}`;
+};
+
+/**
+ * The way from a figure to its records, for the records of one type. Null
+ * where the figure counts nothing a person can open, or says no figure.
+ */
+export function totalLinks(
+  view: RequestRuntimeView,
+  entityId: string,
+  company: string | null,
+): (record: SemanticRecordDto, fieldId: string) => string | null {
+  const page = totalPage(view, entityId);
+  if (!page || !(page.get.rollups?.length ?? 0)) return () => null;
+  const formulas = new Set(
+    page.get.derivedTotals?.map((total) => total.fieldId),
+  );
+  return (record, fieldId) => {
+    if (!totalOpens(page.get, fieldId)) return null;
+    const withheld = record.withheldFieldIds?.includes(fieldId) ?? false;
+    // A total over records of which this person sees only their own: the figure
+    // is not told, but their own part of it may be opened, where nothing else
+    // it is worked out from is kept from them.
+    const own = record.ownTotalFieldIds ?? [];
+    const mine =
+      withheld &&
+      own.length > 0 &&
+      [...totalsRead(page.get, [fieldId])].every(
+        (id) =>
+          formulas.has(id) ||
+          own.includes(id) ||
+          Object.hasOwn(record.values, id),
+      );
+    return (withheld ? mine : typeof record.values[fieldId] === 'string')
+      ? addressOf(page, record.recordId, company, { fieldId })
+      : null;
+  };
+}
+
+/** A figure as a link, or as it stands. `html` is safe markup already. */
+export const totalLink = (
+  href: string | null | undefined,
+  html: string,
+): string =>
+  !href
+    ? html
+    : html === h(NOT_SHOWN_FOR_ROLE)
+      ? `${html}. <a data-total-opens href="${h(href)}">See your own</a>`
+      : `<a data-total-opens href="${h(href)}">${html}</a>`;
+
+/**
+ * Totals of many records of one type, in one read under the person's own
+ * rights, with where the named links of each lead. A right that is missing is
+ * missing for all of them: `withheld`. Where one record's figure cannot be
+ * worked out, the others still are. A read states only so many links, so more
+ * of them are asked for in groups; a link whose group could not be read is
+ * absent from `relationLabels`, never named as leading nowhere.
+ */
+export async function totalsOfRecords(
+  view: RequestRuntimeView,
+  gateway: Pick<SemanticQueryGateway, 'invoke'>,
+  entityId: string,
+  recordIds: readonly string[],
+  company: string | null,
+  fieldIds: readonly string[],
+  relationIds: readonly string[] = [],
+): Promise<ReadonlyMap<string, SemanticRecordDto> | 'withheld'> {
+  const page = totalPage(view, entityId);
+  const ids = [...new Set(recordIds)];
+  if (!page || !ids.length) return new Map();
+  const { get } = page;
+  const scope = get.legalEntityScope;
+  const read = async (
+    asked: readonly string[],
+    links: readonly string[],
+    totals: readonly string[],
+  ) => {
+    const [recordId, ...besides] = asked;
+    const result = await gateway.invoke(
+      view as Parameters<SemanticQueryGateway['invoke']>[0],
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: get.queryId,
+        arguments: {
+          recordId: recordId!,
+          includeArchived: false,
+          ...(links.length && { relationTargets: [...links] }),
+          ...(scope &&
+            company && {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }),
+        },
+      },
+      {
+        onlyTotals: totalsRead(get, totals),
+        ...(besides.length && { besides }),
+      },
+    );
+    return result.records;
+  };
+  const found = new Map<string, SemanticRecordDto>();
+  for (
+    let from = 0;
+    from === 0 || from < relationIds.length;
+    from += MAXIMUM_RELATION_TARGETS
+  ) {
+    const links = relationIds.slice(from, from + MAXIMUM_RELATION_TARGETS);
+    // The totals come with the first group; the next ones add their links.
+    const totals = from === 0 ? fieldIds : [];
+    const keep = (records: readonly SemanticRecordDto[]) => {
+      for (const record of records) {
+        const before = found.get(record.recordId);
+        if (from === 0) found.set(record.recordId, record);
+        else if (before)
+          found.set(record.recordId, {
+            ...before,
+            relationLabels: {
+              ...before.relationLabels,
+              ...record.relationLabels,
+            },
+          });
+      }
+    };
+    try {
+      keep(await read(ids, links, totals));
+    } catch (refused) {
+      if (refused instanceof SemanticQueryPolicyDeniedError) return 'withheld';
+      for (const id of ids)
+        await read([id], links, totals).then(keep, () => {
+          // This one says that it could not be read; the others stand.
+        });
+    }
+  }
+  return found;
+}
+
+/** What a total is called on the pages: by its column, or by a part's. */
+export function totalName(view: RequestRuntimeView, fieldId: string): string {
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  for (const surface of surfaces) {
+    const label =
+      surface.composition?.fields.find((one) => one.field === fieldId)?.label ??
+      surface.list?.columns.find((one) => one.field === fieldId)?.label ??
+      surface.layouts
+        ?.flatMap(({ body }) => body.parts ?? [])
+        .flatMap(({ entries }) => entries.flatMap(({ columns }) => columns))
+        .find(
+          ({ columnId, label: said }) =>
+            said !== undefined &&
+            recordColumnPath(columnId).via.length === 0 &&
+            columnId === fieldId,
+        )?.label;
+    if (label) return label;
+  }
+  return 'This figure';
+}
+
+/** Which figure of this record an address opens; null when it names none. */
+export function openedTotalOf(
+  url: URL,
+): { readonly fieldId: string; readonly offset: number } | null {
+  const fieldId = url.searchParams.get('open') ?? '';
+  const offset = Number(url.searchParams.get('openFrom') ?? '0');
+  return /^[a-z][\w.]*:[\w.-]+$/u.test(fieldId) &&
+    fieldId.length <= 180 &&
+    Number.isSafeInteger(offset) &&
+    offset >= 0 &&
+    offset <= 100_000
+    ? { fieldId, offset }
+    : null;
+}
+export { RECORDS_PER_PAGE as TOTAL_RECORDS_PER_PAGE, isTotal };
+
+/** What an opened figure says to who sees only their own of the records behind
+ * it; of a figure over several types, which of its totals are theirs alone. */
+export function ownWords(
+  opened: Exclude<OpenedTotal, { readonly kind: 'withheld' }>,
+  behind: readonly { readonly fieldId: string; readonly name: string }[],
+): string {
+  if (opened.kind === 'records')
+    return opened.ownOnly
+      ? 'You see only your own records here. This figure and this list are worked out from those alone.'
+      : '';
+  const mine =
+    opened.kind === 'several'
+      ? behind.filter(({ fieldId }) => opened.own.includes(fieldId))
+      : opened.ownOnly
+        ? behind
+        : [];
+  if (!mine.length) return '';
+  if (mine.length === behind.length)
+    return 'You see only your own records here. This figure is worked out from those alone.';
+  const names = (all: typeof behind) => all.map(({ name }) => name).join(', ');
+  return `Worked out from your own records alone: ${names(mine)}. Worked out from everybody's: ${names(behind.filter((one) => !mine.includes(one)))}.`;
+}
+
+/** The figure and the records behind it, on a page of their own. */
+export function openedTotalHtml(
+  view: RequestRuntimeView,
+  {
+    record,
+    title,
+    company,
+    asked,
+    opened,
+    names,
+  }: {
+    readonly record: SemanticRecordDto;
+    /** What the record is called. */
+    readonly title: string;
+    readonly company: string | null;
+    readonly asked: { readonly fieldId: string; readonly offset: number };
+    readonly opened: OpenedTotal;
+    readonly names: readonly OpenedRecord[];
+  },
+): string {
+  const page = totalPage(view, record.entityId)!;
+  const { fieldId, offset } = asked;
+  const label = totalName(view, fieldId);
+  const words = (id: string, value: string | null) =>
+    value === null ? 'No value' : displayFieldValue(view, record, id, value);
+  const figure = (id: string) => {
+    const value = record.values[id];
+    // A total that has no value says why.
+    return record.unreadTotals?.[id]
+      ? displayFieldValue(view, record, id, null)
+      : words(id, typeof value === 'string' ? value : null);
+  };
+  const head = `<p><a href="${h(addressOf(page, record.recordId, company))}">Back to ${h(title)}</a></p><h1>${h(label)}: ${h(title)}</h1>`;
+  const section = (body: string) =>
+    `<section class="panel" data-opened-total="${h(opened.kind)}">${head}${body}</section>`;
+  // Neither a figure nor a count: both would tell what is kept.
+  if (opened.kind === 'withheld')
+    return section('<p role="status">Not shown to you.</p>');
+  const behind = totalsBehind(page.get, fieldId);
+  const own = ownWords(
+    opened,
+    behind.map((one) => ({
+      fieldId: one.fieldId,
+      name: totalName(view, one.fieldId),
+    })),
+  );
+  const said = `<p>${h(label)}: <strong data-opened-figure>${h(figure(fieldId))}</strong></p>${own ? `<p data-own-only>${h(own)}</p>` : ''}`;
+  const parts =
+    behind.length === 1 && behind[0]!.fieldId === fieldId
+      ? ''
+      : `<p>Worked out from:</p><ul>${behind
+          .map((one) => {
+            const text = `${totalName(view, one.fieldId)}: ${figure(one.fieldId)}`;
+            return `<li>${opensRecords(one) ? `<a data-total-opens href="${h(addressOf(page, record.recordId, company, { fieldId: one.fieldId }))}">${h(text)}</a>` : h(text)}</li>`;
+          })
+          .join('')}</ul>`;
+  if (opened.kind === 'several')
+    return section(
+      `${said}${parts}<p role="status">These figures have no one list between them. Open each by itself.</p>`,
+    );
+  if (opened.kind === 'narrow')
+    return section(
+      `${said}${parts}<p role="status">There are more records behind this figure than can be listed here, or they are of several companies. Open the record in one company.</p>`,
+    );
+  if (opened.kind === 'unready')
+    return section(
+      `${said}${parts}<p role="status">The records behind this figure cannot be listed yet: the index they are found by is not ready. Try again later.</p>`,
+    );
+  const { records, recordCount, adds, readInstant } = opened;
+  const cell = (name: string, html: string) =>
+    `<td data-label="${h(name)}">${html}</td>`;
+  const next = offset + records.length;
+  const count = `${String(recordCount)} ${recordCount === 1 ? 'record' : 'records'}`;
+  const table = `<table class="grouped-report-table" data-total-records><caption>${h(`${label}: ${count}`)}</caption><thead><tr><th scope="col">Record</th>${adds ? `<th scope="col">${h(label)}</th>` : ''}</tr></thead><tbody>${records
+    .map(({ value }, at) => {
+      const { href = null, title: called = null } = names[at] ?? {};
+      const text = h(called ?? 'Not shown');
+      return `<tr>${cell('Record', href && called !== null ? `<a href="${h(href)}">${text}</a>` : text)}${adds ? cell(label, h(words(fieldId, value))) : ''}</tr>`;
+    })
+    .join(
+      '',
+    )}</tbody><tfoot><tr>${cell('Record', h(count))}${adds ? cell(label, h(figure(fieldId))) : ''}</tr></tfoot></table>`;
+  return section(
+    `${said}${parts}${table}${
+      next < recordCount && records.length
+        ? `<p><a rel="next" href="${h(addressOf(page, record.recordId, company, { fieldId, offset: next }))}">Next page</a></p>`
+        : ''
+    }<p class="muted">Read ${h(readInstant.slice(0, 16).replace('T', ' '))} UTC</p>`,
+  );
 }

@@ -56,12 +56,17 @@ void test('every list a source rests on is asked whole', () => {
   }
   assert.deepEqual([...seen].sort(), [
     'northstar.bank',
+    'northstar.currency',
     'northstar.ledger',
+    'northstar.ledger.accounts',
+    'northstar.outside',
     'northstar.records',
     'northstar.start',
     'northstar.stock',
     'northstar.stockworth',
     'northstar.unposted',
+    // ASK-PERSON-1: what is asked of the person looking rests on no list.
+    'northstar.workflow',
   ]);
 });
 

@@ -1,4 +1,6 @@
 import type { EngineCatalogue } from './engine-sources.js';
+import { readsRollups } from './line-totals.js';
+import { linkedColumnId } from './record-sources.js';
 import {
   active,
   rows,
@@ -19,6 +21,10 @@ export const PAGE_FIGURES = 'page:figures';
 const ROWS = /^page:(lines|linked)\/([^/]+)\/([^/]+)$/u;
 /** The most rows one entry shows; it says when there are more. */
 export const PAGE_ROWS = 50;
+/** TOTALS-LINE-1: the lines are the record itself, so more of them stand. */
+export const PAGE_LINES = 200;
+export const pageRowsShown = (kind: 'lines' | 'linked'): number =>
+  kind === 'lines' ? PAGE_LINES : PAGE_ROWS;
 
 export interface PageRows {
   readonly source: string;
@@ -44,6 +50,8 @@ export interface PageEntryOffered {
   readonly columns: readonly {
     readonly columnId: string;
     readonly label: string;
+    /** TOTALS-LINE-1: a total, of the row or of the record it links to. */
+    readonly total?: true;
   }[];
 }
 const grouped = (all: readonly Json[], by: (one: Json) => string) => {
@@ -58,6 +66,9 @@ const grouped = (all: readonly Json[], by: (one: Json) => string) => {
 export function pageEntries(
   definition: unknown,
   { figuresOf }: Pick<EngineCatalogue, 'figuresOf'>,
+  /** What the pages call a link; its label stands on them, not on the link.
+   * Handed in by who asks (`relationLabels` of Customize). */
+  linkCalled: (relationId: string) => string,
 ): (typeId: string) => readonly PageEntryOffered[] {
   const fields = grouped(rows(definition, 'fields').filter(active), (field) =>
     target(field.entity),
@@ -107,6 +118,52 @@ export function pageEntries(
         : [{ columnId, label: String(field.label) }];
     }),
   ];
+  // TOTALS-LINE-1: the totals a type's own page is read with, by the type.
+  const totalled = new Set(
+    rows(definition, 'queries').flatMap((query) =>
+      readsRollups({
+        queryType: String(query.queryType),
+        lifecycle: String(query.lifecycle ?? 'active'),
+        tier: String(query.tier),
+        ...(query.readModel !== undefined && { readModel: query.readModel }),
+      })
+        ? [target(query.sourceEntity)]
+        : [],
+    ),
+  );
+  const totals = grouped(
+    ['rollups', 'derivedTotals'].flatMap((name) => rows(definition, name)),
+    (total) => String(total.entityId),
+  );
+  const outward = grouped(
+    rows(definition, 'relations').filter(
+      (one) =>
+        active(one) &&
+        one.cardinality !== 'manyToMany' &&
+        one.ownership !== 'parentScopedChild',
+    ),
+    (relation) => target(relation.sourceEntity),
+  );
+  const totalsOf = (typeId: string) =>
+    totalled.has(typeId) ? (totals.get(typeId) ?? []) : [];
+  /** Of each row, and of the record a link of the row names. */
+  const totalColumns = (typeId: string) => [
+    ...totalsOf(typeId).map((total) => ({
+      columnId: String(total.fieldId),
+      label: String(total.label),
+      total: true as const,
+    })),
+    ...(outward.get(typeId) ?? []).flatMap((relation) =>
+      totalsOf(target(relation.targetEntity)).map((total) => ({
+        columnId: linkedColumnId(
+          [String(relation.relationId)],
+          String(total.fieldId),
+        ),
+        label: `${linkCalled(String(relation.relationId))}: ${String(total.label)}`,
+        total: true as const,
+      })),
+    ),
+  ];
   return (typeId) => {
     const facts = columnsOf(typeId);
     const figures = figuresOf.get(typeId) ?? [];
@@ -145,12 +202,12 @@ export function pageEntries(
             target(field),
           ),
         );
-        const columns = columnsOf(from, read);
+        const columns = [...columnsOf(from, read), ...totalColumns(from)];
         const lines = relation.ownership === 'parentScopedChild';
         const several =
           links.filter((one) => target(one.sourceEntity) === from).length > 1;
         const name = String(type.label);
-        const link = String(relation.label);
+        const link = linkCalled(String(relation.relationId));
         return columns.length
           ? [
               {

@@ -131,6 +131,11 @@ import {
   type OwnRecords,
 } from './role-reads.js';
 import {
+  opensRecords,
+  type OpenedTotal,
+  type OpenTotalAsk,
+} from './total-records.js';
+import {
   dependentQueryWithoutFields,
   queryWithoutFields,
   resultWithoutFields,
@@ -286,6 +291,9 @@ export interface SemanticRecordDto {
         readonly missing: number;
         /** Clocks still running on the record, not in any figure. */
         readonly running: number;
+        /** COST-RATE-1: entries counted at a person's own rate, which the cost
+         * of what is made never takes; only where rates are for work too. */
+        readonly own?: number;
         /** MADE-COST-1: in seconds, hours that are in the books already: they
          * wait on an account, or finished goods took them. In no total here. */
         readonly booked?: {
@@ -380,6 +388,11 @@ export interface SemanticRecordDto {
    */
   readonly withheldFieldIds?: readonly string[];
   /**
+   * TOTALS-LINE-1: the withheld totals of which this person may open the part
+   * over their own records. Emitted only when there is one.
+   */
+  readonly ownTotalFieldIds?: readonly string[];
+  /**
    * SMALL-GAPS-271, CLOCKS-1: a figure of clocked time while a clock runs, by
    * its field. `values` holds what has ended, and that is all that anything
    * bills, pays, books, prints or decides; a page shows `with`
@@ -439,6 +452,8 @@ export interface SemanticQueryResultEnvelope {
     readonly scanLimitReached: boolean;
   };
   readonly listCoverage?: SharedListCoverage;
+  /** TOTALS-LINE-1: the records behind the total the get was asked to open. */
+  readonly openedTotal?: OpenedTotal;
   /** The company list was limited by the principal’s company grants. */
   readonly companyScopeRestricted?: true;
   readonly unsupportedReason: string | null;
@@ -569,6 +584,14 @@ export interface SemanticQueryExecutionContext {
    * named as withheld, and so is a formula that reads it. Absent, all are.
    */
   readonly onlyTotals?: ReadonlySet<string>;
+  /**
+   * TOTALS-LINE-1: a get answers for these records too, under the same
+   * authority and in one statement: the totals of many rows on one page.
+   * Server code only, as everything here.
+   */
+  readonly besides?: readonly string[];
+  /** TOTALS-LINE-1: the get also states the records behind this total. */
+  readonly openTotal?: OpenTotalAsk;
   /** SHOP-PLAN-1: the diary of a whole plan, asked by `readDiary` alone. */
   readonly wholePlanDiary?: true;
   /**
@@ -637,6 +660,10 @@ export interface SemanticQueryExecutionRequest {
   readonly parameterValues: Readonly<Record<string, ImmutableJsonValue>>;
   /** ADR-0094: a get's on-read totals, authorized or withheld per request. */
   readonly rollups?: AuthorizedRollups;
+  readonly besides?: readonly string[];
+  readonly openTotal?: OpenTotalAsk;
+  /** TOTALS-LINE-1: totals worked out over the reader's own records alone. */
+  readonly ownTotals?: OwnRecords;
   /**
    * READ-SCOPE-1: the types of which the person sees only their own records:
    * a link the get is asked to state tells nothing of another one.
@@ -820,7 +847,7 @@ export class UnsupportedSemanticAggregateQueryError extends Error {
 }
 
 /** The most rows of an engine on one page, and in one file. */
-const SOURCE_LIST_PAGE = 100;
+export const SOURCE_LIST_PAGE = 100;
 /** The most rows of an engine one file holds. */
 export const SOURCE_LIST_EXPORT = 10_000;
 /** SMART-LIST-1: reads a list over the rows of an engine. */
@@ -2745,26 +2772,78 @@ export class SemanticQueryGateway {
       Object.hasOwn(definition.readModel.resultFields, ITEM_COST_RESULT)
     )
       await authorizeDependentReads(ownCostReads(definition.readModel.queries));
-    const rollups =
+    const { openTotal } = executionContext;
+    const authorizedTotals = (
+      get: RegisteredQueryDefinition,
+      kept: OwnRecords,
+      only: ReadonlySet<string> | undefined,
+    ) =>
+      authorizeRollups(
+        this.currentPolicy,
+        view,
+        get,
+        declaredScope && scopeSelection
+          ? {
+              members: scopeSelection,
+              parameterId: declaredScope.operand.parameterId,
+            }
+          : null,
+        this.policyNarrowing !== undefined && this.policyNarrowing !== null,
+        legalEntityReadScope?.legalEntityIds,
+        this.observePredicateReceipt,
+        hidden,
+        only,
+        kept,
+      );
+    const only =
+      openTotal && definition.queryType === 'get'
+        ? totalsRead(definition, [openTotal.fieldId])
+        : executionContext.onlyTotals;
+    let rollups =
       definition.queryType === 'get'
-        ? await authorizeRollups(
-            this.currentPolicy,
-            view,
-            definition,
-            declaredScope && scopeSelection
-              ? {
-                  members: scopeSelection,
-                  parameterId: declaredScope.operand.parameterId,
-                }
-              : null,
-            this.policyNarrowing !== undefined && this.policyNarrowing !== null,
-            legalEntityReadScope?.legalEntityIds,
-            this.observePredicateReceipt,
-            hidden,
-            executionContext.onlyTotals,
-            own,
-          )
+        ? await authorizedTotals(definition, own, only)
         : undefined;
+    let ownTotals: OwnRecords | undefined;
+    if (rollups && own.size && definition.queryType === 'get') {
+      // Whoever sees only their own of the counted records may open the figure
+      // and the list of those, said to be theirs: they may read each of them
+      // already. Every other right is asked as for the whole total, and a total
+      // that adds up totals of such records stays withheld.
+      const kept = new Map<string, readonly OwnRecordsPlan[]>();
+      const outer = definition.sourceEntityId;
+      for (const total of definition.rollups ?? [])
+        if (
+          (!only || only.has(total.fieldId)) &&
+          opensRecords(total) &&
+          readsOthersRecords(own, outer, total.lineEntityId) &&
+          !(
+            total.aggregandTotal &&
+            readsOthersRecords(own, outer, total.aggregandTotal.lineEntityId)
+          )
+        )
+          kept.set(total.fieldId, own.get(total.lineEntityId)!);
+      const whole = kept.size
+        ? await authorizedTotals(definition, new Map(), new Set(kept.keys()))
+        : undefined;
+      for (const fieldId of [...kept.keys()])
+        if (!whole?.authorized.includes(fieldId)) kept.delete(fieldId);
+      // Read without being opened, the total stays withheld: it only says that
+      // there is a part this person may open.
+      if (kept.size && !openTotal)
+        rollups = Object.freeze({
+          ...rollups,
+          own: Object.freeze([...kept.keys()]),
+        });
+      else if (kept.size) {
+        ownTotals = kept;
+        rollups = Object.freeze({
+          authorized: Object.freeze([...rollups.authorized, ...kept.keys()]),
+          withheld: Object.freeze(
+            rollups.withheld.filter((fieldId) => !kept.has(fieldId)),
+          ),
+        });
+      }
+    }
     const mapGroupRead =
       definition.queryType === 'list' &&
       legalEntityReadScope?.legalEntityIds.length === 1
@@ -3042,6 +3121,11 @@ export class SemanticQueryGateway {
             ? { readDiary: (ask: DiaryAsk) => this.#readDiary(view, ask) }
             : {}),
           ...(rollups ? { rollups } : {}),
+          ...(ownTotals ? { ownTotals } : {}),
+          ...(openTotal ? { openTotal } : {}),
+          ...(executionContext.besides
+            ? { besides: executionContext.besides }
+            : {}),
           ...(own.size ? { ownRecords: own } : {}),
           view,
         }),
@@ -4146,6 +4230,9 @@ function namesOnlyResult(
 export interface AuthorizedRollups {
   readonly authorized: readonly string[];
   readonly withheld: readonly string[];
+  /** TOTALS-LINE-1: of the withheld, those over records this person may list
+   * but sees only their own of. */
+  readonly own?: readonly string[];
 }
 
 /**
@@ -5025,6 +5112,15 @@ export function registeredSemanticQueryFromPinnedView(
       'pinned query catalog must be an object',
     );
   }
+  // COPY-RECORD-1: each row of a press has a view of its own over the very same
+  // payload; one admitted already is not written out again to be compared.
+  const admitted = cacheable
+    ? parsedQueryCatalogsByPayload.get(payload)
+    : undefined;
+  if (admitted) {
+    pinnedQueryCatalogs.set(view, admitted);
+    return admitted.get(queryId);
+  }
   assertExactKeys(
     payload,
     [
@@ -5047,6 +5143,8 @@ export function registeredSemanticQueryFromPinnedView(
         : []),
       // POSTING-RULES-1: read by the posting kernel only (migration 0210).
       ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
+      // BANK-MATCH-1: read by the ledger alone, at each match.
+      ...(Object.hasOwn(payload, 'amountMatching') ? ['amountMatching'] : []),
       // READ-SCOPE-1: read by role-reads.ts of this package.
       ...(Object.hasOwn(payload, 'roleReads') ? ['roleReads'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
@@ -5083,6 +5181,7 @@ export function registeredSemanticQueryFromPinnedView(
     content === undefined ? undefined : parsedQueryCatalogs.get(content);
   if (shared) {
     pinnedQueryCatalogs.set(view, shared);
+    parsedQueryCatalogsByPayload.set(payload, shared);
     return shared.get(queryId);
   }
   recordCatalogParse('queryCatalog');
@@ -5100,7 +5199,10 @@ export function registeredSemanticQueryFromPinnedView(
   }
   // Publish only after every entry and duplicate check passed. A failed first
   // lookup must not make a later lookup see a partially validated catalog.
-  if (cacheable) pinnedQueryCatalogs.set(view, catalog);
+  if (cacheable) {
+    pinnedQueryCatalogs.set(view, catalog);
+    parsedQueryCatalogsByPayload.set(payload, catalog);
+  }
   if (content !== undefined) {
     if (parsedQueryCatalogs.size >= PARSED_QUERY_CATALOG_LIMIT)
       parsedQueryCatalogs.delete(parsedQueryCatalogs.keys().next().value!);
@@ -5113,6 +5215,11 @@ export function registeredSemanticQueryFromPinnedView(
 const PARSED_QUERY_CATALOG_LIMIT = 8;
 const parsedQueryCatalogs = new Map<
   string,
+  ReadonlyMap<string, RegisteredSemanticQueryDefinition>
+>();
+/** The same by the payload itself, only of issued views: those never change. */
+const parsedQueryCatalogsByPayload = new WeakMap<
+  object,
   ReadonlyMap<string, RegisteredSemanticQueryDefinition>
 >();
 
@@ -5261,13 +5368,17 @@ function parseQueryDefinition(
   // X12: derived totals ride beside the get's totals, in evaluation order.
   if (
     hasDerivedTotals &&
-    (!hasRollups ||
+    // FORMULAS-1: alone where none reads a total (the binder says when).
+    ((!hasRollups &&
+      (value.queryType !== 'get' ||
+        value.tier !== 'q0' ||
+        value.readModel !== undefined)) ||
       parseCompiledDerivedTotals(
         value.derivedTotals,
         new Set(
-          (value.rollups as readonly { readonly fieldId: string }[]).map(
-            (rollup) => rollup.fieldId,
-          ),
+          (
+            (value.rollups ?? []) as readonly { readonly fieldId: string }[]
+          ).map((rollup) => rollup.fieldId),
         ),
       ) === null)
   )

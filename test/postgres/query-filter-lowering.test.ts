@@ -538,10 +538,16 @@ test('q1 required sum executes through the real gateway with typed parameters an
       assert.ok(stockIndex);
       const rls = await runtime.adminPool.query<{
         forced: boolean;
+        outside_commands: string[];
         policy_commands: string[];
       }>(
         `SELECT c.relforcerowsecurity AS forced,
-                array_agg(p.cmd ORDER BY p.cmd) AS policy_commands
+                array_agg(p.cmd ORDER BY p.cmd)
+                  FILTER (WHERE NOT 'north_star_outside_reader' = ANY (p.roles))
+                  AS policy_commands,
+                array_agg(p.cmd ORDER BY p.cmd)
+                  FILTER (WHERE p.roles = '{north_star_outside_reader}')
+                  AS outside_commands
            FROM pg_catalog.pg_class AS c
            JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
            LEFT JOIN pg_catalog.pg_policies AS p
@@ -550,9 +556,12 @@ test('q1 required sum executes through the real gateway with typed parameters an
           GROUP BY c.relforcerowsecurity`,
         [party.physicalTableName],
       );
+      // The reader of the pages for people outside (0409) has one policy of its
+      // own on each record table, to read and nothing else.
       assert.deepEqual(rls.rows, [
         {
           forced: true,
+          outside_commands: ['SELECT'],
           policy_commands: [
             ...runtime.storage.rlsGrantTemplate.policyCommands,
           ].sort(),

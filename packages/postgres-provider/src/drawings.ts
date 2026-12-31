@@ -27,6 +27,8 @@ type Drawings = ReadonlyMap<string, Drawing>;
 const keyOf = (surfaceId: string, viewId: string | null) =>
   `${surfaceId}\n${viewId ?? ''}`;
 const programs = new WeakMap<Drawing, LogicBlockDefinition>();
+/** CODE-ROOM-1: the customer whose drawing it is; a room counts places by it. */
+const customers = new WeakMap<Drawing, string>();
 /** SHA-256 of the program that runs, and of nothing else. */
 const digestOf = (block: LogicBlockDefinition) =>
   createHash('sha256')
@@ -173,6 +175,7 @@ async function readDraft(
     if (!program || digestOf(program) !== digestOf(block)) return null;
     const draft: Drawing = Object.freeze({ ...drawing, draftId });
     programs.set(draft, program);
+    customers.set(draft, context.tenantId);
     return { surfaceId: block.draws.surfaceId, viewId, drawing: draft };
   });
 }
@@ -202,13 +205,16 @@ export function drawingGateway(pool: Pool): DrawingGateway {
         // A reading that failed is not kept.
         known.catch(() => byRelease.delete(key));
       }
-      return (await known).get(keyOf(surfaceId, viewId)) ?? null;
+      const drawing = (await known).get(keyOf(surfaceId, viewId)) ?? null;
+      if (drawing) customers.set(drawing, view.tenantId);
+      return drawing;
     },
     place: (view: RequestRuntimeView) => DRAWING_SLOTS.acquire(view.tenantId),
     draw(handed: Parameters<DrawingGateway['draw']>[0]) {
       const block = programs.get(handed.drawing);
       if (!block) throw new Error('A drawing that is not live');
-      return runDrawing(block, handed);
+      const company = customers.get(handed.drawing);
+      return runDrawing(block, handed, company ? { company } : {});
     },
   });
 }

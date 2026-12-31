@@ -2,7 +2,7 @@
   "shipped": "91670e7c6ad4f6a56f7c18a7488f35be10e02a6acbe37c2816b2df1f17132f8f",
   "designs": {
     "booked visit, a cost object": {
-      "releaseRoot": "ea1131c6da427edd936893f3f817b1c990fb96cb3e475adeedea1bfc9ac44fc9",
+      "releaseRoot": "95f9da35417e9526e902b402ce496ac1f7f66fc4ca04168e1a2f66cee87ca0f7",
       "reads": {
         "ledgerCostObjects": {
           "sources": [
@@ -321,7 +321,7 @@
       }
     },
     "booked visit, a dimension": {
-      "releaseRoot": "b66aae95d7083006294f205f97881f092fd56030e8ae10b61492c6cfae4b143c",
+      "releaseRoot": "43406c506ae0692b42a05eade01054d5e58fbeeef11071b197bde748abeb4409",
       "reads": {
         "ledgerCostObjects": {
           "sources": [],

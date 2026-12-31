@@ -124,8 +124,11 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { linkNamed, partnerColumns } from './named-link.js';
+import { pinnedPartnerCodes } from '../../canonical-model/src/partner-codes.js';
 import { rowStepNow } from './file-import-part.js';
 import { recordNamed } from './record-by-name.js';
+import { takenSavepoint } from './taken-limits.js';
 import type { StepEngineKind } from '../../canonical-model/src/step-catalog.js';
 import {
   plainSentence,
@@ -158,6 +161,7 @@ import {
   withRecordRead,
   withRecordWrite,
   withRecordWriterChildRequest,
+  rowPastOthers,
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -195,6 +199,8 @@ export interface FileOfJob {
   readonly headers?: readonly string[];
   readonly choices?: readonly (string | null)[];
   readonly currencies?: readonly (string | null)[];
+  /** PARTNER-CODES-1: whose numbers a column of links holds, as was said. */
+  readonly whose?: NonNullable<FileImportFile['whose']>;
   readonly kinds?: readonly string[];
   /** What was said before there was this file: only held against it. */
   readonly told?: FileImportFile['told'];
@@ -296,6 +302,7 @@ const rowsOf = (record: RecordOfJob): readonly RowOfJob[] =>
 const cellsOf = ({ w, c }: Pick<RowOfJob, 'w' | 'c'>): readonly string[] =>
   w.map((word, at) => c?.[at] ?? word);
 
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
 /** Rows in one transaction, when they are checked and when they are written. */
 const PIECE = 50;
 /** So many milliseconds a piece that is written looks for missing names. */
@@ -392,7 +399,7 @@ export function fileImportJobs(parts: FileJobParts): {
   ) => Promise<boolean>;
 } & Pick<
   NonNullable<RecordFileImportGateway['jobs']>,
-  'keep' | 'kept' | 'read'
+  'keep' | 'kept' | 'held' | 'read'
 > {
   const { pool, operations, queries, mediation, jobs, withLines, rows } = parts;
   const context = trustedContextForRequestRuntimeView;
@@ -549,7 +556,15 @@ export function fileImportJobs(parts: FileJobParts): {
   async function open(
     view: RequestRuntimeView,
     t: Pick<Target, 'operationId' | 'input'>,
-    { bytes, name }: { readonly bytes: Uint8Array; readonly name: string },
+    {
+      bytes,
+      name,
+      asSheet,
+    }: {
+      readonly bytes: Uint8Array;
+      readonly name: string;
+      readonly asSheet?: boolean;
+    },
   ): Promise<string | { readonly problem: string }> {
     if (bytes.length > FILE_ROWS_LIMITS.bytes)
       return {
@@ -611,6 +626,7 @@ export function fileImportJobs(parts: FileJobParts): {
           );
           next += some.length;
         },
+        asSheet,
       );
     } catch (error) {
       return { problem: fileWords(error) };
@@ -1167,6 +1183,7 @@ export function fileImportJobs(parts: FileJobParts): {
               ...((head.currencies ?? file.currencies) && {
                 currencies: head.currencies ?? file.currencies,
               }),
+              ...(file.whose?.some(Boolean) && { whose: file.whose }),
               ...(file.kinds?.length &&
                 t.part.companion && {
                   kinds: file.kinds,
@@ -1422,7 +1439,9 @@ export function fileImportJobs(parts: FileJobParts): {
         why: string[];
       }
     >();
-    const headers = fileOf(job).headers!;
+    const { headers, whose } = fileOf(job);
+    // The columns that name a partner first, as a small file has them.
+    const { order, namedIn, keyOf } = partnerColumns(view, chosen);
     for (const { ordinal, record } of some) {
       const said = {
         links: {} as Record<string, string>,
@@ -1431,22 +1450,37 @@ export function fileImportJobs(parts: FileJobParts): {
       };
       answer.set(ordinal, said);
       const cells = cellsOf(record as RowOfJob);
-      for (const [at, field] of chosen.entries()) {
+      const found = new Map<number, Awaited<ReturnType<typeof recordNamed>>>();
+      const why = new Map<number, string>();
+      for (const [at, field] of order) {
         const name = cells[at]!.trim();
         if (!field?.linkTo || !name) continue;
-        const key = `${field.fieldId} ${name}`;
+        const partners = namedIn(cells, at, (column) => found.get(column));
+        const key = `${field.fieldId} ${keyOf(name, partners)}`;
         let looked = own.get(key) as ReturnType<typeof recordNamed> | undefined;
         if (!looked) {
-          looked = nameNow(view, t, storage, field, name);
+          looked = linkNamed(
+            queries,
+            view,
+            t.input.company,
+            asLink(storage, field),
+            name,
+            partners,
+            whose?.[at] ?? null,
+          );
           looked.catch(() => own.delete(key));
           own.set(key, looked);
         }
         const to = await looked;
+        found.set(at, to);
         if ('id' in to) said.links[field.fieldId] = to.id;
         else if (to.none && make.has(field.fieldId))
           said.made[field.fieldId] = name;
-        else said.why.push(`${headers[at]!}: ${to.reason}`);
+        else why.set(at, `${headers![at]!}: ${to.reason}`);
       }
+      // In the order of the columns.
+      for (const [at] of chosen.entries())
+        if (why.has(at)) said.why.push(why.get(at)!);
     }
     return answer;
   }
@@ -1473,6 +1507,14 @@ export function fileImportJobs(parts: FileJobParts): {
       foldedKey(name),
       ...(again ? [again] : []),
     ]);
+  const asLink = (
+    storage: StorageTargetPayloadV1,
+    field: { readonly linkTo?: string | undefined; readonly label: string },
+  ) => ({
+    entityId: field.linkTo!,
+    label: field.label,
+    codes: uniqueFields(storage, field.linkTo!).map(({ fieldId }) => fieldId),
+  });
   /** The record of this type and name, found as this person. */
   const nameNow = (
     view: RequestRuntimeView,
@@ -1481,19 +1523,7 @@ export function fileImportJobs(parts: FileJobParts): {
     field: { readonly linkTo?: string | undefined; readonly label: string },
     name: string,
   ) =>
-    recordNamed(
-      queries,
-      view,
-      t.input.company,
-      {
-        entityId: field.linkTo!,
-        label: field.label,
-        codes: uniqueFields(storage, field.linkTo!).map(
-          ({ fieldId }) => fieldId,
-        ),
-      },
-      name,
-    );
+    recordNamed(queries, view, t.input.company, asLink(storage, field), name);
 
   /** A name as it stands at this moment: the record that has it, or the ID of
    * the one that is made. */
@@ -1625,33 +1655,35 @@ export function fileImportJobs(parts: FileJobParts): {
         return `${field.label}: no record is called “${name}”, and one cannot be made from its name alone.`;
       const { systemInput } = create.inputContract;
       try {
-        const done = await withRecordWriterChildRequest(
-          view,
-          (child) =>
-            operations.invoke(
-              child,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId: create.operationId,
-                input: {
-                  recordId: id,
-                  values: { [title]: name },
-                  ...(systemInput
-                    ? { [systemInput.argumentKey]: t.input.company }
-                    : {}),
+        const done = await rowPastOthers(() =>
+          withRecordWriterChildRequest(
+            view,
+            (child) =>
+              operations.invoke(
+                child,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId: create.operationId,
+                  input: {
+                    recordId: id,
+                    values: { [title]: name },
+                    ...(systemInput
+                      ? { [systemInput.argumentKey]: t.input.company }
+                      : {}),
+                  },
+                  confirmationGrant: null,
+                  idempotencyKey: recordWriterRequestKey(
+                    mode,
+                    jobId,
+                    1,
+                    ordinal,
+                    20 + index,
+                  ),
                 },
-                confirmationGrant: null,
-                idempotencyKey: recordWriterRequestKey(
-                  mode,
-                  jobId,
-                  1,
-                  ordinal,
-                  20 + index,
-                ),
-              },
-              mediation.issueInvocation(child, 'IMPORT'),
-            ),
-          'once',
+                mediation.issueInvocation(child, 'IMPORT'),
+              ),
+            'once',
+          ),
         );
         if (done.outcome !== 'succeeded')
           return `${field.label}: “${name}” could not be made.`;
@@ -2042,6 +2074,74 @@ export function fileImportJobs(parts: FileJobParts): {
       lines: t.lines ? [{ entityId: t.lines.entityId, rows: lines }] : [],
     };
   }
+  /** The same record where its rows name a thing by what their partner calls it:
+   * found as `linksOf` finds it for rows without lines, and handed on by its ID.
+   * Or why one of them cannot be told. */
+  async function byPartners(
+    view: RequestRuntimeView,
+    job: BulkJob,
+    t: Target,
+    record: RecordOfJob,
+    request: RecordWithLinesRequest,
+    /** What this check looked up so far; at the yes everything is asked anew. */
+    looks = new Map<string, ReturnType<typeof recordNamed>>(),
+  ): Promise<RecordWithLinesRequest | { readonly why: string }> {
+    const { choices, headers, whose } = fileOf(job);
+    const chosen = rows.chosen(t, choices, headers!.length)!;
+    const things = new Set(
+      pinnedPartnerCodes(view.projections.surface.payload).map(
+        ({ thing }) => thing.entityId as string,
+      ),
+    );
+    if (!chosen.some((field) => field?.linkTo && things.has(field.linkTo)))
+      return request;
+    const storage = await storageFor(view);
+    const ofLine = new Set(t.lines?.fieldIds);
+    const { order, namedIn, keyOf } = partnerColumns(view, chosen);
+    const head: Record<string, Json> = {};
+    const lines: Record<string, Json>[] = [];
+    for (const row of rowsOf(record)) {
+      const cells = cellsOf(row);
+      const found = new Map<number, Awaited<ReturnType<typeof recordNamed>>>();
+      const line: Record<string, Json> = {};
+      for (const [at, field] of order) {
+        const name = cells[at]!.trim();
+        if (!field?.linkTo || !name) continue;
+        const partners = namedIn(cells, at, (column) => found.get(column));
+        const key = `${field.fieldId} ${keyOf(name, partners)}`;
+        const looked =
+          looks.get(key) ??
+          linkNamed(
+            queries,
+            view,
+            t.input.company,
+            asLink(storage, field),
+            name,
+            partners,
+            whose?.[at] ?? null,
+          );
+        looks.set(key, looked);
+        looked.catch(() => looks.delete(key));
+        const to = await looked;
+        found.set(at, to);
+        if (!things.has(field.linkTo)) continue;
+        if ('reason' in to) return { why: `${headers![at]!}: ${to.reason}` };
+        (ofLine.has(field.fieldId) ? line : head)[field.fieldId] ??= to.id;
+      }
+      lines.push(line);
+    }
+    return {
+      ...request,
+      links: { ...request.links, ...head },
+      lines: (request.lines ?? []).map((one) => ({
+        ...one,
+        rows: one.rows.map((given, at) => ({
+          ...given,
+          links: { ...given.links, ...lines[at] },
+        })),
+      })),
+    };
+  }
   /** What the row says to the step itself: a number, an amount. */
   const askedOf = (
     job: BulkJob,
@@ -2116,7 +2216,9 @@ export function fileImportJobs(parts: FileJobParts): {
         parts.push(rows.compared(as, String(request.values?.[column] ?? '')));
       else {
         const field = t.fields.find((one) => one.fieldId === column)!;
-        const to = await nameNow(view, t, storage, field, String(name));
+        const to = UUID.test(String(name))
+          ? { id: String(name) }
+          : await nameNow(view, t, storage, field, String(name));
         if (!('id' in to)) return null;
         parts.push(to.id);
       }
@@ -2283,6 +2385,15 @@ export function fileImportJobs(parts: FileJobParts): {
         const { moves } = reading;
         if (moves) heard.moves = [moves.amount, moves.currency];
         if (step.known === 'byEngine') heard.tells = tellsOf(reading.parts);
+        else {
+          const rates = tellsOf(
+            reading.parts.filter(
+              (part) => part.kind === 'follows' && part.rate,
+            ),
+          );
+          if (rates.sentences.length)
+            heard.tells = { ...rates, rates: true as const };
+        }
         heard.totals = reading.parts.flatMap((part) =>
           part.kind === 'totals'
             ? part.rows.map(
@@ -2304,7 +2415,18 @@ export function fileImportJobs(parts: FileJobParts): {
   ): Promise<Found> {
     const { record } = one;
     let again = 0;
-    let request = wholeRequest(view, job, t, one.ordinal, record, again);
+    const looks = named.get(job.jobId) ?? new Map();
+    named.set(job.jobId, looks);
+    const asked = await byPartners(
+      view,
+      job,
+      t,
+      record,
+      wholeRequest(view, job, t, one.ordinal, record, again),
+      looks,
+    );
+    if ('why' in asked) return wrong(one, asked.why);
+    let request = asked;
     const heard: Heard = { totals: [], missing: [] };
     const said = askedOf(job, t, record, request);
     const follow = followOf(view, t, record, 'try', heard, said);
@@ -2327,7 +2449,15 @@ export function fileImportJobs(parts: FileJobParts): {
     while (t.part.step && seen.status === 'there' && seen.record) {
       if (!(await goneOf(view, t, [seen.record.recordId])).size) break;
       again++;
-      request = wholeRequest(view, job, t, one.ordinal, record, again);
+      const { key, source } = wholeRequest(
+        view,
+        job,
+        t,
+        one.ordinal,
+        record,
+        again,
+      );
+      request = { ...request, key, ...(source && { source }) };
       seen = await lookNow();
     }
     if (seen.status === 'there')
@@ -2872,7 +3002,15 @@ export function fileImportJobs(parts: FileJobParts): {
     return (async (): Promise<BulkMark | null> => {
       const { ordinal } = taken;
       const t = await targetOf(view, job);
-      const request = wholeRequest(view, job, t, ordinal, record);
+      const request = await byPartners(
+        view,
+        job,
+        t,
+        record,
+        wholeRequest(view, job, t, ordinal, record),
+      );
+      if ('why' in request)
+        return { ordinal, state: 'failed', why: request.why.slice(0, 1990) };
       let revision = 1;
       const said = askedOf(job, t, record, request);
       const follow = followOf(
@@ -3236,7 +3374,7 @@ export function fileImportJobs(parts: FileJobParts): {
         );
         continue;
       }
-      await client.query('SAVEPOINT file_job_back');
+      const back = await takenSavepoint(client, 'file_job_back');
       let refused: string | null = null;
       for (const [step, part] of parts_.entries()) {
         refused = await archiveMade(
@@ -3254,7 +3392,7 @@ export function fileImportJobs(parts: FileJobParts): {
         if (refused) break;
       }
       if (refused) {
-        await client.query('ROLLBACK TO SAVEPOINT file_job_back');
+        await back();
         stays(refused);
       } else {
         marks.push({ ordinal, state: 'done', revision: revision + 1 });
@@ -3301,34 +3439,36 @@ export function fileImportJobs(parts: FileJobParts): {
       };
       try {
         if (!edit) throw new Error('No edit');
-        const done = await withRecordWriterChildRequest(
-          view,
-          (child) =>
-            operations.invoke(
-              child,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId: edit.operationId,
-                input,
-                confirmationGrant:
-                  edit.confirmation === 'humanRequired'
-                    ? mediation.issueOrdinaryGrant(
-                        child,
-                        edit.operationId,
-                        input,
-                      )
-                    : null,
-                idempotencyKey: recordWriterRequestKey(
-                  'commit',
-                  job.jobId,
-                  1,
-                  one.ordinal,
-                  1,
-                ),
-              },
-              mediation.issueInvocation(child, 'UI', company),
-            ),
-          'once',
+        const done = await rowPastOthers(() =>
+          withRecordWriterChildRequest(
+            view,
+            (child) =>
+              operations.invoke(
+                child,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId: edit.operationId,
+                  input,
+                  confirmationGrant:
+                    edit.confirmation === 'humanRequired'
+                      ? mediation.issueOrdinaryGrant(
+                          child,
+                          edit.operationId,
+                          input,
+                        )
+                      : null,
+                  idempotencyKey: recordWriterRequestKey(
+                    'commit',
+                    job.jobId,
+                    1,
+                    one.ordinal,
+                    1,
+                  ),
+                },
+                mediation.issueInvocation(child, 'UI', company),
+              ),
+            'once',
+          ),
         );
         marks.push(
           done.outcome === 'succeeded'
@@ -3453,7 +3593,7 @@ export function fileImportJobs(parts: FileJobParts): {
         ).size
       )
         continue;
-      await client.query('SAVEPOINT file_job_name');
+      const back = await takenSavepoint(client, 'file_job_name');
       const refused = await archiveMade(
         { operations, mediation },
         view,
@@ -3470,7 +3610,7 @@ export function fileImportJobs(parts: FileJobParts): {
           30 + gone.length,
         ),
       );
-      if (refused) await client.query('ROLLBACK TO SAVEPOINT file_job_name');
+      if (refused) await back();
       else gone.push({ e, r });
       await client.query('RELEASE SAVEPOINT file_job_name');
     }
@@ -3566,7 +3706,7 @@ export function fileImportJobs(parts: FileJobParts): {
           for (const one of sentences) told.add(one);
           if (
             (sentences.length || record.tells.tables.length) &&
-            tells.length < TOLD
+            (tells.length < TOLD || record.tells.rates)
           )
             tells.push({ sentences, tables: record.tells.tables });
         }
@@ -4114,27 +4254,53 @@ export function fileImportJobs(parts: FileJobParts): {
         }
       return problems;
     },
-    async unknownNames(view, t, choices, records) {
+    async unknownNames(view, t, choices, records, whose) {
       const storage = await storageFor(view);
       const made = new Set(t.part.links?.map(({ column }) => column));
-      const problems: string[] = [];
-      for (const [at, id] of choices.entries()) {
-        const field = t.fields.find((one) => one.fieldId === id);
-        if (!field?.linkTo || made.has(field.fieldId)) continue;
-        const names = new Map<string, readonly [string, number]>();
-        for (const { rows: own } of records)
-          for (const { cells, row } of own) {
+      const fields = choices.map(
+        (id) => t.fields.find((one) => one.fieldId === id) ?? null,
+      );
+      // As the job itself finds them: also by what the partner of a row calls one.
+      const { order, namedIn, keyOf } = partnerColumns(view, fields);
+      const looked = new Map<string, ReturnType<typeof recordNamed>>();
+      const problems = new Map<string, string>();
+      for (const { rows: own } of records)
+        for (const { cells, row } of own) {
+          const found = new Map<
+            number,
+            Awaited<ReturnType<typeof recordNamed>>
+          >();
+          for (const [at, field] of order) {
             const name = (cells[at] ?? '').trim();
-            const key = foldedKey(name);
-            if (name && !names.has(key)) names.set(key, [name, row]);
+            if (!field?.linkTo || !name) continue;
+            const partners = namedIn(cells, at, (column) => found.get(column));
+            const key = `${String(at)} ${keyOf(foldedKey(name), partners)}`;
+            const asked =
+              looked.get(key) ??
+              linkNamed(
+                queries,
+                view,
+                t.input.company,
+                asLink(storage, field),
+                name,
+                partners,
+                whose?.[at] ?? null,
+              );
+            looked.set(key, asked);
+            const to = await asked;
+            found.set(at, to);
+            if (
+              'reason' in to &&
+              !(to.none && made.has(field.fieldId)) &&
+              !problems.has(key)
+            )
+              problems.set(
+                key,
+                `Row ${String(row)}, ${field.label}: ${to.reason}`,
+              );
           }
-        for (const [name, row] of names.values()) {
-          const to = await nameNow(view, t, storage, field, name);
-          if (!('id' in to))
-            problems.push(`Row ${String(row)}, ${field.label}: ${to.reason}`);
         }
-      }
-      return problems;
+      return [...problems.values()];
     },
     turned: async (view, t, file, head, records, before) => {
       const { head: now, records: own } = await turnedList(
@@ -4300,6 +4466,40 @@ export function fileImportJobs(parts: FileJobParts): {
         file,
       );
       return typeof made === 'string' ? { job: made, name: file.name } : made;
+    },
+    async held(view, company, jobId) {
+      let job;
+      try {
+        job = await jobs.look(view, company, jobId);
+      } catch {
+        // Another person's, another company's, or gone: the same answer.
+        return null;
+      }
+      const file = job.emptied ? null : fileOf(job);
+      if (job.state !== 'gathering' || file?.page !== ANYWHERE || !file.sheets)
+        return null;
+      const rows: (KeptRow & { readonly sheet: number })[] = [];
+      for (;;) {
+        const some = await jobs.records(
+          view,
+          company,
+          jobId,
+          ['open'],
+          rows.length,
+          500,
+        );
+        for (const { after } of some)
+          rows.push(after as unknown as KeptRow & { sheet: number });
+        if (some.length < 500) break;
+      }
+      return {
+        name: file.name,
+        sha256: file.sha256,
+        sheets: file.sheets.map(({ sheet, name }) => ({
+          name,
+          rows: rows.filter((row) => row.sheet === sheet),
+        })),
+      };
     },
     async read(view, company, jobId, milliseconds) {
       let job = await jobs.look(view, company, jobId);
@@ -4546,8 +4746,14 @@ function fileWords(error: unknown): string {
 const withoutChoices = ({
   choices: _choices,
   currencies: _currencies,
+  whose: _whose,
   ...file
-}: FileImportFile): FileImportFile => (void _choices, void _currencies, file);
+}: FileImportFile): FileImportFile => (
+  void _choices,
+  void _currencies,
+  void _whose,
+  file
+);
 const rowsIn = (payload: unknown, of: string) =>
   ((payload as Record<string, unknown>)[of] ?? []) as readonly never[];
 
@@ -4562,6 +4768,7 @@ const saidOf = (file: FileOfJob): FileImportFile => ({
   name: file.name,
   ...(file.choices && { choices: file.choices }),
   ...(file.currencies && { currencies: file.currencies }),
+  ...(file.whose && { whose: file.whose }),
   ...(file.kinds && { kinds: file.kinds }),
 });
 const asWaiting = (one: BulkTaken) => ({

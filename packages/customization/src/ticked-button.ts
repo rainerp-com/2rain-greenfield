@@ -96,6 +96,7 @@ export interface TickedButtonCommand {
 export function tickedButtonMember(
   offer: TickedButtonOffer,
   command: TickedButtonCommand,
+  mint: () => string = randomUUID,
 ) {
   const schemaVersion = 'v6' as const;
   const kind = 'addPopupActionRevision' as const;
@@ -107,7 +108,7 @@ export function tickedButtonMember(
     (prior?.revisionId ?? '') !== (command.predecessor ?? '')
   )
     throw new Error('The button has changed. Reopen the button editor.');
-  const revisionId = randomUUID();
+  const revisionId = mint();
   if (command.retire && prior)
     return {
       ...prior,
@@ -135,7 +136,7 @@ export function tickedButtonMember(
     schemaVersion,
     actionId:
       prior?.actionId ??
-      `${offer.surface.split(':')[0]!}:action.custom_${randomUUID()}`,
+      `${offer.surface.split(':')[0]!}:action.custom_${mint()}`,
     revisionId,
     predecessor: prior?.revisionId ?? null,
     status: 'active',

@@ -42,6 +42,13 @@ import routes from '../../canonical-model/src/stock-accounting-routes.json' with
  * would; `setup` lists every required account with its state.
  */
 
+/**
+ * FIRST-STOCK-1: no action yet, only the two accounts every company that keeps
+ * stock in its books has. No released operation has this name: an operation id
+ * holds its namespace.
+ */
+export const STOCK_ACCOUNTS_ONLY = 'accountsOnly';
+
 const role = <T extends string>(name: T) =>
   `northstar.ledger:role.${name}` as const;
 const ASSET = role('inventory_asset');
@@ -202,6 +209,20 @@ export function publishedPostingRoles(
   operationId: string,
 ):
   Derived | Extract<PostingSetupPlan, { kind: 'unsupported' | 'unavailable' }> {
+  if (operationId === STOCK_ACCOUNTS_ONLY)
+    return {
+      binding: STOCK_ACCOUNTS_ONLY,
+      effect: 'none',
+      routed: false,
+      slots: [
+        { slot: 'inventoryAsset', postingSide: null },
+        { slot: 'receiptClearing', postingSide: null },
+      ],
+      currency: {
+        kind: 'unavailable',
+        nextConnection: 'the currency of the first stock that is counted',
+      },
+    };
   const found = catalog.operations.filter(
     (op) => isObject(op) && op.operationId === operationId,
   );

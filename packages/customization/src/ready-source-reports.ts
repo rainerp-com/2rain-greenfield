@@ -102,6 +102,15 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
             'Money held and other debts',
             'other_current_liability',
           ),
+          {
+            ...kinds(
+              'rates',
+              'What exchange rates did to money held',
+              'exchange_gain',
+              'exchange_loss',
+            ),
+            apart: true,
+          },
           kinds(
             'opening',
             'Opening balances entered in this period',
@@ -113,9 +122,9 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         onlyFilled: true,
       },
       figures: [
-        { columnId: C.net, label: 'In', show: 'in' },
-        { columnId: C.net, label: 'Out', show: 'out' },
-        { columnId: C.net, label: 'Together', show: 'net' },
+        { columnId: C.homeNet, label: 'In', show: 'in' },
+        { columnId: C.homeNet, label: 'Out', show: 'out' },
+        { columnId: C.homeNet, label: 'Together', show: 'net' },
       ],
       total: 'Movement',
       balance: {
@@ -265,7 +274,7 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         kind: 'by',
         columns: [
           { columnId: K.place },
-          { columnId: K.itemName },
+          { columnId: K.title },
           { columnId: K.there, label: 'There' },
           { columnId: K.forRecord },
           { columnId: K.day },

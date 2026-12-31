@@ -1,4 +1,4 @@
-// postgres-suite: postgres-875 (estimate 150 s)
+// postgres-suite: postgres-170 (estimate 150 s)
 /**
  * BOOKS-IN-1: what a list of entries is told before the yes and at the press: a
  * corrected day, an account of a sales tax, one that is switched off or written by
@@ -20,6 +20,7 @@ import {
   words,
 } from '../helpers/books-in-world.js';
 import { DRAFT, firstOf, NS } from '../helpers/monthly-books-world.js';
+import { correctRate, useOtherCurrencies } from '../helpers/other-currency.js';
 import { supplierTaxes, TAX_A } from '../helpers/supplier-tax-world.js';
 import { workbook } from '../helpers/workbook.js';
 
@@ -254,18 +255,49 @@ test('what a list of entries is told, and what the press asks again', async (t) 
       await t.test(
         'a currency without decimals, and one the books do not know',
         async () => {
-          const list = listOf([
-            { n: '50', legs: rent('1500') },
-            { n: '51', legs: rent('10.5') },
-          ]);
+          const inTill = listOf([{ n: '50', legs: rent('1500') }]);
           assert.match(
-            (await checked(list, 'JPY')).text,
+            (await checked(inTill, 'JPY')).text,
             /The books do not know the currency “JPY”/u,
           );
           await w.pool.query(
             "INSERT INTO platform.ledger_currencies (currency_code, minor_unit) VALUES ('JPY', 0)",
           );
+          // CURRENCY-1: the books are kept in CAD, so yen need a rate of the day.
+          assert.match(
+            (await checked(inTill, 'JPY')).text,
+            /Set up JPY as another currency first, or write this in CAD/u,
+          );
+          await useOtherCurrencies(
+            w.pool,
+            COMPANY,
+            { JPY: [[day, '0.0093']] },
+            { accounts: { '1015': [randomUUID(), 'JPY'] } },
+          );
+          const yens = (amount: string): Leg[] => [
+            ['6000', amount, ''],
+            ['1015', '', amount],
+          ];
+          const list = listOf([
+            { n: '50', legs: yens('1500') },
+            { n: '51', legs: yens('10.5') },
+          ]);
+          const read = await checked(list, 'JPY');
+          assert.match(
+            read.text,
+            new RegExp(
+              `What is in JPY is booked in CAD at 0\\.0093, the rate of ${day}\\.`,
+              'u',
+            ),
+            read.text,
+          );
+          // Another rate since then: nothing is posted at what nobody read.
+          await correctRate(w.pool, COMPANY, 'JPY', day, '0.0095');
+          const was = await w.entryCount();
+          await posted(read);
+          assert.equal(await w.entryCount(), was, 'posted at an unread rate');
           const page = await checked(list, 'JPY');
+          assert.match(page.text, /in CAD at 0\.0095/u, page.text);
           assert.match(
             page.text,
             /10\.50* has more decimals than its currency/u,

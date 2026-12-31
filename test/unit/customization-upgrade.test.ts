@@ -1,4 +1,5 @@
 import '../helpers/use-orders-design.js';
+import { gardenTypes, TAGS_ARE_CODES } from '../helpers/partner-codes-types.js';
 import {
   BEFORE_OWN_BILLS,
   becomesBill,
@@ -15,6 +16,7 @@ import {
   changed,
   countsForAssemblies,
 } from '../helpers/ordered-cost-designs.js';
+import { EXPECTED, KILN_LISTS } from '../helpers/expected.js';
 import { KEEPING, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
@@ -64,6 +66,7 @@ import {
   discloseUpgradeReport,
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
+import { recordCopyOffers } from '../../packages/customization/src/change-kinds/declare-record-copy.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
   BookingSlotPatch,
@@ -613,6 +616,47 @@ function derivedValueCase(): ReplayCase {
   };
 }
 
+/** TOTALS-RULE-1: a limit on a type the destination does not carry. */
+function takenLimitCase(): ReplayCase {
+  const fields = [
+    { label: 'Name', type: 'text' },
+    { label: 'Agreed', type: 'decimal', scale: 2, required: true },
+  ];
+  return {
+    source: applied(base, [
+      { ...record, label: 'Pool', fields },
+      { ...record, label: 'Draw', fields },
+      {
+        kind: 'addLink',
+        entity: id('entity.custom_draw'),
+        target: id('entity.custom_pool'),
+        label: 'Pool',
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: id('entity.custom_pool'),
+        value: {
+          kind: 'total',
+          label: 'Drawn',
+          relationId: id('relation.custom_draw_pool'),
+          operator: 'sum',
+          aggregandFieldId: id('field.custom_draw_agreed'),
+        },
+      },
+    ]),
+    conflict: extended,
+    change: {
+      kind: 'declareTakenLimit',
+      entity: id('entity.custom_pool'),
+      total: id('field.custom_pool_drawn'),
+      atMost: id('field.custom_pool_agreed'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_pool'),
+  };
+}
+
 /** A fee note and a receipt, then the receipt's application, declared. */
 function openItemCase(table: string, subject: string): ReplayCase {
   const built = openItemFixture.patches;
@@ -695,6 +739,11 @@ declaration(
   'entityId',
   PLANNING_DAYS.entity,
 ).lifecycle = 'retired';
+// DEMAND-1: the lists of the past and of the numbers, and the latter retired.
+const kilnLists = applied(plannable, [KILN_LISTS]) as Base;
+const retiredOutlook = structuredClone(kilnLists);
+declaration(retiredOutlook, 'entities', 'entityId', EXPECTED.entity).lifecycle =
+  'retired';
 const retiredRepeatBilled = structuredClone(billedAgreements);
 declaration(
   retiredRepeatBilled,
@@ -756,6 +805,10 @@ declaration(
   'entityId',
   COST_LINES.entity as string,
 ).lifecycle = 'retired';
+// COPY-RECORD-1: everything of it that may go along.
+const repairOrderParts = recordCopyOffers(repairOrders as never)
+  .find((one) => one.entityId === id('entity.custom_repair_order'))!
+  .parts.map(({ value }) => value);
 // BOOKS-MONTH-1: the journal draft, and the same retired.
 const retiredJournal = structuredClone(base);
 declaration(
@@ -764,6 +817,16 @@ declaration(
   'entityId',
   id('entity.bookkeeping_draft'),
 ).lifecycle = 'retired';
+const shownOutside = applied(repairOrders, [
+  {
+    kind: 'declareOutsideView',
+    entity: id('entity.custom_repair_order'),
+    audience: 'everyone',
+    fields: [id('field.custom_repair_order_name')],
+    stages: [id('state.custom_repair_order_done')],
+  },
+]) as Base;
+const OUTSIDE_VIEW = String((shownOutside.outsideViews as Base[])[0]!.viewId);
 const withoutRepairList = structuredClone(repairOrders);
 declaration(
   withoutRepairList,
@@ -797,6 +860,15 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_unit'),
+).lifecycle = 'retired';
+// PARTNER-CODES-1: the types, before the rows of one are codes.
+const tagTypes = applied(base, gardenTypes()) as Base;
+const retiredTagTypes = structuredClone(tagTypes);
+declaration(
+  retiredTagTypes,
+  'entities',
+  'entityId',
+  TAGS_ARE_CODES.entity,
 ).lifecycle = 'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
@@ -1001,6 +1073,14 @@ const guardSource = applied(base, [
 const retiredFabrication = structuredClone(guardSource);
 declaration(retiredFabrication, 'entities', 'entityId', fabrication).lifecycle =
   'retired';
+// CLOSE-LIST-1: the type whose step waits, retired.
+const retiredAssembly = structuredClone(guardSource);
+declaration(
+  retiredAssembly,
+  'entities',
+  'entityId',
+  id('entity.custom_assembly'),
+).lifecycle = 'retired';
 // X5-DOCGEN: the Raise member replays over its two types; a retired source
 // is named.
 const docgenBase = applied(base, [docgenTypes()]);
@@ -2025,6 +2105,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // PARTNER-CODES-1: a retired type of codes identifies it.
+  declarePartnerCodes: {
+    source: tagTypes,
+    conflict: retiredTagTypes,
+    change: { ...TAGS_ARE_CODES },
+    code: 'RETIRED_TARGET',
+    subject: TAGS_ARE_CODES.entity,
+  },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {
     source: buyableOrders,
@@ -2135,6 +2223,34 @@ const cases = {
     change: countsForAssemblies,
     code: 'RETIRED_TARGET',
     subject: countsForAssemblies.entity,
+  },
+  // OUTSIDE-1: the record type that is shown outside identifies it.
+  declareOutsideView: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareOutsideView',
+      entity: id('entity.custom_repair_order'),
+      audience: 'everyone',
+      fields: [id('field.custom_repair_order_name')],
+      lines: [id('field.custom_repair_order_lines_qty')],
+      stages: [id('state.custom_repair_order_done')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // OUTSIDE-1: a view the destination does not have cannot stand on a page.
+  declareOutsidePage: {
+    source: shownOutside,
+    conflict: repairOrders,
+    change: {
+      kind: 'declareOutsidePage',
+      audience: 'everyone',
+      title: 'What we repaired',
+      parts: [`cards ${OUTSIDE_VIEW}`],
+    },
+    code: 'RETIRED_TARGET',
+    subject: OUTSIDE_VIEW,
   },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
@@ -2270,6 +2386,61 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
   },
+  // DEMAND-1: a retired record type of expected numbers identifies it.
+  declareExpectedNeed: {
+    source: kilnLists,
+    conflict: retiredOutlook,
+    change: { ...EXPECTED },
+    code: 'RETIRED_TARGET',
+    subject: EXPECTED.entity,
+  },
+  // COPY-RECORD-1: a retired record type identifies it.
+  declareRecordCopy: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareRecordCopy',
+      entity: id('entity.custom_repair_order'),
+      name: 'Again',
+      along: repairOrderParts,
+      starts: 'asTheyWere',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // TOTALS-RULE-1: the destination has no such record type.
+  declareTakenLimit: takenLimitCase(),
+  // NEW-BESIDE-1: a retired record type identifies it. Something links to it.
+  declareNewBeside: {
+    source: applied(repairOrders, [
+      changeSet(record, {
+        kind: 'addLink',
+        entity: equipment,
+        target: id('entity.custom_repair_order'),
+        label: 'Repair',
+      }),
+    ]),
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareNewBeside',
+      entity: id('entity.custom_repair_order'),
+      where: 'everywhere',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // MENU-COUNT-1: a list the destination took away cannot be counted.
+  declareMenuCount: {
+    source: repairOrders,
+    conflict: withoutRepairList,
+    change: {
+      kind: 'declareMenuCount',
+      entry: id('surface.item_list'),
+      counts: `card ${id('surface.custom_repair_order_list')}`,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('surface.custom_repair_order_list'),
+  },
   // BOOKS-PARTS-1: on a base whose page has the part already. Only a change
   // that was never drafted meets this: a stored one says what it writes.
   declareEnginePart: {
@@ -2277,6 +2448,25 @@ const cases = {
     change: BANK_PART,
     code: 'ID_COLLISION',
     subject: BANK_PART.page,
+  },
+  // CLOSE-LIST-1: the step that waits identifies it; here its type retired.
+  declareReadyBefore: {
+    source: guardSource,
+    conflict: retiredAssembly,
+    change: {
+      kind: 'declareReadyBefore',
+      step: id('operation.custom_assembly_action_start'),
+      list: id('surface.custom_assembly_list'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('operation.custom_assembly_action_start'),
+  },
+  // BANK-MATCH-1: what the new base says already is refused, as in Customize.
+  declareMatching: {
+    conflict: { ...base, amountMatching: [{ account: null, after: 3 }] },
+    change: { kind: 'declareMatching', days: '3' },
+    code: 'RETIRED_TARGET',
+    subject: 'declareMatching',
   },
   // BOOKS-START-1: on a base that has the very same set already.
   declareReadySet: {
@@ -3005,6 +3195,65 @@ test('upgrade replay of a line fill identifies a destination that retired its so
     ),
     JSON.stringify(conflict),
   );
+});
+
+// OUTSIDE-1: the lines a view shows are carried, and a field of them that the
+// destination took away is named, though the record type itself is there.
+test('upgrade replay of a view shown outside carries its lines and finds a line field that went', () => {
+  const QTY = id('field.custom_repair_order_lines_qty');
+  const { change } = cases.declareOutsideView;
+  const recorded = customization.preparePatchForRecording(patch(change));
+  const gone = structuredClone(repairOrders);
+  declaration(gone, 'fields', 'fieldId', QTY).lifecycle = 'retired';
+  const conflict = inspectReplay(gone, [recorded], repairOrders);
+  assert.equal(conflict.status, 'replayConflict');
+  assert.ok(
+    conflict.findings.some(
+      (f) =>
+        f.patchKind === 'declareOutsideView' &&
+        f.code === 'RETIRED_TARGET' &&
+        f.subject === QTY,
+    ),
+    JSON.stringify(conflict),
+  );
+  const [view] = (applied(repairOrders, [recorded]) as Base).outsideViews as {
+    parts: unknown[];
+  }[];
+  assert.deepEqual(view!.parts.at(-1), {
+    kind: 'lines',
+    relationId: id('relation.custom_repair_order_lines_parent'),
+    parts: [{ kind: 'field', fieldId: QTY }],
+  });
+});
+
+// A field of a linked record is one word in the change, and both of its IDs
+// are found: the link, and the field at its end.
+test('upgrade replay of a view shown outside finds a link or a linked field that went', () => {
+  const [LINK, NAME] = [
+    id('relation.custom_repair_order_lines_item'),
+    id('field.item_name'),
+  ];
+  const { change } = cases.declareOutsideView;
+  const recorded = customization.preparePatchForRecording(
+    patch({ ...change, lines: [`${LINK}>${NAME}`] }),
+  );
+  const same = inspectReplay(repairOrders, [recorded], repairOrders);
+  assert.notEqual(same.status, 'replayConflict', JSON.stringify(same));
+  for (const [section, key, subject] of [
+    ['relations', 'relationId', LINK],
+    ['fields', 'fieldId', NAME],
+  ] as const) {
+    const gone = structuredClone(repairOrders);
+    declaration(gone, section, key, subject).lifecycle = 'retired';
+    const conflict = inspectReplay(gone, [recorded], repairOrders);
+    assert.equal(conflict.status, 'replayConflict');
+    assert.ok(
+      conflict.findings.some(
+        (f) => f.code === 'RETIRED_TARGET' && f.subject === subject,
+      ),
+      JSON.stringify(conflict),
+    );
+  }
 });
 
 // BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession

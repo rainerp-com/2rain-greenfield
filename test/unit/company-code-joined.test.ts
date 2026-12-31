@@ -34,6 +34,7 @@ import { applyCustomizationPatches } from '../../packages/customization/src/inde
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import '../../packages/postgres-provider/src/serving-gateways.js';
+import { SourceListRefusal } from '../../packages/postgres-provider/src/engine-read-common.js';
 import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import {
   saidWith,
@@ -66,12 +67,44 @@ const OWN: WorkedOutMark = {
   onlyOwn: true,
 };
 const SOURCE = 'company.query:source.cold-kilns';
+/** What it says of itself: each row is about a kiln. */
+const DECLARED = {
+  sourceId: SOURCE,
+  speaksOf: 'now',
+  columns: [{ columnId: 'of', value: { kind: 'record', typeIds: ['kiln'] } }],
+  narrowedBy: ['of'],
+};
+
+test('a part of a record page says why an engine gives no rows, and that a right is missing only where one is', async () => {
+  const part = async (rowsOfRecord: () => Promise<never>) =>
+    pagePartAnswers(
+      {
+        view: { engines: { sources: [DECLARED] } },
+        company: 'a',
+        record: { entityId: 'kiln', recordId: 'one' },
+        children: [],
+      } as never,
+      { rowsOfRecord },
+      [
+        {
+          entries: [{ source: SOURCE, columns: [{ columnId: 'name' }] }],
+        } as never,
+      ],
+    );
+  const why = 'A kiln has no size. Give it one first.';
+  const [said] = await part(() =>
+    Promise.reject(new SourceListRefusal('SOURCE_LIST_REFUSED', why)),
+  );
+  assert.deepEqual([said?.state, said?.say], [undefined, [why]]);
+  const [none] = await part(() => Promise.resolve(null as never));
+  assert.deepEqual([none?.state, none?.say], ['withheld', []]);
+});
 
 test('a part of a record page says whose program gave its rows, also when the reader has none of their own', async () => {
   const part = async (workedOut: WorkedOutMark | undefined, names: string[]) =>
     pagePartAnswers(
       {
-        view: { engines: { sources: [{ sourceId: SOURCE }] } },
+        view: { engines: { sources: [DECLARED] } },
         company: 'a',
         record: { entityId: 'kiln', recordId: 'one' },
         children: [],

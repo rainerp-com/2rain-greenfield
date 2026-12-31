@@ -3,7 +3,8 @@
  * CODE-FLOW-1 in Chromium: the part "Waits for you", its buttons and "What our
  * workflows did" are put on the pages of two made-up types in Customize alone,
  * and the shop answers there: the move is done once, the levy is declined, and
- * the run is told in words.
+ * the run is told in words. AI-JOIN-1: with the workflow off the parts are gone,
+ * and what else is asked of a person stays in the company's list.
  */
 import test from 'node:test';
 
@@ -15,6 +16,7 @@ import {
 import { flowClicks } from '../helpers/workflow-flow-clicks.js';
 import { flowDesk } from '../helpers/workflow-flow-desk.js';
 import { levyOver250 } from '../helpers/workflow-flow-levy.js';
+import { workflowOffAndBack } from '../helpers/workflow-off-and-back.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 
 test(
@@ -54,6 +56,7 @@ test(
           } finally {
             await app.close();
           }
+          await workflowOffAndBack(t, desk, connection);
         } finally {
           await desk.close();
         }

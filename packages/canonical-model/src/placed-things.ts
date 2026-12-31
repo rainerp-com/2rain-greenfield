@@ -15,9 +15,13 @@
  */
 import { compareCodeUnits } from './diagnostics.js';
 import { engineParts, type EnginePart } from './engine-parts.js';
-import { engineCatalogue, listsTold } from './engine-sources.js';
+import {
+  engineCatalogue,
+  listsTold,
+  type EngineCatalogue,
+} from './engine-sources.js';
 import { monthlyBooksOf } from './monthly-books.js';
-import type { PopupRevision } from './popup-actions.js';
+import { askedSources, type PopupRevision } from './popup-actions.js';
 import { active, rows, target } from './record-fact.js';
 import { hasSource } from './source-list.js';
 import { buttonOffers } from './step-catalog.js';
@@ -171,7 +175,11 @@ const written = (all: unknown) => {
  * placed closes the operation that is the engine's own (a registered capability)
  * and that no page beside the parts uses: never the ordinary edit of a type.
  */
-export function unplacedThings(design: unknown): ReadonlySet<string> {
+export function unplacedThings(
+  design: unknown,
+  /** What the engines declare for this design, by who has asked them already. */
+  known?: Pick<EngineCatalogue, 'sources'>,
+): ReadonlySet<string> {
   const placed = placedThingsOf(design);
   if (!placed) return new Set();
   const types = pageTypes(design);
@@ -247,8 +255,10 @@ export function unplacedThings(design: unknown): ReadonlySet<string> {
       kept.add(String((step as Row).operationId));
   // A list or a report names its source by the source's ID, wherever it stands.
   const named = written([others, rows(design, 'reports').filter(active)]);
-  for (const [sourceId, source] of engineCatalogue(design).sources)
-    if (named(sourceId))
+  // BOOKS-EASE-1: a question of a button that stands is picked from a source.
+  const asked = new Set(askedSources(others));
+  for (const [sourceId, source] of (known ?? engineCatalogue(design)).sources)
+    if (named(sourceId) || asked.has(sourceId))
       for (const { rests } of source.parts)
         for (const id of [...listsTold(rests), ...(rests.operationIds ?? [])])
           kept.add(id);
@@ -375,6 +385,24 @@ export function withoutClosed<T extends object>(
       ]),
     ),
   };
+}
+
+/** The design without the pages of parts that are not placed; the acts stay, for
+ * what is said of one holds again once its button is back. */
+export function withoutUnplacedPages<T extends object>(
+  design: T,
+  closed = unplacedThings(design),
+): T {
+  return closed.size
+    ? {
+        ...design,
+        surfaces: rows(design, 'surfaces').map((one) =>
+          closed.has(String(one.surfaceId))
+            ? { ...one, lifecycle: 'retired' }
+            : one,
+        ),
+      }
+    : design;
 }
 
 /** The rights that open nothing now, because all they are for is not placed. */

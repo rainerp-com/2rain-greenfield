@@ -23,9 +23,9 @@ export interface PickLot {
   /** Which of them came first is not known: only for who chose it. */
   readonly chosenOnly?: true;
 }
-/** Why a chosen lot cannot be taken: past its day, kept for something else, or
- * no longer at this place. */
-export type NotUsable = 'expired' | 'kept' | 'gone';
+/** Why a chosen lot cannot be taken: past its day, on hold, kept for something
+ * else, or no longer at this place. */
+export type NotUsable = 'expired' | 'held' | 'kept' | 'gone';
 export interface PickedLot {
   readonly number: string;
   readonly quantity: bigint;
@@ -60,7 +60,7 @@ export function sharePicks(
     /** The usable lots in the order they go. */
     readonly lots: readonly PickLot[];
     /** Chosen lots that are here and cannot be taken; others are gone. */
-    readonly unusable?: ReadonlyMap<string, 'expired' | 'kept'>;
+    readonly unusable?: ReadonlyMap<string, Exclude<NotUsable, 'gone'>>;
   },
 ): SharedPicks {
   const free = shelf.free > 0n ? shelf.free : 0n;

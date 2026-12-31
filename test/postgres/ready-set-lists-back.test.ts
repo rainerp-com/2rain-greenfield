@@ -1,4 +1,4 @@
-// postgres-suite: postgres-888 (estimate 200 s)
+// postgres-suite: postgres-906 (estimate 250 s)
 /**
  * BOOKS-START-1, slice 3: "Take it back" does not begin what it cannot end. A
  * yard started with 5,000.00 in the bank and two open papers, 1,200.00 and

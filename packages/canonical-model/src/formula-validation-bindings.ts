@@ -3,7 +3,8 @@ import { resolveValidationPath } from './formula-validation-path.js';
 import { canonicalize } from './canonicalize.js';
 import {
   VALIDATION_POSITION_PROFILE,
-  type ValidationOperand,
+  type RuleOperand,
+  type RulePredicate,
   type ValidationPredicate,
   type ValidationScalar,
 } from './formula-validation.js';
@@ -11,11 +12,14 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import { BOOKED_TIME_SENTENCES } from './booked-time.js';
 import { MADE_TOTAL_SENTENCES } from './made-totals.js';
 import { timeTotalInRuleSentence } from './time-totals.js';
+import { derivedOperandIds, termReadsToday } from './line-totals.js';
+import { workedRefusal } from './worked-rule.js';
 import {
   aggregateChildFieldIds,
   aggregateDeclaration,
   aggregateReadQuery,
   aggregateShape,
+  aggregateStageField,
   aggregateValueOverNoChildren,
   bindAggregateFilter,
   bindAggregateWindow,
@@ -135,6 +139,30 @@ export interface BoundFormulaValidation {
   readonly resultPolicy?: 'trueOnly';
   /** X3 A9: governed file or signature evidence the guard reads, by field. */
   readonly evidence?: readonly BoundGuardEvidence[];
+  /**
+   * TOTALS-RULE-1: a limit on what other records take from this one, with the
+   * company's names of the total and of what it may not go above. No writer
+   * asks it as a rule of the record; `taken-limits.ts` asks it of both sides.
+   */
+  readonly taken?: { readonly total: string; readonly limit: string };
+}
+
+/** TOTALS-RULE-1: the two sides of a limit: this total, at most that. */
+export function takenLimitSides(
+  rule: Pick<FormulaValidationRule, 'taken' | 'predicate'>,
+): { readonly total: string; readonly limit: string } | null {
+  const { predicate, taken } = rule;
+  return taken &&
+    predicate.kind === 'comparison' &&
+    predicate.operator === 'lessThanOrEqual' &&
+    predicate.left.kind === 'field' &&
+    predicate.left.select === 'value' &&
+    predicate.right.kind === 'field' &&
+    predicate.right.select === 'value' &&
+    predicate.left.fieldId !== predicate.right.fieldId &&
+    predicate.right.fieldId !== BUSINESS_DATE_FIELD_ID
+    ? { total: predicate.left.fieldId, limit: predicate.right.fieldId }
+    : null;
 }
 
 export type FormulaValidationBinding =
@@ -357,7 +385,7 @@ const ORDERED_OPERATORS = new Set([
  * currency, and that is the only bound admitted.
  */
 function storedMoneyZeroComparison(
-  predicate: Extract<ValidationPredicate, { kind: 'comparison' }>,
+  predicate: Extract<RulePredicate, { kind: 'comparison' }>,
   fields: ReadonlyMap<string, Field>,
   revision: LogicalTypeRevision,
 ): { fieldId: string; type: FormulaValidationFieldType } | null {
@@ -406,7 +434,7 @@ export function zeroComparesStoredMoney(
   const fields = new Map<string, Field>(
     (revision as Revision).fields.map((field) => [field.fieldId, field]),
   );
-  const visit = (predicate: ValidationPredicate): boolean => {
+  const visit = (predicate: RulePredicate): boolean => {
     switch (predicate.kind) {
       case 'all':
       case 'any':
@@ -441,7 +469,7 @@ export function comparesDateTimes(
     ).map(({ fieldId }) => fieldId),
   );
   if (!dateTimes.size) return false;
-  const visit = (predicate: ValidationPredicate): boolean => {
+  const visit = (predicate: RulePredicate): boolean => {
     switch (predicate.kind) {
       case 'all':
       case 'any':
@@ -469,6 +497,18 @@ export const isDerivedStateField = (fieldId: string): boolean =>
  * or a stage in a save check, so a release that asks one takes this rung.
  * Provisional: renumbered at merge. */
 export const LINK_CONDITION_OPERATION_READER = 264;
+
+/** TOTALS-RULE-1: a lower runtime would ask a limit on what is taken of its own
+ * record alone, never of the records that take. Provisional. */
+export const TAKEN_LIMIT_OPERATION_READER = 292;
+export const declaresTakenLimits = (revision: unknown): boolean => {
+  const rules = (revision as { formulaRules?: unknown } | null)?.formulaRules;
+  return (
+    Array.isArray(rules) &&
+    rules.some((rule: { taken?: unknown }) => rule.taken === true)
+  );
+};
+
 export function declaresLinkConditions(revision: unknown): boolean {
   const { formulaRules, documentGenerations, logicBlocks } = (revision ??
     {}) as Readonly<Record<string, unknown>>;
@@ -483,7 +523,7 @@ export function declaresLinkConditions(revision: unknown): boolean {
       )
       .map(({ fieldId }) => fieldId),
   );
-  const asks = (term: ValidationPredicate, guard: boolean): boolean => {
+  const asks = (term: RulePredicate, guard: boolean): boolean => {
     switch (term.kind) {
       case 'required':
         return (
@@ -507,7 +547,7 @@ export function declaresLinkConditions(revision: unknown): boolean {
   return (
     list(formulaRules).some((rule) =>
       asks(
-        rule.predicate as ValidationPredicate,
+        rule.predicate as RulePredicate,
         isTransitionGuard(
           rule as unknown as FormulaValidationRule,
           revision as Pick<Revision, 'operations'>,
@@ -632,6 +672,15 @@ export function bindValidationAggregate(
       childFields,
       dateTimeIds,
       (field) => formulaFieldType(field, revision as Revision),
+      // TOTALS-RULE-1: a total that counts by stage is read by a rule too; a
+      // move of a counted record holds this record as its save does.
+      'stateMachines' in revision
+        ? aggregateStageField(
+            revision as Revision,
+            shape.childEntityId,
+            declaration.label,
+          )
+        : undefined,
     );
     if (bound.status === 'refused') return bound.message;
     filter = bound.filter;
@@ -703,7 +752,7 @@ export function validatesAggregates(
 ): boolean {
   if (revision.languageVersion !== 'v6' || !revision.formulaRules) return false;
   const v6 = revision as Revision;
-  const visit = (predicate: ValidationPredicate, targetId: string): boolean => {
+  const visit = (predicate: RulePredicate, targetId: string): boolean => {
     switch (predicate.kind) {
       case 'all':
       case 'any':
@@ -719,8 +768,13 @@ export function validatesAggregates(
       case 'comparison':
         return [predicate.left, predicate.right].some(
           (operand) =>
-            operand.kind === 'field' &&
-            aggregateDeclaration(v6, targetId, operand.fieldId) !== undefined,
+            (operand.kind === 'field' &&
+              aggregateDeclaration(v6, targetId, operand.fieldId) !==
+                undefined) ||
+            (operand.kind === 'worked' &&
+              [...derivedOperandIds(operand.expression)].some(
+                (id) => aggregateDeclaration(v6, targetId, id) !== undefined,
+              )),
         );
     }
   };
@@ -978,8 +1032,24 @@ export function bindLiteralValidation(
     asksLinked,
   } = bound;
   // G13: a rule over totals alone would run on create only (a total is never
-  // in a patch), so it also checks a field of the record it can watch.
-  if (aggregates.size && dependencies.size === 0)
+  // in a patch), so it also checks a field of the record it can watch. A guard
+  // is decided at every press, so it may be about totals alone.
+  const sides = takenLimitSides(rule);
+  if (
+    rule.taken &&
+    (guard ||
+      !sides ||
+      !aggregates.has(sides.total) ||
+      [...aggregates.values()].some(
+        ({ operator }) => operator !== 'sum' && operator !== 'count',
+      ))
+  )
+    return {
+      status: 'refused',
+      message:
+        'A limit on what is taken names a total that adds up or counts, and one number or other such total of the same record that it may not go above.',
+    };
+  if (!guard && !sides && aggregates.size && dependencies.size === 0)
     return {
       status: 'refused',
       message:
@@ -991,6 +1061,7 @@ export function bindLiteralValidation(
   if (guard) {
     for (const path of paths.values()) anchors.add(path.relationId);
     for (const fieldId of evidence.keys()) anchors.add(fieldId);
+    for (const fieldId of aggregates.keys()) anchors.add(fieldId);
   }
   // FACTS-OF-DATES-1: an edit changes no link, so a rule about links alone runs
   // where a record is made. Bound to edits only, it would never run.
@@ -1009,6 +1080,7 @@ export function bindLiteralValidation(
       message:
         'A rule about a link alone is asked when a record is made; an edit changes no link, so it would never be asked.',
     };
+  if (sides) anchors.add(sides.limit);
   // FACTS-OF-DATES-1: a rule about a link speaks beside that link.
   for (const relationId of links) anchors.add(relationId);
   if (asksLinked)
@@ -1070,6 +1142,14 @@ export function bindLiteralValidation(
           }
         : {}),
       ...(guard ? { resultPolicy: 'trueOnly' as const } : {}),
+      ...(sides
+        ? {
+            taken: {
+              total: labelOf(revision, sides.total),
+              limit: labelOf(revision, sides.limit),
+            },
+          }
+        : {}),
       ...(evidence.size
         ? {
             evidence: [...evidence.values()].sort((left, right) =>
@@ -1104,6 +1184,18 @@ export function bindLiteralValidation(
   };
 }
 
+/** The company's own name of a field or of a total. */
+const labelOf = (revision: unknown, id: string): string => {
+  const { fields, rollups } = revision as {
+    readonly fields: readonly { fieldId: string; label: string }[];
+    readonly rollups?: readonly { fieldId: string; label: string }[];
+  };
+  return (
+    [...fields, ...(rollups ?? [])].find(({ fieldId }) => fieldId === id)
+      ?.label ?? id
+  );
+};
+
 type PredicateRevision = Pick<
   Revision,
   'entities' | 'fields' | 'relations' | 'queries'
@@ -1127,7 +1219,7 @@ export function bindValidationPredicate(
 }
 
 function bindPredicate(
-  predicate: ValidationPredicate,
+  predicate: RulePredicate,
   targetId: string,
   revision: PredicateRevision,
   validation?: {
@@ -1184,7 +1276,7 @@ function bindPredicate(
   /** FACTS-OF-DATES-1: a choice of the record against one of its options.
    * Undefined when it is no such comparison. */
   const choiceRefusal = (
-    predicate: Extract<ValidationPredicate, { kind: 'comparison' }>,
+    predicate: Extract<RulePredicate, { kind: 'comparison' }>,
   ): string | null | undefined => {
     const { left, right } = predicate;
     if (!validation || left.kind !== 'field' || left.select !== 'value')
@@ -1208,7 +1300,7 @@ function bindPredicate(
     return null;
   };
   const fieldType = (
-    operand: ValidationOperand,
+    operand: RuleOperand,
   ): FormulaValidationFieldType | null => {
     if (operand.kind !== 'field') return null;
     // G13: a total of this record, computed in the write; never watched.
@@ -1322,10 +1414,10 @@ function bindPredicate(
     readonly states?: ReadonlySet<string>;
     readonly businessDate?: true;
   }
-  const guardSide = (operand: ValidationOperand): GuardSide | null => {
+  const guardSide = (operand: RuleOperand): GuardSide | null => {
     if (operand.kind === 'literal')
       return { type: operand.scalar, literal: operand.scalar };
-    if (operand.kind === 'link') return null;
+    if (operand.kind === 'link' || operand.kind === 'worked') return null;
     if (operand.kind === 'field') {
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID)
         return operand.select === 'value'
@@ -1357,7 +1449,7 @@ function bindPredicate(
   // field read through one declared link (G16's resolver), a state, a
   // literal or the business date; at least one side is read from a record.
   const guardComparison = (
-    predicate: Extract<ValidationPredicate, { kind: 'comparison' }>,
+    predicate: Extract<RulePredicate, { kind: 'comparison' }>,
   ): string | null => {
     const left = guardSide(predicate.left);
     const right = guardSide(predicate.right);
@@ -1409,7 +1501,46 @@ function bindPredicate(
     return null;
   };
 
-  const check = (predicate: ValidationPredicate): string | null => {
+  /** FORMULAS-1: a formula that has to answer yes. */
+  const workedCheck = (
+    predicate: Extract<RulePredicate, { kind: 'comparison' }>,
+  ): string | null | undefined => {
+    const { left, right } = predicate;
+    if (left.kind !== 'worked' && right.kind !== 'worked') return undefined;
+    if (!validation)
+      return 'A formula is asked by a rule on saving or on an action; elsewhere ask a yes/no field that a formula fills.';
+    if (
+      left.kind !== 'worked' ||
+      predicate.operator !== 'equal' ||
+      right.kind !== 'literal' ||
+      right.scalar.kind !== 'boolean' ||
+      !right.scalar.value
+    )
+      return 'A rule holds where its formula answers yes.';
+    if (termReadsToday(left.expression))
+      contextDependencies.add(BUSINESS_DATE_FIELD_ID);
+    return workedRefusal(left.expression, (operand) => {
+      if (operand.kind === 'field') {
+        const field = fields.get(operand.fieldId);
+        if (field?.fieldType.kind === 'enumFieldType') {
+          dependencies.set(operand.fieldId, { kind: 'text' });
+          return {
+            type: { kind: 'text' },
+            options: field.fieldType.options.map(({ optionId }) => optionId),
+          };
+        }
+        const type = fieldType(operand);
+        return type && { type, options: null };
+      }
+      if (operand.kind !== 'path') return null;
+      const resolved = resolveValidationPath(operand, targetId, revision);
+      const type = resolved && formulaFieldType(resolved.field, revision);
+      if (!resolved || !type) return null;
+      registerPath(resolved, type);
+      return { type, options: null };
+    });
+  };
+  const check = (predicate: RulePredicate): string | null => {
     switch (predicate.kind) {
       case 'required':
         // X3 A9: in a guard, `required` on a governed files field is
@@ -1453,6 +1584,8 @@ function bindPredicate(
         }
         return null;
       case 'comparison': {
+        const worked = workedCheck(predicate);
+        if (worked !== undefined) return worked;
         // ADR-0094 (amendment 10): money whose currency each record stores
         // compares against the literal ZERO only, with an ordered operator.
         // It has no single currency, so any other bound or field still
@@ -1543,7 +1676,7 @@ function bindPredicate(
           registerPath(resolved, right);
           return null;
         }
-        if (operand.kind === 'link')
+        if (operand.kind === 'link' || operand.kind === 'worked')
           return 'A link is filled in or empty; it has no value to compare.';
         if (!sameType(left, operand.scalar))
           return 'The field and its bound must have the same type, currency and unit.';

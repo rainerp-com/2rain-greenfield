@@ -1,4 +1,4 @@
-// postgres-suite: postgres-886 (estimate 200 s)
+// postgres-suite: postgres-905 (estimate 230 s)
 /**
  * BOOKS-START-1, slice 3: old books by month in their place after the balances,
  * every month end as the list says and no day since the start changed by a cent;

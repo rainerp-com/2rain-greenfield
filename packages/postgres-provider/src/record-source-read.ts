@@ -5,6 +5,7 @@
  */
 import type { StorageEntityTarget } from '../../compiler/src/storage.js';
 import {
+  recordColumnLinks,
   recordColumnPath,
   recordSourceList,
   RECORDS_PROVIDER,
@@ -63,6 +64,15 @@ registerEngineSourceReader({
     };
     const columns: Record<string, string> = {};
     const selected = declared.columns.map(({ columnId, value }, i) => {
+      const links = recordColumnLinks(columnId);
+      if (links) {
+        // The type stands before the ID, as in every column of a record.
+        const { alias, entity: led } = through(links);
+        if (value.kind !== 'record' || !value.typeIds.includes(led.entityId))
+          throw new Error(`${columnId} names another record`);
+        columns[`c${String(i)}`] = columnId;
+        return `'${led.entityId.replaceAll("'", "''")} '||${alias}.${q(led.recordIdentity.column)}::text AS ${q(`c${String(i)}`)}`;
+      }
       const { via, fieldId } = recordColumnPath(columnId);
       const { alias, entity: owner } = through(via);
       const physical = columnIn(owner, fieldId);

@@ -45,6 +45,7 @@ import {
   trades,
   tradesRelease,
 } from '../helpers/company-query-fixture.js';
+import '../helpers/company-code-here.js';
 
 test('two queries of two trades stand in a design, and both plans hold', () => {
   const { authored, said } = trades(...QUERIES());

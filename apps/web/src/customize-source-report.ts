@@ -22,7 +22,9 @@ import {
   isFigureColumn,
   reportColumns,
   SourceReportChoicesSchema,
+  asksOf,
   unsaidChoice,
+  theirChoices,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
 import {
@@ -36,6 +38,20 @@ import {
   listOf,
   listText,
 } from './customize-source-condition.js';
+import {
+  besideChoices,
+  besideFields,
+  besideOffer,
+} from './customize-source-beside.js';
+import {
+  editing,
+  hidden,
+  named,
+  select,
+  SHOW,
+  text,
+  tick,
+} from './customize-source-inputs.js';
 import { escapeHtml as h } from './html.js';
 
 const KEEP = 4;
@@ -43,38 +59,6 @@ const ROWS = 8;
 const FIGURES = 6;
 /** Empty lines to fill in; saving and opening again gives as many more. */
 const MORE_LINES = 4;
-const SHOW = [
-  ['net', 'All of it'],
-  ['in', 'What came in'],
-  ['out', 'What went out'],
-] as const;
-
-const hidden = (name: string, value: string) =>
-  `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
-const select = (
-  name: string,
-  label: string,
-  options: readonly (readonly [string, string])[],
-  chosen: string,
-  none?: string,
-) =>
-  `<label>${h(label)} <select name="${h(name)}">${none === undefined ? '' : `<option value="">${h(none)}</option>`}${options
-    .map(
-      ([value, text]) =>
-        `<option value="${h(value)}"${value === chosen ? ' selected' : ''}>${h(text)}</option>`,
-    )
-    .join('')}</select></label>`;
-const text = (name: string, label: string, value: string, more = '') =>
-  `<label>${h(label)} <input name="${h(name)}" value="${h(value)}" maxlength="2000"${more}></label>`;
-const tick = (name: string, label: string, on: boolean) =>
-  `<label><input type="checkbox" name="${h(name)}"${on ? ' checked' : ''}> ${h(label)}</label>`;
-
-const named = (columns: ReturnType<typeof reportColumns>) =>
-  columns.map((c) => [c.columnId, c.label] as const);
-
-const editing = (target: SourceReportHost, more: Record<string, string>) =>
-  `/?${h(new URLSearchParams({ customize: '', report: target.source.listSurfaceId, ...more }).toString())}`;
-
 /** The reports of this kind that stand beside a list, to open and change. */
 export const sourceReportNav = (target: SourceReportHost): string =>
   target.reports
@@ -170,7 +154,11 @@ export function sourceReportEditor(
     readonly choices: SourceReportChoices | undefined;
     readonly reportId?: string;
     readonly revisionId?: string;
+    /** REPORT-TWO-1: what stands beside it, once that is chosen. */
+    readonly beside?: EngineSource;
   },
+  /** What can stand beside it, by name. */
+  offered: readonly EngineSourceName[] = [],
 ): string {
   const { choices } = start;
   const words = source.columns.filter((c) => !isFigureColumn(c));
@@ -193,10 +181,13 @@ export function sourceReportEditor(
             one.of.map((id) => lines.find((l) => l.lineId === id)?.label ?? id),
           )
         : '';
-    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
+    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)} ${tick(`line${String(i)}.apart`, 'It counts in the sum, but neither came in nor went out', one?.kind === 'sorted' && one.apart === true)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
-${goneWords(source, choices)}${(source.chooses ?? [])
+${goneWords(source, choices)}${start.beside && choices?.beside?.sourceId === start.beside.sourceId ? goneWords(start.beside, theirChoices(choices)) : ''}${asksOf(
+    source,
+    start.beside,
+  )
     .map(
       ({ choiceId, label, words, options }, i) =>
         // Nothing is chosen for anybody: the first answer is that nobody said.
@@ -236,7 +227,7 @@ ${goneWords(source, choices)}${(source.chooses ?? [])
   )}<details${sorted ? '' : ' open'}><summary>A list: its columns, in order</summary>${Array.from(
     { length: ROWS },
     (_, i) =>
-      `<p>${select(`by${String(i)}.column`, `Column ${String(i + 1)}`, named(words), by[i]?.columnId ?? '', 'None')} ${text(`by${String(i)}.label`, 'Called', by[i]?.label ?? '')} ${tick(`by${String(i)}.sum`, 'Add up what is alike up to here', (rows?.kind === 'by' && rows.sums?.includes(by[i]?.columnId ?? '')) || false)} ${tick(`by${String(i)}.ask`, 'The reader may choose', (rows?.kind === 'by' && rows.ask?.includes(by[i]?.columnId ?? '')) || false)}</p>`,
+      `<p>${select(`by${String(i)}.column`, `Column ${String(i + 1)}`, named(words), by[i]?.columnId ?? '', 'None')} ${text(`by${String(i)}.label`, 'Called', by[i]?.label ?? '')} ${tick(`by${String(i)}.sum`, 'Add up what is alike up to here', (rows?.kind === 'by' && rows.sums?.includes(by[i]?.columnId ?? '')) || false)} ${tick(`by${String(i)}.ask`, 'The reader may choose', (rows?.kind === 'by' && rows.ask?.includes(by[i]?.columnId ?? '')) || false)} ${text(`by${String(i)}.none`, 'A row without one is called', by[i]?.none ?? '', ' placeholder="Not given"')}</p>`,
   ).join(
     '',
   )}</details><details${sorted ? ' open' : ''}><summary>A statement: its lines, in order</summary>${
@@ -252,12 +243,16 @@ ${goneWords(source, choices)}${(source.chooses ?? [])
     { length: FIGURES },
     (_, i) => {
       const one = choices?.figures[i];
-      return `<p>${select(`figure${String(i)}.column`, `Figure ${String(i + 1)}`, named(figures), one?.columnId ?? (choices || i ? '' : (figures[0]?.columnId ?? '')), 'None')} ${select(`figure${String(i)}.show`, 'Shows', SHOW, one?.show ?? 'net')} ${text(`figure${String(i)}.label`, 'Called', one?.label ?? '')}</p>`;
+      return `<p>${select(`figure${String(i)}.column`, `Figure ${String(i + 1)}`, named(figures), one?.columnId ?? (choices || i ? '' : (figures[0]?.columnId ?? '')), 'None')} ${select(`figure${String(i)}.show`, 'Shows', SHOW, one?.show ?? 'net')} ${text(`figure${String(i)}.label`, 'Called', one?.label ?? '')}${start.beside ? ` ${tick(`figure${String(i)}.turned`, 'With the other sign, as income is in the books', one?.turned ?? false)}` : ''}</p>`;
     },
   ).join(
     '',
   )}${text('total', 'All of it together is called (empty: not shown)', choices ? (choices.total ?? '') : 'Total')}</fieldset>${
-    source.stoodAt
+    start.beside
+      ? besideFields(source, start.beside, choices)
+      : besideOffer(target, source, start.reportId, offered)
+  }${
+    source.stoodAt && !start.beside
       ? `<fieldset class="panel"><legend>The start and the end</legend>${tick('balance', 'Show where it stood at the start and at the end', choices?.balance !== undefined)}${text('opening', 'The start is called', choices?.balance?.opening ?? 'At the start')}${text('movement', 'The movement is called', choices?.balance?.movement ?? 'Movement')}${text('closing', 'The end is called', choices?.balance?.closing ?? 'At the end')}${Array.from({ length: 3 }, (_, i) => select(`balanceBy${String(i)}`, i ? 'and' : 'For each', named(words), choices?.balance?.by[i] ?? '', 'None')).join('')}</fieldset>`
       : ''
   }${
@@ -272,16 +267,20 @@ ${goneWords(source, choices)}${(source.chooses ?? [])
                 'No period: all there is now',
               )
             : ''
+        } ${
+          start.beside
+            ? ''
+            : select(
+                'compare',
+                'Beside it',
+                [
+                  ['before', 'The period before'],
+                  ['yearBefore', 'The same period a year earlier'],
+                ],
+                choices?.compare ?? '',
+                'Nothing',
+              )
         } ${select(
-          'compare',
-          'Beside it',
-          [
-            ['before', 'The period before'],
-            ['yearBefore', 'The same period a year earlier'],
-          ],
-          choices?.compare ?? '',
-          'Nothing',
-        )} ${select(
           'opens',
           'Opens with',
           [
@@ -321,6 +320,8 @@ const each = <T>(length: number, one: (i: string) => readonly T[]): T[] =>
 export function sourceReportChoices(
   source: EngineSource,
   form: Form,
+  /** What stands beside it, when the form has a second side. */
+  theirs?: EngineSource,
 ): SourceReportChoices {
   const columns = (name: string) =>
     count(form, new RegExp(`^${name}(\\d+)(?:\\.column)?$`, 'u'));
@@ -362,6 +363,7 @@ export function sourceReportChoices(
     if (!adds.length && !when)
       throw new Error(`“${name}”: say what stands in it.`);
     const turned = form[`line${i}.turned`] !== undefined && { turned: true };
+    const apart = form[`line${i}.apart`] !== undefined && { apart: true };
     return adds.length
       ? {
           kind: 'sum',
@@ -379,12 +381,21 @@ export function sourceReportChoices(
             return found.id;
           }),
         }
-      : { kind: 'sorted', lineId: id, label: name, when, ...turned };
+      : { kind: 'sorted', lineId: id, label: name, when, ...turned, ...apart };
   });
   const by = each(columns('by'), (i) => {
     const id = form[`by${i}.column`];
     const called = form[`by${i}.label`]?.trim();
-    return id ? [{ columnId: id, ...(called && { label: called }) }] : [];
+    const none = form[`by${i}.none`]?.trim();
+    return id
+      ? [
+          {
+            columnId: id,
+            ...(called && { label: called }),
+            ...(none && { none }),
+          },
+        ]
+      : [];
   });
   /** The chosen columns that are ticked: for a sum, for the reader. */
   const ticked = (name: string) =>
@@ -394,11 +405,11 @@ export function sourceReportChoices(
     });
   const [sums, ask] = [ticked('sum'), ticked('ask')];
   const keep = conditionIn(source, form, 'keep');
-  const chosen = (source.chooses ?? []).flatMap(({ choiceId }, i) => {
+  const chosen = asksOf(source, theirs).flatMap(({ choiceId }, i) => {
     const optionId = form[`chosen${String(i)}`];
     return optionId ? [{ choiceId, optionId }] : [];
   });
-  const unsaid = unsaidChoice(source, { chosen });
+  const unsaid = unsaidChoice(source, { chosen }, theirs);
   if (unsaid !== null) throw new Error(unsaid);
   const parsed = SourceReportChoicesSchema.safeParse({
     sourceId: source.sourceId,
@@ -428,10 +439,12 @@ export function sourceReportChoices(
               columnId: id,
               label: form[`figure${i}.label`]?.trim() || label(id),
               show: form[`figure${i}.show`] || 'net',
+              ...(form[`figure${i}.turned`] !== undefined && { turned: true }),
             },
           ]
         : [];
     }),
+    ...(theirs && { beside: besideChoices(theirs, form) }),
     ...(form.balance !== undefined && {
       balance: {
         opening: form.opening?.trim() || 'At the start',
@@ -454,7 +467,9 @@ export function sourceReportChoices(
         ? 'Name at least one line, and say what stands in it.'
         : form.rows !== 'lines' && !by.length
           ? 'Choose at least one column.'
-          : 'Choose at least one figure, and keep every name under 240 letters.',
+          : theirs
+            ? 'Say for each column what it meets and for each figure what it is set against, one to three of each, and keep every name under 240 letters.'
+            : 'Choose at least one figure, and keep every name under 240 letters.',
     );
   return parsed.data;
 }
@@ -474,8 +489,15 @@ export function sourceReportSubmission(
     (one) => one.source.listSurfaceId === form.surface,
   );
   const source = targets?.sources.of(form.reads ?? '');
+  const theirs = form.besideReads
+    ? targets?.sources.of(form.besideReads)
+    : undefined;
   const retired = form.status === 'retired';
-  if (!targets || !host || (!source && !retired))
+  if (
+    !targets ||
+    !host ||
+    ((!source || (form.besideReads && !theirs)) && !retired)
+  )
     throw new Error('Report source unavailable.');
   const previous = host.reports.find(
     (r) => r.revision.reportId === form.reportId,
@@ -486,7 +508,7 @@ export function sourceReportSubmission(
     targets,
     host.source.listSurfaceId,
     form.label ?? '',
-    retired ? undefined : sourceReportChoices(source!, form),
+    retired ? undefined : sourceReportChoices(source!, form, theirs),
     form.reportId || undefined,
     retired ? 'retired' : 'active',
   );

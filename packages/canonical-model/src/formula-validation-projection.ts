@@ -5,7 +5,10 @@ import {
   type BoundFormulaValidation,
 } from './formula-validation-bindings.js';
 import { VALIDATION_POSITION_PROFILE } from './formula-validation.js';
-import { FormulaValidationRuleDefinitionSchema } from './schemas.js';
+import {
+  FormulaValidationRuleDefinitionSchema,
+  ValidationPredicateDefinitionSchema,
+} from './schemas.js';
 
 const watchedField = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['text', 'boolean', 'integer', 'date']) }),
@@ -45,7 +48,7 @@ const validationAggregate = z.strictObject({
   scale: z.int().min(0).max(36),
   filter: z
     .strictObject({
-      predicate: FormulaValidationRuleDefinitionSchema.shape.predicate,
+      predicate: ValidationPredicateDefinitionSchema,
       fields: z.record(z.string(), watchedField),
     })
     .optional(),
@@ -95,6 +98,7 @@ const validationBinding = z.object({
   contextDependencies: z.array(z.string()),
   // X3: a transition guard's TRUE-only policy and its file or signature evidence.
   resultPolicy: z.literal('trueOnly').optional(),
+  taken: z.strictObject({ total: z.string(), limit: z.string() }).optional(),
   evidence: z
     .array(
       z.union([
@@ -140,6 +144,7 @@ export function parseFormulaValidationBindings(
       aggregates,
       resultPolicy,
       evidence,
+      taken,
       ...binding
     }) => ({
       ...binding,
@@ -170,6 +175,7 @@ export function parseFormulaValidationBindings(
         : {}),
       ...(resultPolicy ? { resultPolicy } : {}),
       ...(evidence ? { evidence } : {}),
+      ...(taken ? { taken } : {}),
     }),
   );
 }

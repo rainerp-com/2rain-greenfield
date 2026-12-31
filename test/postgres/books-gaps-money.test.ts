@@ -28,6 +28,7 @@ import {
   booksReportUrl,
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 const REPORT = cashFlowReport();
 const dayBefore = (day: string) =>
@@ -109,6 +110,8 @@ test(
             [COMPANY, usd, '1020', 'northstar.ledger:role.cash', 'Dollar bank'],
           );
           w.accounts.set(`${COMPANY} 1020`, usd);
+          // Books that held several currencies before there was a home currency stay apart.
+          await withoutHomeCurrency(w.pool, COMPANY);
           await f.write(
             COMPANY,
             day,
@@ -128,7 +131,7 @@ test(
               /1010 Bank holds CAD, and this amount is in USD/u,
             ],
             [{ to: '1010' }, /two different accounts/u],
-            [{ to: '6000' }, /no cash or bank account in use/u],
+            [{ to: '6000' }, /no account with statements in use/u],
             [{ amount: '0.005' }, /at most 2 decimals/u],
             [{ day: firstOf(1) }, /that day or an earlier one/u],
           ] as const) {
@@ -217,18 +220,36 @@ test(
           },
         );
 
-        await t.test('its journal is turned back like any other', async () => {
-          const [journal] = await w.drafts('From 1010 Bank to 1000 Till');
-          const its = g.at('bookkeeping_draft', journal!.id, back.actionId);
-          const done = await its.yes(await its.review({ day: today() }));
-          assert.match(
-            done.text,
-            /was turned back on/u,
-            done.text.slice(0, 400),
-          );
-          const books = await w.books();
-          assert.deepEqual([books['1000'], books['1010']], ['0', '100000']);
-        });
+        await t.test(
+          'its journal is turned back like any other, once no bank is matched with it',
+          async () => {
+            const [journal] = await w.drafts('From 1010 Bank to 1000 Till');
+            const its = g.at('bookkeeping_draft', journal!.id, back.actionId);
+            // BANK-MATCH-1: both sides are matched, so neither statement may lose its entry.
+            for (const code of ['1000', '1010']) {
+              const held = await its.yes(await its.review({ day: today() }));
+              assert.match(
+                held.text,
+                /matched with the bank\. Undo the match first/u,
+              );
+              assert.equal((await w.books())['1010'], '60000');
+              const undone = await w.world.invoke('bookkeeping_bank_match', {
+                recordId: COMPANY,
+                expectedRevision: 1,
+                arguments: { bankAccountId: code, pairs: '', unmatch: '1' },
+              } as never);
+              assert.equal(undone.outcome, 'succeeded', JSON.stringify(undone));
+            }
+            const done = await its.yes(await its.review({ day: today() }));
+            assert.match(
+              done.text,
+              /was turned back on/u,
+              done.text.slice(0, 400),
+            );
+            const books = await w.books();
+            assert.deepEqual([books['1000'], books['1010']], ['0', '100000']);
+          },
+        );
 
         await t.test(
           'who holds a part of the rights, and another company',

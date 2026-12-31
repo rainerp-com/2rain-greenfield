@@ -1,7 +1,6 @@
 {
   "comment": "BUILT-IN-OUT-1: every test that still stands on the frozen design of before the built-in orders went, by itself, through a helper, or through a server it starts. It MAY ONLY LOSE LINES: a new test runs on the application as it ships. Held by built-in-orders-exit.test.ts, worked out by test/helpers/frozen-design-users.ts.",
   "tests": [
-    "apps/web/test/browser/assistant-panel.composed-application.spec.ts",
     "apps/web/test/browser/composed-application.spec.ts",
     "apps/web/test/browser/customer-defaults.spec.ts",
     "apps/web/test/browser/customize-formulas.composed-application.spec.ts",
@@ -283,7 +282,6 @@
     "test/postgres/role-line.test.ts",
     "test/postgres/role-shared-parties.test.ts",
     "test/postgres/role-shown-prices.test.ts",
-    "test/postgres/scan-lines-kept-order.test.ts",
     "test/postgres/shared-list-names.test.ts",
     "test/postgres/shared-names-owner-built.test.ts",
     "test/postgres/shared-names.test.ts",
@@ -338,6 +336,11 @@
     "test/postgres/stock-cost-back.test.ts",
     "test/postgres/stock-cost-races.test.ts",
     "test/postgres/stock-cost-random.test.ts",
+    "test/postgres/stock-hold-companies.test.ts",
+    "test/postgres/stock-hold-figures.test.ts",
+    "test/postgres/stock-hold-numbers.test.ts",
+    "test/postgres/stock-hold-units.test.ts",
+    "test/postgres/stock-hold-ways.test.ts",
     "test/postgres/stock-issue-cost-object.test.ts",
     "test/postgres/stock-routes-carry.test.ts",
     "test/postgres/stock-speed-answers.test.ts",

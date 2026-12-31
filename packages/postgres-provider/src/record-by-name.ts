@@ -9,6 +9,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { ownLookup } from '../../runtime/src/named-records.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
@@ -17,27 +18,6 @@ import { cleanWords, foldedKey } from './row-matches.js';
 
 /** Pages of names one search is read through before it says it cannot tell. */
 const NAME_PAGES = 20;
-
-/** The type's own lookup: a record by exactly its name or its code. */
-export function nameQuery(view: RequestRuntimeView, entityId: string) {
-  const { queries = [] } = view.projections.query.payload as {
-    readonly queries?: readonly {
-      readonly queryId: string;
-      readonly queryType?: string;
-      readonly lifecycle?: string;
-      readonly sourceEntityId?: string;
-    }[];
-  };
-  const own = queries.filter(
-    (query) =>
-      query.queryType === 'resolve' &&
-      query.lifecycle === 'active' &&
-      query.sourceEntityId === entityId,
-  );
-  return own.length === 1
-    ? registeredQueryFromPinnedView(view, own[0]!.queryId)
-    : undefined;
-}
 
 export async function recordNamed(
   queries: SemanticQueryGateway,
@@ -59,10 +39,12 @@ export async function recordNamed(
 > {
   const { entityId } = field;
   const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
+  // PARTNER-CODES-1: nothing here has the name; somebody else may know it.
   const none = {
+    none: true as const,
     reason: `No ${field.label} called "${shown}" was found that you may open. Write its name or its code as it stands there, or add it first.`,
   };
-  const query = nameQuery(view, entityId);
+  const query = ownLookup(view, entityId);
   if (!query || name.length > 200) return none;
   const scope = query.legalEntityScope;
   let records: readonly SemanticRecordDto[];

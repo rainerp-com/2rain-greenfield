@@ -11,6 +11,7 @@ import {
   CompiledReleaseRefusal,
   compiledReleaseDirectoryFrom,
 } from '../../web/scripts/compiled-release-files.js';
+import { companyCodeRunsIn } from '../../../packages/postgres-provider/src/company-code-place.js';
 import { StaffServicesRefusal } from './staff-services.js';
 import { takeProviderSettings } from './provider-settings.js';
 import { contactHandler } from './contact-http.js';
@@ -88,6 +89,59 @@ async function main() {
     await superviseStaffServices({ ...process.env, ...provider });
     return;
   }
+  if (mode === 'room') {
+    // CODE-ROOM-1: before any setting of the realm: it is told none of them.
+    const { startCodeRoom } =
+      await import('../../../packages/postgres-provider/src/code-room.js');
+    const keeper = await startCodeRoom(setting('CODE_ROOM_SOCKET'), {
+      environment: { ...process.env, ...provider },
+      ...(process.env.CODE_ROOM_FOLDER
+        ? { folder: process.env.CODE_ROOM_FOLDER }
+        : {}),
+    });
+    process.stdout.write(
+      'CODE_ROOM_STARTED ' +
+        JSON.stringify({
+          ...keeper.health(),
+          sharedMemory: keeper.sharedMemory,
+        }) +
+        '\n',
+    );
+    const stopped = new Promise<'stopped'>((resolve) => {
+      for (const signal of ['SIGINT', 'SIGTERM'] as const)
+        process.once(signal, () => resolve('stopped'));
+    });
+    const why = await Promise.race([stopped, keeper.broken]);
+    await keeper.close();
+    // Whoever supervises it starts it again.
+    if (why !== 'stopped') {
+      process.stderr.write('CODE_ROOM_BROKEN no more rooms can be made\n');
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (mode === 'room-check') {
+    const { askCodeRoomHealth } =
+      await import('../../../packages/postgres-provider/src/code-room-client.js');
+    const health = await askCodeRoomHealth(setting('CODE_ROOM_SOCKET'));
+    if (typeof health === 'string') {
+      process.stderr.write(`CODE_ROOM_UNWELL ${health}\n`);
+      process.exitCode = 1;
+    } else
+      process.stdout.write('CODE_ROOM_WELL ' + JSON.stringify(health) + '\n');
+    return;
+  }
+  // CODE-ROOM-1 (ADR-0096, condition 10): every mode below may hold a login, so
+  // none of them ever runs a company's program itself: a room does, or nobody.
+  companyCodeRunsIn(
+    process.env.CODE_ROOM_SOCKET
+      ? (
+          await import('../../../packages/postgres-provider/src/code-room-client.js')
+        ).codeRoom(process.env.CODE_ROOM_SOCKET, (what) =>
+          process.stderr.write(what + '\n'),
+        )
+      : 'nowhere',
+  );
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
@@ -793,6 +847,8 @@ void main().catch((error: unknown) => {
     // never values); anything else gets the fixed setup line.
     // TIME-ZONE-DATA-1: a zone-data refusal is its own operator sentence.
     error instanceof ZoneDataOutOfDate ||
+      // CODE-ROOM-1: which wall is missing, or what is in its reach.
+      (error instanceof Error && error.name === 'RoomWallsMissing') ||
       error instanceof CompiledReleaseRefusal ||
       error instanceof StaffServicesRefusal
       ? `${error.message}\n`

@@ -614,6 +614,7 @@ export const COMPANY_CODE_WORDS = Object.freeze({
   tooManyCompanies: `This is asked for more than ${String(COMPANY_CODE_LIMITS.companies)} companies. Choose fewer.`,
   tooLong: 'This took longer than allowed and was stopped. Narrow it.',
   busy: 'Another one is being worked out right now. Try again.',
+  noRoom: 'Programs of a company cannot run right now. Try again in a moment.',
   changed: 'What you may see changed meanwhile. Open it again.',
   emptyValue: 'A value this needs is empty in a record.',
   misfit: 'A value in a record does not fit what the program expects.',

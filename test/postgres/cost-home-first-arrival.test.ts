@@ -3,17 +3,19 @@
  * COST-HOME-1 on PostgreSQL, the second rule about who sees a cost: standard
  * costs, freight, what finished goods cost, the plan, a count's and an opening
  * stock's amounts. A new shop has no record yet that brings goods in at a cost:
- * nobody is told one that was worked out, and only the owner reads the standard
- * cost that was typed on an item. With the first such record its readers are
- * told, and nobody else, the owner without that read neither; once that record
- * is taken out again, it is as in a new shop.
+ * nobody is told one that was worked out, and only the owner reads what was
+ * typed: the standard cost of an item, the amounts of a count and of an opening
+ * stock. With the first such record its readers are told, and nobody else, the
+ * owner without that read neither. Once that record is taken out again, it is as
+ * in a new shop, and an owner who could not read it reads no amount then either
+ * (FINISH-COST-1).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   deliveriesChange,
   DELIVERY,
-  withoutOrders,
+  withBooks,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
 import {
@@ -36,7 +38,8 @@ test(
   'COST-HOME-1: what items cost is told by the first record that brings goods in at one',
   { timeout: 600_000 },
   async (t) => {
-    const authored = withPurchases(withoutOrders());
+    // One right more than who works with goods: the books it keeps here.
+    const authored = withPurchases(withBooks());
     await withEphemeralPostgres(
       'cost-home-first-arrival',
       async ({ connection, pool }) => {
@@ -52,7 +55,7 @@ test(
           let role = await roleOf(w, pool);
           const told = (who: Person) => costsToldTo(w, pool, who, item);
           const nobody = { costs: false, counts: false, standard: false };
-          const typed = { ...nobody, standard: true };
+          const typed = { ...nobody, counts: true, standard: true };
           const all = { costs: true, counts: true, standard: true };
 
           /** The owner less these rights, for a while. */
@@ -111,6 +114,23 @@ test(
             },
           );
 
+          await t.test(
+            'rolled back before anything came in: who could not see, cannot',
+            async () => {
+              await w.publish(deliveriesChange(authored));
+              const rolled = await w.service.rollback();
+              assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
+              assert.equal((await told(MANAGER)).counts, true);
+              await without([`${DELIVERY}_read`], async () => {
+                assert.equal(
+                  (await told(MANAGER)).counts,
+                  false,
+                  'every right of today is taken for the right of yesterday',
+                );
+              });
+            },
+          );
+
           await w.publish(deliveriesChange(authored));
           // The owner's rights as they are with the new record type.
           role = await roleOf(w, pool);
@@ -138,13 +158,16 @@ test(
           );
 
           await t.test(
-            'taken out again, what its goods cost is told to nobody',
+            'taken out again: only the owner who could read it, and no value',
             async () => {
               const rolled = await w.service.rollback();
               assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
               await role([]);
               assert.deepEqual(await told(BUYER), nobody);
               assert.deepEqual(await told(MANAGER), typed);
+              await without([`${DELIVERY}_lines_read`], async () => {
+                assert.equal((await told(MANAGER)).counts, false);
+              });
               const page = await valueOf(w.runtime, MANAGER, item);
               assert.ok(typeof page === 'object', String(page));
               assert.equal(page.on_hand, '10');

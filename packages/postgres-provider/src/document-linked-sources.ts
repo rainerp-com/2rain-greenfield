@@ -14,7 +14,11 @@ import {
   isLinkedPlace,
   isOwnPlace,
 } from '../../canonical-model/src/linked-names.js';
-import type { LinkedCells, LinkedNames } from './document-linked-names.js';
+import {
+  NO_LINKED_CELLS,
+  type LinkedCells,
+  type LinkedNames,
+} from './document-linked-names.js';
 import {
   LINKED_PAPER_MAX_RECORDS,
   LINKED_PAPER_MAX_ROWS,
@@ -63,12 +67,14 @@ import {
   documentSourceField,
   documentSourceQuery,
   formatField,
+  paperSort,
   type LotDayWriter,
   isDocumentSqlCancellation,
   safeDocumentPdfText,
   unavailableBinding,
   type DocumentQuerySource,
   type DocumentSourceContext,
+  type PaperWords,
 } from './document-template-sources.js';
 
 export type LinkedPaperBlock = Extract<
@@ -79,11 +85,27 @@ export type LinkedPaperBlock = Extract<
 export interface LeftOutPart {
   readonly key: string;
   readonly name: string;
+  /** PARTNER-CODES-1: nobody may see it, because nothing tells it any more. */
+  readonly untold?: true;
 }
 
 /** Said before the paper is made, and on its preview. */
-export const leftOutSentence = (parts: readonly LeftOutPart[]): string =>
-  `This paper leaves out what you may not see: ${parts.map(({ name }) => name).join(', ')}.`;
+export const leftOutSentence = (parts: readonly LeftOutPart[]): string => {
+  const names = (some: readonly LeftOutPart[]) =>
+    some.map(({ name }) => name).join(', ');
+  const unseen = parts.filter(({ untold }) => !untold);
+  const untold = parts.filter((part) => part.untold);
+  return [
+    ...(unseen.length
+      ? [`This paper leaves out what you may not see: ${names(unseen)}.`]
+      : []),
+    ...(untold.length
+      ? [
+          `Nothing says any more which code stood here on the day of the Issue: ${names(untold)}. It stays empty.`,
+        ]
+      : []),
+  ].join(' ');
+};
 
 type PdfBlock = DocumentPdfInput['blocks'][number];
 type Rows = NonNullable<LinkedTableBlock['lines']>;
@@ -266,6 +288,7 @@ export function linkedPaperReader({
   used,
   withLotDays,
   names,
+  wordsOf,
 }: {
   readonly view: RequestRuntimeView;
   readonly target: DocumentTarget;
@@ -280,6 +303,7 @@ export function linkedPaperReader({
   readonly withLotDays: LotDayWriter;
   /** PAPER-NAMES-1: the columns that are a field of a further record. */
   readonly names?: LinkedNames | undefined;
+  readonly wordsOf: PaperWords;
 }) {
   const paper = template.format.currency;
   const leftOut: LeftOutPart[] = [];
@@ -355,9 +379,7 @@ export function linkedPaperReader({
               pageSize: 100,
               search: '',
               matchMode: 'prefix',
-              sort: order
-                ? [{ fieldId: order.fieldId, direction: order.direction }]
-                : [],
+              sort: paperSort(query, order),
               relationLabels: [],
               [relation.ownership === 'reference'
                 ? 'referenceScope'
@@ -471,12 +493,6 @@ export function linkedPaperReader({
     const value = row.values[field.fieldId];
     if (value === undefined) throw unavailableBinding();
     if (value === null) return EMPTY;
-    const type = fieldsById.get(field.fieldId)?.fieldType;
-    if (type?.kind === 'enumFieldType')
-      return safeDocumentPdfText(
-        type.options.find(({ optionId }) => optionId === value)?.label ??
-          String(value),
-      );
     const text =
       typeof value === 'string' &&
       /^-?\d+\.\d{3,}$/u.test(value) &&
@@ -490,6 +506,7 @@ export function linkedPaperReader({
           ? { ...field, fieldKind: 'moneyFieldType', currencyCode: paper }
           : field,
         template,
+        wordsOf,
       ),
     );
   };
@@ -551,9 +568,9 @@ export function linkedPaperReader({
   ) => {
     const value = row.values[stages.fieldId];
     if (value === undefined) throw unavailableBinding();
-    return safeDocumentPdfText(
-      stages.states.find(({ stateId }) => stateId === value)?.label ?? EMPTY,
-    );
+    return value === null
+      ? EMPTY
+      : safeDocumentPdfText(wordsOf(stages.fieldId, value) ?? EMPTY);
   };
   const stageHeading = template.format.locale === 'fr-CA' ? 'Étape' : 'Stage';
   /** One printed row; every amount in it is in the paper's currency. */
@@ -622,7 +639,7 @@ export function linkedPaperReader({
           rows.map(({ recordId }) => recordId),
           linked,
         )
-      : Promise.resolve(() => EMPTY);
+      : Promise.resolve(NO_LINKED_CELLS);
   };
   const linkedTable = async (
     block: LinkedTableBlock,
@@ -805,7 +822,9 @@ export function linkedPaperReader({
       return [];
     }
     const value = record.values[block.fieldId];
-    if (value === undefined) throw unavailableBinding();
+    // A paper never leaves a dash for a figure that is too large to show.
+    if (value === undefined || record.unreadTotals?.[block.fieldId])
+      throw unavailableBinding();
     printed.push(block);
     const currency = workedCurrency(definition, block.fieldId);
     inPaperCurrency(block.label, currency, [record], value);
@@ -833,6 +852,7 @@ export function linkedPaperReader({
             : { fieldKind: 'moneyFieldType', currencyCode: paper }),
         },
         template,
+        wordsOf,
       );
     }
     return [

@@ -8,6 +8,8 @@ import type {
 import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
+import type { FormerCosts } from '../../../canonical-model/src/outside-costs.js';
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
@@ -87,9 +89,16 @@ export interface ChangeKindBuilderField {
   /** The drafter input key the field fills. */
   readonly name: string;
   readonly label: string;
-  /** `ordered`: so many choices, one under the other, kept in that order. */
+  /** `ordered`: so many choices, one under the other, kept in that order.
+   * `texts`: so many text boxes; one that is empty keeps its place. */
   readonly control:
-    'text' | 'textarea' | 'select' | 'checkboxes' | 'ordered' | 'colour';
+    | 'text'
+    | 'textarea'
+    | 'select'
+    | 'checkboxes'
+    | 'ordered'
+    | 'texts'
+    | 'colour';
   /** Asked, and handed on, only while another choice has this value. */
   readonly when?: { readonly field: string; readonly value: string };
   /** For colour: what the box shows first. */
@@ -100,14 +109,21 @@ export interface ChangeKindBuilderField {
   readonly options?: (
     offer: unknown,
   ) => readonly { readonly value: string; readonly label: string }[];
-  /** For ordered: how many places. */
+  /** For ordered and texts: how many places. */
   readonly places?: number;
-  /** For ordered and checkboxes: what stands in them, or is ticked, now. */
+  /** For ordered, texts and checkboxes: what stands in them, or is ticked, now. */
   readonly chosen?: (offer: unknown) => readonly string[];
   /** For the others: what stands there now. */
   readonly now?: (offer: unknown) => string;
   /** False: this offer does not ask it. */
   readonly shown?: (offer: unknown) => boolean;
+}
+
+/** What the releases a company had live before say of its design: the design
+ * alone does not know it. Left out where nobody walked them. */
+export interface DesignPast {
+  /** OUTSIDE-1: the fields that once held what an item costs, and by what. */
+  readonly costs?: FormerCosts;
 }
 
 /** A target key and the offers of exactly that key's type. */
@@ -116,6 +132,9 @@ export type ChangeKindTargets = {
     readonly key: P;
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
+      past: DesignPast | undefined,
+      /** What the engines declare for this design, worked out once for all. */
+      catalogue: EngineCatalogue,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -194,6 +213,10 @@ export interface ChangeKindDescriptor<
     readonly offerInput?: (offer: unknown) => Record<string, unknown>;
     /** With `fields`: the offer's name in the form's heading and choice. */
     readonly offerLabel?: (offer: unknown) => string;
+    /** With `fields`: where what stands now can be looked at, if it stands. */
+    readonly seeHref?: (offer: unknown) => string | undefined;
+    /** With `fields`: what to read before the choices of this offer, or null. */
+    readonly offerNote?: (offer: unknown) => string | null;
     /** With `fields`: the Customize page links to the form of each offer. */
     readonly listed?: true;
   };
@@ -340,10 +363,14 @@ export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
 export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
+  past: DesignPast | undefined,
+  catalogue: EngineCatalogue,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
-      d.targets ? [[d.targets.key, d.targets.offers(definition)]] : [],
+      d.targets
+        ? [[d.targets.key, d.targets.offers(definition, past, catalogue)]]
+        : [],
     ),
   ) as Partial<CustomizationTargets>;
 }

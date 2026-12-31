@@ -17,7 +17,7 @@ CI tier: pull request
 | between the check and the yes a colleague adds the maker, or the record itself; a name that another file made; many missing names on a slow server; `to correct.csv` runs nothing and comes in as it was | `file-jobs-names.test.ts` |
 All on types made up in the test (lanterns, makers, voyages with stops). Controls: `test/evidence/EXCEL-IN-1.expected-red.json`, each run red and restored.
 
-## For the owner: grants (migration `0411_file_jobs.sql`, number provisional)
+## For the owner: grants (migration `0425_file_jobs.sql`, number provisional)
 **No new function, login, role, right or table.** Seven functions are said anew with the same name, arguments and callers. Each still asks inside: the signed-in person, their own job, a company they work in; an AI employee, an automation and a robot are refused.
 | Function | Who calls it | What is different |
 |---|---|---|

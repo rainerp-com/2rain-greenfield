@@ -1,0 +1,38 @@
+{
+  "packet": "REPORT-TWO-1",
+  "rationale": {
+    "unobserved": "REPORT-TWO-1: the second side of a report (`engine.beside`), a figure that is turned round and the name for rows without an answer are written only by a report that a company makes over an engine's source; no coverage sample binds them. test/unit/report-two.test.ts writes them by the form and by the assistant and takes them off; test/postgres/report-two*.test.ts read such reports."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.chart",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.chart.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.day.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.differs.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.differs.by",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.keep.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.keep.currencies.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.keep.links.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.missingIsNothing.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.missingIsNothing.ours",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.missingIsNothing.ours.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.missingIsNothing.theirs",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.missingIsNothing.theirs.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.on[].by",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.on[].by.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.on[].emptyMeets",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.on[].emptyMeets.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.on[].loose",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.on[].loose.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.pairs[].difference.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.pairs[].ofOurs.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.pairs[].ofTheirs.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.pairs[].show",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.pairs[].turned",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.pairs[].turned.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.beside.turns.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.figures[].turned",
+    "authoredLanguage:$.surfaces[].report.body.engine.figures[].turned.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.columns[].none.$presence"
+  ]
+}

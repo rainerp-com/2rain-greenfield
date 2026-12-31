@@ -1,4 +1,4 @@
-// postgres-suite: postgres-763 (estimate 200 s)
+// postgres-suite: postgres-745 (estimate 200 s)
 /**
  * BULK-1: many of the stock documents that every company has, posted at once.
  * They go in the order of their own dates, whatever the order they were chosen
@@ -231,6 +231,27 @@ test(
         assert.deepEqual(one.tally, ['done', 1, 0, DAYS - 1]);
         for (const { why } of one.left)
           assert.match(why!, /review the count again/u);
+
+        // Two jobs have no order between them. The later count goes first, and
+        // the earlier one is told of it instead of taking the piece off twice.
+        const item = await arrived('20', '10');
+        const [tuesday, monday] = (await drafts(item, '19', 2)) as [
+          string,
+          string,
+        ];
+        assert.deepEqual((await post('stock_count', [tuesday])).tally, [
+          'done',
+          1,
+          0,
+          0,
+        ]);
+        const late = await post('stock_count', [monday]);
+        assert.deepEqual(late.tally, ['done', 0, 0, 1]);
+        assert.match(
+          late.left[0]!.why!,
+          /^This was counted again later, and that count is posted: line 1, .*Posting this one too would book the same difference twice/u,
+        );
+        assert.deepEqual(await counts.value(item), ['19', 'CAD 190.00', '0']);
       },
       LINEAGE_INSTALL_VOLUME,
     ),

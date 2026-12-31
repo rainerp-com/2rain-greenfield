@@ -28,7 +28,11 @@ import {
   STAFF_STYLE,
   validateRealm,
 } from './staff-protocol.js';
-import { selfGivenLine, waitSentence } from './staff-names.js';
+import {
+  outsideHolderLine,
+  selfGivenLine,
+  waitSentence,
+} from './staff-names.js';
 
 const flowCookie = '__Host-identity-flow',
   idCookie = '__Host-identity-session';
@@ -285,6 +289,8 @@ form.addEventListener('submit',async event=>{
         };
         if(result.words){const p=document.createElement('p'),strong=document.createElement('strong');p.setAttribute('data-words','');strong.textContent=result.words;p.append(strong);preview.append(p);}
         if(result.links){const p=document.createElement('p');p.setAttribute('data-open-links','');p.textContent=result.links;preview.append(p);}
+        if(result.counted){const p=document.createElement('p');p.setAttribute('data-outside-counted','');p.textContent=result.counted;preview.append(p);}
+        if(result.off){const p=document.createElement('p');p.setAttribute('data-outside-off','');p.textContent=result.off;preview.append(p);}
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
@@ -455,6 +461,14 @@ export function identityHandler(
                   ' on ' +
                   row.occurred_at.toISOString() +
                   '</p>',
+              )
+              .join('');
+          // OUTSIDE-1: said first, on the page that ends an account.
+          if (url.pathname === '/staff')
+            details += (await identity.outsideHolders())
+              .map(
+                (one) =>
+                  `<p data-outside-holder>${escapeHtml(outsideHolderLine(one))}</p>`,
               )
               .join('');
           // SOLE-GIVER-1: what people gave themselves, and the way to it.

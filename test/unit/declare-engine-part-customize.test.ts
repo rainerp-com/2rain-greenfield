@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
 import { registerEnginePart } from '../../packages/canonical-model/src/engine-parts.js';
 import { registerEngineSourceProvider } from '../../packages/canonical-model/src/engine-sources.js';
 import {
@@ -120,6 +121,10 @@ const labels = (design: Design) =>
     .map(({ label }) => label.text);
 const LIST = id('surface', 'custom_up_in_the_air_list');
 
+const called = (kind: string) => buttonEntry(kind)!.button.label;
+const START = called('setBooksStart');
+const ACCOUNT = called('putAccount');
+
 test('a made-up part: its button and its list come, go, and come back as they were left', () => {
   const added = press(base, KITES, true);
   assert.deepEqual(labels(added), ['Whole ledger as a file']);
@@ -150,18 +155,18 @@ test('a made-up part: its button and its list come, go, and come back as they we
 test('the bank brings what it cannot begin without, and nothing else of the books', () => {
   const added = press(base, BANK, true);
   assert.equal(labels(added).length, 10);
-  assert.deepEqual(labels(added).slice(0, 2), [
-    'Set books start',
-    'Put account',
-  ]);
+  assert.deepEqual(labels(added).slice(0, 2), [START, ACCOUNT]);
   const said = enginePartSentences(base, added).join(' ');
-  assert.match(said, /cannot begin without “Set books start”, “Put account”/u);
+  assert.ok(
+    said.includes(`cannot begin without “${START}”, “${ACCOUNT}”`),
+    said,
+  );
   // The Tasks of the company page still stand here, so only pages are asked.
   const closed = unplacedThings(added);
   assert.ok(closed.has(id('surface', 'bookkeeping_draft_list')));
   assert.ok(closed.has(id('query', 'bookkeeping_trial_balance')));
   const off = press(added, BANK, false);
-  assert.deepEqual(labels(off), ['Set books start', 'Put account']);
+  assert.deepEqual(labels(off), [START, ACCOUNT]);
   assert.match(
     enginePartSentences(added, off).join(' '),
     /reconciliation that is open stays open/u,
@@ -179,8 +184,46 @@ test('the books bring their pages and statements, and leave what the bank needs'
   const off = press(both, books, false);
   assert.deepEqual(off.placedThings, []);
   assert.equal(labels(off).length, 10);
-  assert.ok(labels(off).includes('Put account'));
-  assert.ok(!labels(off).includes('Set up chart'));
+  assert.ok(labels(off).includes(ACCOUNT));
+  assert.ok(!labels(off).includes(called('setUpChart')));
+});
+
+test('BATCH-295: a page that shows something of a part says so before the part goes, and nothing offers it meanwhile', () => {
+  const BOOKS = 'northstar.ledger:part.books';
+  const withBooks = press(base, BOOKS, true);
+  const shows = (design: Design, title?: string) =>
+    targetsOf(design)
+      .firstPageOffers!.filter(
+        (one) =>
+          one.roleKey === undefined &&
+          !one.side &&
+          (one as { page?: { title: string } }).page?.title === title,
+      )
+      .flatMap(({ parts }) => parts)
+      .filter(({ label }) => label.startsWith('Button: new journal'));
+  const [made] = shows(withBooks);
+  assert.ok(made, 'the books are placed, and their button is not offered');
+  assert.deepEqual(shows(base), []);
+  const office = asSaved(withBooks, {
+    kind: 'declareFirstPage',
+    title: 'Office',
+    roles: [
+      (withBooks.staffRoles as { readonly roleKey: string }[])[0]!.roleKey,
+    ],
+    parts: [made.value],
+  });
+  const without = press(office, BOOKS, false);
+  const said = (from: Design, to: Design) =>
+    enginePartSentences(from as never, to as never).filter((one) =>
+      one.includes('“Office”'),
+    );
+  assert.deepEqual(said(office, without), [
+    'What “Office” shows of it is not there meanwhile, and comes back with the part.',
+  ]);
+  assert.deepEqual(said(withBooks, press(withBooks, BOOKS, false)), []);
+  // A new page is not offered it; the page that has it keeps it in its form.
+  assert.deepEqual(shows(without), []);
+  assert.deepEqual(shows(without, 'Office'), [made]);
 });
 
 test('a full page refuses the part and names what has no room', () => {
@@ -195,7 +238,7 @@ test('a full page refuses the part and names what has no room', () => {
     { kind: 'declareEnginePart', part: BANK, page: PAGE, show: true },
   ]);
   assert.ok(refused.status === 'refused');
-  assert.match(refused.message, /no room.*“Void deposit”/u);
+  assert.match(refused.message, /no room.*\(void deposit\)”/u);
 });
 
 test('what is stored is what was written: a later look changes nothing', () => {

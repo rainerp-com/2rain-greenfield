@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { canShowChanges } from './change-history.js';
 import { active, rows, target, type Json } from './record-fact.js';
+import { linkLabels } from './link-labels.js';
 import { recordReadQuery } from './record-read-query.js';
 import { isCompanyEntity } from './role-choices.js';
 import { ASKED, rowStepOf, type RowStep } from './row-step.js';
@@ -20,13 +21,13 @@ export const MAX_FILE_IMPORTS = 128;
 export const FILE_IMPORT_DESIGN_OPERATION_READER = 276;
 /** EXCEL-IN-1: a runtime below it would make a record of every row, or refuse a
  * name that the company said may be made. */
-export const FILE_IMPORT_LINES_OPERATION_READER = 290;
+export const FILE_IMPORT_LINES_OPERATION_READER = 312;
 /** BOOKS-IN-1: a runtime below it would leave out what every record has, take
  * two columns for one, or make a record with its lines and not do its step. */
-export const FILE_IMPORT_ENTRIES_OPERATION_READER = 291;
+export const FILE_IMPORT_ENTRIES_OPERATION_READER = 350;
 /** BOOKS-IN-1, part 2: a runtime below it would take a list of balances for
  * journals somebody posts, or an account for a new company. */
-export const FILE_IMPORT_MOVING_OPERATION_READER = 292;
+export const FILE_IMPORT_MOVING_OPERATION_READER = 351;
 
 /**
  * IMPORT-BOOKS-1: what a company says of the rows, each only when it says it.
@@ -699,34 +700,6 @@ const NUMBERS: ReadonlySet<string> = new Set([
   'quantityFieldType',
   'integerFieldType',
 ]);
-/** The name a person gave a link stands on the pages that show it; a link no
- * page names is called by what it leads to. */
-function linkLabels(def: unknown): (relation: Json) => string {
-  const known = new Map<string, string>();
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (!node || typeof node !== 'object') return;
-    const row = node as Json;
-    const at = row.field ?? row.fieldId;
-    if (
-      typeof at === 'string' &&
-      at.includes(':relation.') &&
-      typeof row.label === 'string' &&
-      !known.has(at)
-    )
-      known.set(at, row.label);
-    Object.values(row).forEach(walk);
-  };
-  walk(rows(def, 'surfaces'));
-  return (relation) =>
-    known.get(String(relation.relationId)) ??
-    String(
-      rows(def, 'entities').find(
-        (e) => e.entityId === target(relation.targetEntity),
-      )?.label ?? relation.relationId,
-    );
-}
-
 /** What does not hold together in what a company says of its rows, or null. */
 export const fileImportDesignProblem = (
   def: unknown,

@@ -22,6 +22,8 @@ const CODE = String.raw`(?:[a-z][a-z_]*[A-Za-z]*(?:\.[A-Za-z]+)+|[A-Z][A-Z0-9]*(
 const NOT_A_PRESS: Readonly<Record<string, string>> = {
   // Preparing, checking and activating a release: the worker's own log and the
   // Customize page, which words them itself (customization-service.ts).
+  'company-code-check.ts':
+    'the check of a design, as `sandbox.ts` beside it: Customize words it',
   'composed-application-runtime.ts': 'release worker',
   'customization-service.ts': 'Customize, each with its own message',
   'migrations.ts': 'installer',
@@ -43,6 +45,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'connector-secrets.ts': 'connector worker',
   'connector-transport.ts': 'connector worker',
   'inventory-reconciliation-service.ts': 'operator command',
+  'outside-rows-work.ts': 'rows worker',
   'workflow-consumer.ts': 'workflow worker',
   // Pages that word their own refusals beside the field.
   'file-rows.ts': 'the import page, each with its own message',
