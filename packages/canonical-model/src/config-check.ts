@@ -793,6 +793,29 @@ const putIn = (act: Act, entityId: string, value: string): boolean =>
             )),
       )
     : false;
+/** The stages a need asks for of the records over this very link, if any. */
+const stagesOver = (
+  { want, where }: Need,
+  at: Need['where']['at'],
+  relationId: string,
+): readonly string[] | undefined =>
+  want.kind === 'stage' &&
+  !want.one &&
+  where.at !== 'own' &&
+  where.at === at &&
+  where.relationId === relationId
+    ? want.stateIds
+    : undefined;
+/** Whether these needs let a record be while the one over the link is there. */
+const allows = (
+  needs: readonly Need[],
+  at: Need['where']['at'],
+  relationId: string,
+  stage: string,
+) =>
+  needs.every(
+    (one) => stagesOver(one, at, relationId)?.includes(stage) !== false,
+  );
 /** A condition with these of its values put in place of others. */
 function rewritten(term: unknown, put: (operand: Json) => Json | undefined) {
   const visit = (value: unknown): unknown => {
@@ -1209,18 +1232,11 @@ class Walk {
   ): ReadonlySet<string> {
     const stands = this.at(entityId);
     if (where.at !== 'linked') return stands;
-    const asked = this.stageNeeds(act).flatMap(({ want, where: at }) =>
-      want.kind === 'stage' &&
-      at.at === 'linked' &&
-      at.relationId === where.relationId
-        ? [want.stateIds]
-        : [],
+    return new Set(
+      [...stands].filter((one) =>
+        allows(this.stageNeeds(act), 'linked', where.relationId, one),
+      ),
     );
-    return asked.length
-      ? new Set(
-          [...stands].filter((one) => asked.every((ids) => ids.includes(one))),
-        )
-      : stands;
   }
   /** What a step writes on a record: what it is, or that nobody can say. */
   #written({ sets, to, today, copies = '' }: Step): ValueDomain | undefined {
@@ -1668,13 +1684,10 @@ class Walk {
         return notKnown(`${this.name(entityId)} has no stages.`);
       others = [...this.at(entityId)];
       asks = (one) =>
-        this.stageNeeds(one).flatMap((n) =>
-          n.want.kind === 'stage' &&
-          n.where.at === where.at &&
-          n.where.relationId === where.relationId
-            ? [n.want.stateIds]
-            : [],
-        );
+        this.stageNeeds(one).flatMap((n) => {
+          const stages = stagesOver(n, where.at, where.relationId);
+          return stages ? [stages] : [];
+        });
       const back = where.at === 'linked' ? 'here' : 'linked';
       const theirs = (this.whole.of.get(entityId) ?? []).filter(({ to }) => to);
       moves = (at, other) => {
@@ -1691,14 +1704,7 @@ class Walk {
           .filter(
             (one) =>
               does(one, other) &&
-              this.stageNeeds(one).every(
-                (n) =>
-                  n.want.kind !== 'stage' ||
-                  n.want.one ||
-                  n.where.at !== back ||
-                  n.where.relationId !== where.relationId ||
-                  n.want.stateIds.includes(at),
-              ),
+              allows(this.stageNeeds(one), back, where.relationId, at),
           )
           .map(({ to }) => to!);
       };
@@ -1738,13 +1744,7 @@ class Walk {
           (one) =>
             this.can(one) &&
             (other === 'good' || !one.makes) &&
-            one.needs.every(
-              (n) =>
-                n.want.kind !== 'stage' ||
-                n.where.at !== 'linked' ||
-                n.where.relationId !== where.relationId ||
-                n.want.stateIds.includes(at),
-            ),
+            allows(one.needs, 'linked', where.relationId, at),
         ) || this.#leaves(entityId, this.first(entityId), where, at)
           ? others
           : [];
@@ -1860,19 +1860,16 @@ class Walk {
     const archive = this.#archive(entityId);
     const at = archive && this.possible.get(archive.actId);
     return (
-      archive !== undefined &&
       at !== undefined &&
       (from === null ? at.size > 0 : at.has(from)) &&
-      archive.needs.every(
-        (need) =>
-          where.at === 'own' ||
-          need.where.at !== 'linked' ||
-          need.where.relationId !== where.relationId ||
-          need.want.kind !== 'stage' ||
-          stage === null ||
-          !askedAt(need, from) ||
-          need.want.stateIds.includes(stage),
-      )
+      (where.at === 'own' ||
+        stage === null ||
+        allows(
+          archive!.needs.filter((need) => askedAt(need, from)),
+          'linked',
+          where.relationId,
+          stage,
+        ))
     );
   }
   /** An action that only takes a record back to where it was before: nobody
@@ -3005,24 +3002,19 @@ class Walk {
       const conditions = this.conditionsOf(act);
       const off = (operand: Json): ValueDomain => {
         const id = operandKeyOf(operand);
-        if (!mine.includes(id)) return this.domain(act, null, operand);
+        const domain = this.domain(act, null, operand);
+        if (!mine.includes(id)) return domain;
         const options = this.#options(id);
         return {
-          empty: this.#fields.get(id)?.presence !== 'required',
-          filled: showsIn(act, id)
-            ? met('box')
-            : fillsIn(act, id)
-              ? this.#mayBe(id, met('fixed'))
-              : { can: 'no' },
+          empty: !this.#isMust(id),
+          filled: showsIn(act, id) ? met('box') : { can: 'no' },
           ...(options ? { answers: options } : {}),
         };
       };
-      const answer = conditions.length
-        ? conditionsCan(
-            conditions.map(({ want }) => want),
-            off,
-          ).can
-        : 'surely';
+      const answer = conditionsCan(
+        conditions.map(({ want }) => want),
+        off,
+      ).can;
       if (answer === 'tooMany') this.unsure.set(act.actId, act);
       unsure ||= answer === 'maybe' || answer === 'tooMany';
       return answer === 'never'
@@ -3512,6 +3504,9 @@ function ofAll(
   many: number,
 ): ConfigReport {
   const reports = found.map(({ report }) => report);
+  const because = new Map<Reason, number>();
+  for (const [one, many] of reports.flatMap((one) => [...one.because]))
+    because.set(one, (because.get(one) ?? 0) + many);
   const findings = new Map<string, { one: Finding; names: string[] }>();
   for (const { names, report } of found)
     for (const one of report.findings) {
@@ -3522,18 +3517,13 @@ function ofAll(
   const can = new Map<string, PossibleAct>();
   for (const { can: some } of reports)
     for (const one of some) {
-      const known = can.get(one.act.actId);
-      can.set(
-        one.act.actId,
-        known
-          ? {
-              act: one.act,
-              stages: [...new Set([...known.stages, ...one.stages])],
-              by: [...new Set([...known.by, ...one.by])],
-              with: new Map([...one.with, ...known.with]),
-            }
-          : one,
-      );
+      const known = can.get(one.act.actId) ?? one;
+      can.set(one.act.actId, {
+        act: one.act,
+        stages: [...new Set([...known.stages, ...one.stages])],
+        by: [...new Set([...known.by, ...one.by])],
+        with: new Map([...one.with, ...known.with]),
+      });
     }
   const waiting = new Map<string, string[]>();
   for (const report of reports)
@@ -3561,14 +3551,7 @@ function ofAll(
         worst(reports.map(({ types }) => types.get(id)!)),
       ]),
     ),
-    waiting,
-    can: [...can.values()],
-    because: reports
-      .flatMap(({ because }) => [...because])
-      .reduce(
-        (all, [one, many]) => all.set(one, (all.get(one) ?? 0) + many),
-        new Map<Reason, number>(),
-      ),
+    ...{ waiting, because, can: [...can.values()] },
   };
 }
 
@@ -4139,29 +4122,18 @@ function verdictsOf(
     if (act.unasked || act.by.kind === 'step') continue;
     const mine = touches.get(act.entityId) ?? new Set<string>();
     touches.set(act.entityId, mine);
-    for (const step of act.also ?? []) {
-      const other = whole.acts.get(step.actId)?.entityId;
-      if (other) mine.add(other);
-    }
+    for (const { actId } of act.also ?? [])
+      mine.add(whole.acts.get(actId)?.entityId ?? '');
     for (const { entityId } of act.alsoMakes ?? []) mine.add(entityId);
     for (const { want, where } of act.needs) {
       if (where.at !== 'own') {
-        const relation = relations.get(where.relationId.split(' ')[0]!);
-        if (relation)
-          mine.add(
-            target(
-              where.at === 'linked'
-                ? relation.targetEntity
-                : relation.sourceEntity,
-            ),
-          );
+        const link = relations.get(where.relationId.split(' ')[0]!);
+        const side = where.at === 'linked' ? 'targetEntity' : 'sourceEntity';
+        if (link) mine.add(target(link[side]));
       }
       if (want.kind === 'holds')
-        for (const operand of operandsOf(want.predicate))
-          if (operand.kind === 'path') {
-            const other = of.get(String(operand.fieldId));
-            if (other) mine.add(other);
-          }
+        for (const { kind, fieldId } of operandsOf(want.predicate))
+          if (kind === 'path') mine.add(of.get(String(fieldId)) ?? '');
     }
   }
   for (let grew = true; grew;) {
