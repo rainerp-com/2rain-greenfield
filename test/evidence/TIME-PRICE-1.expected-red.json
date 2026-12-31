@@ -49,8 +49,8 @@
       "kills": [
         {
           "file": "test/postgres/time-price-keys.test.ts",
-          "name": "the first on day 9, the last on day 17",
-          "expected": "200|500"
+          "name": "one back, one still out: it goes on",
+          "expected": "500"
         }
       ]
     },

@@ -154,9 +154,18 @@ test('six keys, and what ends the week', { timeout: 1_200_000 }, (t) =>
       const one = await loan('08', 2);
       await w.clock('2027-08-03T09:00');
       for (const unit of one.units) await unit.back();
-      await w.clock('2027-09-20T09:00');
+      await w.clock('2027-08-30T09:00');
       const { lockers, watch } = await bill(one.id);
       assert.deepEqual([lockers, watch], [['500'], ['200']]);
+    });
+
+    await t.test('one back, one still out: it goes on', async () => {
+      const one = await loan('09', 2);
+      await w.clock(on('09', '03'));
+      await one.units[0]!.back();
+      await w.clock(on('09', '23'));
+      const { lockers, watch } = await bill(one.id);
+      assert.deepEqual([lockers, watch], [['500', '500', '500'], ['200']]);
     });
 
     await t.test(
