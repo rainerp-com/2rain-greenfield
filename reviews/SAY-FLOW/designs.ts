@@ -94,3 +94,47 @@ export const W2 = (deskSees = false, limit = true): readonly unknown[] => [
   }),
   role('desk', 'Desk', ['tool_request_read', 'tool_loan_read', 'tool_request_tool_loan_generate', ...(deskSees ? ['tool_read'] : [])]),
 ];
+
+const kept = (kindOf: string, local: string) => ({
+  ...V, kind: 'required', operand: own(`${kindOf}_${local}`),
+});
+/** W3, the book room again: a crate may be without a shelf by its form, a check of
+ * the company asks for one, and “Move books” does not take it over. */
+export const W3: readonly unknown[] = [
+  ...W1(false).slice(0, -1),
+  check('crate', 'shelf', kept('crate', 'shelf')),
+];
+/** W4, the same room: the edit of a book is taken from the helper, who may make
+ * crates now. */
+export const W4: readonly unknown[] = [
+  ...W1(false).slice(0, -1),
+  role('helper', 'Helper', ['crate_read', 'crate_create', 'crate_update', 'crate_lines_read', 'crate_lines_update']),
+  { kind: 'narrowPermission', target: { kind: 'operation', id: operation('crate_lines_update') }, roleKey: 'helper' },
+];
+/** R3, a window cleaner: the street of a stop may be empty by its form, and a check
+ * of the company asks for it, so it never is. */
+export const R3: readonly unknown[] = [
+  type('Glass round'),
+  lines('glass_round', 'Stops', [text('Street')]),
+  check('glass_round_lines', 'street', kept('glass_round_lines', 'street')),
+  type('Glass task', [text('Street', true)]),
+  link('glass_task', 'Round', 'glass_round'),
+  makes('glass_round', 'Hand out', 'glass_task', 'round',
+    [...copied('glass_round', 'glass_task', [['name', 'name']]), ...copied('glass_round_lines', 'glass_task', [['street', 'street']])],
+    { repeat: 'once', perLine: { relation: relation('glass_round_lines_parent') } }),
+];
+/** W5, a pottery: a workflow asks whether a kiln is cooled. The stoker may cool
+ * kilns by the ticks of the role, and this one action is taken from the role. */
+export const COOL = operation('kiln_action_cool');
+export const W5: readonly unknown[] = [
+  type('Kiln', [text('Why')]),
+  stages('kiln', ['Hot', 'Cold', 'Cool']),
+  role('stoker', 'Stoker', ['kiln_read', 'kiln_create', 'kiln_action_cool']),
+  role('potter', 'Potter', ['kiln_read', 'kiln_create', 'kiln_action_cool']),
+  { kind: 'narrowPermission', target: { kind: 'operation', id: COOL }, roleKey: 'stoker' },
+];
+export const W5_FLOW = {
+  schemaVersion: 'v6', workflowId: 'cool-the-kiln', bodyDigest: '0'.repeat(64),
+  trigger: { kind: 'recordCreated', triggerVersion: 'v1', recordTypeId: entity('kiln') },
+  grants: { operations: [], queries: [], proposes: [COOL] },
+};

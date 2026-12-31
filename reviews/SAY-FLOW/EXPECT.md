@@ -15,3 +15,12 @@ Read so far: the engines and `config-blocks-flow.ts` of 2f170c9560. Not yet read
 | R2 bakery | right: the button is there only when both boxes are filled in | an order with both goes; one without is refused by the condition | nothing found, and no fault for a box that may be empty |
 | W1 book room | wrong: into a new crate never goes (no shelf), and the helper may not make one | new crate refused for everybody; into another crate goes | something of the new crate, by a fault, a hint or "not known" |
 | W2 tool shed | wrong twice: the desk may not read tools, which the check of a loan needs; nothing on a list can ever be short | "Lend it" refused for the desk, goes for the owner; "Ask for it" always refused | the desk is not among those who can; "Ask for it" a fault or "not known" |
+
+## Added after the first run, before the check ran on these
+The first four ran. Mine was wrong at W1: a new crate takes over every box that is a must, so the owner goes; the helper is refused, as expected. Four more, each after one habit of the elder brothers:
+| Design | I expect in the application | The check should say | What I think it says |
+| --- | --- | --- | --- |
+| W3 book room, a check of the company asks for the shelf, which is no must | into a new crate refused, always | a hint, a fault or "not known" about the new crate | nothing: moving lines states no record that it makes |
+| W4 book room, the edit of a book taken from the role | the helper refused | the helper is not among those who can | the helper can: a right "inside" does not carry the roles it was taken from |
+| W5 pottery, "Cool" taken from the stoker, a workflow asks for it | the stoker is told of nothing or refused; the potter goes | the stoker is not among those who can say yes | the stoker can |
+| R3 window cleaner, a box that a check of the company keeps filled | goes | nothing found | perhaps a false fault |
