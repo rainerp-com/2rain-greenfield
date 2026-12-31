@@ -246,7 +246,7 @@ test('what cannot be worked out is refused in words', () => {
     [[{ ...good, of: [{ kind: 'lines', relationId: good.id }] }], /./u],
     [[good, { ...van(text), name: good.name }], /a name of its own/u],
     [[good, { ...van(text), id: good.id }], /a name of its own/u],
-    [[{ ...good, tax: { code: 'GST' } }], /is not taxed/u],
+    [[{ ...good, taxCode: { code: 'GST' } }], /is not taxed/u],
     [
       [{ ...good, role: { roleId: 'northstar.ledger:role.revenue' } }],
       /one account for every line/u,
@@ -300,10 +300,10 @@ test('no step writes the text that a worked-out line takes its tax code from', (
     entity: { targetId: 'kiln' },
     fieldType: { kind: 'textFieldType', maximumLength: 40 },
   });
-  const settable = (tax?: object) =>
+  const settable = (taxCode?: object) =>
     allSettableFields({
       fields: [text('code'), text('note')],
-      documentGenerations: [{ rules: { workedOut: [{ tax }] } }],
+      documentGenerations: [{ rules: { workedOut: [{ taxCode }] } }],
     }).map(({ field }) => field.fieldId);
   assert.deepEqual(settable({ fieldId: 'code' }), ['note']);
   assert.deepEqual(settable(), ['code', 'note']);

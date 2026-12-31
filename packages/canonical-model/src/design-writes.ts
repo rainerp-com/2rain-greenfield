@@ -233,7 +233,7 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
     to.copy(amount, ...from);
     to.copy(line.describeFieldId, amount, ...from);
     to.value(line.describeFieldId, line.name);
-    const code = part(line, 'tax');
+    const code = (taxedBy(line) ?? {}) as Row;
     to.copy(taxed, code.fieldId);
     to.value(taxed, code.code);
     to.value(role, part(line, 'role').roleId);

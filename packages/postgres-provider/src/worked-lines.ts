@@ -13,6 +13,7 @@ import {
   inTaxCatalog,
   taxOfLine,
 } from '../../canonical-model/src/document-tax.js';
+import { taxedBy } from '../../canonical-model/src/document-tax-schema.js';
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import {
   billedSeconds,
@@ -357,7 +358,7 @@ async function settle(
             ),
           ),
         );
-      const code = line.tax;
+      const code = taxedBy(line);
       const tax =
         code === undefined || 'kind' in code
           ? null
@@ -515,6 +516,7 @@ export async function writeWorked(
   const told = [...notes];
   for (const change of changes) {
     const { name, line, make, documentId, withdraw } = change;
+    const tax = taxedBy(line);
     const lineId = randomUUID();
     const [old] = withdraw;
     const written = await writeSuppliedDraft(client, {
@@ -534,8 +536,7 @@ export async function writeWorked(
                 cents: make.made.cents,
                 ...(line.role && { roleId: line.role.roleId }),
                 ...taxOfLine(make.tax),
-                ...(line.tax &&
-                  'kind' in line.tax && { taxKind: line.tax.kind }),
+                ...(tax && 'kind' in tax && { taxKind: tax.kind }),
                 cells: [{ fieldId: line.describeFieldId, value: make.text }],
                 replaces: old && {
                   lineId: old.line_id,

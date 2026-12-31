@@ -1,6 +1,6 @@
 import { recordConditionRefusal } from './record-condition.js';
 import { WORKED_TEXT_MINIMUM, type WorkedLine } from './worked-line.js';
-import { taxReasonFieldIds } from './document-tax-schema.js';
+import { taxedBy, taxReasonFieldIds } from './document-tax-schema.js';
 import type {
   ReportCurrencyBinding,
   VersionedNormalizedApplicationPackage,
@@ -1886,7 +1886,7 @@ function workedOutProblem(
         return `${document.label} lines choose their account; choose one it allows for ${said}.`;
     } else if (line.role)
       return `${document.label} has one account for every line; ${said} cannot choose one.`;
-    const code = line.tax;
+    const code = taxedBy(line);
     if (code && !issue.tax)
       return `${document.label} is not taxed; leave the tax code of ${said} out.`;
     if (code && 'code' in code && !TAX_CODE_PATTERN.test(code.code))

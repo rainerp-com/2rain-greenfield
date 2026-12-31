@@ -55,7 +55,7 @@ export interface WorkedLine {
   /** A text of the bill's line: receives the name and what it was made of. */
   readonly describeFieldId: string;
   readonly role?: { readonly roleId: string } | undefined;
-  readonly tax?:
+  readonly taxCode?:
     | { readonly code: string }
     | { readonly fieldId: string }
     | { readonly kind: string }
@@ -104,7 +104,7 @@ export function workedLinesSchema(id: z.ZodType<string>) {
         unless: z.strictObject({ relationId: id, ...choice }).optional(),
         describeFieldId: id,
         role: z.strictObject({ roleId: id }).optional(),
-        tax: z
+        taxCode: z
           .union([
             z.strictObject({ code: z.string().min(1).max(64) }),
             z.strictObject({ fieldId: id }),

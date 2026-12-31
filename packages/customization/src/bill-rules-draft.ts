@@ -5,6 +5,7 @@
  * leads back the step that takes a press back. The second is one choice of the
  * line whose options the owner gives a meaning. Nothing is read from a name.
  */
+import { taxedBy } from '../../canonical-model/src/document-tax-schema.js';
 import { z } from 'zod';
 
 import {
@@ -493,7 +494,8 @@ export function billRulesSentences(
   const listed = (relationId: string) =>
     `“${type(def.relations.find((r) => r.relationId === relationId)?.sourceEntity.targetId)}”`;
   for (const line of rules.workedOut ?? []) {
-    const { amount, of, unless, tax, role } = line;
+    const { amount, of, unless, role } = line;
+    const tax = taxedBy(line);
     const value =
       'number' in amount.value
         ? amount.value.number

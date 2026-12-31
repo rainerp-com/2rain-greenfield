@@ -40,7 +40,7 @@ export const materials = (
     optionIds: [kind('extra')],
   },
   describeFieldId,
-  ...(code && { tax: { code } }),
+  ...(code && { taxCode: { code } }),
 });
 export const van = (describeFieldId: string, code?: string): WorkedLine => ({
   id: 'van',
@@ -48,7 +48,7 @@ export const van = (describeFieldId: string, code?: string): WorkedLine => ({
   amount: { kind: 'perHour', value: { number: '2.5' } },
   of: [{ kind: 'time' }],
   describeFieldId,
-  ...(code && { tax: { code } }),
+  ...(code && { taxCode: { code } }),
 });
 /** Both lines, said on the button of the costs and on that of the time. */
 export const workedOut = (code?: string): readonly Step[] =>

@@ -1,6 +1,6 @@
 # TIME-PRICE-1 — a price for a block of hours, when a repeating fee ends, and a bill line worked out from the other lines
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/TIME-PRICE-1` from `packet/BATCH-296` b20d36da9, with `packet/BATCH-301` a7c40bb54 merged in. Critical: money, one migration.
 First read: REVISE at 88e770dcc (`claude/review-TIME-PRICE-1-1`). Cured, both musts and all four shoulds; the difference is read again.
@@ -39,7 +39,7 @@ Which blocks make this, and can a company build the same in Customize without us
 - **By clicking** (the page’s own forms on PostgreSQL): prices, Generate charges, Bill time and the credit button. The page says before the bill what the bill then says.
 - **PostgreSQL, all green after the join with BATCH-301:** 7 files of this piece (two new: a thing that is lost, beside what is not billed yet; goods back with a worked-out line); `closed-parts-in-sets`, `application-grants`, `migrations`, `trust-substrate`, `standing-authority`; neighbours `docgen-bill`, `time-billing`, `credit-ahead-press`, `return-credit`, `lost-of-several`, `collect-says`, `currency-money`, `currency-parts`, `currency-uses`, `home-currency`. The first round ran ten more.
 - **Not run here:** one test of `repository-hygiene` and three of `dependency-boundaries` need real Docker; `check-records.sh` needs the whole history. Whole suites are GitHub’s.
-- **Found by the join and cured:** the name check of `pnpm lint` was red since the first round (shared code spelled a document’s names); the text of a worked-out line was missing from what a design writes into; a step of a workflow could write the text such a line takes its tax code from. In the language its tax is `tax` now.
+- **Found by the join and cured:** the name check of `pnpm lint` was red since the first round (shared code spelled a document’s names); the text of a worked-out line was missing from what a design writes into; a step of a workflow could write the text such a line takes its tax code from.
 - **Controls:** eleven in `test/evidence/TIME-PRICE-1.expected-red.json`, each run red for its own reason and restored; one had survived and showed a missing case (one key back, one out), now a test. Six older controls name the moved text; all six run red again.
 - **Speed**, before and after: bill 95 lines 0.28 s and 0.29 s, issue them 0.43 s and 0.45 s, page of the record 0.20 s and 0.18 s; an order with 60 keys: page 0.21 s and 0.22 s, Generate 0.13 s and 0.14 s. Asking what is back takes 12 ms among 200,000 booked records.
 - Both type projects (the PostgreSQL one needs `--max-old-space-size=7168` since BATCH-301), lint with its name check, prettier, `regen-shared --check`, `check-expected-red`, language coverage, 91 unit and integration files, the architecture files that name what changed.
