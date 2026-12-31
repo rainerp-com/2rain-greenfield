@@ -7066,6 +7066,7 @@ const PART_SHOWS = {
   talk: 'A talk, with a box to write in',
   standing: 'By where each stands, with Stop',
   ticks: 'A list to tick off',
+  tree: 'A tree to open and close',
 } as const;
 /** RECORD-PARTS-1: what a person says of one part: its title, the columns of
  * each thing it shows, their names and order, how it is shown, and when. */

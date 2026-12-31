@@ -221,10 +221,15 @@ export function addLink(
   // BUILTIN-LINKS-1: a built-in header links only to a record type the owner
   // built, optionally. A built-in to built-in link would reach into another
   // module's engine; a required one would refuse that module's own creates.
-  if (builtIn && (!isTenantId(patch.target) || patch.required))
+  // RECORD-TREE-3: one to its own kind (an item in an item) reaches into none.
+  if (
+    builtIn &&
+    ((!isTenantId(patch.target) && patch.target !== patch.entity) ||
+      patch.required)
+  )
     return unsupported(
       'this link on a built-in record type',
-      `A link on ${String(source.label)} is optional and points to a record type you built.`,
+      `A link on ${String(source.label)} is optional and points to a record type you built, or to another ${String(source.label)}.`,
     );
   if (
     builtIn &&

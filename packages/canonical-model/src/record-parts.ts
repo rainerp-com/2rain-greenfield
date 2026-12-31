@@ -37,6 +37,8 @@ export const PartShowSchema = z.enum([
 ]);
 /** CHAT-BLOCK-1: an older reader refuses a part that shows a form. */
 export const FORM_PART_SURFACE_READER = 310;
+/** RECORD-TREE-3: and an older one than this refuses one that shows a tree. */
+export const TREE_PART_SURFACE_READER = 325;
 
 export const RecordPartEntrySchema = z.strictObject({
   /** A source of `engine-sources.ts`. One that is gone is idle, never an error. */
@@ -187,14 +189,17 @@ export const holdsPartTotals = (
     ),
   );
 
-/** Whether one of its parts shows rows by their form. */
-export const holdsFormParts = (surfaces: readonly object[]) =>
+/** Whether one of its parts shows rows by their form, or by this one. */
+export const holdsFormParts = (
+  surfaces: readonly object[],
+  form?: SourceForm['kind'],
+) =>
   surfaces.some((surface) =>
     (
       surface as { layouts?: readonly { readonly body: ArrangedParts }[] }
     ).layouts?.some(({ body }) =>
       body.parts?.some(({ entries }) =>
-        entries.some(({ show }) => isSourceForm(show)),
+        entries.some(({ show }) => (form ? show === form : isSourceForm(show))),
       ),
     ),
   );
@@ -210,8 +215,8 @@ export interface PartCell {
   readonly record?: {
     readonly entityId: string;
     readonly recordId: string;
-    /** Whose it is, where the page itself stands for no one company. */
-    readonly companyId?: string;
+    /** Its company, where that may be another one than the page is open for. */
+    readonly company?: string;
   };
   /** TOTALS-LINE-1: the page with the records a total counted. */
   readonly open?: string;
@@ -236,11 +241,21 @@ export interface PartWay {
       }
     /** The form of a type, new or of a saved record. */
     | { readonly form: string; readonly recordId?: string }
+    /** The list of a type; `shows`: only where it has a column for this link. */
+    | { readonly list: string; readonly shows?: string }
+    /** The company's own button of this act of the catalogue, on a record's
+     * page; nothing where the company has none there. */
+    | {
+        readonly act: string;
+        readonly on: { readonly entityId: string; readonly recordId: string };
+      }
     | 'thisPage';
   readonly with?: Readonly<Record<string, string>>;
   /** Sent to that page, which shows what would happen and asks for a yes: a
    * way itself still does nothing. */
   readonly sends?: Readonly<Record<string, string>>;
+  /** The company it opens in, where that may be another one than the page's. */
+  readonly company?: string;
 }
 export interface RecordPartAnswer {
   readonly source: string;
@@ -268,6 +283,19 @@ export interface RecordPartAnswer {
     readonly whose?: string;
     /** What the row is called, for who hears a button beside it. */
     readonly called?: string;
+    /** RECORD-TREE-3: the ways on from this row alone. */
+    readonly ways?: readonly PartWay[];
+    /** Where it stands in a tree: how deep, from 1, and what turns it. */
+    readonly stands?: {
+      readonly level: number;
+      /** This page with the row opened, or closed; none: nothing opens it. */
+      readonly turn?: {
+        readonly open: boolean;
+        readonly with: Readonly<Record<string, string>>;
+      };
+      /** Where a level has more than is shown: the ones before and after. */
+      readonly pages?: readonly PartWay[];
+    };
   }[];
   /** What the engine calls it this time ("3 lines have no item yet"): the
    * title of a default part. A part the company placed keeps its own. */

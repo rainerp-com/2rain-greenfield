@@ -191,6 +191,10 @@ function notesOf(
       ? ['You may not see everything that follows this change.']
       : []),
     ...seen.followers,
+    // Said whether anything stands there or not: this person may not see all.
+    ...seen.trees.map(
+      (tree) => `Whatever stands under it in “${tree}” goes with it.`,
+    ),
     ...seen.opensFor.map(
       (relationId) =>
         `Who may open this ${own} goes by ${lower(label(relationId))}: whoever sees only their own records may lose it or get it with this change.`,
@@ -419,7 +423,14 @@ export function changeLinkEngine(options: {
       { kind: 'facts', rows: [{ label: words.own, value: record }] },
       {
         kind: 'changes',
-        rows: [{ label: link, now: side(about.from), becomes: side(seen.to) }],
+        rows: [
+          ...seen.leaves.map((one) => ({
+            label: words.link(one.relationId),
+            now: one.from.label,
+            becomes: EMPTY,
+          })),
+          { label: link, now: side(about.from), becomes: side(seen.to) },
+        ],
       },
       ...(seen.changes
         ? [

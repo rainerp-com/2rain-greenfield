@@ -484,6 +484,8 @@ export async function startComposedApplication(
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
         recordStays: runtime.recordStays as never,
+        recordTrees: runtime.recordTrees,
+        linkChanges: runtime.linkChanges,
         recordCodes: runtime.recordCodes as never,
         readyBefore: runtime.readyBefore as never,
         listFiles: runtime.listFiles,

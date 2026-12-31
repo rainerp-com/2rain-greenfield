@@ -208,6 +208,8 @@ import {
 import type { CompiledPricedValue } from '../../../packages/canonical-model/src/line-totals.js';
 import { datesAmong, farDatesRead, farDatesSaid } from './far-dates.js';
 import { figuresArgument } from './list-declaration.js';
+import { leftEmpty, readLinkedStart } from './linked-start.js';
+import { recordReadState } from '../../../packages/runtime/src/record-read-state.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
@@ -1103,6 +1105,27 @@ async function editorResponse(
       for (const { fieldId } of definition.headerRelations ?? [])
         if (surface.ownStart.relationIds.includes(fieldId))
           buffer.header.values[fieldId] ??= surface.ownStart.recordId;
+    // RECORD-TREE-3: a link the address fills in, of a record they may open.
+    if (!current)
+      for (const { fieldId, label, reference } of definition.headerRelations ??
+        []) {
+        const linked = readLinkedStart(url, fieldId);
+        const type = registeredSemanticQueryFromPinnedView(
+          view,
+          reference.queryId,
+        )?.sourceEntityId;
+        if (linked === undefined || !type) continue;
+        if (
+          (await recordReadState(gateways.queryGateway, view, {
+            recordType: type,
+            recordId: linked,
+            companyId: scope,
+          })) === 'read'
+        )
+          buffer.header.values[fieldId] = linked;
+        else
+          buffer.notice += `<div role="status" class="draft-note"><p>${h(leftEmpty(label))}</p></div>`;
+      }
     buffers.set(buffer.id, buffer);
   }
   /** PART-FOR-JOB-1: what this order, as it will be saved, orders beyond what

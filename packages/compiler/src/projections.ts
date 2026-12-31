@@ -556,6 +556,7 @@ import {
   holdsParts,
   holdsPartTotals,
   FORM_PART_SURFACE_READER,
+  TREE_PART_SURFACE_READER,
   holdsFormParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -3332,6 +3333,7 @@ function surfaceManifestPayload(
     holdsFormParts(original.surfaces) || formSourcesOnPages(original).length
       ? FORM_PART_SURFACE_READER
       : 0,
+    holdsFormParts(original.surfaces, 'tree') ? TREE_PART_SURFACE_READER : 0,
     asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

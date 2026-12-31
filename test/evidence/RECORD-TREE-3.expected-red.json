@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "packet": "RECORD-TREE-3",
+  "entries": [
+    {
+      "name": "tree-page-list-shows-all",
+      "claim": "Everything under: a list whose address names a record is read for what stands under it alone, in the statement.",
+      "file": "apps/web/src/list-declaration.ts",
+      "original": "      ...(state.treeScope ? { treeScope: { ...state.treeScope } } : {}),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-page.test.ts",
+          "name": "a list of everything under it",
+          "expected": "Mid|Only what|Secret"
+        }
+      ]
+    },
+    {
+      "name": "tree-page-list-bad-record",
+      "claim": "Everything under: an address that names no record keeps the list to nothing, never to all.",
+      "file": "apps/web/src/list-declaration.ts",
+      "original": "  if (!treeId) return undefined;",
+      "replacement": "  if (!treeId || !RECORD_ID.test(searchParams.get(TREE_SCOPE.recordId) ?? ''))\n    return undefined;",
+      "test": {
+        "files": ["test/postgres/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-page.test.ts",
+          "name": "a list of everything under it",
+          "expected": "it showed every record"
+        }
+      ]
+    },
+    {
+      "name": "tree-page-more-only-when-so",
+      "claim": "Rights 2: that there may be others is said each time, not only when it is so.",
+      "file": "apps/web/src/engine-answers/trees.ts",
+      "original": "      TREE_MAY_BE_MORE,\n",
+      "replacement": "      ...(rows.some(({ rowId }) => rowId.startsWith('kept:'))\n        ? [TREE_MAY_BE_MORE]\n        : []),\n",
+      "test": {
+        "files": ["test/postgres/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-page.test.ts",
+          "name": "that there may be more is always said",
+          "expected": "falsy value"
+        }
+      ]
+    },
+    {
+      "name": "tree-page-under-hidden-lost",
+      "claim": "Rights 1: what this person may open under a record that is kept from them is told, under a line without a name.",
+      "file": "packages/postgres-provider/src/record-tree-level.ts",
+      "original": "if (all < there.length)",
+      "replacement": "if (all > there.length)",
+      "test": {
+        "files": ["test/postgres/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-page.test.ts",
+          "name": "under a hidden record, without its name, type or ID",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "tree-move-out-of-hidden",
+      "claim": "Rights 8: nobody moves a record out of one they may not open.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "        if (!from || from.label === UNOPENABLE_RECORD)\n          return { refused: TREE_PLACE.kept };",
+      "replacement": "        if (!from) continue;",
+      "test": {
+        "files": ["test/postgres/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-page.test.ts",
+          "name": "a move out of a hidden record is refused",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "tree-move-leaves-two",
+      "claim": "Contract 6: from one kind of place to another the old link is emptied in the same yes.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "if (!to || relationId === ask.relationId) continue;",
+      "replacement": "if (from) continue;",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "from one kind of place to another, whole or not at all",
+          "expected": "two|one place at a time|preview"
+        }
+      ]
+    },
+    {
+      "name": "tree-own-kind-company",
+      "claim": "Contract 1: an order in another order stays within its company, held by the database.",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "    ? sourceFamily.classification === 'entityOwned'\n",
+      "replacement": "    ? sourceFamily.classification !== 'entityOwned'\n",
+      "test": {
+        "files": ["test/unit/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-tree-page.test.ts",
+          "name": "a built-in type stands in its own kind, within its own company",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "tree-links-of-ours-move",
+      "claim": "Slice 3: on a built-in type only a link the company added, or one to its own kind, may change later.",
+      "file": "packages/customization/src/apply/declare-link-later.ts",
+      "original": "      (isTenantId(relationId) || target(one.targetEntity) === entityId),",
+      "replacement": "      true,",
+      "test": {
+        "files": ["test/unit/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-tree-page.test.ts",
+          "name": "the links our modules go by do not change later",
+          "expected": "did not match|does not match|must be"
+        }
+      ]
+    },
+    {
+      "name": "tree-form-hidden-start",
+      "claim": "Add below: an address fills in no record this person may not open.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "            companyId: scope,\n          })) === 'read'\n        )\n          buffer.header.values[fieldId] = linked;",
+      "replacement": "            companyId: scope,\n          })) !== 'undeclared'\n        )\n          buffer.header.values[fieldId] = linked;",
+      "test": {
+        "files": ["test/postgres/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-page.test.ts",
+          "name": "a new one below, with the link filled in",
+          "expected": "falsy value|custom_jobs"
+        }
+      ]
+    },
+    {
+      "name": "tree-page-tick-is-enough",
+      "claim": "Rights 4: what stands in a record is told of it, so it takes the full right to its type: no tick, no name, no right in one company to what all share.",
+      "file": "packages/postgres-provider/src/record-tree-level.ts",
+      "original": "          : fullRight(\n              queryGateway.askRests(view as never, company ?? ''),\n              view,\n              entityId,\n            ).then((own) => (own ? query : null));",
+      "replacement": "          : queryGateway\n              .previewEligibility(\n                view as never,\n                query.queryId,\n                query.legalEntityScope ? company : null,\n              )\n              .then((may) => (may === 'eligible' ? query : null));",
+      "test": {
+        "files": ["test/postgres/record-tree-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-page.test.ts",
+          "name": "a tick of a record tells no place",
+          "expected": "a tick told where a record stands|strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "tree-suggested-place-unasked",
+      "claim": "Rights 8: a place that is only suggested with a chosen link takes no record out of one the person may not open.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "      if (moves) suggestedIn.set(relationId, moves);\n      else closed.add(relationId);",
+      "replacement": "      suggestedIn.set(relationId, moves ?? []);",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "a place that is only suggested is asked too",
+          "expected": "a suggested place takes it out of a hidden one"
+        }
+      ]
+    },
+    {
+      "name": "tree-suggested-place-unasked-at-the-yes",
+      "claim": "Rights 8: the place that is only suggested is asked again at the yes.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "            (await mayPress(view, by.operationId, ask.company)) &&\n            (await suggestedMove(view, ask, seen, one))\n",
+      "replacement": "            (await mayPress(view, by.operationId, ask.company))\n",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "a place that is only suggested is asked too",
+          "expected": "a yes from before took it out of a hidden one"
+        }
+      ]
+    }
+  ]
+}

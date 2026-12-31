@@ -119,7 +119,7 @@ function listOfType(view: RequestRuntimeView, entityId: string) {
 /** What keeps this person to their own in the type's whole list; null: that list
  * is not open to them. A name or a tick is not enough: where a record stands is
  * told of the record. */
-async function fullRight(
+export async function fullRight(
   ask: Ask,
   view: RequestRuntimeView,
   entityId: string,

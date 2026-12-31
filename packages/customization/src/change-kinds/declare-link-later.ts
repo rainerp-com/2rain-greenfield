@@ -45,7 +45,7 @@ export const linkLaterKind = defineChangeKind({
     code: 'CUSTOMIZE_LINK_LATER_INVALID',
     repairable: true,
     rules: [
-      'declareLinkLater names a listed record type you built and one or more of its listed links. change yes lets a person change them on a saved record, no takes that off. stages are listed stages of the record; leave them out for wherever it can be edited. notFor are listed roles that may not. Stages and notFor only with yes. A link that is not listed cannot change: a posting, a booking, a stock count or a button rests on it, or it stands on a line. It is refused when nothing would change.',
+      'declareLinkLater names a listed record type and one or more of its listed links. change yes lets a person change them on a saved record, no takes that off. stages are listed stages of the record; leave them out for wherever it can be edited. notFor are listed roles that may not. Stages and notFor only with yes. A link that is not listed cannot change: a posting, a booking, a stock count or a button rests on it, or it stands on a line. It is refused when nothing would change.',
     ],
   },
   replayEntity: (patch) => patch.entity,

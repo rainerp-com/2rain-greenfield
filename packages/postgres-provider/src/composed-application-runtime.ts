@@ -37,6 +37,7 @@ import type { OwnResultGateway } from './own-result-read.js';
 import type { ErasingGateway } from './erasing.js';
 import type { OutsideDoorsGateway } from './outside-door.js';
 import type { OutsideRecordsGateway } from './outside-records-read.js';
+import type { RecordTreeLevels } from './record-tree-level.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordStaysGateway } from './record-tree-stays-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
@@ -431,6 +432,8 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** RECORD-TREE-4: what stood in a record, and where it stood, and when. */
   readonly recordStays: RecordStaysGateway;
+  /** RECORD-TREE-3: what stands under a record, a level at a time. */
+  readonly recordTrees: RecordTreeLevels;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
   /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
@@ -834,6 +837,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordStays,
+      recordTrees,
       recordCodes,
       readyBefore,
       listFiles,
@@ -971,6 +975,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordStays,
+      recordTrees,
       recordCodes,
       readyBefore,
       listFiles,
