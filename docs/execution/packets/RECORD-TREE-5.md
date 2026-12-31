@@ -2,7 +2,7 @@
 
 Status: CODE FINAL, its first read (REVISE at 86698c2f2a, one must) cured (number fields, hours, and the cost of the books)
 CI tier: pending
-Branch `packet/RECORD-TREE-5` from `packet/RECORD-TREE-1`, with ded98e2578 of it. Critical: rights, companies apart, money. Contract: `RECORD-TREE-1.md`, "From below" and "Rights" 2 and 3.
+Branch `packet/RECORD-TREE-5` from `packet/RECORD-TREE-1`, with 0b9f4863c1 of it. Critical: rights, companies apart, money. Contract: `RECORD-TREE-1.md`, "From below" and "Rights" 2 and 3.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The figure of the shared catalogue (`engine-sources.ts`), offered for every type in whose records something may stand. A company picks it as a column of a list, sorts by it, asks a condition of it, or puts it into a part of a record's page, as any other figure. No type, field or tree is named in the code; the tests use made-up types.
 
@@ -35,7 +35,7 @@ Each table is read once, without a join, and added up from the lowest to the hig
 ## Gates (Node 22.22.2, PostgreSQL 16)
 - PostgreSQL, 0 failed: `record-under` (9), `record-under-companies` (5), `record-under-costs` (7); neighbours `engine-figures`, `time-sources`, `paper-source`, `record-parts-rows`, `record-parts-budget`, `approval-source`, `record-tree-lists`, `record-tree-rows`. Each of the three has `oneListAway` or its like: every right taken away in turn changes no value.
 - Controls red for the reason they name, and restored: the eleven of `RECORD-TREE-5.expected-red.json`.
-- Type checks (one line of `record-tree-rows.test.ts`, RECORD-TREE-1's, is red in the one for PostgreSQL tests; told to them), eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database. 59 unit files that list what a design or an engine has, 18 architecture files, `workflow-flow`: green. Red here alone: `repository-hygiene` part 10 and three of `dependency-boundaries`, which want a real `docker ps`.
+- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database. 59 unit files that list what a design or an engine has, 18 architecture files, `workflow-flow`: green. Red here alone: `repository-hygiene` part 10 and three of `dependency-boundaries`, which want a real `docker ps`.
 - NOT VERIFIED: the whole suites, preflight as one run, a page in a browser, a live model.
 
 ## Decisions taken, for the owner to see
