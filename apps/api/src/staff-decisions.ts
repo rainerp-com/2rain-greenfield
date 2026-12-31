@@ -13,7 +13,10 @@ import {
   type StaffReviewRequestOutcome,
 } from '@north-star/postgres-provider/customization-service';
 import { ModuleStorageMaterializationError } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
-import { PostgresReleaseApprovalService } from '@north-star/postgres-provider/release-approval-service';
+import {
+  PostgresReleaseApprovalService,
+  ReleaseApprovalError,
+} from '@north-star/postgres-provider/release-approval-service';
 import { PostgresReleaseActivationService } from '@north-star/postgres-provider/release-activation-service';
 import { withActivationVerifierTransaction } from '@north-star/postgres-provider/request-context';
 import {
@@ -226,6 +229,41 @@ export async function applyStaffDecision(
     throw new Error('decision authority refused');
   if (outcome === 'not-applied') throw new Error('decision not applied');
   return outcome;
+}
+
+/**
+ * ANSWERS-SIGNED-1: a yes that the verifier refuses for good is not tried again
+ * until it runs out: the person who gave it reads that it was not recorded, and
+ * why. Null where it may be recorded yet (a database that is not reachable).
+ */
+function refusedForGood(error: unknown): string | null {
+  if (error instanceof ReleaseApprovalError)
+    return error.code === 'REVIEWED_DIFF_MISMATCH'
+      ? 'reviewed text differs'
+      : 'approval refused';
+  return error instanceof CustomizationServiceRefusal
+    ? 'approval refused'
+    : null;
+}
+async function recordRefusal(
+  pool: pg.Pool,
+  realm: StaffRealm,
+  proof: MintedUuid,
+  why: string,
+) {
+  const system = await contextFor(
+    realm,
+    SYSTEM_EXECUTION_PRINCIPAL.principalId,
+  );
+  await withActivationVerifierTransaction(pool, system, (client) =>
+    client.query('SELECT platform.staff_refuse_approval($1,$2,$3,$4,$5)', [
+      realm.tenantId,
+      realm.environmentId,
+      proof,
+      system.requestId,
+      why,
+    ]),
+  );
 }
 
 /**
@@ -869,7 +907,16 @@ export async function runDecisionVerifier(
         attempts: await applyStaffDecision(pool, realm, decision),
         status: 'recorded',
       });
-    } catch {
+    } catch (error) {
+      const why = refusedForGood(error);
+      // Not written: the next pass asks again, as it always did.
+      if (why)
+        await recordRefusal(pool, realm, decision.proof_id, why).catch(
+          (failed: unknown) =>
+            process.stderr.write(
+              `STAFF_REFUSAL_NOT_RECORDED ${workerLogDetail(failed)}\n`,
+            ),
+        );
       results.push({ proof: decision.proof_id, status: 'refused' });
     }
   }

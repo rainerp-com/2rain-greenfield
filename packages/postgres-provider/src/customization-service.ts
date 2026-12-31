@@ -46,7 +46,6 @@ import {
 import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
-  atZeroSentence,
   countedAtZero,
   emptiedBy,
   emptiedNote,
@@ -129,7 +128,6 @@ import {
   parseCustomizationPatch,
   proposeRecordTypeReuse,
   resolveRecordTypeReuse,
-  reuseReportText,
   type ReuseProposal,
   type ReuseReport,
   matchesCustomerCreditRefund,
@@ -203,7 +201,6 @@ import {
   returningNames,
   storedReturning,
   withReturning,
-  withReturningSentence,
   draftStarterSteps,
   releaseAuthored as starterDesign,
   starterProgress,
@@ -222,18 +219,14 @@ import {
   type FitForm,
   asChain,
   changeMemberTitle,
-  membersOf,
   approvalsChanged,
-  wholeLoss,
   placeKey,
-  UpgradeAnswersSchema,
   UpgradeAnswersSentSchema,
   withAnswers,
   type PartThatRuns,
   type ReplayAnswers,
   type UpgradeAnswer,
   type UpgradeAsk,
-  type UpgradePlace,
 } from '@north-star/customization';
 import {
   changedNumberings,
@@ -365,7 +358,22 @@ import {
   readableLineReferences,
   readableRefundReferences,
 } from './staff-field-preview.js';
-import { withAssistantNote } from './release-diff-binding.js';
+import {
+  ANSWERS_MARK,
+  answersMark,
+  answerTitles,
+  nothingAdded,
+  reviewedBinding,
+  reviewedText,
+  whatReturns,
+  type ReviewedAdditions,
+} from './reviewed-text.js';
+import {
+  parseUpgradeRecord,
+  upgradeIdOf,
+  type UpgradeRecord,
+  type UpgradeRow,
+} from './upgrade-record.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -1287,19 +1295,6 @@ export type PatchState = 'live' | 'approved' | 'drafted' | 'stale';
  */
 export interface OwnApprovalMark {
   readonly ownApproval?: true;
-}
-
-export interface UpgradeRecord {
-  readonly compilerAcknowledgement?: AcknowledgementInput | null;
-  readonly upgradeId: MintedUuid;
-  readonly sourceReleaseId: MintedUuid;
-  readonly baseReleaseId: MintedUuid;
-  readonly candidateReleaseId: MintedUuid;
-  readonly candidateRevisionId: MintedUuid;
-  readonly patchIds: readonly MintedUuid[];
-  /** UPGRADE-REPAIR-1: every answer that holds in it, those of the upgrade
-   * before it included. */
-  readonly answers: readonly UpgradeAnswer[];
 }
 
 /** OWNER-SEAT-3: one drafted upgrade the staff worker staged or could not. */
@@ -2258,11 +2253,14 @@ export class PostgresCustomizationService {
     }
   }
 
-  /** Whether nobody can answer here yet: as `upgrade_answers_closed` asks it,
-   * and it goes with that one. */
+  /** Whether nobody can answer here yet: as `upgrade_answers_closed` asks it.
+   * ANSWERS-SIGNED-1: the trigger itself says so, and nothing in here has to be
+   * opened beside it. */
   async #answersClosed(context: TrustedRequestContext): Promise<boolean> {
     const { rowCount } = await this.#full().adminPool.query(
-      'SELECT FROM platform.staff_accounts WHERE (tenant_id,environment_id)=($1,$2) LIMIT 1',
+      `SELECT FROM platform.staff_accounts WHERE (tenant_id,environment_id)=($1,$2)
+          AND EXISTS (SELECT FROM pg_trigger WHERE tgname='upgrade_answers_closed' AND tgenabled<>'D'
+            AND tgrelid IN ('platform.customization_upgrades'::regclass,'platform.release_approvals'::regclass)) LIMIT 1`,
       [context.tenantId, context.environmentId],
     );
     return (rowCount ?? 0) > 0;
@@ -2335,14 +2333,14 @@ export class PostgresCustomizationService {
         message: 'The answers are not well formed.',
         issues: parsed.error.issues.map(({ message }) => message),
       };
+    const context = await this.#context(actor);
     // Closed in the real sign-in until its own yes.
-    if (actor && isStaffRequest(actor))
+    if (actor && isStaffRequest(actor) && (await this.#answersClosed(context)))
       return {
         status: 'refused',
         code: 'CUSTOMIZE_ANSWERS_CLOSED',
         message: 'Answering a new version is not open here yet.',
       };
-    const context = await this.#context(actor);
     if (actor && !(await this.#permissionRoles(context)).length)
       return {
         status: 'refused',
@@ -2369,7 +2367,7 @@ export class PostgresCustomizationService {
       );
       if (!by || instead) return stale;
       const titles = answerTitles(
-        active.chain,
+        active.chain.map(({ patchId }) => patchId),
         await this.#readPatches(context, active.chain),
       );
       return {
@@ -3101,16 +3099,17 @@ export class PostgresCustomizationService {
     // CODE-FLOW-1: one that rests in the new version has nothing to replay.
     const resting = restingWorkflows(candidate.compiled);
     const upgradeText: string[] = [
-      withAnswersGiven(
-        step.rendered,
-        answers,
-        active.chain,
-        patches,
-        wholeLoss(sourceDefinition, candidateDefinition, {
-          before: sourceBase,
-          after: targetBase,
-        }),
-      ).renderedText,
+      reviewedText(step.rendered.text, {
+        ...nothingAdded,
+        answers: {
+          given: answers,
+          patchIds: active.chain.map(({ patchId }) => patchId),
+          changes: patches,
+          live: sourceDefinition,
+          result: candidateDefinition,
+          shipped: { before: sourceBase, after: targetBase },
+        },
+      }).renderedText,
     ];
     if (
       'workflows' in candidateDefinition &&
@@ -6018,18 +6017,18 @@ export class PostgresCustomizationService {
     });
     if (recorded.status === 'refused') return recorded;
     const before = await this.#issuedBefore(context, active, patch);
-    const rendered = withWhatReturns(
-      withReuseReport(
-        withZeroLimits(
-          withWorkflowReview(step.rendered.text, workflowReview).renderedText,
-          patch,
-        ),
-        reuse,
-      ),
-      recorded.reused
+    const rendered = reviewedText(step.rendered.text, {
+      ...nothingAdded,
+      change: {
+        now: patch,
+        drafted: patch,
+        ...(reuse && { reuse }),
+      },
+      returning: recorded.reused
         ? await this.#returningOf(context, recorded, prepared.live, candidate)
         : returning,
-    );
+      workflow: workflowReview ?? null,
+    });
     return Object.freeze({
       canonicalDiffDigest: step.diff.canonicalDiffDigest,
       patchId: recorded.patchId,
@@ -6091,7 +6090,7 @@ export class PostgresCustomizationService {
     | Exclude<DraftOutcome, { status: 'drafted' }>
     | {
         readonly status: 'admitted';
-        readonly workflowReview: Parameters<typeof withWorkflowReview>[1];
+        readonly workflowReview: ReviewedAdditions['workflow'] | undefined;
         /** The change to record: a calculation carries its sandbox build. */
         readonly change: CustomizationPatch;
       }
@@ -6419,18 +6418,13 @@ export class PostgresCustomizationService {
       patch?.kind === 'changeSet',
     );
     const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
-    const binding = withWhatReturns(
-      withStoredSharingReport(
-        releaseDiffBinding(parent, candidate),
-        patch && (await this.#countedAtZero(context, active, patch)),
-        patch,
-      ),
-      await this.#returningOf(
-        context,
-        { patchId: record.patchId, releaseId: record.resultingReleaseId },
+    // Whoever drafted it reads it here; the assistant's part is for the others.
+    const binding = reviewedBinding(
+      releaseDiffBinding(parent, candidate),
+      await this.#changeAdditions(context, active, record, patch, {
         parent,
         candidate,
-      ),
+      }),
     );
     const before = patch && (await this.#issuedBefore(context, active, patch));
     return {
@@ -6466,9 +6460,9 @@ export class PostgresCustomizationService {
       active.releaseId,
       patch.workflow,
     );
-    const binding = withWorkflowReview(
+    const binding = reviewedText(
       releaseDiffBinding(parent, candidate).renderedText,
-      review,
+      { ...nothingAdded, workflow: review },
     );
     return {
       status: 'drafted' as const,
@@ -7301,7 +7295,9 @@ export class PostgresCustomizationService {
       // and every draft-time check that applies to stored form passes.
       const [stored] = await this.#readPatches(context, [record]);
       if (!stored || stored.kind !== record.kind) return 'NOT_REPRODUCIBLE';
-      const returning = await this.#storedReturning(context, record.patchId);
+      const returning = storedReturning(
+        await this.#savedPayload(context, record.patchId),
+      );
       const parentDefinition = parseNormalizedApplicationPackageJson(
         parent.normalizedDefinitionBytes,
       );
@@ -7490,22 +7486,13 @@ export class PostgresCustomizationService {
       );
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
-      const binding = withAssistantNote(
-        withWhatReturns(
-          withStoredSharingReport(
-            releaseDiffBinding(parent, candidate),
-            stored && (await this.#countedAtZero(context, active, stored)),
-            stored,
-          ),
-          await this.#returningOf(
-            context,
-            { patchId: record.patchId, releaseId: record.resultingReleaseId },
-            parent,
-            candidate,
-          ),
-        ),
-        record.assistantHelped === true,
-      );
+      const binding = reviewedBinding(releaseDiffBinding(parent, candidate), {
+        ...(await this.#changeAdditions(context, active, record, stored, {
+          parent,
+          candidate,
+        })),
+        assistantHelped: record.assistantHelped === true,
+      });
       const rows: Record<string, Readonly<Record<string, unknown>>> = {};
       const collect: PreparationRowWriter = async (row, values) => {
         rows[row] = values;
@@ -8244,60 +8231,50 @@ export class PostgresCustomizationService {
           'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
           queryIssues.join(' '),
         );
-      let binding = releaseDiffBinding(parent, candidate);
+      let additions: ReviewedAdditions = nothingAdded;
       if (upgrade?.answers.length) {
-        binding = {
-          ...binding,
-          ...withAnswersGiven(
-            binding,
-            upgrade.answers,
-            active.chain,
-            await this.#readPatches(context, active.chain),
-            wholeLoss(
-              parseNormalizedApplicationPackageJson(
-                parent.normalizedDefinitionBytes,
-              ),
-              parseNormalizedApplicationPackageJson(
-                candidate.normalizedDefinitionBytes,
-              ),
-              {
-                before: parseNormalizedApplicationPackageJson(
-                  (await this.#retainedBase(context, active))
-                    .normalizedDefinitionBytes,
-                ),
-                after: parseNormalizedApplicationPackageJson(
-                  (await this.#loadRelease(context, upgrade.baseReleaseId))
-                    .normalizedDefinitionBytes,
-                ),
-              },
+        additions = {
+          change: null,
+          returning: [],
+          workflow: null,
+          assistantHelped: false,
+          answers: {
+            given: upgrade.answers,
+            patchIds: active.chain.map((change) => change.patchId),
+            changes: await this.#readPatches(context, active.chain),
+            live: parseNormalizedApplicationPackageJson(
+              parent.normalizedDefinitionBytes,
             ),
-          ),
+            result: parseNormalizedApplicationPackageJson(
+              candidate.normalizedDefinitionBytes,
+            ),
+            shipped: {
+              before: parseNormalizedApplicationPackageJson(
+                (await this.#retainedBase(context, active))
+                  .normalizedDefinitionBytes,
+              ),
+              after: parseNormalizedApplicationPackageJson(
+                (await this.#loadRelease(context, upgrade.baseReleaseId))
+                  .normalizedDefinitionBytes,
+              ),
+            },
+          },
         };
       }
-      // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is
-      // part of the reviewed text this approval is bound to.
-      if (
-        'kind' in record &&
-        (record.kind === 'changeSet' || record.kind === 'guardMove')
-      ) {
-        const [patch] = await this.#readPatches(context, [record]);
-        // CREDIT-LIMIT-2: counted again, so what is approved is what is true.
-        binding = withStoredSharingReport(
-          binding,
-          patch && (await this.#countedAtZero(context, active, patch)),
+      if ('kind' in record) {
+        const [patch] =
+          record.kind === 'changeSet' || record.kind === 'guardMove'
+            ? await this.#readPatches(context, [record])
+            : [];
+        additions = await this.#changeAdditions(
+          context,
+          active,
+          record,
           patch,
+          { parent, candidate },
         );
       }
-      if ('kind' in record)
-        binding = withWhatReturns(
-          binding,
-          await this.#returningOf(
-            context,
-            { patchId: record.patchId, releaseId: record.resultingReleaseId },
-            parent,
-            candidate,
-          ),
-        );
+      const compared = releaseDiffBinding(parent, candidate);
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
         if (patch?.kind !== 'saveWorkflow')
@@ -8307,14 +8284,11 @@ export class PostgresCustomizationService {
           active.releaseId,
           patch.workflow,
         );
-        binding = {
-          ...binding,
-          ...withWorkflowReview(binding.renderedText, review),
-        };
+        additions = { ...additions, workflow: review };
         if (
           workflowReviewDecision(
             patchId,
-            binding.renderedDigest,
+            reviewedBinding(compared, additions).renderedDigest,
             active.pointer,
           ) !== reviewedDigest
         )
@@ -8323,6 +8297,7 @@ export class PostgresCustomizationService {
             'Review the workflow source and sample runs before approving this change.',
           );
       }
+      const binding = reviewedBinding(compared, additions);
       await assertExactSwapTriggerEnabled(admin);
       if (stage) {
         // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1 and B2): the
@@ -9958,22 +9933,48 @@ export class PostgresCustomizationService {
           [context.tenantId, context.environmentId, saved.releaseId],
         ),
     );
-    if (!rows[0]!.live) return this.#storedReturning(context, saved.patchId);
-    const to = parseNormalizedApplicationPackageJson(
-      candidate.normalizedDefinitionBytes,
-    );
-    return returningNames(
-      parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
-      to,
-      [to],
+    return whatReturns(
+      await this.#savedPayload(context, saved.patchId),
+      rows[0]!.live,
+      parent,
+      candidate,
     );
   }
 
-  /** What was found to come back when this change was drafted. */
-  async #storedReturning(
+  /** What stands in the reviewed text beside the comparison, for one saved
+   * change: what was counted is counted again each time. */
+  async #changeAdditions(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    record: Pick<PatchRecord, 'patchId' | 'resultingReleaseId'>,
+    patch: CustomizationPatch | undefined,
+    { parent, candidate }: { parent: ParsedRelease; candidate: ParsedRelease },
+  ): Promise<ReviewedAdditions> {
+    return {
+      answers: null,
+      // CREDIT-LIMIT-2: counted again, so what is approved is what is true.
+      change: patch
+        ? {
+            now: await this.#countedAtZero(context, active, patch),
+            drafted: patch,
+          }
+        : null,
+      returning: await this.#returningOf(
+        context,
+        { patchId: record.patchId, releaseId: record.resultingReleaseId },
+        parent,
+        candidate,
+      ),
+      workflow: null,
+      assistantHelped: false,
+    };
+  }
+
+  /** A saved change with what is stored beside it. */
+  async #savedPayload(
     context: TrustedRequestContext,
     patchId: string,
-  ): Promise<readonly string[]> {
+  ): Promise<unknown> {
     const { rows } = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -9984,9 +9985,7 @@ export class PostgresCustomizationService {
           [context.tenantId, context.environmentId, patchId],
         ),
     );
-    return rows[0]
-      ? storedReturning(JSON.parse(rows[0].payload.toString('utf8')))
-      : [];
+    return rows[0] ? JSON.parse(rows[0].payload.toString('utf8')) : undefined;
   }
 
   #materializer(): PostgresModuleStorageMaterializer {
@@ -10926,16 +10925,7 @@ function patchRecord(row: PatchRow): PatchRecord {
   });
 }
 
-interface UpgradeRow {
-  compiler_acknowledgement: AcknowledgementInput | null;
-  upgrade_id: MintedUuid;
-  source_release_id: MintedUuid;
-  base_release_id: MintedUuid;
-  candidate_release_id: MintedUuid;
-  candidate_revision_id: MintedUuid;
-  payload: Uint8Array;
-  payload_digest: string;
-}
+export { upgradeIdOf };
 
 function upgradeRecord(row: UpgradeRow): UpgradeRecord {
   const record = parseUpgradeRecord(row);
@@ -10946,75 +10936,6 @@ function upgradeRecord(row: UpgradeRow): UpgradeRecord {
     );
   return record;
 }
-
-function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
-  const bytes = Buffer.from(row.payload);
-  let payload: Record<string, unknown> | null;
-  try {
-    payload = JSON.parse(bytes.toString('utf8')) as Record<
-      string,
-      unknown
-    > | null;
-  } catch {
-    return null;
-  }
-  if (!payload || typeof payload !== 'object') return null;
-  const patchIds = payload.patchIds;
-  // The approval names the upgrade by its ID, and the ID is made from these
-  // very bytes: with other answers, or without them, it is not that upgrade.
-  const answers = UpgradeAnswersSchema.safeParse(payload.answers ?? []);
-  if (
-    !answers.success ||
-    (madeFromItsBytes(row.upgrade_id)
-      ? upgradeIdOf(bytes) !== row.upgrade_id
-      : 'answers' in payload)
-  )
-    return null;
-  if (
-    createHash('sha256').update(bytes).digest('hex') !== row.payload_digest ||
-    payload.version !== 'northstar.customization-upgrade/v1' ||
-    payload.sourceReleaseId !== row.source_release_id ||
-    payload.baseReleaseId !== row.base_release_id ||
-    payload.candidateReleaseId !== row.candidate_release_id ||
-    payload.candidateRevisionId !== row.candidate_revision_id ||
-    !Array.isArray(patchIds) ||
-    patchIds.length === 0 ||
-    patchIds.some(
-      (id) =>
-        typeof id !== 'string' ||
-        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(id),
-    ) ||
-    new Set(patchIds).size !== patchIds.length
-  )
-    return null;
-  return {
-    compilerAcknowledgement: row.compiler_acknowledgement,
-    upgradeId: row.upgrade_id,
-    sourceReleaseId: row.source_release_id,
-    baseReleaseId: row.base_release_id,
-    candidateReleaseId: row.candidate_release_id,
-    candidateRevisionId: row.candidate_revision_id,
-    patchIds: patchIds as MintedUuid[],
-    answers: answers.data,
-  };
-}
-
-/** UPGRADE-REPAIR-1: a UUID of version 8 (RFC 9562) out of the row's SHA-256.
- * Version 4 are the rows from before, which hold no answers. */
-export function upgradeIdOf(payload: Uint8Array): MintedUuid {
-  const hex = createHash('sha256')
-    .update('northstar.customization-upgrade-id/v1\0')
-    .update(payload)
-    .digest('hex');
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    `8${hex.slice(13, 16)}`,
-    `${((parseInt(hex[16]!, 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}`,
-    hex.slice(20, 32),
-  ].join('-') as MintedUuid;
-}
-const madeFromItsBytes = (upgradeId: string) => upgradeId[14] === '8';
 
 /** The label of whatever carries this ID, anywhere in a design. */
 function nameIn(design: unknown, id: string): string | undefined {
@@ -11186,70 +11107,6 @@ async function activeRoleKeys(
 }
 
 /**
- * UPGRADE-REPAIR-1: whoever approves an upgrade reads what was answered with
- * it, and the approval binds these words. The digest at the end ties them to
- * the very answers of the row.
- */
-function withAnswersGiven(
-  binding: { readonly text: string } | { readonly renderedText: string },
-  answers: readonly UpgradeAnswer[],
-  chain: readonly PatchRecord[],
-  patches: readonly CustomizationPatch[],
-  whole: ReturnType<typeof wholeLoss>,
-): { readonly renderedText: string; readonly renderedDigest: string } {
-  const text = 'text' in binding ? binding.text : binding.renderedText;
-  const titles = answerTitles(chain, patches);
-  const renderedText = answers.length
-    ? [
-        text,
-        '',
-        'What was answered so that the new version fits:',
-        ...answers.map((one) =>
-          one.answer.do === 'leaveOut'
-            ? `- Left out: ${titles(one)}.${
-                one.answer.with.length
-                  ? ` With it: ${one.answer.with.map(titles).join('; ')}.`
-                  : ''
-              }`
-            : `- Changed to fit: ${titles(one)}. In its place: ${changeMemberTitle(one.answer.to as { kind: string })}.`,
-        ),
-        'What holds saved values is put away with every value, and shown again by the version before.',
-        ...(whole.lines.length
-          ? [
-              '',
-              'With all these answers together, beside what the new version changes by itself:',
-              ...whole.lines.map((line) => `- ${line}`),
-            ]
-          : []),
-        ...(whole.decides
-          ? [
-              'With these answers somebody may be able to do more than today, or something is checked, billed or booked otherwise. Read them with care.',
-            ]
-          : []),
-        answersMark(answers),
-      ].join('\n')
-    : text;
-  return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
-}
-const ANSWERS_MARK = /\nAnswers [0-9a-f]{64}$/u;
-const answersMark = (answers: readonly UpgradeAnswer[]) =>
-  `Answers ${createHash('sha256').update(canonicalize(answers)).digest('hex')}`;
-
-const answerTitles =
-  (chain: readonly PatchRecord[], patches: readonly CustomizationPatch[]) =>
-  (place: UpgradePlace): string => {
-    const change =
-      patches[chain.findIndex(({ patchId }) => patchId === place.patchId)];
-    const member = change && membersOf(change)[place.member];
-    return member
-      ? changeMemberTitle(member) +
-          (place.edit === undefined
-            ? ''
-            : ` (part ${String(place.edit + 1)} of it)`)
-      : 'a change that is not there';
-  };
-
-/**
  * Which draft outcomes go back to the model (AI-BUILD-1 slice 2). Only the
  * draft's own mistakes are repaired: a schema issue, a compiler rejection, a
  * patch-application refusal, and a draft-shape `unsupported`. Authority,
@@ -11356,58 +11213,6 @@ export function staffReviewNotReproducible(
   );
 }
 
-/**
- * BATCH-248A (STAFF-APPROVAL-MERGE-1 r2, port 4): the stored sharing report
- * (SHARED-RECORD-TYPE-1, owner ruling 3) is part of every reviewed text a
- * change set is bound to or shown with: the approval, the review page and the
- * staff worker's preparation all bind it through this one helper, so a second
- * approver never reads a text that lacks the report the author saw.
- */
-export function withStoredSharingReport<
-  B extends { readonly renderedText: string; readonly renderedDigest: string },
->(
-  binding: B,
-  patch: CustomizationPatch | undefined,
-  drafted: CustomizationPatch | undefined = patch,
-): B {
-  // CREDIT-LIMIT-2: the customers at 0 are part of the reviewed text too.
-  const atZero = atZeroSentence(patch, drafted);
-  if (atZero !== null)
-    return {
-      ...binding,
-      ...withReuseReport([binding.renderedText, atZero].join('\n\n')),
-    };
-  return patch?.kind === 'changeSet' && patch.reuseReport?.length
-    ? {
-        ...binding,
-        ...withReuseReport(binding.renderedText, patch.reuseReport),
-      }
-    : binding;
-}
-
-/** The reviewed text, its digest over the sentence about what comes back too. */
-function withWhatReturns<
-  B extends { readonly renderedText: string; readonly renderedDigest: string },
->(binding: B, names: readonly string[]): B {
-  if (names.length === 0) return binding;
-  const renderedText = withReturningSentence(binding.renderedText, names);
-  return {
-    ...binding,
-    renderedText,
-    renderedDigest: renderedDiffDigest(renderedText),
-  };
-}
-
-const withZeroLimits = (text: string, patch: CustomizationPatch | undefined) =>
-  [text, atZeroSentence(patch)].filter(Boolean).join('\n\n');
-
-function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
-  const renderedText = report?.length
-    ? [diff, reuseReportText(report)].join('\n\n')
-    : diff;
-  return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
-}
-
 /** What the parts of a workflow are called in a design, by their IDs. */
 function workflowLabels(
   definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
@@ -11476,16 +11281,6 @@ const drawnOf = (
         }),
       }
     : {};
-
-function withWorkflowReview(
-  diff: string,
-  review?: ReturnType<typeof renderWorkflowReview>,
-) {
-  const renderedText = review
-    ? [diff, 'Workflow review ' + review.digest, review.text].join('\n\n')
-    : diff;
-  return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
-}
 
 /** "3 civil days before", "at", "2 hours after": the schedule's offset in words. */
 function scheduleOffsetText(offset: {
