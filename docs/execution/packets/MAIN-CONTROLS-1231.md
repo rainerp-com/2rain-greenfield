@@ -1,8 +1,8 @@
 # MAIN-CONTROLS-1231 — the controls that were red on main prove something again
 
-Status: BUILDING (the 20 controls run on GitHub)
+Status: BUILT
 CI tier: pending
-Branch `packet/MAIN-CONTROLS-1231` from main at batch 301. Manifests and one test: no program, migration, permission or dependency. **RULE ZERO:** no page, block or engine is touched.
+Branch `packet/MAIN-CONTROLS-1231` from main at batch 301. Manifests and two tests: no program, migration, permission or dependency. **RULE ZERO:** no page, block or engine is touched.
 
 ## What was wrong
 Main's own run after batches 293 to 296 had 21 red controls. No fault of the program was found behind any of them.
@@ -15,7 +15,9 @@ Main's own run after batches 293 to 296 had 21 red controls. No fault of the pro
 - `collect-says-rights` was cut off by GitHub after 45 minutes; nothing in it is changed.
 
 ## Gates
-- Run here, red for the declared reason and restored: the six repaired survivors but `row-asked-once`, `be-picked-words`, `match-not-where-the-text-names-another`, `pf-sum-of-the-rows`; `be-busy-books` with the clock at 15 January 2027.
+- On GitHub, run 52960913020 at 23e8b4933b: 19 of 20 red for their declared reason and restored, all six repaired survivors among them.
+- The twentieth, `bulk-rest-only-what-was-not-done`, hung on chance: a job that an earlier failed case left running was due in a later case, or not. That case in `bulk-rest.test.ts` now leaves out jobs that were there before it, and neither this control nor `bulk-owner-alone` names it any more. Both ran here after that, red for their reason and restored.
+- `be-busy-books` here with the clock at 15 January 2027: red for its reason.
 
 ## Left
 - After batch 301 no control ran on main: 645 were selected and one run takes 512. The lists are with the desk (`ask-controls-of-301`).
