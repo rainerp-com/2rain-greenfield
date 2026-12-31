@@ -170,12 +170,12 @@ registerEngineSourceProvider({
                 columns: [
                   CLOCK_COLUMN.workflow,
                   CLOCK_COLUMN.when,
+                  CLOCK_COLUMN.role,
                   CLOCK_COLUMN.next,
                   CLOCK_COLUMN.last,
                   CLOCK_COLUMN.state,
                   CLOCK_COLUMN.clockOf,
                   CLOCK_COLUMN.owner,
-                  CLOCK_COLUMN.role,
                 ],
               },
               {

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "PROGRAMS-ROLE-1",
+  "entries": [
+    {
+      "name": "programs-role-only-what-was-signed",
+      "claim": "The robot of a workflow holds only what an owner signed for it in that company.",
+      "file": "db/migrations/0500_programs_role.sql",
+      "original": "IF for_programs AND NOT platform.is_program(",
+      "replacement": "IF false AND NOT platform.is_program(",
+      "test": {
+        "files": ["test/postgres/programs-role.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role.test.ts",
+          "name": "no person holds it, and it holds no person’s",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "programs-role-of-a-person-gives-nothing",
+      "claim": "A role of a person gives the robot of a workflow nothing.",
+      "file": "db/migrations/0500_programs_role.sql",
+      "original": "IF NOT for_programs AND EXISTS (",
+      "replacement": "IF false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/programs-role.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role.test.ts",
+          "name": "no person holds it, and it holds no person’s",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "programs-role-shut-past-the-application",
+      "claim": "While programs are closed no role is chosen, also past the application.",
+      "file": "db/migrations/0500_programs_role.sql",
+      "original": "  IF NOT north_star_internal.code_open('programs') THEN RAISE EXCEPTION 'programs.closed' USING ERRCODE = '42501'; END IF;\n  PERFORM north_star_internal.program_design_held(t, e);",
+      "replacement": "  PERFORM north_star_internal.program_design_held(t, e);",
+      "test": {
+        "files": ["test/postgres/programs-role.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role.test.ts",
+          "name": "with the word off all of it is shut",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "programs-role-gone-stops-every-step",
+      "claim": "Once its role is taken away no step of a run goes on, also one that asks for no right.",
+      "file": "packages/postgres-provider/src/workflow-execution.ts",
+      "original": "platform.workflow_role_gone(r.run_id) AS role_gone",
+      "replacement": "false AS role_gone",
+      "test": {
+        "files": ["test/postgres/programs-role.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role.test.ts",
+          "name": "taken away, a run that is under way stops at its next step",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    }
+  ]
+}

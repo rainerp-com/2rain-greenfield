@@ -37,6 +37,7 @@ import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { DAY, J, levyOver250 } from '../helpers/workflow-flow-text.js';
 import {
   companyOf,
+  entity,
   flowRelease,
   query,
   type FlowMade,
@@ -333,6 +334,7 @@ test(
               async () => {
                 const { review, said } = await press('Yard robot');
                 assert.match(review!, /The role adds nothing to that/u);
+                assert.doesNotMatch(review!, /posts to the books/u);
                 assert.match(said, /“Yard robot” is chosen for levy-over-250/u);
                 assert.equal(await holds(), '0');
                 assert.match(await list(), /waits for an owner’s passkey/u);
@@ -394,6 +396,37 @@ test(
                   [...scope, hands],
                 );
                 assert.equal((await give(robot, hands, f.company)).rowCount, 0);
+                // A go-live may leave it less of what was signed, and never more.
+                const versionOf = async (...rights: string[]) => {
+                  const id = randomUUID();
+                  await f.pool.query(
+                    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key,staff_role_version) VALUES($1,$2,$3,$4,true)`,
+                    [...scope, id, `staff-business:made:${id}`],
+                  );
+                  for (const [permission, resource] of [
+                    [
+                      'northstar.programs:permission.app_role',
+                      'northstar.programs:scope.app_role',
+                    ],
+                    ...rights.map((type) => [reads(type)[0], entity(type)]),
+                  ])
+                    await f.pool.query(
+                      'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,$4,$5)',
+                      [...scope, id, permission, resource],
+                    );
+                  return id;
+                };
+                const less = await versionOf('outing');
+                assert.equal((await give(robot, less, f.company)).rowCount, 1);
+                await f.pool.query(
+                  'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE role_id=$1',
+                  [less],
+                );
+                const more = await versionOf('outing', 'levy');
+                await assert.rejects(
+                  give(robot, more, f.company),
+                  /roleNotSigned/u,
+                );
                 assert.equal(await holds(), '1');
               },
             );
@@ -527,7 +560,9 @@ test(
                       exact: true,
                     })
                     .click();
-                  await page.getByText('Decision reference').waitFor();
+                  await page
+                    .getByText(/Confirmed\. Decision reference /u)
+                    .waitFor();
                   await applyStaffDecision(verifier, f.realm, {
                     proof_id: (await one<string>(
                       'SELECT proof_id::text AS v FROM platform.staff_decision_proofs WHERE $1=ANY(target_ids)',

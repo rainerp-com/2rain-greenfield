@@ -4695,7 +4695,6 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // PROGRAMS-ROLE-1: what a record starts works with a role of its own.
   giveWorkflowRole: engine('giveWorkflowRole', ['record', 'state'], {
     notAStep: LOOKED_AFTER,
-    onlyByYes: 'posts',
     button: {
       version: 1,
       on: { row: CLOCK_SOURCE },
@@ -4711,7 +4710,6 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
       ],
       whoMay: OWNER_CONNECTS,
-      rightsByRow: true,
       offered: { byDesign: looksAfter },
       keys: 'derived',
       reads: [
