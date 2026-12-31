@@ -35,7 +35,7 @@ PostgreSQL 16, 200,000 documents (one in four a new record with three links and 
 3. A link that somebody with a tick alone is not shown tells them nothing.
 4. The record says whose it is, never its page. Under a record all companies share, the records of each company in which this person may read their type are told, each judged by its own read. The page does not say which company one belongs to.
 5. Two companies can hold a record under one ID: a change counts only if it names the company of the record; one that names none is then nobody's, and the stay reads "Not recorded". A later change of a link names no company today.
-6. **"Own records only"** cannot be chosen beside a tree at this commit; packet/RECORD-TREE-1 lets it since slice 2. The read asks each record for itself, so it follows that rule; a test withholds one record so.
+6. **"Own records only"** can be chosen beside a tree since slice 2 of RECORD-TREE-1, which stands in this tree of files too (BATCH-303). The read asks each record for itself, so it follows that rule; a test withholds one record so.
 
 ## Limits
 - For one answer the 2,000 records that moved last through a place are found, of all companies together, for only the records say whose they are; of them the 400 first that are of this person's companies are looked at. Beyond either, everybody whose page is not full reads "There is too much here to look through all of it", without a number. So people of one company can read that sentence because of another's many moves.
