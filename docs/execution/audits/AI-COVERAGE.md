@@ -83,7 +83,7 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_fixed_asset_register | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_fixed_asset_run | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_recognition_run | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
-| bookkeeping_account_name | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_account_name | registeredCapability | o1/humanRequired | yes | no | no | no | a person says where money is booked (RULE-ACCOUNT-1); placed by a company, not in the design this audit reads |
 | bookkeeping_currency_account | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | bookkeeping_currency_exchange | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | bookkeeping_currency_exchange_void | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
@@ -696,7 +696,6 @@ is reachable again is stale and fails the test. Non-catalog gaps use `surface:<n
 | surface:durable-run | 2026-12-10 | unowned | section B |
 | catalog:bookkeeping_recognition_run | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
 | catalog:bookkeeping_recognition_reverse | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
-| catalog:bookkeeping_account_name | 2026-12-31 | RULE-ACCOUNT-1 (engine review, person confirms) | a person presses the button the company placed |
 | catalog:bookkeeping_currency_account | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
 | catalog:bookkeeping_currency_exchange | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
 | catalog:bookkeeping_currency_exchange_void | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
