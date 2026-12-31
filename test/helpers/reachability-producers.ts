@@ -481,6 +481,7 @@ export const reachabilityProducers = [
     'test/unit/act-behavior.test.ts',
     'test/unit/config-check.test.ts',
     'test/unit/config-reader.test.ts',
+    'test/unit/config-machine.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
