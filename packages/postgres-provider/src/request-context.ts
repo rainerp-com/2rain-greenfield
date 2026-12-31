@@ -160,7 +160,9 @@ export function failReadSnapshot(error: unknown): void {
 export function detachedFromReadSnapshot<T>(
   work: () => Promise<T>,
 ): Promise<T> {
-  return requestEvidence.exit(() => heldSnapshots.exit(work));
+  return requestEvidence.run(undefined, () =>
+    heldSnapshots.run(undefined, work),
+  );
 }
 
 export type TransactionIsolationLevel = 'READ COMMITTED' | 'REPEATABLE READ';
@@ -782,8 +784,11 @@ function snapshotHandle(
 }
 
 // A live invocation releases the read snapshot but still owes the request its denial evidence.
-const requestEvidence = new AsyncLocalStorage<ReadSnapshot>();
-const heldSnapshots = new AsyncLocalStorage<ReadSnapshot>();
+const requestEvidence = new AsyncLocalStorage<ReadSnapshot | undefined>();
+/** Left by `run(undefined, …)`, never by `exit`: where work that left one opens
+ * a snapshot of its own before its first wait, Node gives the one it left back
+ * afterwards, and the page waits for itself. */
+const heldSnapshots = new AsyncLocalStorage<ReadSnapshot | undefined>();
 /** Set while a joined read runs, so a nested read reuses its turn. */
 const joinedReads = new AsyncLocalStorage<ReadSnapshot>();
 
@@ -856,7 +861,7 @@ class ReadSnapshot {
       );
     return this.#exclusive(async () => {
       await this.#end();
-      return heldSnapshots.exit(work);
+      return heldSnapshots.run(undefined, work);
     });
   }
 
