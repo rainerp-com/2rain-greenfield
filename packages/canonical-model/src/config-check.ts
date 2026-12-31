@@ -3731,7 +3731,8 @@ export function verdictsOf(
 
 /** Every fault once, whatever its story says now. */
 const keyOf = ({ answer, question, block, subject, of }: Finding) =>
-  [answer, question, block, subject, of ?? ''].join('|');
+  // Which other type a type is not known for may change, and it is no new one.
+  [answer, question, block, subject, block === 'the check' ? '' : of].join('|');
 /**
  * What one change brings, and what it cures: a design that was not good before
  * is never refused for that when somebody changes something else. A change may

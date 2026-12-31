@@ -6,7 +6,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
+import {
+  checkConfig,
+  configChange,
+} from '../../packages/canonical-model/src/config-check.js';
 import {
   designOf,
   entity,
@@ -15,7 +18,15 @@ import {
   stages,
   type,
 } from '../helpers/config-made-up.js';
+import {
+  ALONE,
+  everyStart,
+  filled,
+  jobOfEachOil,
+  priced,
+} from '../helpers/config-alone.js';
 import { ORDINARY } from '../helpers/config-ordinary.js';
+import type { Row } from '../helpers/company-rule-fixture.js';
 
 test('a type that is “not known” for another one alone says so, and why', () => {
   const design = designOf([
@@ -46,6 +57,28 @@ test('a type that is “not known” for another one alone says so, and why', ()
         ),
         id,
       );
+});
+
+test('a type that stays “not known” for another cause than before is not told as something new', () => {
+  const lit = (unknown: string) => {
+    const design = designOf([
+      ...[type('Lamp room'), type('Lamp'), type('Wick')],
+      stages('lamp', ['Dark', 'Lit', 'Light']),
+      link('lamp', 'Room', 'lamp_room', true),
+      link('lamp', 'Wick', 'wick', true),
+    ]);
+    design.moonPhases = [{ entityId: entity(unknown) }];
+    return checkConfig(design);
+  };
+  const [room, wick] = [lit('lamp_room'), lit('wick')];
+  for (const { types } of [room, wick])
+    assert.equal(types.get(entity('lamp')), 'notKnown');
+  assert.deepEqual(
+    configChange(room, wick).brings.filter(
+      ({ entityId }) => entityId === entity('lamp'),
+    ),
+    [],
+  );
 });
 
 test('each ordinary block: a design where all is there holds, and what is left out is told by its name', async (t) => {
@@ -84,4 +117,149 @@ test('each ordinary block: a design where all is there holds, and what is left o
       );
       assert.ok(types.some((one) => said.get(entity(one)) !== 'holds'));
     });
+});
+
+/** The answer for a type, and what is told of it. */
+const of = (design: Row, name: string) => {
+  const { types, findings } = checkConfig(design);
+  return {
+    is: types.get(entity(name)),
+    told: findings
+      .filter(
+        ({ entityId, entityIds }) =>
+          entityId === entity(name) || entityIds?.includes(entity(name)),
+      )
+      .map(({ block, story }) => `${block}: ${story}`)
+      .join('\n'),
+  };
+};
+
+test('a looked-up must on a record that is made with no form open is never left out in silence', async (t) => {
+  // By the way: whose act it is, and what is said where it may find nothing.
+  const says = {
+    fillNumber: [
+      'lamp',
+      /each new Parts needs “Price”. “Price” starts from “drip b oil”, which may leave it empty, and nobody can type it here/u,
+    ],
+    fillLink: [
+      'visit',
+      /each new Stops needs “bell b ringer”.*starts from “bell b tower”, which may leave it empty/u,
+    ],
+    fillTable: ['lamp', /“Price” is looked up, and where two answers are/u],
+    buttonTable: ['wish', /“Price” is looked up, and where two answers are/u],
+    buttonLinked: [
+      'fair',
+      /“Price” has to be filled in, because the new newt/u,
+    ],
+    buttonEachLine: [
+      'fair',
+      /“Price” has to be filled in, because the new crow/u,
+    ],
+    buttonLines: ['fair', /“Price” has to be filled in on every line/u],
+  } as const;
+  for (const [key, [name, story]] of Object.entries(says))
+    await t.test(ALONE[key as keyof typeof says].way, () => {
+      const { right, wrong } = ALONE[key as keyof typeof says];
+      const at = (one: typeof right) =>
+        of(
+          designOf(one.patches()),
+          one.types.find((type) => type.endsWith(`_${name}`))!,
+        );
+      assert.deepEqual(at(right), { is: 'holds', told: '' });
+      const { is, told } = at(wrong);
+      assert.notEqual(is, 'holds');
+      assert.match(told, story);
+    });
+  // The button and the step ask the wish itself, where somebody can type it.
+  for (const key of ['button', 'step'] as const)
+    await t.test(ALONE[key].way, () => {
+      const { wrong } = ALONE[key];
+      const design = designOf(wrong.patches());
+      assert.equal(of(design, wrong.types.at(-1)!).is, 'holds');
+      const way = checkConfig(design)
+        .ways.get(entity(wrong.types.at(-1)!))!
+        .flat()
+        .find(({ act }) => act.block !== 'record')!;
+      assert.ok(way);
+    });
+  // What belongs to somebody else is “not known”, by its name.
+  for (const [key, place] of [
+    ['opens', 'operations.opens'],
+    ['copy', 'recordCopies'],
+    ['file', 'fileImports'],
+  ] as const)
+    await t.test(ALONE[key].way, () => {
+      for (const one of [ALONE[key].right, ALONE[key].wrong]) {
+        const { is, told } = of(designOf(one.patches()), one.types[1]!);
+        assert.equal(is, 'notKnown');
+        assert.ok(told.includes(place), told);
+      }
+    });
+  await t.test(ALONE.workflow.way, () => {
+    for (const { types, patches } of Object.values(ALONE.workflow).filter(
+      (one) => typeof one !== 'string',
+    )) {
+      const design = designOf(patches());
+      assert.equal(of(design, types[1]!).is, 'holds');
+      design.workflows = [jobOfEachOil(types[0]!.replace(/_oil$/u, ''))];
+      const { is, told } = of(design, types[1]!);
+      assert.equal(is, 'notKnown');
+      assert.match(told, /no form open: .*“Price” is looked up there/u);
+    }
+  });
+});
+
+test('what a looked-up value finds is certain, may be missing, or never comes', () => {
+  const lamp = (
+    n: string,
+    more: Row,
+    change: (design: Row) => void = () => {},
+  ) => {
+    const { wrong } = filled(n, 'one', (name) => [
+      priced(name, 'lamp_lines', more),
+    ]);
+    const design = designOf(wrong.patches());
+    change(design);
+    return of(design, `${n}_b_lamp`);
+  };
+  const rule = (design: Row) => (design.resolvedValues as Row[]).at(-1)!;
+  // A set amount is always there, and so is one plus so many percent of it.
+  assert.equal(lamp('ab', { otherwiseAmount: '5.00' }).is, 'holds');
+  assert.equal(
+    lamp('ac', { otherwiseAmount: '5.00', percent: '10' }).is,
+    'holds',
+  );
+  assert.equal(lamp('ad', { percent: '10' }).is, 'notKnown');
+  // What a form only proposes is filled in by nobody here.
+  const proposed = lamp('ae', { otherwiseAmount: '5.00' }, (design) => {
+    rule(design).suggest = true;
+  });
+  assert.equal(proposed.is, 'doesNotHold');
+  assert.match(proposed.told, /only proposed on a form/u);
+  // Where a gap in a table leaves it empty, a set amount does not fill it.
+  assert.equal(
+    lamp('af', { otherwiseAmount: '5.00' }, (design) => {
+      rule(design).bands = { entityId: entity('af_b_oil') };
+    }).is,
+    'notKnown',
+  );
+  // What was chosen before may be nothing; two that wait for each other are.
+  assert.equal(
+    lamp('ag', {}, (design) => {
+      rule(design).remembers = { same: [] };
+    }).is,
+    'notKnown',
+  );
+  const round = lamp('ah', {}, (design) => {
+    delete rule(design).relationId;
+    rule(design).sourceFieldId = rule(design).fieldId;
+  });
+  assert.equal(round.is, 'doesNotHold');
+  assert.match(round.told, /never there here/u);
+});
+
+test('a price that is asked for again with another link says that two may be equally close', () => {
+  const design = everyStart();
+  const { told } = of(design, 'bell_b_visit_lines');
+  assert.match(told, /no form open: .*is looked up again with another/u);
 });

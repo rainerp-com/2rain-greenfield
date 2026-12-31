@@ -7,6 +7,7 @@
  */
 import type { Row } from './company-rule-fixture.js';
 import {
+  designOf,
   entity,
   field,
   id,
@@ -421,3 +422,55 @@ export const jobOfEachOil = (n: string) => ({
   },
   grants: { queries: [], operations: [operation(`${n}_job_create`)] },
 });
+
+/** Every way in which a value can start, on one line. It need not compile: only
+ * what the check reads of it, and says, is watched. */
+export function everyStart(): Row {
+  const design = designOf(ALONE.fillLink.wrong.patches());
+  const all = (section: string) => (design[section] ??= []) as Row[];
+  const line = 'bell_b_visit_lines';
+  const tower = relation(`${line}_tower`);
+  const start = (what: string, more: Row): Row => ({
+    ...{ kind: 'start', schemaVersion: 'v6', entityId: entity(line) },
+    ...{ fieldId: field(`${line}_${what}`), basisFieldId: field('basis') },
+    ...{ names: { source: 'Tower' }, ...more },
+  });
+  const other = relation('bell_b_tower_usual_ringer');
+  all('resolvedValues').push(
+    start('strokes', {
+      ...{ relationId: tower, through: other },
+      sourceFieldId: field('bell_b_ringer_name'),
+      atLeastFieldId: field('bell_b_ringer_name'),
+      next: [{ relationId: tower, through: other, fieldId: other }],
+      otherwise: {
+        ...{ kind: 'linked', relationId: tower, through: other },
+        fieldId: field('bell_b_ringer_name'),
+      },
+      referenceValueFieldId: field('kept'),
+    }),
+    start('note', {
+      ...{ relationId: tower, sourceFieldId: field('bell_b_tower_name') },
+      prices: { party: { via: [], relationId: tower } },
+    }),
+  );
+  all('operations').push({
+    ...{ operationId: operation(`${line}_set_tower`), label: 'Change it' },
+    ...{ permission: { targetId: 'nobody' }, readBack: { targetId: 'none' } },
+    effect: {
+      ...{ kind: 'setRelationEffect', entity: { targetId: entity(line) } },
+      ...{ relationId: tower, later: true },
+    },
+  });
+  (
+    all('entities').find((one) => one.entityId === entity(line)) as Row
+  ).reportSource = {
+    amounts: [{ fieldId: field('kept'), currency: { kind: 'stored' } }],
+  };
+  design.workflows = [
+    {
+      ...jobOfEachOil('bell_b'),
+      grants: { operations: [operation(`${line}_create`)], proposes: [] },
+    },
+  ];
+  return design;
+}

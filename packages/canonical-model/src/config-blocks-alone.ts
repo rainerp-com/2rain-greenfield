@@ -247,7 +247,7 @@ registerConfigBlock({
     resolvedValues: `kind=start entityId fieldId lifecycle relationId through
       sourceFieldId atLeastFieldId next(relationId through fieldId)
       otherwise(kind=fixed|linked relationId through fieldId) suggest
-      bands prices(party(via relationId)) remembers referenceValueFieldId`,
+      bands prices(party(relationId)) remembers referenceValueFieldId`,
     entities: `entityId label
       reportSource(amounts(fieldId currency(kind=fixed|stored)))`,
     fields: `fieldId label presence fieldType(kind maximumLength)`,
