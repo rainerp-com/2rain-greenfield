@@ -8,7 +8,7 @@ Branch `packet/STOP-CALL-2` from `packet/STOP-CALL-1` 322fb33361. No migration, 
 ## In plain words
 1. **Two Undos at the same moment** (two tabs). Both were taken; one word stayed unread that nobody finds, and the worker went round until somebody pressed Stop. Now the second reads "Nothing to undo now."
 2. **A question that never went out** because a Stop came first cost the company nothing, but counted against the limit of the chat. Now it counts nowhere. One that did go out still does.
-3. **An answer that was paid for** was forgotten in the chat's own sum when a Stop refused it and the database failed in the next moment. Now it is kept until it is written.
+3. **An answer that was paid for** was forgotten in the chat's own sum when a Stop refused it and the database failed in the next moment. Now it is kept and written at the next try, which follows at once.
 4. The test of what a broken-off call costs also holds it to the most that call can have cost, and a loose comment stands where it belongs.
 
 ## How
@@ -26,6 +26,8 @@ Branch `packet/STOP-CALL-2` from `packet/STOP-CALL-1` 322fb33361. No migration, 
 - Not run: the whole suites, a real AI service.
 
 ## Not covered
+
+- If the database is still away at that next try, the amount is lost for the chat's own sum, as before. The company's money is settled apart and is right.
 - If the connection is lost in the very moment the amount is committed, it can be written a second time: too much for the chat's own limit, never for the company's money, which is settled apart.
 - The far rarer moment the read names, an Undo whose card is written by a Stop while a second one comes in, is closed by the same question on the locked run; it was not tried by itself.
 
