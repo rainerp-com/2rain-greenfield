@@ -18,6 +18,7 @@ import {
   answersOf,
   changedToFit,
   leftOut,
+  publish,
   type bakeryVersions,
 } from './bakery.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -34,6 +35,38 @@ type Version = Pick<
 >;
 type Prepared = { readonly status: string; readonly preparationId?: string };
 
+const serverOf = (databaseUrl: string) => ({
+  databaseUrl,
+  tenantSlug: 'staff-browser',
+  migrationsDirectory: 'db/migrations',
+  providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+  writeInvariants: INVENTORY_WRITE_INVARIANTS,
+  capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+});
+const customization = (version: Version) => ({
+  acknowledgement: version.acknowledgement,
+  firstPartyAuthored: version.authored as Record<string, unknown>,
+});
+
+/** Before a company has staff accounts: a change goes live and is taken back. */
+export async function takenBack(
+  databaseUrl: string,
+  version: Version,
+  change: unknown,
+) {
+  const opened = await openCustomizationService({
+    ...serverOf(databaseUrl),
+    ...customization(version),
+    compiledApplication: version.envelope,
+  });
+  try {
+    await publish(opened, change);
+    assert.equal((await opened.service.rollback()).status, 'rolledBack');
+  } finally {
+    await opened.close();
+  }
+}
+
 export function answeringStore(f: BrowserStaffFixture) {
   const review = f.review!;
   const { pool, realm } = f;
@@ -42,18 +75,7 @@ export function answeringStore(f: BrowserStaffFixture) {
     compiled: version.envelope as unknown,
     acknowledgement: version.acknowledgement,
   });
-  const provider = {
-    databaseUrl: review.databaseUrl('postgres'),
-    tenantSlug: 'staff-browser',
-    migrationsDirectory: 'db/migrations',
-    providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-    writeInvariants: INVENTORY_WRITE_INVARIANTS,
-    capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-  };
-  const customization = (version: Version) => ({
-    acknowledgement: version.acknowledgement,
-    firstPartyAuthored: version.authored as Record<string, unknown>,
-  });
+  const provider = serverOf(review.databaseUrl('postgres'));
   const pass = async (version?: Version) => {
     const staged: Prepared[] = [];
     const live = await review.activations({

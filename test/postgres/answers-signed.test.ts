@@ -13,6 +13,7 @@ import {
   answerBoth,
   answeringStore,
   readAndConfirm,
+  takenBack,
 } from '../helpers/answers-signed-world.js';
 import { bakeryVersions, text } from '../helpers/bakery.js';
 import { shippedVersion, withOurs } from '../helpers/shipped-version.js';
@@ -48,8 +49,18 @@ test('an owner answers a new version, reads the answers and signs them, and what
         assert.deepEqual(live, ['SWAPPED_VERIFIED']);
         return read;
       };
-      for (const label of ['Crate count', 'Tray count'])
-        await signed((await store.sent(text(label), owner)).preparation);
+      await signed((await store.sent(text('Tray count'), owner)).preparation);
+      // Taken back before the company had staff accounts, and added again: what
+      // was typed comes back, and that is part of what they sign.
+      const back = await signed(
+        (await store.sent(text('Crate count'), owner)).preparation,
+      );
+      assert.ok(
+        back.endsWith(
+          'What was typed before comes back, because this was here and was taken away: “Crate count” on Item.',
+        ),
+        back,
+      );
 
       // Our next version has a field of each name: one of theirs gets another
       // name, the other is left out.
@@ -64,15 +75,15 @@ test('an owner answers a new version, reads the answers and signs them, and what
         'answering is open in the real sign-in',
       );
       await store.open();
-      const answered = await answerBoth(service, owner, text('Crates of ours'));
+      const answered = await answerBoth(service, owner, text('Trays of ours'));
       assert.ok(answered.status === 'drafted', JSON.stringify(answered));
       const { staged } = await store.pass(next);
       assert.ok(staged[0]?.preparationId, JSON.stringify(staged));
       const said = await signed(staged[0].preparationId, next);
       for (const words of [
         'What was answered so that the new version fits:',
-        '- Changed to fit: Adds the field “Crate count”. In its place: Adds the field “Crates of ours”.',
-        '- Left out: Adds the field “Tray count”.',
+        '- Changed to fit: Adds the field “Tray count”. In its place: Adds the field “Trays of ours”.',
+        '- Left out: Adds the field “Crate count”.',
       ])
         assert.ok(said.includes(words), said);
       assert.match(said, /\nAnswers [0-9a-f]{64}$/u);
@@ -83,8 +94,8 @@ test('an owner answers a new version, reads the answers and signs them, and what
         withOurs(
           [
             { label: 'Shelf life', type: 'decimal', gone: true },
-            { label: 'Crate count' },
-            { label: 'Tray count', gone: true },
+            { label: 'Crate count', gone: true },
+            { label: 'Tray count' },
           ],
           '1.2.0',
         ),
@@ -101,27 +112,18 @@ test('an owner answers a new version, reads the answers and signs them, and what
       // What was left out is put away with what was typed: its name stays taken,
       // and it is added again under another one.
       await assert.rejects(
-        store.sent(text('Tray count'), owner, later),
+        store.sent(text('Crate count'), owner, later),
         /that was put away with what is saved in it\. Choose another name\./u,
       );
-      const again = text('Trays we had');
-      await signed((await store.sent(again, owner, later)).preparation, later);
-      // An operator takes that back, and they add the very same once more: what
-      // was typed comes back, and that is part of what they sign.
-      await (await store.answering(later)).rollback();
-      const back = await signed(
-        (await store.sent(again, owner, later)).preparation,
+      await signed(
+        (await store.sent(text('Crates we had'), owner, later)).preparation,
         later,
-      );
-      assert.ok(
-        back.endsWith(
-          'What was typed before comes back, because this was here and was taken away: “Trays we had” on Item.',
-        ),
-        back,
       );
     },
     {
       drafts: true,
+      afterInstall: ({ databaseUrl }) =>
+        takenBack(databaseUrl('postgres'), first, text('Crate count')),
       initial: {
         authored: first.authored as Record<string, unknown>,
         compiled: first.envelope,

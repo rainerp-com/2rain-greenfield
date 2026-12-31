@@ -10930,6 +10930,8 @@ function patchRecord(row: PatchRow): PatchRecord {
   });
 }
 
+export { upgradeIdOf };
+
 function upgradeRecord(row: UpgradeRow): UpgradeRecord {
   const record = parseUpgradeRecord(row);
   if (!record)
