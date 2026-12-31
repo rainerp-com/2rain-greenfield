@@ -21,9 +21,9 @@ Branch `packet/OPEN-FOUR-1` from `packet/BATCH-304` at 66bb98a1c0. Critical: rig
 **What still keeps trips from a new customer, and is your next question** (board, `owner-trips-what-they-stand-on`): the buttons stand on a work plan at a place and on a set of bookings. Making those two in Customize is still shut in the real sign-in, and your yes did not name them. Until then the buttons can be added only where the application has both already.
 
 ## Found on the way, and cured
-- **"Fit in" and "Book the new times" worked for nobody who really signs in.** The page said "Your app could not be opened just now". The press writes in one transaction, which holds the person's sign-in; three reads inside it asked for a second one and would have waited for the press itself. The demo has no such sign-in, so no test saw it. They read on the press's own connection now (`withRecordRead`), as all other reads of a record do: a record's bookings (`booking-owner-usage.ts`), what a changed link does (`record-changes-read.ts`) and the places in a tree (`link-change-gateway.ts`). Outside a press nothing differs.
+- **"Fit in" and "Book the new times" worked for nobody who really signs in.** The page said "Your app could not be opened just now". The press writes in one transaction, which holds the person's sign-in; four reads inside it asked for a second one and would have waited for the press itself. The demo has no such sign-in, so no test saw it. They read on the press's own connection now (`withRecordRead`), as all other reads of a record do: a record's bookings (`booking-owner-usage.ts`), what a changed link does (`record-changes-read.ts`), what is suggested from it (`suggestStarts`, found by the reader) and the places in a tree (`link-change-gateway.ts`). Outside a press nothing differs.
 - **The reader of files would have ended by itself** when its database was away for a moment. It stays and tries again; the test takes the login away for twelve seconds, and is red without the cure.
-- **Two boxes ticked in one press were refused.** Several buttons are one set, and the page let only parts into a set. Now also acts that are open by their own names, and nothing else with them.
+- **Two boxes ticked in one press were refused.** Several buttons are one set, and the page let only parts into a set. Now also acts that are open by their own names; one member that is shut shuts the set.
 
 ## How it is made
 - **Trips:** the way of CALENDAR-SET-1, no second one: `STAFF_ACTS_OPENABLE` in the program and `staff_act_opened` in the database hold the same four names. Migration 0500 states that one function again with three names more; no table, login, right or grant.
@@ -45,7 +45,7 @@ The work plan at a place, sets of bookings with their times and links, the rule 
 An app is tried here as a caller with a key and no sign-in, and by the catalogue, where none of the three may be prepared or done by a program. A run through the door for apps was not made: that door is not open.
 
 ## Controls (`test/evidence/OPEN-FOUR-1.expected-red.json`)
-`of1-each-act-by-its-own-name`, `of1-a-new-button-of-a-part-stays-shut`, `of1-a-press-reads-on-its-own-connection`, `of1-the-reader-signs-in-as-itself`. All four red for their own reason and put back.
+`of1-each-act-by-its-own-name`, `of1-a-new-button-of-a-part-stays-shut`, `of1-a-press-reads-on-its-own-connection`, `of1-the-reader-signs-in-as-itself`, `of1-a-press-asks-for-suggestions-on-it-too`. All five red for their own reason and put back.
 Three older ones quote text that moved and point at it again: `calendar-set-opens-no-other-act`, `part-open-set-of-parts-alone`, `scanner-shares-account-with-worker`; run red and put back too.
 
 ## Gates
@@ -61,3 +61,9 @@ Node 22.24.0 (not the pinned 22.22.2) and PostgreSQL 16 in the sandbox, on packe
 - Migration 0500 states `staff_act_opened` whole: whoever adds a fifth name states it later, with these four.
 - With FILE-SEARCH-2 in one tree: in `staff-signin.md`, "A scan or a photo has no words yet" becomes "Scans and photos: see read-pictures.md".
 - The installer's table in `staff-signin.md` has a row for each yes; `openPapersHome` of 304 stands beside ours.
+- FILE-SEARCH-2 has a migration 0498 too: one of the two gets another number, and two controls name the file of ours.
+
+## The read
+`claude/review-OPEN-FOUR-1-1` at 02d378354e: ACCEPT, no musts, six shoulds, all taken after it: the fourth read above; a suggested link and a tree of records in the design of the trip test; the profile that has to be loaded first; `staff files` by itself looks at its account; the owner's own yes, sent by each who may not; two sentences here. The difference is read once more.
+
+`claude/review-OPEN-FOUR-1-2` at c4fdd199fb: ACCEPT, no musts, three small shoulds, taken after it (a comment, a control, this paragraph; no change of code). Run after the first read, 0 failed: the two new files, `link-start`, `-rights`, `-seen`, `-fill`, `batch-277-item-fills`, `change-link-button`, `choice-memory`, `choice-memory-rights`, both type checks. The cure of the tree was taken out by hand as well: the trip test is red without it.

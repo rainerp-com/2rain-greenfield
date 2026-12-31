@@ -69,6 +69,23 @@
           "expected": "it started"
         }
       ]
+    },
+    {
+      "name": "of1-a-press-asks-for-suggestions-on-it-too",
+      "claim": "What is suggested from a link that moves is asked on the press's own connection, so a signed-in person is not refused for waiting for it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    // that routes by release leaves the snapshot before it asks.\n    return withRecordRead(",
+      "replacement": "    // that routes by release leaves the snapshot before it asks.\n    return withTrustedRequestTransaction(",
+      "test": {
+        "files": ["test/postgres/staff-trip-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-trip-buttons.test.ts",
+          "name": "the three trip buttons, each opened by its own name, work in the real sign-in for who may, and for nobody else",
+          "expected": "Your app is not available"
+        }
+      ]
     }
   ]
 }

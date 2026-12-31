@@ -3193,96 +3193,93 @@ export class PostgresModuleRuntimeInterpreter
     );
     if (company !== null && !uuidPattern.test(company)) return [];
     const given = values;
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) => {
-        const storage = await this.#loadPinnedStorageTarget(client, request);
-        const entity = requiredEntity(
-          storage,
-          definition.effect.entity.targetId,
-        );
-        const contract = definition.inputContract?.systemInput;
-        const input: MutationInput = {
-          recordId: randomUUID(),
-          expectedRevision: null,
-          patch: {},
-          relations: links,
-          systemInput:
-            contract && company !== null ? { contract, value: company } : null,
-        };
-        const reads = this.#startReads(request, null);
-        return withModuleRuntimeRole(client, async () => {
-          const found: SuggestedStart[] = [];
-          for (const rule of proposedStarts(definition.inputContract)) {
-            const typed = given[rule.fieldId];
-            if (
-              relations[rule.fieldId] ||
-              (typed !== undefined && typed !== null && typed !== '')
-            )
-              continue;
-            // CHOICE-MEMORY-1: with what was proposed for the ones before it.
-            const before =
-              rule.remembers &&
-              (await rememberedFor(
-                client,
-                storage,
-                entity,
-                rule,
-                {
-                  values: {
-                    ...given,
-                    ...Object.fromEntries(
-                      found.map((one) => [one.fieldId, one.value]),
-                    ),
-                  },
-                  links: {
-                    ...links,
-                    ...Object.fromEntries(
-                      found.flatMap((one) =>
-                        one.link ? [[one.fieldId, String(one.value)]] : [],
-                      ),
-                    ),
-                  },
-                  ...(above && { above }),
-                },
-                company,
-                reads,
-                request.view,
-              ));
-            if (before) {
-              found.push({
-                fieldId: rule.fieldId,
-                value: before.value,
-                link: rule.linkTo !== undefined,
-                ...(before.told && { told: before.told }),
-              });
-              continue;
-            }
-            // Where nothing was chosen before, only what is but suggested.
-            if (!rule.suggest) continue;
-            const { value, basis } = await readPlaces(
+    // OPEN-FOUR-1: a link that moves inside a press asks here too: then on the
+    // press's connection, which holds the session of a signed-in person.
+    // Never inside a page's snapshot: it locks what it looks at. The gateway
+    // that routes by release leaves the snapshot before it asks.
+    return withRecordRead(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const entity = requiredEntity(storage, definition.effect.entity.targetId);
+      const contract = definition.inputContract?.systemInput;
+      const input: MutationInput = {
+        recordId: randomUUID(),
+        expectedRevision: null,
+        patch: {},
+        relations: links,
+        systemInput:
+          contract && company !== null ? { contract, value: company } : null,
+      };
+      const reads = this.#startReads(request, null);
+      return withModuleRuntimeRole(client, async () => {
+        const found: SuggestedStart[] = [];
+        for (const rule of proposedStarts(definition.inputContract)) {
+          const typed = given[rule.fieldId];
+          if (
+            relations[rule.fieldId] ||
+            (typed !== undefined && typed !== null && typed !== '')
+          )
+            continue;
+          // CHOICE-MEMORY-1: with what was proposed for the ones before it.
+          const before =
+            rule.remembers &&
+            (await rememberedFor(
               client,
               storage,
               entity,
               rule,
-              input,
-              links,
-              0,
+              {
+                values: {
+                  ...given,
+                  ...Object.fromEntries(
+                    found.map((one) => [one.fieldId, one.value]),
+                  ),
+                },
+                links: {
+                  ...links,
+                  ...Object.fromEntries(
+                    found.flatMap((one) =>
+                      one.link ? [[one.fieldId, String(one.value)]] : [],
+                    ),
+                  ),
+                },
+                ...(above && { above }),
+              },
+              company,
               reads,
-            );
-            if (value !== null && basis !== null)
-              found.push({
-                fieldId: rule.fieldId,
-                value,
-                link: rule.linkTo !== undefined,
-                from: basis,
-              });
+              request.view,
+            ));
+          if (before) {
+            found.push({
+              fieldId: rule.fieldId,
+              value: before.value,
+              link: rule.linkTo !== undefined,
+              ...(before.told && { told: before.told }),
+            });
+            continue;
           }
-          return found;
-        });
-      },
-    );
+          // Where nothing was chosen before, only what is but suggested.
+          if (!rule.suggest) continue;
+          const { value, basis } = await readPlaces(
+            client,
+            storage,
+            entity,
+            rule,
+            input,
+            links,
+            0,
+            reads,
+          );
+          if (value !== null && basis !== null)
+            found.push({
+              fieldId: rule.fieldId,
+              value,
+              link: rule.linkTo !== undefined,
+              from: basis,
+            });
+        }
+        return found;
+      });
+    });
   }
 
   /**
