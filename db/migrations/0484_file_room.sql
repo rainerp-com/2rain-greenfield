@@ -52,11 +52,6 @@ ALTER TABLE north_star_internal.file_room_server ENABLE ROW LEVEL SECURITY;
 ALTER TABLE north_star_internal.file_room_server FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON north_star_internal.file_room_server FROM PUBLIC;
 
-CREATE FUNCTION north_star_internal.file_room_usual() RETURNS bigint
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN EXISTS (SELECT FROM north_star_internal.file_room_server) THEN 107374182400 ELSE 2147483648 END
-$$;
-
 -- Whether more kinds of files than PDF, JPEG and PNG, files over 20 MiB and more than 100 MiB for a company are open
 -- (BATCH-303). Behind a real sign-in they wait for the installer's word `moreFiles` (0277); without one, as in the demo,
 -- there is nobody to wait for.
@@ -88,12 +83,17 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM jsonb_array_elements_text(kinds) WITH ORDINALITY x(k, n) WHERE k IN ('application/pdf', 'image/jpeg', 'image/png')), '[]') END
 $$;
 
--- What a company may keep and keeps, and the same of the whole server where its number is said. While `moreFiles` is
--- closed and nobody gave it a number, the 100 MiB of before.
+-- What a company may keep that nobody gave a number of its own: while `moreFiles` is closed the 100 MiB of before.
+CREATE FUNCTION north_star_internal.file_room_usual(t uuid, e uuid) RETURNS bigint
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN NOT north_star_internal.files_more_open(t, e) THEN 104857600
+    WHEN EXISTS (SELECT FROM north_star_internal.file_room_server) THEN 107374182400 ELSE 2147483648 END
+$$;
+
+-- What a company may keep and keeps, and the same of the whole server where its number is said.
 CREATE FUNCTION north_star_internal.file_rooms(t uuid, e uuid) RETURNS TABLE (most bigint, kept bigint)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(r.most_bytes, CASE WHEN north_star_internal.files_more_open(t, e) THEN north_star_internal.file_room_usual() ELSE 104857600 END),
-      coalesce(r.kept_bytes, 0)
+  SELECT coalesce(r.most_bytes, north_star_internal.file_room_usual(t, e)), coalesce(r.kept_bytes, 0)
     FROM (SELECT) alone LEFT JOIN platform.file_room r ON (r.tenant_id, r.environment_id) = (t, e)
   UNION ALL
   SELECT s.most_bytes, (SELECT coalesce(sum(r.kept_bytes), 0)::bigint FROM platform.file_room r)
@@ -238,7 +238,7 @@ $b$  tenant_cap CONSTANT bigint := 419430400;   -- 400 MiB: every stage of every
     EXECUTE replace(said, one.was, one.becomes); END LOOP;
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO said FROM pg_catalog.pg_proc p
    WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
-     AND p.prosrc ~ '104857600' AND p.proname <> 'file_rooms';
+     AND p.prosrc ~ '104857600' AND p.proname <> 'file_room_usual';
   IF said IS NOT NULL THEN
     RAISE EXCEPTION 'FILE-ROOM-1: ask north_star_internal.file_room_left instead of the old number in %', said; END IF; END $$;
 
@@ -304,7 +304,7 @@ RETURNS bytea LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
    WHERE (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (t, e, scope, hash) AND at >= 0 AND size > 0
 $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.file_room_usual(), north_star_internal.file_rooms(uuid,uuid),
+REVOKE ALL ON FUNCTION north_star_internal.file_room_usual(uuid,uuid), north_star_internal.file_rooms(uuid,uuid),
   north_star_internal.file_bytes_gone(), north_star_internal.file_room_left(uuid,uuid),
   north_star_internal.files_more_open(uuid,uuid), platform.document_more_files_open(), north_star_internal.files_more_wait(),
   north_star_internal.files_taken_kinds(uuid,uuid,jsonb),
