@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/company-query.test.ts",
           "name": "a query that waits for its yes is tried with what it alone reads of the engines",
-          "expected": "Cannot read properties of undefined"
+          "expected": "Cannot destructure property 'ofTypeId'"
         }
       ]
     }

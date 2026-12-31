@@ -19,7 +19,7 @@ Before a company says yes to a query of its own, it can press "Try it", and whoe
 ## Gates (this sandbox: PostgreSQL 16, Node 22.22.2)
 - PostgreSQL: `company-query` 11 (one new: a draft over rows and a figure that nothing live uses gives both; a person without the right to its cost is refused; a live query on the same page answers; nothing of the draft stays), `company-query-own`, `company-query-clicks`, `workflow-company-query`: none failed.
 - The made-up engine now finds what it is asked in the view, as the engines of the platform do, so the older cases prove QUERY-FIGURES-1 on PostgreSQL too.
-- Unit: `company-query-design`, `company-query` 27. Both type checks, eslint, prettier, `regen-shared`: clean. Not run: the whole suites.
+- Unit: `company-query-design`, `company-query` 27; architecture: `request-runtime-view-boundary`, `logic-block-authority`, `refusal-words`, `general-blocks`; none failed. Both type checks, eslint, prettier, `regen-shared`: clean. Not run: the whole suites.
 
 ## Not covered
 A trial works out the engines of the whole design once for each draft that is read; it was not measured on a very large design.
