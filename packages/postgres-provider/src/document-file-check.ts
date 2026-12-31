@@ -91,7 +91,8 @@ const ENDINGS: Readonly<Record<string, readonly string[]>> = {
 /**
  * Refuses a name whose ending is not that of the content: the ending chooses
  * the program that opens a file, so a text called .hta is a program. No ending,
- * or one of figures alone ("Rev 2.3"), is no program's. Windows leaves out dots
+ * one of figures alone ("Rev 2.3") or with room in it ("Mr. Smith") is no
+ * program's. Windows leaves out dots
  * and spaces at the end, and signs that do not show are left out here.
  */
 export function checkFileName(
@@ -101,8 +102,8 @@ export function checkFileName(
   const bare = (fileName ?? '')
     .replace(/[\p{Cc}\p{Cf}]/gu, '')
     .replace(/[\s.]+$/u, '');
-  const ending = /\.([^.]*)$/u.exec(bare)?.[1]?.trim().toLowerCase();
-  if (ending === undefined || /^\d+$/u.test(ending)) return;
+  const ending = /\.([^.]*)$/u.exec(bare)?.[1]?.toLowerCase();
+  if (ending === undefined || /^\d+$|\s/u.test(ending)) return;
   if (!ENDINGS[contentType]?.includes(ending))
     throw new FileCheckRefusal('wrongName');
 }

@@ -695,7 +695,7 @@ test('the ending of a name must fit what the file holds', async () => {
     ...['x.hta\u200b', 'x.\u202ehta'],
   ])
     await assert.rejects(text(name), refusedAs('wrongName'), name);
-  for (const name of ['notes', 'Rev 2.3', 'a.TXT', 'a.b.log', 'read.md'])
+  for (const name of ['notes', 'Rev 2.3', 'a.TXT', 'a.b.log', 'Mr. Smith'])
     assert.equal(await text(name), 'text/plain', name);
   await assert.rejects(office(word(), 'a.docm'), refusedAs('wrongName'));
   checkFileName('scan.PDF', 'application/pdf');
@@ -712,6 +712,15 @@ test('a Word or Excel file that reads in two ways is refused', async () => {
       links: `<Relationship Id="x" Type="${OFFICE}/attachedTemplate" Target="https://example.com/a.dotm" TargetMode="External" ${more}/>`,
     });
   const wide = Buffer.from('\ufeff<w:document/>', 'utf16le');
+  const links = (relationship: string, encoding: 'utf8' | 'utf16le') => ({
+    name: 'word/_rels/settings.xml.rels',
+    data: Buffer.from(
+      `<Relationships>${relationship}</Relationships>`,
+      encoding,
+    ),
+  });
+  const away = outside('attachedTemplate', 'https://example.com/a.dotm');
+  const inner = field('SET a 1');
   const w = (xmlns: string, body: string) =>
     word({ body: `<w:r ${xmlns}>${body}</w:r>` });
   const begin = '<w:fldChar w:fldCharType="begin"/>';
@@ -798,6 +807,65 @@ test('a Word or Excel file that reads in two ways is refused', async () => {
       'link',
       word({ body: field(' HYPERLINK \\o "words" "ms-msdt:/id"') }),
     ],
+    [
+      'links in UTF-16 without its mark',
+      'hidden',
+      word({ extra: [links(away, 'utf16le')] }),
+    ],
+    [
+      'the same links in UTF-8',
+      'outsideTemplate',
+      word({ extra: [links(away, 'utf8')] }),
+    ],
+    [
+      'something inside the words of a field',
+      'hidden',
+      word({ body: field('D<x:skip>q</x:skip>DEAUTO c:') }),
+    ],
+    [
+      'left out words after a field inside',
+      'hidden',
+      w(
+        '',
+        `${begin}${inner}<x:skip><w:instrText>q</w:instrText></x:skip>${bang}${end}`,
+      ),
+    ],
+    [
+      'an address after a field inside',
+      'link',
+      w(
+        '',
+        `${begin}<w:instrText>HYPERLINK </w:instrText>${inner}<w:instrText>"ms-msdt:/id"</w:instrText>${end}`,
+      ),
+    ],
+    [
+      'a word around a field inside',
+      'programInside',
+      w(
+        '',
+        `${begin}<w:instrText>D</w:instrText>${inner}<w:instrText>DEAUTO c:</w:instrText>${end}`,
+      ),
+    ],
+    [
+      'one backslash before an address',
+      'link',
+      word({ body: field(' HYPERLINK "\\ms-msdt:/id"') }),
+    ],
+    [
+      'a mode that is none',
+      'damaged',
+      word({ links: outside('image', 'x').replace('External', 'Extern') }),
+    ],
+    [
+      'a type with something after it',
+      'programInside',
+      word({
+        types: `<Override PartName="/word/a.dat" ContentType="${DOCX}.header+xml; a=b"/>`,
+        extra: [
+          { name: 'word/a.dat', data: `<w:hdr>${field('DDE x')}</w:hdr>` },
+        ],
+      }),
+    ],
     ['a page inside', 'programInside', chunk('text/html', '<p>x</p>')],
     ['a saved page inside', 'programInside', chunk('message/rfc822', 'x')],
     ['an RTF inside', 'programInside', chunk('application/rtf', '\n{\\rtf1}')],
@@ -835,8 +903,19 @@ test('a Word or Excel file that reads in two ways is refused', async () => {
           field(
             ' HYPERLINK "https://example.com" \\o "Note: see hidden part"',
           ) +
-          field(' HYPERLINK \\l "part: one"'),
-        extra: [{ name: 'customXml/item1.xml', data: wide }],
+          field(' HYPERLINK \\l "part: one"') +
+          field(' HYPERLINK "https://example.com" \\o "say \\"hi\\" note: x"') +
+          // A field in a field, and what it gives: page 3 of a counted list.
+          `${begin}<w:instrText>IF </w:instrText>${inner}<w:instrText> = 1 "a" "b"</w:instrText><w:fldChar w:fldCharType="separate"/><mc:AlternateContent><mc:Choice>${field(' PAGE ')}</mc:Choice></mc:AlternateContent>${end}`,
+        types:
+          '<Override PartName="/word/media/logo.svg" ContentType="image/svg+xml"/>',
+        extra: [
+          { name: 'customXml/item1.xml', data: wide },
+          {
+            name: 'word/media/logo.svg',
+            data: '<?xml version="1.0"?><!DOCTYPE svg PUBLIC "a" "b"><svg/>',
+          },
+        ],
       }),
     ),
     DOCX,
@@ -858,9 +937,20 @@ test('a PDF whose trailer or start stands where only some programs look is refus
       'latin1',
     );
   };
+  // The start is right, and the older table it names stands in the picture.
+  const older = (room: string) =>
+    pdf(
+      {
+        ...PLAIN,
+        4: stream('', `\nxref\n0 0\ntrailer${room}<</Encrypt 9 0 R>>\n`),
+      },
+      { trailer: '/Prev 200' },
+    );
   const inPicture = pdf({ ...PLAIN, 4: stream('', '\nxref\n0 0\n') });
   const start = inPicture.indexOf('xref\n0 0');
   await Promise.all([
+    refuses(older(' '.repeat(1_100)), 'hidden', 'older, far away'),
+    refuses(older(`%${'x'.repeat(5_000)}\n`), 'hidden', 'older, a comment'),
     refuses(locked(' '.repeat(1_100)), 'hidden', 'far away'),
     refuses(locked(`%${'x'.repeat(5_000)}\n`), 'hidden', 'behind a comment'),
     refuses(

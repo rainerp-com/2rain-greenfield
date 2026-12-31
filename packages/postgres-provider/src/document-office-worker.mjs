@@ -138,6 +138,7 @@ function once({ attributes }) {
 function contentTypes(zip) {
   const xml = zipText(zip, '[Content_Types].xml');
   if (xml === null) refuse('notOffice');
+  plainXml(zipBytes(zip, '[Content_Types].xml'));
   const byName = new Map();
   const byEnding = new Map();
   const put = (map, key, type) => {
@@ -188,6 +189,7 @@ function mainKind(zip, typeOf) {
 function checkPart(zip, name, type, inside) {
   const bytes = zipBytes(zip, name);
   if (/\.rels$/iu.test(name) || type === RELS) {
+    plainXml(bytes);
     checkLinks(zipText(zip, name));
     return;
   }
@@ -206,8 +208,9 @@ function checkPart(zip, name, type, inside) {
   // Only what a company's own program put beside the text may be written so.
   if (/^customXml\//iu.test(name) && !/officedocument\.\w+ml/iu.test(type))
     return;
-  if (!/\.xml$/iu.test(name) && !/xml$/iu.test(type)) return;
-  plainXml(bytes);
+  if (!/\.xml$/iu.test(name) && !/xml\s*(?:;|$)/iu.test(type)) return;
+  // Drawing programs begin a drawing with the name of its kind.
+  plainXml(bytes, /^image\/svg\+xml/iu.test(type));
   if (/instrText|fldSimple/u.test(bytes.toString('latin1')))
     checkFields(zipText(zip, name));
   // DDE: "ask another program", which starts it.
@@ -222,14 +225,14 @@ function checkPart(zip, name, type, inside) {
 }
 
 /** In another writing, or with words of its own, a part says what is not seen. */
-function plainXml(bytes) {
+function plainXml(bytes, drawing = false) {
   const written = /^[^>]*?encoding\s*=\s*["']([^"']+)/iu.exec(
     bytes.toString('latin1', 0, 256),
   )?.[1];
   if (
     !isUtf8(bytes) ||
     bytes.includes(0) ||
-    bytes.includes('<!DOCTYPE') ||
+    (!drawing && bytes.includes('<!DOCTYPE')) ||
     (written && !/^(?:utf-?8|us-ascii)$/iu.test(written))
   )
     refuse('hidden');
@@ -249,7 +252,9 @@ function checkLinks(xml) {
       const type = attrs.Type ?? '';
       if (MACROS.test(type)) refuse('macros');
       if (PROGRAMS.test(type)) refuse('programInside');
-      if (!/^external$/iu.test(attrs.TargetMode ?? '')) return;
+      const mode = (attrs.TargetMode ?? 'Internal').toLowerCase();
+      if (mode === 'internal') return;
+      if (mode !== 'external') refuse('damaged');
       if (/\/hyperlink$/u.test(type)) {
         if (!isPlainLink(attrs.Target ?? '')) refuse('link');
         // Excel asks before it reads figures from another workbook. All else
@@ -272,15 +277,15 @@ function checkFields(xml) {
   const prefixOf = (tag) => (tag.includes(':') ? tag.split(':')[0] : '');
   const spaces = new Map();
   const open = [];
+  /** Fields inside fields: each has its own words until its result begins. */
+  const fields = [];
   let prefix = null;
-  let words = '';
   let taking = false;
   let count = 0;
-  /** When the words of a field began; null when none is being read. */
-  let since = null;
-  const settle = () => {
-    checkField(words);
-    words = '';
+  const settle = ({ words }) => {
+    // What a field inside gives may be nothing, or stand between two words.
+    checkField(words.join(''));
+    if (words.length > 1) checkField(words.join(' '));
   };
   walkXml(
     xml,
@@ -293,26 +298,35 @@ function checkFields(xml) {
           if (!spaces.has(of)) spaces.set(of, new Set());
           spaces.get(of).add(value);
         }
+      // Whatever stands inside the words Word may read, or leave out.
+      if (taking) refuse('hidden');
       if (FIELD.has(tag)) {
+        const since = fields.find((field) => field.reading)?.at ?? Infinity;
         once(raw);
         prefix ??= own;
         if (
           own !== prefix ||
-          (since !== null &&
-            open.some((one) => one.at > since && one.prefix !== own))
+          open.some((one) => one.at > since && one.prefix !== own)
         )
           refuse('hidden');
       }
       open.push({ prefix: own, at: count });
       if (tag === 'instrText') taking = true;
-      if (tag === 'fldSimple') {
-        settle();
-        words = attrs.instr ?? '';
-        settle();
-      }
+      if (tag === 'instrText' && !fields.length)
+        fields.push({ words: [''], at: count, reading: true });
+      if (tag === 'fldSimple') settle({ words: [attrs.instr ?? ''] });
       if (tag === 'fldChar') {
-        settle();
-        since = attrs.fldCharType === 'begin' ? count : null;
+        const kind = attrs.fldCharType;
+        if (kind === 'begin')
+          fields.push({ words: [''], at: count, reading: true });
+        else if (kind === 'separate') {
+          const field = fields.at(-1);
+          if (field) field.reading = false;
+        } else {
+          const field = fields.pop();
+          if (field) settle(field);
+          fields.at(-1)?.words.push('');
+        }
       }
     },
     (tag) => {
@@ -320,10 +334,10 @@ function checkFields(xml) {
       if (tag === 'instrText') taking = false;
     },
     (text) => {
-      if (taking) words += text;
+      if (taking) fields.at(-1).words[fields.at(-1).words.length - 1] += text;
     },
   );
-  settle();
+  fields.forEach(settle);
   if ((spaces.get(prefix)?.size ?? 0) > 1) refuse('hidden');
 }
 
@@ -341,12 +355,16 @@ function checkField(words) {
   for (const [, quoted, bare] of words
     .replace(/^\s*[a-z]+/iu, '')
     .replace(/[\u201c-\u201f]/gu, '"')
-    .matchAll(/"([^"]*)"?|([^\s"]+)/gu)) {
+    .matchAll(/"((?:[^"\\]|\\.)*)"?|([^\s"]+)/gsu)) {
     // \l a place in the page, \o words to show, \t a window: no address.
     if (bare !== undefined && /^\\[a-z]$/iu.test(bare))
       beside = /[lot]/iu.test(bare);
     else {
-      if (!beside && !isPlainLink(quoted ?? bare)) refuse('link');
+      const address = quoted ?? bare;
+      // Word takes one backslash away, and reads two as one.
+      const read = address.replace(/\\(.)/gsu, '$1');
+      if (!beside && !(isPlainLink(address) && isPlainLink(read)))
+        refuse('link');
       beside = false;
     }
   }

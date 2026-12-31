@@ -1,6 +1,6 @@
 # FILE-TYPES-1 — which files are taken
 
-Status: BUILT, read once (REVISE at `e49fad04ae`), the five musts and the shoulds cured; that difference is to be read. The second half of FILE-ROOM-1 (its part C), which takes this in and is read with it.
+Status: BUILT, read twice (REVISE at `e49fad04ae` and `340c7286e8`), all musts and shoulds cured; the last difference is to be read. The second half of FILE-ROOM-1 (its part C), which takes this in and is read with it.
 CI tier: pending
 Branch `packet/FILE-TYPES-1` from `e97877a200` (FILE-ROOM-1), with `b3661a3fc1` (FILE-SEARCH-1) for the ZIP reader and the closed worker.
 
@@ -56,10 +56,10 @@ Refused as before: scripts, start actions, `AA`, Launch, other files, files insi
 Tried by hand and taken: PDFs of Chromium, LibreOffice and ReportLab, Word and Excel files of LibreOffice, python-docx and openpyxl. Not tried, for none is here: files of Word, Excel and Acrobat themselves.
 
 ## Controls
-`test/unit/file-check.test.ts`, 16 tests. Each danger in a PDF is tried open, packed, in an older version and packed in an older version. Taken out one at a time, each turned its own tests red: every object seen; all versions kept; asked again at the end; nothing between packed objects; small letters in `#4a`; the ZIP's two names; fetched from outside. The cases of the read were run against the code before the cure: each passed there, but for a part of "0 bytes", which its checksum refused already. Two controls of DOCS-1 name the new place of the same limits.
+`test/unit/file-check.test.ts`, 16 tests. Each danger in a PDF is tried open, packed, in an older version and packed in an older version. Each hole that a read named has its own case. Taken out one at a time, each turned its own tests red: every object seen; all versions kept; asked again at the end; nothing between packed objects; small letters in `#4a`; the ZIP's two names; fetched from outside. The cases of the read were run against the code before the cure: each passed there, but for a part of "0 bytes", which its checksum refused already. Two controls of DOCS-1 name the new place of the same limits.
 
 ## Not covered
-- A DDE field that is put together from other fields at the moment it opens. Word has DDE off since 2017.
+- A field whose kind or address is made by a field inside it at the moment it opens. Word has DDE off since 2017.
 - Links beside the file (`..\x.exe`), and data connections of Excel, which asks first.
 - What stands between the list and the first object of a packed stream.
 - A CSV cell that begins with `=`: it is kept as written, and Excel asks.
@@ -69,6 +69,7 @@ Tried by hand and taken: PDFs of Chromium, LibreOffice and ReportLab, Word and E
 1. A link to a file on somebody's own computer refuses the whole file, with a sentence that says so.
 2. A form without a program is taken.
 3. A Word file made from a company's own template is refused: save it as PDF, or set its template to Normal.
+4. A Word file with a picture that is fetched from a web page, as text pasted from one often has, is refused with the cure.
 
 ## What a person can do now
 Add the manual that a maker sends as PDF, with its links and scans. Once FILE-ROOM-1 is in: also a Word or Excel file. Try it: write a page in LibreOffice with a link, save it as PDF, add it to any record.
