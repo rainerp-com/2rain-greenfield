@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3300;
+const CLASSIFIED = 3301;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -903,6 +903,7 @@ const PINNED_UNCLASSIFIED = [
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'signed-terms-decide-at-the-migration', // UPDATE backfill (0390 approved_changes; runs once, nothing later rewrites it)
   'supplier-return-grant-row-implied', // INSERT seed (0234 capability_engine_grants; no later migration rewrites the row)
+  'sy1-finished-goods-stay-a-persons', // DO-block text (0499 puts it into standing_act_never; nothing later restates it); read by hand, and run red
   'sy1-the-grant-names-its-use', // DO-block text (0499 puts it into the guard of the inventory grants; nothing later restates it); read by hand, and run red
   't1-rights-no-wider', // INSERT seed (0296 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)

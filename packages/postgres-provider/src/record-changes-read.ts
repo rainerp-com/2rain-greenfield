@@ -43,6 +43,7 @@ import {
 } from '../../canonical-model/src/change-history.js';
 import {
   trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -78,6 +79,7 @@ import {
   recordLabelFields,
   UNOPENABLE_RECORD,
 } from './record-labels.js';
+import { notesFor, readsCounted, resultsOf } from './standing-yes-told.js';
 import { readPressHistory, type PressTelling } from './press-history.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { consentDigest } from './signature-receipt.js';
@@ -1112,6 +1114,8 @@ function recordChangesReads(options: ChangesReadOptions) {
           elsewhere: new Map<string, string>(),
           zone: 'UTC',
           older: false,
+          alone: [] as StandingYesTold[],
+          said: new Map<string, ImmutableJsonValue>(),
         }
       : await withTrustedRequestRead(pool, context, async (client) => {
           // In the order they were stored, one record at a time: `recorded_at`
@@ -1185,31 +1189,14 @@ function recordChangesReads(options: ChangesReadOptions) {
               )
             ).rows.map(({ id, name, alone }) => [id, { name, alone }] as const),
           );
-          const alone = new Map(
-            (
-              await client.query<StandingYesTold>(
-                'SELECT * FROM platform.standing_yes_told($1)',
-                [shownRows.map(({ id }) => id)],
-              )
-            ).rows.map((one) => {
-              const row = shownRows.find(({ id }) => id === one.document_id)!;
-              const seen =
-                row.recordId === recordId
-                  ? page
-                  : kinds
-                      .find(({ type }) => type.entityId === row.entityId)
-                      ?.rows.get(row.recordId);
-              return [
-                one.document_id,
-                standingYesWords(
-                  one,
-                  zone,
-                  // As the list of what waits: only who reads the field is told.
-                  one.measure_field === null ||
-                    Object.hasOwn(seen?.values ?? {}, one.measure_field),
-                ),
-              ];
-            }),
+          const { rows: alone } = await client.query<StandingYesTold>(
+            'SELECT * FROM platform.standing_yes_told($1)',
+            [shownRows.map(({ id }) => id)],
+          );
+          const said = await resultsOf(
+            client,
+            view,
+            alone.map((one) => one.document_id),
           );
           const documents = shownRows.map((row): ChangeDocument => {
             const type = types.find((one) => one.entityId === row.entityId)!;
@@ -1225,7 +1212,6 @@ function recordChangesReads(options: ChangesReadOptions) {
               ...(posting && { posting }),
               ...(told.has(row.id) && { press: told.get(row.id)! }),
               ...(apps.has(row.id) && { app: apps.get(row.id)! }),
-              ...(alone.has(row.id) && { standing: alone.get(row.id)! }),
             };
           });
           const older = rows.length > limit;
@@ -1240,10 +1226,44 @@ function recordChangesReads(options: ChangesReadOptions) {
             elsewhere,
             zone,
             older,
+            alone,
+            said,
           };
         });
 
-    const { documents, starts, names } = found;
+    const { starts, names } = found;
+    // STANDING-YES-1: as in the list of what waits, a figure is told to who reads
+    // the field it stands in, of this record or of a line that was billed or moved.
+    const standing = new Map<string, string>();
+    for (const one of found.alone) {
+      const row = found.documents.find(({ id }) => id === one.document_id)!;
+      const seen =
+        row.recordId === recordId
+          ? page
+          : kinds
+              .find(({ type }) => type.entityId === row.entityId)
+              ?.rows.get(row.recordId);
+      standing.set(
+        one.document_id,
+        standingYesWords(
+          one,
+          found.zone,
+          one.counted_type === row.entityId
+            ? one.counted_field !== null &&
+                Object.hasOwn(seen?.values ?? {}, one.counted_field)
+            : await readsCounted(queryGateway, view, company, one),
+          await notesFor(
+            queryGateway,
+            view,
+            company,
+            found.said.get(one.document_id),
+          ),
+        ),
+      );
+    }
+    const documents = found.documents.map((one) =>
+      standing.has(one.id) ? { ...one, standing: standing.get(one.id)! } : one,
+    );
     if (found.elsewhere.size) {
       const companies = await module((client) =>
         companyNames(client, storage, [...found.elsewhere.values()]),

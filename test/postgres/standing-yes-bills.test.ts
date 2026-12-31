@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NS } from '../agent/agent-world.js';
+import { actedByButton } from '../../packages/postgres-provider/src/program-app-did.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
 import { standingOver, type YesTerms } from '../helpers/standing-yes-world.js';
 import {
   BILL,
@@ -15,12 +16,36 @@ import {
   releaseOf,
   timeBillingAuthored,
 } from '../helpers/time-billing-fixture.js';
-import { TIME, timeBillingWorld } from '../helpers/time-billing-world.js';
+import {
+  field,
+  TIME,
+  timeBillingWorld,
+} from '../helpers/time-billing-world.js';
 import { deskOver } from '../helpers/workflow-flow-desk.js';
 import { J, NUDGE, nudgesFor } from '../helpers/workflow-prepared-world.js';
 
 const HOURS = `${NS}:operation.${TIME(JOB)}`;
 const LINES = `${NS}:operation.${JOB}_customer_bill_generate`;
+const HISTORY = {
+  kind: 'declareChangeHistory',
+  entity: `${NS}:entity.${JOB}`,
+  show: true,
+};
+/** Reads the jobs, and has no right to a bill. */
+const DESK_RIGHTS = [
+  ['jobs', 'read'],
+  ['jobs_lines', 'read'],
+] as const;
+const DESK = {
+  kind: 'saveStaffRole',
+  role: {
+    roleKey: 'desk',
+    label: 'Desk',
+    applicationPermissions: DESK_RIGHTS.map(
+      ([type, act]) => `${NS}:permission.custom_${type}_${act}`,
+    ),
+  },
+};
 /** “Up to 100.00 each, and 150.00 and 5 a day.” */
 const DRAFTS: YesTerms = {
   most_count: 5,
@@ -34,7 +59,7 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
   const designOf = (before: readonly unknown[] = []) =>
     timeBillingAuthored(
       undefined,
-      [NUDGE, ...before].map((change) => () => change),
+      [NUDGE, HISTORY, DESK, ...before].map((change) => () => change),
     );
   const release = releaseOf(designOf().authored);
   const s = await timeBillingWorld('standing-yes-bills', release);
@@ -115,6 +140,80 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
       more.seen.why!,
       /^CAD 160\.00 that day would be above 150\.00/u,
     );
+
+    // What a draft came to is told to who reads the lines of bills, and to nobody else.
+    const told = (recordId: string) => (_: unknown, view: never) =>
+      runtime
+        .recordChanges(view, COMPANY, {
+          entityId: `${NS}:entity.${JOB}`,
+          recordId,
+        })
+        .then(J);
+    const reader = await y.person('desk', DESK_RIGHTS as never, 'desk');
+    const whole = await y.as('manager', told(job) as never);
+    assert.match(
+      String(whole),
+      /CAD 100\.00 each, and CAD 150\.00 and 5 a day\. This one: CAD 80\.00/u,
+    );
+    const less = String(await reader(told(job) as never));
+    assert.match(less, /by itself, under the standing yes/u);
+    assert.match(less, /an amount that you may not read/u);
+    assert.doesNotMatch(less, /80\.00|45\.00|100\.00|150\.00/u);
+    assert.match(
+      String(
+        await y.as('manager', (answers, view) =>
+          answers.whyAsked(view, waits.at),
+        ),
+      ),
+      /^CAD 160\.00 is above 100\.00/u,
+    );
+
+    const undone = await y.as('manager', (_, view) =>
+      Promise.resolve(actedByButton(view, { operation: HOURS })!('“Kiln”')),
+    );
+    assert.match(
+      undone,
+      /^It put lines of “Kiln” on the draft of a bill\. Undo does not take them off/u,
+    );
+
+    // A line at nothing is left out, and history says so beside what was billed.
+    await y.signed(LINES, { ...DRAFTS, most_count: 20, most_day: 90_000 });
+    const lined = async (name: string, charge: string) => {
+      const at = await s.job(name);
+      await s.made(
+        `${JOB}_lines`,
+        {
+          line_number: '2',
+          description: 'Gasket',
+          quantity: '1',
+          charge,
+        },
+        { parent: at, product: s.product },
+      );
+      return at;
+    };
+    const partly = await lined('Partly', '0');
+    const left = await done('lines', partly);
+    assert.equal(left.seen?.state, 'done', J(left.seen));
+    assert.equal(left.seen.figure, '4500');
+    assert.match(
+      String(await y.as('manager', told(partly) as never)),
+      /The act said of it: .*was not billed/u,
+    );
+    // What no yes stands for: a line below nothing, and a draft in another currency.
+    const drafts = await bills();
+    const below = await done('lines', await lined('Below', '-5'));
+    assert.equal(below.seen?.state, 'waits', J(below.seen));
+    const abroad = await s.job('Abroad');
+    await s.invoke(`${JOB}_update`, {
+      recordId: abroad,
+      expectedRevision: await s.revisionOf(JOB, abroad),
+      patch: { [field(`${JOB}_currency`)]: 'USD' },
+    });
+    const other = await done('lines', abroad);
+    assert.equal(other.seen?.state, 'waits', J(other.seen));
+    assert.equal(other.seen.why, 'Its amount is in another currency.');
+    assert.equal(await bills(), drafts, 'a draft stayed');
   } finally {
     await y.close();
   }

@@ -9,7 +9,9 @@ export interface StandingYesTold {
   readonly holder: string;
   readonly signed_at: Date;
   readonly measure: string;
-  readonly measure_field: string | null;
+  /** Of which type and field its figure is; null: nothing is counted by one. */
+  readonly counted_type: string | null;
+  readonly counted_field: string | null;
   readonly called_in: string | null;
   readonly most_count: number;
   readonly most_one: string | null;
@@ -48,6 +50,8 @@ export function standingYesWords(
   told: StandingYesTold,
   zone: string,
   readsFigure: boolean,
+  /** What the act itself had to say of its work, as this reader may read it. */
+  notes: readonly string[] = [],
 ): string {
   const { called_in, day_n, day_sum, figure, holder, most_count, program } =
     told;
@@ -63,5 +67,5 @@ export function standingYesWords(
     told.most_one === null || told.most_day === null || !readsFigure
       ? `${String(most_count)} a day${told.most_one === null || told.most_day === null ? '' : ', and up to an amount that you may not read'}. This was number ${String(day_n)} of that day.`
       : `${some(told.most_one)} each, and ${some(told.most_day)} and ${String(most_count)} a day. This one: ${some(figure)}. That day so far: ${some(day_sum)}, ${String(day_n)} in all.`;
-  return `Done by the program “${program}” by itself, under the standing yes that ${holder} signed on ${day}: up to ${limits} Nobody read this one before it was done. ${holder} answers for the standing yes.`;
+  return `Done by the program “${program}” by itself, under the standing yes that ${holder} signed on ${day}: up to ${limits} Nobody read this one before it was done. ${holder} answers for the standing yes.${notes.length ? ` The act said of it: ${notes.join(' ')}` : ''}`;
 }

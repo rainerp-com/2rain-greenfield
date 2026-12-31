@@ -342,14 +342,17 @@ export async function standingOver(
     viewOf: (who: { readonly context: typeof owner.context }) =>
       desk.gateway.loadView(who.context),
     /** The form of “Let a program do something by itself”, as an owner opens it. */
-    form: async () =>
+    form: async (
+      given: Readonly<Record<string, string>> = {},
+      filled = false,
+    ) =>
       standingYesEngines({ pool: runtimePool, signable: host.signable })
         .find(({ kind }) => kind === 'letProgramAct')!
         .read(
           await desk.gateway.loadView(owner.context),
           { company: COMPANY, rowId: null } as never,
-          {},
-          { filled: false } as never,
+          given,
+          { filled } as never,
         ),
     asOwner,
     prepare,

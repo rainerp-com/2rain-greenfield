@@ -230,7 +230,7 @@ test(
               const unit = await done(other.proposal);
               assert.match(
                 String(unit?.why),
-                /counted in another unit/u,
+                /^It moves goods that are counted in EA, and the standing yes is for KG\.$/u,
                 J(unit),
               );
               await y.signed(RECEIVE, terms);

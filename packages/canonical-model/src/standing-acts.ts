@@ -105,7 +105,7 @@ const stockOf = (operation: Row): 'goods' | 'slip' | null => {
   const posting = operation.documentPosting;
   return isRow(posting) &&
     GOODS.has(posting.effect) &&
-    !('gathered' in posting) &&
+    !('gathers' in posting) &&
     !('stockBinding' in operation)
     ? 'goods'
     : null;

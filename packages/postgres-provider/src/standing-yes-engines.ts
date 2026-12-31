@@ -74,6 +74,10 @@ interface Offer {
         readonly worksWith: string | null;
       }[]
     | null;
+  /** What an owner has to know of it before they sign. */
+  readonly beside: string | null;
+  /** Of an act that moves goods: the units there are goods in. */
+  readonly units: readonly string[] | null;
 }
 interface Asker {
   readonly asker: string;
@@ -308,6 +312,7 @@ export function standingYesEngines({
   const termsOf = (
     act: StandingAct,
     mayFill: NonNullable<Offer['fields']>,
+    units: readonly string[],
     given: StepAnswers,
   ):
     | {
@@ -361,8 +366,10 @@ export function standingYesEngines({
     if (goods && !unit)
       return wrong(
         'unit',
-        'Say the unit the goods are counted in, as it stands on the item. Goods in another unit wait for a person.',
+        'Choose the unit the goods are counted in. Goods in another unit wait for a person.',
       );
+    if (goods && !units.includes(unit))
+      return wrong('unit', 'Choose a unit from the list.');
     if (!goods && unit)
       return wrong('unit', 'Only goods are counted in a unit.');
     const currency =
@@ -496,7 +503,7 @@ export function standingYesEngines({
           },
         };
         const filledIn = chosen
-          ? termsOf(chosen.act, mayFill, given)
+          ? termsOf(chosen.act, mayFill, chosen.offer.units ?? [], given)
           : { at: 'what', says: 'Choose the program and what it may do.' };
         if (!filled || !chosen || 'says' in filledIn)
           return {
@@ -515,6 +522,10 @@ export function standingYesEngines({
                 label,
               })),
               currency: CURRENCIES.map((id) => ({ id, label: id })),
+              unit: (chosen?.offer.units ?? []).map((id) => ({
+                id,
+                label: id,
+              })),
               fields: mayFill
                 .filter(({ amount, id }) => !amount || id === given.amount)
                 .map((one) => ({ id: one.id, label: withUse(one) })),
@@ -545,9 +556,11 @@ export function standingYesEngines({
               ['Up to', upTo],
               [
                 'It may be dated',
-                terms.days_back
-                  ? `Today, or up to ${String(terms.days_back)} days back`
-                  : undefined,
+                terms.measure !== 'quantity'
+                  ? undefined
+                  : terms.days_back
+                    ? `Today, or up to ${String(terms.days_back)} days back`
+                    : 'Today only',
               ],
               ['It fills in only', reads.fields],
               ['What that sets off', offer.opens],
@@ -579,6 +592,7 @@ export function standingYesEngines({
                     'What the lines come to that it makes is counted. It is a draft: a person issues it.',
                   ]
                 : []),
+              ...(offer.beside ? [offer.beside] : []),
               'A limit for one does not stop many small ones; only the sum of the day does.',
               ...(terms.measure === 'field' && act.kind !== 'make'
                 ? [

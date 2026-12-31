@@ -4,6 +4,7 @@ import { deadlockRetryNotice, withManyReads } from './request-context.js';
 import { whoAnswers } from './who-answers.js';
 import { whoActs } from '../../runtime/src/request-context.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { withWarnings } from '../../runtime/src/review-warnings.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -723,7 +724,7 @@ export class DocumentStockExecutor {
           )
       )?.amount ?? '0';
     const giving = await this.#givingWay(request, binding, image);
-    // LOT-TRACE-1: a marked place refuses nothing, so whoever takes is told.
+    // LOT-TRACE-1: a marked place refuses nothing, so whoever takes reads it.
     const markedPlaces =
       binding.block.effect === 'issue' || binding.block.effect === 'sendBack'
         ? await withRecordWrite(this.service.pool, request.context, (client) =>
@@ -736,9 +737,11 @@ export class DocumentStockExecutor {
             ),
           )
         : [];
-    // LINES-FOLLOW-1: a slip has no part and no answers; its lines may help.
+    // LINES-FOLLOW-1: the lines of the slip's own record that help it are told
+    // with what it takes. What other records lose is read by a person.
     const helped =
       binding.block.effect === 'issue' ? (giving?.words ?? '') : '';
+    const lost = binding.block.effect === 'sendBack' ? giving?.words : null;
     // SHOP-RESULT-2: whose cost these goods will be, where the company says so.
     const marked =
       binding.block.effect === 'issue' && (unseen || valued?.stockJournal)
@@ -790,7 +793,7 @@ export class DocumentStockExecutor {
         trackingNumber: l.trackingNumber,
       })),
     );
-    return {
+    const review = {
       input: {
         recordId: request.recordId,
         expectedRevision: image.revision,
@@ -810,48 +813,37 @@ export class DocumentStockExecutor {
             : {}),
         },
       },
-      summary: withSentence(
-        gathered
-          ? (gathered.act === 'finish'
-              ? finishSentence(gathered, {
-                  item: items.get(image.lines[0]!.itemId)!,
-                  place: locations.get(image.lines[0]!.locationId)!,
-                  record: costs.get(image.lines[0]!.costId)!,
-                  lots: image.lines.some((l) => l.quantity !== '1'),
-                })
-              : finishUndoSentence(
-                  gathered,
-                  costs.get(image.lines[0]!.costId)!,
-                )) +
-              ` Dated ${gathered.date}.` +
-              (await carriedSummary())
-          : (binding.block.effect === 'receive'
-              ? (binding.block.costing === 'actual'
-                  ? 'Receive stock at actual cost effective '
-                  : 'Receive stock without a cost effective ') + effective
-              : image.original
-                ? binding.block.effect === 'sendBack'
-                  ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${effective}`
-                  : binding.block.effect === 'takeBack'
-                    ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${effective}`
-                    : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${effective}`
-                : 'Issue stock effective ' + effective) +
-              withSentence(
-                image.part
-                  ? partSummary().replace(/([^.])$/u, '$1.') +
-                      answers() +
-                      (giving?.words ?? '')
-                  : withSentence(journalSummary(), helped),
-                (await carriedSummary()) +
-                  markedPlaces
-                    .map(
-                      (place) =>
-                        ` ${markedPlaceSentence(locations.get(place)!)}`,
-                    )
-                    .join(''),
-              ),
-        later,
-      ),
+      summary: gathered
+        ? (gathered.act === 'finish'
+            ? finishSentence(gathered, {
+                item: items.get(image.lines[0]!.itemId)!,
+                place: locations.get(image.lines[0]!.locationId)!,
+                record: costs.get(image.lines[0]!.costId)!,
+                lots: image.lines.some((l) => l.quantity !== '1'),
+              })
+            : finishUndoSentence(
+                gathered,
+                costs.get(image.lines[0]!.costId)!,
+              )) +
+          ` Dated ${gathered.date}.` +
+          (await carriedSummary())
+        : (binding.block.effect === 'receive'
+            ? (binding.block.costing === 'actual'
+                ? 'Receive stock at actual cost effective '
+                : 'Receive stock without a cost effective ') + effective
+            : image.original
+              ? binding.block.effect === 'sendBack'
+                ? `Send goods from ${original ?? UNOPENABLE_RECORD} back to the supplier effective ${effective}`
+                : binding.block.effect === 'takeBack'
+                  ? `Take goods of return ${original ?? UNOPENABLE_RECORD} in again effective ${effective}`
+                  : `Return ${image.part ? '' : 'all '}stock from issue ${original ?? UNOPENABLE_RECORD} effective ${effective}`
+              : 'Issue stock effective ' + effective) +
+          withSentence(
+            image.part
+              ? partSummary().replace(/([^.])$/u, '$1.') + answers()
+              : withSentence(journalSummary(), helped),
+            await carriedSummary(),
+          ),
       columns: [
         'Item',
         'Location',
@@ -919,6 +911,18 @@ export class DocumentStockExecutor {
         ...(marked?.cells[at] ?? []),
       ]),
     };
+    // None of these refuses, and each may be why somebody does not confirm: so
+    // whoever acts with nobody at the review stops there.
+    return withWarnings(
+      review,
+      [
+        lost ?? '',
+        ...markedPlaces.map((place) =>
+          markedPlaceSentence(locations.get(place)!),
+        ),
+        later,
+      ].flatMap((words) => words.trim() || []),
+    );
   }
   /** WAITING-STOCK-1: whose hold of free stock makes room for what goes back.
    * LINES-FOLLOW-1: and which lines of the record help the ones a slip takes for. */

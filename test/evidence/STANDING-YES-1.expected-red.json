@@ -301,6 +301,74 @@
           "expected": "null"
         }
       ]
+    },
+    {
+      "name": "sy1-a-warning-about-goods-is-read",
+      "claim": "What gives way, what was counted later and a place that is not usable stand in the review of goods as warnings, so whoever acts with nobody at it stops. Said in its text alone they stop no program.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": ".flatMap((words) => words.trim() || []),",
+      "replacement": ".flatMap(() => []),",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock-back.test.ts",
+          "name": "what is held for another record gives way only to a person",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-a-draft-sets-off",
+      "claim": "Everything of which an act makes records is part of what is signed: a workflow that starts by a draft or by a line of it stands on the page of the signature.",
+      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "original": "->>'type']) m WHERE m IS NOT NULL $$;",
+      "replacement": "->>'type']) m WHERE false $$;",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "goods, slips and drafts of bills: which of them, what they set off, and what closes one",
+          "expected": "a workflow starts when one is made"
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-draft-is-told-to-who-reads-bills",
+      "claim": "History tells what a draft came to only to who reads the lines of bills. Without it whoever reads the job reads the amount.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": ": await readsCounted(queryGateway, view, company, one),",
+      "replacement": ": true,",
+      "test": {
+        "files": ["test/postgres/standing-yes-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-bills.test.ts",
+          "name": "hours and lines go on a draft by themselves, each counted by what it adds",
+          "expected": "an amount that you may not read"
+        }
+      ]
+    },
+    {
+      "name": "sy1-finished-goods-stay-a-persons",
+      "claim": "What takes finished goods out again carries the cost of a job as the finish does: the database follows it back to the finish.",
+      "file": "db/migrations/0499_standing_yes_stock.sql",
+      "original": "WHERE u.posting ? 'gathers')",
+      "replacement": "WHERE u.posting ? 'gathered')",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "goods, slips and drafts of bills: which of them, what they set off, and what closes one",
+          "expected": "finished goods, and what takes them back"
+        }
+      ]
     }
   ]
 }

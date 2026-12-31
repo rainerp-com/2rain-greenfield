@@ -379,7 +379,13 @@ export async function answerAlone(
       host.reportFault?.(error);
       return { kind: 'again' };
     }
-    const known = error instanceof Error ? SAID[error.message] : undefined;
+    const { detail, message } = error as Error & { readonly detail?: string };
+    const known =
+      message === 'standingYes.otherUnit' && detail
+        ? `It moves goods that are counted ${detail}.`
+        : error instanceof Error
+          ? SAID[message]
+          : undefined;
     // The act's own words may quote the record. Whoever says yes reads them there,
     // as far as they may; an owner's list of today is no place for them.
     if (!known) host.reportFault?.(new Error(dailyRefusalWords(error)));

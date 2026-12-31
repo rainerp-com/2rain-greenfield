@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
+import { readByAPerson } from '../../packages/runtime/src/review-warnings.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { companyMoves, VAN } from '../helpers/company-move-world.js';
 import { countBooks, type Step } from '../helpers/count-books-world.js';
@@ -336,10 +337,11 @@ test('COUNT-ORDER-1 outside the books', { timeout: 900_000 }, async (t) =>
         await o.post(tuesday);
         const number = await o.numberOf(tuesday);
         const ago = new Date(Date.now() - 2 * 86_400_000).toISOString();
-        const said = new RegExp(
-          `Counted later than the moment of this document: Part \\d+ \\(PART-\\d+\\) at [^;]+ on \\d{1,2} \\w+ \\d{4}, \\d{2}:\\d{2} \\(count ${number}\\); the stock there will differ from what was counted\\.$`,
-          'u',
-        );
+        const said = (after = '') =>
+          new RegExp(
+            `Counted later than the moment of this document: Part \\d+ \\(PART-\\d+\\) at [^;]+ on \\d{1,2} \\w+ \\d{4}, \\d{2}:\\d{2} \\(count ${number}\\); the stock there will differ from what was counted\\.${after}$`,
+            'u',
+          );
         // A slip of a type that a company made itself.
         const slip = await w.draft(
           '4',
@@ -351,7 +353,12 @@ test('COUNT-ORDER-1 outside the books', { timeout: 900_000 }, async (t) =>
           ago,
         );
         const reviewed = await w.review(slip.id);
-        assert.match(reviewed.review.summary, said);
+        assert.match(
+          reviewed.review.summary,
+          said(' You can still confirm\\.'),
+        );
+        // And whoever acts with nobody at the review stops there.
+        assert.equal(readByAPerson(reviewed.review)?.length, 1);
         // The shipped stock document.
         const late = await c.adjustment(
           [{ item, quantity: '3' }],
@@ -359,7 +366,7 @@ test('COUNT-ORDER-1 outside the books', { timeout: 900_000 }, async (t) =>
           ago,
         );
         const shown = c.said(await c.preview(late));
-        assert.match(shown.summary, said);
+        assert.match(shown.summary, said());
         assert.deepEqual(shown.rows[0]!.slice(2), ['3 EA']);
         // Whoever may not read counts is told that, and not which or when.
         await c.without('stock_count_read', async () => {

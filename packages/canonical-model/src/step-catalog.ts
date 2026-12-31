@@ -4883,10 +4883,10 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       {
         id: 'unit',
         label: 'Counted in which unit',
-        type: 'text',
+        type: 'choice',
         required: false,
         starts: 'empty',
-        maximumLength: 32,
+        after: 'what',
       },
       {
         id: 'mostOne',
