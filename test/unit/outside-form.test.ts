@@ -377,7 +377,25 @@ test('what the named action asks is the exception, unless something else looks a
   assert.deepEqual(bindOutsideForms(left)[0]!.step!.looks, [
     'something is filled in (“Note”)',
   ]);
-  // An amount the action asks for is no stranger's to say either.
+  // A certain answer is never theirs, also not where this very action wants it.
+  const certain = asks({
+    kind: 'whenThen',
+    then: { kind: 'yes', field: field('zibbet_looked_at') },
+  });
+  assert.match(
+    refused(
+      certain,
+      askZibbet({
+        fields: ['name', 'begins', 'ends', 'looked_at'].map((one) =>
+          field(`zibbet_${one}`),
+        ),
+        step: STEP,
+      }),
+    ),
+    /“Looked at” is looked at by/u,
+    'outside-c6-certain-answer',
+  );
+  // An amount the action asks for is no stranger’s to say either.
   assert.deepEqual(
     bindOutsideForms(
       made(asks({ kind: 'numberGiven', field: field('zibbet_fee') }), step),
@@ -614,6 +632,22 @@ test('an owner signs the form whole, with what the action it names asks', () => 
       [key],
       `outside-c6-signed ${what}`,
     );
+  // Nor by anything the owner reads there: only what the action asks differs.
+  const waitsFor = (stage: string) =>
+    items(
+      made(
+        asks({
+          kind: 'linkedHereIn',
+          link: link('plonk_zibbet'),
+          states: [stage],
+        }),
+        askZibbet({ step: STEP }),
+        page,
+      ),
+    )[key]!;
+  const [asked, agreed] = [waitsFor('Asked'), waitsFor('Agreed')];
+  assert.equal(asked.says, agreed.says);
+  assert.notEqual(asked.digest, agreed.digest, 'outside-c6-step');
   // What another action asks of a field that is not on it changes nothing here.
   assert.deepEqual(
     differs(
