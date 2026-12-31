@@ -25,7 +25,7 @@
       "file": "db/migrations/0499_file_missed.sql",
       "claim": "An AI employee counts no unread file that the person who asks it may not open.",
       "original": "    askers := askers || asks; END IF;",
-      "replacement": "    END IF;",
+      "replacement": "    askers := askers; END IF;",
       "test": {
         "files": ["test/postgres/file-search.test.ts"],
         "namePattern": "^a record is found by the words in its files$"

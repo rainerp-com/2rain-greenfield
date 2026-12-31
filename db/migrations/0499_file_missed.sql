@@ -74,8 +74,9 @@ DECLARE i record; askers uuid[]; fields jsonb; BEGIN
 -- The same over every record of these types in this company or shared that is not archived, counted
 -- for each record: of each kind of `missed` the 1,000 newest files are looked at. A person who sees
 -- only their own records of a type is told of a record only after the list of that type gave it to
--- them: the caller asks it (file-text-place.ts).
-CREATE FUNCTION platform.file_missed(company uuid, entities text[])
+-- them: the caller asks it (file-text-place.ts), and names those types in `own_only`. Where nothing was
+-- ever read there is one sentence to say, so the first other type with a row is enough.
+CREATE FUNCTION platform.file_missed(company uuid, entities text[], own_only text[])
 RETURNS TABLE (entity_id text, record_id uuid, missed text, files integer, nothing_read boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE i record; askers uuid[]; links uuid[]; storage jsonb; target jsonb; kind record; fields jsonb; nothing boolean; BEGIN
@@ -93,8 +94,8 @@ DECLARE i record; askers uuid[]; links uuid[]; storage jsonb; target jsonb; kind
   IF cardinality(links) = 0 THEN RETURN; END IF;
   nothing := NOT EXISTS (SELECT FROM platform.file_text_reads y WHERE y.reader > 0);
   storage := platform.document_storage(i.tenant_id, i.environment_id);
-  FOR kind IN SELECT DISTINCT v.owner_scope, v.entity_id FROM platform.document_versions v
-      WHERE (v.tenant_id, v.environment_id) = (i.tenant_id, i.environment_id) AND v.link_id = ANY(links) LOOP
+  FOR kind IN SELECT DISTINCT v.owner_scope, v.entity_id, v.entity_id = ANY(own_only) AS own FROM platform.document_versions v
+      WHERE (v.tenant_id, v.environment_id) = (i.tenant_id, i.environment_id) AND v.link_id = ANY(links) ORDER BY own LOOP
     SELECT value INTO target FROM jsonb_array_elements(storage->'entities')
       WHERE value->>'entityId' = kind.entity_id AND value->>'lifecycle' = 'active';
     CONTINUE WHEN target->>'storageClass' IS DISTINCT FROM 'dedicatedTable'
@@ -115,11 +116,12 @@ DECLARE i record; askers uuid[]; links uuid[]; storage jsonb; target jsonb; kind
        GROUP BY v.entity_id, v.record_id, x.missed ORDER BY max(v.created_at) DESC, v.record_id$q$,
       target->>'physicalTableName', target #>> '{recordIdentity,column}', target #>> '{archive,archivedAtColumn}',
       CASE WHEN kind.owner_scope = 'shared' THEN '' ELSE format(' AND r.%I = $3::uuid', target #>> '{legalEntity,column}') END)
-      USING i.tenant_id, i.environment_id, kind.owner_scope, kind.entity_id, links, fields, nothing; END LOOP; END $$;
+      USING i.tenant_id, i.environment_id, kind.owner_scope, kind.entity_id, links, fields, nothing;
+    EXIT WHEN nothing AND FOUND AND NOT kind.own; END LOOP; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.file_text_askers(uuid), north_star_internal.file_text_open_to(text,text,uuid[]),
-  platform.file_missed_on(text,text,uuid), platform.file_missed(uuid,text[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.file_missed_on(text,text,uuid), platform.file_missed(uuid,text[]) TO north_star_runtime;
+  platform.file_missed_on(text,text,uuid), platform.file_missed(uuid,text[],text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.file_missed_on(text,text,uuid), platform.file_missed(uuid,text[],text[]) TO north_star_runtime;
 
 -- It holds no words of a record (0486).
 INSERT INTO north_star_internal.erasing_columns (schema_name, table_name, column_name, answer)

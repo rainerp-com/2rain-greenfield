@@ -20,7 +20,10 @@ import { filesPlace } from '../../packages/postgres-provider/src/file-text-place
 import { parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
 import { registerFindPlace } from '../../packages/postgres-provider/src/search-places.js';
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
-import { NO_FILE_READ } from '../../packages/runtime/src/file-text-missed.js';
+import {
+  MISSED_UNKNOWN,
+  NO_FILE_READ,
+} from '../../packages/runtime/src/file-text-missed.js';
 import {
   FILE_READER_LOGIN,
   fileTextWorker,
@@ -886,6 +889,20 @@ test(
             'Not searched: it is locked with a password.',
           );
           await become('scan.pdf', 'why = NULL');
+          // The count fails: the words that were found are told all the same.
+          await admin.query(
+            'ALTER FUNCTION platform.file_missed(uuid,text[],text[]) RENAME TO file_missed_away',
+          );
+          try {
+            const found = await find('E47');
+            assert.equal(found.rows.length, 1, 'a failed count lost the words');
+            assert.equal(found.missed, MISSED_UNKNOWN);
+          } finally {
+            await admin.query(
+              'ALTER FUNCTION platform.file_missed_away(uuid,text[],text[]) RENAME TO file_missed',
+            );
+          }
+          assert.equal(await missed(), two);
         },
       );
 
@@ -1122,6 +1139,24 @@ test(
           const open = await told();
           assert.match(open, /kiln manual\.pdf, page 2/u);
           assert.match(open, /2 files on records you may open could not be/u);
+          // Of a type of which its person sees only their own records.
+          await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+          const job = await w.made(
+            JOB,
+            { name: 'Asked for Ben', value: '10' },
+            { machine: kiln },
+          );
+          await add(target(JOB, job), 'asked.pdf', manual('Not of Ben'));
+          assert.match((await find('E47')).missed, /is not read yet/u);
+          const own = await told();
+          assert.match(own, /2 files on records you may open could not be/u);
+          assert.doesNotMatch(
+            own,
+            /not read yet/u,
+            'an AI employee counts a file on a record its person may not see',
+          );
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          await readAll();
         },
       );
 
@@ -1183,10 +1218,14 @@ test(
             each = (performance.now() - start) / 20;
             const from = performance.now();
             for (let i = 0; i < 5; i += 1)
-              await client.query('SELECT * FROM platform.file_missed($1,$2)', [
-                COMPANY,
-                [`${NS}:entity.${MACHINE}`, `${NS}:entity.${VISIT}`],
-              ]);
+              await client.query(
+                'SELECT * FROM platform.file_missed($1,$2,$3)',
+                [
+                  COMPANY,
+                  [`${NS}:entity.${MACHINE}`, `${NS}:entity.${VISIT}`],
+                  [],
+                ],
+              );
             missed = (performance.now() - from) / 5;
             bytes = (
               await client.query<{ n: number }>(

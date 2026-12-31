@@ -34,7 +34,8 @@ Branch `packet/FILE-SEARCH-3` from `8751cf52ef` (FILE-SEARCH-2 on BATCH-304). Cr
 
 ## Found room, not raised
 The count rides in the transaction that looks for the words, so a search asks for no transaction more. Which types a person sees only their own records of was asked again before; now the answer is used that the rights to the search had already given.
-Measured in the sandbox beside other tests (27 types, a design of 1.05 million letters), on a page of its own: a word in no file 1 transaction more (414 for 413), a word in one file 8 more (286 for 278), as before this piece. The count of what was not read takes 34 ms with unread files on one type; the rights of each further type with unread files take about 25 ms more (reckoned).
+Measured in the sandbox beside other tests (27 types, a design of 1.05 million letters), on a page of its own: a word in no file 1 transaction more (414 for 413), a word in one file 8 more (286 for 278), as before this piece. The count of what was not read takes about 30 ms with unread files on one type; the rights of each further type with unread files take about 25 ms more (reckoned). Where nothing was ever read, the first type that gives an answer ends the count.
+The count has one second of its own. Where it fails or takes longer, what was found is told all the same, with "Whether every file was searched could not be read just now."
 
 ## Also done, from the last read of FILE-SEARCH-1
 - A test: a person who may see files everywhere and open them in one company alone is told nothing of a file on a shared record. With it the control `file-search-needs-the-right-to-open` is back.
@@ -48,7 +49,17 @@ Measured in the sandbox beside other tests (27 types, a design of 1.05 million l
 
 ## Controls (`test/evidence/FILE-SEARCH-3.expected-red.json`)
 `file-missed-own-records-only`, `file-missed-ai-employee-asks-for-both`, `file-missed-not-when-taken-off`, and in FILE-SEARCH-1 again `file-search-needs-the-right-to-open`.
-CONTROLS
+All four red for their reason and restored in the sandbox; the first, third and fourth at `9b43df096a`, the second after its text was put right (the mutated migration was refused as a whole at first, so it had proved nothing). See the last line of Gates.
+
+## The read: ACCEPT at 9b43df096a (`reviews/FILE-SEARCH-3-1.md`), no musts, four shoulds
+- Done after it: 1 (the count ends early where nothing was ever read), 2 (a failed count does not lose what was found, with a test), 4 (a test: an AI employee whose person sees only their own records). This difference is read again.
+- Not done: 3, "at least" before a number that was cut. That there is more may be of files this person may not open, and then it would be the hint that is not to be given.
 
 ## Gates
-GATES
+On Node 22.22.2 and PostgreSQL 16 through fake-docker, 0 failed unless said.
+- PostgreSQL, on the last change of the program: `file-search` 22 parts. Before the shoulds: `standing-authority` 15, `program-door` 28, `find-anything` 24, `search-places` 8, `erasing-columns` 1, `file-off` 14, `file-room` 10, `stock-trace-hold` 17, `document-attachments` 26.
+- Unit: the 50 files that name what changed (491; two of them needed older commits and were green once those were fetched). `document-http` 8; `surface-data-binding` 180, its recorded pages made anew: only the new script and the name of the style file differ.
+- Browser: `files-dropzone-page` 9, with the Chromium of the machine.
+- Architecture: `repository-hygiene`, `run-commit-check`, `tenant-completeness`, `expected-red-live-target`, `general-blocks`, `one-copy`, `dependency-boundaries`, `file-read-core`, `test-reachability`. Red here and not of this work: 4 parts named `matrix ...`, which need a real Docker.
+- Both type checks, ESLint and prettier on touched files, `regen-shared --check`; the picture of the database made anew, nothing older in it changed.
+- **Not run:** the full run; the whole unit, agent and PostgreSQL suites; a run by a real model; the real reader beside the pages (the tests hand its answers in).

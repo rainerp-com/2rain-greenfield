@@ -90,6 +90,10 @@ export function fileMissedWords(file: FileMissed): string {
 export const NO_FILE_READ =
   'Words inside files are not searched here yet: no file has been read.';
 
+/** The count itself failed; what was found stands beside it. */
+export const MISSED_UNKNOWN =
+  'Whether every file was searched could not be read just now.';
+
 /** The most files that are told as a number. */
 const COUNTED = 100;
 

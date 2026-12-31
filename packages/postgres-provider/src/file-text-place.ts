@@ -19,6 +19,7 @@ import {
 } from '../../runtime/src/file-text-find.js';
 import {
   filesMissedWords,
+  MISSED_UNKNOWN,
   NO_FILE_READ,
   type FileMissedKind,
 } from '../../runtime/src/file-text-missed.js';
@@ -115,13 +116,39 @@ interface Missed {
   readonly nothing_read: boolean;
 }
 
+/** Asked in the transaction that found the words, with a second of its own: where
+ * it fails or takes longer (null), what was found stands all the same. */
+async function notRead(
+  client: PoolClient,
+  company: string,
+  entityIds: readonly string[],
+  own: ReadonlySet<string>,
+): Promise<readonly Missed[] | null> {
+  await client.query('SAVEPOINT files_not_read');
+  try {
+    await client.query("SELECT set_config('statement_timeout','1000',true)");
+    return (
+      await client.query<Missed>(
+        'SELECT * FROM platform.file_missed($1,$2,$3)',
+        [company, entityIds, [...own]],
+      )
+    ).rows;
+  } catch {
+    return null;
+  } finally {
+    // It wrote nothing, and the time of the others is theirs again.
+    await client.query('ROLLBACK TO SAVEPOINT files_not_read');
+  }
+}
+
 /** FILE-SEARCH-3: which files were not looked into, in words. Of a type of which
  * this person sees only their own records, its list says which are theirs. */
 async function missedWords(
   at: EnginePrepareAsk,
-  rows: readonly Missed[],
+  rows: readonly Missed[] | null,
   seen: RecordsSeen,
 ): Promise<readonly string[]> {
+  if (!rows) return [MISSED_UNKNOWN];
   if (!rows.length) return [];
   const own = ownOnly(at);
   const theirs = new Map<string, ReadonlySet<string>>();
@@ -160,7 +187,7 @@ async function filesWith(
   entityIds: readonly string[],
   asked: string,
   /** Is given what was not read, asked beside the words. */
-  missed?: (rows: readonly Missed[]) => void,
+  missed?: (rows: readonly Missed[] | null) => void,
 ): Promise<FoundByPlace> {
   const words = askedWords(asked);
   if (!words) return { found: [] };
@@ -191,15 +218,7 @@ async function filesWith(
     trustedContextForRequestRuntimeView(at.view),
     async (client) => {
       const { rows: first } = await find(client, entityIds, TOLD + 1);
-      if (missed)
-        missed(
-          (
-            await client.query<Missed>(
-              'SELECT * FROM platform.file_missed($1,$2)',
-              [at.company, entityIds],
-            )
-          ).rows,
-        );
+      if (missed) missed(await notRead(client, at.company, entityIds, kept));
       return first;
     },
   );
@@ -235,7 +254,7 @@ export const filesPlace: FindPlace = {
       program: () => false,
     });
     if (!looks) return { found: [] };
-    let missed: readonly Missed[] = [];
+    let missed: readonly Missed[] | null = [];
     const all = await filesWith(at, entityIds, text, (rows) => (missed = rows));
     const codes = all.found.length ? null : codesOnly(text);
     return {
