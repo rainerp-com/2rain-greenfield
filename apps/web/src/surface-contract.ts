@@ -951,11 +951,12 @@ function bindSurfaceData(
     if (
       'booking' in value &&
       (value.booking?.bindingVersion === 'booking.exactSet/v1' ||
+        // COUNT-BUTTON-1: the pick and "Change how many" of an asking by
+        // kind, with or without a Task on this page.
+        (value.booking?.bindingVersion === 'booking.class/v1' &&
+          followsRole(view.projections.operation.payload, value.booking)) ||
         ((value.booking?.bindingVersion === 'booking.commitment/v1' ||
-          value.booking?.bindingVersion === 'booking.fulfilment/v1' ||
-          // COUNT-BUTTON-1: the pick and "Change how many", with or without
-          // a Task on this page.
-          value.booking?.bindingVersion === 'booking.class/v1') &&
+          value.booking?.bindingVersion === 'booking.fulfilment/v1') &&
           (value.booking.kind === 'unit' ||
             // KIND-COUNT-1: what is asked for by kind, the same.
             followsRole(view.projections.operation.payload, value.booking))))
