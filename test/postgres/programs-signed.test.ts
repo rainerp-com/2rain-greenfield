@@ -208,12 +208,13 @@ test(
             await terms
               .getByText('Proposed changes', { exact: true })
               .waitFor();
-            assert.match(await terms.innerText(), /Proposes Needs service/u);
+            const shown = await terms.innerText();
             await page.locator('button[value="decision"]').click();
             await page
               .getByRole('status')
               .filter({ hasText: /^Confirmed\. Decision reference /u })
               .waitFor();
+            return shown;
           };
           const waits = () =>
             page.locator('[data-record-part]', {
@@ -277,8 +278,9 @@ test(
                   await lost.query('ROLLBACK');
                   lost.release();
                 }
-                await signOnDecisions(preparation);
+                const shown = await signOnDecisions(preparation);
                 await walk.goesLive();
+                assert.match(shown, /Proposes Needs service/u);
                 const [proof] = await rows<{
                   target: Record<string, unknown>;
                 }>(
