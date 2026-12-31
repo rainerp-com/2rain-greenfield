@@ -69,6 +69,13 @@ test(
               owedToSeller: '314.00',
               owedByBuyer: '0.00',
               difference: '314.00',
+              // TOGETHER-1: which papers differ, by their numbers.
+              papers: [
+                {
+                  invoice: { number: 'INV-000001', open: '314.00' },
+                  bill: { number: null, open: '0.00' },
+                },
+              ],
               taken: '0.00',
             },
           ],
@@ -106,7 +113,17 @@ test(
               {
                 receivable: ['314.00', '0.00', '0.00', '314.00'],
                 payable: ['0.00', '314.00', '0.00', '314.00'],
-                linked: [{ ...pair, taken: null, why: 'unread' }],
+                // Both ways, whether papers stand there or not: TOGETHER-1 asks
+                // the right first and says no more than that.
+                linked: [
+                  { ...pair, taken: null, why: 'unread' },
+                  {
+                    seller: pair.buyer,
+                    buyer: pair.seller,
+                    taken: null,
+                    why: 'unread',
+                  },
+                ],
               },
               'papers that were not read were taken for nothing',
             ),
@@ -147,7 +164,21 @@ test(
           ]);
           assert.deepEqual(await read(), both, loose);
           await w.use(CREDIT, credit.recordId, w.shop, '14', invoice.recordId);
-          assert.deepEqual(await read(), both);
+          // The credit stands on the invoice already and on the bill not yet.
+          assert.deepEqual(await read(), {
+            ...both,
+            linked: [
+              {
+                ...both.linked[0]!,
+                papers: [
+                  {
+                    invoice: { number: 'INV-000001', open: '300.00' },
+                    bill: { number: 'OB-000001', open: '314.00' },
+                  },
+                ],
+              },
+            ],
+          });
           await w.use(BILL_CREDIT, theirs.recordId, w.rental, '14', bill);
           assert.deepEqual(await read(), both);
         },
