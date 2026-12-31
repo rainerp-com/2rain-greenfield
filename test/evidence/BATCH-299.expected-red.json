@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/batch-299-old-books.test.ts",
           "name": "and so are old months, not for want of balances in that currency",
-          "expected": "This list is in USD"
+          "expected": "in USD are not in yet"
         }
       ]
     },
@@ -117,7 +117,7 @@
         {
           "file": "test/postgres/books-in-told.test.ts",
           "name": "a currency without decimals, and one the books do not know",
-          "expected": "What is in JPY is booked in CAD"
+          "expected": "What they come to Sum Debit 1,500.00 JPY"
         }
       ]
     },

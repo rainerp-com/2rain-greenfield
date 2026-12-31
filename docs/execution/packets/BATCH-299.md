@@ -25,7 +25,7 @@ Branch `packet/BATCH-299` from `packet/BATCH-295` at 661580339f, with its last c
 | CURRENCY-1 `f8d94a7a68`, and on top its cure `8b599ef55b`, ACCEPTED | 0438 to 0442 | none |
 | BOOKS-IN-1B `2022dd7b20` | 0443, 0444 | operations 350, 351 |
 | BOOKS-START-1 `8cfe3c5874`, slices 1 and 2 | 0445 | agent 7 |
-The brief says 0470 on: the loader takes no gap, so the script gave the next free ones. They are numbered anew when 296 to 298 have landed.
+The brief says 0470 on: the loader takes no gap, so the script gave the next free ones. They are numbered anew when this goes on top of 296 to 298.
 
 ## What git joined and was not right
 - **`ledger_source_lines`** is written by hand: `marks` and who may read them (0417), then the five columns at home. All other functions were compared as a database holds them, each piece with its own base: every one has the lines of both.
@@ -61,8 +61,8 @@ No new function, right or table. `currency_worth_read` asks the very right of th
 - **The assistant's first call:** 77 of 16,384 bytes were left before the join, 239 are left now (16,145).
 - **Not run here, by the rules:** whole suites, `part-pairs-1` to `-10`. `repository-hygiene` 43 needs a real Docker.
 
-## Still to come, by a note
-The third slice of BOOKS-START-1; main with 296 to 298, and then the numbers anew (`ledger_source_lines` in 0440 must then also state what EXPLAIN-1 sets: `enable_nestloop=off`; control `xp1-every-pair`). BOOKS-START-1 has cured on its own branch, in the same words, two things that are cured here: `placed-things.ts` and `wholeQueryIds` in `books-start-source.ts`. Take its text of both.
+## For whoever joins this next (BATCH-301)
+Ended by order without the third slice of BOOKS-START-1 (a later batch), without main and without 296. With 296: `ledger_source_lines` in 0440 must also state what EXPLAIN-1 sets, `enable_nestloop=off` (control `xp1-every-pair`), and the numbers are made anew. With the third slice: it cured in the same words two things that are cured here, in `placed-things.ts` and in `books-start-source.ts` (`wholeQueryIds`); take its text of both.
 
 ## Test it yourself
 1. Customize, a company without books: take "Books". On Today press "Start them?", choose British Columbia, save: its accounts stand there. Type "credit card" as the kind of one more, read what it does, say yes.
