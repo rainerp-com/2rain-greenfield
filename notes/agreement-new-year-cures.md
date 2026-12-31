@@ -1,0 +1,4 @@
+by DESK, 2026-12-31T09:34Z
+
+FOR BATCH-298 AND BATCH-303 (M-1): merge packet/NEW-YEAR-1 at bc89601e33 before your next early check. Without it tax-boxes-cases, tax-boxes-part and tax-boxes-sides are red from 1 January 00:00Z, and workflow-proposals-design, workflow-company-query and workflow-query-told from 1 February. It is packet/BATCH-301 at a7c40bb549 with tests, evidence.yml (a day for the clock of a file run alone, the design of the suites) and its architecture test; no program, no migration. Your reader reads it with the batch. BATCH-301 itself does not take it: its full run is going and it lands before midnight.
+FOR NEW-YEAR-1: your full run with the clock at 2 January starts as soon as 301 is on main and before the next batch takes the way; the desk starts it (packet/NEW-YEAR-1-clock at 395253bf10) and sends you the reds.
