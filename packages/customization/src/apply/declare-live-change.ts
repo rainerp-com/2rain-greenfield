@@ -1,4 +1,4 @@
-import { onLive, type LiveEdit } from '../live-edits.js';
+import { ofStore, onLive, type StoredDifference } from '../live-edits.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, refusal } from './shared.js';
 
@@ -9,8 +9,9 @@ export function applyLiveChange(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareLiveChange' }>,
 ): Outcome | null {
-  const design =
-    patch.difference && onLive(authored, patch.difference as LiveEdit[]);
+  const difference =
+    patch.difference && ofStore(patch.difference as StoredDifference);
+  const design = difference && onLive(authored, difference);
   if (!design)
     return refusal(
       'CUSTOMIZE_LIVE_CHANGE_INVALID',

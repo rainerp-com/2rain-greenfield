@@ -1242,13 +1242,15 @@ function publishedReports(candidate: ParsedRelease, patch: CustomizationPatch) {
           : [],
     ),
   );
-  if (!ids.size) return [];
+  // CHANGE-1: any report can come back by an ending, so each is asked for.
+  const any = members.some(({ kind }) => kind === 'declareLiveChange');
+  if (!ids.size && !any) return [];
   const catalog = projectionBinding(
     candidate.compiled,
     PROJECTION_FAMILY_IDS.queryCatalog,
   ).payload as { groupedReports?: RegisteredReport[] };
-  return (catalog.groupedReports ?? []).filter((report) =>
-    ids.has(report.revision.reportId),
+  return (catalog.groupedReports ?? []).filter(
+    (report) => any || ids.has(report.revision.reportId),
   );
 }
 
@@ -8861,6 +8863,7 @@ export class PostgresCustomizationService {
         'kind' in record &&
         (record.kind === 'addReportRevision' ||
           record.kind === 'addMeasureRevision' ||
+          record.kind === 'declareLiveChange' ||
           record.kind === 'changeSet')
       ) {
         const [patch] = await this.#readPatches(context, [record]);
@@ -9842,6 +9845,39 @@ export class PostgresCustomizationService {
       if (problem) return { problem, notCounted };
       if (there.notCounted > 0)
         notCounted.set(countKey(entityId, numbering.onMoves), there.notCounted);
+      // CHANGE-1: the records keep what stands in a field that was put away,
+      // and it can be seen again: no number of it is given a second time.
+      for (const away of parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      ).fields) {
+        if (
+          away.lifecycle !== 'retired' ||
+          String(away.entity.targetId) !== entityId ||
+          away.fieldId === fieldId ||
+          away.fieldType.kind !== 'textFieldType'
+        )
+          continue;
+        const once = await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) =>
+            numbersThere(
+              client,
+              storage,
+              entityId,
+              away.fieldId,
+              numbering.prefix,
+            ),
+        );
+        const taken = startProblem(
+          away.label,
+          numbering,
+          once.highest,
+          once.severalCompanies,
+          once.writtenOver,
+        );
+        if (taken) return { problem: taken, notCounted };
+      }
     }
     return { problem: null, notCounted };
   }

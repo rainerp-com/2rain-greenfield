@@ -1,6 +1,6 @@
 // postgres-suite: postgres-963 (estimate 300 s)
 /**
- * CHANGE-1 (TRIAL): an earlier change ends from today, or stands in another
+ * CHANGE-1: an earlier change ends from today, or stands in another
  * form from today, through Customize, the compiler, a go-live and a press, on
  * a record type that no code names, with records that are there already.
  */
@@ -92,10 +92,10 @@ test('a box that is live becomes a must, of new records only', LONG, () =>
     await a.makeZorbles();
     const old = await a.add({ name: 'Old' });
     const set = await changeOf(a, 'changeSet');
-    const said = await a.draft(ends(set, { instead: type(true) }));
+    const said = await a.draft(ends(set, { member: 0, instead: type(true) }));
     assert.match(said, /Say what is asked of them/u);
     await a.ship(
-      ends(set, { instead: type(true), old: 'newOnly' }),
+      ends(set, { member: 0, instead: type(true), old: 'newOnly' }),
       'a must, of new records',
     );
     const without = await a.tryAdd({ name: 'New' });
@@ -126,6 +126,7 @@ test(
       const other = await a.add({ name: 'Other' });
       await a.ship(
         ends(await changeOf(a, 'changeSet'), {
+          member: 0,
           instead: type(true),
           old: 'whenEdited',
         }),

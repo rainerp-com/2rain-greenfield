@@ -315,7 +315,11 @@ export function assertLeftOut(kind: string, example: ReplayCase): void {
 }
 
 export function assertLeftOutKinds(part: 1 | 2 | 3 | 4): void {
-  const kinds = Object.entries<ReplayCase>(changeKindCases);
+  // CHANGE-1: an ending is no change of its own on a newer version, so nobody is
+  // asked about it (`live-change.test.ts`).
+  const kinds = Object.entries<ReplayCase>(changeKindCases).filter(
+    ([, { noneOfItsOwn }]) => !noneOfItsOwn,
+  );
   const mine = kinds.filter((_, index) => index % 4 === part - 1);
   assert.ok(mine.length > 0);
   for (const [kind, example] of mine) assertLeftOut(kind, example);

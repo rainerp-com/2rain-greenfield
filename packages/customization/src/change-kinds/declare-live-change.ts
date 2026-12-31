@@ -38,19 +38,29 @@ export const LiveChangePatch = z.strictObject({
   /** Worked out by the server when it is drafted, and only copied ever after.
    * Not called `edits`: the upgrade reads those as the places of a page. */
   difference: z
-    .array(
+    .union([
+      z
+        .array(
+          z.strictObject({
+            at: z.array(step).min(1).max(24),
+            /** The digest of what stood there. */
+            was: z
+              .string()
+              .regex(/^[0-9a-f]{64}$/u)
+              .optional(),
+            now: z.unknown().optional(),
+            place: z.number().int().min(0).optional(),
+          }),
+        )
+        .max(2_000),
+      /** A long one, packed (`live-edits.ts`). */
       z.strictObject({
-        at: z.array(step).min(1).max(24),
-        /** The digest of what stood there. */
-        was: z
+        packed: z
           .string()
-          .regex(/^[0-9a-f]{64}$/u)
-          .optional(),
-        now: z.unknown().optional(),
-        place: z.number().int().min(0).optional(),
+          .regex(/^[\w+/]+=*$/u)
+          .max(60_000),
       }),
-    )
-    .max(2_000)
+    ])
     .optional(),
 });
 

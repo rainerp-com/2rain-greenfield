@@ -38,6 +38,12 @@ export interface Stands {
   /** Those that ended and leave something behind: they are still made, and
    * the change that ends them after them. */
   readonly left: ReadonlySet<string>;
+  /** Of a part that stands in another form: which ending says so, by its number,
+   * and what stood there until then; null: nothing did. */
+  readonly forms: ReadonlyMap<
+    string,
+    { readonly at: number; readonly stood: Form | null }
+  >;
 }
 
 /** What an ending leaves behind of one part. */
@@ -61,6 +67,7 @@ export function whatStands(
       endings: new Map(),
       ended: new Set(),
       left: new Set(),
+      forms: new Map(),
     };
   const numbers = new Map(patchIds.map((patchId, index) => [patchId, index]));
   const recorded = (place: UpgradePlace) =>
@@ -86,6 +93,7 @@ export function whatStands(
     const parts = new Map<string, Form | null>();
     const leaves = new Map<number, readonly Leaf[]>();
     const behind = new Set<string>();
+    const forms = new Map<string, { at: number; stood: Form | null }>();
     const answersOf = (from: number) => {
       for (const one of whole) {
         if ((one.changes ?? chain.length) === from)
@@ -124,6 +132,7 @@ export function whatStands(
           // The last thing that is said about a part counts, also where an
           // ending before it stands again.
           parts.set(key, change.instead as Form);
+          forms.set(key, { at: index, stood });
           behind.delete(key);
           for (const [earlier, of] of leaves)
             leaves.set(
@@ -137,12 +146,15 @@ export function whatStands(
         if (ends) {
           left.push({ key, form: ends.change as Form });
           behind.add(key);
-        } else parts.set(key, null);
+        } else {
+          parts.set(key, null);
+          forms.delete(key);
+        }
       }
       leaves.set(index, left);
     }
     until(count);
-    return { off, parts, leaves, behind };
+    return { off, parts, leaves, behind, forms };
   };
 
   const now = at(chain.length);
@@ -228,6 +240,7 @@ export function whatStands(
     ),
     ended,
     left: now.behind,
+    forms: now.forms,
   };
 }
 

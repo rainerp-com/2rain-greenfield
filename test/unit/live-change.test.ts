@@ -147,6 +147,27 @@ test('what holds money or stock is not ended until it says what stays of it', ()
   );
 });
 
+test('another form may name what came later, on our next version too', () => {
+  const one = zorbles();
+  const action = one.ship(finish());
+  one.ship(field('Note'));
+  assert.equal(one.ends(action, { instead: finish('Finish', [NOTE]) }), 'live');
+  assert.match(JSON.stringify(one.rows('stateMachines')), /argumentFields/u);
+  holds(one);
+  one.ship({
+    kind: 'guardMove',
+    entity: ZORBLE,
+    action: 'Finish',
+    requires: { kind: 'textGiven', field: NOTE },
+  });
+  one.ship(field('Later'));
+  holds(one);
+  assert.match(
+    one.ends(one.chain.find(({ change }) => change.kind === 'addField')!.id),
+    /came later and stands on what this takes off/u,
+  );
+});
+
 const look = (accent: string): Json => ({
   kind: 'declareCompanyLook',
   accent,
@@ -498,4 +519,37 @@ test('a place to sign, and a credit for corrected time, are refused as money is'
     holdsWhat('declareTimeCorrections', { entity: ZORBLE, credit: ZORBLE }),
     refused,
   );
+});
+
+test('a record type with many boxes and lines comes back in one change', () => {
+  const one = company(DESIGN);
+  one.ship(type('Quint', []));
+  const many = (count: number, name: string): Json[] =>
+    Array.from({ length: count }, (_, index) => ({
+      label: `${name} ${String(index)}`,
+      type: 'choice',
+      options: ['Blue', 'Red', 'Green'],
+    }));
+  const set = one.ship({
+    kind: 'changeSet',
+    patches: [
+      type('Zorble', many(20, 'Box')),
+      {
+        kind: 'addLineTable',
+        entity: ZORBLE,
+        label: 'Part',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          ...many(12, 'Mark'),
+        ],
+      },
+    ],
+  });
+  const before = one.stored();
+  assert.equal(one.ends(set), 'live');
+  assert.equal(one.ends(one.chain.at(-1)!.id), 'live');
+  assert.equal(text(one.stored()), text(before));
+  // One change holds at most 64 KiB (0029).
+  const bytes = JSON.stringify(one.chain.at(-1)!.change).length;
+  assert.ok(bytes < 40_000, String(bytes));
 });

@@ -1,6 +1,6 @@
 // postgres-suite: postgres-963 (estimate 300 s)
 /**
- * CHANGE-1 (TRIAL): a posting rule ends from today by the general change, after
+ * CHANGE-1: a posting rule ends from today by the general change, after
  * a record was posted under it. What it posted keeps its record as it was, and
  * its reverse step still turns it back: seen red before a kind had to say what
  * stays of it (the total went to 35.00 beside 30.00 in the books, and the undo

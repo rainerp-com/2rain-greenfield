@@ -6,6 +6,7 @@
  * at all.
  */
 import { createHash } from 'node:crypto';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 import { canonicalize } from '../../canonical-model/src/index.js';
 
@@ -162,6 +163,36 @@ export function onLive(
       list.splice(place ?? list.length, 0, structuredClone(now));
   }
   return design;
+}
+
+/** A whole record type that comes back is longer than a change may be: a long
+ * difference is stored packed, and read back as it was. */
+export type StoredDifference =
+  readonly LiveEdit[] | { readonly packed: string };
+const PLAIN_BYTES = 16_384;
+const MOST_BYTES = 4 * 1024 * 1024;
+export function toStore(change: readonly LiveEdit[]): StoredDifference {
+  const plain = Buffer.from(text(change));
+  return plain.length <= PLAIN_BYTES
+    ? change
+    : { packed: deflateRawSync(plain, { level: 9 }).toString('base64') };
+}
+/** Null: it is not one that was stored here. */
+export function ofStore(stored: StoredDifference): readonly LiveEdit[] | null {
+  if (!('packed' in stored)) return stored;
+  try {
+    const change: unknown = JSON.parse(
+      inflateRawSync(Buffer.from(stored.packed, 'base64'), {
+        maxOutputLength: MOST_BYTES,
+      }).toString('utf8'),
+    );
+    return Array.isArray(change) &&
+      change.every((one) => isObject(one) && Array.isArray(one.at))
+      ? (change as LiveEdit[])
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether all that a difference puts into a design stands there already. */

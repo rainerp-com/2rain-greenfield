@@ -170,12 +170,21 @@ export function company(base: Json = firstPartyAuthored as Json) {
         // it did more than that, the live design is another one than this.
         return next.status === 'applied' ? next.authored : design;
       };
-      for (const { change, was } of struck(chain)) {
+      const put = ({ change, was }: Struck): boolean => {
         const next = make(change);
-        if (next === design) continue;
+        if (next === design) return false;
         design = withIdsOf(next, idsMade(was), design);
         made.push(change);
+        return true;
+      };
+      // A form that names what came later is made when it was said.
+      const waits: Struck[] = [];
+      for (const one of struck(chain)) {
+        for (const other of waits.splice(0))
+          if (one.at < other.said! || !put(other)) waits.push(other);
+        if (!put(one) && one.said !== undefined) waits.push(one);
       }
+      waits.forEach(put);
       return design;
     },
   };
@@ -252,6 +261,8 @@ function wayOn(one: Struck | null | undefined): Struck | null {
     transitions: of.transitions.filter(({ from }) => own.includes(from)),
   });
   return {
+    at: one!.at,
+    ...(one!.said !== undefined && { said: one!.said }),
     change: kept(change) as CustomizationPatch,
     was: {
       ...one!.was,
@@ -271,6 +282,9 @@ interface Recorded {
   readonly less?: (change: CustomizationPatch) => CustomizationPatch;
 }
 interface Struck {
+  /** The number of the change; and of what says that it has another form. */
+  readonly at: number;
+  readonly said?: number;
   readonly change: CustomizationPatch;
   /** What was recorded in its place: its parts keep the IDs of then. */
   readonly was: Recorded;
@@ -299,6 +313,7 @@ function struck(chain: readonly Step[]): Struck[] {
       parts.set(
         id,
         membersOf(change).map((one, index) => ({
+          at: chain.indexOf(step),
           change: one,
           was: { step, member: index },
         })),
@@ -311,6 +326,7 @@ function struck(chain: readonly Step[]): Struck[] {
       parts.set(
         id,
         leaves.map((one) => ({
+          at: chain.indexOf(step),
           change: CustomizationPatchSchema.parse(one.change),
           was: { step: { ...step, change: LEFT }, member: 0 },
         })),
@@ -323,6 +339,8 @@ function struck(chain: readonly Step[]): Struck[] {
       if (member === undefined || member === index)
         all[index] = instead
           ? {
+              at: chain.indexOf(about),
+              said: chain.indexOf(step),
               change: CustomizationPatchSchema.parse(instead),
               was: { step: about, member: index },
             }

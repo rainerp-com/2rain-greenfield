@@ -111,7 +111,8 @@ export function added(by: Chance, one: LiveCompany): Json | null {
     'history',
     'number',
     'order',
-    'copy',
+    'late',
+    'far',
   ]);
   switch (what) {
     case 'field':
@@ -225,13 +226,30 @@ export function added(by: Chance, one: LiveCompany): Json | null {
           }
         : null;
     }
+    case 'late':
+      return machine
+        ? {
+            kind: 'declareStepDeadline',
+            entity: of,
+            state: by.one(machine.states as Json[]).stateId,
+            days: String(1 + by.below(5)),
+          }
+        : null;
     default:
-      return { kind: 'declareRecordCopy', entity: of, copy: 'off' };
+      return {
+        kind: 'declareFarDates',
+        entity: of,
+        days: String(30 + by.below(60)),
+      };
   }
 }
 
 /** The same change in another form: other words, another number. */
-export function another(by: Chance, change: Json): Json | null {
+export function another(
+  by: Chance,
+  change: Json,
+  one: LiveCompany,
+): Json | null {
   const form = structuredClone(change);
   switch (form.kind) {
     case 'addRecordType':
@@ -248,6 +266,19 @@ export function another(by: Chance, change: Json): Json | null {
       return form;
     case 'extendLifecycle':
       (form.transitions as Json[])[0]!.label = by.one(ACTS);
+      // It asks for a box, which can have come after it.
+      if (by.may(0.6)) {
+        const boxes = one
+          .rows('fields')
+          .filter(
+            ({ entity: at, lifecycle, numbering }) =>
+              (at as Json).targetId === form.entity &&
+              lifecycle !== 'retired' &&
+              !numbering,
+          );
+        if (boxes.length)
+          (form.transitions as Json[])[0]!.asks = [by.one(boxes).fieldId];
+      }
       return form;
     case 'addLink':
       form.label = by.one(['Goes with', 'Belongs to', 'Follows']);
@@ -336,7 +367,7 @@ export function byChance(
         ...(member !== undefined && member < parts.length && { member }),
       };
       sort = change.kind === 'declareLiveChange' ? 'again' : 'end';
-      const form = part && by.may(0.35) ? another(by, part) : null;
+      const form = part && by.may(0.35) ? another(by, part, one) : null;
       if (form) {
         sent.instead = form;
         sort = 'form';

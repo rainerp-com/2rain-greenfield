@@ -29,9 +29,11 @@ import {
 } from '../../packages/customization/src/live-change.js';
 import {
   edits,
+  ofStore,
   onLive,
   standsAt,
   type LiveEdit,
+  type StoredDifference,
 } from '../../packages/customization/src/live-edits.js';
 import { membersOf } from '../../packages/customization/src/upgrade-answers.js';
 import type { LiveChange } from '../../packages/customization/src/what-stands.js';
@@ -253,7 +255,10 @@ function put(
   live: { readonly normal: Uint8Array; readonly authored: Json },
   patch: LiveChange,
 ) {
-  const design = onLive(live.authored, patch.difference as LiveEdit[]);
+  const design = onLive(
+    live.authored,
+    ofStore(patch.difference as StoredDifference)!,
+  );
   assert.ok(design);
   putAway(
     design,

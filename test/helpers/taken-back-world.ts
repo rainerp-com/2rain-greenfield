@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import type pg from 'pg';
+import pg from 'pg';
 
 import {
   openComposedApplicationRuntime,
@@ -193,6 +193,28 @@ async function companyOf(
     )
       .map((row) => String(row.values[id('field', `zorble_${lines}_${value}`)]))
       .toSorted();
+  /** CHANGE-1: the design that is live, as it is stored. */
+  const design = async (): Promise<Json> => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ design: Uint8Array }>(
+        `SELECT r.desired_state AS design
+           FROM platform.active_release_pointers p
+           JOIN platform.tenants t ON t.id = p.tenant_id
+           JOIN platform.tenant_releases l
+             ON l.tenant_id = p.tenant_id AND l.release_id = p.release_id
+           JOIN platform.app_package_revisions r
+             ON r.tenant_id = l.tenant_id
+            AND r.revision_id = l.app_package_revision_id
+          WHERE t.slug = $1`,
+        [tenantSlug],
+      );
+      return JSON.parse(new TextDecoder().decode(rows[0]!.design)) as Json;
+    } finally {
+      await client.end();
+    }
+  };
   const read = (recordId: string, type = 'zorble') =>
     world.read(`custom_${type}`, recordId);
   return {
@@ -202,6 +224,7 @@ async function companyOf(
     publish,
     ship,
     takeBack,
+    design,
     read,
     addLine,
     linesOf,

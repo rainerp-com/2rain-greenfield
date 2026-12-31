@@ -14,7 +14,7 @@ import { canonicalize } from '../../canonical-model/src/index.js';
 import type { Json } from './apply/shared.js';
 import { takenOffOf } from './change-kinds/index.js';
 import { changeMemberTitle } from './change-member.js';
-import { edits, namesOfGone, onLive } from './live-edits.js';
+import { edits, namesOfGone, ofStore, onLive, toStore } from './live-edits.js';
 import {
   parseCustomizationPatch,
   type CustomizationPatch,
@@ -297,8 +297,9 @@ export function workOutLiveChange(
   if (old === 'whenEdited')
     for (const field of musts.fields) field.askedOfOld = true;
 
-  const difference = edits(live, again);
-  if (!same(onLive(live, difference), again))
+  const difference = toStore(edits(live, again));
+  const put = onLive(live, ofStore(difference) ?? []);
+  if (!put || !same(put, again))
     throw new TypeError('the difference does not give the design back');
   const { old: _old, ...rest } = patch;
   void _old;

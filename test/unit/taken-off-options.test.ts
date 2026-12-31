@@ -160,6 +160,9 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
     [SHOWN]: 'accent brand ground corners rows mode labels',
   },
   declareMenuCount: { [TOLD]: 'entry counts zero' },
+  declareTimeCorrections: {
+    [HELD]: `credit ${button}`,
+  },
   declareRecordCopy: {
     [OFFERED]: `copy off name along starts backLink asksLink asksField ${button}`,
   },
@@ -319,6 +322,8 @@ test('what a change holds is worked out from it', () => {
     [{ kind: 'declareCostPlan', keeping: 'byLine' }, ['money', 'check']],
     [{ kind: 'declareFileImport', mustTotal: 'yes' }, ['check']],
     [{ kind: 'addUploadCategory', required: true }, ['check']],
+    [{ kind: 'declareTimeCorrections' }, ['right']],
+    [{ kind: 'declareTimeCorrections', credit: 'x' }, ['right', 'money']],
   ];
   for (const [change, says] of cases)
     assert.deepEqual(held(change), says, JSON.stringify(change));
