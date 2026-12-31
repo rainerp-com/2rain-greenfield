@@ -1,0 +1,35 @@
+# BATCH-303 — work at a place in order, what fits, and a set whose times change together
+
+Status: BUILDING
+CI tier: pull request
+Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: no new feature. Critical: rights, bookings, a migration. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Its own record types, a work plan at a place, a booking set, a rule on an action and two buttons, all added, changed and taken off in Customize (records of the pieces). The join adds no page, block, button, table or right.
+
+## For the owner: everything new, checked against the picture of the database
+**No new login, function, table, role, tick or clock.** Four functions that were there are said anew, with the same callers:
+| Function | What is new in it |
+|---|---|
+| `booking_apply_kit` | All that is booked together changes its times together; a role books what a link of the record names, or is left out while that link is empty. |
+| `booking_record_hours` | Also says which booking it is, its set and the thing, for the comparison of a trip with its bookings. |
+| `staff_member_closed_part`, `staff_part_waits` | Three parts more wait for your yes, alone and inside a set of changes. |
+
+**One new right, not approved yet:** “Change times of <set>”, one for each set that turns this on. No role has it until the company names one.
+**Stays closed in the real sign-in:** `declarePlacePlan` and `declareLoadLimits` whole; as parts a rule that waits until a plan holds (`planHolds`), a set whose times change (`times`) and roles that book what a link names (`links`); and the buttons “Fit in” and “Book the new times”, as every button of an engine.
+
+## The pieces, each a merge commit of its own
+| Piece | Accepted | Migration | Reader |
+|---|---|---|---|
+| ROUTES-3A, 3B-1, 3B-2 `6dbe41e114` | `review-ROUTES-3A-code-2`, `review-ROUTES-3B-2-code-r2` | 0452, 0453 | pages 412, operations 414, 415 |
+
+## What git joined and was not right
+- **A page that only looks held the trip still.** “What this step still needs” (OUTSIDE-1-A2) asks every condition in a transaction that may write nothing; `planHolds` took its locks there, so the page could not have told anything. It asks `holdsStill` now, as the other conditions do. Its answer is compared with the action itself before every press in `place-plan` (`needsBeside`); control `b303-a-look-holds-nothing`.
+- **The two closed lists were written whole by the piece,** from an older text: 37 of the 150 parts that are closed today would have opened. Now 153 are closed and none was lost (counted in the picture of the database). They are changed in place, as 0449 does, and stop where the text is another one. The piece had put its three parts into the first list alone; they stand in all three places.
+- **“Asked only when”** (OUTSIDE-1-A1) can stand on `planHolds` as on every other condition.
+- **The assistant's first call** was 164 bytes over its limit. Nine first sentences are shorter, their examples stand in the second: 16,134 of 16,384.
+- `companyListOf` and `titlesOf` were moved to a file of their own by both sides, the same text; one stands.
+- **Warnings** (AI-WARNS-1): the two buttons change bookings, a link and a number. None of these carries a warning of the company, so there is none to pass by; `ai-warns` walks every file that reads a review.
+
+## Checked in the lane (no run on GitHub)
+@@CHECKS@@
+
+## Open, none a must of its read
+ROUTES-3B-2: “Book the new times” is refused where a role that the plan does not name follows the same dates of the trip; the cure is ordered in ROUTES-3C.
