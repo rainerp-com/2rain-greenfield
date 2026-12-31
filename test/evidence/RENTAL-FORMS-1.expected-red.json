@@ -6,7 +6,7 @@
       "name": "rf1-price-unit-shown",
       "claim": "The unit shown beside a price is the unit the plan charges in (silent harm: CAD 45.00 per week shown and confirmed, charged per day).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "''}${PRICE_UNIT_WORDS[unit]}`;",
+      "original": "''}${priceUnitWords(found.unit, found.blockHours)}`;",
       "replacement": "''}${PRICE_UNIT_WORDS.week}`;",
       "test": {
         "files": ["test/unit/rate-prices.test.ts"]
