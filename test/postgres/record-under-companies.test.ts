@@ -156,10 +156,7 @@ test('sums from below, for each company its own', async (t) => {
     const pier = await site('Pier', '2.5', north);
     const big = await crate('Big', ['10', 'CAD', '1'], { on_site: pier });
     const box = await crate('Box', ['5.25', 'CAD', '0.125'], { in_crate: big });
-    // The other company has the same crate under the same ID, with its own in it.
     const there = w.companyB;
-    await crate('Big', ['700', 'USD', '70'], { on_site: pier }, there, big);
-    await crate('Bin', ['33', 'USD', '3'], { in_crate: big }, there);
 
     const page = (company: string, recordId: string, ...ids: string[]) =>
       w.run(w.ana.actor, async (view) =>
@@ -192,6 +189,15 @@ test('sums from below, for each company its own', async (t) => {
       );
 
     await t.test('one company never counts what is another’s', async () => {
+      // The other company has a crate under the ID of one here.
+      await crate('Twin', ['700', 'CAD', '7'], {}, there, box);
+      assert.deepEqual(await list(COMPANY, COST), {
+        Big: '15.25 CAD',
+        Box: '5.25 CAD',
+      });
+      // And one that holds another, where this company has a whole branch.
+      await crate('Big', ['700', 'USD', '70'], { on_site: pier }, there, big);
+      await crate('Bin', ['33', 'USD', '3'], { in_crate: big }, there);
       assert.deepEqual(await list(COMPANY, COST), {
         Big: '15.25 CAD',
         Box: '5.25 CAD',
@@ -199,6 +205,7 @@ test('sums from below, for each company its own', async (t) => {
       assert.deepEqual(await list(there, COST), {
         Big: '733 USD',
         Bin: '33 USD',
+        Twin: '700 CAD',
       });
       const all = [SITE_COST, SITE_WEIGHT, SITE_AREA];
       // The sites are everybody's; what stands on them is each company's own.

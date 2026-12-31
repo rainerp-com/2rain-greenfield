@@ -32,7 +32,9 @@ import { compare, number } from '../helpers/view-condition-fixture.js';
 const TREE = `${NS}:record_tree.custom_belongs_to`;
 const under = (type: string, what: string) =>
   underFigureId(TREE, entity(type), what);
-const VALUE = under(MACHINE, field(`${JOB}_value`));
+// As a design of a company holds it: an ID never comes to mean something else.
+const VALUE =
+  'northstar.under:figure.custom_belongs_to.custom_machines.of.custom_jobs_value';
 const BOUGHT = under(MACHINE, PRICE);
 const SOLD = under(MACHINE, field(`${MACHINE}_sell_price`));
 const HOURS = under(MACHINE, 'hours');
@@ -75,6 +77,7 @@ test('a record with everything under it', async (t) => {
     view(JOB, [JOB_VALUE, JOB_HOURS]),
   );
   try {
+    assert.equal(under(MACHINE, field(`${JOB}_value`)), VALUE);
     const machine = (name: string, more: object, inside?: string) =>
       w.made(MACHINE, { name, ...more }, inside ? { inside } : {});
     const loader = await machine('Loader', {
