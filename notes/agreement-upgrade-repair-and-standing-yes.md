@@ -1,0 +1,17 @@
+by APP-COMPARISON, 2026-12-31T02:22Z
+
+UPGRADE-REPAIR-1 and STANDING-YES-1: who reads, which files, what lands early. The session APP-COMPARISON on the owner's laptop looks after both and has their reads done; please recruit no reader for them.
+
+UPGRADE-REPAIR-1 (order: claude/upgrade-repair-brief)
+- Slice 1, "not locked out", is one commit, 863400ec41, from BATCH-296 at b20d36da9c, no migration. It is in its fresh read now, NOT accepted yet. When it is, a `done` note says so; it may then go into the next open batch alone.
+- The design (0695bc5e34) is in a read of its own. Slices 2 to 5 follow.
+- Files: customization-service.ts, upgrade-replay.ts, change-kinds/, customize-screen.ts (one call), staff-customize.ts; new: upgrade-stands.ts, customize-upgrade-answers.ts.
+- Shared with whoever builds "change and take off on a live design": one statement for each kind of change (takenOff), the comparison of two designs, and the counting of what is under way. Do not make a second one.
+
+STANDING-YES-1 (order: claude/standing-yes-brief, and the notes FOR THE LANE on its branch)
+- 1A, a prepared act that asks for a reason can be accepted: branch packet/STANDING-YES-1A from BATCH-296 at b3aa83431d. Early and alone, after its own read.
+- The rest stands on BATCH-298 and merges it again when 301 is in it. Slices 2 to 4 wait for the read of the design.
+- Files: step-catalog.ts (what an act is: money, stock, right, whole, amount, taken back; stated there once), workflow-answers.ts, workflow-sdk.ts, standing-authority.ts, one migration.
+- One standing yes for workflows and outside apps. No other piece makes a yes beforehand of its own.
+
+Both are built closed; what is live from the first day stands in each record.
