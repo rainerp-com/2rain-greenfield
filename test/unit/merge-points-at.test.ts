@@ -151,6 +151,8 @@ const HISTORY: Answers = {
     words('record_codes'),
   'how much a company keeps in files and a small copy of a stored picture; both hang on the bytes, which a merge does not touch':
     words(`file_room file_small_pictures`),
+  'whether and when its words are due to go: a merged record keeps its row, its history and its own “Do not erase”, so it is listed and held like any other':
+    words(`erasing_holds erasing_list`),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
     words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
@@ -231,6 +233,7 @@ const NO_RECORD = [
     inventory_projection_discrepancies module_fold_function_ddl_witnesses
     module_storage_attempt_claims module_storage_backfill_checkpoints
     module_storage_catalog_receipts module_storage_element_applications
+    erasing_columns erasing_tables
     module_storage_elements module_storage_generations
     module_storage_reference_counts module_storage_root_membership
     module_storage_tightening_debt schema_migrations
@@ -293,6 +296,8 @@ const NO_RECORD = [
     ledger_recognition_postings ledger_scheduled_reversals list_files open_item_approval_grants
     outside_begun outside_doors outside_guests outside_notes outside_plans
     outside_sessions outside_sites
+    erasing_counters erasing_nights erasing_notes erasing_outside erasing_rules
+    erasing_settings erasing_told
     paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases ready_before_boundaries
     receipt_key_events
@@ -509,6 +514,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'operationRoleNarrowings',
       'ownCompanyBills',
       'outsideForms',
+      'erasings',
       'outsidePages',
       'outsideViews',
       'package',

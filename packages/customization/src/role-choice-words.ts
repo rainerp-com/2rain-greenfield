@@ -36,6 +36,7 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     appAlone:
       'The app does by itself what needs no person; without this box it always asks',
     appShared: 'The app reads the whole of lists that all companies share',
+    holdErasing: 'May press “Do not erase” on records it reads',
   });
 
 /** What is offered, in its order on the form and in every text. */
@@ -57,6 +58,7 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'app',
   'appAlone',
   'appShared',
+  'holdErasing',
 ]);
 
 /** ONE-SHOP-ROLE-1: the kinds whose records name their person. */
@@ -281,6 +283,8 @@ export function roleChoiceOpens(
       'Holds a lot, a serial number or a place of the company where the person holds the role, each time with a reason. From then on nothing of it leaves by any way, by nobody, until it is released: not shipped, used, moved, counted off or sent back, unless the hold lets it go back to the supplier. It takes the person’s right to see the stock of that company as well. It releases nothing: that is a box of its own.',
     releaseStock:
       'Releases what is held in the company where the person holds the role, each time with a reason. The stock can then leave again. Who held it and why, and who released it and why, stay to be read. It takes the person’s right to see the stock of that company as well. It holds nothing: that is a box of its own.',
+    holdErasing:
+      'Sees the list of what is due to go by a signed rule, only of record types and companies this role has the view permission for, and can put “Do not erase” on such a record, with a reason, and take it off again. It then stays until somebody takes that off. The role signs no rule, stops none and erases nothing.',
     prepareMonth:
       'On the page of the company where the person holds the role, and of no other: books the months of prepaid costs that are due (costs spread over months), after reading each amount; brings in the lines of a bank statement; matches them with the entries it is shown, and takes back a match it made itself. The person then sees the lines and balances of the bank statement, the entries of the bank account of this company, and the amounts and accounts of the costs it books. It does not end a cost early, take back a booked month, book revenue or depreciate equipment (that is a run of its own). It does not complete, reopen or discard a reconciliation, book a fee or interest, close or reopen a month, write a journal or change an account: those are not on its page. When revenue is due in the same run, the owner books that run.',
   }[choice];

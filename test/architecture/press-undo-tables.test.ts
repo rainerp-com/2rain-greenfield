@@ -59,6 +59,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'a file nobody attached yet; an attached one is asked',
   no_bill_yet_takes:
     'which draft was made for something missing; the draft itself is a journal, and is asked',
+  erasing_holds:
+    'a note that nothing of the record may be erased; it stays on it, also on one that was removed',
   file_import_changes:
     'what stood on a record before a row replaced it; the change itself is asked',
   file_import_records:

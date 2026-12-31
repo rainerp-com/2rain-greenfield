@@ -290,6 +290,8 @@ export interface StaffPublisher {
   prepareRequestedReviews?(): Promise<StaffReviewRequestOutcome[]>;
   /** OUTSIDE-1: note what a release that went live shows outside. */
   writeOutsideNotes?(): Promise<number>;
+  /** and what it says of how long records are kept. */
+  writeErasingNotes?(): Promise<number>;
 }
 
 /**
@@ -778,6 +780,14 @@ export async function runStaffWorkerPass(
   await worker.publisher.writeOutsideNotes?.().catch((error: unknown) => {
     process.stderr.write(
       'STAFF_OUTSIDE_NOTES_WAITING ' +
+        JSON.stringify(describeRefusal(error)) +
+        '\n',
+    );
+  });
+  // OUTSIDE-1, E: likewise; until then every rule stands still.
+  await worker.publisher.writeErasingNotes?.().catch((error: unknown) => {
+    process.stderr.write(
+      'STAFF_ERASING_NOTES_WAITING ' +
         JSON.stringify(describeRefusal(error)) +
         '\n',
     );

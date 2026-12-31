@@ -312,6 +312,7 @@ const suiteDefinitions = [
       'test/unit/enough.test.ts',
       'test/unit/entered-units.test.ts',
       'test/unit/entry-take-back-reasons.test.ts',
+      'test/unit/erasing-customize.test.ts',
       'test/unit/excel-file.test.ts',
       'test/unit/exchange-asks-customize.test.ts',
       'test/unit/exchange-asks-words.test.ts',

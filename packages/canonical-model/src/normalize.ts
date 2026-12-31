@@ -1,4 +1,5 @@
 import { engineSourceIndex } from './engine-sources.js';
+import { erasingPartKey } from './erasing-schema.js';
 import { linesEditedBy } from './own-lines.js';
 import {
   bindOpenItemDetail,
@@ -824,6 +825,26 @@ function normalizeParsed(
         menuCounts: [...authored.menuCounts].sort((left, right) =>
           compareCodeUnits(left.entry, right.entry),
         ),
+      }),
+    // OUTSIDE-1, E: likewise; what goes and the stages have no order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.erasings && {
+        erasings: authored.erasings
+          .map((rule) => ({
+            ...rule,
+            parts: [...rule.parts].sort((left, right) =>
+              compareCodeUnits(erasingPartKey(left), erasingPartKey(right)),
+            ),
+            ...(rule.stages?.kind === 'named' && {
+              stages: {
+                kind: 'named' as const,
+                stateIds: sortedStrings(rule.stages.stateIds),
+              },
+            }),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.erasingId, right.erasingId),
+          ),
       }),
     // SCREENS-UPGRADE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&

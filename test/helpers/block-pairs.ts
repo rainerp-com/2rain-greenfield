@@ -255,6 +255,8 @@ export const BLOCKS = {
       'declareOutsideView',
       'declareOutsidePage',
       'declareOutsideForm',
+      // and how long what stands on a record is kept.
+      'declareErasing',
     ],
     engines: [],
   },

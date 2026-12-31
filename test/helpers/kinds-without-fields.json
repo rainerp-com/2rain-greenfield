@@ -67,6 +67,7 @@
   "declareMenuCount",
   "declareMonthlyBooks",
   "declareOrderedCost",
+  "declareErasing",
   "declareOutsidePage",
   "declareOutsideForm",
   "declareOutsideView",

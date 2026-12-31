@@ -76,6 +76,7 @@ import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
 import type { OutsideFormOffer } from './change-kinds/declare-outside-form.js';
+import type { ErasingOffer } from './change-kinds/declare-erasing.js';
 import type { OutsidePageOffer } from './change-kinds/declare-outside-page.js';
 import type { OutsideViewOffer } from './change-kinds/declare-outside-view.js';
 import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
@@ -677,6 +678,7 @@ export interface CustomizationTargets {
   readonly outsideViewOffers?: readonly OutsideViewOffer[];
   readonly outsidePageOffers?: readonly OutsidePageOffer[];
   readonly outsideFormOffers?: readonly OutsideFormOffer[];
+  readonly erasingOffers?: readonly ErasingOffer[];
   readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];

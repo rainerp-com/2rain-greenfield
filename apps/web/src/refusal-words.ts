@@ -1755,6 +1755,41 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'outside.proofRequired':
     'These pages open only with the passkey of the owner who wrote them down.',
   'outside.unavailable': 'This company cannot be opened now.',
+  'erasing.companies':
+    'Choose companies that are there. For records all companies share, choose none.',
+  'erasing.copyOlder':
+    'The copy kept outside lacks something this database knows. Look for the newest copy.',
+  'erasing.copyOther': 'The copy kept outside belongs to another database.',
+  'erasing.designUnread':
+    'A design that was live before cannot be read, so it is not known what it left behind. No rule holds until it can be.',
+  'erasing.holdTheRecord':
+    'This is a line of another record and goes with it. Press “Do not erase” on that record.',
+  'erasing.mayNotHold':
+    'You may not press “Do not erase” here. An owner can give your role that right.',
+  'erasing.noBackupDays':
+    'No rule can be signed yet: whoever set this system up must first say how long backups stay and where the copy outside stands.',
+  'erasing.noRestoreNumber':
+    'Whoever set this system up must first give it the number that is changed when a backup is put back.',
+  'erasing.notChecked':
+    'The design that is live now is still being checked. Try again in a minute.',
+  'erasing.noteNotDue':
+    'The rules were checked by somebody else meanwhile. Nothing is left to do.',
+  'erasing.notOpenedHere':
+    'Rules for how long something is kept are not open here yet. Ask whoever set this system up.',
+  'erasing.onlyForward':
+    'What was signed can only be stopped, not changed. Write the rule down and sign it anew.',
+  'erasing.ownerOnly': 'Only an owner can do this.',
+  'erasing.proofRequired':
+    'A rule holds only with the passkey of who signs it.',
+  'erasing.read':
+    'Something in the design reads a value this rule names, so it cannot be signed. Change the rule in Customize.',
+  'erasing.ruleUnreadable':
+    'This rule names something that is not stored any more. Change it in Customize.',
+  'erasing.sayWhy': 'Say why, in 1 to 500 characters.',
+  'erasing.secondRequired':
+    'Somebody else can approve too, so that person has to confirm this rule.',
+  'erasing.unavailable':
+    'This is not there any more, or you may not read it. Look again.',
   'standing.needsAPerson':
     'This needs a person. Do it yourself on its own page.',
   'standing.notAPerson': 'Only a person can sign for this.',

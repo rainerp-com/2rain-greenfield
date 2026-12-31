@@ -681,6 +681,9 @@ function scanForBypass(
     'apps/web/src/look-attributes.ts',
     // OUTSIDE-1-C6: any form on such a page, by the kind of each box.
     'apps/web/src/outside-form-parts.ts',
+    // OUTSIDE-1, E: the page of any rule on how long something is kept and of one
+    // record it holds, rendered only by surface-runtime.ts; it reads nothing.
+    'apps/web/src/erasing-page.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',

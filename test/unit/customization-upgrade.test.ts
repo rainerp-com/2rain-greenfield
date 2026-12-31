@@ -2315,6 +2315,22 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // OUTSIDE-1, E: the record type whose words are kept so long identifies it.
+  declareErasing: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareErasing',
+      entity: id('entity.custom_repair_order'),
+      title: 'Old repairs',
+      parts: ['notes'],
+      after: `stage ${id('state.custom_repair_order_done')}`,
+      days: '180',
+      stages: [id('state.custom_repair_order_done')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
     source: repairOrders,

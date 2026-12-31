@@ -229,13 +229,14 @@ test('the words say what each tick does, and what it never does', () => {
     storage: [],
   } as never);
   assert.ok(text.includes(month));
-  // Adding contacts is offered last of what a person may, and is known to a later
+  // Adding contacts is offered last of what a person may but for what may be held back from erasing, and is known to a later
   // reader only.
-  assert.deepEqual(ROLE_CHOICE_ORDER.slice(-4), [
+  assert.deepEqual(ROLE_CHOICE_ORDER.slice(-5), [
     'addParties',
     'app',
     'appAlone',
     'appShared',
+    'holdErasing',
   ]);
   assert.ok(RoleChoicesSchema.safeParse(['addParties', 'customers']).success);
   assert.ok(

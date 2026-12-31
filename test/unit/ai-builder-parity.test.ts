@@ -1778,6 +1778,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // FIRST-PAGE-1: the same form, linked from the Customize page; parity is
   // asserted in first-page-customize.test.ts.
   'declareFirstPage',
+  // OUTSIDE-1, E: and in erasing-customize.test.ts.
+  'declareErasing',
   // OUTSIDE-1: parity is asserted in outside-view-customize.test.ts.
   'declareOutsideView',
   // and in outside-page.test.ts.

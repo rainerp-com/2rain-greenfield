@@ -88,6 +88,8 @@ import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/
 import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
 import { OUTSIDE_FORM_SURFACE_READER } from '../../packages/canonical-model/src/outside-form.js';
 import { OUTSIDE_VIEW_SURFACE_READER } from '../../packages/canonical-model/src/outside-view.js';
+import { ERASING_SURFACE_READER } from '../../packages/canonical-model/src/erasing.js';
+import { ROLE_ERASING_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
 import { LINE_MOVE_SURFACE_READER } from '../../packages/canonical-model/src/line-move.js';
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
@@ -626,11 +628,13 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_RIGHT_ACTION_SURFACE_READER,
     // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
-    // OUTSIDE-1, in the family of pages.
+    // OUTSIDE-1, two in the family of pages and one in that of operations.
     OUTSIDE_VIEW_SURFACE_READER,
     OUTSIDE_FORM_SURFACE_READER,
     // DOOR-1, in the family of operations.
     ROLE_APPS_OPERATION_READER,
+    ERASING_SURFACE_READER,
+    ROLE_ERASING_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
     TICK_ACTIONS_OPERATION_READER,

@@ -173,6 +173,23 @@
           "expected": "BATCH-303 the person is not asked"
         }
       ]
+    },
+    {
+      "name": "b303-a-job-over-many-is-waited-for",
+      "claim": "How long things are kept: a record that a begun job over many records has not come to waits, and does not stand as due.",
+      "file": "db/migrations/0467_erasing_rules.sql",
+      "original": "AND j.state IN ('running','paused') AND o.state IN ('open','alone','begun')",
+      "replacement": "AND j.state IN ('running') AND o.state IN ('begun')",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a record waits while a job over many has not come to it",
+          "expected": "a job that has not come to it"
+        }
+      ]
     }
   ]
 }
