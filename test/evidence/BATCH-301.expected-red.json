@@ -24,6 +24,11 @@
         },
         {
           "file": "test/postgres/one-key-list.test.ts",
+          "name": "whoever filled them in signs both, and both stand",
+          "expected": "decision authority refused"
+        },
+        {
+          "file": "test/postgres/one-key-list.test.ts",
           "name": "one guard stands on each table, and asks for the seat",
           "expected": "connection.transitionRefused"
         }
@@ -82,6 +87,23 @@
           "file": "test/postgres/online-payment-abroad.test.ts",
           "name": "the payout goes to an account in dollars, at the rate that was read; no other account takes it",
           "expected": "a rate nobody read"
+        }
+      ]
+    },
+    {
+      "name": "b301-a-run-without-a-reader-goes-on",
+      "claim": "A run that stopped because papers are not read here yet may be let go on by a person, as its words say. The mutant offers the press and the database refuses it.",
+      "file": "db/migrations/0450_file_readings.sql",
+      "original": "'approval-no-longer-stands','no-reader-of-papers'))",
+      "replacement": "'approval-no-longer-stands'))",
+      "test": {
+        "files": ["test/postgres/workflow-wait-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-wait-day.test.ts",
+          "name": "the database and the table of words agree which run goes on",
+          "expected": "no-reader-of-papers"
         }
       ]
     }

@@ -207213,7 +207213,7 @@
       "language": "sql",
       "owner": "postgres",
       "result_type": "boolean",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.workflow_may_go_on(status text, reason text)\n RETURNS boolean\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT status IN ('QUARANTINED','SUSPENDED') AND (reason ~ '^[A-Z][A-Z0-9_]{2,99}$'\n    OR reason IN ('kept-failing','clock-person-no-right','host-watchdog-expired','current-policy-refused','company-query-gave-no-rows','approval-no-longer-stands'))\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.workflow_may_go_on(status text, reason text)\n RETURNS boolean\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT status IN ('QUARANTINED','SUSPENDED') AND (reason ~ '^[A-Z][A-Z0-9_]{2,99}$'\n    OR reason IN ('kept-failing','clock-person-no-right','host-watchdog-expired','current-policy-refused','company-query-gave-no-rows','approval-no-longer-stands','no-reader-of-papers'))\n$function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,

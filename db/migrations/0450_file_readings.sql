@@ -261,3 +261,11 @@ REVOKE ALL ON FUNCTION north_star_internal.file_readings_kept(), north_star_inte
   platform.file_reading_settle(uuid,uuid,text,text,text,uuid,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.file_reading_begin(uuid,uuid,text,text,text,text,text,text,bigint), platform.file_reading_answered(uuid,uuid,integer,text,bigint),
   platform.file_reading_settle(uuid,uuid,text,text,text,uuid,jsonb) TO north_star_runtime;
+
+-- 0418's answer which stopped run a person may let go on, and one more: papers were not read here
+-- when it asked. `run-ends.ts` says the same; a test compares the two (WAIT-DAY-1).
+CREATE OR REPLACE FUNCTION north_star_internal.workflow_may_go_on(status text, reason text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT status IN ('QUARANTINED','SUSPENDED') AND (reason ~ '^[A-Z][A-Z0-9_]{2,99}$'
+    OR reason IN ('kept-failing','clock-person-no-right','host-watchdog-expired','current-policy-refused','company-query-gave-no-rows','approval-no-longer-stands','no-reader-of-papers'))
+$$;
