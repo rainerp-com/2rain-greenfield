@@ -113,6 +113,14 @@ import {
   unmetOnIssue,
   type UnmetOnIssue,
 } from './field-changed.js';
+import {
+  billedBeyond,
+  BilledBeyondError,
+  billedBeyondWords,
+  namesOfBills,
+  type BilledBeyond,
+} from './billed-arrivals.js';
+import { otherPrices, pricedLines } from './billed-price.js';
 import { MOVE_CONDITION_SENTENCES } from '../../canonical-model/src/move-condition.js';
 import {
   auditFieldId,
@@ -1806,12 +1814,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     // Asked once the transaction is over: a press never holds two connections.
     const trust = await mutation.catch((error: unknown) =>
-      sayLineRefusal(
-        error,
-        request.view,
-        this.context.queryGateway,
-        prepared.company,
-      ),
+      error instanceof BilledBeyondError &&
+      !recordWriterAttempt(this.context.pool, request.context)?.whole
+        ? this.#sayBilled(request.view, prepared.company, error.beyond)
+        : sayLineRefusal(
+            error,
+            request.view,
+            this.context.queryGateway,
+            prepared.company,
+          ),
     );
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     const readBackId = (
@@ -2897,6 +2908,62 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     };
   }
 
+  /** BILL-TWICE-1: one delivery is billed once, asked under the bill's lock and
+   * in the turn of each arrival line it names. */
+  async #onceBilled(
+    client: PoolClient,
+    view: IssueReviewRequest['view'],
+    item: OpenItemTypeBinding,
+    company: string,
+    recordId: string,
+  ): Promise<void> {
+    const beyond = await billedBeyond(
+      client,
+      this.#storage.target,
+      view,
+      item,
+      company,
+      recordId,
+      true,
+    );
+    if (beyond) throw new BilledBeyondError(beyond);
+  }
+  /** It in the names this person may read, on no open transaction. */
+  async #sayBilled(
+    view: IssueReviewRequest['view'],
+    company: string,
+    beyond: BilledBeyond,
+  ): Promise<never> {
+    return refused(
+      billedBeyondWords(
+        beyond,
+        await namesOfBills(this.context.queryGateway, view, company, [
+          beyond.line,
+        ]),
+      ),
+    );
+  }
+  /** The same before the yes. */
+  async #refuseBilledTwice(
+    { view, context }: IssueReviewRequest,
+    { item }: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+  ): Promise<void> {
+    const beyond = await withRecordWrite(this.context.pool, context, (client) =>
+      billedBeyond(
+        client,
+        this.#storage.target,
+        view,
+        item,
+        company,
+        recordId,
+        false,
+      ),
+    );
+    if (beyond) await this.#sayBilled(view, company, beyond);
+  }
+
   /** The same before the yes, naming what this person may read. */
   async #refuseCostedTwice(
     { view, context }: IssueReviewRequest,
@@ -3162,6 +3229,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       sourceRevision: reviewedSource.sourceRevision,
     };
     await this.#refuseCostedTwice(request, binding, company, recordId);
+    await this.#refuseBilledTwice(request, binding, company, recordId);
     const item = this.#storage.item(binding.item);
     const credits = binding.item.credits;
     let paperCurrency: string | undefined;
@@ -3196,6 +3264,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let otherPrice:
       | { difference: PriceDifference; currency: string; minorUnit: number }
       | undefined;
+    // BILL-TWICE-1: outside the books the same, only told.
+    let priced: Awaited<ReturnType<typeof pricedLines>> = [];
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     // STEPS-2 (c): inside a confirmed list, on what its steps before made.
@@ -3277,6 +3347,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
         const scale = binding.item.scale;
+        priced = await pricedLines(
+          client,
+          this.#storage.target,
+          binding.item,
+          owner,
+          recordId,
+        );
         const due = await this.#due(
           client,
           context,
@@ -3774,6 +3851,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             otherPrice.minorUnit,
           )}`,
         };
+      if (priced.length && reviewed.money) {
+        const other = await otherPrices(
+          this.context.queryGateway,
+          view,
+          this.#storage.target,
+          binding.item,
+          company,
+          { currency: reviewed.money.currency, scale: binding.item.scale },
+          priced,
+        );
+        if (other)
+          return { ...reviewed, summary: `${reviewed.summary} ${other}` };
+      }
       if (!credits || !counted) return reviewed;
       const { currency, frees, used, unused } = counted;
       return {
@@ -4739,6 +4829,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           addsCostsToStock(request.view, binding.item.entityId),
         ),
       );
+    await this.#onceBilled(
+      client,
+      request.view,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    );
     if (!tax && units(prepared.arguments.total, scale) !== header.total)
       return refused('openItem.totalChanged');
     // TAX-2: assessed after the line-set check and before the counter, as
@@ -5782,6 +5879,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         metadata: { number: String(prepared.arguments.number) },
       };
     });
+    await this.#onceBilled(
+      client,
+      request.view,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+    );
     await client
       .query('SELECT platform.open_item_carry_in($1,$2,$3,$4)', [
         grant,

@@ -105,6 +105,7 @@ const suiteDefinitions = [
       'test/unit/bill-stage-issue-words.test.ts',
       'test/unit/bill-stages.test.ts',
       'test/unit/billable-sources-customize.test.ts',
+      'test/unit/billed-arrivals.test.ts',
       'test/unit/billed-charge.test.ts',
       'test/unit/billed-moves.test.ts',
       'test/unit/billed-quantity.test.ts',

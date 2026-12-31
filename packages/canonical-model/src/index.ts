@@ -253,6 +253,7 @@ export * from './ordered-for-source.js';
 export * from './cost-object-source.js';
 export * from './charge-source.js';
 export * from './time-entries-source.js';
+export * from './billed-beyond.js';
 export * from './stock-facts-source.js';
 export * from './paper-facts-source.js';
 export * from './pressed-facts-source.js';

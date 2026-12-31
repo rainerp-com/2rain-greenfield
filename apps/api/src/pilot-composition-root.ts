@@ -52,6 +52,7 @@ import { dailyStockScreens } from '../../../packages/postgres-provider/src/daily
 import { STOCK_PARTS_SHOWN } from '../../../packages/postgres-provider/src/lot-expiry-screens.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
 import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
+import { billedBeyondRead } from '../../../packages/postgres-provider/src/billed-arrivals.js';
 import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
@@ -390,6 +391,7 @@ export async function createPilotApplication(options: {
         ),
         bookedStock: bookedStockRead(queryGateway),
         creditsWaiting: supplierCreditsWaiting(pool, queryGateway),
+        billedBeyond: billedBeyondRead(pool, queryGateway),
         activationSettings: staffActivationSettings(pool),
         // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
         stockTracking: stockTrackingScreens(pool),

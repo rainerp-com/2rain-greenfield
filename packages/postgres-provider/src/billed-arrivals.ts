@@ -1,0 +1,755 @@
+/**
+ * BILL-TWICE-1: one delivery is billed once. What the issued bills that stand
+ * say of a line that brought goods in, less what the supplier credited for
+ * goods sent back, never goes beyond what came in on it less what went back.
+ *
+ * Asked at every Issue, in every company, whether its stock is in its books or
+ * not: before the yes with the bills by name, and again in the transaction that
+ * issues, with one turn for each arrival line. It keeps nothing: the bills'
+ * own lines and the movements of stock are the only truth, so bills from before
+ * this rule count as well. A line is found by what the design declares of the
+ * bill's lines (`stockLines`: the link to what arrived, and the quantity),
+ * never by the name of a type.
+ */
+import type { Pool, PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import {
+  isOpenItemIssue,
+  isOpenItemTargetIssue,
+  type OpenItemTypeBinding,
+} from '../../canonical-model/src/open-item.js';
+import {
+  decimalUnits,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryGateway,
+  type SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
+import type { BilledBeyondPage } from '../../canonical-model/src/billed-beyond.js';
+import { LineStockStorage } from './line-stock-guard.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  mayReadWholeList,
+  readRecordLabels,
+  typeReadQuery,
+  UNOPENABLE_RECORD,
+  UNTITLED_RECORD,
+} from './record-labels.js';
+import { storageOf } from './release-payload.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+
+type View = Pick<RequestRuntimeView, 'projections'>;
+type ReceiveBlock = Extract<
+  NonNullable<
+    StorageTargetPayloadV1['documentStock']
+  >['operations'][number]['block'],
+  { effect: 'receive' }
+>;
+
+/** A type of bill whose lines say which arrival line they bill. */
+export interface GoodsBill {
+  readonly item: OpenItemTypeBinding;
+  readonly lines: NonNullable<OpenItemTypeBinding['lines']>;
+  readonly receiptLink: string;
+  readonly quantityFieldId: string;
+}
+
+const itemsOf = (view: View): readonly OpenItemTypeBinding[] => {
+  const found = new Map<string, OpenItemTypeBinding>();
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const binding = 'openItem' in operation ? operation.openItem : undefined;
+    const issue =
+      binding && isOpenItemTargetIssue(binding) ? binding.issue : binding;
+    if (issue && isOpenItemIssue(issue))
+      found.set(issue.item.entityId, issue.item);
+  }
+  return [...found.values()];
+};
+
+const goodsBill = (item: OpenItemTypeBinding): readonly GoodsBill[] => {
+  const stock = item.posting?.counterRole.stockLines;
+  return stock &&
+    item.lines &&
+    item.direction === 'payable' &&
+    item.side === 'debit'
+    ? [
+        {
+          item,
+          lines: item.lines,
+          receiptLink: stock.receiptLink,
+          quantityFieldId: stock.quantityFieldId,
+        },
+      ]
+    : [];
+};
+export const goodsBillsOf = (view: View): readonly GoodsBill[] =>
+  itemsOf(view).flatMap(goodsBill);
+
+const standing = ({ states }: OpenItemTypeBinding) => [
+  states.open,
+  states.partiallySettled,
+  states.settled,
+];
+const linkOf = (target: StorageTargetPayloadV1, relationId: string) =>
+  target.relations.find((one) => one.relationId === relationId);
+
+/** The arrival whose lines a link names, as the stock engine receives it. */
+export function arrivalOf(target: StorageTargetPayloadV1, receiptLink: string) {
+  const lineEntityId = linkOf(target, receiptLink)?.targetEntityId;
+  const block = target.documentStock?.operations
+    .flatMap((one): ReceiveBlock[] =>
+      one.block.effect === 'receive' ? [one.block] : [],
+    )
+    .find(
+      (one) =>
+        linkOf(target, one.lines.relation)?.sourceEntityId === lineEntityId,
+    );
+  return lineEntityId && block ? { lineEntityId, block } : null;
+}
+
+/** One line of a bill that bills a line of an arrival. */
+export interface BilledLine {
+  readonly arrival: string;
+  readonly entityId: string;
+  readonly bill: string;
+  /** Its place on that bill, as the bill's page counts it. */
+  readonly place: number;
+  readonly quantity: string;
+  readonly unit: string | null;
+}
+/** All that is known of one arrival line and its bills. */
+export interface ArrivalLine {
+  readonly recordId: string;
+  readonly header: { readonly entityId: string; readonly recordId: string };
+  readonly place: number;
+  readonly unit: string | null;
+  /** What its paper says came, and what is there after what went back. */
+  readonly arrived: string;
+  readonly kept: string;
+  /** Credited by the supplier for goods of it that went back. */
+  readonly credited: string;
+  readonly bills: readonly BilledLine[];
+}
+
+const sameUnit = (left: string | null, right: string | null) =>
+  left === null ||
+  right === null ||
+  left.trim().toLowerCase() === right.trim().toLowerCase();
+const sum = (lines: readonly BilledLine[]) =>
+  lines.reduce((all, one) => all + decimalUnits(one.quantity), 0n);
+
+/** Stored rows, in the caller's transaction, as the serving login. */
+class Arrivals {
+  readonly #storage: LineStockStorage;
+  constructor(
+    private readonly client: PoolClient,
+    private readonly target: StorageTargetPayloadV1,
+    private readonly view: View,
+    private readonly company: string,
+  ) {
+    this.#storage = new LineStockStorage(target);
+  }
+
+  /** A line's place on its record: by its number, then by its own ID. */
+  #lines(entityId: string, parentRelationId: string) {
+    const s = this.#storage;
+    const entity = s.entity(entityId);
+    const parent = s.relation(entity, parentRelationId);
+    const number = entity.columns.find(
+      (one) =>
+        one.canonicalFieldId ===
+        `${entityId.replace(':entity.', ':field.')}_line_number`,
+    );
+    const by = number
+      ? `CASE WHEN l.${s.column(entity, number.canonicalFieldId)}::text ~ '^[0-9]{1,9}$' THEN l.${s.column(entity, number.canonicalFieldId)}::text::bigint END NULLS LAST, `
+      : '';
+    return {
+      entity,
+      parent,
+      place: (of: string) =>
+        `(SELECT p.at FROM (SELECT l.${s.id(entity)} AS id, row_number() OVER (ORDER BY ${by}l.${s.id(entity)}) AS at
+             FROM ${s.table(entity)} l
+            WHERE l.${parent} = ${of}.${parent} AND l.${s.company(entity)} = ${of}.${s.company(entity)}
+              AND l.${s.archived(entity)} IS NULL) p WHERE p.id = ${of}.${s.id(entity)})::int`,
+    };
+  }
+  #unit(entity: ReturnType<LineStockStorage['entity']>, fieldId: string) {
+    return entity.columns.some((one) => one.canonicalFieldId === fieldId)
+      ? `b.${this.#storage.column(entity, fieldId)}::text`
+      : 'NULL::text';
+  }
+
+  /** The bill lines that `where` keeps, of bills that stand and of `own`. */
+  async #billed(
+    { item, lines, receiptLink, quantityFieldId }: GoodsBill,
+    where: { readonly bill: string } | { readonly arrivals: readonly string[] },
+    own: string | null,
+  ): Promise<BilledLine[]> {
+    const s = this.#storage;
+    const { entity, parent, place } = this.#lines(
+      lines.entityId,
+      lines.relationId,
+    );
+    const head = s.entity(item.entityId);
+    const link = `b.${s.relation(entity, receiptLink)}`;
+    const { rows } = await this.client.query<Omit<BilledLine, 'entityId'>>(
+      `SELECT ${link}::text AS arrival, h.${s.id(head)}::text AS bill, ${place('b')} AS place,
+              trim_scale(coalesce(b.${s.column(entity, quantityFieldId)}, 0))::text AS quantity,
+              ${this.#unit(entity, `${lines.entityId.replace(':entity.', ':field.')}_unit`)} AS unit
+         FROM ${s.table(entity)} b JOIN ${s.table(head)} h
+           ON h.${s.id(head)} = b.${parent} AND h.${s.company(head)} = b.${s.company(entity)}
+        WHERE b.${s.company(entity)} = $1::uuid AND b.${s.archived(entity)} IS NULL
+          AND ${link} IS NOT NULL
+          AND (h.${s.column(head, item.stateFieldId)}::text = ANY($2::text[]) OR h.${s.id(head)} = $3::uuid)
+          AND ${'bill' in where ? `h.${s.id(head)} = $4::uuid` : `${link} = ANY($4::uuid[])`}
+        ORDER BY length(h.${s.column(head, item.numberFieldId)}::text), h.${s.column(head, item.numberFieldId)}::text, 2, 3`,
+      [
+        this.company,
+        standing(item),
+        own,
+        'bill' in where ? where.bill : where.arrivals,
+      ],
+    );
+    return rows.map((one) => ({ ...one, entityId: item.entityId }));
+  }
+
+  /** What the supplier credited, by quantity, for goods that went back. */
+  async #credited(lineEntityId: string, arrivals: readonly string[]) {
+    const s = this.#storage;
+    const credited = new Map<string, bigint>();
+    for (const item of itemsOf(this.view)) {
+      const { returned, lines } = item;
+      if (!returned || !lines) continue;
+      const { lineEntityId: back, originalLineRelationId } = returned.sendBack;
+      if (
+        linkOf(this.target, originalLineRelationId)?.targetEntityId !==
+        lineEntityId
+      )
+        continue;
+      const credit = s.entity(lines.entityId);
+      const head = s.entity(item.entityId);
+      const sent = s.entity(back);
+      const { rows } = await this.client.query<{
+        arrival: string;
+        quantity: string;
+      }>(
+        `SELECT r.${s.relation(sent, originalLineRelationId)}::text AS arrival,
+                trim_scale(sum(c.${s.column(credit, returned.quantityFieldId)}))::text AS quantity
+           FROM ${s.table(sent)} r
+           JOIN ${s.table(credit)} c ON c.${s.relation(credit, returned.lineRelationId)} = r.${s.id(sent)}
+            AND c.${s.company(credit)} = r.${s.company(sent)} AND c.${s.archived(credit)} IS NULL
+           JOIN ${s.table(head)} h ON h.${s.id(head)} = c.${s.relation(credit, lines.relationId)}
+            AND h.${s.company(head)} = r.${s.company(sent)}
+          WHERE r.${s.company(sent)} = $1::uuid
+            AND r.${s.relation(sent, originalLineRelationId)} = ANY($2::uuid[])
+            AND h.${s.column(head, item.stateFieldId)}::text = ANY($3::text[])
+            AND c.${s.column(credit, returned.quantityFieldId)} IS NOT NULL
+          GROUP BY 1`,
+        [this.company, arrivals, standing(item)],
+      );
+      for (const { arrival, quantity } of rows)
+        credited.set(
+          arrival,
+          (credited.get(arrival) ?? 0n) + decimalUnits(quantity),
+        );
+    }
+    return credited;
+  }
+
+  /** The arrival lines one bill names: its own lines are read under its lock. */
+  async named(bill: GoodsBill, recordId: string): Promise<string[]> {
+    const lines = await withModuleRuntimeRole(this.client, () =>
+      this.#billed(bill, { bill: recordId }, recordId),
+    );
+    return [...new Set(lines.map(({ arrival }) => arrival))].sort();
+  }
+
+  /** The lines of one arrival. */
+  async linesOf(
+    arrival: NonNullable<ReturnType<typeof arrivalOf>>,
+    id: string,
+  ) {
+    const s = this.#storage;
+    const line = s.entity(arrival.lineEntityId);
+    const { rows } = await withModuleRuntimeRole(this.client, () =>
+      this.client.query<{ id: string }>(
+        `SELECT ${s.id(line)}::text AS id FROM ${s.table(line)}
+          WHERE ${s.relation(line, arrival.block.lines.relation)} = $1::uuid
+            AND ${s.company(line)} = $2::uuid AND ${s.archived(line)} IS NULL ORDER BY 1`,
+        [id, this.company],
+      ),
+    );
+    return rows.map((one) => one.id);
+  }
+
+  /** Two bills of one arrival line take turns: the second counts the first. */
+  async takeTurns(arrivals: readonly string[]): Promise<void> {
+    await withModuleRuntimeRole(this.client, async () => {
+      for (const arrival of [...arrivals].sort())
+        await this.client.query(
+          `SELECT pg_advisory_xact_lock(hashtextextended('north_star.billed_arrival:'
+             || north_star_internal.trusted_tenant_id() || ':'
+             || north_star_internal.trusted_environment_id() || ':' || $1::text, 0))`,
+          [arrival],
+        );
+    });
+  }
+
+  /** Each of these arrival lines with every bill of it, of whichever type. */
+  async read(
+    { lineEntityId, block }: NonNullable<ReturnType<typeof arrivalOf>>,
+    arrivals: readonly string[],
+    own: string | null,
+  ): Promise<ArrivalLine[]> {
+    if (!arrivals.length) return [];
+    const s = this.#storage;
+    const { entity, parent, place } = this.#lines(
+      lineEntityId,
+      block.lines.relation,
+    );
+    const { rows, bills, credited } = await withModuleRuntimeRole(
+      this.client,
+      async () => {
+        const { rows: found } = await this.client.query<{
+          id: string;
+          header: string;
+          place: number | null;
+          unit: string | null;
+          arrived: string;
+        }>(
+          `SELECT b.${s.id(entity)}::text AS id, b.${parent}::text AS header, ${place('b')} AS place,
+                  ${block.roles.unit ? this.#unit(entity, block.roles.unit) : 'NULL::text'} AS unit,
+                  trim_scale(coalesce(b.${s.column(entity, block.roles.quantity!)}, 0))::text AS arrived
+             FROM ${s.table(entity)} b
+            WHERE b.${s.id(entity)} = ANY($1::uuid[]) AND b.${s.company(entity)} = $2::uuid
+            ORDER BY 2, 3 NULLS LAST, 1`,
+          [arrivals, this.company],
+        );
+        const all: BilledLine[] = [];
+        for (const bill of goodsBillsOf(this.view))
+          if (
+            linkOf(this.target, bill.receiptLink)?.targetEntityId ===
+            lineEntityId
+          )
+            all.push(...(await this.#billed(bill, { arrivals }, own)));
+        return {
+          rows: found,
+          bills: all,
+          credited: await this.#credited(lineEntityId, arrivals),
+        };
+      },
+    );
+    // The database's own count by movements: in, less what went back, and what
+    // was taken in again. A line that brought nothing in yet has none.
+    const { rows: moved } = await this.client.query<{
+      id: string;
+      kept: string;
+    }>(
+      `SELECT line_id::text AS id, trim_scale(-quantity_out)::text AS kept
+         FROM north_star_internal.stock_line_out($1::uuid,$2::uuid[])`,
+      [this.company, arrivals],
+    );
+    const kept = new Map(moved.map((one) => [one.id, one.kept]));
+    return rows.map((one) => ({
+      recordId: one.id,
+      header: { entityId: block.header.entity, recordId: one.header },
+      place: one.place ?? 1,
+      unit: one.unit,
+      arrived: one.arrived,
+      kept: kept.get(one.id) ?? '0',
+      credited: unitsDecimal(credited.get(one.id) ?? 0n),
+      bills: bills.filter(({ arrival }) => arrival === one.id),
+    }));
+  }
+}
+
+/** An arrival line that this bill would bill beyond what there is to bill. */
+export interface BilledBeyond {
+  readonly line: ArrivalLine;
+  readonly own: readonly BilledLine[];
+  readonly others: readonly BilledLine[];
+  /** Bills of it say their quantity in other units: that is not compared. */
+  readonly otherUnits: boolean;
+  /** How many more of this bill's arrival lines are beyond as well. */
+  readonly more: number;
+}
+
+/** The rule itself, over what was read. */
+export function beyondArrived(
+  lines: readonly ArrivalLine[],
+  bill: string,
+): BilledBeyond | null {
+  const beyond = lines.flatMap((line) => {
+    const own = line.bills.filter((one) => one.bill === bill);
+    const others = line.bills.filter((one) => one.bill !== bill);
+    if (sum(own) <= 0n) return [];
+    const kept = decimalUnits(line.kept);
+    const otherUnits = line.bills.some(
+      ({ unit }) => !sameUnit(unit, line.unit),
+    );
+    const over =
+      kept <= 0n ||
+      (otherUnits
+        ? // Quantities in two units are never converted: one line alone may
+          // say it its own way, a second one has to use the arrival's unit.
+          line.bills.length > 1
+        : sum(own) + sum(others) - decimalUnits(line.credited) > kept);
+    return over ? [{ line, own, others, otherUnits }] : [];
+  });
+  const [first] = beyond;
+  return first ? { ...first, more: beyond.length - 1 } : null;
+}
+
+/** What this bill would bill a second time, or null. `hold`: the bill is about
+ * to be issued under its own lock, so each arrival line's turn is waited for. */
+export async function billedBeyond(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  view: View,
+  item: OpenItemTypeBinding,
+  company: string,
+  recordId: string,
+  hold: boolean,
+): Promise<BilledBeyond | null> {
+  const [bill] = goodsBill(item);
+  const arrival = bill && arrivalOf(target, bill.receiptLink);
+  if (!bill || !arrival) return null;
+  const read = new Arrivals(client, target, view, company);
+  const named = await read.named(bill, recordId);
+  if (hold) await read.takeTurns(named);
+  return beyondArrived(await read.read(arrival, named, recordId), recordId);
+}
+
+/** Every line of one arrival with its bills, for the arrival's own page. */
+export async function arrivalBills(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  view: View,
+  company: string,
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<readonly ArrivalLine[]> {
+  const arrivals = new Map(
+    goodsBillsOf(view).flatMap((bill) => {
+      const arrival = arrivalOf(target, bill.receiptLink);
+      return arrival?.block.header.entity === record.entityId
+        ? [[arrival.lineEntityId, arrival] as const]
+        : [];
+    }),
+  );
+  const read = new Arrivals(client, target, view, company);
+  const found: ArrivalLine[] = [];
+  for (const arrival of arrivals.values())
+    found.push(
+      ...(await read.read(
+        arrival,
+        await read.linesOf(arrival, record.recordId),
+        null,
+      )),
+    );
+  return found;
+}
+
+const amount = (quantity: bigint | string, unit: string | null) =>
+  `${typeof quantity === 'string' ? unitsDecimal(decimalUnits(quantity)) : unitsDecimal(quantity)}${unit ? ` ${unit}` : ''}`;
+const listed = (all: readonly string[]) =>
+  all.length < 2
+    ? all.join('')
+    : `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`;
+/** A name as it stands in a sentence that has to stay short enough to be told
+ * (`plain-refusals.ts`). */
+const shortName = (name: string) =>
+  name.length > 30 ? `${name.slice(0, 29).trimEnd()}…` : name;
+/** So many bills of one line are told by name. */
+const NAMED = 3;
+/** A bill's name where the person may read it. */
+export type NameOf = (entityId: string, recordId: string) => string | null;
+
+/** "OB-3 for 10 EA", each bill once, three by name. */
+export function billsNamed(
+  lines: readonly BilledLine[],
+  nameOf: NameOf,
+): string {
+  const bills = new Map<string, BilledLine[]>();
+  for (const one of lines)
+    bills.set(one.bill, [...(bills.get(one.bill) ?? []), one]);
+  const all = [...bills.values()].map((of) => {
+    const quantities = new Map<string, bigint>();
+    for (const one of of)
+      quantities.set(
+        one.unit ?? '',
+        (quantities.get(one.unit ?? '') ?? 0n) + decimalUnits(one.quantity),
+      );
+    const [{ entityId, bill }] = of as [BilledLine];
+    const name = nameOf(entityId, bill);
+    return `${name === null ? 'another bill' : shortName(name)} for ${[...quantities].map(([unit, q]) => amount(q, unit || null)).join(' and ')}`;
+  });
+  return listed(
+    all.length > NAMED
+      ? [...all.slice(0, NAMED), `${String(all.length - NAMED)} more`]
+      : all,
+  );
+}
+
+/** "10 EA came in", and what went back of it. */
+export function cameWords({ arrived, kept, unit }: ArrivalLine): string {
+  const back = decimalUnits(arrived) - decimalUnits(kept);
+  return `${amount(arrived, unit)} came in${back > 0n ? ` and ${amount(back, unit)} went back` : ''}`;
+}
+
+/** The refusal of an Issue: which bill has it, how much, and what to do. */
+export function billedBeyondWords(
+  { line, own, others, otherUnits, more }: BilledBeyond,
+  nameOf: NameOf,
+): string {
+  const places = own.map(({ place }) => String(place));
+  const lines = `${own.length > 1 ? 'Lines' : 'Line'} ${listed(places)}`;
+  const arrival = nameOf(line.header.entityId, line.header.recordId);
+  const from = `line ${String(line.place)} of ${arrival === null ? 'its delivery' : shortName(arrival)}`;
+  const also = more
+    ? ` ${String(more)} more ${more === 1 ? 'delivery line is' : 'delivery lines are'} billed too often here.`
+    : '';
+  const end = `${also} Nothing was issued.`;
+  if (decimalUnits(line.kept) <= 0n && !others.length)
+    return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from}, and ${
+      decimalUnits(line.arrived) > 0n
+        ? 'none of its goods are here'
+        : 'nothing came in on it'
+    }: they were not received yet, or all went back. Receive the goods first, or take the line off this bill.${end}`;
+  const billed = others.length
+    ? `${billsNamed(others, nameOf)} ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'have' : 'has'} it already`
+    : '';
+  if (otherUnits)
+    return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${from} in another unit than ${line.unit ?? 'it came in'}, so it cannot be told how much of it is billed${billed ? `: ${billed}` : ''}. Write every line of it in ${line.unit ?? 'the unit it came in'}; an issued bill is made void and written again.${end}`;
+  const credited = decimalUnits(line.credited);
+  const left = decimalUnits(line.kept) + credited - sum(others);
+  const facts = [
+    cameWords(line),
+    ...(billed ? [billed] : []),
+    ...(credited > 0n
+      ? [`${amount(credited, line.unit)} of it was credited`]
+      : []),
+  ];
+  return `${lines} of this bill ${own.length > 1 ? 'bill' : 'bills'} ${amount(sum(own), line.unit)} of ${from}, but ${
+    left > 0n
+      ? `only ${amount(left, line.unit)} of it is left to bill`
+      : 'nothing of it is left to bill'
+  }: ${facts.join('; ')}. ${
+    others.length
+      ? `If ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'one of them' : 'that bill'} is wrong, make it void first. If not, `
+      : ''
+  }${left > 0n ? `${others.length ? 'bill' : 'Bill'} at most ${amount(left, line.unit)} here` : `${others.length ? 'take' : 'Take'} the line off this bill`}. Goods still to come are billed with their own delivery.${end}`;
+}
+
+/** One record as this person reads it; undefined where they may not. */
+export async function readOne(
+  gateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  entityId: string,
+  recordId: string,
+  company: string,
+  relationTargets?: readonly string[],
+): Promise<SemanticRecordDto | undefined> {
+  try {
+    const query = registeredQueryFromPinnedView(
+      view,
+      String(
+        (
+          recordReadQuery(
+            {
+              operations: (
+                view.projections.operation.payload as {
+                  operations?: readonly object[];
+                }
+              ).operations,
+              queries: (
+                view.projections.query.payload as {
+                  queries?: readonly object[];
+                }
+              ).queries,
+            },
+            entityId,
+          ) as { readonly queryId?: unknown } | undefined
+        )?.queryId,
+      ),
+    );
+    const scope = query?.legalEntityScope;
+    const result = await gateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query!.queryId,
+      arguments: {
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+        ...(relationTargets && { relationTargets: [...relationTargets] }),
+      },
+    });
+    return result.outcome === 'exact'
+      ? result.records.find((row) => row.recordId === recordId)
+      : undefined;
+  } catch {
+    // What this person may not read is counted as not compared, never as alike.
+    return undefined;
+  }
+}
+
+/** The names this person may read of what a refusal or a page tells: a bill by
+ * its number, which is what stands on the paper, and by its name. */
+export async function namesOfBills(
+  gateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  company: string,
+  lines: readonly {
+    readonly header: ArrivalLine['header'];
+    readonly bills: readonly BilledLine[];
+  }[],
+): Promise<NameOf> {
+  const wanted = new Map<string, Set<string>>();
+  const want = (entityId: string, recordId: string) =>
+    wanted.set(entityId, (wanted.get(entityId) ?? new Set()).add(recordId));
+  for (const { header, bills } of lines) {
+    want(header.entityId, header.recordId);
+    const named = new Map(bills.map((one) => [one.bill, one.entityId]));
+    for (const [bill, entityId] of [...named].slice(0, NAMED))
+      want(entityId, bill);
+  }
+  const numbers = new Map(
+    itemsOf(view).map((item) => [item.entityId, item.numberFieldId]),
+  );
+  const names = new Map<string, string>();
+  for (const [entityId, ids] of wanted) {
+    const labels = await readRecordLabels(
+      gateway,
+      view,
+      entityId,
+      [...ids],
+      company,
+    );
+    const numberFieldId = numbers.get(entityId);
+    for (const recordId of ids) {
+      const label = labels.get(recordId);
+      const title =
+        label && label !== UNOPENABLE_RECORD && label !== UNTITLED_RECORD
+          ? label
+          : null;
+      const row = numberFieldId
+        ? await readOne(gateway, view, entityId, recordId, company)
+        : undefined;
+      const number = row?.withheldFieldIds?.includes(numberFieldId!)
+        ? undefined
+        : row?.values[numberFieldId!];
+      const name =
+        typeof number === 'string' && number.trim()
+          ? title && !title.includes(number)
+            ? `${number} (${title})`
+            : (title ?? number)
+          : title;
+      if (name) names.set(recordId, name);
+    }
+  }
+  return (_, recordId) => names.get(recordId) ?? null;
+}
+
+/**
+ * What the page of an arrival says of it: each line of which more is billed
+ * than is there. Null where there is nothing to say; `withheld` for a person
+ * who may not read every bill of the company that can bill it, because then no
+ * figure may be told that rests on them.
+ */
+export function billedBeyondRead(pool: Pool, gateway: SemanticQueryGateway) {
+  return async (
+    view: RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+  ): Promise<BilledBeyondPage | 'withheld' | null> => {
+    const received = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).some((operation) => {
+      const does = (operation as { readonly documentPosting?: unknown })
+        .documentPosting as
+        | {
+            readonly effect?: string;
+            readonly header?: { readonly entity?: string };
+          }
+        | undefined;
+      return (
+        does?.effect === 'receive' && does.header?.entity === record.entityId
+      );
+    });
+    if (!received || !goodsBillsOf(view).length) return null;
+    const target = await storageOf(pool, view);
+    const bills = goodsBillsOf(view).filter(
+      (one) =>
+        arrivalOf(target, one.receiptLink)?.block.header.entity ===
+        record.entityId,
+    );
+    if (!bills.length) return null;
+    for (const { item } of bills)
+      if (
+        !(await mayReadWholeList(
+          gateway,
+          view,
+          typeReadQuery(view, item.entityId),
+          company,
+        ))
+      )
+        return 'withheld';
+    const lines = await withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) => arrivalBills(client, target, view, company, record),
+    );
+    const over = lines.filter((line) => {
+      if (!line.bills.length) return false;
+      if (line.bills.some(({ unit }) => !sameUnit(unit, line.unit)))
+        return line.bills.length > 1;
+      return (
+        sum(line.bills) - decimalUnits(line.credited) > decimalUnits(line.kept)
+      );
+    });
+    if (!over.length) return null;
+    const nameOf = await namesOfBills(gateway, view, company, over);
+    return {
+      rows: over.map((line) => {
+        const otherUnits = line.bills.some(
+          ({ unit }) => !sameUnit(unit, line.unit),
+        );
+        const net = sum(line.bills) - decimalUnits(line.credited);
+        return {
+          line: String(line.place),
+          came: cameWords(line),
+          billed: otherUnits ? 'In other units' : amount(net, line.unit),
+          bills: billsNamed(line.bills, nameOf),
+          why: otherUnits
+            ? 'otherUnits'
+            : net > decimalUnits(line.arrived)
+              ? 'moreThanCame'
+              : 'wentBack',
+        };
+      }),
+    };
+  };
+}
+
+/** Thrown inside the transaction that issues; it is put in words once that is
+ * over, because a press never holds two connections. */
+export class BilledBeyondError extends Error {
+  readonly code = 'SEMANTIC_OPERATION_INPUT_INVALID';
+  constructor(readonly beyond: BilledBeyond) {
+    super(billedBeyondWords(beyond, () => null));
+    this.name = 'Error';
+  }
+}

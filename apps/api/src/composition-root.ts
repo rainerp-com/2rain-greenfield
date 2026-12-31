@@ -472,6 +472,7 @@ export async function startComposedApplication(
         }),
         stockNumbers: runtime.stockNumbers,
         creditsWaiting: runtime.creditsWaiting,
+        billedBeyond: runtime.billedBeyond,
         taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,

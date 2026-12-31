@@ -436,6 +436,7 @@ import {
   type MenuCountsShown,
   sessionNow,
 } from './menu-count.js';
+import type { BilledBeyondPage } from '../../../packages/canonical-model/src/billed-beyond.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
   moveBillStopWarning,
@@ -1792,6 +1793,12 @@ export interface SurfaceRuntimeGateways {
     /** Whether a missing right is told: only where the part was placed. */
     told: boolean,
   ) => Promise<CreditsWaiting | 'withheld' | null>;
+  /** BILL-TWICE-1: an arrival of which more is billed than is there. */
+  readonly billedBeyond?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+  ) => Promise<BilledBeyondPage | 'withheld' | null>;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
