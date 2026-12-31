@@ -9,8 +9,10 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test, { before } from 'node:test';
 
+import { needsBeside } from '../helpers/needs-beside.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import {
+  at,
   HAULAGE,
   local,
   MADE_UP,
@@ -25,6 +27,8 @@ import {
   placeWorld,
   type PlaceWorld,
 } from '../helpers/place-plan-world.js';
+
+needsBeside(['planHolds']);
 
 let w: PlaceWorld;
 let day: string;
@@ -367,6 +371,26 @@ test('a stop that is being changed at that moment: nobody waits, and it is said'
     await held.query(
       `SELECT 1 FROM north_star_module."${name}" WHERE "${id}" = $1 FOR UPDATE`,
       [stop],
+    );
+    // BATCH-303: who only looks at what "Set off" still needs holds nothing
+    // still, so nobody is in the way and the answer is there.
+    const looked = await w.run(w.ana.actor, (view) =>
+      w.world.runtime.operationGateway.whatIsNeeded(
+        view as never,
+        { entityId: names(HAULAGE).tripType, recordId: south },
+        [
+          at(
+            'operation',
+            `${local(HAULAGE.trip)}_action_${local(HAULAGE.leave)}`,
+          ),
+        ],
+        COMPANY,
+      ),
+    );
+    assert.deepEqual(
+      looked?.[0]?.needs.map(({ kind, state }) => [kind, state]),
+      [['planHolds', 'met']],
+      'BATCH-303 a look holds nothing',
     );
     assert.equal(
       await leave(HAULAGE, south),
