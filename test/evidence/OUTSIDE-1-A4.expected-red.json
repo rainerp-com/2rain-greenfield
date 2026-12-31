@@ -275,6 +275,11 @@
         },
         {
           "file": "test/postgres/words-agreed.test.ts",
+          "name": "one ID in two companies is two records",
+          "expected": "OUTSIDE-1-A4 a yes in one company counts in another"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
           "name": "the page of a record says it by the company of the record",
           "expected": "OUTSIDE-1-A4 the page counts a yes of another company"
         }
