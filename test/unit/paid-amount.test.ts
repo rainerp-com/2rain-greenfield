@@ -26,13 +26,14 @@ import {
   DRAFT_CUSTOMIZATION_TOOL,
   draftPatchFromRequest,
   parseCustomizationPatch,
+  pricePlan,
 } from '../../packages/customization/src/index.js';
 import {
   holdsClosedPart,
   readyFormMember,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { UNPAID } from '../helpers/going-out-design.js';
-import { HELD, JOB } from '../helpers/money-asks-design.js';
+import { BILL, HELD, JOB } from '../helpers/money-asks-design.js';
 import {
   AMOUNT_BASE,
   amountRule,
@@ -41,13 +42,19 @@ import {
   PLONK,
   VISIT,
 } from '../helpers/paid-amount-design.js';
-import { entity, N, relation } from '../helpers/proof-names.js';
+import { entity, field, N, relation, ZONE } from '../helpers/proof-names.js';
 import {
   hide,
   TECHNICIAN,
   technicianRole,
 } from '../helpers/role-reads-fixture.js';
-import { composeSteps, type Step } from '../helpers/three-in-one-setup.js';
+import {
+  composeSteps,
+  link,
+  recordType,
+  set,
+  type Step,
+} from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
 const base = composeSteps(AMOUNT_BASE).authored as unknown as Row;
@@ -112,11 +119,97 @@ test('a fixed amount: what the form says, the design keeps and the approver read
     words,
     /lets one Jobs record go although CAD 500\.00 is not paid/u,
   );
+  assert.match(words, /a credit note and a write-off do not count/u);
+  assert.match(words, /held for the record from a credit note and not from/u);
+  assert.match(words, /Only money of who stands in “Customer” counts/u);
   assert.deepEqual(compiled(fixed, JOB, 'Make ready').amount, {
     value: '500.00',
     currency: 'CAD',
     customerRelationIds: [relation(`${JOB}_customer`)],
   });
+});
+
+test('whose money counts, where a price rule bills', () => {
+  const WUMP = 'custom_wumps';
+  const at = (name: 'starts_at' | 'ends_at') => field(`${WUMP}_${name}`);
+  const rate = pricePlan({
+    name: 'Wump rate',
+    unit: 'day',
+    schedule: 'end',
+    currency: 'CAD',
+  });
+  const introduced = withSteps(
+    {
+      name: 'Wumps, who pays for one, who introduced it, and its days',
+      draft: () =>
+        set([
+          recordType('Wumps', [
+            { label: 'Name', type: 'text', required: true },
+            { label: 'Currency', type: 'currency', required: true },
+          ]),
+          link(entity(WUMP), 'Introduced by', entity('party'), false),
+          link(entity(WUMP), 'Payer', entity('party')),
+          {
+            kind: 'declareLifecycle',
+            entity: entity(WUMP),
+            initial: 'Draft',
+            states: [{ label: 'Draft' }, { label: 'Sure' }],
+            transitions: [{ label: 'Make sure', from: 'Draft', to: 'Sure' }],
+          },
+          ...(['starts_at', 'ends_at'] as const).map((name) => ({
+            kind: 'addDateTimeField',
+            schemaVersion: 'northstar.date-time-field/v1',
+            target: { kind: 'tenantRecordType', recordTypeId: entity(WUMP) },
+            fieldId: at(name),
+            label: name === 'starts_at' ? 'Starts at' : 'Ends at',
+            required: true,
+            zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+          })),
+        ]),
+    },
+    {
+      name: 'What a wump costs, by the day',
+      draft: () =>
+        set([
+          {
+            kind: 'addRatePlanVersion',
+            schemaVersion: 'v6',
+            ratePlan: rate,
+          },
+          {
+            kind: 'bindRatePlan',
+            schemaVersion: 'v6',
+            plan: { id: rate.id, version: '1' },
+            billedType: entity(WUMP),
+            roles: {
+              customer: relation(`${WUMP}_payer`),
+              currency: field(`${WUMP}_currency`),
+              start: at('starts_at'),
+              end: at('ends_at'),
+              zone: ZONE,
+            },
+            source: { kind: 'agreedInterval' },
+            drafts: {
+              documentType: entity(BILL),
+              wordsField: field(`${BILL}_lines_item`),
+            },
+          },
+        ]),
+    },
+    amountRule(WUMP, 'Make sure', {
+      paidAmount: '100',
+      paidCurrency: 'CAD',
+    }),
+  );
+  assert.deepEqual(
+    compiled(introduced, WUMP, 'Make sure').amount!.customerRelationIds,
+    [relation(`${WUMP}_payer`)],
+    'money of who introduced it counted',
+  );
+  assert.match(
+    said(introduced),
+    /Only money of who stands in “Payer” counts; while that is empty/u,
+  );
 });
 
 test('an amount of the record, with the field its currency stands in', () => {
@@ -179,6 +272,11 @@ test('what cannot be asked is refused in words', () => {
   assert.match(refusal({ ...CAD }), /“nothing” cannot be asked/u);
   assert.match(
     refusal({ paidAmount: '5', ...CAD, paidField: ASKED }),
+    /“two amounts” cannot be asked/u,
+  );
+  // The field has a currency of its own: another one beside it is not dropped.
+  assert.match(
+    refusal({ ...CAD, paidField: ASKED }),
     /“two amounts” cannot be asked/u,
   );
   for (const paidCurrency of ['', 'ZZZ', 'C'])

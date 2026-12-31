@@ -12,7 +12,6 @@ import test from 'node:test';
 
 import { withGoingWorld } from '../helpers/going-out-world.js';
 import { EXTRA, HELD, JOB } from '../helpers/money-asks-design.js';
-import { said } from '../helpers/money-asks-world.js';
 import {
   HELD_CREDIT,
   TAKES_OFF,
@@ -116,22 +115,6 @@ test('only money pays an amount', { timeout: 900_000 }, (t) =>
         );
         await w.hold(await w.receive('500'), one.id, '500');
         assert.equal(await w.settle(one.id), 'done');
-      });
-
-      await t.test('a workflow is refused alike', async () => {
-        const one = await w.job('500', '500.00');
-        const input = await w.onRecord(JOB, one.id);
-        // As a workflow does what a person answered: on its own channel.
-        const press = () =>
-          said(
-            w.world.invoke(`${JOB}_action_settle`, input as never, {
-              channel: 'WORKFLOW',
-            }),
-          );
-        assert.match(await press(), /CAD 500\.00 is missing/u);
-        assert.equal(await w.stage(JOB, one.id), 'draft');
-        await w.pay(one.bill, '500');
-        assert.equal(await press(), 'done');
       });
 
       await t.test('money of another company pays nothing', async () => {

@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 import {
+  amountPayers,
   billsPaidOffer,
   billsPaidProblem,
   letGoStageProblem,
@@ -220,7 +221,7 @@ export function billsPaidSentence(
   return [
     `${moves} on ${type} is refused until ${what} is paid.`,
     amount
-      ? amountCounts(amount, type)
+      ? amountCounts(amount, type, amountPayers(source, entityId))
       : `What counts is every issued bill that a button or a price rule made from the record or its lines, whole, also where it bills other records too. A bill in draft, or none at all, is not enough. A payment that was taken back does not count, a credit note or a write-off lowers what has to be paid and is no payment, and nothing is converted from another currency.`,
     ...(counted.length
       ? [

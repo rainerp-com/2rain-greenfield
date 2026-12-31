@@ -11,9 +11,11 @@
 import { percentText, percentUnits } from './bill-share.js';
 import { creditAmountText } from './credit-limit.js';
 import { heldForRelationId } from './held-for.js';
+import { linkLabels } from './link-labels.js';
 import {
   amountAsksAsMuch,
   compilePaidAmount,
+  customerLinks,
   paidAmountFields,
   paidAmountProblem,
 } from './paid-amount.js';
@@ -394,6 +396,27 @@ export function letGoStageProblem(
   return null;
 }
 
+const customerItems = (revision: unknown, entityId: string) => [
+  ...customerBills(revision),
+  ...heldFor(revision, entityId),
+];
+/** The names of the links that say whose money pays an amount of the record. */
+export const amountPayers = (
+  revision: unknown,
+  entityId: string,
+): readonly string[] => {
+  const ids = customerLinks(
+    revision,
+    entityId,
+    customerItems(revision, entityId),
+  );
+  const nameOf = linkLabels(revision);
+  return rows(revision, 'relations').flatMap((one) =>
+    ids.includes(String(one.relationId))
+      ? [nameOf(one)]
+      : [],
+  );
+};
 export function compileBillsPaid(
   revision: unknown,
   entityId: string,
@@ -409,10 +432,12 @@ export function compileBillsPaid(
       .sort();
   const amount =
     c.amount &&
-    compilePaidAmount(revision, entityId, c.amount, [
-      ...customerBills(revision),
-      ...heldFor(revision, entityId),
-    ]);
+    compilePaidAmount(
+      revision,
+      entityId,
+      c.amount,
+      customerItems(revision, entityId),
+    );
   return {
     kind: 'billsPaid' as const,
     ...(c.share === undefined ? {} : { share: c.share }),

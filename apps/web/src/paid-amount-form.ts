@@ -18,8 +18,9 @@ export function paidAmountSubmission(
     said('paidCurrency'),
     said('paidField'),
   ];
-  // An amount beside a field, or a currency alone, is no amount to be guessed.
-  if (value || (currency && !field))
+  // An amount or a currency beside a field, or a currency alone, is no amount
+  // to be guessed: the field has a currency of its own.
+  if (value || currency)
     return {
       value: field ? 'two amounts' : value || 'nothing',
       currency: currency || '?',

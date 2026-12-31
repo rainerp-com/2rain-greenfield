@@ -50,10 +50,19 @@ export const amountWords = (source: unknown, amount: PaidAmount): string =>
     : `${amount.currency} ${amount.value}`;
 
 /** What counts, for the approver. */
-export const amountCounts = (amount: PaidAmount, type: string): string =>
+export const amountCounts = (
+  amount: PaidAmount,
+  type: string,
+  /** The links that say whose money it is. */
+  payers: readonly string[],
+): string =>
   [
-    `It is asked whether or not there is a bill yet, and also where its bills come to less. What counts is what was paid on the issued bills that a button or a price rule made from the ${type} or its lines. A payment on a bill that bills other records too counts for those first, and only what is left counts here.`,
-    'A payment that was taken back or given back, money used for something else and a credit note do not count. Only money of the customer the record names and in the currency of the amount counts, nothing is converted, and nothing is rounded.',
+    `It is asked whether or not there is a bill yet, and also where its bills come to less. What counts is what was paid on the issued bills that a button or a price rule made from the ${type} or its lines. A payment on a bill that bills other records too counts first for the lines of those, with their tax and less what was credited on them, and only what is left counts here; a credit that names no line of such a bill stands against this one.`,
+    'A payment that was taken back or given back, money used for something else, a credit note and a write-off do not count, nor does what is held for the record from a credit note and not from a payment.',
+    payers.length
+      ? `Only money of who stands in ${payers.map((one) => `“${one}”`).join(' or ')} counts; while that is empty, nobody’s does.`
+      : `No link of the ${type} says who its customer is, so what is held for it counts whoever paid it.`,
+    'Only money in the currency of the amount counts, nothing is converted, and nothing is rounded.',
     ...('fieldId' in amount
       ? [
           'While the amount is empty, below nothing or without a currency, the action is refused; 0.00 asks for nothing.',
