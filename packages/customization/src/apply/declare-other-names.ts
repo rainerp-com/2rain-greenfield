@@ -94,6 +94,8 @@ export function applyOtherNames(
     else delete authored.otherNames;
     return null;
   }
+  if (patch.names !== 'on')
+    return refuse('Say whether other names are turned on or taken off.');
   if (now || (entity && namedByTheirList(authored).has(entity)))
     return refuse(
       entity

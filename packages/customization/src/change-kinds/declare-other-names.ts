@@ -158,7 +158,7 @@ export const otherNamesKind = defineChangeKind({
   drafter: {
     input: OtherNamesPatch.omit({ writes: true }),
     guidance:
-      'Find records by other names. "People also call this machine the digger", old names, short names, nicknames: entity is the record type, and each record can then have as many as needed. For words that mean the same everywhere ("skid steer is the same as compact loader") leave entity out: it is one list for every search. For the number a partner uses use declarePartnerCodes, for a barcode declareRecordCodes. It writes no name: people add them, or you propose them once it is live. Publishing changes no record.',
+      'Find by other names. "People also call this machine the digger", old names, short names, nicknames: entity is the record type, and each record can then have as many as needed. For words that mean the same everywhere ("skid steer is the same as compact loader") leave entity out: it is one list for every search. For the number a partner uses use declarePartnerCodes, for a barcode declareRecordCodes. It writes no name: people add them, or you propose them once it is live. Publishing changes no record.',
     examples: [
       {
         kind: 'declareOtherNames',

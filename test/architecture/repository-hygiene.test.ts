@@ -251,6 +251,7 @@ const suiteDefinitions = [
       'test/unit/declare-numbering-customize.test.ts',
       'test/unit/declare-odd-rule-customize.test.ts',
       'test/unit/declare-ordered-cost-customize.test.ts',
+      'test/unit/declare-other-names-customize.test.ts',
       'test/unit/declare-own-company-bills-customize.test.ts',
       'test/unit/declare-partner-codes-customize.test.ts',
       'test/unit/declare-permission-by-name-customize.test.ts',

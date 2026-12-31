@@ -162,7 +162,7 @@ export const partnerCodesKind = defineChangeKind({
   drafter: {
     input: PartnerCodesPatch,
     guidance:
-      'Find things by the number a partner uses for them. "The customer calls our part 4711", a supplier’s article number, another firm’s name for ours. The rows of a record type are those codes: partner is the link to whose code it is, thing the link to what it stands for, code the text that holds it, words what they call it. For a barcode on the thing itself use declareRecordCodes. Publishing adds no permissions and changes no record.',
+      'Find things by a partner’s number. "The customer calls our part 4711", a supplier’s article number, another firm’s name for ours. The rows of a record type are those codes: partner is the link to whose code it is, thing the link to what it stands for, code the text that holds it, words what they call it. For a barcode on the thing itself use declareRecordCodes. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declarePartnerCodes',
