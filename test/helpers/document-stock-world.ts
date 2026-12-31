@@ -150,8 +150,8 @@ async function prepareStockDocuments(
   const createHeader = async (
     company: string = COMPANY,
     at = new Date().toISOString(),
+    id: string = randomUUID(),
   ) => {
-    const id = randomUUID();
     const res = await world.invoke(f.name + '_create', {
       recordId: id,
       legalEntityId: company,
@@ -234,8 +234,10 @@ async function prepareStockDocuments(
     numbers: readonly string[] = [],
     /** FREIGHT-COST-1: the moment the goods left, when not now. */
     at?: string,
+    /** BULK-1: its id, where the order of the ids matters. */
+    ownId?: string,
   ) => {
-    const id = await createHeader(COMPANY, at),
+    const id = await createHeader(COMPANY, at, ownId),
       line = randomUUID();
     const rows = [
       { id: line, quantity: qty, cost: selfCost ? id : costRecord },

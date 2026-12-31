@@ -4,11 +4,13 @@
  * text one action asks for, such as a reason.
  */
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
+import { MOST_DAYS_UNCHANGED } from '../../../packages/canonical-model/src/move-condition.js';
 import { agreeKey } from '../../../packages/canonical-model/src/linked-record-facts.js';
 import {
   agreeWords,
   NUMBER_GIVEN_WORDS,
   TEXT_GIVEN_WORDS,
+  UNCHANGED_WORDS,
   type RecordFactRequirement,
 } from '../../../packages/customization/src/record-fact-draft.js';
 
@@ -78,6 +80,31 @@ export function recordFactSubmission(
       ? { kind: 'noOther', same, states: states.map((one) => one.label) }
       : null;
   }
+  if (form.requires === 'bankMatched') {
+    const link = target.banked?.find((one) => one.relationId === form.banked);
+    return link ? { kind: 'bankMatched', link: link.relationId } : null;
+  }
+  if (form.requires === 'unchangedFor') {
+    const place = target.changeable?.find(
+      (one) => (one.relationId ?? 'own') === form.changedOn,
+    );
+    const field = place?.fields.find(
+      (one) => one.fieldId === form.changedField,
+    );
+    const days = Number(form.days);
+    return place &&
+      field &&
+      Number.isInteger(days) &&
+      days >= 1 &&
+      days <= MOST_DAYS_UNCHANGED
+      ? {
+          kind: 'unchangedFor',
+          ...(place.relationId ? { link: place.relationId } : {}),
+          field: field.fieldId,
+          days,
+        }
+      : null;
+  }
   if (form.requires === 'hasLine') {
     const list = target.lists?.find((one) => one.relationId === form.list);
     return list ? { kind: 'hasLine', lines: list.relationId } : null;
@@ -116,10 +143,19 @@ export interface RecordFactForm {
   /** Asked by its one action, never by the others into the same stage, and
    * never as a warning. */
   readonly alone?: true;
+  /** PAY-FILE-1: a whole number that is typed. */
+  readonly number?: {
+    readonly name: string;
+    readonly label: string;
+    readonly value: number;
+    readonly most: number;
+  };
   /** SMALL-GAPS-275: answers of a line of the linked record. */
   readonly choices?: readonly {
     readonly ask: string;
     readonly selects: readonly {
+      /** One of them has to be chosen. */
+      readonly required?: true;
       readonly name: string;
       readonly label: string;
       readonly options: readonly {
@@ -235,6 +271,44 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
           },
         ]
       : []),
+    ...(target.banked ?? []).map((link): RecordFactForm => ({
+      legend: `an action on ${target.label} waits until the bank shows the money of ${link.label}`,
+      about: `Before an action on ${target.label}, it is looked at whether what ${link.here ? `every ${link.label} that links to it` : `its ${link.label}`} booked is matched with lines of the bank.`,
+      requires: 'bankMatched',
+      given: ['banked', link.relationId],
+      boxes: [],
+    })),
+    ...(target.changeable ?? []).map((place): RecordFactForm => ({
+      legend: place.relationId
+        ? `${target.label}: a field of its ${place.label} was changed lately`
+        : `${target.label}: a field of its own was changed lately`,
+      about: `Before an action on ${target.label}, it is looked at whether the field was changed in the last days. Use it for a bank account, a price or an address. ${UNCHANGED_WORDS}`,
+      requires: 'unchangedFor',
+      given: ['changedOn', place.relationId ?? 'own'],
+      choices: [
+        {
+          ask: 'Which field, and in how many days:',
+          selects: [
+            {
+              name: 'changedField',
+              label: 'Field',
+              required: true,
+              options: place.fields.map((one) => ({
+                id: one.fieldId,
+                label: one.label,
+              })),
+            },
+          ],
+        },
+      ],
+      number: {
+        name: 'days',
+        label: 'Changed in the last (days)',
+        value: 14,
+        most: MOST_DAYS_UNCHANGED,
+      },
+      boxes: [],
+    })),
     ...(target.lists ?? []).map((list): RecordFactForm => ({
       legend: `an action on ${target.label} needs a line under “${list.label}”`,
       about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,

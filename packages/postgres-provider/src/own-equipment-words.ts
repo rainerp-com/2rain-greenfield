@@ -1,3 +1,5 @@
+import { wearRefusal } from './wear-words.js';
+
 /** MADE-COST-1: what stops a piece from becoming own equipment, or going back
  * into stock, in words. */
 const SENTENCES: Readonly<Record<string, string>> = {
@@ -40,7 +42,8 @@ export function ownEquipmentSentence(message: string): string | undefined {
   const [, family, code, detail] =
     /^(ownEquipment|fixedAsset)\.(\w+)(?:: (.*))?$/u.exec(message) ?? [];
   if (!code) return undefined;
-  if (family === 'fixedAsset') return REGISTER[code];
+  if (family === 'fixedAsset')
+    return REGISTER[code] ?? wearRefusal(code, detail);
   if (code === 'closed')
     return `The books are closed through ${detail!}. This can be done from the next day on.`;
   if (code === 'wearDue') return `Post its wear up to ${detail!} first.`;

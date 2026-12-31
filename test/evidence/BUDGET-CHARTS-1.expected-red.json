@@ -583,8 +583,8 @@
       "name": "paste-needs-the-right-to-add",
       "claim": "Who may not add a row of the budget does not reach the page.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "          ...(part.step ? [part.step.operationId] : []),\n        ],\n        owner,\n      )) !== 'eligible' ||",
-      "replacement": "          ...(part.step ? [part.step.operationId] : []),\n        ],\n        owner,\n      ).then(() => 'eligible')) !== 'eligible' ||",
+      "original": "          ...(part.step ? [part.step.operationId] : []),\n          ...(lines ? [lines.create.operationId] : []),\n        ],\n        owner,\n      )) !== 'eligible' ||",
+      "replacement": "          ...(part.step ? [part.step.operationId] : []),\n          ...(lines ? [lines.create.operationId] : []),\n        ],\n        owner,\n      ).then(() => 'eligible')) !== 'eligible' ||",
       "test": {
         "files": ["test/postgres/company-budget-limits.test.ts"]
       },
@@ -638,7 +638,7 @@
     {
       "name": "chart-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0415_formulas_closed.sql",
+      "file": "db/migrations/0432_files_made.sql",
       "original": "      ('addReportRevision','$.**.kind ? (@ == \"chart\")'),\n",
       "replacement": "",
       "test": {

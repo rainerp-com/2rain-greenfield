@@ -11,6 +11,7 @@ import {
   NOTICE_LIMIT,
   NOTICE_PROVIDER,
   noticePartId,
+  tellingSources,
   tellingViews,
   type TellingView,
 } from '../../canonical-model/src/notice-source.js';
@@ -30,6 +31,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { NAME_KEPT, SourceListRefusal } from './engine-read-common.js';
 import {
+  engineSourceReader,
   registerEngineSourceReader,
   type EnginePrepareAsk,
   type EngineRelation,
@@ -307,9 +309,43 @@ const momentOf = (
     : null;
 };
 
+/** BANK-LINK-1: what an engine tells this person of the rows of its own source. */
+async function engineTells(at: EngineShownAt, sourceId: string) {
+  const provider = sourceId.split(':')[0]!;
+  const told = await engineSourceReader(provider).tells!(at, sourceId);
+  // Such a row opens the company it is of.
+  const type = (at.view.engines?.sources ?? [])
+    .filter((source) => source.provider === NOTICE_PROVIDER)
+    .flatMap(({ columns }) => columns)
+    .flatMap(({ value }) => (value.kind === 'record' ? value.typeIds : []))
+    .find((id) => id.endsWith(':entity.legal_entity'));
+  return (
+    told?.map(({ rowId, title, words, since }) => ({
+      rowId: `${sourceId} ${rowId}`,
+      values: {
+        [NOTICE.record]: type ? `${type} ${at.company}` : null,
+        [NOTICE.title]: title,
+        [NOTICE.words]: words,
+        [NOTICE.type]: type ?? null,
+        [NOTICE.since]: since,
+      },
+    })) ?? null
+  );
+}
+const sourcesAsked = ({ view }: Pick<EngineShownAt, 'view'>) =>
+  tellingSources(
+    (
+      view.projections.surface.payload as unknown as {
+        readonly surfaces: readonly unknown[];
+      }
+    ).surfaces,
+  );
+
 registerEngineSourceReader({
   provider: NOTICE_PROVIDER,
   count: async (at, partId) => {
+    const told = sourcesAsked(at).find((one) => one.partId === partId);
+    if (told) return (await engineTells(at, told.sourceId))?.length ?? null;
     const asked = viewsAsked(at).find((one) => one.partId === partId);
     const query =
       asked?.queryId && registeredQueryFromPinnedView(at.view, asked.queryId);
@@ -376,6 +412,24 @@ registerEngineSourceReader({
     };
     for (let from = 0; from < views.length; from += AT_ONCE)
       await Promise.all(views.slice(from, from + AT_ONCE).map(one));
+    // BANK-LINK-1: what an engine tells of its own rows; too many or too slow, it
+    // is named like a view, and keeps none of the others from being told.
+    for (const { partId, sourceId } of sourcesAsked(at)) {
+      if (!at.partIds.includes(partId)) continue;
+      let told: Awaited<ReturnType<typeof engineTells>>;
+      try {
+        told = await inTime(at.remaining() * SHARE, () =>
+          engineTells(at, sourceId),
+        );
+      } catch (error) {
+        if (!(error instanceof TooMany || isTooMany(error))) throw error;
+        unread.add(partId);
+        continue;
+      }
+      if (!told) kept.add(sourceId);
+      else if (rows.length + told.length > NOTICE_LIMIT) unread.add(partId);
+      else rows.push(...told);
+    }
     return {
       kind: 'rows',
       rows,

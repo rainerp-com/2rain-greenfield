@@ -1,3 +1,4 @@
+import type { RecordPartAnswer } from '../../../packages/canonical-model/src/record-parts.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type { ReportChart } from '../../../packages/runtime/src/report-chart.js';
 import type { ReversalsWaiting } from './journal-reversal.js';
@@ -143,6 +144,16 @@ export type FirstPageShown =
       readonly href: string;
       /** A report's own chart, where it has one that could be read. */
       readonly chart?: ReportChart;
+    }
+  /** CHAT-BLOCK-1: rows of a source by their form, asked for at its door. */
+  | {
+      readonly kind: 'known';
+      readonly key: string;
+      readonly label: string;
+      readonly source: string;
+      readonly live: NonNullable<RecordPartAnswer['live']>;
+      /** The company this page is open in. */
+      readonly company: string;
     };
 
 /** One family of sentences for what a number or its rows do not say. */

@@ -1,0 +1,7 @@
+{
+  "packet": "BOOKS-PARTS-1",
+  "rationale": {
+    "unobserved": "What a company placed of an engine's parts (placedThings: the IDs of pages and statements) is absent in a design of before the parts and empty in the first-party release; a company fills it through Customize (declareEnginePart). test/unit/placed-things.test.ts says what each placed thing keeps and what an absent and an empty list mean, test/unit/declare-engine-part-customize.test.ts places and takes off on a made-up record type, and test/postgres/books-parts-wall.test.ts and books-parts-older.test.ts release, refuse and upgrade such designs."
+  },
+  "obligationKinds": ["authoredLanguage:$.placedThings.$presence"]
+}

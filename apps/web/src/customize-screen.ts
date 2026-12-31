@@ -7,6 +7,17 @@ import {
   type SourceReportHost,
   type SourceReportTargets,
 } from '@north-star/customization';
+import {
+  MOST_FILE_MULTIPLE,
+  MOST_SIDE_BY_SIDE,
+  type FileLayout,
+} from '../../../packages/canonical-model/src/file-layout.js';
+import {
+  LAYOUT_FORM,
+  LAYOUT_TEXT_HELP,
+  layoutFromForm,
+  layoutToForm,
+} from '../../../packages/customization/src/file-layout-text.js';
 import { LIST_FILE_DATES } from '../../../packages/canonical-model/src/list-file.js';
 import {
   PAGE_FACTS,
@@ -18,6 +29,7 @@ import {
   PartShowSchema,
   type RecordPart,
 } from '../../../packages/canonical-model/src/record-parts.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
 import {
   shownPage,
   type KnownForPage,
@@ -304,6 +316,7 @@ import {
   actsWithoutButton,
   addPlainButtons,
 } from '../../../packages/customization/src/engine-button-draft.js';
+import { pickedOne } from '../../../packages/canonical-model/src/ask-list.js';
 import {
   popupCommand,
   popupOptionId,
@@ -361,8 +374,10 @@ import {
 import {
   canReviseTemplateInForm,
   DEFAULT_TEMPLATE_DATE_STYLE,
+  printedToken,
   templatePatchFromForm,
   unsupportedTemplateLayout,
+  wordsChoices,
 } from './document-template-form.js';
 import {
   draftCustomerLink,
@@ -475,6 +490,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly keptBack?: ServiceTargets['keptBack'];
   /** CODE-READ-1: the company's own calculations and queries. */
   readonly programs?: readonly LogicBlockDefinition[] | undefined;
   readonly idlePrograms?: readonly string[] | undefined;
@@ -487,6 +503,7 @@ interface CustomizationTargets {
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly enginePartOffers?: ServiceTargets['enginePartOffers'];
   readonly linkedStepRemovals?: ServiceTargets['linkedStepRemovals'];
   readonly openedRecords?: ServiceTargets['openedRecords'];
   readonly openedRecordRemovals?: ServiceTargets['openedRecordRemovals'];
@@ -1039,6 +1056,8 @@ export async function renderCustomizeScreen(
   /** CODE-READ-1: a query's first rows, as the person looking at the form sees
    * them now. They are drawn and kept nowhere. */
   tryQuery?: QueryTrial,
+  /** COST-LATER-1: the fields that keep back what nothing copies any more. */
+  keptBack: NonNullable<ServiceTargets['keptBack']> = [],
 ): Promise<CustomizeScreenResponse> {
   // CODE-FLOW-1: one press beside a live workflow drafts that it is taken off.
   const submission: CustomizeScreenSubmission | null =
@@ -1049,7 +1068,10 @@ export async function renderCustomizeScreen(
   const drafted = renderDraft.bind(null, page, !service.review);
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
-  const loadTargets = () => service.targets(actor);
+  const loadTargets = async () => {
+    const targets = await service.targets(actor);
+    return keptBack.length ? { ...targets, keptBack } : targets;
+  };
   try {
     // SIGNIN-PAGE-1: an editor opened by address meets the same list.
     const closed =
@@ -1426,11 +1448,21 @@ export async function renderCustomizeScreen(
           const declared = changeKindDescriptor(submission.kind);
           if (declared?.builder.fields) {
             const targets = (await loadTargets()) as ServiceTargets;
-            const members = changeKindMembers(
-              declared,
-              changeKindSubmission(declared, targets, submission),
-              targets,
-            );
+            const members =
+              declared.kind === 'declareEnginePart' && submission.keep
+                ? partsKept(targets).map(({ part, page, show }) => ({
+                    kind: declared.kind,
+                    part,
+                    page,
+                    show,
+                  }))
+                : changeKindMembers(
+                    declared,
+                    changeKindSubmission(declared, targets, submission),
+                    targets,
+                  );
+            if (!members.length)
+              return failure('No button of a page has to be kept any more.');
             return drafted(
               await service.draft(
                 (members.length === 1
@@ -3547,7 +3579,7 @@ async function overview(
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
     refusal
-      ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}</section>`
+      ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}${keepsButtons(targets)}</section>`
       : '',
     `<section class="panel" data-customize-changes><h2>Changes</h2>${
       rows.length
@@ -3561,6 +3593,20 @@ async function overview(
     ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
   ].join('');
 }
+
+/** BOOKS-PARTS-1: the change a new version waits for, filled in: the parts whose
+ * buttons a page has, each on that page. */
+interface PartsOffered {
+  readonly enginePartOffers?: ServiceTargets['enginePartOffers'] | undefined;
+}
+const partsKept = (targets: PartsOffered) =>
+  (targets.enginePartOffers ?? []).filter(({ keeps }) => keeps);
+const keepsButtons = (targets: PartsOffered): string => {
+  const kept = partsKept(targets);
+  return kept.length
+    ? `<form method="post" data-keep-buttons><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareEnginePart"><input type="hidden" name="keep" value="yes"><p>This adds, on the page where they stand today: ${escapeHtml(kept.map(({ label }) => label.replace(/ \(add it\)$/u, '')).join('; '))}. Until the new version is taken, each of them stands there twice: both do the same. It gives nobody a right, and nothing that is posted changes.</p><button class="primary-action">Keep these buttons</button></form>`
+    : '';
+};
 
 function overviewGroups(
   service: CustomizeScreenService,
@@ -3835,6 +3881,7 @@ export const SIGNED_IN_FORMS: Readonly<
             )
             .join(''),
           false,
+          keptBackNote(targets),
         )
       : '',
   addMetricCard: metricPicker,
@@ -4257,12 +4304,26 @@ function fieldForm(targets: CustomizationTargets): string {
     costObjectForm(targets) +
     postingForms(targets) +
     lineAccountForms(targets) +
-    addFieldForm(options)
+    addFieldForm(options, true, keptBackNote(targets))
   );
 }
 
+/** COST-LATER-1: why a field of today keeps back what is typed into it. */
+function keptBackNote({
+  keptBack = [],
+  recordTypes,
+}: CustomizationTargets): string {
+  const lines = keptBack.map(({ entityId, label, by, until }) => {
+    const type = recordTypes.find((one) => one.entityId === entityId)?.label;
+    return `“${label}”${type ? ` of ${type}` : ''}: ${by} copied an amount into it${until ? ` until ${displayInstant(until)}` : ''}. What stands in it, and what is typed into it by hand, is still shown only to people who may see that amount. For an amount that others may see too, add a new field.`;
+  });
+  return lines.length
+    ? `<ul class="hint" data-kept-back>${lines.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>`
+    : '';
+}
+
 /** `several` is false where the rows of one form cannot go in one change. */
-function addFieldForm(options: string, several = true): string {
+function addFieldForm(options: string, several = true, note = ''): string {
   return (
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <fieldset><legend>For a decimal, quantity or money field</legend>${measureInputs('field_1', 'Field')}</fieldset>` +
     // The field picker's "Pick from" label sits on its own line: the web
@@ -4271,6 +4332,7 @@ function addFieldForm(options: string, several = true): string {
     // On a line of its own: the no-SQL scan reads a <select> and a later
     // "from" on one line as SQL.
     `<p class="hint">Who sees it: everybody who may open the record. A customer, an item and a location are read in every company. Money you add to one of these three is shown only to people who may read price lists, with what formulas and totals work out from it and what a button copies onto a record of yours. Invoices and orders show their prices to whoever may open them, and a value that a calculation of your own writes is shown to whoever opens that record. Use Money, not a decimal number, for a price.</p>` +
+    note +
     `${several ? `<details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details>` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
   );
 }
@@ -5094,7 +5156,7 @@ async function savedViewForm(
     return {
       cells: [
         heading,
-        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${ordered.length}" value="${n}" aria-label="Position of ${heading}">`,
+        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="hidden" name="view_column_label_${n}" value="${heading}"><input type="number" name="view_position_${n}" min="1" max="${ordered.length}" value="${n}" aria-label="Position of ${heading}">`,
         `<input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : hidden ? ' checked' : ''}>`,
         ...(adds
           ? [
@@ -5186,7 +5248,7 @@ async function savedViewForm(
   const off = now
     ? `<form class="panel" method="post" data-customize-form="savedViewOff"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><input type="hidden" name="view" value="${escapeHtml(now.viewId)}"><input type="hidden" name="label" value="${escapeHtml(now.label)}"><input type="hidden" name="off" value="on">${now.columns.map((columnId, index) => `<input type="hidden" name="view_column_${index + 1}" value="${escapeHtml(columnId)}"><input type="hidden" name="view_position_${index + 1}" value="${index + 1}">`).join('')}<p>Take this view off.${list.ofSource && list.views?.length === 1 ? ' It is the last one, so the list goes too.' : ''} No record is changed.</p><p><button class="secondary-action">Draft taking it off</button></p></form>`
     : '';
-  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${telling}<fieldset class="panel"><legend>A file for another program</legend><p class="muted">For a list that a bank or another program reads in: the columns above in their order, and how it writes a day. A person downloads it; nothing is sent. The bank says which columns it wants.</p><label>Write days as <select name="fileDates"><option value="">It is no such file</option>${LIST_FILE_DATES.map((form) => `<option value="${form}"${picked(now?.file?.dates, form)}>${form}</option>`).join('')}</select></label></fieldset><p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
+  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${telling}<fieldset class="panel"><legend>A file for another program</legend><p class="muted">For a list that a bank or another program reads in: the columns above in their order, and how it writes a day. A person downloads it; nothing is sent. The bank says which columns it wants.</p><label>Write days as <select name="fileDates"><option value="">It is no such file</option>${LIST_FILE_DATES.map((form) => `<option value="${form}"${picked(now?.file?.dates, form)}>${form}</option>`).join('')}</select></label>${layoutFields(now?.file, view.columns, !list.ofSource)}</fieldset><p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -5210,6 +5272,75 @@ function linkedFromForm(
         },
       ]
     : [];
+}
+
+/** PAY-FILE-1: the layout as it was written, with the columns by their names. */
+function layoutOfForm(form: CustomizeScreenSubmission): {
+  readonly fileLayout?: FileLayout;
+} {
+  const fileLayout = layoutFromForm(
+    form,
+    Array.from({ length: MOST_VIEW_COLUMNS }, (_, index) => index + 1).flatMap(
+      (n) =>
+        form[`view_column_${n}`] && form[`view_hide_${n}`] !== 'on'
+          ? [
+              {
+                columnId: String(form[`view_column_${n}`]),
+                label: String(form[`view_column_label_${n}`] ?? ''),
+              },
+            ]
+          : [],
+    ),
+  );
+  return fileLayout ? { fileLayout } : {};
+}
+/** Its fields in the form of a saved view. */
+function layoutFields(
+  file:
+    | {
+        readonly layout?: FileLayout | undefined;
+        readonly once?: true | undefined;
+      }
+    | undefined,
+  columns: readonly { readonly columnId: string; readonly label: string }[],
+  keeps: boolean,
+): string {
+  const now = layoutToForm(file?.layout, columns);
+  const area = (name: string, label: string, rows: number) =>
+    `<p><label>${label}<br><textarea name="${name}" rows="${rows}" cols="60">${escapeHtml(now[name] ?? '')}</textarea></label></p>`;
+  const select = (
+    name: string,
+    label: string,
+    choices: readonly (readonly [string, string])[],
+  ) =>
+    `<label>${label} <select name="${name}">${choices.map(([value, words]) => `<option value="${value}"${(now[name] ?? choices[0]![0]) === value ? ' selected' : ''}>${escapeHtml(words)}</option>`).join('')}</select></label>`;
+  const typed = (name: string, label: string, more: string) =>
+    `<label>${label} <input name="${name}" value="${escapeHtml(now[name] ?? '')}" ${more}></label>`;
+  return `${keeps ? `<p><label><input type="checkbox" name="fileOnce" value="on"${file?.once ? ' checked' : ''}> Each record stands in one file at a time, and the files are numbered and listed</label><br><small>Each view counts its files from 1, so two views for the same program give the same numbers twice: use one view for each program.</small></p>` : ''}<details${file?.layout ? ' open' : ''}><summary>Written in places of its own</summary><p class="muted">Leave this empty for an ordinary file with commas and headings. The description of the other program says what stands where.</p><ul class="muted">${LAYOUT_TEXT_HELP.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>${area(LAYOUT_FORM.first, 'First row', 4)}${area(LAYOUT_FORM.each, 'Each record', 6)}${area(LAYOUT_FORM.last, 'Last row', 4)}<p>${select(
+    LAYOUT_FORM.separator,
+    'Between the places',
+    [
+      ['', 'Nothing: every place has a width'],
+      ['comma', 'A comma'],
+      ['semicolon', 'A semicolon'],
+      ['tab', 'A tab'],
+      ['bar', 'A bar |'],
+    ],
+  )} ${select(LAYOUT_FORM.amounts, 'Amounts', [
+    ['point', '1234.50'],
+    ['comma', '1234,50'],
+    ['smallest', '123450'],
+  ])} ${select(LAYOUT_FORM.rowEnd, 'A row ends with', [
+    ['crlf', 'Two signs (CR LF)'],
+    ['lf', 'One sign (LF)'],
+  ])}</p><p>${typed(LAYOUT_FORM.records, 'Records in one row', `type="number" min="1" max="${MOST_SIDE_BY_SIDE}"`)} ${select(
+    LAYOUT_FORM.empty,
+    'A record that is not there is filled with',
+    [
+      ['blank', 'Blanks'],
+      ['zero', 'Zeros'],
+    ],
+  )}</p>${area(LAYOUT_FORM.before, 'Before the records of a row, once', 2)}<p>${typed(LAYOUT_FORM.multiple, 'Fill up the rows to a multiple of', `type="number" min="0" max="${MOST_FILE_MULTIPLE}"`)} ${typed(LAYOUT_FORM.character, 'with rows of', 'maxlength="1" size="2"')}</p></details>`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -5661,6 +5792,8 @@ export function patchFromForm(
           tells: String(form.view_tells).trim(),
         }),
         ...(form.fileDates && { fileDates: form.fileDates }),
+        ...(form.fileOnce === 'on' && { fileOnce: true }),
+        ...layoutOfForm(form),
         label: form.label,
         columns: Array.from(
           { length: MOST_VIEW_COLUMNS },
@@ -6694,6 +6827,9 @@ const PART_SHOWS = {
   sentence: 'One sentence for each',
   table: 'A small table',
   figures: 'Names and figures',
+  talk: 'A talk, with a box to write in',
+  standing: 'By where each stands, with Stop',
+  ticks: 'A list to tick off',
 } as const;
 /** RECORD-PARTS-1: what a person says of one part: its title, the columns of
  * each thing it shows, their names and order, how it is shown, and when. */
@@ -6724,6 +6860,9 @@ function partFields(
     }<label>Heading inside the part <input name="${name}:heading" maxlength="240" value="${escapeHtml(one.heading ?? '')}"></label> <label>Shown as <select name="${name}:show">${Object.entries(
       PART_SHOWS,
     )
+      .filter(([value]) =>
+        isSourceForm(value) ? value === source.form : !source.formOnly,
+      )
       .map(
         ([value, label]) =>
           `<option value="${value}"${value === one.show ? ' selected' : ''}>${label}</option>`,
@@ -6795,9 +6934,11 @@ const partOfSource = (
 ): RecordPart['entries'][number] => ({
   source: source.sourceId,
   // One record has one of each: they read as figures, not as a table.
-  show: [PAGE_FACTS, PAGE_FIGURES].includes(source.sourceId)
-    ? 'figures'
-    : 'table',
+  show:
+    source.form ??
+    ([PAGE_FACTS, PAGE_FIGURES].includes(source.sourceId)
+      ? 'figures'
+      : 'table'),
   columns: source.columns.slice(0, 16).map(({ columnId }) => ({ columnId })),
 });
 /** The part a submitted form says, in the member the assistant drafts too. */
@@ -7228,6 +7369,19 @@ function popupEditor(
     const found = prior?.inputs.findIndex((i) => i.binding === id) ?? -1;
     return found < 0 ? at + 1 : found + 1;
   };
+  // BOOKS-EASE-1: every column with a text, once on the page: a person types a
+  // few letters of it. Worked out only where a question can be picked.
+  const listed =
+    engine && o.fields.some(({ type }) => type === 'text')
+      ? pickOffers(o)
+      : null;
+  const pickFrom = (f: PopupOption['fields'][number]) => {
+    const from = prior?.inputs.find((i) => i.binding === f.id)?.from;
+    if (!listed || f.type !== 'text') return '';
+    const box = (name: string, label: string, value: string, list: string) =>
+      `<label>${label} <input name="${name}:${escapeHtml(f.id)}" list="${list}" autocomplete="off" value="${escapeHtml(value)}"></label>`;
+    return `<details data-pick-from${from ? ' open' : ''}><summary>Picked from a list</summary>${box('pick', 'The list and the column that is the answer', from ? listed.wordsOf('answers', from.sourceId, from.columnId) : '', 'pick-answers')}${box('beside', 'What stands beside it, from the same list', from?.beside ? listed.wordsOf('beside', from.sourceId, from.beside) : '', 'pick-beside')}<small class="form-hint">Type a few letters and choose. The person then picks one that they may see on that list, and nothing else is taken. Empty: it is typed.</small></details>`;
+  };
   const fields = o.fields.map((f, at) => {
     const input = prior?.inputs.find((i) => i.binding === f.id);
     const source = input?.source;
@@ -7238,7 +7392,7 @@ function popupEditor(
       : '';
     const legend = `<legend>${escapeHtml(group ? `${group.label}: ${f.label}` : f.label)}</legend>`;
     if (engine && !f.automatic)
-      return `<fieldset class="panel">${legend}${own}${hidden(`source:${f.id}`, 'entry')}</fieldset>`;
+      return `<fieldset class="panel">${legend}${own}${hidden(`source:${f.id}`, 'entry')}${pickFrom(f)}</fieldset>`;
     const fits = engine
       ? o.sources.filter((s) => takesFrom(f, s))
       : o.sources.filter(
@@ -7260,7 +7414,7 @@ function popupEditor(
             )
             .join('')
         : ''
-    }</select></label>${f.automatic ? `<label>${fixed} <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}${engine ? `${['choice', 'record', 'company'].includes(f.type) ? '<small class="form-hint">Say it by its name, as the form lists it.</small>' : ''}<label><input type="checkbox" name="asked:${escapeHtml(f.id)}" value="yes"${input?.asked ? ' checked' : ''}> The person sees it and may change it</label>` : ''}</fieldset>`;
+    }</select></label>${f.automatic ? `<label>${fixed} <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}${engine ? `${['choice', 'record', 'company'].includes(f.type) ? '<small class="form-hint">Say it by its name, as the form lists it.</small>' : ''}<label><input type="checkbox" name="asked:${escapeHtml(f.id)}" value="yes"${input?.asked ? ' checked' : ''}> The person sees it and may change it</label>${pickFrom(f)}` : ''}</fieldset>`;
   });
   const words = engine
     ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
@@ -7269,9 +7423,50 @@ function popupEditor(
     o.parts?.length || o.everyPage
       ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part && prior?.place !== 'everyPage')}${o.everyPage ? choice(EVERY_PAGE, 'On every page', prior?.place === 'everyPage') : ''}${(o.parts ?? []).map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
       : ''
-  }${fields.join('')}${scanFields(o, prior?.scan)}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+  }${fields.join('')}${listed?.html ?? ''}${scanFields(o, prior?.scan)}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
 }
 
+/** BOOKS-EASE-1: the columns a question can be picked by, as words: the list,
+ * then the column. What was typed is found among them by its letters. */
+function pickOffers({ lists }: Pick<PopupOption, 'lists'>) {
+  const all = lists?.all() ?? [];
+  const of = (what: 'answers' | 'beside') =>
+    all.flatMap((list) =>
+      list[what].map((column) => ({
+        id: `${list.id} ${column.id}`,
+        label: `${list.label}: ${column.label}`,
+        list: list.id,
+        column: column.id,
+      })),
+    );
+  const [answers, beside] = [of('answers'), of('beside')];
+  const by = { answers, beside };
+  const datalist = (id: string, some: typeof answers) =>
+    `<datalist id="${id}">${some.map((one) => `<option value="${escapeHtml(one.label)}"></option>`).join('')}</datalist>`;
+  return {
+    html: datalist('pick-answers', answers) + datalist('pick-beside', beside),
+    wordsOf: (what: 'answers' | 'beside', list: string, column: string) =>
+      by[what].find((one) => one.list === list && one.column === column)
+        ?.label ?? '',
+    find(
+      what: 'answers' | 'beside',
+      words: string,
+      within?: string,
+    ): (typeof answers)[number] {
+      const some = by[what].filter(({ list }) => !within || list === within);
+      const { one, having } = pickedOne(some, words);
+      if (one) return one;
+      throw new Error(
+        having.length
+          ? `${String(having.length)} columns have “${words}”: ${having
+              .slice(0, 5)
+              .map(({ label }) => label)
+              .join('; ')}. Type more of the one you mean.`
+          : `No list${within ? ' of the answer' : ''} has a column “${words}”. Choose one that is offered.`,
+      );
+    },
+  };
+}
 /** What the form sends where a button stands on every page: no part has this ID. */
 const EVERY_PAGE = 'everyPage';
 /** SCAN-1: whether a scan starts this button too, and for which records. */
@@ -7365,6 +7560,7 @@ function popupSubmission(
   const ordered = o.fields
     .map((field, at) => ({ id: field.id, place: place(field.id, at), at }))
     .sort((a, b) => a.place - b.place || a.at - b.at);
+  let offers: ReturnType<typeof pickOffers> | undefined;
   const inputs = ordered.flatMap(({ id }) => {
     const source = form['source:' + id];
     if (!source) return [];
@@ -7375,7 +7571,27 @@ function popupSubmission(
         ? { asked: true }
         : {}),
     };
-    if (source === 'entry') return [{ binding: id, source, ...own }];
+    if (source === 'entry') {
+      const words = form['pick:' + id]?.trim();
+      if (!words) return [{ binding: id, source, ...own }];
+      offers ??= pickOffers(o);
+      const answer = offers.find('answers', words);
+      const beside = form['beside:' + id]?.trim();
+      return [
+        {
+          binding: id,
+          source,
+          ...own,
+          pick: {
+            list: answer.list,
+            column: answer.column,
+            ...(beside && {
+              beside: offers.find('beside', beside, answer.list).column,
+            }),
+          },
+        },
+      ];
+    }
     return [
       source === 'constant'
         ? {
@@ -7491,7 +7707,8 @@ function documentTemplateForm(
   const headerPlaces = [
     ...headerOptions,
     ...target.queries.flatMap((query) =>
-      (query.names ?? []).map(
+      // PAY-FILE-1: and every amount of them in words.
+      [...(query.names ?? []), ...wordsChoices(query)].map(
         ({ fieldId, label }) =>
           [
             query.queryId + '/' + fieldId,
@@ -7514,7 +7731,7 @@ function documentTemplateForm(
     { length: Math.max(6, fields.length) },
     (_, index) =>
       `<label>Field ${index + 1} <select name="field_${index}"><option value="">Leave empty</option>
-      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>${whenEmptySlot('empty', index, fields[index]?.empty)}`,
+      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + printedToken(fields[index]) : undefined)}</select></label>${whenEmptySlot('empty', index, fields[index]?.empty)}`,
   ).join('');
   const table = current?.layout.find((block) => block.kind === 'table');
   const tableOptions = target.tables.flatMap(
@@ -7789,7 +8006,7 @@ function linkedTemplateFields(
           .flatMap((block) =>
             block.kind === 'field' || block.kind === 'worked'
               ? [
-                  `${current!.headerQueryId}/${block.kind === 'field' ? placeToken(block) : block.fieldId}`,
+                  `${current!.headerQueryId}/${block.kind === 'field' ? printedToken(block) : block.fieldId}`,
                 ]
               : [],
           );
@@ -9039,13 +9256,14 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
         ask,
         choices = [],
         boxes,
+        number,
         alone,
       }) =>
         form(
           legend,
           about,
           requires,
-          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}"><option value="">Not looked at</option>${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}">${select.required ? '' : '<option value="">Not looked at</option>'}${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${number ? `<label>${escapeHtml(number.label)} <input type="number" name="${number.name}" required min="1" max="${String(number.most)}" value="${String(number.value)}"></label>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
           alone,
         ),
     ),
@@ -11737,6 +11955,7 @@ export function renderChangeKindForm(
     return '<p>This change is not available here.</p>';
   const name =
     descriptor.builder.offerLabel?.(offer) ?? `Choice ${offerIndex + 1}`;
+  const note = descriptor.builder.offerNote?.(offer);
   const h = escapeHtml;
   const hidden = (key: string, value: string) =>
     `<input type="hidden" name="${h(key)}" value="${h(value)}">`;
@@ -11797,9 +12016,7 @@ export function renderChangeKindForm(
   const see = seen
     ? `<p><a href="${h(seen)}">See it as it stands now</a></p>`
     : '';
-  const read = descriptor.builder.note?.(offer);
-  const note = read ? `<p>${h(read)}</p>` : '';
-  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${see}${note}${controls}<button class="primary-action">Draft change</button></form>`;
+  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${see}${note ? `<p data-offer-note>${h(note)}</p>` : ''}${controls}<button class="primary-action">Draft change</button></form>`;
 }
 
 /** The drafter input a submitted declarative form stands for. */

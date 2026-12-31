@@ -39,8 +39,16 @@ const entry = z.strictObject({
   /** A fixed value, or one of the record, that the person still may change. */
   asked: z.boolean().optional(),
 });
+/** BOOKS-EASE-1: a question for a text, picked from a list instead: the list and
+ * the column that is the answer, and one that stands beside it, each by its ID or
+ * by its name. */
+const pick = z.strictObject({
+  list: z.string(),
+  column: z.string(),
+  beside: z.string().optional(),
+});
 const selection = z.discriminatedUnion('source', [
-  entry,
+  entry.extend({ pick: pick.optional() }),
   entry.extend({ source: z.literal('constant'), value: z.string() }),
   entry.extend({ source: z.literal('record'), fieldId: z.string() }),
 ]);
@@ -79,14 +87,55 @@ export const PopupCommandSchema = z.strictObject({
   /** TICK-ACT-1: of a button over the ticked rows of a list. */
   ticked: TickedRowsCommand.optional(),
 });
+type Named = { readonly id: string; readonly label: string };
+/** One of them by its ID, else by the name that only one has. */
+const oneOf = <T extends Named>(
+  all: readonly T[],
+  words: string,
+  what: string,
+): T => {
+  const typed = words.trim();
+  const same = all.filter(
+    ({ label }) => label.toLowerCase() === typed.toLowerCase(),
+  );
+  const found =
+    all.find(({ id }) => id === typed) ??
+    (same.length === 1 ? same[0] : undefined);
+  if (found) return found;
+  throw new Error(
+    same.length
+      ? `More than one ${what} is called “${typed}”. Choose it from the list.`
+      : `There is no ${what} “${typed}”. ${all.length ? `There are: ${all.map(({ label }) => label).join(', ')}.` : ''}`.trim(),
+  );
+};
+const pickedFrom = (
+  option: PopupOption,
+  { list, column, beside }: z.infer<typeof pick>,
+) => {
+  const { lists } = option;
+  if (!lists) throw new Error('This button asks nothing out of a list.');
+  const { id, label } = oneOf(lists.names, list, 'list');
+  const of = lists.of(id);
+  if (!of) throw new Error(`“${label}” has no text that can be an answer.`);
+  return {
+    schemaVersion: 'v6' as const,
+    sourceId: id,
+    columnId: oneOf(of.answers, column, `column with a text in “${label}”`).id,
+    ...(beside?.trim() && {
+      beside: oneOf(of.beside, beside, `column in “${label}”`).id,
+    }),
+  };
+};
 export function popupCommand(
   options: readonly PopupOption[],
   input: unknown,
   lists: readonly TickedButtonOffer[] = [],
+  /** The IDs a new button gets; new ones at every press unless the caller gives its own. */
+  mint: () => string = randomUUID,
 ) {
   const c = PopupCommandSchema.parse(input);
   const list = lists.find((offer) => tickedOptionId(offer) === c.option);
-  if (list) return tickedButtonMember(list, c);
+  if (list) return tickedButtonMember(list, c, mint);
   const o = options.find((o) => popupOptionId(o) === c.option);
   if (!o || (c.contract && c.contract !== o.target.contractVersion))
     throw new Error('The action contract changed. Reopen the button editor.');
@@ -97,7 +146,7 @@ export function popupCommand(
   )
     throw new Error('The button has changed. Reopen the button editor.');
   const schemaVersion = 'v6' as const;
-  const revisionId = randomUUID();
+  const revisionId = mint();
   if (c.retire && prior)
     return {
       ...prior,
@@ -122,8 +171,7 @@ export function popupCommand(
   const revision = PopupRevisionSchema.parse({
     schemaVersion,
     actionId:
-      prior?.actionId ??
-      o.surface.split(':')[0] + ':action.custom_' + randomUUID(),
+      prior?.actionId ?? o.surface.split(':')[0] + ':action.custom_' + mint(),
     revisionId,
     predecessor: prior?.revisionId ?? null,
     status: 'active',
@@ -185,6 +233,9 @@ export function popupCommand(
         ...(o.engine &&
           i.source !== 'entry' &&
           i.asked && { asked: true as const }),
+        ...(o.engine &&
+          i.source === 'entry' &&
+          i.pick && { from: pickedFrom(o, i.pick) }),
       };
     }),
   });

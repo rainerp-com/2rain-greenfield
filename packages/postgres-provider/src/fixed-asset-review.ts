@@ -1,6 +1,7 @@
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import type { Pool } from 'pg';
+import { finishMoney } from '../../canonical-model/src/stock-finish.js';
 import {
   FIXED_ASSET_CAPABILITY_IDS,
   FIXED_ASSET_STEPS,
@@ -13,6 +14,13 @@ import {
 import { bankStepInputs, type BoundAction } from './bank-completion-review.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { TaskInputReview } from './stock-setup-review.js';
+import {
+  monthsInWords,
+  wearRefusal,
+  wearWords,
+  type WearOfNew,
+  type WearTold,
+} from './wear-words.js';
 
 /**
  * FIXED-ASSETS-WIRING-1: the review step of every fixed-asset Task on the
@@ -52,6 +60,8 @@ interface RegisterRow {
   readonly status: string;
   readonly inService: string;
   readonly lifeMonths: number;
+  /** WEAR-1: only where it is not the same amount each month. */
+  readonly wears?: WearTold | null;
 }
 
 interface RunRow {
@@ -141,7 +151,11 @@ export function fixedAssetRefusal(message: string): string {
   if (code === 'fixedAsset.costReversalDue' && detail) return detail;
   if (code === 'fixedAsset.disposalDate')
     return `Type a disposal day from ${detail ?? 'the in-service date'} up to today.`;
-  return PLAIN[code!] ?? `This step cannot be reviewed (${code!}).`;
+  return (
+    PLAIN[code!] ??
+    wearRefusal(code!.replace('fixedAsset.', ''), detail) ??
+    `This step cannot be reviewed (${code!}).`
+  );
 }
 
 const number = (row: { assetNumber: number | null }) =>
@@ -156,7 +170,7 @@ export function shownRegister(rows: readonly RegisterRow[] | null): string {
     rows
       .map(
         (row) =>
-          `${number(row)} ${row.description ?? ''} (in service ${row.inService}, ${String(row.lifeMonths)} months): cost ${row.costShown} ${row.currency}, depreciation to date ${row.accumulatedShown}, net ${row.netShown}, ${row.status}`,
+          `${number(row)} ${row.description ?? ''} (in service ${row.inService}, ${String(row.lifeMonths)} months${row.wears ? `, ${wearWords(row.wears)}` : ''}): cost ${row.costShown} ${row.currency}, depreciation to date ${row.accumulatedShown}, net ${row.netShown}, ${row.status}`,
       )
       .join('; ')
   );
@@ -412,6 +426,20 @@ export function fixedAssetTaskInputReview(pool: Pool) {
             'entryNumber',
             `Cost line dated ${String(result.date)}: account ${String(result.accountCode)} (${String(result.accountKind).split('.').at(-1)}), ${result.side === 'D' ? 'debit' : 'credit'} ${String(result.cost)} ${String(result.currency)}; residual ${String(result.residual)}`,
           );
+          // WEAR-1: the way of its account, where one was chosen.
+          const wears = result.wears as WearOfNew | null | undefined;
+          if (wears)
+            show(
+              'lifeMonths',
+              `${wearWords(wears)}. Wear in ${String(result.currency)}: ${monthsInWords(
+                wears,
+                (minor) =>
+                  finishMoney(minor, {
+                    currency: null,
+                    scale: Number(result.scale),
+                  }),
+              )}`,
+            );
           show('description', registerShown);
         }
         return { kind: 'reviewed', inputs: bound, shown };

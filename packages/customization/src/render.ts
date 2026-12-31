@@ -1,3 +1,10 @@
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
+import type { FileLayout } from '../../canonical-model/src/file-layout.js';
+import { placesText } from './file-layout-text.js';
+import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
 import type { ReceiptComparison } from '../../canonical-model/src/receipt-comparison.js';
 import {
   limitWords,
@@ -228,6 +235,7 @@ import type {
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import {
   engineButtonSentences,
+  lostPickSentences,
   scanStartSentences,
 } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
@@ -283,15 +291,18 @@ import { documentEmailChangeSentences } from './document-email-offers.js';
 import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
 import { newBesideSentences } from './change-kinds/declare-new-beside.js';
+import { matchingSentences } from './change-kinds/declare-matching.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { recordCopySentences } from './change-kinds/declare-record-copy.js';
+import { readyBeforeSentences } from './change-kinds/declare-ready-before.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { tickedButtonSentences } from './ticked-button.js';
+import { enginePartSentences } from './change-kinds/declare-engine-part.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
@@ -1277,6 +1288,7 @@ export function renderReleaseDiff(input: {
   // GOING-OUT-1: how far ahead a date may lie without a word.
   lines.push(
     ...farDatesSentences(from as unknown as Json, to as unknown as Json),
+    ...matchingSentences(from as unknown as Json, to as unknown as Json),
   );
   // TOTALS-RULE-1: what other records may take from a record.
   lines.push(
@@ -1297,12 +1309,20 @@ export function renderReleaseDiff(input: {
     ...recordCopySentences(from as unknown as Json, to as unknown as Json),
     ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
   );
+  // CLOSE-LIST-1: which steps wait until a list is empty.
+  lines.push(
+    ...readyBeforeSentences(from as unknown as Json, to as unknown as Json),
+  );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // BOOKS-PARTS-1: a part of an engine that comes to a page, or goes.
+  lines.push(
+    ...enginePartSentences(from as unknown as Json, to as unknown as Json),
+  );
   // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
   lines.push(
     ...ownCompanyBillsSentences(from as unknown as Json, to as unknown as Json),
@@ -1589,11 +1609,11 @@ export function renderReleaseDiff(input: {
     if (recognition?.holdingRoleId)
       lines.push(
         `A line with "${fieldLabel(to, recognition.startFieldId!)}" and "${fieldLabel(to, recognition.periodsFieldId!)}" set is a cost paid ahead. Issuing the bill puts it on the company's ${postingRoleLabel(recognition.holdingRoleId)} account, not on the cost account. From the last day of each month one equal share moves to the cost account. Where the amount does not divide evenly, some shares are one cent more than others; together they are the exact amount.`,
-        'Nobody books a share by itself: a person who may "Recognize revenue" reads the prepared entry on the company page and says yes. The same person can end a cost early, which books all that is left at once. The books do not close while a share is due, and a bill with booked shares is not voided until they are taken back.',
+        `Nobody books a share by itself: a person who may "Recognize revenue" presses ${buttonNamed('recognizeOverTime')}, reads the prepared entry and says yes. ${whereButton('recognizeOverTime')} The same person can end a cost early, which books all that is left at once. The books do not close while a share is due, and a bill with booked shares is not voided until they are taken back.`,
       );
     else if (recognition?.startFieldId)
       lines.push(
-        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run on the company page. Close refuses while recognition is due.`,
+        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run of ${buttonNamed('recognizeOverTime')}. ${whereButton('recognizeOverTime')} Close refuses while recognition is due.`,
       );
     else if (recognition?.creditsRelationId)
       lines.push(
@@ -2085,7 +2105,10 @@ export function renderReleaseDiff(input: {
           (isLinkedPlace(block)
             ? `Shows ${printed(block)}, for ${revision.headerQueryId}.`
             : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`) +
-            whenEmpty(block),
+            whenEmpty(block) +
+            (block.words
+              ? ` The amount is written in words, in ${AMOUNT_WORDS[block.words].label}.`
+              : ''),
         );
       } else if (block.kind === 'worked') {
         lines.push(
@@ -3274,6 +3297,7 @@ export function renderReleaseDiff(input: {
   lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
   lines.push(...stepListSentences(from, to));
+  lines.push(...lostPickSentences(from, to));
   // GREEN-TAG-1: a step that also opens a record, or no longer does.
   lines.push(...openedRecordLines(from, to));
   lines.push(...editStageSentences(from, to));
@@ -7259,11 +7283,62 @@ function savedViewLines(
       `  It tells the person ${keepsToPerson(view as never) ? 'that link names' : 'it is about'}: “${String(view.tells)}”, about each of these records, for as long as the view keeps it and that person may open it. Nobody else is told. It stands on a list of what you are told, once there is one. Nothing is sent, and no record is changed.`,
     );
   // BILL-CONTROL-1: a view that is a file for another program.
-  if (view.file)
+  if (view.file) {
+    const file = view.file as {
+      dates: string;
+      layout?: FileLayout;
+      once?: true;
+    };
     lines.push(
-      `  It is a file for another program, such as the one of a bank: these columns in this order, days written ${(view.file as { dates: string }).dates}. Who may see the view downloads it; nothing is sent anywhere.`,
+      `  It is a file for another program, such as the one of a bank: these columns in this order, days written ${file.dates}. ${file.once ? 'It is made by whoever may post or change these records' : 'Who may see the view downloads it'}; nothing is sent anywhere.`,
+      ...fileLayoutLines(file, headings),
     );
+  }
   return lines;
+}
+
+/** PAY-FILE-1: how that file is written, place by place, and what is kept. */
+function fileLayoutLines(
+  { layout, once }: { readonly layout?: FileLayout; readonly once?: true },
+  headings: ReadonlyMap<unknown, unknown>,
+): string[] {
+  const columns = [...headings].map(([columnId, label]) => ({
+    columnId: String(columnId),
+    label: String(label),
+  }));
+  const row = (
+    name: string,
+    places: FileLayout['first'] | FileLayout['each'],
+  ) =>
+    places
+      ? [`  ${name}: ${placesText(places, columns).split('\n').join('; ')}.`]
+      : [];
+  return [
+    ...(layout
+      ? [
+          `  Its rows are written ${layout.separator ? `with a ${layout.separator} between the places` : 'in places of a fixed width'}, amounts as ${{ point: '1234.50', comma: '1234,50', smallest: '123450' }[layout.amounts]}. Nothing is cut off or left empty unless a place says so: the file is refused instead, and says which row. Count and sums are those of the rows it writes; two currencies are never added up.`,
+          ...row('First row', layout.first),
+          ...row('Before the records of a row', layout.sideBySide?.before),
+          ...row('Each record', layout.each),
+          ...row('Last row', layout.last),
+          ...(layout.sideBySide
+            ? [
+                `  ${String(layout.sideBySide.records)} records stand in one row; the places of one that is not there are filled with ${layout.sideBySide.empty === 'zero' ? 'zeros' : 'blanks'}.`,
+              ]
+            : []),
+          ...(layout.fillRows
+            ? [
+                `  Rows of “${layout.fillRows.character}” are added until their number is a multiple of ${String(layout.fillRows.multiple)}.`,
+              ]
+            : []),
+        ]
+      : []),
+    ...(once
+      ? [
+          '  Each record stands in one such file at a time, whichever view of these records it is made from. A second file with it is refused until somebody who may post or change these records takes the first one back, with a reason. Which files were made, by whom, with what sum, and which were taken back stays on the list for good; what a file says is not kept.',
+        ]
+      : []),
+  ];
 }
 
 /** SMART-LIST-1: a list whose rows an engine gives, new or changed. */

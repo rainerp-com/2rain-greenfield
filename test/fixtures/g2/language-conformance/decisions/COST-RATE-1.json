@@ -1,0 +1,10 @@
+{
+  "packet": "COST-RATE-1",
+  "rationale": {
+    "unobserved": "COST-RATE-1: a field of a record one link away that a pay rate may name (`timeClock.by[].through`), and the right the compiler writes beside it (`readPermission`), are written only for declareLabourCost on record types an owner built; no coverage sample binds one. test/unit/cost-rate.test.ts declares both; test/postgres/cost-rate.test.ts and cost-rate-books.test.ts act by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].timeClock.by[].readPermission.$presence",
+    "authoredLanguage:$.operations[].timeClock.by[].through.$presence"
+  ]
+}

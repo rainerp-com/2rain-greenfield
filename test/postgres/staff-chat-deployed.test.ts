@@ -96,7 +96,7 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
         assert.equal(shut.status, 200);
         assert.doesNotMatch(
           shut.html,
-          /data-assistant/u,
+          /data-(?:live|side)-/u,
           'a page offers the chat while it is off',
         );
         for (const action of ['ask', 'history', 'decide', 'employee-admin'])
@@ -217,7 +217,7 @@ test('the deployed ERP: closed as installed also with a key; opened only by both
           const html = await client.get(page, at);
           assert.match(
             html,
-            /data-assistant-notice>What you write here, and the records the assistant reads for you, are sent to the AI provider/u,
+            /data-live-notice>What you write here, and the records the assistant reads for you, are sent to the AI provider/u,
           );
           assert.ok(!(html + open.output()).includes(KEY), 'the key was shown');
           assert.ok(

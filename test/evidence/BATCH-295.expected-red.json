@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "packet": "BATCH-295",
+  "entries": [
+    {
+      "name": "b295-number-leans-on-placed-part",
+      "claim": "A part of the books is not taken off while a number in the menu counts its list: the number would vanish without a word.",
+      "file": "packages/canonical-model/src/menu-count.ts",
+      "original": "  const unplaced = unplacedThings(def);\n",
+      "replacement": "  const unplaced = new Set<string>();\n",
+      "test": {
+        "files": ["test/unit/declare-menu-count-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-menu-count-customize.test.ts",
+          "name": "a page of an engine’s part has a number only while the part is placed",
+          "expected": "off.status === 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "b295-button-waits-before-its-yes",
+      "claim": "An act of the books behind a button shows what is still open, and has no yes until each list is empty or gone past with a reason.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "    if (seen.waits && holding.length)\n",
+      "replacement": "    if (seen.waits && holding.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/ready-before-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before-clicks.test.ts",
+          "name": "closing the month, with a reason",
+          "expected": "Count the bricks"
+        },
+        {
+          "file": "test/postgres/ready-before-clicks.test.ts",
+          "name": "who went past, without one list each in turn",
+          "expected": "has no row to compare"
+        }
+      ]
+    },
+    {
+      "name": "b295-discard-names-the-later-files",
+      "claim": "Before an unfinished statement is thrown away by its button, a person reads which later files left its typed lines out.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "    bankDiscardTaskInputReview(pool),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-lines-pages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines-pages.test.ts",
+          "name": "before a discard the later files are named that counted its typed lines",
+          "expected": "go with it: 1"
+        }
+      ]
+    }
+  ]
+}

@@ -74,8 +74,8 @@
       "name": "import-rows-twice",
       "claim": "A row corrected in the file that was given back is the same row in the first file: it is never added twice.",
       "file": "packages/postgres-provider/src/record-file-read.ts",
-      "original": "  if (at < 0 || csv.headers.length === 1) return csv;",
-      "replacement": "  if (at < 99 || csv.headers.length === 1) return csv;",
+      "original": "  const at = csv.headers.length > 1 ? csv.headers.indexOf(REASON_COLUMN) : -1;",
+      "replacement": "  const at = csv.headers.length > 99 ? csv.headers.indexOf(REASON_COLUMN) : -1;",
       "test": {
         "files": ["test/postgres/file-import.test.ts"]
       },
@@ -168,7 +168,7 @@
     {
       "name": "import-door-without-press",
       "claim": "The database keeps no import whose records this person did not make in this very transaction.",
-      "file": "db/migrations/0391_rows_and_what_follows.sql",
+      "file": "db/migrations/0425_file_jobs.sql",
       "original": "  IF kept+more<>jsonb_array_length(records) THEN",
       "replacement": "  IF kept+more>jsonb_array_length(records) THEN",
       "test": {

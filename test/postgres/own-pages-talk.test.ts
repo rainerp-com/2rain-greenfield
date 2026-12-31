@@ -1,4 +1,4 @@
-// postgres-suite: postgres-864 (estimate 560 s)
+// postgres-suite: postgres-892 (estimate 560 s)
 /**
  * PAGES-1, done when: a company makes a page over a record type of its own by
  * talking, changes it three times, and a person of a role acts on five rows
@@ -295,7 +295,7 @@ test('it is taken off by hand, and the role opens Today again', async () => {
   await form.getByRole('button', { name: 'Continue' }).click();
   await page.waitForLoadState('load');
   assert.equal(
-    await page.locator('input[name="title"]').inputValue(),
+    await page.locator('main input[name="title"]').inputValue(),
     'Yard today',
   );
   assert.match(

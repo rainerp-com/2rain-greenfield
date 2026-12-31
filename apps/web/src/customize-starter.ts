@@ -5,6 +5,10 @@
  * the functions behind the page's own forms, and then reviewed, approved and
  * activated like any other change here.
  */
+import {
+  buttonNamed,
+  whereButton,
+} from '../../../packages/canonical-model/src/button-words.js';
 import type {
   StarterNames,
   StarterStepProgress,
@@ -69,7 +73,7 @@ function starterSection(starter: CustomizeStarter): string {
     starter.steps.every(
       (step) => step.choice || ['live', 'passed'].includes(step.state),
     )
-      ? '<p>Every step is live. Set up the books on the company page before you post.</p>'
+      ? `<p>Every step is live. Set up the books before you post, first with ${buttonNamed('setUpChart')}. ${whereButton('setUpChart')}</p>`
       : ''
   }${
     open.length

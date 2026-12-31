@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { withAllParts } from './books-design.js';
 import { composedApplicationDefinition as shipped } from '../../packages/domain/src/app/builder.js';
 
 export { APPLICATION_NAMESPACE } from '../../packages/domain/src/app/builder.js';
@@ -26,5 +27,9 @@ export function composedApplicationDefinition(): Record<string, unknown> {
           'utf8',
         ),
       ) as Record<string, unknown>)
-    : shipped();
+    : (globalThis as unknown as Record<symbol, unknown>)[
+          Symbol.for('north-star.test.books-design')
+        ] === true
+      ? withAllParts(shippedApplication())
+      : shipped();
 }

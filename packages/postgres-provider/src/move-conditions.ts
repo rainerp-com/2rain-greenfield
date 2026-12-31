@@ -6,7 +6,7 @@
  */
 import type { PoolClient } from 'pg';
 
-import type { CompiledMoveCondition } from '../../canonical-model/src/move-condition.js';
+import type { CompiledFact } from '../../canonical-model/src/record-fact.js';
 import {
   RECORD_FACT_ANSWERS,
   type ConditionNames,
@@ -28,7 +28,7 @@ export async function unmetFacts(
   client: PoolClient,
   storage: Storage,
   given: FactSubject,
-  conditions: readonly CompiledMoveCondition[],
+  conditions: readonly CompiledFact[],
   names: ConditionNames,
 ): Promise<readonly FactAnswer[]> {
   const facts: FactAnswer[] = [];

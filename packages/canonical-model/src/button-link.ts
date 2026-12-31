@@ -45,6 +45,8 @@ export const BUTTON_LINK_LIMIT = 4_000;
  * a password, a key or a token is `false`, whatever it is called. */
 const MAY_STAND: Readonly<Record<StepAskType, boolean>> = {
   choice: true,
+  // Each one only where the form itself offers it to this person.
+  several: true,
   record: true,
   company: true,
   quantity: true,
@@ -53,6 +55,10 @@ const MAY_STAND: Readonly<Record<StepAskType, boolean>> = {
   minute: true,
   yesNo: true,
   text: true,
+  // A file is never in an address.
+  file: false,
+  // BANK-LINK-1: a key is typed into its box, and stands nowhere else.
+  secret: false,
 };
 /** Whether the answer to an ask may stand in an address. */
 export const mayStandInLink = (ask: {

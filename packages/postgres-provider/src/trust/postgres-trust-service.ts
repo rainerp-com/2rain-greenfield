@@ -1,3 +1,4 @@
+import { asksOfPress } from '../ready-before.js';
 import {
   assertTrustedRequestContext,
   type TrustedRequestContext,
@@ -292,7 +293,11 @@ export class PostgresTrustService {
         "SELECT set_config('north_star.creation_action', $1, true)",
         [binding.actionId],
       );
-      const attempted = await mutate(client);
+      // CLOSE-LIST-1: what the press waits for is asked inside its transaction.
+      const asked = asksOfPress(this.pool, context);
+      const attempted = await asked.during(client, binding.actionId, () =>
+        mutate(client),
+      );
       assertCommandMatchesIdempotencyBinding(attempted.command, binding);
       const prepared = prepareInvocation(attempted.command, 'SUCCEEDED');
       const changes = redactBusinessChanges(attempted.command.change.changes);
@@ -310,6 +315,11 @@ export class PostgresTrustService {
         eventPayload,
         attempted.mutationResult,
       );
+      await asked.settle(client, {
+        actionId: binding.actionId,
+        invocationId: attempted.command.invocationId,
+        recordId: attempted.command.change.recordId,
+      });
       for (const further of attempted.furtherCommands ?? []) {
         assertCommandMatchesIdempotencyBinding(further, binding);
         const preparedFurther = prepareInvocation(further, 'SUCCEEDED');

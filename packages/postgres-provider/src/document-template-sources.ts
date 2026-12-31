@@ -11,6 +11,10 @@ import {
   unprintableInPdf,
   type DOCUMENT_TEMPLATE_RENDERER,
 } from '../../canonical-model/src/documents.js';
+import {
+  amountInWords,
+  type AmountWordsLanguage,
+} from '../../canonical-model/src/amount-words.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import {
   DocumentRequestError,
@@ -641,6 +645,12 @@ export async function materializeDocumentTemplate<
             header.fields.get(block.fieldId)!,
             template,
             wordsOf,
+            {
+              words: block.words,
+              currency: template.currencyFieldId
+                ? record.values[template.currencyFieldId]
+                : null,
+            },
           );
       blocks.push({
         kind: 'text',
@@ -775,6 +785,11 @@ export function formatField(
   field: FieldSource,
   template: DocumentTemplateRevision,
   wordsOf: PaperWords,
+  /** PAY-FILE-1: in words, with the currency the record itself names. */
+  written: {
+    readonly words?: AmountWordsLanguage | undefined;
+    readonly currency?: unknown;
+  } = {},
 ): string {
   const value = record.values[field.fieldId];
   if (value === null && field.absentText) return field.absentText;
@@ -812,6 +827,20 @@ export function formatField(
         throw unavailableBinding();
       const money = field.fieldKind === 'moneyFieldType';
       if (money && field.currencyCode !== currency) throw unavailableBinding();
+      if (written.words) {
+        const code = money ? currency : written.currency;
+        const words = amountInWords(
+          exact,
+          written.words,
+          typeof code === 'string' && code.trim() ? code.trim() : null,
+        );
+        if (words === null)
+          throw new DocumentRequestError(
+            422,
+            'An amount on this paper is too long to be written in words. Nothing was made.',
+          );
+        return words;
+      }
       const fraction = exact.split('.')[1]?.length ?? 0;
       const formatter = new Intl.NumberFormat(locale, {
         useGrouping: numberGrouping,

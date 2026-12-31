@@ -1,5 +1,10 @@
+import { formActsOver, type FormActs } from './form-act-engines.js';
+import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
+import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
+import { unplacedIn } from '../../canonical-model/src/placed-things.js';
+import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -28,12 +33,14 @@ import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
+import type { MatchItself } from './match-steps.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -122,6 +129,7 @@ import {
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
+  trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
   AuthenticatedRequestRuntimeEntryAdapter,
 } from '@north-star/runtime/request-runtime-view';
@@ -152,6 +160,7 @@ import { loadMigrations, runMigrations } from './migrations.js';
 import { type ModuleProviderErrorMapping } from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import { PostgresModuleStorageMaterializer } from './module-storage-materializer.js';
+import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { releaseFromBeforeSentence } from './release-from-before.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
 import { PostgresReleaseApprovalService } from './release-approval-service.js';
@@ -167,6 +176,10 @@ import {
   releaseVerificationBinding,
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
+import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
+import { BulkJobs } from './bulk-jobs.js';
+import { AgentRunsOfPerson } from './agent-run-store.js';
+import type { WorkflowScope } from './workflow-consumer.js';
 import {
   createAiEmployeeDirectory,
   type AiEmployeeDirectory,
@@ -189,6 +202,7 @@ import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
@@ -282,6 +296,8 @@ export type ComposedApplicationRuntimeOptions = (
     readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
+  /** BANK-LINES-1: see `composeServingGateways`. */
+  readonly paperServices?: PaperServices;
   readonly environmentSlug?: string;
   readonly inventoryScopeProvisioning?: InventoryScopeProvisioning;
   readonly metrics?: ObservabilityMetrics;
@@ -352,6 +368,13 @@ export interface ComposedApplicationRuntime {
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
   readonly aiEmployees: AiEmployeeDirectory;
+  /** AI-BASE-1: the kept chats of the AI; `null` outside the local demo. */
+  readonly agentRuns: {
+    readonly scope: WorkflowScope;
+    ofPerson(view: RequestRuntimeView, companyId: string): AgentRunsOfPerson;
+    limitsOf(view: RequestRuntimeView, companyId: string): AgentLimitsOfPerson;
+    receipt(operationId: string, key: string): ReturnType<typeof deedReceipt>;
+  } | null;
   companyCivilDays(
     view: RequestRuntimeView,
     company: string,
@@ -381,6 +404,10 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
+  /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
+  readonly readyBefore: ReadyBeforeGateway;
+  /** PAY-FILE-1: the files made of a saved view that keeps them. */
+  readonly listFiles: ListFilesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
   /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
@@ -395,9 +422,14 @@ export interface ComposedApplicationRuntime {
   readonly workflowAnswers: WorkflowAnswers;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
+  readonly matchItself: MatchItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
+  /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
+   * provider. */
+  readonly formActs: FormActs;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -417,6 +449,12 @@ export interface ComposedApplicationRuntime {
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** COUNT-BOOKS-1: what a posted count or stock document booked. */
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
+  /** AI-BASE-1: the amounts of money of a type, as its release has them. */
+  ownMoney: ReturnType<typeof composeServingGateways>['ownMoney'];
+  /** AI-BASE-1: the types that a type of lines is part of, up to the top. */
+  partOfTypes(
+    view: RequestRuntimeView,
+  ): Promise<(entityId: string) => readonly string[]>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
@@ -438,6 +476,9 @@ export interface ComposedApplicationRuntime {
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly tickRun: TickRunGateway;
+  /** BULK-1: one change to many records, in pieces; for every surface. `null`
+   * outside the local demo, as the kept chats, until its own review. */
+  readonly bulkJobs: BulkJobs | null;
   /** INTERCO-BILL-1: an invoice to one of your own companies and its bill. */
   readonly ownCompanyBills: OwnCompanyBills;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
@@ -651,7 +692,7 @@ export async function createComposedApplicationRuntime(
     }
     let customizationUpgrade: UpgradePreparation | null = selected.diagnostic;
     if (selected.prepareReplay) {
-      const { PostgresCustomizationService, recordUpgradeRefusal } =
+      const { PostgresCustomizationService } =
         await import('./customization-service.js');
       try {
         customizationUpgrade = options.customization
@@ -716,6 +757,7 @@ export async function createComposedApplicationRuntime(
     const {
       companyCivilDays,
       companyQueries,
+      ownMoney,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -734,6 +776,8 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
+      readyBefore,
+      listFiles,
       fileImports,
       recordWithLines,
       pressTold,
@@ -745,6 +789,7 @@ export async function createComposedApplicationRuntime(
       engines,
       ledgerFiles,
       stepButtons,
+      matchItself,
       figuresOfRecord,
       rowsOfRecord,
     } = composeServingGateways(
@@ -789,6 +834,27 @@ export async function createComposedApplicationRuntime(
     ];
     let closed = false;
 
+    // BULK-1: one change to many records; EXCEL-IN-1: and a file of many rows.
+    const bulkJobs = options.localDemoIdentity
+      ? new BulkJobs(
+          runtimePool,
+          operationGateway,
+          queryGateway,
+          operationMediation,
+          (work) =>
+            withReadSnapshot(runtimePool!, work, {
+              opening: STOCK_PARTS_SHOWN,
+            }),
+          (operationId, key) =>
+            deedReceipt(runtimePool!, runtimeContext, operationId, key),
+          (view, companyId) =>
+            new AgentLimitsOfPerson(
+              runtimePool!,
+              trustedContextForRequestRuntimeView(view),
+              companyId,
+            ).list(),
+        )
+      : null;
     return Object.freeze({
       customizationUpgrade,
       activeReleaseId: serving.releaseId,
@@ -799,6 +865,32 @@ export async function createComposedApplicationRuntime(
       },
       entry,
       aiEmployees,
+      // AI-BASE-1: the local demo only. In the real sign-in nothing says yet who
+      // a run acts as when nobody is signed in, so it is closed there.
+      agentRuns: options.localDemoIdentity
+        ? Object.freeze({
+            scope: {
+              tenant_id: identities.runtime.tenantId,
+              environment_id: identities.runtime.environmentId,
+            },
+            ofPerson: (view: RequestRuntimeView, companyId: string) =>
+              new AgentRunsOfPerson(
+                runtimePool!,
+                trustedContextForRequestRuntimeView(view),
+                companyId,
+              ),
+            limitsOf: (view: RequestRuntimeView, companyId: string) =>
+              new AgentLimitsOfPerson(
+                runtimePool!,
+                trustedContextForRequestRuntimeView(view),
+                companyId,
+              ),
+            // Asked for the installation, not for a person: what was done was
+            // done, also when they have lost every right since.
+            receipt: (operationId: string, key: string) =>
+              deedReceipt(runtimePool!, runtimeContext, operationId, key),
+          })
+        : null,
       addresses,
       recordTemplates,
       recordApprovals,
@@ -812,7 +904,9 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
-      fileImport: fileImports(randomBytes(32)),
+      readyBefore,
+      listFiles,
+      fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
       pressTold,
       recordMerges,
@@ -822,12 +916,15 @@ export async function createComposedApplicationRuntime(
       workflowAnswers,
       engines,
       stepButtons,
+      matchItself,
       figuresOfRecord,
       rowsOfRecord,
+      formActs: formActsOver(runtimePool),
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDiscardTaskInputReview(runtimePool),
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
@@ -850,6 +947,21 @@ export async function createComposedApplicationRuntime(
             company,
           )) === 'eligible',
       ),
+      partOfTypes: async (view: RequestRuntimeView) => {
+        const { relations } = await storageOf(runtimePool!, view);
+        return (entityId: string) => {
+          const types = [entityId];
+          for (const type of types)
+            for (const one of relations)
+              if (
+                one.ownership === 'parentScopedChild' &&
+                one.sourceEntityId === type &&
+                !types.includes(one.targetEntityId)
+              )
+                types.push(one.targetEntityId);
+          return types.slice(1);
+        };
+      },
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
@@ -888,6 +1000,7 @@ export async function createComposedApplicationRuntime(
         operationMediation,
         engines,
       ),
+      bulkJobs,
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),
       bookingPlaces: bookingPlacesRead(runtimePool, queryGateway),
@@ -946,6 +1059,7 @@ export async function createComposedApplicationRuntime(
       queryGateway,
       companyCivilDays,
       companyQueries,
+      ownMoney,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },
@@ -1268,6 +1382,11 @@ async function selectBootRelease(
         const target = releaseLineage[targetIndex]!;
         const targetIdentity = lineage[targetIndex]!;
         const transition = assertExactCompiledTransition(source, target);
+        // BOOKS-PARTS-1: a company that has the buttons keeps this version.
+        const goes = freshInstall
+          ? null
+          : actsThatGoSentence(designOf(source), designOf(target));
+        if (goes) throw new Error(goes);
         await assertExactSwapTriggerEnabled(admin);
         const generationId = minted(randomUUID());
         const preparationId = minted(randomUUID());
@@ -1445,8 +1564,7 @@ async function selectBootRelease(
     };
   } catch (error) {
     if (error instanceof UnsupportedReleaseRuntimeCapabilityError) throw error;
-    const { recordUpgradeRefusal, stockUnitsOut } =
-      await import('./customization-service.js');
+    const { stockUnitsOut } = await import('./customization-service.js');
     if (!previous || options.releaseSelection?.kind === 'rollback')
       throw stockUnitsOut(error, 'roll back again.') ?? error;
     // UNIT-STOCK-2: a unit that is out keeps the old release live; say so.
@@ -1465,12 +1583,14 @@ async function selectBootRelease(
       message: unitsOut
         ? `${unitsOut.message} The verified release is still live.`
         : ((nextDesign &&
-            releaseFromBeforeSentence(
-              parseNormalizedApplicationPackageJson(
-                serving.normalizedDefinitionBytes,
-              ),
+            (releaseFromBeforeSentence(
+              designOf(serving),
               parseNormalizedApplicationPackageJson(nextDesign),
-            )) ??
+            ) ??
+              actsThatGoSentence(
+                designOf(serving),
+                parseNormalizedApplicationPackageJson(nextDesign),
+              ))) ??
           'The proposed platform release could not be activated. The verified release is still live.'),
     };
     const diagnostic =
@@ -1491,6 +1611,11 @@ async function selectBootRelease(
     };
   }
 }
+
+const designOf = ({
+  normalizedDefinitionBytes,
+}: Pick<ParsedRelease, 'normalizedDefinitionBytes'>) =>
+  parseNormalizedApplicationPackageJson(normalizedDefinitionBytes);
 
 function servingReleaseFromParsed(
   releaseId: MintedUuid,
@@ -2457,12 +2582,16 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   const definition = parseNormalizedApplicationPackageJson(
     release.normalizedDefinitionBytes,
   );
-  const actions = definition.operations.filter(
-    (op) => op.lifecycle === 'active',
-  );
-  if (!actions.length) return;
+  // BOOKS-PARTS-1: what no page of the company has is not in its release.
   const payload = (family: string) =>
     projectionPayload(release.compiled, family);
+  const unplaced = unplacedIn(definition, [
+    payload(PROJECTION_FAMILY_IDS.operationCatalog),
+  ]);
+  const actions = definition.operations.filter(
+    (op) => op.lifecycle === 'active' && !unplaced.has(op.operationId),
+  );
+  if (!actions.length) return;
   const profile = payload(PROJECTION_FAMILY_IDS.agentDiscovery) as {
     operations: { operationId: string; readBackQueryId: string }[];
     queries: { queryId: string }[];

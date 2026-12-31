@@ -4152,6 +4152,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed total); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    declareMatching: {
+      since: '2026-12-29',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareFileImport: {
       since: '2026-12-26',
       owner: 'orchestrator: live-scored eval wave',
@@ -4163,6 +4169,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareReadyBefore: {
+      since: '2026-12-29',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed lists); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     declareRecordCodes: {
       since: '2026-12-27',
@@ -4187,6 +4199,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed pairs); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareEnginePart: {
+      since: '2026-12-30',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed parts and pages); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     declareOwnCompanyBills: {
       since: '2026-12-27',

@@ -28,6 +28,12 @@ import { z } from 'zod';
  * link further on; `next` are the places that are asked, in order, after the
  * first and before `otherwise`. What is no number has no
  * `referenceValueFieldId`: whether a person chose it stands in the words.
+ *
+ * CHOICE-MEMORY-1: `remembers` makes the source what was chosen in this very
+ * field on earlier records on which the fields in `same` were the same. It has
+ * no `relationId`, and `sourceFieldId` is the field itself; `otherwise` and
+ * `next` are linked places, asked where nothing was chosen before. The newest
+ * choice counts, and what the form shows of it is a proposal.
  */
 export const STARTING_VALUE_KIND = 'start' as const;
 
@@ -105,6 +111,11 @@ function startingPrices(id: z.ZodType<string>) {
   };
 }
 
+/** CHOICE-MEMORY-1: the source whose rows are what was chosen before. */
+export const REMEMBERED_SOURCE = 'northstar.choices:source.remembered';
+/** By how many fields a choice is remembered at most. */
+export const MAXIMUM_SAME = 4;
+
 /** With the first and the last: four places at most. */
 export const MAXIMUM_NEXT_PLACES = 2;
 
@@ -157,6 +168,7 @@ function shared(id: z.ZodType<string>) {
       bands: NAME.optional(),
       upTo: NAME.optional(),
       atLeast: NAME.optional(),
+      same: z.array(NAME).min(1).max(MAXIMUM_SAME).optional(),
     }),
   };
 }
@@ -171,6 +183,17 @@ export function startingValueSchemas(id: z.ZodType<string>) {
         ...startingPrices(id),
         /** Of a plain number, which names no currency itself. */
         currency: z.strictObject({ ...place(id), fieldId: id }).optional(),
+      })
+      .optional(),
+    remembers: z
+      .strictObject({
+        /** Fields or links of the record, or of the record a line stands on. */
+        same: z
+          .array(z.strictObject({ ...place(id), fieldId: id }))
+          .min(1)
+          .max(MAXIMUM_SAME),
+        /** The stages in which a record does not count. */
+        notIn: z.array(id).min(1).max(32).optional(),
       })
       .optional(),
   });
@@ -196,8 +219,33 @@ export function startingValueSchemas(id: z.ZodType<string>) {
           options: z.record(z.string(), z.string()).optional(),
         }),
       )
-      .min(1)
       .max(MAXIMUM_NEXT_PLACES + 2)
+      .optional(),
+    /** CHOICE-MEMORY-1: asked before every place; `places` may then be none. */
+    remembers: z
+      .strictObject({
+        same: z
+          .array(
+            z.strictObject({
+              /** From a line to its record, where the field stands there. */
+              via: id.optional(),
+              entityId: id,
+              fieldId: id,
+              name: NAME,
+              kind: z.enum(['text', 'link', 'value']),
+              /** Of a choice: what each is called; of a link: its type. */
+              options: z.record(z.string(), z.string()).optional(),
+              linkTo: id.optional(),
+            }),
+          )
+          .min(1)
+          .max(MAXIMUM_SAME),
+        /** Of a choice or a currency: what can still be chosen, and its name. */
+        choices: z.record(z.string(), z.string()).optional(),
+        notIn: z
+          .strictObject({ fieldId: id, stateIds: z.array(id).min(1).max(32) })
+          .optional(),
+      })
       .optional(),
     /** The record type the link points to, where the field is one. */
     linkTo: id.optional(),
@@ -237,6 +285,7 @@ export type StartingCurrency = NonNullable<
 export type StartingValueDeclaration = z.infer<
   ReturnType<typeof startingValueSchemas>['declared']
 >;
+export type CompiledMemory = NonNullable<CompiledStartingValue['remembers']>;
 export type StartingPrices = NonNullable<CompiledStartingValue['prices']>;
 export type DeclaredPrices = NonNullable<StartingValueDeclaration['prices']>;
 
@@ -309,9 +358,12 @@ export function startingValueReads(rule: {
   readonly percent?: string | undefined;
   readonly atLeastFieldId?: string | undefined;
   readonly prices?: Pick<DeclaredPrices, 'source'> | undefined;
+  readonly remembers?: object | undefined;
 }): readonly string[] {
   return [
-    rule.sourceFieldId,
+    // CHOICE-MEMORY-1: the field itself, on earlier records, is no other field;
+    // who may read those is asked of the person at each press.
+    ...(rule.remembers ? [] : [rule.sourceFieldId]),
     ...priceReads(rule.prices),
     ...(rule.next ?? []).map(({ fieldId }) => fieldId),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
@@ -328,7 +380,9 @@ export function startingValueCopies(
   rule: Parameters<typeof startingValueReads>[0],
 ): readonly string[] {
   return [
-    ...(rule.bands || rule.percent !== undefined ? [] : [rule.sourceFieldId]),
+    ...(rule.bands || rule.percent !== undefined || rule.remembers
+      ? []
+      : [rule.sourceFieldId]),
     ...(rule.prices?.source.kind === 'lists'
       ? rule.prices.source.own.map(({ fieldId }) => fieldId)
       : []),
@@ -395,6 +449,20 @@ export const mayBeLeftEmpty = (
     )
     .map(({ fieldId }) => fieldId);
 
+/**
+ * CHOICE-MEMORY-1: the key of a new record's input that says what the form had
+ * proposed, by field. A person who saves that very value checked it, also when
+ * somebody else corrected the choice in between.
+ */
+export const PROPOSED_INPUT = 'proposed';
+export const mayBeProposed = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly string[] =>
+  (startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[])
+    .filter(({ remembers }) => remembers !== undefined)
+    .map(({ fieldId }) => fieldId);
+
 /** The links the form suggests and nothing fills in. */
 export const suggestedStarts = (
   contract:
@@ -403,6 +471,16 @@ export const suggestedStarts = (
   (
     startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[]
   ).filter(({ suggest }) => suggest === true);
+
+/** What the form of a new record shows before it is saved: those, and every
+ * value that is remembered (CHOICE-MEMORY-1). */
+export const proposedStarts = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly CompiledStartingValue[] =>
+  (
+    startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[]
+  ).filter(({ suggest, remembers }) => suggest === true || !!remembers);
 
 export const START_PLACES_OPERATION_READER = 259;
 export function declaresStartPlaces(definition: unknown): boolean {
@@ -452,7 +530,7 @@ export function declaresMarkedUpValues(definition: unknown): boolean {
   );
   return starts.some(
     (rule) =>
-      rule.relationId === undefined ||
+      (rule.relationId === undefined && !rule.remembers) ||
       rule.percent !== undefined ||
       named.has(rule.fieldId) ||
       named.has(rule.sourceFieldId),
@@ -480,5 +558,21 @@ export function declaresPricedStarts(definition: unknown): boolean {
         (one: { readonly tellsFieldId?: unknown }) =>
           one.tellsFieldId !== undefined,
       ))
+  );
+}
+
+/**
+ * CHOICE-MEMORY-1: a field that starts from what was chosen before. An older
+ * runtime would take the field itself for a cost beside it.
+ */
+export const CHOICE_MEMORY_OPERATION_READER = 315;
+export function declaresChoiceMemory(definition: unknown): boolean {
+  const rules = (definition as { resolvedValues?: unknown } | null)
+    ?.resolvedValues;
+  return (
+    Array.isArray(rules) &&
+    startingValues(rules as StartingValueDeclaration[]).some(
+      ({ remembers }) => remembers !== undefined,
+    )
   );
 }

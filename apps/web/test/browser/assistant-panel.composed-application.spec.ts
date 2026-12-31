@@ -1,16 +1,19 @@
-import '../../../../test/helpers/use-orders-design.js';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { startComposedApplication } from '../../../api/src/composition-root.js';
+import {
+  COMPOSED_APPLICATION_INVENTORY_SCOPE,
+  startComposedApplication,
+} from '../../../api/src/composition-root.js';
 import {
   lastToolResult,
   scriptedModel,
   type ConversationEntry,
   type ModelAdapter,
 } from '../../../../packages/operations-agent/src/index.js';
+import { compiledByTsx } from '../../../../test/helpers/compiled-by-tsx.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 import { choosesKinds, kindChoice } from './drafting-kind-choice.js';
 import { openNavigationGroups } from './navigation.js';
@@ -54,8 +57,9 @@ const archivePlan =
  * The assistant panel (AGENT-3 slices 2 and 3) with the scripted model only:
  * no key and no provider in CI. A read answers with a plain table. A
  * reversible in-app write runs at once and shows "Did: ..." with Undo and a
- * link to the record. A write that needs a yes shows its plan and runs only
- * after "Yes, do it". Undo takes the latest change back, verified.
+ * link to the record. AI-BASE-1: nothing asks by itself any more. Where the
+ * company set a limit that asks, a write shows its plan and runs only after
+ * "Yes, do it". Undo takes the latest change back, verified.
  */
 test('the assistant panel answers, acts then offers Undo, and asks before a consequential write', async ({
   page,
@@ -115,7 +119,7 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
       ],
     }),
     () => ({ text: 'Done: I renamed the contact **P-7701**.' }),
-    // Turn 3: archiving needs the person's yes.
+    // Turn 3: the company wants the person's yes.
     (conversation) => ({
       toolCalls: [
         {
@@ -138,9 +142,8 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
       return { text: 'Archived.' };
     },
     // Turn 4 (X2): a typed "Okay, don't ship it" declines the plan; the
-    // words go to the assistant as the next request.
+    // words go to the assistant with that, in one go (AI-BASE-1).
     archivePlan(1),
-    () => ({ text: 'Understood, nothing archived.' }),
     () => ({ text: 'Noted: nothing will be shipped.' }),
     // Turn 6 (X3): a card left by Stop goes dead.
     archivePlan(2),
@@ -152,7 +155,7 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
   ]);
   await withEphemeralPostgres(
     'assistant-panel-browser',
-    async ({ connection }) => {
+    async ({ connection, pool }) => {
       const application = await startComposedApplication({
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
         port: 0,
@@ -201,16 +204,16 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
       try {
         page.setDefaultTimeout(20_000);
         await page.goto(application.baseUrl);
-        const panel = page.locator('[data-assistant-panel]');
+        const panel = page.locator('[data-side-place]');
         await expect(panel).toBeHidden();
-        await page.locator('[data-assistant-toggle]').click();
+        await page.locator('[data-side-toggle]').click();
         await expect(panel).toBeVisible();
         const say = async (text: string) => {
           await panel.locator('textarea').fill(text);
-          await panel.locator('button[type=submit]').click();
+          await panel.getByRole('button', { name: 'Send' }).click();
         };
         const reply = (index: number) =>
-          panel.locator('[data-assistant-reply]').nth(index);
+          panel.locator('[data-live-reply]').nth(index);
 
         await say('Find our customers');
         await expect(reply(0).locator('table td').first()).toHaveText(
@@ -219,13 +222,13 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         // X16: no spend line under a reply; the foot shows spend only once
         // it is not zero (the scripted model costs nothing).
         await expect(reply(0)).not.toContainText('USD');
-        await expect(panel.locator('[data-assistant-spend]')).toBeHidden();
-        await expect(panel.locator('[data-assistant-status]')).toBeHidden();
+        await expect(panel.locator('[data-live-spend]')).toBeHidden();
+        await expect(panel.locator('[data-live-status]')).toBeHidden();
 
         await say('Rename the first contact Panel Test Customer');
         await expect(reply(1)).toContainText('Done: I renamed the contact');
-        await expect(panel.locator('[data-assistant-plan]')).toHaveCount(0);
-        const did = reply(1).locator('[data-assistant-did]');
+        await expect(panel.locator('[data-live-plan]')).toHaveCount(0);
+        const did = reply(1).locator('[data-live-did]');
         // X16: the record's role and name, never "party"; the Did row links
         // the record and there is no separate "Changed" line.
         await expect(did).toContainText('changed record Panel Test Customer.');
@@ -246,10 +249,10 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         await expect(reply(0).locator('table')).toContainText(
           'Lethbridge Millwork',
         );
-        await expect(did.locator('[data-assistant-undo]')).toBeEnabled();
+        await expect(did.locator('[data-live-undo]')).toBeEnabled();
 
         // Undo restores the previous name on the same record.
-        await did.locator('[data-assistant-undo]').click();
+        await did.locator('[data-live-undo]').click();
         await expect(did).toContainText(
           'Undid: changed record Panel Test Customer (checked)',
         );
@@ -259,8 +262,17 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         );
         await expect(opened.locator('main')).toContainText('P-1001');
 
+        // The company wants to be asked from here on. (There is no page for
+        // limits yet; an owner sets one with `agent_limit_add`.)
+        await pool.query(
+          `INSERT INTO platform.agent_limits(tenant_id,environment_id,company_id,how,only_alone,added_by)
+           SELECT e.tenant_id,e.id,$1,'ask',false,gen_random_uuid()
+             FROM platform.environments e JOIN platform.tenants t ON t.id=e.tenant_id
+            WHERE t.slug='assistant-panel-browser'`,
+          [COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId],
+        );
         await say('Archive the first customer');
-        const plan = panel.locator('[data-assistant-plan]');
+        const plan = panel.locator('[data-live-plan]');
         // X16: P-1001, the first party listed, holds no role in the demo
         // seed, so it is "this record", never "party" (a customer reads
         // "this customer": test/agent/business-map.test.ts X16).
@@ -269,60 +281,73 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         );
         await expect(plan).not.toContainText(/party/iu);
         // X9: the yes names the company the page proved.
-        await expect(plan.locator('p.assistant-muted').first()).toHaveText(
+        await expect(plan.locator('p.live-muted').first()).toHaveText(
           /^In \S.*\.$/u,
         );
-        await expect(plan).toContainText('This change needs your OK.');
-        await expect(panel.locator('[data-assistant-status]')).toBeVisible();
+        await expect(plan).toContainText(
+          'Your company wants a person to say yes to this.',
+        );
+        await expect(panel.locator('[data-live-status]')).toBeVisible();
         // LOOK-1: the panel in the Ledger look, wide and phone, light and
         // dark -- a reply's table, a change with Undo, a plan awaiting yes.
         await page.reload();
-        await expect(plan.locator('[data-assistant-yes]')).toBeEnabled();
+        await expect(plan.locator('[data-live-yes]')).toBeEnabled();
         await shootAssistant(page);
         await page.route('**/?assistant=decide', (route) => route.abort(), {
           times: 1,
         });
-        await plan.locator('[data-assistant-yes]').click();
+        await plan.locator('[data-live-yes]').click();
         await expect(plan).toContainText('Try again');
-        await expect(plan.locator('[data-assistant-yes]')).toBeEnabled();
-        await plan.locator('[data-assistant-yes]').click();
+        await expect(plan.locator('[data-live-yes]')).toBeEnabled();
+        await plan.locator('[data-live-yes]').click();
         await expect(reply(2)).toContainText('Archived.');
 
         // X2: words that are not a whole yes decline and are sent on.
         await say('Archive the second customer');
-        const second = panel.locator('[data-assistant-plan]').nth(1);
-        await expect(second.locator('[data-assistant-yes]')).toBeEnabled();
+        const second = panel.locator('[data-live-plan]').nth(1);
+        await expect(second.locator('[data-live-yes]')).toBeEnabled();
         // Replay the old click handler while the new card is pending and inspect its actual request.
         const stale = page.waitForRequest((request) =>
           request.url().endsWith('?assistant=decide'),
         );
         await plan.first().evaluate((card) => {
-          card.removeAttribute('data-assistant-settled');
+          card.removeAttribute('data-live-settled');
           card.querySelector('button')!.dispatchEvent(new Event('click'));
         });
         expect((await stale).postDataJSON().planId).toBe(
-          await plan.first().getAttribute('data-assistant-plan'),
+          await plan.first().getAttribute('data-live-plan'),
         );
-        await expect(second.locator('[data-assistant-yes]')).toBeEnabled();
+        await expect(second.locator('[data-live-yes]')).toBeEnabled();
         await say("Okay, don't ship it");
         await expect(second).toContainText('Not done.');
-        await expect(reply(4)).toContainText('Noted: nothing will be shipped.');
+        await expect(reply(3)).toContainText('Noted: nothing will be shipped.');
 
         // X3: Stop while a card waits leaves that card dead, so it can never
         // answer for a later plan.
         await say('Archive the third customer');
-        const third = panel.locator('[data-assistant-plan]').nth(2);
-        await expect(third.locator('[data-assistant-yes]')).toBeEnabled();
-        await panel.locator('[data-assistant-stop]').click();
-        await expect(third.locator('[data-assistant-yes]')).toBeDisabled();
-        await expect(third.locator('[data-assistant-no]')).toBeDisabled();
+        const third = panel.locator('[data-live-plan]').nth(2);
+        await expect(third.locator('[data-live-yes]')).toBeEnabled();
+        await panel.locator('[data-live-stop]').click();
+        await expect(third.locator('[data-live-yes]')).toBeDisabled();
+        await expect(third.locator('[data-live-no]')).toBeDisabled();
         await say('Add a custom workflow');
         await expect(
-          panel.locator('[data-assistant-stop-reason="handoff"]'),
+          panel.locator('[data-live-stop-reason="handoff"]'),
         ).toContainText('could not be drafted');
-        await expect(panel.locator('[data-assistant-spend]')).toContainText(
+        await expect(panel.locator('[data-live-spend]')).toContainText(
           'USD 0.04',
         );
+        // A talk with an AI employee is still one conversation, as it is at
+        // the real sign-in: no list, and it waits for its answer.
+        await page.route('**/?assistant=employees', (route) =>
+          route.fulfill({ json: { employees: [{ id: 'e', name: 'Helper' }] } }),
+        );
+        await page.reload();
+        await panel
+          .getByRole('combobox', { name: 'Who does the work' })
+          .selectOption('e');
+        await expect(panel.locator('[data-live-log]')).toBeEmpty();
+        await expect(panel.getByRole('button', { name: 'Tasks' })).toBeHidden();
         // A timed-out card settles while the host is still composing its answer.
         // Feed those stream events separately to observe the client between them.
         const finishEvent = await page.evaluateHandle(() => {
@@ -411,9 +436,7 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
           return () => complete();
         });
         await say('Prepare another plan');
-        const timedOut = panel.locator(
-          '[data-assistant-plan="timed-out-card"]',
-        );
+        const timedOut = panel.locator('[data-live-plan="timed-out-card"]');
         const steps = timedOut.locator('li');
         await expect(steps.nth(0).locator('strong')).toHaveText(['notes']);
         await expect(steps.nth(0).locator('code')).toHaveText(
@@ -449,10 +472,10 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         await expect(input).toHaveValue('My next request');
         await finishEvent.evaluate((finish) => finish());
         await expect(
-          panel.locator('[data-assistant-did="saved-receipt"]'),
+          panel.locator('[data-live-did="saved-receipt"]'),
         ).toContainText('archived the order');
         await expect(
-          panel.locator('[data-assistant-did="saved-receipt"] button'),
+          panel.locator('[data-live-did="saved-receipt"] button'),
         ).toHaveCount(0);
       } finally {
         await application.close();
@@ -489,12 +512,16 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
       port: 0,
       tenantSlug: 'panel-navigation',
+      compiledApplication: compiledByTsx(
+        'barrel-orders',
+        'applicationWithBarrelOrders',
+      ),
       assistantModel: async () => model,
     });
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(app.baseUrl);
-      const panel = page.locator('[data-assistant-panel]');
+      const panel = page.locator('[data-side-place]');
       const toggle = page.getByRole('button', {
         name: 'Assistant',
         exact: true,
@@ -522,13 +549,13 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       await openNavigationGroups(page);
       await page
         .getByRole('navigation', { name: 'Release navigation' })
-        .getByRole('link', { name: 'Purchase orders', exact: true })
+        .getByRole('link', { name: 'Barrel order', exact: true })
         .click();
       await expect(panel).toBeVisible();
-      await expect(panel.locator('[data-assistant-said]')).toHaveText(
+      await expect(panel.locator('[data-live-said]')).toHaveText(
         'First question',
       );
-      await expect(panel.locator('[data-assistant-reply]')).toHaveText(
+      await expect(panel.locator('[data-live-reply]')).toHaveText(
         'First answer.',
       );
       expect((await panel.boundingBox())!.width).toBe(width);
@@ -536,10 +563,8 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       await panel.getByRole('button', { name: 'Send' }).click();
       await expect(panel).toContainText('Working on the slow reply');
       await page.getByRole('link', { name: 'New', exact: true }).click();
-      await expect(panel.locator('[data-assistant-step]')).toHaveText(
-        'Thinking',
-      );
-      await expect(panel.locator('[data-assistant-status]')).toBeVisible();
+      await expect(panel.locator('[data-live-step]')).toHaveText('Thinking');
+      await expect(panel.locator('[data-live-status]')).toBeVisible();
       release();
       await expect(panel).toContainText('Slow reply finished.');
       const save = page.getByRole('button', {
@@ -621,10 +646,10 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       await expect(panel).toBeHidden();
       await toggle.click();
       await expect(panel).toContainText('Slow reply finished.');
-      await panel.getByRole('button', { name: 'New conversation' }).click();
+      await panel.getByRole('button', { name: 'New chat' }).click();
       await page.reload();
       await expect(panel).toBeVisible();
-      await expect(panel.locator('[data-assistant-log]')).toBeEmpty();
+      await expect(panel.locator('[data-live-log]')).toBeEmpty();
     } finally {
       release();
       await app.close();

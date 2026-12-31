@@ -1,8 +1,12 @@
+import type { BulkCompanyJob } from '../../../../packages/postgres-provider/src/bulk-jobs.js';
+import type { ReadyBeforeGateway } from '../../../../packages/runtime/src/ready-before-press.js';
 import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
 import type { ChargesSoFar } from '../../../../packages/canonical-model/src/billing-running-charge.js';
 import type { HasNowPanel } from '../../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../../packages/canonical-model/src/kind-short-words.js';
 import type { TaxReasons } from '../../../../packages/canonical-model/src/tax-answer-words.js';
+import type { LimitNames } from '../../../../packages/operations-agent/src/limit-words.js';
+import type { AiLimit } from '../../../../packages/operations-agent/src/run-rights.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { PriceOfTimeGateway } from './price-of-time.js';
 import type { RecordCodesGateway } from '../../../../packages/runtime/src/record-codes.js';
@@ -56,6 +60,7 @@ interface EngineReads {
   readonly linkedFigures: LinkedFiguresGateway;
   readonly bookedStock: BookedStockGateway;
   readonly pressTold: PressToldGateway;
+  readonly readyBefore: ReadyBeforeGateway;
   readonly chargesSoFar: {
     quoteFor(view: RequestRuntimeView, entityId: string): string | null;
     read(
@@ -92,6 +97,18 @@ interface EngineReads {
     record: SemanticRecordDto,
     told: boolean,
   ) => Promise<CreditsWaiting | 'withheld' | null>;
+  /** The limits of one company's AI, for who is in that company. */
+  readonly aiLimits: (
+    view: RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly AiLimit[]>;
+  /** How the design calls what those limits name. */
+  readonly aiLimitNames: (view: RequestRuntimeView) => Promise<LimitNames>;
+  /** BULK-1: the changes to many records that run, for an owner alone. */
+  readonly companyJobs: (
+    view: RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly BulkCompanyJob[]>;
   readonly whoHas: (
     view: RequestRuntimeView,
     company: string,

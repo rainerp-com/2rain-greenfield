@@ -5025,5 +5025,52 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareEnginePart": {
+    "change": {
+      "kind": "declareEnginePart",
+      "part": "northstar.ledger:part.bank",
+      "page": "northstar.app:surface.legal_entity_detail",
+      "show": true
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:action.custom_complete_reconciliation_legal_entity_detail",
+        "northstar.app:action.custom_deposit_receipts_legal_entity_detail",
+        "northstar.app:action.custom_discard_reconciliation_legal_entity_detail",
+        "northstar.app:action.custom_match_bank_lines_legal_entity_detail",
+        "northstar.app:action.custom_post_bank_line_legal_entity_detail",
+        "northstar.app:action.custom_put_account_legal_entity_detail",
+        "northstar.app:action.custom_reopen_reconciliation_legal_entity_detail",
+        "northstar.app:action.custom_set_books_start_legal_entity_detail",
+        "northstar.app:action.custom_start_reconciliation_legal_entity_detail",
+        "northstar.app:action.custom_void_deposit_legal_entity_detail"
+      ],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareReadyBefore": {
+    "change": {
+      "kind": "declareReadyBefore",
+      "step": "northstar.app:operation.custom_assembly_action_start",
+      "list": "northstar.app:surface.custom_assembly_list"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareMatching": {
+    "change": {
+      "kind": "declareMatching",
+      "days": "3"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

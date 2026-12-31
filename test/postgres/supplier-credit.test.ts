@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { calledAct } from '../helpers/books-act-press.js';
 import {
   dayOf,
   T,
@@ -77,7 +78,9 @@ test('SUPPLIER-CREDIT-1: a supplier credits goods it had billed', async (t) => {
         const id = await credit(sent, '1', '5');
         await assert.rejects(
           w.review(id, op.issueCredit),
-          /no Price difference account yet.*Put account/u,
+          (error: Error) =>
+            /no Price difference account yet/u.test(error.message) &&
+            error.message.includes(`“${calledAct('putAccount')}”`),
         );
         await w.account('5100', 'purchase_price_variance');
         await w.review(id, op.issueCredit);

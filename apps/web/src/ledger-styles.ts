@@ -320,8 +320,8 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .customize-page>.demo-identity{padding-inline:min(var(--gutter),4vw)}
 .customize-page>.demo-identity :is(select,button){height:44px;min-height:44px}
 /* Keep the fixed Assistant control below the compact content scrollport. */
-.customize-page:has(>.assistant-toggle--floating){padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
-.customize-page>.assistant-toggle--floating{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.customize-page:has(>.side-toggle--floating){padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
+.customize-page>.side-toggle--floating{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 .customize-table,.customize-table tbody,.customize-table tbody :is(tr,th,td){display:block}
 .customize-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .customize-table tbody tr{margin-block:var(--row-y);padding:var(--row-y) var(--pad-x);border:1px solid var(--rule);border-radius:var(--r-md)}
@@ -482,6 +482,9 @@ body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 .form-field--wide{grid-column:1/-1}
 .form-fields input,.form-fields select,.list-controls input,.list-controls select,.list-page-jump input,.composition-inputs input,.composition-inputs select,.reference-search input{width:100%;min-height:var(--ctl-h);padding:0 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body)}
 .draft-header textarea,.editor-create__fields textarea,.composition-inputs textarea{width:100%;padding:8px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body);resize:vertical}
+form[data-step-ask]{display:grid;gap:12px;max-width:720px;margin-top:12px}
+form[data-step-ask]>.field{display:grid;gap:5px}
+form[data-step-ask]>button{justify-self:start}
 /* Every text control reads the sheet and ink, whatever form it sits in. */
 input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input),select,textarea{border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}
 /* VISUAL §4.7: a control's edge meets 3:1 (--field-border); hover darkens it;
@@ -1435,7 +1438,7 @@ tr[data-row-typing]>td{background:var(--accent-soft)}
 .shell-menu>summary,.shell-account>summary{width:44px;height:44px}
 .shell-search label{height:46px}
 .shell-search input{font-size:16px}
-.topbar>.assistant-toggle{height:44px;min-height:44px}
+.topbar>.side-toggle{height:44px;min-height:44px}
 .sidebar .workspace-company{display:flex;align-items:center;min-height:44px}
 .shell-account__menu a,.shell-account__menu .shell-diagnostics summary{display:flex;align-items:center;min-height:44px}
 main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
@@ -1448,7 +1451,7 @@ main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:
 main .composition-task-footer{flex-wrap:wrap}
 main .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}
 .standalone{padding:12px}
-.standalone:not(.print-page):has(.assistant-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.standalone:not(.print-page):has(.side-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 .standalone__card{min-width:0;padding:20px 16px}
 .standalone__card>table{display:block;overflow-x:auto}
 .standalone__card>table :is(th,td){padding:6px 12px 6px 0;text-align:left;vertical-align:top}
@@ -1464,7 +1467,7 @@ table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)
 main .composition-task-rows>button[type]{min-height:44px}
 }
 @media(max-width:900px){html:not(:has([data-page-header])){scroll-padding-top:108px}}
-@media(max-width:900px){html:has(.standalone .assistant-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:900px){html:has(.standalone .side-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
 /* SCREENS-UPGRADE-1: a record page as its company arranged it. A field with a
    width puts its block on twelve columns; the others keep their usual share. */
 :is(#surface-record-form,:root) :is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span]){--span:3;grid-template-columns:repeat(12,minmax(0,1fr))}
@@ -1583,6 +1586,18 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .ask-lines>button{justify-self:start}
 .ask-actions{margin:16px 0 0}
 [data-step-ask]>.form-field__hint{margin-top:8px}
+/* BOOKS-EASE-1: rows that are ticked, and one that is found by its letters. */
+[data-step-several]{min-width:0;margin:0;padding:0;border:0}
+[data-step-several]>legend{padding:0 0 6px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+[data-step-ticks]{border-collapse:collapse}
+[data-step-ticks] :is(th,td){padding:0 18px 0 0;border-bottom:1px solid var(--rule);text-align:left}
+[data-step-ticks] .numeric{text-align:right}
+[data-step-ticks] label{display:flex;align-items:center;min-height:var(--ctl-h);font-size:var(--t-body)}
+[data-step-ticks] .numeric label{justify-content:flex-end}
+[data-step-ticks] input{width:18px;min-height:18px;margin:0;accent-color:var(--accent)}
+.ask-ticked{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0 0}
+[data-asks] datalist+select{margin-top:6px}
+.ask-leads{justify-self:start}
 /* What a button reads out before the yes: tables with room between their columns. */
 :is([data-step-changes],[data-step-table]){margin:16px 0;border-collapse:collapse}
 :is([data-step-changes],[data-step-table]) caption{padding:0 0 6px;font-weight:600;text-align:left}
@@ -1595,6 +1610,8 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 @container ledger (max-width:800px){
 [data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
 .form-fields .ask-choices label{min-height:44px}
+[data-step-ticks] label{min-height:44px}
+[data-step-ticks] input{width:22px;min-height:22px}
 .ask-lines :is(table,tbody,tr,td){display:block}
 .ask-lines thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ask-lines tr{padding:10px 0;border-top:1px solid var(--rule)}

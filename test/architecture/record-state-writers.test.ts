@@ -40,7 +40,7 @@ export const OTHER_UPSERTS: Readonly<
     count: 5,
     reason: 'Tenant, environment and local demo policy rows (platform tables).',
   },
-  'packages/postgres-provider/src/customization-service.ts': {
+  'packages/postgres-provider/src/upgrade-refusal.ts': {
     count: 1,
     reason: 'An upgrade refusal row (platform table).',
   },

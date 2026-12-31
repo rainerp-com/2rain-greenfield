@@ -621,6 +621,55 @@ export async function figureLists(t: TestContext, name: string, old = false) {
   );
 
   await ships(
+    'a list read behind a record works out no row before it again (AI-JOIN-1)',
+    async () => {
+      // As a change to many records goes through a list (BULK-1).
+      const walked = async (pageSize: number, view?: string) => {
+        const ids: string[] = [];
+        const read: ReadonlyMap<string, number>[] = [];
+        let last = '00000000-0000-0000-0000-000000000000';
+        for (let more = true; more;) {
+          let page: Answer;
+          read.push(
+            ...(await watched(async () => {
+              page = await ask(w.ana, {
+                surface: KILNS,
+                ...(view && { view }),
+                pageSize,
+                narrow: { afterRecordId: last },
+              });
+            })),
+          );
+          right(page!, `behind ${last}`);
+          ids.push(...page!.records.map(({ recordId }) => recordId));
+          last = ids.at(-1)!;
+          more = page!.next !== null;
+        }
+        return {
+          ids,
+          pages: read.length,
+          loads: read.reduce((all, one) => all + (one.get(bare(LOAD)) ?? 0), 0),
+        };
+      };
+      for (const [view, wanted, size] of [
+        [undefined, [...truth.keys()], 20],
+        ['Too much', short, 5],
+      ] as const) {
+        const { ids, pages, loads } = await walked(size, view);
+        assert.deepEqual(ids, [...wanted].sort(), String(view));
+        assert.ok(pages > 30, 'so few pages say nothing');
+        assert.ok(loads > 0, 'nothing of the loads was read');
+        // On the way fewer and fewer rows are left, so about half of all lines
+        // are read for a page, and never all of them for each.
+        assert.ok(
+          loads <= 0.75 * pages * LINES,
+          `${String(view)}: ${String(loads)} loads were read in ${String(pages)} pages`,
+        );
+      }
+    },
+  );
+
+  await ships(
     'the server reads a whole stock list at once, and nobody else does',
     async () => {
       const of = (local: string, portion?: number) =>

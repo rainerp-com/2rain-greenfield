@@ -1,3 +1,9 @@
+import { recordUpgradeRefusal } from './upgrade-refusal.js';
+import {
+  actsThatGoSentence,
+  onlyKeepsActs,
+  partsInTasks,
+} from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
@@ -13,6 +19,7 @@ import {
   emptiedNote,
 } from './credit-limit-zero.js';
 import { issuedBeforeSentence } from './issued-before.js';
+import { partClockSentence } from './part-clock-due.js';
 import {
   leadWithVerificationSentence,
   ownLeftoverRecordIds,
@@ -124,7 +131,9 @@ import {
   withoutEngineButtons,
   fileImportDraftProblem,
   lineFillDraftProblem,
+  offeredForms,
   readOffers,
+  type ServesForm,
   draftPatchFromRequest,
   AUTHORING_RULES,
   CHANGE_KINDS,
@@ -185,6 +194,7 @@ import type { Picture } from '../../canonical-model/src/picture.js';
 import { wordsOf } from './workflow-acts.js';
 import { workflowStartWords } from '../../customization/src/workflow-start-words.js';
 import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
+import { rateAskLossSentences } from '../../customization/src/time-clock.js';
 import {
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
@@ -562,6 +572,11 @@ export interface CustomizationServiceOptions {
    * changes without storage are.
    */
   readonly storageReviewsOff?: boolean;
+  /**
+   * CHAT-BLOCK-1: which sources a page of this server shows by their form.
+   * Absent: none, and then none is offered.
+   */
+  readonly servesForm?: ServesForm;
   /** The checked-in first-party lineage (`app.compiled/`). */
   readonly compiledApplication: unknown;
   /** The first-party authored package (`app.authored.json`). */
@@ -1360,7 +1375,7 @@ export type UpgradePreparation =
     }
   | Exclude<DraftOutcome, { status: 'drafted' }>;
 
-type UpgradeRefusal = Exclude<
+export type UpgradeRefusal = Exclude<
   UpgradePreparation,
   { status: 'drafted' | 'current' }
 > & {
@@ -1459,30 +1474,6 @@ export function upgradeLogFields(upgrade: UpgradePreparation) {
       ? { baseReleaseRoot: upgrade.baseReleaseRoot }
       : {}),
   };
-}
-
-export async function recordUpgradeRefusal(
-  pool: pg.Pool,
-  context: TrustedRequestContext,
-  diagnostic: UpgradeRefusal,
-): Promise<UpgradeRefusal> {
-  await withTrustedRequestTransaction(pool, context, (client) =>
-    client.query(
-      `INSERT INTO platform.customization_upgrade_refusals
-          (tenant_id, environment_id, source_release_id, base_root, diagnostic) VALUES ($1,$2,$3,$4,$5)
-          ON CONFLICT (tenant_id, environment_id, source_release_id, base_root)
-          DO UPDATE SET diagnostic = EXCLUDED.diagnostic, recorded_at = clock_timestamp(), resolved = false
-          WHERE customization_upgrade_refusals.diagnostic IS DISTINCT FROM EXCLUDED.diagnostic OR customization_upgrade_refusals.resolved`,
-      [
-        context.tenantId,
-        context.environmentId,
-        diagnostic.sourceReleaseId,
-        diagnostic.baseReleaseRoot,
-        diagnostic,
-      ],
-    ),
-  );
-  return diagnostic;
 }
 
 export interface CustomizationStatus {
@@ -1966,6 +1957,9 @@ export class PostgresCustomizationService {
         UPGRADE_CODES_V1[finding.code],
         { findings: [finding], blocked: [] },
       );
+    const goes = actsThatGoSentence(sourceDefinition, candidateDefinition);
+    if (goes)
+      throw new CustomizationServiceRefusal('WHOLE_PACKAGE_FAILURE', goes);
     await this.#assertActiveRestrictionRoles(
       admin,
       context,
@@ -2457,23 +2451,28 @@ export class PostgresCustomizationService {
     targetReleaseId: MintedUuid,
   ): Promise<string | null> {
     // Read from the stored designs, and only where the built-in receipts are not
-    // there to say what goods cost: this page is opened often.
+    // there to say what goods cost, or where hours have pay rates: this page is
+    // opened often.
     const designs = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
       async (client) =>
         (
-          await client.query<{ id: string; design: Buffer }>(
-            `SELECT release.release_id::text AS id, revision.desired_state AS design
-               FROM platform.tenant_releases AS release
-               JOIN platform.app_package_revisions AS revision
-                 ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
-              WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
-                AND position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0`,
+          await client.query<{ id: string; design: Buffer; costs: boolean }>(
+            `SELECT one.id, one.design, one.costs FROM (
+               SELECT release.release_id::text AS id, revision.desired_state AS design,
+                      position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0 AS costs,
+                      bool_or(release.release_id = $4 AND position(convert_to('"rateReadPermission"', 'UTF8') IN revision.desired_state) > 0) OVER () AS rates
+                 FROM platform.tenant_releases AS release
+                 JOIN platform.app_package_revisions AS revision
+                   ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+                WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
+             ) AS one WHERE one.costs OR one.rates`,
             [
               context.tenantId,
               context.environmentId,
               [liveReleaseId, targetReleaseId],
+              liveReleaseId,
             ],
           )
         ).rows,
@@ -2481,12 +2480,20 @@ export class PostgresCustomizationService {
     const [live, target] = [liveReleaseId, targetReleaseId].map((id) =>
       designs.find((one) => one.id === (id as string)),
     );
-    return live && target
-      ? costSourceRollbackSentence(
-          parseNormalizedApplicationPackageJson(live.design),
-          parseNormalizedApplicationPackageJson(target.design),
-        )
-      : null;
+    if (!live || !target) return null;
+    const from = parseNormalizedApplicationPackageJson(live.design);
+    const to = parseNormalizedApplicationPackageJson(target.design);
+    // COST-RATE-1: and what becomes of the hours a rate was for.
+    return (
+      [
+        live.costs && target.costs
+          ? costSourceRollbackSentence(from, to)
+          : null,
+        ...rateAskLossSentences(from, to),
+      ]
+        .filter(Boolean)
+        .join(' ') || null
+    );
   }
 
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {
@@ -3034,6 +3041,7 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
+        servesForm: this.options.servesForm,
         ...(scope && { kinds: scope.kinds }),
         ...(refund && {
           refundReadable: refund.readable,
@@ -3553,9 +3561,10 @@ export class PostgresCustomizationService {
     const definition = parseNormalizedApplicationPackageJson(
       await this.#desiredState(context, revisionId),
     ) as unknown as Parameters<typeof customizationTargets>[0];
-    const { targets, whole } = readOffers(definition, {
+    const { targets: all, whole } = readOffers(definition, {
       costs: await this.#formerCosts(context),
     });
+    const targets = offeredForms(all, definition, this.options.servesForm);
     const live = Object.freeze({ key, definition, targets });
     if (whole) this.#offers = live;
     return live;
@@ -3866,8 +3875,16 @@ export class PostgresCustomizationService {
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (active.releaseId !== releaseId) return;
-    await this.#assertCurrentBase(context, active);
+    // Whoever has to keep the buttons of a page first may open it for that.
+    if (!partsInTasks(await this.#liveDesign(context, active)).length)
+      await this.#assertCurrentBase(context, active);
     await this.#live(context, active);
+  }
+
+  async #liveDesign(context: TrustedRequestContext, active: ReleaseState) {
+    return parseNormalizedApplicationPackageJson(
+      (await this.#live(context, active)).normalizedDefinitionBytes,
+    );
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.
@@ -4018,11 +4035,13 @@ export class PostgresCustomizationService {
     const prepare = async (input: CustomizationPatch) => {
       const admitted = await this.#admitChange(context, active, input);
       if (admitted.status !== 'admitted') return admitted;
-      await this.#assertCurrentBase(context, active);
       const live = await this.#live(context, active);
       const design = parseNormalizedApplicationPackageJson(
         live.normalizedDefinitionBytes,
       );
+      // BOOKS-PARTS-1: the new version waits for exactly this change.
+      if (!onlyKeepsActs(design, admitted.change))
+        await this.#assertCurrentBase(context, active);
       // CODE-SCREEN-1: whether a drawing goes with its list is asked here and
       // never again; the columns of a list nobody arranged go into the change.
       const drawing = draftedDrawing(
@@ -8567,19 +8586,26 @@ export class PostgresCustomizationService {
     active: ActiveState,
     patch: CustomizationPatch,
   ): Promise<string | null> {
-    if (
-      !(patch.kind === 'changeSet' ? patch.patches : [patch]).some(
-        ({ kind }) => kind === 'requireApproval',
-      )
-    )
-      return null;
+    const members = patch.kind === 'changeSet' ? patch.patches : [patch];
+    // BOOKS-PARTS-1: what is due by the clock of a part that is taken off.
+    const clock = members.some(({ kind }) => kind === 'declareEnginePart')
+      ? await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) => partClockSentence(client, patch),
+        )
+      : null;
+    if (!members.some(({ kind }) => kind === 'requireApproval')) return clock;
     const live = parseNormalizedApplicationPackageJson(
       (await this.#live(context, active)).normalizedDefinitionBytes,
     );
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
-      (client) => issuedBeforeSentence(client, context, live, patch),
+      async (client) =>
+        [await issuedBeforeSentence(client, context, live, patch), clock]
+          .filter(Boolean)
+          .join(' ') || null,
     );
   }
 

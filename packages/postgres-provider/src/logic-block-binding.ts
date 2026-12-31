@@ -349,6 +349,18 @@ export async function applyLogicBlockUses(input: {
         storesSame(target, input.prior[set.fieldId], stored.value)
       )
         continue;
+      // LOGIC-MUST-1: what a person may not leave empty, a calculation may not
+      // empty. Blank text counts as empty, as it does when a person saves.
+      if (
+        target.presence === 'required' &&
+        typeof stored.value === 'string' &&
+        stored.value.trim() === ''
+      )
+        throw new LogicBlockUseRefusal(
+          'MODULE_LOGIC_VALUE_INVALID',
+          `The calculation “${block.label}” gave ${port.label} a value that is empty, but ${target.label ? `“${target.label}”` : set.fieldId} must be filled.`,
+          set.fieldId,
+        );
       added[set.fieldId] = stored.value;
     }
   }

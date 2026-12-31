@@ -1,0 +1,661 @@
+/**
+ * EXCEL-IN-1: a file of any number of rows, read once and planned, off the
+ * thread that answers everybody else (`file-rows-worker.ts`). No database, no
+ * environment, no network; a workbook is parsed by the one reader in its own
+ * bounded process (`readSpreadsheet`). What comes out is handed on a few
+ * hundred rows at a time, so that nobody waits for a whole file.
+ */
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+
+import { canonicalize } from '@north-star/canonical-model';
+import { FILE_TABLE_LIMITS } from '@north-star/runtime/file-table';
+import {
+  add,
+  type ExactDecimal,
+  type ImportField,
+} from '../../runtime/src/import-profile/plan.js';
+import {
+  fileAmounts,
+  profileCsv,
+  readRows,
+  repeatedRows,
+  toDecimalString,
+  ZERO,
+} from '../../runtime/src/import-profile/plan.js';
+import {
+  spread,
+  type Across,
+} from '../../runtime/src/import-profile/pasted-table.js';
+import {
+  isTotalLabel,
+  type ColumnProfile,
+} from '../../runtime/src/import-profile/profile.js';
+import {
+  keptCell,
+  namesIn,
+  sheetRows,
+  type ColumnAsk,
+  type ColumnReads,
+  type KeptRow,
+  type KeptSheet,
+} from '../../runtime/src/import-profile/sheet-table.js';
+import { FileReadRefusal } from '../../runtime/src/file-read.js';
+import { heldText } from '../../runtime/src/statement-file/ofx.js';
+import { readSpreadsheet } from './file-intake.js';
+import { readImportCsv } from './record-import-csv.js';
+import { comparedAs, foldedKey, type KeyColumn } from './row-matches.js';
+
+/** What protects the server, and never how many rows: the bytes of a file and
+ * what they unpack to. 50,000 rows of 20 cells are 6 MB, 44 MB unpacked. */
+export const FILE_ROWS_LIMITS = Object.freeze({
+  bytes: 16 * 1024 * 1024,
+  unpackedBytes: 192 * 1024 * 1024,
+  cellBytes: 8 * 1024,
+});
+const WORKBOOK = {
+  ...FILE_TABLE_LIMITS,
+  fileBytes: FILE_ROWS_LIMITS.bytes,
+  unpackedBytes: FILE_ROWS_LIMITS.unpackedBytes,
+  sheets: 50,
+  // The last row a spreadsheet has.
+  rows: 1_048_576,
+};
+
+export type FileFormat = 'csv' | 'xlsx' | 'ole';
+export interface OpenedFile {
+  readonly sha256: string;
+  readonly sheets: readonly KeptSheet[];
+  readonly hiddenSheets: number;
+  readonly rows: readonly (KeptRow & { readonly sheet: number })[];
+}
+/** The file as it stands, nothing of it understood yet. */
+export async function openedFile(
+  bytes: Uint8Array,
+  format: FileFormat,
+  /** BANK-LINES-1: a CSV as a sheet of cells: rows above the heading, no heading
+   * at all, or other separators, none of which an import of records takes. */
+  asSheet = false,
+): Promise<OpenedFile> {
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  if (format === 'csv' && !asSheet) {
+    // As it stands: `sheetRows` unquotes a file that was given back.
+    const { headers, rows } = await readImportCsv([bytes], {
+      bytes: FILE_ROWS_LIMITS.bytes,
+      records: Number.MAX_SAFE_INTEGER,
+      cellBytes: FILE_ROWS_LIMITS.cellBytes,
+    });
+    return {
+      sha256,
+      hiddenSheets: 0,
+      sheets: [
+        {
+          sheet: 1,
+          name: '',
+          headerRow: 1,
+          rows: rows.length,
+          hiddenRows: 0,
+          hiddenColumns: [],
+        },
+      ],
+      rows: [headers, ...rows].map((cells, at) => ({
+        sheet: 1,
+        row: at + 1,
+        cells,
+      })),
+    };
+  }
+  const marked = asSheet && format === 'csv' ? heldText(bytes) : null;
+  if (marked !== null) {
+    // No table: its text is held in pieces, and put together again by who
+    // reads it. A piece never cuts a character in two.
+    const rows = (
+      marked.replaceAll('\u0000', '').match(/[\s\S]{1,2000}/gu) ?? []
+    ).map((piece, at) => ({ sheet: 1, row: at + 1, cells: [piece] }));
+    return {
+      sha256,
+      hiddenSheets: 0,
+      sheets: [
+        {
+          sheet: 1,
+          name: 'Text',
+          headerRow: 1,
+          rows: rows.length,
+          hiddenRows: 0,
+          hiddenColumns: [],
+        },
+      ],
+      rows,
+    };
+  }
+  const { tables, skippedSheets } = await readSpreadsheet(
+    Buffer.from(bytes),
+    format,
+    undefined,
+    WORKBOOK,
+  );
+  const sheets = tables.map((table) => {
+    const formulas = new Map<number, number[]>();
+    for (const [row, column] of table.formulas ?? [])
+      formulas.set(row, [...(formulas.get(row) ?? []), column - 1]);
+    const rows = table.rows.map(({ row, cells }) => ({
+      sheet: table.sheetIndex,
+      row,
+      cells: cells.map(keptCell),
+      ...(formulas.has(row) && { formulas: formulas.get(row)! }),
+    }));
+    return {
+      rows,
+      kept: {
+        sheet: table.sheetIndex,
+        name: table.sheet,
+        headerRow: namesIn(rows),
+        rows: rows.length,
+        hiddenRows: table.skippedRows.length,
+        hiddenColumns: table.skippedColumns,
+      },
+    };
+  });
+  const some = sheets.filter(({ rows }) => rows.length > 0);
+  if (!some.length)
+    throw new FileReadRefusal(
+      422,
+      'This workbook has no sheet with rows that can be read. A hidden sheet is not read: show it in your spreadsheet first.',
+    );
+  return {
+    sha256,
+    hiddenSheets: skippedSheets.length,
+    sheets: some.map(({ kept }) => kept),
+    rows: some.flatMap(({ rows }) => rows),
+  };
+}
+
+export interface PlanRequest {
+  readonly sheet: Pick<
+    KeptSheet,
+    'name' | 'headerRow' | 'hiddenRows' | 'hiddenColumns'
+  > & { readonly sheets: number };
+  readonly fields: readonly ImportField[];
+  /** One for each column; none: the columns are only looked at. */
+  readonly choices?: readonly (string | null)[];
+  readonly currencies?: readonly (string | null)[];
+  readonly reads?: readonly (ColumnReads | null)[];
+  readonly filled?: readonly string[];
+  readonly across?: Across;
+  /** What makes two rows the same, by field. */
+  readonly keyed?: readonly (Pick<KeyColumn, 'as'> & {
+    readonly column: string;
+  })[];
+  /** Rows of one key are one record; these fields are on its lines. */
+  readonly lineFields?: readonly string[];
+  /** Fields that are different on every record; `folded`: capitals do not count. */
+  readonly unique?: readonly {
+    readonly fieldId: string;
+    readonly folded: boolean;
+  }[];
+  readonly repeats?: 'each' | 'one';
+  /** The columns whose sum a person typed. */
+  readonly totals?: readonly string[];
+}
+/** A row, or the rows of one record, as the job keeps it. */
+export interface PlannedRow {
+  readonly row: number;
+  /** One for each column that has a field, as the create reads it. */
+  readonly cells: readonly string[];
+  readonly words: readonly string[];
+  /** The heading it came from, where one line is several rows. */
+  readonly heading?: string;
+}
+export interface PlannedRecord {
+  readonly rows: readonly PlannedRow[];
+  /** By its content, or by its key: what gives the record its ID. */
+  readonly content: string;
+  /** Which of the same it is, from 1. */
+  readonly same: number;
+  /** Why it stays out; none: it goes on to its check. */
+  readonly why?: string;
+}
+export interface PlanHead {
+  readonly headers: readonly string[];
+  readonly notes: readonly string[];
+  /** Questions; nothing goes on until each has its answer. */
+  readonly asks: readonly ColumnAsk[];
+  /** Rows that are the same in every cell: how many, and the first of them. */
+  readonly repeated: {
+    readonly groups: number;
+    readonly some: readonly (readonly number[])[];
+  };
+  readonly stops: readonly string[];
+  readonly leftOut: readonly { readonly row: number; readonly kind: string }[];
+  readonly leftOutCount: number;
+  readonly count: number;
+  readonly columns: readonly (Pick<ColumnProfile, 'name'> & {
+    readonly profile: ColumnProfile;
+  })[];
+  /** Sums of the columns that were asked for, and the first row without one. */
+  readonly sums: Readonly<
+    Record<string, { readonly sum: string; readonly without?: number }>
+  >;
+}
+export interface PlannedFile {
+  readonly head: PlanHead;
+  readonly records: readonly PlannedRecord[];
+}
+const NAMED = 50;
+
+/** What a row says, whatever the order of its columns: what it is known by
+ * where nothing else tells two rows apart. */
+export const fileRowContent = (
+  headers: readonly string[],
+  words: readonly string[],
+): string =>
+  canonicalize(
+    headers
+      .map((header, at) => [header, words[at]!])
+      .sort(([a], [b]) => (a! < b! ? -1 : 1)),
+  );
+
+/** Everything about the rows that needs no record: what each cell is, which
+ * rows are wrong by themselves or beside another one, and which belong
+ * together. */
+export function plannedFile(
+  request: PlanRequest,
+  kept: readonly KeptRow[],
+): PlannedFile {
+  const { fields, choices, across } = request;
+  const byId = new Map(fields.map((field) => [field.fieldId, field]));
+  const read = sheetRows(
+    request.sheet,
+    kept,
+    across
+      ? undefined
+      : choices?.map((id) => (id === null ? null : (byId.get(id) ?? null))),
+    request.reads,
+  );
+  const wide = across ? spread(read.headers, read.rows, across) : null;
+  const headers = wide?.headers ?? read.headers;
+  const rows = wide?.rows ?? read.rows;
+  const words = wide?.rows ?? read.words;
+  const placeOf = (row: number) =>
+    wide ? read.places[wide.origins[row - 2]!.row - 2]! : read.places[row - 2]!;
+  const profile = profileCsv(headers, rows, 'XXX');
+  const chosen = choices?.map((id) =>
+    id === null ? null : (byId.get(id) ?? null),
+  );
+  const empty = {
+    headers,
+    notes: [...read.notes, ...(wide?.notes ?? [])],
+    asks: read.asks,
+    repeated: { groups: 0, some: [] },
+    stops: wide?.stops ?? [],
+    leftOut: [],
+    leftOutCount: 0,
+    count: 0,
+    columns: profile.columns.map((column) => ({
+      name: column.name,
+      profile: column,
+    })),
+    sums: {},
+  };
+  if (!chosen || chosen.length !== headers.length || read.asks.length)
+    return { head: empty, records: [] };
+  // Every number is written one way by now.
+  const keys = (request.keyed ?? []).map(({ column }) =>
+    chosen.findIndex((field) => field?.fieldId === column),
+  );
+  /** A row that says which record it is, and is not called a total, is none. */
+  const named = (row: number) =>
+    keys.length > 0 &&
+    keys.every((at) => rows[row - 2]![at]?.trim()) &&
+    !isTotalLabel(rows[row - 2]!.find((cell) => cell.trim()) ?? '');
+  const plain = {
+    ...profile,
+    badRows: profile.badRows.filter(
+      ({ row, reason }) => reason !== 'possibleTotalRow' || !named(row),
+    ),
+    columns: profile.columns.map((column, at) =>
+      column.secret || !chosen[at] || wide
+        ? column
+        : { ...column, numberStyle: 'dot' as const },
+    ),
+  };
+  const good = readRows(
+    headers,
+    rows,
+    plain,
+    chosen,
+    request.currencies,
+    new Set(request.filled),
+  );
+  const out = new Set(good.leftOut.map(({ row }) => row));
+  const why = new Map<number, string[]>();
+  const refuse = (row: number, header: string | null, reason: string) =>
+    why.set(row, [
+      ...(why.get(row) ?? []),
+      header ? `${header}: ${reason}` : reason,
+    ]);
+  const said = new Set<string>();
+  if (!wide)
+    for (const { at, column, reason } of read.problems)
+      if (!out.has(at + 2)) {
+        said.add(`${String(at)}:${String(column)}`);
+        refuse(at + 2, headers[column]!, reason);
+      }
+  for (const { row, header, reason } of good.refused)
+    if (
+      !said.has(`${String(row - 2)}:${String(headers.indexOf(header ?? ''))}`)
+    )
+      refuse(row, header, reason);
+  const cellsOf = new Map(good.rows.map(({ row, cells }) => [row, cells]));
+  const data = rows.flatMap((_, at) => (out.has(at + 2) ? [] : [at + 2]));
+  const lined = new Set(request.lineFields);
+  const keyed = request.keyed?.map(({ column, as }) => ({
+    at: chosen.findIndex((field) => field?.fieldId === column),
+    column,
+    as,
+  }));
+
+  // The same value where each record has its own: the later one is refused.
+  if (!request.lineFields)
+    for (const { fieldId, folded } of request.unique ?? []) {
+      const at = chosen.findIndex((field) => field?.fieldId === fieldId);
+      const first = new Map<string, number>();
+      if (at < 0 || keyed?.some((one) => one.column === fieldId)) continue;
+      for (const row of data) {
+        const value = cellsOf.get(row)?.[at]?.trim();
+        if (!value) continue;
+        const same = folded ? foldedKey(value) : value;
+        const other = first.get(same);
+        if (other === undefined) first.set(same, row);
+        else
+          refuse(
+            row,
+            headers[at]!,
+            `Row ${String(placeOf(other))} has “${value.slice(0, 40)}” too, and it must be different on each.`,
+          );
+      }
+    }
+
+  const groups: { key: string | null; rows: number[] }[] = [];
+  const firstOf = new Map<string, { key: string | null; rows: number[] }>();
+  for (const row of data) {
+    const cells = cellsOf.get(row) ?? rows[row - 2]!;
+    const parts = keyed?.map(({ at, as }) =>
+      chosen[at]?.linkTo ? foldedKey(cells[at]!) : comparedAs(as, cells[at]!),
+    );
+    const gap = parts?.findIndex((part) => part === '') ?? -1;
+    if (gap >= 0 && !why.has(row))
+      refuse(
+        row,
+        headers[keyed![gap]!.at]!,
+        'Without it nobody can tell whether this row is there already.',
+      );
+    const key = parts && gap < 0 ? JSON.stringify(parts) : null;
+    const before = key === null ? undefined : firstOf.get(key);
+    if (before && request.lineFields) before.rows.push(row);
+    else {
+      const group = { key, rows: [row] };
+      groups.push(group);
+      if (key !== null && !before) firstOf.set(key, group);
+      else if (before && !why.has(row))
+        refuse(
+          row,
+          null,
+          `The same ${keyed!.map(({ at }) => headers[at]!).join(' and ')} as row ${String(placeOf(before.rows[0]!))}. One of the two is too many.`,
+        );
+    }
+  }
+  // What the record itself says stands on each of its rows, or on the first.
+  if (request.lineFields)
+    for (const group of groups)
+      for (const [at, field] of chosen.entries()) {
+        if (!field || lined.has(field.fieldId) || group.rows.length < 2)
+          continue;
+        const first = cellsOf.get(group.rows[0]!)?.[at];
+        if (first === undefined) continue;
+        const other = group.rows.find((row) => {
+          const cell = cellsOf.get(row)?.[at];
+          return (
+            cell !== undefined &&
+            cell !== '' &&
+            (field.linkTo || field.kind === 'textFieldType'
+              ? foldedKey(cell) !== foldedKey(first)
+              : cell !== first)
+          );
+        });
+        if (other !== undefined)
+          refuse(
+            other,
+            headers[at]!,
+            `Rows ${String(placeOf(group.rows[0]!))} and ${String(placeOf(other))} belong to one record and say two different things.`,
+          );
+      }
+
+  // Rows that are the same in every cell are asked about where no key tells.
+  const alike = keyed
+    ? []
+    : repeatedRows(
+        words,
+        data.filter((row) => !why.has(row)),
+      );
+  const copies = new Map<number, number>();
+  if (request.repeats === 'one')
+    for (const [first, ...more] of alike)
+      for (const row of more) copies.set(row, first!);
+  const seen = new Map<string, number>();
+  const records = groups
+    .filter(({ rows: own }) => !copies.has(own[0]!))
+    .map(({ key, rows: own }): PlannedRecord => {
+      const content = key ?? fileRowContent(headers, words[own[0]! - 2]!);
+      const same = key === null ? (seen.get(content) ?? 0) + 1 : 1;
+      if (key === null) seen.set(content, same);
+      const reasons = own.flatMap((row) =>
+        (why.get(row) ?? []).map((reason) =>
+          own.length > 1 ? `Row ${String(placeOf(row))}, ${reason}` : reason,
+        ),
+      );
+      return {
+        content,
+        same,
+        rows: own.map((row) => ({
+          row: placeOf(row),
+          cells: cellsOf.get(row) ?? [],
+          words: words[row - 2]!,
+          ...(wide && { heading: wide.origins[row - 2]!.heading }),
+        })),
+        ...(reasons.length && { why: reasons.join(' ').slice(0, 1900) }),
+      };
+    });
+  const amounts = fileAmounts(headers, rows, plain, chosen, request.currencies);
+  const sums = Object.fromEntries(
+    (request.totals ?? []).map((column) => {
+      const cells = amounts.find(({ fieldId }) => fieldId === column)?.rows;
+      const without = data.find((row) => !cells?.get(row));
+      const sum = data.reduce<ExactDecimal>(
+        (all, row) => add(all, cells?.get(row)?.value ?? ZERO),
+        ZERO,
+      );
+      return [
+        column,
+        {
+          sum: toDecimalString(sum),
+          ...(without !== undefined && { without: placeOf(without) }),
+        },
+      ];
+    }),
+  );
+  const leftOut = [
+    ...good.leftOut.map(({ row, kind }) => ({ row: placeOf(row), kind })),
+    ...[...copies].map(([row, first]) => ({
+      row: placeOf(row),
+      kind: `the same as row ${String(placeOf(first))}`,
+    })),
+  ].sort((a, b) => a.row - b.row);
+  return {
+    head: {
+      ...empty,
+      stops: [
+        ...new Set([
+          ...(wide?.stops ?? []),
+          // As the spreadsheet counts them.
+          ...good.stops.map((stop) =>
+            stop.replace(
+              /^Row (\d+)/u,
+              (_, row: string) => `Row ${String(placeOf(Number(row)))}`,
+            ),
+          ),
+        ]),
+      ],
+      repeated: {
+        groups: alike.length,
+        some: alike.slice(0, 20).map((group) => group.map(placeOf)),
+      },
+      leftOut: leftOut.slice(0, NAMED),
+      leftOutCount: leftOut.length,
+      count: records.length,
+      sums,
+    },
+    records,
+  };
+}
+
+// ---- Off the thread that answers everybody else --------------------------------
+
+/** So many rows are handed on at a time. */
+export const ROWS_AT_ONCE = 500;
+export type FileRowsAsk =
+  | {
+      readonly open: {
+        readonly bytes: Uint8Array;
+        readonly format: FileFormat;
+        readonly asSheet?: boolean;
+      };
+    }
+  | { readonly plan: PlanRequest }
+  | { readonly rows: readonly KeptRow[] }
+  | { readonly more: true };
+export type FileRowsSaid =
+  | { readonly refused: { readonly code: string; readonly message: string } }
+  | { readonly opened: Omit<OpenedFile, 'rows'> }
+  | { readonly planned: PlanHead }
+  | { readonly rows: OpenedFile['rows'] }
+  | { readonly records: readonly PlannedRecord[] }
+  | { readonly next: true }
+  | { readonly over: true };
+
+export class FileRowsRefusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export class FileRowsBusy extends Error {}
+
+/** Two files at once on one server; a third is told to come again. */
+const AT_ONCE = 2;
+const CLOCK_MS = 180_000;
+let under = 0;
+
+async function inWorker(
+  first: FileRowsAsk,
+  heard: (
+    said: FileRowsSaid,
+    say: (ask: FileRowsAsk) => void,
+  ) => Promise<void> | void,
+): Promise<void> {
+  if (under >= AT_ONCE) throw new FileRowsBusy();
+  under++;
+  const typescript = import.meta.url.endsWith('.ts');
+  const module = new URL(
+    './file-rows-worker.' + (typescript ? 'ts' : 'js'),
+    import.meta.url,
+  );
+  // It hands a workbook to the sheet reader, which runs in a process of its
+  // own; no word of this server's environment goes along.
+  const options = {
+    env: { PATH: process.env.PATH ?? '' },
+    execArgv: [],
+    resourceLimits: { maxOldGenerationSizeMb: 1536, stackSizeMb: 4 },
+  };
+  const worker = typescript
+    ? new Worker(
+        `import(${JSON.stringify(
+          pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm/api'))
+            .href,
+        )}).then(({ register }) => { register(); return import(${JSON.stringify(module.href)}); })`,
+        { ...options, eval: true },
+      )
+    : new Worker(module, options);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new FileRowsRefusal(
+              'import.slow',
+              'The file took too long to read. Split it, or look for a cell with a very long run of characters.',
+            ),
+          ),
+        CLOCK_MS,
+      );
+      const say = (ask: FileRowsAsk) => {
+        worker.postMessage(ask);
+      };
+      worker.on('message', (said: FileRowsSaid) => {
+        if ('refused' in said)
+          reject(new FileRowsRefusal(said.refused.code, said.refused.message));
+        else if ('over' in said) resolve();
+        else Promise.resolve(heard(said, say)).catch(reject);
+      });
+      worker.once('error', reject);
+      worker.once('exit', () => {
+        reject(new Error('The file reader ended without an answer.'));
+      });
+      say(first);
+    });
+  } finally {
+    clearTimeout(timer);
+    under--;
+    await worker.terminate();
+  }
+}
+
+/** Reads a file and hands its rows on; the next ones come when these are kept. */
+export async function openFileRows(
+  bytes: Uint8Array,
+  format: FileFormat,
+  begin: (opened: Omit<OpenedFile, 'rows'>) => Promise<void>,
+  keep: (rows: OpenedFile['rows']) => Promise<void>,
+  asSheet = false,
+): Promise<void> {
+  await inWorker({ open: { bytes, format, asSheet } }, async (said, say) => {
+    if ('opened' in said) await begin(said.opened);
+    else if ('rows' in said) await keep(said.rows);
+    else return;
+    say({ more: true });
+  });
+}
+
+/** Plans rows that were kept. `rows`: the next ones, none at the end. */
+export async function planFileRows(
+  request: PlanRequest,
+  rows: () => Promise<readonly KeptRow[]>,
+  begin: (head: PlanHead) => Promise<void>,
+  keep: (records: readonly PlannedRecord[]) => Promise<void>,
+): Promise<void> {
+  await inWorker({ plan: request }, async (said, say) => {
+    if ('next' in said) {
+      say({ rows: await rows() });
+      return;
+    }
+    if ('planned' in said) await begin(said.planned);
+    else if ('records' in said) await keep(said.records);
+    else return;
+    say({ more: true });
+  });
+}

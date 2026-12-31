@@ -6,6 +6,16 @@
  * kind of ask, lines and two companies stands on a record type named nowhere in
  * the code.
  */
+import {
+  BANK_LINES_SOURCE,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS_SOURCE,
+} from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  OUTSIDE_FEEDS_SOURCE,
+  OUTSIDE_ROWS_SOURCE,
+} from '../../packages/canonical-model/src/outside-source-ids.js';
+import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
@@ -24,6 +34,8 @@ import {
   compiledPopups,
   ENGINE_ACTION_SURFACE_READER,
   engineButtonReader,
+  FULL_PAGE_SURFACE_READER,
+  PICKED_ASK_SURFACE_READER,
   engineButtonsReader,
   OWN_RIGHT_ACTION_SURFACE_READER,
   everyPageButtons,
@@ -47,6 +59,7 @@ import {
 } from '../../packages/canonical-model/src/step-catalog.js';
 import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
 import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
+import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
@@ -249,6 +262,34 @@ const DESIGNS = [
     ...BEFORE_OWN_BILLS,
     { name: 'Bills between own companies', draft: () => becomesBill() },
   ]).authored as Row,
+  design([
+    ...firings,
+    {
+      kind: 'addField',
+      entity: `${N}entity.${KILN}`,
+      field: { label: 'Glaze', type: 'text' },
+    },
+    // CHOICE-MEMORY-1: a field that remembers what was chosen before.
+    {
+      kind: 'declareStartingValue',
+      entity: `${N}entity.${KILN}`,
+      fieldId: `${N}field.${KILN}_glaze`,
+      from: 'chosenBefore',
+      same: [`${N}field.${KILN}_kiln`],
+    },
+    {
+      kind: 'saveListView',
+      surface: 'northstar.choices:source.remembered',
+      listLabel: 'Chosen before',
+      label: 'All',
+      columns: [
+        'northstar.choices:column.same',
+        'northstar.choices:column.choice',
+      ],
+      sort: [],
+      filters: [],
+    },
+  ]),
   preparedAuthored(),
   remindersAuthored(),
   writtenOff(),
@@ -281,7 +322,8 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
       'northstar.approvals:source.waiting',
       ['row', 'row', 'each', 'each'],
     ],
-    [flows(), 'northstar.workflow:source.open', ['row', 'row']],
+    [flows(), 'northstar.workflow:source.open', ['row', 'row', 'row']],
+    [kilns, 'northstar.workflow:source.open', ['row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -345,6 +387,15 @@ const clocked = [
   },
 ];
 DESIGNS.push(applied(kilns, ...clocked), byClock());
+/** ASK-PERSON-1: without workflows, with the list of what is asked. */
+DESIGNS.push(
+  applied(
+    kilns,
+    ...customizationTargets(defOf(kilns) as never).lists.find(
+      ({ surfaceId }) => surfaceId === 'northstar.workflow:source.open',
+    )!.ofSource!.ready![0]!.patches,
+  ),
+);
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 /** A trade that makes numbered goods, with the two lists a trace and a hold are
@@ -361,6 +412,19 @@ DESIGNS.push(
           ),
       ),
     finishDesign() as Row,
+  ),
+);
+// BANK-LINES-1 and BANK-MATCH-1: acts on a row of a list of the bank.
+DESIGNS.push(
+  applied(
+    kilns,
+    ...[
+      BANK_LINES_SOURCE,
+      BANK_STATEMENTS_SOURCE,
+      BANK_MATCHES_SOURCE,
+      OUTSIDE_FEEDS_SOURCE,
+      OUTSIDE_ROWS_SOURCE,
+    ].map((source) => readyList(source)(kilns as never)),
   ),
 );
 
@@ -587,8 +651,11 @@ const GOOD: Readonly<Record<string, string>> = {
   minute: '2026-05-04T08:00',
   yesNo: 'yes',
   choice: 'gate',
+  several: 'gate',
   record: RECORD,
   company: COMPANY,
+  file: `${randomUUID()} may.csv`,
+  secret: 'sealed.made-up',
 };
 const goodAnswers = ({ button }: StepButtonEntry) => {
   // As many letters as it takes, for a currency or a short name.
@@ -705,6 +772,11 @@ for (const entry of entries)
         said,
         /The button gives nobody a right\. Whoever may open a page it stands on sees it/u,
       );
+    else if (entry.button.ownerOnly)
+      assert.match(
+        said,
+        /The button gives nobody a right\. Only an owner of the business/u,
+      );
     else if (entry.button.rightsByRow)
       assert.match(
         said,
@@ -745,9 +817,13 @@ for (const entry of entries)
     if (needs && !entry.button.rightsByRow)
       assert.match(said, /the exact right of what was chosen is asked again/u);
     // No operation carries the right of an act that only reads, nor of one whose
-    // right each row names: its engine alone says no (`may`; `ledger-file-button`
-    // takes that right away in the database).
-    for (const gateway of own || needs || entry.button.readsOnly
+    // right each row names, or an owner's own: its engine alone says no (`may`;
+    // `ledger-file-button` and `ai-limits-button` take that right away in the
+    // database).
+    for (const gateway of own ||
+    needs ||
+    entry.button.readsOnly ||
+    entry.button.ownerOnly
       ? [elsewhere]
       : [denied, elsewhere]) {
       const at = {
@@ -819,6 +895,42 @@ for (const entry of entries)
     assert.ok(later?.kind === 'refused' && later.reason === 'changed');
     assert.equal(did.filter((one) => one === 'run').length, 1);
   });
+
+test('a secret is sealed before anything is done with it, and no page draws it', async () => {
+  // From MAIL-1's text, on an act of this tree.
+  const entry = buttonEntry('connectRows')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, revision);
+  const typed = { ...goodAnswers(entry), key: 'made up words' };
+  for (const [seal, kept] of [
+    [
+      (_view: unknown, _thing: unknown, ask: string) =>
+        Promise.resolve(`sealed.${ask}`),
+      'sealed.key',
+    ],
+    // An engine without a seal gets nothing of it.
+    [undefined, 'x'],
+  ] as const) {
+    const gateway = gatewayOf(
+      engineOf(entry, [], {
+        did: () => Promise.resolve(null),
+        ...(seal && { seal }),
+      }),
+    );
+    const answers = await gateway.sealed(view, press, typed);
+    assert.deepEqual(answers, { ...typed, key: kept });
+    const wrong = await gateway.read(view, press, {
+      answers: { ...answers, there: '' },
+      search: {},
+    });
+    assert.equal(wrong?.kind, 'ask');
+    assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
+  }
+});
 
 /** Every kind of ask, lines, and a right in a second company. */
 const SOUTH = randomUUID();
@@ -1577,6 +1689,71 @@ test('a fault while asking whether it was done is never a “no”', async () =>
   }
 });
 
+test('a list that is open stands on the form of a button, with no yes beside it', () => {
+  // BATCH-295: CLOSE-LIST-1 on a button of BOOKS-PARTS-1.
+  const button = {
+    actionId: 'a',
+    label: 'x',
+    title: 'x',
+    yes: 'x',
+    place: 'record',
+  };
+  const seen = 'a'.repeat(64);
+  const drawn = (mayGoOn: boolean, asked = false) =>
+    stepPage(
+      {
+        kind: 'waits',
+        button,
+        operationId: 'made.up:operation.shut',
+        company: randomUUID(),
+        ready: {
+          label: 'Shut the kiln',
+          day: '2031-05-01',
+          checks: [
+            {
+              key: 'pots',
+              label: 'Pots',
+              surfaceId: 'made.up:surface.pots',
+              standing: {
+                state: 'open',
+                count: 1,
+                rows: [{ name: 'Blue <bowl>', who: null, due: null }],
+                seen,
+              },
+              mayPass: mayGoOn,
+            },
+          ],
+        },
+        answers: { day: '2031-05-01' },
+        past: [],
+        mayGoOn,
+      },
+      { rowId: null, answers: {}, search: {}, asked },
+      {
+        url: '/',
+        link: () => null,
+        changes: () => [],
+        requestKey: randomUUID(),
+        readyList: () => (surfaceId) => `/?surface=${surfaceId}`,
+      },
+    ).html;
+  const never = drawn(false);
+  assert.match(never, /Pots: 1 open \(Blue &lt;bowl&gt;\)/u);
+  assert.match(never, /This has to be empty first/u);
+  assert.match(never, /href="\/\?surface=made\.up:surface\.pots"/u);
+  assert.doesNotMatch(never, /readyReason|value="confirm"|Go on with/u);
+  // What was filled in goes along, whatever is still open.
+  assert.match(never, /name="ask:day" value="2031-05-01"/u);
+  const passes = drawn(true, true);
+  assert.match(passes, /name="readyReason:pots"/u);
+  assert.match(
+    passes,
+    new RegExp(`name="readySeen:pots" value="${seen}"`, 'u'),
+  );
+  assert.match(passes, /Say why you go past it/u);
+  assert.doesNotMatch(passes, /value="confirm"/u);
+});
+
 test('a form keeps its key until it has done its work', () => {
   const requestKey = randomUUID();
   const button = {
@@ -1605,6 +1782,7 @@ test('a form keeps its key until it has done its work', () => {
         button,
         act: { label: 'x', does: 'x', effects: [], fixed: [] },
         parts: [],
+        answers: { a: 'b' },
         digest: 'd',
         proof: null,
       }),
@@ -2410,6 +2588,24 @@ test('an act whose engine asks the whole right, and a fourth button in a place, 
     [many(0), many(3), many(4)],
     [0, ENGINE_ACTION_SURFACE_READER, OWN_RIGHT_ACTION_SURFACE_READER],
   );
+  // BATCH-295: a question picked from a list needs the newer reader, also on a
+  // page that is as full as only the reader before it takes.
+  const picked = {
+    ...one!,
+    inputs: [
+      { ...one!.inputs[0], from: { source: 'x:source.a', value: 'x:b' } },
+    ],
+  } as unknown as PopupRevision;
+  const full = Array.from({ length: 17 }, () => one!);
+  assert.deepEqual(
+    [full, [...full, picked], [picked]].map(engineButtonReader),
+    [
+      FULL_PAGE_SURFACE_READER,
+      PICKED_ASK_SURFACE_READER,
+      PICKED_ASK_SURFACE_READER,
+    ],
+  );
+  assert.ok(PICKED_ASK_SURFACE_READER > FULL_PAGE_SURFACE_READER);
 });
 
 /** An answer of type `record` is read for its shape only; that this person could
@@ -2466,7 +2662,13 @@ test('every entry says truly what it does, compared with what its operations and
     if (entry.family === 'booking') assert.ok(says('books'), entry.kind);
     const button = buttonEntry(entry.kind);
     if (!button) continue;
-    const engines = sources.filter((text) => text.includes(`'${entry.kind}'`));
+    // The acts on a company as a whole share one half, which names none.
+    const act = booksAct(entry.kind);
+    const engines = sources.filter((text) =>
+      act
+        ? text.includes('function companyActEngines')
+        : text.includes(`'${entry.kind}'`),
+    );
     assert.equal(engines.length, 1, `${entry.kind} has one engine file`);
     for (const [effect, reaches] of REACHES)
       if (reaches.test(engines[0]!))
@@ -2477,6 +2679,17 @@ test('every entry says truly what it does, compared with what its operations and
         String(operationId),
       ),
     );
+    if (button.button.ownerOnly) {
+      // By an owner's own hand and no other way; its page is a live query.
+      assert.deepEqual(
+        [entry.proposable, entry.ticked, entry.onRow, entry.family],
+        [undefined, undefined, undefined, 'engine'],
+        entry.kind,
+      );
+      assert.match(engines[0]!, /mayChange\(\)/u, entry.kind);
+      assert.equal(rests.length, 0, entry.kind);
+      continue;
+    }
     if (button.button.readsOnly) {
       // It writes nothing: it rests on a live query, whose right it takes, and
       // its engine reaches for nothing that writes.
@@ -2609,6 +2822,7 @@ test('a name a browser sent never comes back as part of the page', () => {
       button,
       act: { label: entry.button.label, does: 'x', effects: [], fixed: [] },
       parts: [],
+      answers: { '"><b id="own">': 'v' },
       digest: 'd',
       proof: null,
     },
@@ -2640,6 +2854,8 @@ test('a form is read by its own names, and nothing else is one', () => {
       answers: { 'lines.0.item': 'x' },
       search: { 'lines.0.item': 'bow' },
       linked: { 'lines.0.item': 'x' },
+      past: [],
+      asked: false,
       yes: { digest: '', proof: null, requestKey: '', carry: null },
     },
   );

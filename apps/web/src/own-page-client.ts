@@ -112,7 +112,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     if (aside.hidden && phone.matches && !history.state?.ownPanel) history.pushState({ ownPanel: true }, '', location.href);
     aside.hidden = false;
     unfold.hidden = true;
-    document.querySelector('[data-assistant-panel]:not([hidden]) [data-assistant-close]')?.click();
+    document.querySelector('[data-side-place]:not([hidden]) [data-live-close]')?.click();
   };
   const settle = (one) => {
     // The one that came takes the place; the one before it goes with what it held.
@@ -159,7 +159,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || aside.hidden || document.querySelector('dialog[open]')) return;
-    if (event.target.closest?.('details[open], [data-assistant-panel]')) return;
+    if (event.target.closest?.('details[open], [data-side-place]')) return;
     event.preventDefault();
     void close();
   });
@@ -170,7 +170,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     put(next);
   };
   unfold.addEventListener('click', () => { naming(aside.querySelector('[data-own-whole]').href); opened(); (inside(frame) || aside.querySelector('button')).focus(); });
-  document.addEventListener('northstar-assistant-open', () => {
+  document.addEventListener('northstar-side-open', () => {
     if (aside.hidden) return;
     aside.hidden = true;
     unfold.hidden = false;
@@ -290,7 +290,24 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     sentRow = row;
     return true;
   };
+  // A part that is live stays as it is, with what was typed in it, while the
+  // page draws the same one: its own script keeps it up to date.
+  const liveIn = (part) => part.querySelector('[data-live-holder]')?.dataset.liveSign;
+  const goesOnLive = (old, next) => liveIn(old) !== undefined && liveIn(old) === liveIn(next);
+  /** Moved to where the page has it now, with its place and the keyboard. */
+  const carry = (old, next) => {
+    const active = old.contains(document.activeElement) ? document.activeElement : null;
+    const at = active && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
+    const scrolled = [...old.querySelectorAll('*')].filter((one) => one.scrollTop).map((one) => [one, one.scrollTop]);
+    return () => {
+      next.replaceWith(old);
+      for (const [one, top] of scrolled) one.scrollTop = top;
+      active?.focus({ preventScroll: true });
+      if (at && at[0] !== null) active.setSelectionRange(...at);
+    };
+  };
   const replacePart = (old, next) => {
+    if (goesOnLive(old, next)) return;
     if (next.hasAttribute('data-own-failed')) {
       // It keeps what it showed, with a line of its own.
       if (old.hasAttribute('data-own-failed')) return;
@@ -326,10 +343,19 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     const [old, next] = [places(own), places(theirs)];
     const same = old.length === next.length && old.every((part, i) => part.getAttribute('data-own-place') === next[i].getAttribute('data-own-place'));
     if (same) old.forEach((part, i) => replacePart(part, document.importNode(next[i], true)));
-    else own.replaceWith(document.importNode(theirs, true));
+    else {
+      const block = document.importNode(theirs, true);
+      const stay = places(block).flatMap((part) => {
+        const before = old.find((one) => one.getAttribute('data-own-place') === part.getAttribute('data-own-place'));
+        return before && goesOnLive(before, part) ? [carry(before, part)] : [];
+      });
+      own.replaceWith(block);
+      stay.forEach((put) => put());
+    }
+    document.dispatchEvent(new Event('northstar-parts-changed'));
     const title = page.querySelector('#own-page-title');
     title.textContent = fresh.querySelector('#own-page-title').textContent;
-    if (sign) findSign(sign)?.focus({ preventScroll: true });
+    if (sign && document.activeElement !== active) findSign(sign)?.focus({ preventScroll: true });
     if (from && !from.isConnected) from = focusAgain(from);
     window.scrollTo(x, y);
     lists();
@@ -370,7 +396,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     const shown = here().searchParams.get('show');
     if (shown) address.searchParams.set('show', shown); else address.searchParams.delete('show');
     put(address);
-    page.setAttribute('data-assistant-page', fresh.getAttribute('data-assistant-page'));
+    page.setAttribute('data-page-tells', fresh.getAttribute('data-page-tells'));
     apply(fresh);
     sentRow = null;
     for (const key of typing.keys()) typing.set(key, typing.get(key).replace(/&saved=.*$/, ''));
@@ -491,7 +517,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     }
     if (any) void read(false, next);
   };
-  document.addEventListener('northstar-assistant-did', () => void read(false));
+  document.addEventListener('northstar-changed', () => void read(false));
   if (frame) {
     // It may have loaded before this script ran.
     if (inside(frame)) arrived(frame);

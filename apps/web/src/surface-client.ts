@@ -113,7 +113,7 @@ export const SURFACE_CLIENT_SCRIPT =
       link.append(mark);
     }
   };
-  const ask = async () => {
+  const ask = async (anew = false) => {
     clearTimeout(timer);
     if (document.hidden) return;
     const mine = ++turn;
@@ -125,7 +125,7 @@ export const SURFACE_CLIENT_SCRIPT =
     let counts = {};
     try {
       const company = nav.dataset.menuCounts;
-      const response = await fetch('/?' + new URLSearchParams({ menuCounts: '', ...(company ? { company } : {}) }), { credentials: 'same-origin', redirect: 'error', signal: asking.signal, headers: { accept: 'application/json', 'x-rain-menu-of': nav.dataset.principal } });
+      const response = await fetch('/?' + new URLSearchParams({ menuCounts: anew ? 'anew' : '', ...(company ? { company } : {}) }), { credentials: 'same-origin', redirect: 'error', signal: asking.signal, headers: { accept: 'application/json', 'x-rain-menu-of': nav.dataset.principal } });
       if (response.ok) ({ age, counts } = await response.json());
     } catch { /* No number, and the menu stays. */ }
     if (mine !== turn) return;
@@ -146,7 +146,9 @@ export const SURFACE_CLIENT_SCRIPT =
     else timer = setTimeout(ask, MINUTE - age);
   });
   window.addEventListener('pageshow', (event) => { if (event.persisted) { show({}); void ask(); } });
-  for (const pressed of ['northstar-form-ready', 'files-turned', 'northstar-assistant-did', 'northstar-own-did']) document.addEventListener(pressed, () => void ask());
+  for (const pressed of ['northstar-form-ready', 'files-turned', 'northstar-own-did']) document.addEventListener(pressed, () => void ask());
+  // The AI does its acts while its answer is still open, or in the background.
+  document.addEventListener('northstar-changed', () => void ask(true));
   const now = nav.dataset.menuCountsNow && JSON.parse(nav.dataset.menuCountsNow);
   if (now) stand(now.age, now.counts);
   else void ask();

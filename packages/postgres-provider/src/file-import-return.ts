@@ -60,7 +60,7 @@ const AT_ONCE = 20;
 const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 
 /** What `press_touched` answers, as the reason a record stays. */
-const HAPPENED: Readonly<Record<string, string>> = {
+export const HAPPENED: Readonly<Record<string, string>> = {
   approval: 'An approval was asked for it.',
   billed: 'It was billed.',
   booking: 'It was booked.',
@@ -84,14 +84,14 @@ export interface StoodBefore {
   readonly l: string;
   readonly v: string;
 }
-interface Made {
+export interface Made {
   readonly entityId: string;
   readonly recordId: string;
   readonly row: number;
   /** It was there, and the import changed it: what stood on it before. */
   readonly before: readonly StoodBefore[] | null;
 }
-interface Use {
+export interface Use {
   readonly entityId: string;
   readonly recordId: string;
 }
@@ -138,14 +138,6 @@ export function fileImportReturns(options: {
     fileImportOf(view.projections.surface.payload, entityId);
   const partsOf = (view: RequestRuntimeView, entityId: string) =>
     fileImportsFor(view.projections.surface.payload, entityId);
-  const archiveOf = (view: RequestRuntimeView, entityId: string) =>
-    parsePinnedOperationCatalog(view.projections.operation.payload).find(
-      (o) =>
-        o.effect.kind === 'archiveRecordEffect' &&
-        o.lifecycle === 'active' &&
-        o.effect.entity.targetId === entityId,
-    );
-
   /** The names this reader may see, by change document (0298). */
   async function namesOf(
     client: PoolClient,
@@ -281,50 +273,6 @@ export function fileImportReturns(options: {
     const found = new Map<string, Set<string>>();
     for (const { id, what } of rows)
       found.set(id, (found.get(id) ?? new Set()).add(what));
-    return found;
-  }
-
-  /** The live records that name any of these, the ones that open. */
-  async function usesOf(
-    client: PoolClient,
-    storage: StorageTargetPayloadV1,
-    entityId: string,
-    ids: readonly string[],
-  ): Promise<ReadonlyMap<string, Use>> {
-    const found = new Map<string, Use>();
-    const family = new Set([entityId]);
-    for (const source of storage.entities) {
-      if (source.lifecycle !== 'active') continue;
-      const columns = namingColumns(storage, source, family);
-      if (!columns.length) continue;
-      const up = parentOf(storage, source);
-      const own = 'r.' + quoted(source.recordIdentity.column);
-      const { rows } = await client.query<{ used: string; by: string }>(
-        `SELECT DISTINCT ON (named.id) named.id AS used, ${
-          up ? 'r.' + quoted(up.link.relationColumn.physicalName) : own
-        }::text AS by
-           FROM north_star_module.${quoted(source.physicalTableName)} r
-           CROSS JOIN LATERAL (VALUES ${columns
-             .map((c) => `(r.${quoted(c.name)}::text)`)
-             .join(',')}) named(id)
-          WHERE r.${quoted(source.archive.archivedAtColumn)} IS NULL
-            AND (${columns
-              .map(
-                (c) =>
-                  `r.${quoted(c.name)} = ANY($1::${c.uuid ? 'uuid' : 'text'}[])`,
-              )
-              .join(' OR ')})
-            AND named.id = ANY($1::text[]) AND ${own}::text <> named.id
-          ORDER BY named.id, by`,
-        [ids],
-      );
-      for (const { used, by } of rows)
-        if (!found.has(used))
-          found.set(used, {
-            entityId: up?.parent.entityId ?? source.entityId,
-            recordId: by,
-          });
-    }
     return found;
   }
 
@@ -576,7 +524,10 @@ export function fileImportReturns(options: {
                 const refused = await (async () => {
                   // A role stands on its customer: it goes first.
                   for (const [step, row] of [...beside, one].entries()) {
-                    const answer = await archive(
+                    const answer = await archiveMade(
+                      options,
+                      view,
+                      t.owned ? input.company : null,
                       row,
                       standing.get(row.recordId),
                       recordWriterRequestKey(
@@ -635,67 +586,6 @@ export function fileImportReturns(options: {
             },
           ),
         );
-      };
-
-      /** Null: archived. Otherwise why the ordinary archive refuses it. */
-      const archive = async (
-        one: Made,
-        standing: { revision: string; archived: boolean } | undefined,
-        idempotencyKey: string,
-      ): Promise<string | null> => {
-        const definition = archiveOf(view, one.entityId)!;
-        if (!standing) return 'It is no longer there.';
-        if (standing.archived) return 'Somebody archived a part of it by hand.';
-        const request = {
-          recordId: one.recordId,
-          expectedRevision: Number(standing.revision),
-        };
-        try {
-          const result = await rowPastOthers(() =>
-            withRecordWriterChildRequest(view, (child) =>
-              operations.invoke(
-                child,
-                {
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId: definition.operationId,
-                  input: request,
-                  confirmationGrant:
-                    definition.confirmation === 'humanRequired'
-                      ? mediation.issueOrdinaryGrant(
-                          child,
-                          definition.operationId,
-                          request,
-                        )
-                      : null,
-                  idempotencyKey,
-                },
-                mediation.issueInvocation(
-                  child,
-                  'UI',
-                  t.owned ? input.company : null,
-                ),
-              ),
-            ),
-          );
-          return result.outcome === 'succeeded'
-            ? null
-            : 'It could not be archived.';
-        } catch (error) {
-          if (
-            !(error instanceof ModuleRuntimeInterpreterError) ||
-            error.providerMetadata
-          )
-            throw error;
-          if (error.code === 'MODULE_ARCHIVE_RESTRICTED')
-            return error.details.dependentKind === 'line'
-              ? 'Lines or addresses were added to it.'
-              : 'Another record uses it.';
-          if (error.code === 'MODULE_REVISION_CONFLICT')
-            return HAPPENED.changed!;
-          return error.code === 'MODULE_ARCHIVE_BOOKED'
-            ? error.message.replace(/ Nothing was changed\.$/u, '')
-            : 'It is no longer as the import left it, and its own rules keep it.';
-        }
       };
 
       // What one record of this import used may be free once that one is
@@ -828,6 +718,123 @@ export function fileImportReturns(options: {
   };
 }
 
+type ReturnParts = Pick<
+  Parameters<typeof fileImportReturns>[0],
+  'operations' | 'mediation'
+>;
+export const archiveOf = (view: RequestRuntimeView, entityId: string) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).find(
+    (o) =>
+      o.effect.kind === 'archiveRecordEffect' &&
+      o.lifecycle === 'active' &&
+      o.effect.entity.targetId === entityId,
+  );
+
+/** The live records that name any of these, the ones that open. */
+export async function usesOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  ids: readonly string[],
+  /** Lines that go with these records: none of them is a use. */
+  own: readonly string[] = [],
+): Promise<ReadonlyMap<string, Use>> {
+  const found = new Map<string, Use>();
+  const family = new Set([entityId]);
+  for (const source of storage.entities) {
+    if (source.lifecycle !== 'active') continue;
+    const columns = namingColumns(storage, source, family);
+    if (!columns.length) continue;
+    const up = parentOf(storage, source);
+    const its = 'r.' + quoted(source.recordIdentity.column);
+    const { rows } = await client.query<{ used: string; by: string }>(
+      `SELECT DISTINCT ON (named.id) named.id AS used, ${
+        up ? 'r.' + quoted(up.link.relationColumn.physicalName) : its
+      }::text AS by
+         FROM north_star_module.${quoted(source.physicalTableName)} r
+         CROSS JOIN LATERAL (VALUES ${columns
+           .map((c) => `(r.${quoted(c.name)}::text)`)
+           .join(',')}) named(id)
+        WHERE r.${quoted(source.archive.archivedAtColumn)} IS NULL
+          AND (${columns
+            .map(
+              (c) =>
+                `r.${quoted(c.name)} = ANY($1::${c.uuid ? 'uuid' : 'text'}[])`,
+            )
+            .join(' OR ')})
+          AND named.id = ANY($1::text[]) AND ${its}::text <> named.id
+          AND ${its}::text <> ALL ($2::text[])
+        ORDER BY named.id, by`,
+      [ids, own],
+    );
+    for (const { used, by } of rows)
+      if (!found.has(used))
+        found.set(used, {
+          entityId: up?.parent.entityId ?? source.entityId,
+          recordId: by,
+        });
+  }
+  return found;
+}
+
+/** Null: archived. Otherwise why the ordinary archive refuses it. */
+export async function archiveMade(
+  { operations, mediation }: ReturnParts,
+  view: RequestRuntimeView,
+  company: string | null,
+  one: Pick<Made, 'entityId' | 'recordId'>,
+  standing: { revision: string; archived: boolean } | undefined,
+  idempotencyKey: string,
+): Promise<string | null> {
+  const definition = archiveOf(view, one.entityId);
+  if (!definition) return 'Records of its type are not archived.';
+  if (!standing) return 'It is no longer there.';
+  if (standing.archived) return 'Somebody archived a part of it by hand.';
+  const request = {
+    recordId: one.recordId,
+    expectedRevision: Number(standing.revision),
+  };
+  try {
+    const result = await rowPastOthers(() =>
+      withRecordWriterChildRequest(view, (child) =>
+        operations.invoke(
+          child,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: definition.operationId,
+            input: request,
+            confirmationGrant:
+              definition.confirmation === 'humanRequired'
+                ? mediation.issueOrdinaryGrant(
+                    child,
+                    definition.operationId,
+                    request,
+                  )
+                : null,
+            idempotencyKey,
+          },
+          mediation.issueInvocation(child, 'UI', company),
+        ),
+      ),
+    );
+    return result.outcome === 'succeeded' ? null : 'It could not be archived.';
+  } catch (error) {
+    if (
+      !(error instanceof ModuleRuntimeInterpreterError) ||
+      error.providerMetadata
+    )
+      throw error;
+    if (error.code === 'MODULE_ARCHIVE_RESTRICTED')
+      return error.details.dependentKind === 'line'
+        ? 'Lines or addresses were added to it.'
+        : 'Another record uses it.';
+    if (error.code === 'MODULE_REVISION_CONFLICT') return HAPPENED.changed!;
+    return error.code === 'MODULE_ARCHIVE_BOOKED'
+      ? error.message.replace(/ Nothing was changed\.$/u, '')
+      : 'It is no longer as the import left it, and its own rules keep it.';
+  }
+}
+
 /** What stood on it, as far as this person may see it now: it was written down
  * with what the one who brought the list in could see. */
 function stoodWords(
@@ -847,8 +854,8 @@ function stoodWords(
 }
 
 /** The reason of a record, or of what was made with it; the plainest last. */
-function sinceWords(
-  records: readonly Made[],
+export function sinceWords(
+  records: readonly Pick<Made, 'recordId'>[],
   since: ReadonlyMap<string, ReadonlySet<string>>,
 ): string | undefined {
   const what = records.flatMap((one) => [...(since.get(one.recordId) ?? [])]);
@@ -862,9 +869,12 @@ function sinceWords(
 }
 
 /** Somebody named one of these, or worked on it, while they were archived. */
-class NamedMeanwhile extends Error {}
+export class NamedMeanwhile extends Error {
+  readonly sentence =
+    'Somebody used it, or worked on it, just when it was its turn, so it stays. Take it back again.';
+}
 
-function typeLabel(view: RequestRuntimeView, entityId: string) {
+export function typeLabel(view: RequestRuntimeView, entityId: string) {
   const { surfaces = [] } = view.projections.surface.payload as {
     readonly surfaces?: readonly {
       readonly label?: string;

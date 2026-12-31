@@ -4,6 +4,7 @@
  * instead: Playwright cannot load a package from here, and needs none of this,
  * for the local demo it starts says it itself.
  */
+import './use-books-design.js';
 import './company-code-here.js';
 
 export {

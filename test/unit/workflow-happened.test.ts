@@ -4,10 +4,17 @@
  * take stock, its people clock in) is asked which moves an automation may name.
  * The business words are of this test only.
  */
+// BOOKS-PARTS-1: the journals are there once the part "Books" is placed.
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  BANK_MATCHED_FACT,
+  BANK_MATCHED_VALUES,
+} from '../../packages/canonical-model/src/bank-matched.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { BANK_MATCHED_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   engineTransitionMoves,
   type EngineTransitionMove,
@@ -192,6 +199,12 @@ const clocked = (toValueId: string, fromValueId?: string) => ({
   ...(fromValueId && { fromValueId }),
 });
 
+const banked = (toValueId: string, fromValueId?: string) => ({
+  ...clocked(toValueId, fromValueId),
+  factId: BANK_MATCHED_FACT,
+  recordTypeId: 'northstar.app:entity.bookkeeping_draft',
+});
+
 test('an automation may listen to "Clocked in" and "Clocked out" where people clock, nowhere else', () => {
   const { notStarted, clockedIn, clockedOut } = TIME_CLOCK_VALUES;
   for (const trigger of [
@@ -207,6 +220,12 @@ test('an automation may listen to "Clocked in" and "Clocked out" where people cl
     { ...clocked(clockedOut), recordTypeId: SLIP },
   ])
     assert.throws(() => admit(trigger));
+  // BANK-MATCH-1: an entry in the books is shown by the bank, or is not any more; only a runtime
+  // that knows the fact serves such an automation.
+  const { matched, not } = BANK_MATCHED_VALUES;
+  assert.equal(admit(banked(matched)), BANK_MATCHED_OPERATION_READER);
+  assert.equal(admit(banked(not, matched)), BANK_MATCHED_OPERATION_READER);
+  assert.throws(() => admit({ ...banked(matched), recordTypeId: JOB }));
   const offered = [...workflowEngineFactTargets(release.revision).values()];
   assert.deepEqual(
     offered.map(({ factId, recordTypeId, values }) => [
@@ -215,6 +234,14 @@ test('an automation may listen to "Clocked in" and "Clocked out" where people cl
       [...values].map(([to, v]) => [to, v.label, v.fromValueIds]),
     ]),
     [
+      [
+        BANK_MATCHED_FACT,
+        'northstar.app:entity.bookkeeping_draft',
+        [
+          [not, 'Not matched with the bank', [matched]],
+          [matched, 'Matched with the bank', [not]],
+        ],
+      ],
       [
         TIME_CLOCK_STATE_FACT,
         JOB,
@@ -246,5 +273,13 @@ test('the approver reads what starts the automation, in the words of the screen'
   assert.match(
     words(clocked(TIME_CLOCK_VALUES.clockedIn)),
     /learns that somebody began work on that record, and when, but not who\.$/u,
+  );
+  assert.match(
+    words(banked(BANK_MATCHED_VALUES.matched)),
+    /^Each time “Matched with the bank” is recorded on a “.+” record, it starts\. Whoever may read what it makes learns that the bank showed that record, and when, but not which line\.$/u,
+  );
+  assert.match(
+    words(banked(BANK_MATCHED_VALUES.not)),
+    /learns that the bank does not show that record any more, and when/u,
   );
 });

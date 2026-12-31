@@ -136,6 +136,13 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'resolvedValues[].otherwise.through': emit(
     'read when a value starts; the lines of the record follow with it',
   ),
+  // CHOICE-MEMORY-1: a record counts with what it says now.
+  'resolvedValues[].remembers.same[].fieldId': emit(
+    'what was chosen before is looked up at each press',
+  ),
+  'resolvedValues[].remembers.same[].via[]': emit(
+    'only the way from a line to its record',
+  ),
   // EXCHANGE-ASKS-1: as on a record a step opens: written with the exchange,
   // they say which one it was.
   'operations[].booking.asks.record.ownerRelationId': NEVER_OF_EXCHANGE,

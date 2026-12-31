@@ -1,3 +1,4 @@
+import { loadFieldPicks, withFieldPicks } from './field-picks.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
   choiceNames,
@@ -14,10 +15,13 @@ import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
-  suggestedFrom,
+  proposalNote,
   startsAsNotes,
 } from './starting-value-words.js';
-import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  LEFT_EMPTY_INPUT,
+  PROPOSED_INPUT,
+} from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { ruleNotes } from './rule-notes.js';
 import {
   lineCountField,
@@ -200,6 +204,8 @@ type DraftRow = {
   leftEmpty?: Set<string>;
   /** LINK-START-1: links the form suggested, each with where it is from. */
   suggested?: Map<string, string>;
+  /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+  remembered?: Map<string, ImmutableJsonValue>;
   /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
    * later; null while it names none. */
   item?: string | null;
@@ -642,9 +648,19 @@ async function editorResponse(
           scope,
         )
       : null;
-  const definition = accounts?.offers.length
+  const own = accounts?.offers.length
     ? withLineAccounts(surface.documentEditor!, accounts)
     : surface.documentEditor!;
+  // BOOKS-EASE-1: and so does any other field whose value stands on a list.
+  const definition = withFieldPicks(
+    own,
+    await loadFieldPicks(
+      view,
+      gateways.rowsOfRecord,
+      scope,
+      [...own.headerFields, ...own.lineFields].map(({ fieldId }) => fieldId),
+    ),
+  );
   // The request clock, read once: every declared default this request fills
   // -- today's date, or now -- is of the same instant.
   const now = gateways.clock?.() ?? new Date();
@@ -1149,6 +1165,7 @@ async function editorResponse(
           enteredValues: new Set(line.enteredValues),
         }),
         ...(line.leftEmpty && { leftEmpty: new Set(line.leftEmpty) }),
+        ...(line.remembered && { remembered: new Map(line.remembered) }),
       }));
       line.values[numberField] = entries[0]!.number;
       line.values[quantityField] = entries[0]!.quantity;
@@ -2701,24 +2718,34 @@ async function editorResponse(
    * A line that reads its record waits until that record is there. */
   const suggestLinks = async (): Promise<boolean> => {
     let any = false;
+    /** The links of a saved record, which its draft does not hold. */
+    const aboveLinks = Object.fromEntries(
+      Object.entries(buffer.header.record?.relationLabels ?? {}).flatMap(
+        ([id, label]) => (label?.recordId ? [[id, label.recordId]] : []),
+      ),
+    );
     for (const [draft, fields, surfaceId] of [
-      [
-        buffer.header,
-        definition.headerRelations ?? [],
-        definition.headerFormSurfaceId,
-      ] as const,
+      [buffer.header, headerFields, definition.headerFormSurfaceId] as const,
       ...buffer.lines
         .filter((line) => !line.removed)
         .map(
           (line) =>
-            [line, lineRelationFields, definition.lineFormSurfaceId] as const,
+            [line, lineInputFields, definition.lineFormSurfaceId] as const,
         ),
     ]) {
       if (draft.record || !fields.length) continue;
+      const links = new Set(
+        (draft === buffer.header
+          ? (definition.headerRelations ?? [])
+          : lineRelationFields
+        ).map(({ fieldId }) => fieldId),
+      );
       const chosen = Object.fromEntries(
         fields.flatMap(({ fieldId }) => {
           const value = draft.values[fieldId];
-          return typeof value === 'string' && value ? [[fieldId, value]] : [];
+          return links.has(fieldId) && typeof value === 'string' && value
+            ? [[fieldId, value]]
+            : [];
         }),
       );
       const { operationId } = operationFor(
@@ -2726,22 +2753,37 @@ async function editorResponse(
         surfaceFor(surfaces, surfaceId),
         'create',
       );
-      for (const one of await gateways.operationGateway.suggestLinks(
+      for (const one of await gateways.operationGateway.suggestStarts(
         view,
         operationId,
-        chosen,
+        {
+          relations: chosen,
+          values: draft.values,
+          // CHOICE-MEMORY-1: a line goes by the record above as it is typed.
+          ...(draft === buffer.header
+            ? {}
+            : { above: { ...aboveLinks, ...buffer.header.values } }),
+        },
         scope,
       )) {
-        const field = fields.find(({ fieldId }) => fieldId === one.relationId);
+        const { fieldId } = one;
+        const field = fields.find((each) => each.fieldId === fieldId);
         if (
           !field ||
-          draft.leftEmpty?.has(one.relationId) ||
-          draft.suggested?.has(one.relationId) ||
-          !(await readSelectable(field, one.recordId, draft).catch(() => null))
+          field.presentation?.kind === 'derived' ||
+          unseenIn(draft, fieldId) ||
+          draft.leftEmpty?.has(fieldId) ||
+          draft.suggested?.has(fieldId) ||
+          (one.link &&
+            !(await readSelectable(field, String(one.value), draft).catch(
+              () => null,
+            )))
         )
           continue;
-        draft.values[one.relationId] = one.recordId;
-        (draft.suggested ??= new Map()).set(one.relationId, one.from);
+        draft.values[fieldId] = one.value;
+        (draft.suggested ??= new Map()).set(fieldId, proposalNote(one));
+        // Emptied after it was seen, it stays empty.
+        if (one.told) (draft.remembered ??= new Map()).set(fieldId, one.value);
         any = true;
       }
     }
@@ -5055,7 +5097,7 @@ async function editorResponse(
       const from = draft.values[field.fieldId]
         ? draft.suggested?.get(field.fieldId)
         : undefined;
-      return `${from ? ` <strong data-suggested>${h(suggestedFrom(from))}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
+      return `${from ? ` <strong data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
         view,
         field.fieldId,
         field.label,
@@ -5560,6 +5602,17 @@ export function linkedFollowUpDoor(
   }.</p>`;
 }
 
+/** What stays empty on a new row: ticked, or a proposal that was emptied. */
+const leftEmptyIn = (row: DraftRow): readonly string[] =>
+  [
+    ...new Set([
+      ...(row.leftEmpty ?? []),
+      ...[...(row.remembered?.keys() ?? [])].filter(
+        (id) => row.values[id] === undefined || !String(row.values[id] ?? ''),
+      ),
+    ]),
+  ].sort();
+
 export function captureDraftFields(
   row: DraftRow,
   fields: SurfaceDocumentEditor['headerFields'],
@@ -5880,8 +5933,11 @@ function plan(
             ? { [operation.systemInputArgumentKey]: buffer.scope }
             : {}),
           ...(Object.keys(relations).length ? { relations } : {}),
-          ...(row.leftEmpty?.size
-            ? { [LEFT_EMPTY_INPUT]: [...row.leftEmpty].sort() }
+          ...(leftEmptyIn(row).length
+            ? { [LEFT_EMPTY_INPUT]: leftEmptyIn(row) }
+            : {}),
+          ...(row.remembered?.size
+            ? { [PROPOSED_INPUT]: Object.fromEntries(row.remembered) }
             : {}),
         };
     if (
