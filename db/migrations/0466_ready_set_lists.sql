@@ -38,10 +38,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
         WHERE (v.tenant_id,v.environment_id,v.run_id)=(r.tenant_id,r.environment_id,run) AND v.state IN ('agreed','back'))) END
 $$;
 
--- A set opens the pages of old papers before the company has books. `opening_bills_read` (0309, 0444) asked the business day of
+-- A set opens the pages of old papers before the company has books. `opening_bills_read` (0309, 0453) asked the business day of
 -- such a company too once PostgreSQL kept one plan for it, from about its sixth call in a session, and failed. It is asked only
--- where there are books; for every company with books the answer is the same as before. And it tells the currency the books are
--- kept in: a set refuses papers in another one before its yes, because it could not say exactly what they come to.
+-- where there are books, and that phrase changes no answer for a company with books. The second phrase does: for such a company
+-- the answer now also holds `home`, the currency its books are kept in. A set refuses papers in another one before its yes,
+-- because it could not say exactly what they come to.
 DO $$ DECLARE said text; one text[]; BEGIN
   said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
     WHERE p.pronamespace = 'platform'::regnamespace AND p.proname = 'opening_bills_read'));
@@ -56,7 +57,8 @@ DO $$ DECLARE said text; one text[]; BEGIN
 
 -- What holds the first day of the books where it is: the name of the refusal, or NULL. One text for the act that moves it and
 -- for whoever asks beforehand, so that they cannot part. `moves`: to another day than it has; `off`: to none. `going`: records
--- whose openings go back before it; nothing of them counts. Nothing may stand but openings and their exact opposites, with
+-- whose openings go back before it; nothing of them counts. NULL: no opening counts at all, whoever brought it in, only what
+-- the company booked itself. Nothing may stand but openings and their exact opposites, with
 -- every day at nothing for each account and currency, and no paper that was carried in.
 CREATE FUNCTION north_star_internal.ledger_start_held(company uuid,moves boolean,off boolean,going uuid[]) RETURNS text
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -64,12 +66,12 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF EXISTS (SELECT FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o
         ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)
       WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND coalesce(o.entry_kind,x.entry_kind)<>'opening')
-    OR EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
+    OR going IS NOT NULL AND EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
         LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)
       WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND NOT coalesce(coalesce(o.record_id,x.record_id)=ANY(going),false)
       GROUP BY x.accounting_date,l.account_id,l.currency_code
       HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0)
-    OR EXISTS (SELECT FROM platform.open_item_carry_ins i
+    OR going IS NOT NULL AND EXISTS (SELECT FROM platform.open_item_carry_ins i
       WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))
     THEN RETURN 'ledger.booksStartLocked'; END IF;
   IF moves THEN
@@ -82,7 +84,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_start_held(uuid,boolean,boolean,uuid[]) FROM PUBLIC;
 
--- The text of 0445; its own conditions stand in the function above.
+-- The text of 0454; its own conditions stand in the function above.
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_set_books_start(company uuid, day date) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -95,32 +97,40 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.ledger_companies SET books_start = day
     WHERE (tenant_id, environment_id, company_id) = (t, e, company); END $$;
 
--- What would keep the first day if the openings of these records went: why, and the entries that are none of theirs, with
--- number and day only. For who may set up the books of the company; it changes nothing.
-CREATE FUNCTION platform.ledger_start_rests(company uuid,going uuid[]) RETURNS jsonb
+-- What would keep the openings of these records where they are, or the first day with them: why, and the entries that are none
+-- of theirs, with number and day only. `day_goes`: the first day of the books goes in the same yes, and then whatever holds
+-- that day counts. Without it the day stays, and only what the company booked itself counts: openings that somebody brought
+-- in by hand do not rest on these. Asked by who may set up the books of the company; and, where the day stays, by who brought
+-- a list of a set in here, who may have no right to set them up: they are told why, and the entries only if they may read the
+-- journal. It changes nothing.
+CREATE FUNCTION platform.ledger_start_rests(company uuid,going uuid[],day_goes boolean) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); why text; BEGIN
-  IF NOT coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure',
-      'northstar.ledger:capability.books'),false) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); why text; may boolean; BEGIN
+  may:=coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books'),false);
+  IF NOT may AND (day_goes IS DISTINCT FROM false OR NOT EXISTS (SELECT FROM platform.bulk_jobs b
+      WHERE (b.tenant_id,b.environment_id,b.company_id,b.owner_principal_id)=(t,e,company,nullif(current_setting('north_star.principal_id',true),'')::uuid)
+        AND b.start_key IS NOT NULL AND b.undo_of IS NULL AND b.done>0)) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
   IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company)
       AND c.books_start IS NOT NULL) THEN RETURN NULL; END IF;
-  why:=north_star_internal.ledger_start_held(company,true,true,coalesce(going,'{}'));
+  day_goes:=coalesce(day_goes,true);
+  why:=north_star_internal.ledger_start_held(company,day_goes,day_goes,CASE WHEN day_goes THEN coalesce(going,'{}') END);
   IF why IS NULL THEN RETURN NULL; END IF;
+  may:=may OR coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),false);
   RETURN (WITH every AS (SELECT x.entry_id,x.entry_number,x.accounting_date,coalesce(o.entry_kind,x.entry_kind) AS kind,coalesce(o.record_id,x.record_id) AS of
         FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)
         WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company)),
       stands AS (SELECT DISTINCT y.of FROM every y JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id)=(t,e,y.entry_id)
-        WHERE y.kind='opening' AND NOT coalesce(y.of=ANY(going),false) GROUP BY y.of,l.account_id,l.currency_code
+        WHERE day_goes AND y.kind='opening' AND NOT coalesce(y.of=ANY(going),false) GROUP BY y.of,l.account_id,l.currency_code
         HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0),
-      own AS (SELECT y.* FROM every y WHERE y.kind<>'opening' OR EXISTS (SELECT FROM stands s WHERE s.of IS NOT DISTINCT FROM y.of))
+      own AS (SELECT y.* FROM every y WHERE may AND (y.kind<>'opening' OR EXISTS (SELECT FROM stands s WHERE s.of IS NOT DISTINCT FROM y.of)))
     SELECT jsonb_build_object('why',why,'count',(SELECT count(*) FROM own),'entries',(SELECT coalesce(jsonb_agg(jsonb_build_object(
         'number',f.entry_number,'day',to_char(f.accounting_date,'YYYY-MM-DD')) ORDER BY f.entry_number),'[]')
       FROM (SELECT * FROM own ORDER BY entry_number LIMIT 3) f))); END $$;
-REVOKE ALL ON FUNCTION platform.ledger_start_rests(uuid,uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.ledger_start_rests(uuid,uuid[]) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.ledger_start_rests(uuid,uuid[],boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_start_rests(uuid,uuid[],boolean) TO north_star_runtime;
 
--- No new yes, to go on or to take back, while a list of the yes before it is still coming in or going back: the new one would
--- cover a second job, and nothing would know the first any more. It is asked under the lock of the set, which the press that
+-- No new yes, to go on or to take back, and no putting away, while a list of the yes before it is still coming in or going back: the new one would
+-- cover a second job, or the run would be over, and nothing would know the first any more. It is asked under the lock of the set, which the press that
 -- begins such a job holds as well.
 CREATE FUNCTION north_star_internal.ready_set_list_waits() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
@@ -130,5 +140,5 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
         AND s.one ? 'list' AND b.state IN ('running','paused')) THEN RAISE EXCEPTION 'readySet.listUnderWay'; END IF;
   RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ready_set_list_waits() FROM PUBLIC;
-CREATE TRIGGER list_waits BEFORE INSERT ON platform.ready_set_versions FOR EACH ROW WHEN (NEW.state IN ('agreed','back'))
+CREATE TRIGGER list_waits BEFORE INSERT ON platform.ready_set_versions FOR EACH ROW WHEN (NEW.state IN ('agreed','back','away'))
   EXECUTE FUNCTION north_star_internal.ready_set_list_waits();

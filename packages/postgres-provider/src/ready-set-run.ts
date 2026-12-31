@@ -1247,6 +1247,7 @@ export function createReadySetGateway(options: {
       readonly why: string;
     }[] = [];
     const goes = { currencies: new Set<string>(), records: new Set<string>() };
+    const asked = new Set<string>();
     for (const { key, back } of backOf(standing)) {
       const undoes = standing.find((one) => one.key === key)!;
       const { label, list } = undoes;
@@ -1292,6 +1293,7 @@ export function createReadySetGateway(options: {
         continue;
       }
       const act = undoes.act as StepEngineKind;
+      asked.add(act);
       const why = await engines
         .of(act)
         ?.stays?.(view, thing(company), [], goes.records);
@@ -1325,6 +1327,22 @@ export function createReadySetGateway(options: {
           }),
           undoes,
         });
+    }
+    // What all lists rest on may have been set by hand, or be no step of this
+    // set: it stays then, and what the company booked itself stands on what the
+    // lists brought in all the same.
+    const first = standing.filter(postsList).at(-1);
+    for (const kind of actsForSets()) {
+      if (!first || blocked.length) break;
+      if (asked.has(kind)) continue;
+      const why = await engines
+        .of(kind as StepEngineKind)
+        ?.staysUnder?.(view, thing(company), goes.records);
+      if (!why) continue;
+      const { key, label } = first;
+      blocked.push({ key, label, why });
+      const at = plan.findIndex((step) => step.key === key);
+      plan[at] = { key, label, undoes: first, stays: why };
     }
     const [one] = blocked;
     return {
@@ -2073,6 +2091,9 @@ export function createReadySetGateway(options: {
         return refused(readySetSentence('readySet.onlyAPerson')!);
       const found = await find(view, at.company, at.setId);
       if (!opened(found)) return found;
+      // A list that is coming in is no step that is done yet.
+      const not = await notNowFor(found, at, 'back');
+      if (not) return not;
       try {
         await go(view, at, found.needs, 'away', {});
       } catch (error) {

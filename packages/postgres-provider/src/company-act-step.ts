@@ -220,22 +220,34 @@ interface Holding {
     readonly day: string;
   }[];
 }
+const entriesTold = ({ count, entries }: Holding): readonly string[] =>
+  entries.length
+    ? [
+        `In the books stands what does not go with this: ${entries.map(({ number, day }) => `journal entry ${String(number)} of ${day}`).join(', ')}${count > entries.length ? `, and ${String(count - entries.length)} more` : ''}.`,
+      ]
+    : [];
 const HOLDS_ALL: Readonly<
   Record<
     NonNullable<BooksAct['holdsAll']>,
-    { readonly asks: string; readonly says: (found: Holding) => string }
+    {
+      readonly asks: string;
+      readonly says: (found: Holding) => string;
+      /** What the company booked itself, where the thing itself stays. */
+      readonly under: (found: Holding) => string;
+    }
   >
 > = {
   booksStart: {
-    asks: 'SELECT platform.ledger_start_rests($1::uuid,$2::uuid[]) AS found',
-    says: ({ why, count, entries }) =>
+    asks: 'SELECT platform.ledger_start_rests($1::uuid,$2::uuid[],$3) AS found',
+    says: (found) =>
       [
-        ...(entries.length
-          ? [
-              `In the books stands what does not go with this: ${entries.map(({ number, day }) => `journal entry ${String(number)} of ${day}`).join(', ')}${count > entries.length ? `, and ${String(count - entries.length)} more` : ''}.`,
-            ]
-          : []),
-        FIRST_DAY_STAYS[why] ?? `The books refused it: ${why}`,
+        ...entriesTold(found),
+        FIRST_DAY_STAYS[found.why] ?? `The books refused it: ${found.why}`,
+      ].join(' '),
+    under: (found) =>
+      [
+        ...entriesTold(found),
+        'This company has booked something of its own beside what was brought in here, so all of it stays. One list alone can still be taken back on its own page.',
       ].join(' '),
   },
 };
@@ -574,6 +586,27 @@ export function companyActEngines(options: {
     };
   };
 
+  /** `itself`: what the act set goes too. */
+  const holding = async (
+    view: RequestRuntimeView,
+    what: NonNullable<BooksAct['holdsAll']>,
+    thing: StepThing,
+    going: ReadonlySet<string>,
+    itself: boolean,
+  ): Promise<Holding | null> => {
+    const { rows } = await withRecordRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        client.query<{ found: Holding | null }>(HOLDS_ALL[what].asks, [
+          thing.company,
+          [...going],
+          itself,
+        ]),
+    );
+    return rows[0]?.found ?? null;
+  };
+
   return BOOKS_ACTS.map((act): StepEngine =>
     Object.freeze({
       kind: act.kind,
@@ -593,18 +626,12 @@ export function companyActEngines(options: {
       },
       ...(act.holdsAll && {
         stays: async (view, thing, _own, going) => {
-          const { asks, says } = HOLDS_ALL[act.holdsAll!];
-          const { rows } = await withRecordRead(
-            pool,
-            trustedContextForRequestRuntimeView(view),
-            (client) =>
-              client.query<{ found: Holding | null }>(asks, [
-                thing.company,
-                [...going],
-              ]),
-          );
-          const found = rows[0]?.found;
-          return found ? says(found) : null;
+          const found = await holding(view, act.holdsAll!, thing, going, true);
+          return found ? HOLDS_ALL[act.holdsAll!].says(found) : null;
+        },
+        staysUnder: async (view, thing, going) => {
+          const found = await holding(view, act.holdsAll!, thing, going, false);
+          return found ? HOLDS_ALL[act.holdsAll!].under(found) : null;
         },
       }),
       ...(act.makes && {

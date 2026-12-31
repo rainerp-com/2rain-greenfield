@@ -360,6 +360,7 @@ function review(
     ? `<div role="alert" data-ready-set-problems><p>There is no yes to this yet:</p><ul>${problems.map((one) => `<li>${h(one)}</li>`).join('')}</ul>${answerThere}</div>`
     : '';
   const choose = way === 'do';
+  const ends = !choose && steps.every((one) => one.state === 'stays');
   return {
     title: set.label,
     status: problems.length ? 422 : 200,
@@ -367,7 +368,7 @@ function review(
       drawing,
       choose ? 'yes' : 'yesBack',
       revision,
-      `${choose ? answered(answers) + hidden('setChoose', 'yes') : ''}${hidden('setDigest', digest)}<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, choose)).join('')}</ol>${problems.length ? '' : `<button class="primary-action" name="setThen" value="yes">${choose ? 'Yes, do all of this' : steps.some((one) => one.state !== 'stays') ? 'Yes, take it back' : 'Yes, leave these as they are'}</button>`}${choose ? '<button class="secondary-action" name="setThen" value="review">Read it again with these ticks</button>' : ''}`,
+      `${choose ? answered(answers) + hidden('setChoose', 'yes') : ''}${hidden('setDigest', digest)}<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, choose)).join('')}</ol>${ends && !problems.length && shown.state === 'takingBack' ? '<p data-ready-set-ends>This yes ends it. What was taken back already can then not be put back from here any more: it would have to be brought in again by hand.</p>' : ''}${problems.length ? '' : `<button class="primary-action" name="setThen" value="yes">${choose ? 'Yes, do all of this' : ends ? 'Yes, leave these as they are' : 'Yes, take it back'}</button>`}${choose ? '<button class="secondary-action" name="setThen" value="review">Read it again with these ticks</button>' : ''}`,
       ' data-ready-set-review',
     )}${form(drawing, choose ? 'edit' : 'open', revision, choose ? `${answered(answers)}<button class="secondary-action">Change the answers</button>` : '<button class="secondary-action">Leave it as it is</button>')}`,
   };

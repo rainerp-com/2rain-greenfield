@@ -134,12 +134,16 @@ export const saved = (set: ReadySet) => ({
 
 const NONE: readonly unknown[] = [];
 const made = new Map<readonly unknown[], ReturnType<typeof composeSteps>>();
-/** `more`: changes of the owner's that come before the other pages of files. */
-export const listsDesign = (more: readonly unknown[] = NONE) =>
-  made.get(more) ??
+/** `more`: changes of the owner's that come before the other pages of files;
+ * `after`: those that come last, when every page is there. */
+export const listsDesign = (
+  more: readonly unknown[] = NONE,
+  after: readonly unknown[] = NONE,
+) =>
+  made.get(after.length ? after : more) ??
   made
     .set(
-      more,
+      after.length ? after : more,
       composeSteps([
         ...MOVE_IN_STEPS,
         ...more,
@@ -148,9 +152,10 @@ export const listsDesign = (more: readonly unknown[] = NONE) =>
         pageStep(JOURNAL, 'openBooks'),
         pageStep(JOURNAL, 'oldBooks'),
         saved(WITH_LISTS),
+        ...after,
       ] as Parameters<typeof composeSteps>[0]),
     )
-    .get(more)!;
+    .get(after.length ? after : more)!;
 
 export type ListsWorld = Awaited<ReturnType<typeof listsWorld>>;
 async function listsWorld(
@@ -269,8 +274,11 @@ async function listsWorld(
   };
   return {
     ...over,
-    set: (actor?: string, company: string = COMPANY) =>
-      pages.at(LISTS_ID, company, actor),
+    set: (
+      actor?: string,
+      company: string = COMPANY,
+      setId: string = LISTS_ID,
+    ) => pages.at(setId, company, actor),
     post,
     listPage,
     give,
@@ -290,6 +298,7 @@ export const withLists = (
   slug: string,
   run: (w: ListsWorld) => Promise<void>,
   more?: readonly unknown[],
+  after?: readonly unknown[],
 ) =>
   withEphemeralPostgres(
     slug,
@@ -298,10 +307,10 @@ export const withLists = (
         connection as never,
         pool,
         slug,
-        listsDesign(more),
+        listsDesign(more, after),
       );
       try {
-        await run(await listsWorld(w, listsDesign(more)));
+        await run(await listsWorld(w, listsDesign(more, after)));
       } finally {
         await w.close();
       }

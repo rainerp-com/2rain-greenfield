@@ -573,6 +573,15 @@ export interface StepEngine {
     own: readonly string[],
     going: ReadonlySet<string>,
   ): Promise<string | null>;
+  /** BOOKS-START-1: why what lists brought in has to stay, where that would rest
+   * on what this act set and that itself is not taken back, because it was done
+   * by hand or before; null: nothing stands on them. For an act on which all
+   * lists that post rest. Asked where `stays` is not. */
+  staysUnder?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    going: ReadonlySet<string>,
+  ): Promise<string | null>;
   /** BOOKS-START-1: what the rows of a list rest on here that the list itself
    * does not say: it is read before the yes, and a list that would rest on
    * something else by then does not come in, with `moved`. */

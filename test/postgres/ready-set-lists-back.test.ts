@@ -164,6 +164,38 @@ test(
         assert.deepEqual(await w.net(), OPENED);
       });
 
+      await t.test('a begun statement: nothing goes, and no yes', async () => {
+        // Only that one stands there matters, not whose or how much.
+        const statement = async (sql: string, values: readonly unknown[]) => {
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query('SET LOCAL session_replication_role=replica');
+            await client.query(sql, [...values]);
+            await client.query('COMMIT');
+          } finally {
+            client.release();
+          }
+        };
+        const id = randomUUID();
+        await statement(
+          `INSERT INTO platform.bank_reconciliations(tenant_id,environment_id,company_id,reconciliation_id,bank_account_id,currency_code,
+              period_start,period_end,opening_balance,closing_balance,statement_digest,state)
+            SELECT tenant_id,environment_id,company_id,$2,account_id,'CAD','2026-01-15','2026-01-31',500000,500000,repeat('0',64),'open'
+              FROM platform.ledger_accounts WHERE company_id=$1 AND account_code='1010'`,
+          [COMPANY, id],
+        );
+        const asked = await at.press((await at.open()).form('reviewBack'));
+        await statement(
+          'DELETE FROM platform.bank_reconciliations WHERE reconciliation_id=$1',
+          [id],
+        );
+        assert.equal(asked.status, 422, asked.text.slice(0, 1500));
+        assert.match(asked.text, /a statement of a bank is begun/u);
+        assert.doesNotMatch(asked.text, /Yes, take it back/u);
+        assert.deepEqual(await w.net(), OPENED);
+      });
+
       await t.test("somebody else's list stays, and all with it", async () => {
         const g = booksGaps({
           ...w,

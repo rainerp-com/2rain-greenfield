@@ -15,7 +15,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   'readySet.stopped':
     'This step was not done. Read the set again: it says why it stopped.',
   'readySet.listUnderWay':
-    'A list of this is still coming in, or going back. Press “Go on” until it is over, or stop it on its own page; then change what is left. Nothing was done.',
+    'A list of this is still coming in, or going back. Press “Go on” until it is over, or stop it on its own page; then go on with this. If somebody else began that list, they stop it, or an owner of the business does. Nothing was done.',
   'readySet.tooLong': 'These answers are too long to be kept.',
 };
 
