@@ -211,7 +211,7 @@
     {
       "name": "logical-allowed-values-unenforced",
       "claim": "The write path refuses a text value outside its field's declared allowed values (GBP, cad).",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "file": "packages/canonical-model/src/field-value.ts",
       "original": "        field.allowedTexts &&\n",
       "replacement": "        false &&\n",
       "test": {

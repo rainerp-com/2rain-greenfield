@@ -234,9 +234,11 @@ const helped = (entry: Row): Row => {
   const shop = helpedDesign(design);
   return {
     ...shop,
-    roleReads: (shop.roleReads as Row[]).map(
-      ({ hiddenFieldIds: _hidden, ...rest }) => ({ ...rest, ...entry }),
-    ),
+    roleReads: (shop.roleReads as Row[]).map((one) => {
+      const rest = { ...one };
+      delete rest.hiddenFieldIds;
+      return { ...rest, ...entry };
+    }),
   };
 };
 
