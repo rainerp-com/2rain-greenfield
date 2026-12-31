@@ -221,7 +221,7 @@ export function billsPaidSentence(
     `${moves} on ${type} is refused until ${what} is paid.`,
     amount
       ? amountCounts(amount, type)
-      : `What counts is every issued bill that a button or a price rule made from the record or its lines, whole, also where it bills other records too. A bill in draft, or none at all, is not enough. A payment that was taken back does not count, a credit note lowers what has to be paid, and nothing is converted from another currency.`,
+      : `What counts is every issued bill that a button or a price rule made from the record or its lines, whole, also where it bills other records too. A bill in draft, or none at all, is not enough. A payment that was taken back does not count, a credit note or a write-off lowers what has to be paid and is no payment, and nothing is converted from another currency.`,
     ...(counted.length
       ? [
           `Money held for the record as ${joined(counted, 'and')} counts as paid.`,

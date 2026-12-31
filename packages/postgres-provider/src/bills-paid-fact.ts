@@ -91,7 +91,7 @@ export interface Bill {
   readonly currency: string;
   readonly total: bigint;
   readonly owes: bigint;
-  /** What credit notes that are used on it took off. */
+  /** What credits of its lines that are used on it took off. */
   readonly credited: bigint;
   /** What money that came in paid on it; a write-off and a credit note are none. */
   readonly received: bigint;
@@ -102,10 +102,10 @@ export interface Bill {
   readonly customer: string | null;
   readonly lines: OpenItemTypeBinding['lines'];
 }
-/** What a bill comes to and what was paid on it: a bill that a credit took back
- * is not owed, and was not paid either. */
-export const billedOn = (one: Bill): bigint => one.total - one.credited;
-export const paidOn = (one: Bill): bigint => billedOn(one) - one.owes;
+/** What a bill comes to and what was paid on it: what any credit note or a
+ * write-off took off is not owed any more, and was not paid either. */
+const billedOn = (one: Bill): bigint => one.total - one.credited - one.loose;
+const paidOn = (one: Bill): bigint => billedOn(one) - one.owes;
 
 /** The bills of the record, and what is held for it: by kind, then currency. */
 export async function readPaid(
