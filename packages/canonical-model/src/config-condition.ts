@@ -34,6 +34,8 @@ export interface ValueDomain {
   readonly answers?: readonly string[];
   /** The most letters it can have. */
   readonly longest?: number;
+  /** The digits its box takes, and how many of them stand behind the point. */
+  readonly digits?: { readonly precision: number; readonly scale: number };
   /** All a program may put there (`code-ring.ts`). */
   readonly stated?: StatedAnswer;
   /** It is exactly this, one of the cases that were listed for it. */
@@ -238,9 +240,14 @@ function allCases(leaf: Leaf, domain: ValueDomain): ResolvedOperand[] | null {
         filled({ kind, value: false }),
       ];
     case 'text': {
-      const known = literals.map((one) => String(one.value));
-      let other = 'another text';
-      while (known.includes(other)) other += '.';
+      const longest = domain.longest ?? 4_001;
+      const known = literals
+        .map((one) => String(one.value))
+        .filter((one) => one.length <= longest);
+      const other = ['another text', ...'abcdefghijklmnopqrstuvwxyz'].find(
+        (one) => one.length <= longest && !known.includes(one),
+      );
+      if (other === undefined) return null;
       return [
         ...cases,
         ...[...known, other].map((value) => filled({ kind, value })),
@@ -276,15 +283,31 @@ function allCases(leaf: Leaf, domain: ValueDomain): ResolvedOperand[] | null {
         )
       )
         return null;
-      const scale = Math.max(...typed.map((one) => one.scale));
+      const finest = Math.max(...typed.map((one) => one.scale));
+      // What the box cannot say is no case of it: one step is a step of the box.
+      const { digits } = domain;
+      const scale = digits?.scale ?? finest;
+      const most = digits ? 10n ** BigInt(digits.precision) : undefined;
       const all = new Set<bigint>();
       for (const one of typed) {
         const [whole = '0', fraction = ''] = one.value
           .replace('-', '')
           .split('.');
-        const size = BigInt(whole + fraction.padEnd(scale, '0'));
+        const size = BigInt(
+          whole + fraction.slice(0, scale).padEnd(scale, '0'),
+        );
         const value = one.value.startsWith('-') ? -size : size;
-        for (const by of [-1n, 0n, 1n]) all.add(value + by);
+        for (const by of [-1n, 0n, 1n]) {
+          const at = value + by;
+          // Past its end the largest stands for all the box takes on that side.
+          all.add(
+            most !== undefined && at >= most
+              ? most - 1n
+              : most !== undefined && at <= -most
+                ? 1n - most
+                : at,
+          );
+        }
       }
       const text = (value: bigint) => {
         const size = String(value < 0n ? -value : value).padStart(

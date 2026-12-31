@@ -37,6 +37,7 @@ import {
   openComposedApplicationRuntime,
   readCompiledApplication,
 } from './composition-root.js';
+import { refusalWords } from '../../web/src/refusal-words.js';
 
 // TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
 refuseStaleNodeZoneData();
@@ -114,6 +115,7 @@ try {
     companyId: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
     businessCalendar: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     approve: approveAtTerminal,
+    refusalWords,
     immediateEdits: firstPartyImmediateEdits(),
   });
   const model = anthropicModel({

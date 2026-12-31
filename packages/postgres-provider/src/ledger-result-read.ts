@@ -406,6 +406,10 @@ export function resultTables(
       {
         pairs: true,
         label: `Income statement by ${kind.label}, ${meta.from} to ${meta.through}`,
+        figures: {
+          columns: [...columns, 'whole'].map((_, at) => 4 + at),
+          currency: 0,
+        },
         columns: [
           'Currency',
           'Type',
@@ -441,6 +445,7 @@ export function resultEntryTables(
         pairs: true,
         paged: true,
         label: `Entries of “${column}”`,
+        figures: { columns: [5, 6], currency, record: 4 },
         columns: [
           'Accounting date',
           'Entry number',

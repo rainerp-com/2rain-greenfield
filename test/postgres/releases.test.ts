@@ -1977,8 +1977,10 @@ test('immutable release persistence verifies bytes, identities, links, RLS, and 
               });
               const policyCommands = await admin.query<{
                 command: string;
+                of_programs: string | null;
               }>(`
-              SELECT cmd AS command
+              SELECT cmd AS command,
+                     CASE WHEN roles = '{north_star_program}' THEN tablename END AS of_programs
                 FROM pg_catalog.pg_policies
                WHERE schemaname = 'platform'
                  AND tablename IN (
@@ -1991,7 +1993,9 @@ test('immutable release persistence verifies bytes, identities, links, RLS, and 
                ORDER BY tablename, policyname
             `);
               assert.deepEqual(
-                policyCommands.rows.map(({ command }) => command),
+                policyCommands.rows
+                  .filter(({ of_programs }) => of_programs === null)
+                  .map(({ command }) => command),
                 [
                   'INSERT',
                   'SELECT',
@@ -2003,6 +2007,21 @@ test('immutable release persistence verifies bytes, identities, links, RLS, and 
                   'SELECT',
                   'INSERT',
                   'SELECT',
+                ],
+              );
+              // DOOR-1: the login that answers a company's programs reads the design
+              // of its live call, and none of the artifacts themselves.
+              assert.deepEqual(
+                policyCommands.rows
+                  .flatMap(({ command, of_programs }) =>
+                    of_programs ? [`${command} ${of_programs}`] : [],
+                  )
+                  .sort(),
+                [
+                  'SELECT app_package_revisions',
+                  'SELECT tenant_release_chunk_links',
+                  'SELECT tenant_release_projection_links',
+                  'SELECT tenant_releases',
                 ],
               );
 

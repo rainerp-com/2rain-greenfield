@@ -557,7 +557,7 @@
     {
       "name": "mt-open-in-database",
       "claim": "The same, closed by the database.",
-      "file": "db/migrations/0458_first_guess.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "('saveListView','$.**.link'),\n      ('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "replacement": "('saveListView','$.**.link')",
       "test": {

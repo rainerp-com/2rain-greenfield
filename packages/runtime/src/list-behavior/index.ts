@@ -420,9 +420,10 @@ export interface SharedListCoverage {
   readonly unread?: readonly string[];
   /** EXPLAIN-1: and those whose engine keeps nothing in this company yet. */
   readonly notYet?: readonly string[];
-  /** What waits for this person on records they may not open: how many, in the
-   * words of the source, and nothing else. It is part of no count and no sum.
-   * LOT-TRACE-1: or what a source that answers typed words says of its answer. */
+  /** What is no row here, as a sentence, and part of no count and no sum: how many
+   * wait for this person on records they may not open, in the words of the source
+   * and nothing else; that only the newest of too many are here; or (LOT-TRACE-1)
+   * what a source that answers typed words says of its answer. */
   readonly untold?: string;
   /** The rows go back only so far: always said beside them. */
   readonly reaches?: { readonly days: number; readonly since: string };

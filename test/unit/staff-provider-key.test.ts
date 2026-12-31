@@ -8,6 +8,7 @@ import {
 import {
   SERVICE_DATABASE_SETTINGS,
   serviceEnvironment,
+  SERVICES_ALONE,
   SHARED_ACCOUNT_ACCEPTANCE,
   type StaffService,
 } from '../../apps/api/src/staff-services.js';
@@ -21,18 +22,22 @@ const KEYS = {
   CLUADE_API_KEY: 'made-up-file-key',
   NORTH_STAR_AGENT_KEY_FILE: '/made/up/key-file',
 };
-const services = Object.keys(SERVICE_DATABASE_SETTINGS) as StaffService[];
+const all = Object.keys(SERVICE_DATABASE_SETTINGS) as StaffService[];
 
 test('the key of the AI provider is given to the ERP service and to no other', () => {
-  const all = { ...KEYS, STAFF_TENANT_ID: 'tenant', PATH: '/bin' };
-  for (const service of services) {
-    const child = serviceEnvironment(service, all);
+  const given = { ...KEYS, STAFF_TENANT_ID: 'tenant', PATH: '/bin' };
+  for (const service of all) {
+    const child = serviceEnvironment(service, given);
     assert.deepEqual(
       Object.keys(child).filter((key) => Object.hasOwn(KEYS, key)),
       service === 'erp' ? Object.keys(KEYS) : [],
       `${service} was given the wrong provider settings`,
     );
-    assert.equal(child.STAFF_TENANT_ID, 'tenant');
+    // OUTSIDE-1: the site is told what it names itself, and no realm.
+    assert.equal(
+      child.STAFF_TENANT_ID,
+      service === 'site' ? undefined : 'tenant',
+    );
   }
   // A provider nobody named yet is withheld too.
   assert.ok(isProviderSetting('SOME_NEW_PROVIDER_API_KEY'));
@@ -57,14 +62,16 @@ const probe =
   );
 
 test('the running services: only the ERP process is started with the key, and none keeps it in its environment', async () => {
-  // CODE-ROOM-1: the room shares an account with no other, so it runs by itself.
+  // CODE-ROOM-1, OUTSIDE-1: each that runs beside no other is started by itself.
   await Promise.all(
-    [services.filter((one) => one !== 'room'), ['room'] as const].map(
-      holdsNoKey,
-    ),
+    [
+      all.filter((one) => !SERVICES_ALONE[one]),
+      ...all.filter((one) => SERVICES_ALONE[one]).map((one) => [one]),
+    ].map(started),
   );
 });
-async function holdsNoKey(services: readonly StaffService[]) {
+
+async function started(services: readonly StaffService[]) {
   const child = spawn(
     process.execPath,
     [

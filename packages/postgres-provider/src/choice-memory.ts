@@ -26,8 +26,7 @@ import {
 } from '../../canonical-model/src/starting-value.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
-  agentDelegationOf,
-  standingAuthorityOf,
+  whoActs,
   type TrustedRequestContext,
 } from '../../runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -414,13 +413,12 @@ export const writerOf = (
   context: TrustedRequestContext,
   channel: TrustedInvocationChannel | null,
 ): Writer => {
-  const agent = agentDelegationOf(context);
+  const who = whoActs(context);
   return channel !== null &&
     !NO_PERSON.includes(channel) &&
-    !agent &&
-    !standingAuthorityOf(context)
+    who.kind === 'person'
     ? 'person'
-    : agent?.approvingHumanId
+    : who.kind === 'aiEmployee' && who.claim.approvingHumanId
       ? 'checked'
       : 'program';
 };

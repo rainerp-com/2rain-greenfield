@@ -469,6 +469,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'rounding=awayFromZero',
       'rounding=towardZero',
     ],
+    // OUTSIDE-1-B1: a page that asks an engine a question (“Try it”).
+    declareFirstPage: ['asks'],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],
@@ -523,6 +525,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   roleMonthClose the tick by which it closes the books of its own company
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
+ * and DOOR-1 (migration 0469), another of them, with its own as well:
+ *   roleForApps    a role is for an app that reads lists of the company
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -533,6 +537,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and OUTSIDE-1, no part of a design, asked by the door itself (migration
  * `outside_door`): without it no page of a company opens to anybody outside:
  *   outsideDoor    an owner may open pages for people outside with a passkey
+ * and beside it, asked at each question of a guest (migration `outside_guest`):
+ *   outsideBasket  people outside may keep records of those pages in a basket
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
@@ -559,6 +565,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'roleMonthClose',
   'rolePartiesAdd',
   'roleSends',
+  'roleForApps',
   'lotExpiry',
   'pickList',
   'directDelivery',
@@ -566,6 +573,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'takeOffFiles',
   'stockHold',
   'outsideDoor',
+  'outsideBasket',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -579,6 +587,9 @@ export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
     addParties: 'rolePartiesAdd',
     closeMonth: 'roleMonthClose',
     holdStock: 'stockHold',
+    app: 'roleForApps',
+    appAlone: 'roleForApps',
+    appShared: 'roleForApps',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
@@ -736,6 +747,8 @@ const onNoForm = (change: unknown): boolean => {
             'late',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+        // OUTSIDE-1-B1: a page that asks an engine a question.
+        (one.kind === 'declareFirstPage' && carries(one, 'asks')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
         // OUTSIDE-1-A5: what is closed for good is so inside a set as well.

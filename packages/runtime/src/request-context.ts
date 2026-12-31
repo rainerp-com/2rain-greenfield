@@ -21,7 +21,7 @@ export interface TrustedRequestContext extends AuthenticatedIdentity {
  * AI-EMPLOYEE-S1: the request acts as an AI employee (the identity's principal)
  * for the person who asked, under one issuance in one company. Only a host
  * authenticate function returns it; the context it marks keeps its four
- * fields, and the claim is read back with `agentDelegationOf`.
+ * fields, and the claim is read back with `whoActs`.
  */
 export interface AgentDelegationClaim {
   readonly issuanceId: string;
@@ -36,7 +36,7 @@ export interface AgentDelegationClaim {
  * principal (a robot, or an AI employee running a routine) acts for the holder
  * of one standing authority, in one company, while the work it was given is
  * leased to it. There is no approving person to name, ever. Only a host
- * authenticate function returns it; it is read back with `standingAuthorityOf`.
+ * authenticate function returns it; it is read back with `whoActs`.
  */
 export interface StandingAuthorityClaim {
   readonly authorityId: string;
@@ -49,10 +49,26 @@ export interface StandingAuthorityClaim {
   readonly executor: 'robot' | 'aiEmployee';
 }
 
+/**
+ * DOOR-1: the request is one call of a program of the company (the identity's
+ * principal), which came through the door for programs. The database gave the
+ * handle to the process that took the call and to nobody else; it is shown
+ * again at the start of every transaction. There is no person in it.
+ */
+export interface ProgramCallClaim {
+  readonly connectionId: string;
+  readonly companyId: string;
+  /** Known only to the process that took the call. Never logged or answered. */
+  readonly handle: string;
+  /** SHA-256 of what was asked, in hex: the handle is good for that alone. */
+  readonly requestDigest: string;
+}
+
 export type AuthenticateRequest = (request: UntrustedRequestInput) => Promise<
   | (AuthenticatedIdentity & {
       readonly agent?: AgentDelegationClaim;
       readonly standing?: StandingAuthorityClaim;
+      readonly program?: ProgramCallClaim;
     })
   | null
 >;
@@ -72,6 +88,7 @@ export class UntrustedIdentityInputError extends Error {
 const issuedContexts = new WeakSet<object>();
 const agentDelegations = new WeakMap<object, AgentDelegationClaim>();
 const standingAuthorities = new WeakMap<object, StandingAuthorityClaim>();
+const programCalls = new WeakMap<object, ProgramCallClaim>();
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const forbiddenArgumentNames = new Set([
@@ -110,16 +127,17 @@ export class AuthenticatedRequestEntryAdapter {
         'authenticated request identity is required',
       );
     }
-    const { agent, standing, ...principal } = identity;
+    const { agent, standing, program, ...principal } = identity;
     validateAuthenticatedIdentity(principal);
-    if (agent && standing)
+    if ([agent, standing, program].filter(Boolean).length > 1)
       throw new InvalidAuthenticatedIdentityError(
-        'a request acts for a person who asked or under a standing authority, never both',
+        'a request acts for a person who asked, under a standing authority or as a program, never two of them',
       );
     const delegation = agent ? validatedAgentClaim(agent, principal) : null;
     const authority = standing
       ? validatedStandingClaim(standing, principal)
       : null;
+    const call = program ? validatedProgramClaim(program) : null;
 
     const context: TrustedRequestContext = Object.freeze({
       environmentId: principal.environmentId,
@@ -130,6 +148,7 @@ export class AuthenticatedRequestEntryAdapter {
     issuedContexts.add(context);
     if (delegation) agentDelegations.set(context, delegation);
     if (authority) standingAuthorities.set(context, authority);
+    if (call) programCalls.set(context, call);
     return context;
   }
 }
@@ -149,25 +168,76 @@ export function assertTrustedRequestContext(
 }
 
 /**
- * The AI-employee delegation an issued context acts under, or null when the
- * context is a person's (or any other principal acting as itself).
+ * DOOR-1: the one closed answer to "who acts". Every place that treats anybody
+ * other than a person differently asks this and answers for all of them, so that
+ * a fifth kind does not compile until each place has ruled on it. Nothing else
+ * reads a claim back (`test/architecture/who-acts.test.ts`).
+ *
+ * A workflow's own run is no kind of its own here: it acts as the principal of
+ * its workflow, through a gateway of its own, and the database knows it.
  */
-export function agentDelegationOf(
-  context: TrustedRequestContext,
-): AgentDelegationClaim | null {
+export type WhoActs =
+  | { readonly kind: 'person' }
+  | { readonly kind: 'aiEmployee'; readonly claim: AgentDelegationClaim }
+  | { readonly kind: 'scheduledRun'; readonly claim: StandingAuthorityClaim }
+  | { readonly kind: 'program'; readonly claim: ProgramCallClaim };
+
+export function whoActs(context: TrustedRequestContext): WhoActs {
   assertTrustedRequestContext(context);
-  return agentDelegations.get(context) ?? null;
+  const agent = agentDelegations.get(context);
+  if (agent) return { kind: 'aiEmployee', claim: agent };
+  const standing = standingAuthorities.get(context);
+  if (standing) return { kind: 'scheduledRun', claim: standing };
+  const program = programCalls.get(context);
+  if (program) return { kind: 'program', claim: program };
+  return { kind: 'person' };
 }
 
-/**
- * SCHED-3A: the standing authority an issued context acts under, or null when
- * a person is present (or asked). A check that wants a person refuses on it.
- */
-export function standingAuthorityOf(
+/** One ruling for each kind of actor; a missing one does not compile. */
+export interface ActorRulings<T> {
+  readonly person: () => T;
+  readonly aiEmployee: (claim: AgentDelegationClaim) => T;
+  readonly scheduledRun: (claim: StandingAuthorityClaim) => T;
+  readonly program: (claim: ProgramCallClaim) => T;
+}
+
+export function ruleByActor<T>(
   context: TrustedRequestContext,
-): StandingAuthorityClaim | null {
-  assertTrustedRequestContext(context);
-  return standingAuthorities.get(context) ?? null;
+  rulings: ActorRulings<T>,
+): T {
+  const who = whoActs(context);
+  switch (who.kind) {
+    case 'person':
+      return rulings.person();
+    case 'aiEmployee':
+      return rulings.aiEmployee(who.claim);
+    case 'scheduledRun':
+      return rulings.scheduledRun(who.claim);
+    case 'program':
+      return rulings.program(who.claim);
+  }
+}
+
+function validatedProgramClaim(program: ProgramCallClaim): ProgramCallClaim {
+  const claim = Object.freeze({
+    connectionId: program.connectionId,
+    companyId: program.companyId,
+    handle: program.handle,
+    requestDigest: program.requestDigest,
+  });
+  for (const [name, value] of Object.entries(claim))
+    if (
+      typeof value !== 'string' ||
+      !(
+        name === 'handle' || name === 'requestDigest'
+          ? /^[0-9a-f]{64}$/u
+          : uuidPattern
+      ).test(value)
+    )
+      throw new InvalidAuthenticatedIdentityError(
+        `program call ${name} is malformed`,
+      );
+  return claim;
 }
 
 function validatedStandingClaim(

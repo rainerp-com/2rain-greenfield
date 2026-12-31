@@ -540,14 +540,18 @@ test('q1 required sum executes through the real gateway with typed parameters an
         forced: boolean;
         outside_commands: string[];
         policy_commands: string[];
+        program_commands: string[];
       }>(
         `SELECT c.relforcerowsecurity AS forced,
                 array_agg(p.cmd ORDER BY p.cmd)
-                  FILTER (WHERE NOT 'north_star_outside_reader' = ANY (p.roles))
+                  FILTER (WHERE NOT p.roles && '{north_star_outside_reader,north_star_program}'::name[])
                   AS policy_commands,
                 array_agg(p.cmd ORDER BY p.cmd)
                   FILTER (WHERE p.roles = '{north_star_outside_reader}')
-                  AS outside_commands
+                  AS outside_commands,
+                array_agg(p.cmd ORDER BY p.cmd)
+                  FILTER (WHERE p.roles = '{north_star_program}')
+                  AS program_commands
            FROM pg_catalog.pg_class AS c
            JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
            LEFT JOIN pg_catalog.pg_policies AS p
@@ -556,8 +560,9 @@ test('q1 required sum executes through the real gateway with typed parameters an
           GROUP BY c.relforcerowsecurity`,
         [party.physicalTableName],
       );
-      // The reader of the pages for people outside (0409) has one policy of its
-      // own on each record table, to read and nothing else.
+      // The reader of the pages for people outside (0409) and the login of the
+      // apps (0469) have one policy each of their own on every record table, to
+      // read and nothing else.
       assert.deepEqual(rls.rows, [
         {
           forced: true,
@@ -565,6 +570,7 @@ test('q1 required sum executes through the real gateway with typed parameters an
           policy_commands: [
             ...runtime.storage.rlsGrantTemplate.policyCommands,
           ].sort(),
+          program_commands: ['SELECT'],
         },
       ]);
 

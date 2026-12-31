@@ -11,7 +11,7 @@ import test from 'node:test';
  * contact itself, by a link or by its stored id, and is asked. Who was let in for
  * a customer (`outside_accesses`) hangs on the account of a contact of that
  * customer, and that is asked. */
-const HANGS_ON_A_RECORD = `address_geocodes agent_trail agent_trail_ties bank_account_holders bank_line_papers bill_clearing_claims booking_owner_cursors booking_resources
+const HANGS_ON_A_RECORD = `address_geocodes agent_trail agent_trail_ties bank_account_holders bank_line_papers bill_clearing_claims booking_owner_cursors booking_resources connection_acts
   contact_access_events contact_decisions contact_enrollments contact_grants cost_hours cost_plans cost_waits custody_events daily_items
   docgen_raised_records document_match_evaluations document_tax_assessments file_readings fixed_assets inventory_document_grants
   intercompany_bills inventory_movement_facts ledger_entries ledger_journal_repeat_drafts ledger_journal_repeats ledger_recognition_credits

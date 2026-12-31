@@ -215,6 +215,7 @@ export async function hireInvoices({
 export async function withoutInvoices<T>(
   { pool }: Pick<Hires, 'pool'>,
   ask: () => Promise<T>,
+  invoice = 'custom_hire_invoice',
 ): Promise<readonly [T, T]> {
   const without = async (permission: string) => {
     const change = async (to: string) =>
@@ -233,7 +234,7 @@ export async function withoutInvoices<T>(
     }
   };
   return [
-    await without('custom_hire_invoice_read'),
-    await without('custom_hire_invoice_lines_read'),
+    await without(`${invoice}_read`),
+    await without(`${invoice}_lines_read`),
   ];
 }

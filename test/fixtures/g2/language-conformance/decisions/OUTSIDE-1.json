@@ -13,11 +13,18 @@
     "authoredLanguage:$.outsidePages[].schemaVersion",
     "authoredLanguage:$.outsideViews.$presence",
     "authoredLanguage:$.outsideViews[].audience.kind",
+    "authoredLanguage:$.outsideViews[].basket",
+    "authoredLanguage:$.outsideViews[].basket.$presence",
+    "authoredLanguage:$.outsideViews[].narrowBy.$presence",
     "authoredLanguage:$.outsideViews[].only.$presence",
     "authoredLanguage:$.outsideViews[].only.kind",
+    "authoredLanguage:$.outsideViews[].order.$presence",
+    "authoredLanguage:$.outsideViews[].order.direction",
     "authoredLanguage:$.outsideViews[].parts[].kind",
     "authoredLanguage:$.outsideViews[].parts[].parts[].kind",
     "authoredLanguage:$.outsideViews[].schemaVersion",
+    "authoredLanguage:$.outsideViews[].search",
+    "authoredLanguage:$.outsideViews[].search.$presence",
     "authoredLanguage:$.outsideViews[].stateIds.$presence"
   ]
 }

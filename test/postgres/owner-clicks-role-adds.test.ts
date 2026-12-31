@@ -1,4 +1,4 @@
-// postgres-suite: postgres-915 (estimate 560 s)
+// postgres-suite: postgres-930 (estimate 560 s)
 /**
  * ROLE-SHARED-2, by clicking, in the deployed processes and the real sign-in:
  * the owner lets a counter clerk add customers, on the form as the company

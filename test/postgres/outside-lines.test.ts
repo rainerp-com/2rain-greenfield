@@ -179,13 +179,14 @@ linesTest(
               { kind: 'text', label: 'Place · Name', value: 'Yard' },
             ],
           },
-          // A choice nobody signed is left out, not told.
+          // Of a choice nobody signed only its place is told, not what it is.
           {
             fields: [
               { kind: 'text', label: 'What', value: 'Posts' },
               { label: 'Used machine · Name', notAvailable: true },
               { kind: 'exactDecimal', label: 'Rate', value: null },
               { kind: 'exactDecimal', label: 'Charge', value: null },
+              { kind: 'enum', label: 'Kind' },
               { label: 'Place · Name', notAvailable: true },
             ],
           },
@@ -343,9 +344,9 @@ for (const [where, local, id, label] of [
         const { fields } = (await w.one(door, job))!.lines!.lines[0]!;
         return fields.find((one) => one.label === label);
       };
-      // No value and no word that something was left out.
+      // No value: only that something in this place was left out.
       for (const like of ['shop.north:gate', randomUUID(), machine])
-        assert.equal(await seen(like), undefined, like);
+        assert.deepEqual(await seen(like), { kind: 'text', label }, like);
       for (const text of ['shop north: gate', 'Gate 7'])
         assert.deepEqual(await seen(text), {
           kind: 'text',

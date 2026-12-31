@@ -1,9 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
+  APP_ROLE_GRANT,
   BANK_READ_GRANT,
   COMPANY_PAGE_GRANT,
   OWN_RESULT_GRANT,
+  PROGRAM_PROVIDER,
   SHARED_NAMES_PERMISSION_ID,
   STOCK_COST_UNSEEN_PERMISSION_ID,
   PRESS_TICK_NAMES,
@@ -223,17 +225,21 @@ function lossesOfTicks(
                   ? ROLE_CHOICE_LABELS.makePapers
                   : id.includes(':permission.document_send_')
                     ? ROLE_CHOICE_LABELS.sendPapers
-                    : id.startsWith('northstar.documents:permission.')
+                    : id.startsWith(`${PROGRAM_PROVIDER}:permission.`)
                       ? ROLE_CHOICE_LABELS[
-                          id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                          id === APP_ROLE_GRANT[0] ? 'app' : 'appShared'
                         ]
-                      : id.includes(':permission.document_attach_')
-                        ? ROLE_CHOICE_LABELS.addFiles
-                        : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                              id,
-                            )
-                          ? ROLE_CHOICE_LABELS.reportFigures
-                          : undefined;
+                      : id.startsWith('northstar.documents:permission.')
+                        ? ROLE_CHOICE_LABELS[
+                            id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                          ]
+                        : id.includes(':permission.document_attach_')
+                          ? ROLE_CHOICE_LABELS.addFiles
+                          : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                                id,
+                              )
+                            ? ROLE_CHOICE_LABELS.reportFigures
+                            : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }

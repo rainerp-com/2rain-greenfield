@@ -4526,7 +4526,12 @@ export class PostgresCustomizationService {
                 )
               ).rows[0]?.held
             )
-              throw roleNotDelegable(change.role.choices.join(', '));
+              throw change.role.choices.includes('app')
+                ? new CustomizationServiceRefusal(
+                    'CUSTOMIZE_ROLE_NOT_DELEGABLE',
+                    'Only the owner can make or change a role for an app.',
+                  )
+                : roleNotDelegable(change.role.choices.join(', '));
           }
           // LABOUR-COST-1 (owner ruling 3): only a person who holds the
           // permissions an unmark opens may author it (the signed terms

@@ -378,6 +378,8 @@ test(
               approve: () => Promise.resolve(false),
               // As the kept runs, in a company without a limit on its AI.
               keeper: {
+                chat: 'none',
+                hears: () => Promise.resolve(null),
                 limits: () => Promise.resolve([]),
                 may: () => Promise.resolve({ may: 'do' }),
                 begin: ({ input }) =>

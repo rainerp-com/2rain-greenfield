@@ -15,7 +15,9 @@ import {
   restsOnPage,
   unplacedIn,
   unplacedThings,
+  untriedOf,
 } from '../../packages/canonical-model/src/placed-things.js';
+import { TRAIL_ACTS_SOURCE } from '../../packages/canonical-model/src/ai-trail-names.js';
 import { BANK_LEFT_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
 import { tellsWhatIsDue } from '../../packages/postgres-provider/src/part-clock-due.js';
@@ -148,6 +150,25 @@ test('a list over the lines of the bank stands without the journals its source r
   const alone = unplacedThings(addTo(bare(), list));
   assert.ok(!alone.has(id('operation', 'bookkeeping_bank_match')));
   assert.ok(alone.has(id('operation', 'bookkeeping_bank_deposit')));
+});
+
+test('a list that reads the journals of a company without them has none tried out', () => {
+  for (const source of [BANK_LEFT_SOURCE, TRAIL_ACTS_SOURCE]) {
+    const design = addTo(bare(), readyList(source)(bare()));
+    const closed = unplacedThings(design);
+    assert.ok(!closed.has(id('query', 'bookkeeping_draft_list')), source);
+    assert.ok(closed.has(id('operation', 'bookkeeping_draft_create')), source);
+    const untried = untriedOf(design, closed);
+    // The line needs a journal, and nothing can make one.
+    for (const one of [
+      id('entity', 'bookkeeping_draft'),
+      id('field', 'bookkeeping_draft_currency'),
+      id('entity', 'bookkeeping_draft_line'),
+      id('relation', 'bookkeeping_draft_line_draft'),
+    ])
+      assert.ok(untried.has(one), `${source}: ${one} is tried out`);
+    for (const one of untried) assert.match(one, /[._]bookkeeping_/u);
+  }
 });
 
 test('a page the company made of the journals is its own: it closes nothing, and goes with them', () => {

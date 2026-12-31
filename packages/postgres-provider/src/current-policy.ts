@@ -38,6 +38,7 @@ import {
   pressTickOf,
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
+  programSharedReadPermissionId,
   type PressTick,
   type SharedPressList,
 } from '@north-star/canonical-model';
@@ -45,7 +46,12 @@ import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/fo
 import { ROLE_READS_POLICY_INPUT_KIND } from '../../canonical-model/src/role-reads.js';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
+import type {
+  AgentDelegationClaim,
+  ProgramCallClaim,
+  StandingAuthorityClaim,
+} from '@north-star/runtime';
+import { ruleByActor, whoActs } from '@north-star/runtime';
 
 import {
   POLICY_DECISION_EVIDENCE_VERSION,
@@ -220,6 +226,17 @@ const recordMarkOf = (
   binding.action === 'read' && binding.scopeMode !== 'membershipOnly'
     ? sharedRecordPermissionId(binding.resourceId)
     : null;
+
+/** DOOR-1: a program's own mark for the type, in the place of a person's. */
+const recordMarkFor = (
+  binding: CurrentPolicyPermissionBinding,
+  program: boolean,
+): string | null =>
+  !program
+    ? recordMarkOf(binding)
+    : binding.action === 'read' && binding.scopeMode !== 'membershipOnly'
+      ? programSharedReadPermissionId(binding.resourceId)
+      : null;
 
 /**
  * ROLE-SHARED-1: the press or the company page this decision is about, when a
@@ -407,15 +424,32 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       isRecord(input) && typeof input.operationId === 'string'
         ? this.#operations.get(input.operationId)
         : undefined;
-    const asked = tickAsked(input, binding, this.pressList, operation);
     const { deny: missingOperation, excluded } = roleNarrowingOf(
       operation,
       this.#restrictedPermissions.has(request.permissionId),
       request.permissionId,
     );
-    const agent = agentDelegationOf(context);
-    // SCHED-3A: work with nobody present is decided live too, every time.
-    const standing = standingAuthorityOf(context);
+    // DOOR-1: ruled for every kind of actor. SCHED-3A: work with nobody present
+    // is decided live too, every time. A program is held to its own role, in
+    // its one company, by the same reads as a person.
+    const nobody = { agent: null, standing: null, program: null };
+    const { agent, standing, program } = ruleByActor<{
+      readonly agent: AgentDelegationClaim | null;
+      readonly standing: StandingAuthorityClaim | null;
+      readonly program: ProgramCallClaim | null;
+    }>(context, {
+      person: () => nobody,
+      aiEmployee: (claim) => ({ ...nobody, agent: claim }),
+      scheduledRun: (claim) => ({ ...nobody, standing: claim }),
+      program: (claim) => ({ ...nobody, program: claim }),
+    });
+    // The ticks of a person's role (a name, a press) open nothing for a program.
+    const asked = program
+      ? null
+      : tickAsked(input, binding, this.pressList, operation);
+    const recordMark = binding
+      ? recordMarkFor(binding, program !== null)
+      : null;
     const reusable =
       !agent && !standing && reusableReadDecision(request.decisionInput);
     // BATCH-249G (ruling on S1): a decision taken before its invocation's
@@ -523,6 +557,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               ),
               binding,
               held.policyVersion,
+              recordMark,
               asked?.marks,
             ),
           }
@@ -576,7 +611,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               binding.resourceId,
               SHARED_NAMES_PERMISSION_ID,
               SHARED_NAMES_RESOURCE_ID,
-              recordMarkOf(binding),
+              recordMark,
               (asked?.marks ?? []).map(([id]) => id),
               (asked?.marks ?? []).map(([, resource]) => resource),
             ],
@@ -775,6 +810,68 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           ),
         });
       }
+      if (program) {
+        // DOOR-1: a program's role holds in its one company. The database lets
+        // no membership of a program name none or another; one that does counts
+        // for nothing here either. DOOR-2: of acts its role holds only those that
+        // the design lets an app do alone (0404), always for its own company.
+        const company = program.companyId.toLowerCase();
+        const own =
+          memberships.length > 0 && memberships.every((id) => id === company);
+        const ofCompanies =
+          binding.resourceId === COMPANY_LIST_QUERY.sourceEntityId;
+        const companyList =
+          ofCompanies &&
+          binding.permissionId === COMPANY_LIST_QUERY.permissionId &&
+          binding.action === 'read' &&
+          isRecord(input) &&
+          input.kind === COMPANY_LIST_QUERY.policyInputKind &&
+          input.queryId === COMPANY_LIST_QUERY.queryId;
+        if (companyList)
+          return Object.freeze({
+            decision: own ? ('ALLOW' as const) : ('DENY' as const),
+            decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+            policyVersion: version,
+            companyListLegalEntityIds: Object.freeze(own ? [company] : []),
+          });
+        // A type every company shares, by the mark for exactly this type and
+        // the read itself. A type one company owns is refused by its storage
+        // when no company is named, whatever is marked (as for scheduled work).
+        const sharedRead =
+          scope.legalEntityIds.length === 0 &&
+          isRecord(input) &&
+          input.kind !== 'semanticOperationEligibilityPolicyInput' &&
+          reusableReadDecision(input) &&
+          !ofCompanies &&
+          result.rows.some(
+            (row) =>
+              row.record_mark === true &&
+              row.grant_role_id !== null &&
+              row.legal_entity_id?.toLowerCase() === company &&
+              // Both in one role: two roles never add up to it.
+              granted.some((read) => read.grant_role_id === row.grant_role_id),
+          );
+        const allowed =
+          own &&
+          (binding.scopeMode === 'membershipOnly'
+            ? binding.permissionId === QUERY_BOUNDARY_PERMISSION_ID ||
+              binding.permissionId === OPERATION_BOUNDARY_PERMISSION_ID
+            : binding.action !== 'read'
+              ? scope.legalEntityIds.length > 0 &&
+                scope.legalEntityIds.every((id) => id.toLowerCase() === company)
+              : scope.legalEntityIds.length === 0
+                ? sharedRead
+                : scope.legalEntityIds.every(
+                    (id) => id.toLowerCase() === company,
+                  ));
+        return Object.freeze({
+          decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
+          decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+          policyVersion: version,
+          ...(allowed ? {} : heldIn(own ? [company] : [])),
+          ...rolesIn(granted),
+        });
+      }
       const global = memberships.includes(null);
       // Only the company list can turn scoped grants into a row restriction.
       // Use the grant rows that passed all live policy checks above.
@@ -833,7 +930,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         );
       // ROLE-CHOICES-1: still a refusal, for a tick of exactly this type held
       // in a live role; where a company is named, held in that company.
-      const markId = recordMarkOf(binding);
+      const markId = recordMark;
       const sharedRecord =
         !allowed &&
         markId !== null &&
@@ -919,6 +1016,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             live.grants,
             binding,
             live.epoch,
+            recordMark,
             asked?.marks,
           ),
         },
@@ -1062,7 +1160,9 @@ export class PostgresSemanticQueryDenialRecorder implements SemanticQueryDenialR
       Object.freeze({
         actionId: request.queryId,
         causationId: null,
-        channel: this.channel,
+        // DOOR-1: whatever the composition says, a program came by the door.
+        channel:
+          whoActs(request.context).kind === 'program' ? 'API' : this.channel,
         correlationId: randomUUID(),
         failureCode: 'SEMANTIC_QUERY_POLICY_DENIED',
         invocationId: randomUUID(),
@@ -1293,6 +1393,7 @@ function snapshotGrantRows(
   grants: readonly PrincipalGrant[],
   binding: CurrentPolicyPermissionBinding,
   snapshotPolicyVersion: string,
+  recordMark: string | null,
   marks: readonly (readonly [string, string])[] = [],
 ): {
   grant_role_id: string | null;
@@ -1303,7 +1404,6 @@ function snapshotGrantRows(
   record_mark?: boolean;
   press_mark?: boolean;
 }[] {
-  const recordMark = recordMarkOf(binding);
   const isPress = (grant: PrincipalGrant) =>
     marks.some(
       ([id, resource]) =>

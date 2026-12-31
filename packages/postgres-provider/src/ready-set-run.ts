@@ -19,7 +19,7 @@ import {
   canonicalize,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
-import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
+import { whoActs } from '@north-star/runtime';
 import {
   actsForSets,
   againOf,
@@ -1068,11 +1068,9 @@ export function createReadySetGateway(options: {
     state: 'takenBack',
   });
 
-  /** Only a person who is here says yes. */
-  const personHere = (view: RequestRuntimeView) => {
-    const context = trustedContextForRequestRuntimeView(view);
-    return !agentDelegationOf(context) && !standingAuthorityOf(context);
-  };
+  /** Only a person who is here says yes: no AI employee, no clock, no app. */
+  const personHere = (view: RequestRuntimeView) =>
+    whoActs(trustedContextForRequestRuntimeView(view)).kind === 'person';
 
   const gateway: ReadySetGateway = {
     async today(view, company) {

@@ -1,6 +1,7 @@
 import { asksOfPress } from '../ready-before.js';
 import {
   assertTrustedRequestContext,
+  whoActs,
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
@@ -35,6 +36,7 @@ import {
   BusinessWriteFenceError,
   holdBusinessWriteFence,
 } from '../write-fence.js';
+import { appActAsks, appActTooMany } from '../runtime-logins.js';
 import { assertTrustedActorEnvelope } from './trusted-actor-envelope.js';
 
 /** Trust services built by `forReleaseVerification` only (ruling A6). */
@@ -227,7 +229,9 @@ export class PostgresTrustService {
   ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
-    const fenced = !VERIFIER_TRUST_SERVICES.has(this);
+    // DOOR-2: an app's act holds the generation itself, when it is opened.
+    const ofApp = whoActs(context).kind === 'program';
+    const fenced = !ofApp && !VERIFIER_TRUST_SERVICES.has(this);
     return withIdempotentRecordWrite(this.pool, context, async (client) => {
       // WRITE-FENCE-1 fix round F2 (the one lock order, design note): a
       // stock-affecting capability takes the canonical stock serializer before
@@ -237,11 +241,9 @@ export class PostgresTrustService {
       // and template locks stay after the fence (`lockAfterFence`).
       await serializeBeforeRequestKey?.(client);
       await lockIdempotencyBinding(client, context, binding);
-      const existing = await findIdempotencyReceipt<TMutationResult>(
-        client,
-        context,
-        binding,
-      );
+      const existing = await (
+        ofApp ? firstAnswerToApp : findIdempotencyReceipt
+      )<TMutationResult>(client, context, binding);
       if (existing) {
         // A stored receipt is no fresh write: it is authorized, then returned,
         // and needs no fence (ruling A3/A7).
@@ -273,6 +275,8 @@ export class PostgresTrustService {
           recordedAt: existing.recorded_at.toISOString(),
         });
       }
+      if (ofApp && !(await openActOfApp(client, binding)))
+        throw new BusinessWriteFenceError(binding.actionId);
       // WRITE-FENCE-1: a miss is a fresh write. It holds its admitting
       // generation before any allocation, owner, template or record row lock
       // (pointer before policy epoch before record), so a swap waits for it
@@ -305,6 +309,16 @@ export class PostgresTrustService {
       const eventPayload = redactEvidenceMetadata(
         attempted.command.event.payload,
       );
+      if (ofApp)
+        return closeActOfApp(
+          client,
+          context,
+          actorEnvelope,
+          binding,
+          attempted,
+          prepared,
+          changes,
+        );
       const receipt = await persistAcceptedEvidence(
         client,
         context,
@@ -420,6 +434,101 @@ export class PostgresTrustService {
       });
     });
   }
+}
+
+/**
+ * DOOR-2: the same three steps for an app. Its login writes nothing but its
+ * trail row: the functions of 0404 open the act, write the record and its
+ * history, and undo all of it where one of them is missing at the commit.
+ */
+async function firstAnswerToApp<TMutationResult>(
+  client: PoolClient,
+  _context: TrustedRequestContext,
+  binding: IdempotentMutationBinding,
+): Promise<RecordedIdempotencyRow<TMutationResult> | null> {
+  const { rows } = await client.query<RecordedIdempotencyRow<TMutationResult>>(
+    'SELECT * FROM platform.program_act_answer($1, $2)',
+    [binding.actionId, binding.idempotencyKey],
+  );
+  return rows[0] ?? null;
+}
+
+async function openActOfApp(
+  client: PoolClient,
+  binding: IdempotentMutationBinding,
+): Promise<boolean> {
+  const { rows } = await client
+    .query<{ opened: boolean }>(
+      'SELECT platform.program_act_open($1, $2, $3, $4, $5) AS opened',
+      [
+        binding.actionId,
+        binding.idempotencyKey,
+        binding.pointerId,
+        binding.releaseId,
+        binding.fence,
+      ],
+    )
+    .catch((error: unknown) => {
+      throw appActAsks(error) ?? appActTooMany(error) ?? error;
+    });
+  return rows[0]?.opened === true;
+}
+
+async function closeActOfApp<TMutationResult>(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  actorEnvelope: TrustedActorEnvelope,
+  binding: IdempotentMutationBinding,
+  attempted: Awaited<ReturnType<IdempotentBusinessMutation<TMutationResult>>>,
+  prepared: PreparedInvocation,
+  changes: readonly PersistedBusinessFieldChange[],
+): Promise<AcceptedMutationReceipt<TMutationResult>> {
+  const { command, mutationResult } = attempted;
+  if (
+    attempted.furtherCommands?.length ||
+    attempted.linkedCommands?.length ||
+    attempted.afterReceipt
+  )
+    throw new TrustEvidenceError(
+      'IDEMPOTENCY_EVIDENCE_BINDING_MISMATCH',
+      'an app does one act on one record',
+    );
+  const invocation = await insertInvocation(
+    client,
+    context,
+    actorColumns(actorEnvelope.actor),
+    prepared,
+    'SUCCEEDED',
+    null,
+    {
+      changeDocumentId: command.change.changeDocumentId,
+      domainEventId: command.event.eventId,
+      outboxId: command.outbox.outboxId,
+    },
+  );
+  await client.query('SELECT platform.program_act_close($1)', [
+    JSON.stringify({
+      invocationId: prepared.invocationId,
+      recordId: command.change.recordId,
+      key: binding.idempotencyKey,
+      inputDigest: binding.inputDigest,
+      changes,
+      result: mutationResult,
+      documentVersion: BUSINESS_CHANGE_DOCUMENT_VERSION,
+      eventVersion: TRUST_DOMAIN_EVENT_VERSION,
+      eventSchema: command.event.eventSchemaVersion,
+      outboxVersion: TRUST_OUTBOX_VERSION,
+    }),
+  ]);
+  return Object.freeze({
+    changeDocumentId: command.change.changeDocumentId,
+    correlationId: prepared.correlationId,
+    domainEventId: command.event.eventId,
+    invocationId: prepared.invocationId,
+    mutationResult,
+    outboxId: command.outbox.outboxId,
+    recordedAt: invocation.recorded_at.toISOString(),
+  });
 }
 
 async function persistAcceptedEvidence<TMutationResult>(

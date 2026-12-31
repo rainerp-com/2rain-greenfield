@@ -292,6 +292,15 @@ test('one list of parts says for whom each is, and keeps its spelling', () => {
       'cards a.b:outside_view.c',
     ],
     [{ kind: 'late' }, 'late'],
+    [
+      {
+        kind: 'try',
+        question: 'a.b:question.c',
+        says: { yes: 'Yes', no: 'No', unsure: 'Ask us' },
+        most: 1,
+      },
+      'try a.b:question.c',
+    ],
   ] as const;
   assert.deepEqual(
     samples.map(([{ kind }]) => kind).sort(),

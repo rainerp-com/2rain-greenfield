@@ -80,6 +80,8 @@ const CHECKED: Readonly<
 
 /** Found by the scan but not product processes; each says why. */
 const EXEMPT: Readonly<Record<string, string>> = {
+  'apps/api/src/site-main.ts':
+    'the public site: converts no time, for its reader gives the hour of the place as it was entered, and a moment is said in UTC',
   'apps/api/src/dev-container-cli.ts':
     'stops or resets the dev database container: converts no time, writes no product row, and is the recovery route',
   'apps/web/scripts/compile-app-release.ts':
@@ -101,7 +103,7 @@ const PART_OF: Readonly<Record<string, string>> = {
   'scripts/start-production.mjs':
     'loads a dist entry, whose source is checked (main.ts, measure-page.ts)',
   'apps/api/src/staff-services.ts':
-    'supervisor module of staff-main.ts; its children are staff-main modes',
+    'supervisor module of staff-main.ts; its children are staff-main modes and the public site',
 };
 
 interface Scripts {

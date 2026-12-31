@@ -1225,14 +1225,40 @@ function executableCommandLines(source: string): string[] {
  * this packet's scope.
  */
 function standsUpContainers(command: string): boolean {
+  const known = answered.get(command);
+  if (known !== undefined) return known;
+  const answer = callsContainers(command);
+  answered.set(command, answer);
+  return answer;
+}
+/** Two tests ask it of every script, and a thousand scripts reach the same
+ * helpers: each command and each file is worked out once. */
+const answered = new Map<string, boolean>();
+const readOnce = new Map<
+  string,
+  { readonly calls: boolean; readonly next: readonly string[] }
+>();
+function sourceFacts(file: string) {
+  const known = readOnce.get(file);
+  if (known) return known;
+  const source = readFileSync(file, 'utf8');
+  const facts = {
+    calls: containerCallPattern.test(stripCommentsAndStrings(source)),
+    next: [...referencedSourceFiles(file, source)],
+  };
+  readOnce.set(file, facts);
+  return facts;
+}
+
+function callsContainers(command: string): boolean {
   const pending = entryFiles(command);
   const seen = new Set<string>(pending);
   while (pending.length > 0) {
     const file = pending.pop();
     if (file === undefined) continue;
-    const source = readFileSync(file, 'utf8');
-    if (containerCallPattern.test(stripCommentsAndStrings(source))) return true;
-    for (const next of referencedSourceFiles(file, source)) {
+    const { calls, next: named } = sourceFacts(file);
+    if (calls) return true;
+    for (const next of named) {
       if (seen.has(next)) continue;
       seen.add(next);
       pending.push(next);

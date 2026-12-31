@@ -55,7 +55,12 @@ export function applyOutsideView(
       patch.ownBy ||
       patch.onlyWhen ||
       patch.stages?.length ||
-      patch.lines?.length
+      patch.lines?.length ||
+      patch.orderBy ||
+      patch.orderDown ||
+      patch.narrowBy?.length ||
+      patch.search ||
+      patch.basket
     )
       return refuse(
         `Choose what “${before.title}” shows, or leave everything empty to take it off.`,
@@ -81,6 +86,8 @@ export function applyOutsideView(
     [patch.stages ?? [], type.stages, 'stage'],
     [patch.ownBy ? [patch.ownBy] : [], type.owners, 'link'],
     [patch.onlyWhen ? [patch.onlyWhen] : [], type.yes, 'yes-or-no field'],
+    [patch.orderBy ? [patch.orderBy] : [], type.fields, 'field to order by'],
+    [patch.narrowBy ?? [], type.fields, 'field to narrow by'],
   ] as const) {
     const unknown = chosen.find((id) => !offered.some((o) => o.id === id));
     if (unknown !== undefined)
@@ -88,6 +95,8 @@ export function applyOutsideView(
     if (new Set(chosen).size !== chosen.length)
       return refuse(`Choose each ${what} once.`);
   }
+  if (patch.orderDown && !patch.orderBy)
+    return refuse('Choose the field the records are ordered by.');
   const linesWith = (id: string | undefined) =>
     type.lines.find((l) => ofLines(l).some((f) => f.id === id));
   const lines = linesWith(chosenLines[0]);
@@ -155,6 +164,15 @@ export function applyOutsideView(
     ],
     ...(patch.stages?.length && { stateIds: [...patch.stages].sort() }),
     ...(patch.onlyWhen && { only: { kind: 'yes', fieldId: patch.onlyWhen } }),
+    ...(patch.orderBy && {
+      order: {
+        fieldId: patch.orderBy,
+        direction: patch.orderDown ? 'descending' : 'ascending',
+      },
+    }),
+    ...(patch.narrowBy?.length && { narrowBy: [...patch.narrowBy].sort() }),
+    ...(patch.search && { search: true }),
+    ...(patch.basket && { basket: true }),
   };
   const said = (one: OutsideView) =>
     JSON.stringify([
@@ -166,6 +184,11 @@ export function applyOutsideView(
       ),
       [...(one.stateIds ?? [])].sort(),
       one.only?.fieldId ?? null,
+      one.order?.fieldId ?? null,
+      one.order?.direction ?? null,
+      [...(one.narrowBy ?? [])].sort(),
+      one.search ?? false,
+      one.basket ?? false,
     ]);
   if (before && said(before) === said(next))
     return refuse(`“${title}” is exactly this already.`);

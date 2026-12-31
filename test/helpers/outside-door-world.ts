@@ -172,20 +172,32 @@ export async function doorWorld(
     (one) => one.legalEntityMaster,
   )!;
   const table = String(company.physicalTableName);
-  const status = String(
-    ((company.legalEntityMaster as Json).fieldColumns as Json).status,
-  );
+  const { status, name } = (company.legalEntityMaster as Json).fieldColumns as {
+    readonly status: string;
+    readonly name: string;
+  };
   await admin.query(
     `CREATE TABLE IF NOT EXISTS north_star_module."${table}" (tenant_id uuid, environment_id uuid, record_id uuid,
-       archived_at timestamptz, "${status}" text)`,
+       archived_at timestamptz, "${status}" text, "${name}" text)`,
   );
-  const addCompany = (id: string) =>
+  const addCompany = (id: string, called = 'Harbour Tools') =>
     admin.query(
-      `INSERT INTO north_star_module."${table}" VALUES ($1,$2,$3,NULL,$4)`,
-      [...at, id, (company.legalEntityMaster as Json).activeStatusValue],
+      `INSERT INTO north_star_module."${table}" VALUES ($1,$2,$3,NULL,$4,$5)`,
+      [
+        ...at,
+        id,
+        (company.legalEntityMaster as Json).activeStatusValue,
+        called,
+      ],
     );
   await addCompany(west);
-  await addCompany(east);
+  await addCompany(east, 'Eastern Pumps');
+  const renameCompany = (id: string, called: string) =>
+    admin.query(
+      `UPDATE north_star_module."${table}" SET "${name}"=$4
+        WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+      [...at, id, called],
+    );
 
   /** The company's row alone, as a write of any kind leaves it. */
   const companyRow = async (id: string, archived: boolean, word?: string) => {
@@ -418,6 +430,7 @@ export async function doorWorld(
     prepare,
     open,
     addCompany,
+    renameCompany,
     issue: (who: SignedInOwner, door: string, company = west) =>
       desk.issue(who, company, door),
     apply: (proof: MintedUuid, company = west) => desk.apply(proof, company),

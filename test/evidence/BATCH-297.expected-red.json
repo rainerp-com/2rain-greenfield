@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "BATCH-297",
+  "entries": [
+    {
+      "name": "b297-app-says-how-much",
+      "claim": "A limit on what others take from a record is a person’s to write: an app that wrote it would let a colleague’s next record pass; the mutant gives it to the app.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "        rule.taken === true ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "a limit on what others take, and whoever takes from it, are a person’s",
+          "expected": "an app says how much is allowed"
+        }
+      ]
+    },
+    {
+      "name": "b297-clock-over-records",
+      "claim": "What a clock does by itself with each record it finds counts as done by the app that made the record; the mutant looks at workflows that a record starts, and not at clocks.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "      const trigger = by.kind === 'clock' && isRow(by.each) ? by.each : by;",
+      "replacement": "      const trigger = by;",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "a clock that goes over the records of a type is set off by each of them",
+          "expected": "create"
+        }
+      ]
+    },
+    {
+      "name": "b297-fills-only-its-own",
+      "claim": "What the platform fills in on a new record is what a rule writes there: a field others start from may not come from the answering part; the mutant names every proof again.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "          (written.has(String(fieldId)) || worked.has(fieldId)),",
+      "replacement": "          (proofs.has(String(fieldId)) || worked.has(fieldId)),",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "a value that is remembered is looked up by a person, and “fills” names only what a rule writes there",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "b297-app-question-has-no-plan",
+      "claim": "A question of an app carries no plan, no run and no answer of another kind, so nobody says yes to figures an app handed in; the mutant lets them stand beside it.",
+      "file": "db/migrations/0471_person_tells.sql",
+      "original": "      AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer, told_by) = 0\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-297-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-297-closed.test.ts",
+          "name": "what stands in a person’s list is a workflow’s, an AI run’s, an app’s or a message, and has nothing of the other three",
+          "expected": "app with run_id of workflow"
+        }
+      ]
+    },
+    {
+      "name": "b297-run-question-has-no-app",
+      "claim": "A question of an AI run is nobody else’s: the mutant lets it carry the act and the connection of an app.",
+      "file": "db/migrations/0471_person_tells.sql",
+      "original": "num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0\n      AND status IN ('open', 'withdrawn'",
+      "replacement": "num_nonnulls(app_says) = 0\n      AND status IN ('open', 'withdrawn'",
+      "test": {
+        "files": ["test/postgres/batch-297-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-297-closed.test.ts",
+          "name": "what stands in a person’s list is a workflow’s, an AI run’s, an app’s or a message, and has nothing of the other three",
+          "expected": "agent with connection_id of app"
+        }
+      ]
+    },
+    {
+      "name": "b297-a-password-in-a-question",
+      "claim": "What a page asks stands in its address: a new kind of ask, such as a password or a file, is refused until somebody rules on it; the mutant lets all but the older ones through.",
+      "file": "packages/canonical-model/src/engine-sources.ts",
+      "original": "    if (hidden || from || written || !ON_A_PAGE.has(type))",
+      "replacement": "    if (hidden || from || written || type === 'choice' || type === 'company')",
+      "test": {
+        "files": ["test/unit/try-it.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/try-it.test.ts",
+          "name": "a question asks for no password, no file and no ticks on a list",
+          "expected": "what a page cannot ask"
+        }
+      ]
+    }
+  ]
+}

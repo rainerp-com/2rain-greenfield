@@ -61,6 +61,8 @@ export interface ToldRow {
   readonly reads: readonly { readonly call: { readonly id: string } }[];
   /** The record is one that the act made: the types of its lines. */
   readonly madeLines?: readonly string[];
+  /** It would make this record, so nothing is there yet. */
+  readonly isNew?: true;
 }
 export interface ToldHost<View> {
   readonly mayRead: (view: View, row: ToldRow) => Promise<boolean>;
@@ -99,7 +101,7 @@ export async function mayBeTold<View>(
   host: ToldHost<View>,
   row: ToldRow,
 ): Promise<{ readonly rests: boolean; readonly input: unknown } | null> {
-  if (!(await host.mayRead(view, row))) return null;
+  if (!row.isNew && !(await host.mayRead(view, row))) return null;
   const { act } = row;
   if (act === null)
     return { rests: await host.mayReadRests(view, row), input: null };

@@ -29,6 +29,7 @@ export function applyFirstPage(
       patch.opensFirstFor,
       patch.menu,
       patch.texts,
+      patch.asks,
     ].some((one) => one !== undefined)
   )
     return refuse(

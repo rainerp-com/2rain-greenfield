@@ -289,22 +289,24 @@ test('a button that bills lines, a part that was never pressed: it and its paper
 
 const credited = papersDesign([...oilPapers(), ...oilCredits()]);
 const CREDIT = operation('oil_credits_action_issue');
-test('a credit of billed lines: with all there, nothing is found', () => {
-  const { types, ways } = checkConfig(credited, ALL);
-  for (const one of ['oil_bills', 'oil_credits', 'oil_credits_lines']) {
-    assert.equal(types.get(entity(one)), 'holds', one);
-    assert.ok(ways.get(entity(one))!.length > 0, one);
-  }
-  // Of its use the walk cannot follow all records; nothing in it is wrong.
-  assert.ok(
-    checkConfig(credited, ALL)
-      .findings.filter(({ entityId }) => String(entityId).includes('custom_'))
-      .every(
-        ({ answer, subject }) =>
-          answer === 'notKnown' &&
-          subject === operation('oil_credits_uses_create'),
-      ),
+test('a credit of billed lines: with all there, nothing is found of its acts', () => {
+  const { types, findings } = checkConfig(credited, ALL);
+  for (const act of ['issue', 'void'])
+    assert.deepEqual(
+      told(credited, ALL, operation(`oil_credits_action_${act}`)),
+      [],
+    );
+  assert.equal(types.get(entity('oil_bills')), 'holds');
+  // What becomes of a credit whose bill is made void, and of all records that
+  // its use looks at, the walk does not follow: no answer of the engine's.
+  const left = findings.filter(({ entityId }) =>
+    String(entityId).includes('custom_'),
   );
+  assert.ok(left.length > 0);
+  for (const { answer, story } of left) {
+    assert.equal(answer, 'notKnown');
+    assert.match(story, /is not followed here|is followed/u);
+  }
 });
 
 test('a credit of billed lines, planted faults: its bill is never issued, no account', () => {

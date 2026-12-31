@@ -259,6 +259,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // TICK-ACT-1: "Prepare what is due", for the Generate charges of one record
     // each, over the figures just worked out; the page it was on is deleted.
     'packages/postgres-provider/src/prepare-due-action.ts',
+    // DOOR-2: Undo of what an app did, by the ordinary Update or Archive of its
+    // record, at the person's press and under their own right.
+    'packages/postgres-provider/src/program-app-did.ts',
     // IMPORT-BOOKS-1: the type's own Edit for a row that replaces, on the
     // revision and to the values the person read before the yes.
     'packages/postgres-provider/src/record-file-import.ts',

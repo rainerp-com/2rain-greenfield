@@ -1,3 +1,4 @@
+import { engineQuestions } from '../../canonical-model/src/engine-sources.js';
 import {
   firstPageChoices,
   firstPagePartKey,
@@ -8,7 +9,10 @@ import {
   ownPagesOf,
   type OwnPage,
 } from '../../canonical-model/src/own-page.js';
-import { pagePartKey } from '../../canonical-model/src/page-parts.js';
+import {
+  pagePartKey,
+  type TryPart,
+} from '../../canonical-model/src/page-parts.js';
 import { clockStageOwners } from '../../canonical-model/src/clock-stages.js';
 import {
   stepDeadlinesOf,
@@ -110,21 +114,39 @@ export function firstPageSentences(from: unknown, to: unknown): string[] {
   return out;
 }
 
+/** What a question on a page answers, in what words, and what it lets be found. */
+function tryWords(
+  { question, title, says, most }: TryPart,
+  questions: ReturnType<typeof engineQuestions>,
+): string {
+  const asked = questions.get(question);
+  const amount = asked?.amount;
+  const what = `Try it${title ? ` (“${title}”)` : ''}: ${asked?.label ?? question}.`;
+  if (amount)
+    return `${what} It answers each line with an amount and its currency, ${amount.beside}, or “${says.unsure}” with the reason, and asked for more than ${String(most)} on one line always “${says.unsure}”. Nothing is saved or held`;
+  return `${what} It answers “${says.yes}”, “${says.no}” or “${says.unsure}”, never how many, and asked for more than ${String(most)} of one thing always “${says.unsure}”.${most > 1 ? ` Up to ${String(most)}, asking for 1, 2, 3 and so on finds how many there are.` : ''} Nothing is saved or held`;
+}
+
 /** PAGES-1: a page of the company's own, whole, and what it was before. */
 function ownPageSentences(from: unknown, to: unknown): string[] {
   const said = (def: unknown) => {
     const names = new Map(
       ownPageChoices(def).map((one) => [one.value, one.label]),
     );
+    let questions: ReturnType<typeof engineQuestions> | undefined;
     const role = (key: string) =>
       `“${labelOf(def, 'staffRoles', 'roleKey', key)}”`;
+    const tried = (part: TryPart) =>
+      tryWords(part, (questions ??= engineQuestions(def)));
     const inOrder = (page: OwnPage) =>
       page.parts
         .map((part, at) => {
           const what =
             part.kind === 'words'
               ? `Text: “${part.text}”`
-              : (names.get(pagePartKey(part)) ?? pagePartKey(part));
+              : part.kind === 'try'
+                ? tried(part)
+                : (names.get(pagePartKey(part)) ?? pagePartKey(part));
           return `${String(at + 1)}. ${what}`;
         })
         .join('; ');

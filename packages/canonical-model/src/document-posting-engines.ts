@@ -452,6 +452,8 @@ import {
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
   ROLE_SENDS_OPERATION_READER,
+  ROLE_APPS_OPERATION_READER,
+  declaresRoleApps,
   declaresRoleChoices,
   declaresRolePapers,
   declaresRoleSends,
@@ -885,6 +887,8 @@ export function postingOperationReaderFloors(
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);
+  // DOOR-1: nor that a role is for an app and for no person.
+  if (declaresRoleApps(revision)) declared.push(ROLE_APPS_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

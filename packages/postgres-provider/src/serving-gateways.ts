@@ -74,8 +74,11 @@ import { namingBookedNumber } from './booked-number-refusal.js';
 import { namingPartnerCode } from './partner-code-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
+import { programAppEngines } from './program-app-acts.js';
+import { appUndoEngine } from './program-app-did.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
+import { sendEngine } from './send-step.js';
 import { workflowEngines } from './workflow-acts.js';
 import {
   serveWorkflowClocks,
@@ -101,6 +104,10 @@ import { AgentTrail } from './agent-trail.js';
 import { takeActBackEngine } from './agent-trail-action.js';
 import { sayRightEngine } from './odd-right-action.js';
 import './links-again-read.js';
+import './booking-free-read.js';
+import './time-price-question-read.js';
+import './outside-doors-read.js';
+import { engineQuestionsGateway } from './engine-questions.js';
 import './row-paper-source-read.js';
 import './find-read.js';
 import './notice-read.js';
@@ -210,6 +217,9 @@ import { rowMakeEngines, typeLabel } from './row-make.js';
 import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
+import { assistantActs, assistantStands } from './assistant-acts.js';
+import { journalRepeatEngine } from './journal-repeat-step.js';
+import { repeatingJournals } from './repeating-journals.js';
 import { postJournalEngine } from './journal-post-step.js';
 import { oldBooksEngine } from './old-books-step.js';
 import { openingBalancesEngine } from './opening-balances-step.js';
@@ -276,8 +286,8 @@ import type { ObservabilityMetrics } from '@north-star/observability';
 import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import {
-  agentDelegationOf,
-  standingAuthorityOf,
+  ruleByActor,
+  whoActs,
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
@@ -321,6 +331,7 @@ import {
   currentPolicyBindingsFromPermissions,
 } from './current-policy.js';
 import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import type { ResolvedActorAttribution } from '../../platform-runtime/src/trust/contracts.js';
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
@@ -390,6 +401,12 @@ export function composeServingGateways(
     readonly sharedPressList?: SharedPressList;
     /** BANK-LINES-1: what reads and scans a paper given to a button. */
     readonly paperServices?: PaperServices;
+    /** DOOR-1: a host with no standing identity of its own reads a release as
+     * the request that needs it. Absent: as `runtimeContext`. */
+    readonly loadRelease?: (releaseId: MintedUuid) => Promise<ServingRelease>;
+    /** DOOR-1: a host whose login may run no engine. A list is then its stored
+     * records alone; the host says which columns are not there. */
+    readonly storedValuesOnly?: true;
     /** MAIL-1: the app registered at Microsoft. A test hands one in; production
      * never does, so Outlook is closed. */
     readonly outlookApp?: OutlookAppName;
@@ -401,7 +418,7 @@ export function composeServingGateways(
     scannerPool?: pg.Pool | undefined;
   },
 ) {
-  const actorIssuer = humanActorIssuer();
+  const actorIssuer = actingIssuer();
   if (options.confirmationGrantRows === 'issue' && !options.approvalPool)
     throw new Error(
       'issuing confirmation grant rows needs the approval issuer login',
@@ -507,7 +524,7 @@ export function composeServingGateways(
           : [],
     ),
   );
-  const readModels = {
+  const engineModels = {
     [PROGRESS_REMAINING_CAPABILITY]: progressRemainingReadModel(runtimePool),
     [reportReadRegistration.capabilityId]:
       reportReadRegistration.create(runtimePool),
@@ -540,6 +557,15 @@ export function composeServingGateways(
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
     [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
   };
+  const readModels: typeof engineModels = options.storedValuesOnly
+    ? (Object.fromEntries(
+        Object.keys(engineModels).map((capability) => [
+          capability,
+          ({ result }: Parameters<SemanticQueryReadModelExecutor>[0]) =>
+            Promise.resolve(result),
+        ]),
+      ) as unknown as typeof engineModels)
+    : engineModels;
   // Release-scoped state -- the policy bindings of a release's permissions
   // and the capability executors pinned to its id, root and projections --
   // is built per release and chosen per request by the release the request's
@@ -635,11 +661,15 @@ export function composeServingGateways(
       }),
     );
     let queries: CompanyQueryDesign | undefined;
+    let acts: ReturnType<typeof assistantStands> | undefined;
     const money = new Map<string, readonly NamedOwnMoney[]>();
     return Object.freeze({
       /** CODE-READ-1: walked once for a release, when somebody first asks. */
       companyQueries: () =>
         (queries ??= companyQueryDesign(openAccounts().definition)),
+      /** SAY-ENTRY-1: the same, for the acts the assistant may do. */
+      assistantStands: () =>
+        (acts ??= assistantStands(openAccounts().definition)),
       /** AI-BASE-1: worked out for a type once, when somebody first asks. */
       ownMoney: (entityId: string): readonly NamedOwnMoney[] => {
         const known = money.get(entityId);
@@ -715,7 +745,13 @@ export function composeServingGateways(
   };
   const servingFor = releaseServingRoute(
     (releaseId) =>
-      loadServingRelease(runtimePool, runtimeContext, releaseId as MintedUuid),
+      options.loadRelease
+        ? options.loadRelease(releaseId as MintedUuid)
+        : loadServingRelease(
+            runtimePool,
+            runtimeContext,
+            releaseId as MintedUuid,
+          ),
     (release) => buildServing(release),
   );
   const policy = bootPolicy;
@@ -1155,13 +1191,12 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
-    // An AI employee and work with nobody present are asked live at every read.
-    together: (view, rights) => {
-      const context = trustedContextForRequestRuntimeView(view);
-      return agentDelegationOf(context) || standingAuthorityOf(context)
-        ? rights()
-        : withManyReads(runtimePool, rights);
-    },
+    // Whoever is no person (an AI employee, work with nobody present, an app) is
+    // asked live at every read.
+    together: (view, rights) =>
+      whoActs(trustedContextForRequestRuntimeView(view)).kind === 'person'
+        ? withManyReads(runtimePool, rights)
+        : rights(),
     // Built below; a page asks only once all of this stands.
     acts: (kind) => engines.of(kind),
     beside: {
@@ -1175,9 +1210,14 @@ export function composeServingGateways(
                 one.record?.recordTypeId ?? WORKFLOW_CLOCK_PART,
               ),
           ).length +
-          (await personAsks(runtimePool, view).open()).rows.filter(
-            (one) => one.company !== company,
-          ).length,
+          (
+            await personAsks(runtimePool, view)
+              .waiting()
+              .then(({ questions, messages }) => [
+                ...questions.rows,
+                ...messages.rows,
+              ])
+          ).filter((one) => one.company !== company).length,
       }),
       // The same worklist and right as the record's page asks.
       [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
@@ -1219,6 +1259,13 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  // OUTSIDE-1-B1: “Try it”, on a page of the company's own.
+  const engineQuestions = engineQuestionsGateway({
+    pool: runtimePool,
+    queryGateway,
+    mayDo,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
   });
   // FIRST-PAGE-1: which roles a person holds.
   const heldRoles = createHeldRolesGateway(runtimePool);
@@ -1399,6 +1446,13 @@ export function composeServingGateways(
     queryGateway,
     policy,
   });
+  const repeats = repeatingJournals(
+    runtimePool,
+    policy,
+    queryGateway,
+    operationGateway,
+    operationMediation,
+  );
   const rowMaking = rowMakeEngines({
     ...acting,
     pool: runtimePool,
@@ -1435,7 +1489,13 @@ export function composeServingGateways(
     }),
     ...workflowEngines(workflowAnswers),
     ...workflowClockEngines(workflowClocks),
-    answerAskEngine(runtimePool),
+    answerAskEngine(runtimePool, queryGateway),
+    // AI-SEND-1: the local demo only, as the list the messages stand in.
+    ...(options.localDemoIdentity
+      ? [sendEngine({ pool: runtimePool, queryGateway, actorIssuer })]
+      : []),
+    ...programAppEngines({ pool: runtimePool }),
+    appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
@@ -1596,6 +1656,7 @@ export function composeServingGateways(
       queryGateway,
       engineOf: (kind) => engines.of(kind),
     }),
+    journalRepeatEngine({ repeats, pool: runtimePool, actorIssuer }),
     // EXPLAIN-1: a row of the odd entries that is right.
     sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
@@ -1652,6 +1713,17 @@ export function composeServingGateways(
   return {
     readySets,
     workflowAnswers,
+    repeats,
+    // SAY-ENTRY-1: the local demo only, until its own opening is agreed.
+    assistantActs: options.localDemoIdentity
+      ? assistantActs({
+          stands: async (releaseId) =>
+            (await servingFor(releaseId)).assistantStands(),
+          engines,
+          receipts,
+          operationGateway,
+        })
+      : undefined,
     companyCivilDays,
     companyQueries,
     ownMoney,
@@ -1688,6 +1760,7 @@ export function composeServingGateways(
     matchItself: matching.itself,
     bookRowsItself: rowMaking.itself,
     figuresOfRecord: figuresRead,
+    engineQuestions,
     rowsOfRecord: sourceLists.rowsOfRecord,
     // BANK-RULES-1: what a rule would have done, before anybody agrees to it.
     ruleTrial: rowRuleTrial({
@@ -1720,6 +1793,7 @@ interface ReleaseServing {
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
   readonly companyQueries: () => CompanyQueryDesign;
+  readonly assistantStands: () => ReturnType<typeof assistantStands>;
   readonly ownMoney: (entityId: string) => readonly NamedOwnMoney[];
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
@@ -2537,16 +2611,16 @@ export function requiredProjection(compiled: CompileSuccess, familyId: string) {
   return reference;
 }
 
-function humanActorIssuer(): TrustedActorEnvelopeIssuer {
+/** DOOR-1: who a trail row names, ruled for every kind of actor there is. */
+export function actingIssuer(): TrustedActorEnvelopeIssuer {
   return new TrustedActorEnvelopeIssuer({
-    async resolve(context) {
-      // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
-      // recorded as itself (AGENT), with that person as initiating human and
-      // delegator and the issuance as the delegation; SQL re-checks all of it
-      // and the off switch at the write (0156 ai_attribution_guard).
-      const agent = agentDelegationOf(context);
-      if (agent)
-        return {
+    resolve: async (context) =>
+      ruleByActor<ResolvedActorAttribution>(context, {
+        // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
+        // recorded as itself (AGENT), with that person as initiating human and
+        // delegator and the issuance as the delegation; SQL re-checks all of it
+        // and the off switch at the write (0156 ai_attribution_guard).
+        aiEmployee: (agent) => ({
           approvingHumanId: agent.approvingHumanId,
           delegation: {
             delegationId: agent.issuanceId,
@@ -2559,42 +2633,53 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
           },
           initiatingHumanId: agent.humanId,
           subject: null,
-        };
-      // SCHED-3A: scheduled work is recorded as what carried it out (a robot is
-      // AUTOMATION, never HUMAN), acting for the authority's holder, with no
-      // approving person. SQL re-checks all of it (0245 standing guard).
-      const standing = standingAuthorityOf(context);
-      if (standing) {
-        const executor = {
-          kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
-          principalId: context.principalId,
-        } as const;
-        return {
-          approvingHumanId: null,
-          delegation: {
-            delegationId: standing.authorityId,
-            delegatingPrincipal: {
-              kind: 'HUMAN',
-              principalId: standing.holderId,
+        }),
+        // SCHED-3A: scheduled work is recorded as what carried it out (a robot
+        // is AUTOMATION, never HUMAN), acting for the authority's holder, with
+        // no approving person. SQL re-checks all of it (0245 standing guard).
+        scheduledRun: (standing) => {
+          const executor = {
+            kind: standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT',
+            principalId: context.principalId,
+          } as const;
+          return {
+            approvingHumanId: null,
+            delegation: {
+              delegationId: standing.authorityId,
+              delegatingPrincipal: {
+                kind: 'HUMAN',
+                principalId: standing.holderId,
+              },
+              delegatedTo: executor,
             },
-            delegatedTo: executor,
-          },
-          executionPrincipal: executor,
-          initiatingHumanId: standing.holderId,
-          subject: null,
-        };
-      }
-      return {
-        approvingHumanId: null,
-        delegation: null,
-        executionPrincipal: {
-          kind: 'HUMAN',
-          principalId: context.principalId,
+            executionPrincipal: executor,
+            initiatingHumanId: standing.holderId,
+            subject: null,
+          };
         },
-        initiatingHumanId: context.principalId,
-        subject: null,
-      };
-    },
+        // DOOR-1: a program is recorded as itself, for nobody. SQL holds its
+        // row to that, to its company and to its live call (0469).
+        program: () => ({
+          approvingHumanId: null,
+          delegation: null,
+          executionPrincipal: {
+            kind: 'SERVICE',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: null,
+          subject: null,
+        }),
+        person: () => ({
+          approvingHumanId: null,
+          delegation: null,
+          executionPrincipal: {
+            kind: 'HUMAN',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: context.principalId,
+          subject: null,
+        }),
+      }),
   });
 }
 

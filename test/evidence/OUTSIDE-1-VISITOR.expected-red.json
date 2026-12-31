@@ -41,7 +41,7 @@
     {
       "name": "outside-visitor-company-in-the-condition",
       "claim": "A visitor never reads the record of another company than the door’s.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "outside-visitor-archived",
       "claim": "An archived or merged record is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": " AND r.%I IS NULL', place->>'table', place->>'archived')\n    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": " AND (true OR r.%I IS NULL)', place->>'table', place->>'archived')\n    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "outside-visitor-yes",
       "claim": "A record that does not say yes is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-visitor-stage",
       "claim": "A record in a stage that was not signed is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -131,9 +131,9 @@
     {
       "name": "outside-visitor-asked-after-the-read",
       "claim": "A door that is closed while records are read gives nothing.",
-      "file": "db/migrations/0412_outside_customer.sql",
-      "original": "  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
-      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- The visitor's question for a page of records, with what they ask of it. It",
+      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\n-- The visitor's question for a page of records, with what they ask of it. It",
       "test": {
         "files": ["test/postgres/outside-visitor.test.ts"],
         "namePattern": "^(?:a door that is closed during a read gives nothing)$"
@@ -149,7 +149,7 @@
     {
       "name": "outside-visitor-isolation",
       "claim": "A read that could not see a door being closed is refused.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door AND x.audience = for_audience;\n  IF NOT FOUND THEN RETURN NULL; END IF;",
       "replacement": "  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door AND x.audience = for_audience;\n  IF NOT FOUND THEN RETURN NULL; END IF;",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "outside-visitor-sessions-end",
       "claim": "A visitor’s session that stands in a transaction is ended.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "       OR a.state LIKE 'idle in transaction%' AND a.state_change < clock_timestamp() - interval '10 seconds'\n",
       "replacement": "",
       "test": {

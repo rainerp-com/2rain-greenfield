@@ -27,7 +27,7 @@ import {
   drainDailyItems,
   type DailyAct,
 } from '../../packages/runtime/src/daily-work.js';
-import { standingAuthorityOf } from '../../packages/runtime/src/request-context.js';
+import { whoActs } from '../../packages/runtime/src/request-context.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -154,7 +154,9 @@ export async function preparing(
     record: string,
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
-    const standing = standingAuthorityOf(context)!;
+    const who = whoActs(context);
+    if (who.kind !== 'scheduledRun') throw new Error('not a scheduled run');
+    const standing = who.claim;
     const human = { kind: 'HUMAN' as const, principalId: standing.holderId };
     const robot = {
       kind: 'AUTOMATION' as const,

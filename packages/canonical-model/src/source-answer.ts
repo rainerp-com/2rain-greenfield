@@ -53,6 +53,8 @@ export interface AnswerTable {
   readonly others?: { readonly rows: number } & Pick<AnswerLine, 'figures'>;
   readonly whole?: Pick<AnswerLine, 'figures' | 'rowsWithoutFigure'>;
   readonly next?: number;
+  /** All rows in the order they are given in, for the check of a mark. */
+  readonly ordered: readonly AnswerRow[];
   /** The `id` of each of the rows, where they have one. */
   readonly ids?: readonly (string | null)[];
 }
@@ -271,6 +273,7 @@ export function answerTable(
     .filter(({ kind }) => kind !== 'sum');
   const next = ask.offset + shown.length;
   return {
+    ordered,
     rows: shown.map(lineOf),
     ...(left.length && {
       others: {

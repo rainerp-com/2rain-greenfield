@@ -267,6 +267,33 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
         },
       });
       assert.equal(two.whatChanged.lines[0]!.causes[0]!.cause, 'Russet');
+      // BATCH-298: in parts it goes on by the one kind of mark there is, and in the
+      // end nothing is missing and nothing stands there twice.
+      const parts: unknown[] = [];
+      let cursor: string | undefined;
+      do {
+        const part = JSON.parse(
+          JSON.stringify(
+            (
+              await session('manager').call('erp_query', {
+                queryId: reportQueryId(String(CARRIED.reportId)),
+                arguments: JUNE,
+                limit: 1,
+                ...(cursor && { cursor }),
+              } as never)
+            ).content,
+          ),
+        ) as { outcome: string; rows: unknown[]; nextCursor?: string };
+        assert.equal(
+          part.outcome,
+          'exact',
+          `two lists do not go on after the first part: ${JSON.stringify(part)}`,
+        );
+        parts.push(...part.rows);
+        cursor = part.nextCursor;
+      } while (cursor && parts.length < 100);
+      assert.ok(two.rows.length > 1);
+      assert.deepEqual(parts, two.rows);
       // "How do you know": what it was worked out from names both lists, so
       // whoever lost the right to one of them is not told the old figure.
       const { rows: kept } = await f.pool.query<{ body: string }>(
