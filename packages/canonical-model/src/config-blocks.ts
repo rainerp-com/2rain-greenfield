@@ -1062,6 +1062,8 @@ registerConfigBlock({
   states: (design): Statement => {
     const narrowed = narrowings(design);
     const acts: Act[] = [];
+    /** By type, the acts of engines that are stated. */
+    const said = new Map<string, readonly string[]>();
     const inside = new Map<
       string,
       { key: string; entityId: string; labels: Set<string> }
@@ -1070,6 +1072,9 @@ registerConfigBlock({
       if (effectOf(op).kind !== 'registeredCapabilityEffect') continue;
       const stated = statedOf(design, op);
       if (stated) {
+        const of = entityOfOp(design, op);
+        const label = String(op.label ?? op.operationId);
+        said.set(of, [...(said.get(of) ?? []), `“${label}”`]);
         // One that makes a move stands once, where that does (`stage`).
         if (!('act' in stated)) continue;
         acts.push({
@@ -1124,7 +1129,7 @@ registerConfigBlock({
         block: 'engine act',
         entityId,
         subject: `${key} ${entityId}`,
-        why: `${labelOf(design, entityId)}: what ${String(labels.size)} acts of the engine “${key}” ask for inside (${[...labels].slice(0, 3).join(', ')}${labels.size > 3 ? ', …' : ''}) is stated by no declaration yet.`,
+        why: `${labelOf(design, entityId)}: what these acts of the engine “${key}” ask for inside is stated by no declaration yet: ${[...labels].map((one) => `“${one}”`).join(', ')}.${said.has(entityId) ? ` Stated is ${said.get(entityId)!.join(', ')}.` : ''}`,
       })),
     };
   },

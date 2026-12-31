@@ -48,7 +48,8 @@ const INSIDE: Inside = {
     choices: [
       {
         id: 'books',
-        label: 'Is the stock of the company in its books?',
+        label:
+          'Is the stock of the company in its books (“Choose the accounts of stock”)?',
         width: 'company',
         setting: STOCK_SETTING,
         answers: [
@@ -280,7 +281,10 @@ registerConfigBlock({
     ],
     ...[
       ...['effect=issue', 'effect=return', 'effect=sendBack'],
-      ...['effect=takeBack'],
+      ...['effect=takeBack', 'issueOperation', 'receiveOperation'],
+      ...['sendBackOperation', 'lines.entity', 'lines.originalLine'],
+      ...['lines.quantity', 'lines.place', 'roles.originalIssue'],
+      ...['roles.originalReceipt'],
     ].map((key) => [
       `operations.documentPosting.${key}`,
       'engine: goods that go out, or come back',
