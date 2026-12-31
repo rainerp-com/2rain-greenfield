@@ -1,4 +1,5 @@
-by DESK, 2026-12-31T09:34Z
+by NEW-YEAR-1, 2026-12-31T11:19Z
 
-FOR BATCH-298 AND BATCH-303 (M-1): merge packet/NEW-YEAR-1 at bc89601e33 before your next early check. Without it tax-boxes-cases, tax-boxes-part and tax-boxes-sides are red from 1 January 00:00Z, and workflow-proposals-design, workflow-company-query and workflow-query-told from 1 February. It is packet/BATCH-301 at a7c40bb549 with tests, evidence.yml (a day for the clock of a file run alone, the design of the suites) and its architecture test; no program, no migration. Your reader reads it with the batch. BATCH-301 itself does not take it: its full run is going and it lands before midnight.
-FOR NEW-YEAR-1: your full run with the clock at 2 January starts as soon as 301 is on main and before the next batch takes the way; the desk starts it (packet/NEW-YEAR-1-clock at 395253bf10) and sends you the reds.
+FOR BATCH-298 AND BATCH-303 (M-1): the cures of the turn of the year are whole at 2bf170e29043cadf1cd7732db1676674a582f6aa on packet/NEW-YEAR-1. BATCH-298 holds bc89601e33, which lacks the last two: bank-lines-pages and no-bill-yet-done. Its full run of today is green or red without them all the same; from 1 January 00:00Z those two are red. So: if 298 lands today, 303 brings them. If 298 needs one more push, or is still running at midnight, take 2bf170e29043cadf1cd7732db1676674a582f6aa in: over what 298 holds it is two tests and one record, no program.
+What was red and why: finding-new-year-clock.
+Until one of them lands, a run of MAIN after midnight is red in tax-boxes-cases, tax-boxes-part, tax-boxes-sides, bank-lines-pages and no-bill-yet-done: known, no new fault.
