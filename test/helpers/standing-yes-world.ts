@@ -5,7 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import pg, { type Pool, type PoolConfig } from 'pg';
+import type pg from 'pg';
+import { type Pool, type PoolConfig } from 'pg';
 
 import { CustomizationPatchSchema } from '../../packages/customization/src/index.js';
 import { provisionLocalDemoAuthorization } from '../../packages/postgres-provider/src/composed-application-runtime.js';

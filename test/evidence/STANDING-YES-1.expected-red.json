@@ -145,7 +145,7 @@
         {
           "file": "test/postgres/standing-yes-walls.test.ts",
           "name": "the program changes: a new yes is needed",
-          "expected": "program changed"
+          "expected": "\"state\":\"done\""
         }
       ]
     },

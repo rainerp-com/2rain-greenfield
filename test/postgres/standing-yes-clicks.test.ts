@@ -18,7 +18,7 @@ import { STANDING_YES_DECISION } from '../../packages/postgres-provider/src/stan
 import { OWNER, seatTheOwner, takeReadyList } from '../helpers/app-lists.js';
 import { lostBrowser } from '../helpers/lost-unit-clicks.js';
 import { NS } from '../helpers/program-door-world.js';
-import { field, withSignedApp, ZIBBET } from '../helpers/signed-app-world.js';
+import { withSignedApp, ZIBBET } from '../helpers/signed-app-world.js';
 import { decisionDesk, signedIn } from '../helpers/standing-authority.js';
 
 const act = (name: string) => `${NS}operation.custom_zibbet_${name}`;
@@ -232,12 +232,7 @@ test('the late fee of an app: signed for, done by itself, told in history, and s
         await at(list('what_apps_did')),
         /Yard Planner, under a standing yes/u,
       );
-      await page
-        .locator('tr', { hasText: 'under a standing yes' })
-        .getByRole('button', { name: 'Undo', exact: true })
-        .click();
-      await page.waitForLoadState('load');
-      assert.match(await said(), /moved the record to another stage/u);
+      assert.match(await press(/Undo/u), /moved the record to another stage/u);
 
       const now = await at(yeses);
       assert.match(now, /CAD 85\.00/u);

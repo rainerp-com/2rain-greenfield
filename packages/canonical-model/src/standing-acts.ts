@@ -185,6 +185,8 @@ export function standingActs(design: unknown): readonly StandingAct[] {
       natureOfAct(design, actId) === null ||
       (kind === 'move' &&
         holds.some((one) => named(one, String(found!.move.transitionId)))) ||
+      // Somebody agrees to words before it, and no program does.
+      (kind === 'move' && named(found!.move, 'wordsAgreed')) ||
       (kind !== 'move' && [typeId, made].some((one) => heldLines.has(one))) ||
       // Lines, and what else a button may do, are counted by nothing yet.
       (kind === 'make' &&

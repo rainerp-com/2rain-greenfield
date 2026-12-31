@@ -237,6 +237,7 @@ DECLARE o jsonb; move jsonb; makes jsonb; kind text; holds jsonb; f jsonb; id te
   -- Only a move, a change of a record or a button that makes one record: nothing is taken away, sent or booked.
   IF kind NOT IN ('transitionStateEffect','updateRecordEffect','registeredCapabilityEffect') THEN RETURN 'an act of this kind is always a person’s'; END IF;
   IF o ? 'changeApproval' OR move ? 'approval' THEN RETURN 'it needs an approval of its own'; END IF;
+  IF position('"kind": "wordsAgreed"' IN move::text)>0 THEN RETURN 'somebody agrees to words before it'; END IF;
   IF jsonb_array_length(coalesce(nullif(move->'linkedSteps','null'),'[]'))>0 OR o ? 'opens'
     OR EXISTS (SELECT FROM north_star_internal.standing_rows(design,'logicBlocks') l, jsonb_array_elements(CASE WHEN jsonb_typeof(l->'uses')='array' THEN l->'uses' ELSE '[]' END) u
         WHERE u#>>'{proposes,transitionId}'=move->>'transitionId') THEN RETURN 'it also does other steps'; END IF;

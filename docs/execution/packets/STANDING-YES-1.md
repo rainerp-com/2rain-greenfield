@@ -12,7 +12,14 @@ Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: 
 - **New in the database:** no table, no right, no login. Two small functions inside: `code_open` (the word that keeps this closed in a store with real sign-in: `preparesMore`) and `workflow_prepares_more` (which acts that word is about). Three older ones changed at one place each (migration 0469, the number is provisional).
 - **What a taken-over program could do at worst:** put wishes on the list of a person who may do that act. It can state an account, a day or an amount in them; the person reads them as stated by the program and may change them. It does nothing itself.
 - **To know before it opens:** an act that nobody in the company may do waits on the list for ever, and nobody is told. And at the update that brings this, a workflow of today that proposes an act which asks its person something is suspended, and says so, until it is published again.
-- **It opens on your word alone.** One more thing will need your word by itself: for money to go by a standing yes, the books must learn to say "done by a program, for which this owner answers". Today they accept a person only. That page is not written yet.
+- **It opens on your word alone.**
+
+**What there is now (slice 2), and it is closed.** For what changes a record or makes one, an owner may say yes beforehand. They choose the program, the act, how many a day, the most for one and for a day, and sign it with their passkey. Then the program's wish is done at once, within the numbers; everything else waits for a person as before, and the list says why ("340.00 is above 200.00"). Nothing is done without such a yes. One press stops all programs; to let them go on takes a passkey again. History says that the program did it by itself, by whose yes, and that nobody read it before.
+- **New in the database** (migration 0470, provisional): six tables: the yeses with their terms, the count of each day, its sums, what was looked at and how it ended, which design a yes was compared with, and the stops. No login reads or writes them. Thirteen functions that a login may call: owners write down, end, stop and list; the worker takes a wish in hand; the pages do that one act. **No new right and no new login.** Two new things to sign in Decisions: a yes, and going on after a stop.
+- **What a taken-over program could do at worst, within one yes:** as many acts a day as you allowed, each up to your most for one, together up to your most for the day; every day, until somebody stops it. Only that act, on that type, in that company, in the fields you ticked. It cannot raise the numbers, sign, or reach another act. **The sum of the day is what you risk; the most for one does not hold back many small ones.**
+- **What a taken-over page server could do:** nothing more than what it can do today for a person signed in, and one act of a program at a time inside its numbers; the database counts, not the server.
+- **To know before it opens:** of an outside app we cannot see the program. Its yes ends when who made it or where its data goes changes, not when the app itself does.
+- **It opens on a word of its own** (`aloneRecords`). One more thing will need your word by itself: for money to go by a standing yes, the books must learn to say "done by a program, for which this owner answers". Today they accept a person only. That page is written (`STANDING-YES-1-kernel.md`) and waits for its read; nothing of it is built.
 
 ## Where this stands
 - **Slice 1a** is done, here and on `packet/STANDING-YES-1A` (`STANDING-YES-1A.md`). It was carried over by its change and not merged: a merge brings 370 commits of batch 296, which this branch takes from 298.
@@ -30,6 +37,13 @@ Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: 
 - **Controls, both run red and put back:** `sy1-code-states-what-is-a-persons`, `sy1-prepares-more-closed`.
 
 - **Cured again after the second read:** a stated choice that hangs on another answer is told by its name, and a stated text of several lines stays told as stated; the cash account is asked only where the paper's own page asks it; a prepared credit says that it lowers no invoice by itself (`prepared-closed-box`, `prepared-credit-words`, `workflow-prepared-books`).
+
+## Slice 2: what was run, and what it showed
+- **On PostgreSQL**, on two made-up types (`standing-yes`, 17; `-walls`, 11; `-kept`, 4): at the limit and 0.01 above; the sum of the day and its number, also after signing anew; two at once, held at the counter until both had come to it; the same lease again; three lost leases; a stop between the lease and the act; a person who is quicker; a full day that goes on the next; an amount changed, empty, below nothing, in another currency, or said otherwise by the program; the holder without right, seat or account; another program, another meaning of the act, an approval that came, the type gone; a yes of another company, act, type or program, ended or unsigned; and the store with real sign-in, closed.
+- **By clicking** (`standing-yes-clicks`): an app's late fee, from the form to the stop: 85.00 done and told in history, 340.00 waits and says why, "Undo" says that a move goes back on its own page.
+- **What it costs:** where no yes lives, one look with 24 wishes open takes 0.7 ms. One act by a standing yes takes 257 ms, a person's reading and yes 298 ms (the middle of 24 each, on this machine, beside other runs).
+- **Controls, each run red and put back:** CONTROLS_HERE
+- **Found on the way:** the list could not be read under the login of the pages' lists; "the day has one lock" stayed green until the test held the counter for both.
 
 ## Not in it, and why
 - A move that also does steps, made goods into stock, hand-over and return: a person's press on the record's page until there is one general review.

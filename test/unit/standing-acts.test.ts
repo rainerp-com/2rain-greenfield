@@ -10,7 +10,7 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import { standingActs } from '../../packages/canonical-model/src/standing-acts.js';
 import {
   applyCustomizationPatches,
-  CustomizationPatchSchema,
+  parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 
 type Row = Record<string, unknown>;
@@ -23,7 +23,11 @@ const shipped = JSON.parse(
 const designOf = (...changes: readonly object[]) => {
   const made = applyCustomizationPatches(
     shipped,
-    changes.map((change) => CustomizationPatchSchema.parse(change)),
+    changes.map((change) => {
+      const read = parseCustomizationPatch(change);
+      assert.ok(read.status === 'parsed', JSON.stringify(read));
+      return read.patch;
+    }),
   );
   assert.ok(made.status === 'applied', JSON.stringify(made));
   return normalizeApplicationPackage(made.authored as never) as unknown as Row;
@@ -99,6 +103,20 @@ test('a move that begins to need an approval can be signed for no longer', () =>
     action: 'Agree',
   });
   assert.equal(signable(kept).has(act('action_agree')), false);
+});
+
+test('nor one before which somebody agrees to words', () => {
+  const asked = designOf(TYPE, STAGES, {
+    kind: 'guardMove',
+    entity: ZARF,
+    action: 'Agree',
+    requires: {
+      kind: 'wordsAgreed',
+      title: 'Terms',
+      text: 'You bring it back clean, dry and in time.',
+    },
+  });
+  assert.equal(signable(asked).has(act('action_agree')), false);
 });
 
 test('what a stage opens is said in words', () => {
