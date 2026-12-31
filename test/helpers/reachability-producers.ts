@@ -601,6 +601,7 @@ export const reachabilityProducers = [
     'test/unit/ready-role.test.ts',
     'test/unit/books-in-design.test.ts',
     'test/unit/config-check.test.ts',
+    'test/unit/config-papers.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',

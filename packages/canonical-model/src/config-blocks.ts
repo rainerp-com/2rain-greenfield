@@ -9,6 +9,7 @@
  * without a ring (`code-ring.ts`).
  */
 import './config-blocks-shown.js';
+import { insideOfPaper } from './config-blocks-papers.js';
 import {
   CALENDAR,
   notKnownYet,
@@ -853,6 +854,16 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
   return by;
 }
 
+/** What an engine states of the inside of its own act; none: it does not yet. */
+const statedInside = (design: unknown, op: Json) =>
+  insideOfPaper(design, String(op.operationId));
+/** The act that makes this move. One operation of an engine may make several, so
+ * each has a name of its own; one that is stated makes the one move it names. */
+const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
+  effectOf(op).kind === 'transitionStateEffect' || statedInside(design, op)
+    ? String(op.operationId)
+    : `${String(op.operationId)} ${transitionId}`;
+
 /** Stages and the actions between them, with the values an action asks for. */
 registerConfigBlock({
   block: 'stage',
@@ -928,8 +939,13 @@ registerConfigBlock({
           ...rows(t.approval, 'argumentFields'),
         ].map(target);
         for (const op of ops) {
+          const inside = statedInside(design, op);
           const own = effectOf(op).kind === 'transitionStateEffect';
-          if (!own && !open.some((one) => one.subject === `engine ${entityId}`))
+          if (
+            !own &&
+            !inside &&
+            !open.some((one) => one.subject === `engine ${entityId}`)
+          )
             open.push({
               block: 'stage',
               entityId,
@@ -937,9 +953,7 @@ registerConfigBlock({
               why: `${labelOf(design, entityId)}: an engine makes some of its moves, such as “${String(t.label)}”; what it asks for inside is stated by no declaration yet.`,
             });
           acts.push({
-            actId: own
-              ? String(op.operationId)
-              : `${String(op.operationId)} ${id}`,
+            actId: actOfMove(design, op, id),
             block: 'stage',
             label: String(t.label),
             entityId,
@@ -954,6 +968,7 @@ registerConfigBlock({
             })),
             fills: [],
             needs: [],
+            ...(inside ? { inside } : {}),
           });
         }
       }
@@ -1048,6 +1063,8 @@ registerConfigBlock({
     >();
     for (const op of live(design, 'operations')) {
       if (effectOf(op).kind !== 'registeredCapabilityEffect') continue;
+      // Stated: it stands once, where the move it makes does (`stage`).
+      if (statedInside(design, op)) continue;
       const entityId = entityOfOp(design, op);
       const booking = op.booking as Json | undefined;
       const posting = op.documentPosting as Json | undefined;
@@ -1102,11 +1119,7 @@ const actsOfMove = (
   transitionId: string,
   by = movers(design),
 ): string[] =>
-  (by.get(transitionId) ?? []).map((op) =>
-    effectOf(op).kind === 'transitionStateEffect'
-      ? String(op.operationId)
-      : `${String(op.operationId)} ${transitionId}`,
-  );
+  (by.get(transitionId) ?? []).map((op) => actOfMove(design, op, transitionId));
 const eachMove = <T>(
   design: unknown,
   each: (machine: Json, transition: Json, actIds: readonly string[]) => T[],
@@ -2615,8 +2628,6 @@ for (const [place, because] of [
   ['meterReadings', 'engine: a reading needs its record, day and number'],
   ['monthlyBooks', 'which totals are booked each month'],
   ['openItemApplications', 'engine: what using a payment needs'],
-  ['openItemPostings', 'engine: accounts for each role before Issue'],
-  ['openItems', 'engine: what Issue and Void ask for'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],

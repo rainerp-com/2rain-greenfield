@@ -31,6 +31,7 @@ import {
 } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
@@ -356,6 +357,19 @@ export class ConfigDriver {
         if (!made.input) return `review: ${JSON.stringify(made.review)}`;
         given = made.input;
         grant = made.grant ?? null;
+      } else if (
+        definition.effect.kind === 'registeredCapabilityEffect' &&
+        requiresIssueReview(view, operationId)
+      ) {
+        // SAY-1: an act of an engine that shows its figures is read first.
+        const made = await runtime.operationGateway.prepareIssueConfirmation(
+          view,
+          operationId,
+          String(input.recordId),
+          COMPANY,
+        );
+        given = made.review.input as ImmutableJsonValue;
+        grant = made.grant;
       } else if (definition.confirmation === 'humanRequired')
         grant = runtime.operationMediation.issueConfirmationGrant(
           view,

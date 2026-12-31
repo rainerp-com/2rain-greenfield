@@ -1,0 +1,159 @@
+/**
+ * SAY-1: what the engines of papers state, in the check: a paper that has
+ * everything, and one planted fault for each kind, told by its right name. The
+ * papers are made up; no code names one. They are pressed in
+ * `config-papers.proof.ts`.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  checkConfig,
+  type CheckInput,
+} from '../../packages/canonical-model/src/config-check.js';
+import {
+  accountFor,
+  BOOKS_BEGUN,
+  BOOKS_SETTING,
+} from '../../packages/canonical-model/src/config-blocks-papers.js';
+import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
+import type { Row } from '../helpers/company-rule-fixture.js';
+import { entity, field, operation } from '../helpers/config-made-up.js';
+import {
+  kindOfAccount,
+  oilPapers,
+  papersDesign,
+} from '../helpers/config-papers.js';
+
+const plain = papersDesign(oilPapers());
+const begun = (...kinds: readonly string[]): CheckInput => ({
+  companies: [
+    {
+      name: 'north',
+      settings: { [BOOKS_SETTING]: BOOKS_BEGUN },
+      setUp: [
+        CALENDAR.id,
+        ...kinds.map((one) => accountFor(kindOfAccount(one))),
+      ],
+    },
+  ],
+});
+const ALL = begun('expense', 'payable', 'cash');
+const ISSUE = operation('oil_bills_action_issue');
+/** What is told of an act that is no “nothing found”. */
+const told = (design: Row, input: CheckInput, subject = ISSUE) =>
+  checkConfig(design, input).findings.filter((one) => one.subject === subject);
+const changed = (work: (design: Row) => void): Row => {
+  const design = structuredClone(plain);
+  work(design);
+  return design;
+};
+
+test('Issue: nothing is found where the company has said what it set up', () => {
+  assert.deepEqual(told(plain, ALL), []);
+  assert.deepEqual(
+    told(plain, {
+      companies: [
+        {
+          name: 'north',
+          settings: { [BOOKS_SETTING]: 'notBegun' },
+          setUp: [CALENDAR.id],
+        },
+      ],
+    }),
+    [],
+  );
+});
+
+test('Issue: what nobody said of the company is “not known”, with where it is set', () => {
+  const findings = told(plain, {});
+  assert.ok(findings.length > 0);
+  assert.ok(findings.every(({ answer }) => answer === 'notKnown'));
+  const words = findings.map(({ story }) => story).join('\n');
+  for (const one of [
+    /Set the first day of the books/u,
+    /Add or change an account/u,
+    /business calendar/u,
+  ])
+    assert.match(words, one);
+});
+
+test('Issue, a planted fault: no account for a kind it books on', () => {
+  const [only, ...more] = told(plain, begun('payable'));
+  assert.deepEqual(
+    [only?.answer, only?.question, only?.of, more.length],
+    ['doesNotHold', 'where', accountFor(kindOfAccount('expense')), 0],
+  );
+});
+
+test('Issue, a planted fault: nobody may add the account that is missing', () => {
+  const design = changed((one) => {
+    one.operations = (one.operations as Row[]).filter(
+      ({ operationId }) =>
+        !/bookkeeping_account_put$/u.test(String(operationId)),
+    );
+  });
+  const [only] = told(design, begun('payable'));
+  assert.deepEqual([only?.answer, only?.question], ['doesNotHold', 'who']);
+});
+
+test('Issue, a planted fault: no form shows the amount of a line', () => {
+  const amount = field('oil_bills_lines_amount');
+  const design = changed((one) => {
+    const query = (one.queries as Row[]).find(
+      ({ sourceEntity, queryType }) =>
+        (sourceEntity as Row).targetId === entity('oil_bills_lines') &&
+        queryType === 'get',
+    )!;
+    for (const surface of one.surfaces as Row[])
+      if ((surface.dataSource as Row | undefined)?.targetId === query.queryId)
+        surface.form = { ...(surface.form as Row), omit: [amount] };
+  });
+  const [only] = told(design, ALL);
+  assert.deepEqual(
+    [only?.answer, only?.question, only?.of],
+    ['doesNotHold', 'where', amount],
+  );
+});
+
+test('Issue, a planted fault: nobody holds the right to press it', () => {
+  const [only] = told(plain, {
+    ...ALL,
+    people: [{ name: 'A clerk', roles: [] }],
+  });
+  assert.deepEqual([only?.answer, only?.question], ['doesNotHold', 'who']);
+});
+
+test('a paper with a part that was never pressed stays “not known”, and says which', () => {
+  for (const [key, value] of [
+    ['dueTerms', { days: 30 }],
+    ['heldAs', 'partOfPrice'],
+    ['sending', 'marked'],
+  ] as const) {
+    const design = changed((one) => {
+      (one.openItems as Row[])[0]![key] = value;
+    });
+    const { findings, types } = checkConfig(design, ALL);
+    assert.notEqual(types.get(entity('oil_bills')), 'holds');
+    assert.ok(findings.some(({ subject }) => subject === `openItems.${key}`));
+  }
+  for (const change of [
+    {
+      allowedRoleIds: [kindOfAccount('cash')],
+      defaultRoleId: kindOfAccount('cash'),
+    },
+    { allowedRoleIds: ['expense', 'cash'].map(kindOfAccount) },
+  ]) {
+    const design = changed((one) => {
+      Object.assign(
+        (one.openItemPostings as Row[])[0]!.counterRole as Row,
+        change,
+      );
+    });
+    assert.ok(
+      checkConfig(design, ALL).findings.some(
+        ({ subject }) => subject === `books ${entity('oil_bills')}`,
+      ),
+    );
+  }
+});

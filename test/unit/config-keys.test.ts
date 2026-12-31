@@ -31,6 +31,7 @@ import {
   relation,
   V,
 } from '../helpers/config-made-up.js';
+import { oilPapers, papersDesign } from '../helpers/config-papers.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
@@ -381,6 +382,16 @@ function everyKey(): Row {
   });
   return design;
 }
+/** Papers that are issued, and one of them goes out by email. */
+const papers = (): Row => ({
+  ...papersDesign(oilPapers()),
+  documentEmails: [
+    {
+      ...{ entityId: entity('oil_bills'), templateId: 'a' },
+      customerRelationId: relation('oil_bills_supplier'),
+    },
+  ],
+});
 /** Named by two blocks in one shape: a rule's steps are copied whole into the
  * action's own (`mergedSteps`), and read there. */
 const COPIED = /^\.logicBlocks\.uses\.proposes\.steps\.step\./u;
@@ -390,7 +401,7 @@ test('what is read is named, and what is named as read is read', () => {
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[everyKey(), madeUpDesign()],
+    ...[everyKey(), madeUpDesign(), papers()],
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),
