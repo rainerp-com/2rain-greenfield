@@ -92,7 +92,7 @@
       "claim": "Who asked is written by the database from the request, not by the worker, or the maker could be somebody else.",
       "file": "db/migrations/0499_road_signed.sql",
       "original": "'staff_review_patch_id',q.patch_id,'staff_step_back_by',CASE WHEN q.kind='stepBack' THEN q.principal_id END)",
-      "replacement": "'staff_review_patch_id',q.patch_id)",
+      "replacement": "'staff_review_patch_id',q.patch_id,'staff_step_back_by',coalesce(preparation->'staff_step_back_by',to_jsonb(CASE WHEN q.kind='stepBack' THEN q.principal_id END)))",
       "test": {
         "files": ["test/postgres/staff-step-back-guards.test.ts"]
       },

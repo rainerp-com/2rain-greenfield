@@ -83,6 +83,14 @@ test('a second person approves the way back from a new version of ours', async (
       const words = await signed(back.preparation!, next);
       assert.ok(words.startsWith('One step back: '), words);
       assert.equal(await live(), company);
+      // It waits for a decision again, as every version of ours does, and is not live
+      // before somebody says yes to it once more.
+      const again = await store.pass(next);
+      assert.deepEqual(
+        [again.live, again.staged.map(({ status }) => status)],
+        [[], ['prepared']],
+      );
+      assert.equal(await live(), company);
     },
     {
       drafts: true,

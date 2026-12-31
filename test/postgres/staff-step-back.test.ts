@@ -19,6 +19,7 @@ import {
 import { bakeryVersions, CRATES, text } from '../helpers/bakery.js';
 import { ITEM } from '../helpers/shipped-version.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { previewPaths } from '../helpers/staff-builder-preview.js';
 import {
   launchStaffBrowser,
   ownerPageFor,
@@ -148,6 +149,12 @@ test('a sole owner takes the latest change back with their passkey, and what was
       await expect(
         page.getByRole('button', { name: 'Ask to go one step back' }),
       ).toHaveCount(0);
+
+      // Everybody who may open the drafting screens reads that nobody else checked it.
+      await page.goto(erpOrigin + previewPaths(f).builder);
+      await expect(
+        page.locator('[data-own-approval]', { hasText: 'One step back' }),
+      ).toContainText('nobody else checked it');
 
       // The very same change, by the same person, is the first thing after it.
       const again = await store.sent(text('Crate count'), owner);
