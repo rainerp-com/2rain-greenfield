@@ -306,7 +306,7 @@
         {
           "file": "test/postgres/file-room.test.ts",
           "name": "BATCH-303: until the installer opens more, a file is what it was before, and the person is told",
-          "expected": "Missing expected"
+          "expected": "A file here is a PDF, a JPEG or a PNG of at most 20 MB"
         }
       ]
     }
