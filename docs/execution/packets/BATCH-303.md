@@ -15,11 +15,13 @@ Beside batch 302. **No new login, role, tick or clock.** One table that no login
 
 **Opens in the real sign-in, by your yes of 31 December 2026:** the button “Set the time zone and the start of the day”, for an owner of the business alone, once the installer opened it for that customer by its own name. Every other button of an engine stays closed.
 
-Said anew, with the same callers: thirteen functions of bookings and the calendar, which ask the calendar of their own moment, and these four:
+Said anew, with the same callers: twelve functions of bookings and the calendar, which ask the calendar of their own moment, and these six:
 | Function | What is new in it |
 |---|---|
 | `booking_apply_kit` | All that is booked together changes its times together; a role books what a link of the record names, or is left out while that link is empty. |
 | `booking_record_hours` | Also says which booking it is, its set and the thing, for the comparison of a trip with its bookings. |
+| `booking_resolve_window` | Hours typed to move a booking are hours of the company's time zone of now. |
+| `staff_member_opened` | **About rights:** which parts of a change are open in the real sign-in. It asks `staff_act_opened` too, so that one act of an engine can be opened by its name while its other acts stay closed. |
 | `staff_member_closed_part`, `staff_part_waits` | Three parts more wait for your yes, alone and inside a set of changes. |
 
 **One new right, not approved yet:** “Change times of <set>”, one for each set that turns this on. No role has it until the company names one.
@@ -38,9 +40,12 @@ Said anew, with the same callers: thirteen functions of bookings and the calenda
 | COUNT-BUTTON-1 `447ddddcf2` | `review-COUNT-BUTTON-1-2` | none | none |
 | UPGRADE-REPAIR-1, slice 1 `488543ba99` | `review-UPGRADE-REPAIR-1-slice-1` | none | none |
 | FULL-RUN-TELLS-ALL-1 `0e0a1c26c0` | `review-FULL-RUN-TELLS-ALL-1-2` | none | none |
+| SMALL-FIXES-1-KIND `f67e890e9a` | `review-SMALL-FIXES-1-KIND-1` | none | none |
+| QUERY-FIGURES-1 `ca54dab25f` | `review-QUERY-FIGURES-1-1` | none | none |
+| OUTSIDE-1-A7 `aa7aa06fc5` | `review-OUTSIDE-1-A7-code-3` | none | operations 416 |
 
 **Batch 302 lands in this one** (its record: `BATCH-302.md`), on batch 296.
-**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **COUNT-BUTTON-1:** “Change how many … by kind” stands only where an answer can go through. **UPGRADE-REPAIR-1:** a company whose platform upgrade waits or is refused can go on changing its design, and is told that a new version is there and who does the next step. **PART-OPEN-1:** “Add a part, or take one off” is prepared for the real sign-in, six parts by name with each of their acts, and stays shut until your yes; Customize lists it now. **SMALL-FIXES-1:** a form with more than 500 rows to tick says so; one menu closes the other; a page no longer waits without end behind a long save. **FULL-RUN-TELLS-ALL-1:** on GitHub every suite of a job runs, also after a red one. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
+**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **COUNT-BUTTON-1:** “Change how many … by kind” stands only where an answer can go through. **UPGRADE-REPAIR-1:** a company whose platform upgrade waits or is refused can go on changing its design, and is told that a new version is there and who does the next step. **PART-OPEN-1:** “Add a part, or take one off” is prepared for the real sign-in, six parts by name with each of their acts, and stays shut until your yes; Customize lists it now. **SMALL-FIXES-1:** a form with more than 500 rows to tick says so; one menu closes the other; a page no longer waits without end behind a long save. **FULL-RUN-TELLS-ALL-1:** on GitHub every suite of a job runs, also after a red one. **SMALL-FIXES-1-KIND:** a record without lines takes one thing by its name or by its kind, never both. **QUERY-FIGURES-1:** a company's own query on clocked hours answers from the first moment, where it ended in an error. **OUTSIDE-1-A7:** an action can wait until so much is paid for its record, a fixed amount or the one a field holds (closed, by `billsPaid`, which is closed already: who opens that word opens the amount with it). **It changes one figure that is there today:** in “how much of it is paid”, a write-off or a credit without lines no longer counts as money paid; it lowers what the bill comes to. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
 
 ## What git joined and was not right
 - **A page that only looks held the trip still.** “What this step still needs” (OUTSIDE-1-A2) asks every condition in a transaction that may write nothing; `planHolds` took its locks there, which the database refuses, so the whole page of the trip failed. It asks `holdsStill` now, as the other conditions do. Its answer is compared with the action itself before every press in `place-plan` (`needsBeside`); control `b303-a-look-holds-nothing`.
@@ -50,6 +55,9 @@ Said anew, with the same callers: thirteen functions of bookings and the calenda
 - **An older control named a reason that is no longer said** (`su-two-cursors`, found by the read of TWO-PRICED-RULES-1); it names the sentence of its test.
 - **Bookings of sets went by the frozen calendar again.** The numbers were given in the order of the old ones, so ROUTES-3B-1, which states `booking_apply_kit` whole from an old text, ran after CALENDAR-SET-1, which changes it in place. The calendar comes last now (0454), and `day-spans` asks the picture of the database that nothing but the provisioning reads the frozen copy.
 - **Three places made a day of a moment by the calendar of today:** a linked record that is still valid (batch 302), a value an approval asks for (moved to a file of its own there), and since which day trips are listed. Each goes by the calendar of its moment.
+- **A booking made before the company changed its time zone was moved to other hours than were typed.** Every page, the assistant and the dates of the record tell and take hours in the zone of now; the engine read them in the zone the booking was made in: 18:00 typed became an hour that nobody meant, and a trip was refused in words that did not fit. Found by the test of a should of the third read. The one function that reads typed hours (`booking_resolve_window`, 0454) now takes the zone of now for a booking that is moved; a booking by days, and what is dated, keep the calendar it was made in. Tests: `calendar-set-days`, and `place-plan-fit` for “Book the new times”; control `b303-moved-to-the-hours-that-were-typed`. The calendar page tells such hours from the moment itself.
+- **No statement binds the zone of today beside the calendar of a moment:** held by `day-spans`, control `b303-valid-by-the-calendar-of-its-moment`.
+- **The notice of a new version** said that the buttons cannot be kept on this page, above the press that keeps them (PART-OPEN-1 beside UPGRADE-REPAIR-1). It points to the press where that stands; control `b303-notice-points-to-the-press`.
 - **The list of forms in Customize** left out a choice with nothing to choose (ROUTES-3B-1) and was drawn by a function of its own (PART-OPEN-1): the function does both, and each choice keeps its number.
 - **“Asked only when”** (OUTSIDE-1-A1) can stand on `planHolds` as on every other condition.
 - **The assistant's first call** was 164 bytes over its limit. Nine first sentences are shorter, their examples stand in the second: 16,134 of 16,384.
@@ -72,7 +80,6 @@ Pieces whose reads accept them. After 298 and 301, for they are numbered and ans
 ## Open, none a must of its read
 ROUTES-3B-2: “Book the new times” is refused where a role that the plan does not name follows the same dates of the trip; the cure is ordered in ROUTES-3C.
 The page “What this step still needs” judges a plan as it stands: where the action itself brings a value of the plan, such as the leaving time, it says how it is before that. The action asks again with the value.
-“Book the new times” writes hours in the company's zone of today. A trip that was booked before the zone was changed is refused in words, never booked at another hour; cancel and hold it again.
 TWO-PRICED-RULES-1: that a draft at an old price is refused with two rules is proven by its unit test; the refusals in its PostgreSQL test also come from the record having moved on.
 
 ## Test it yourself

@@ -27,7 +27,7 @@ No page and no list of ours. One act of the catalogue, `setCalendar`, which a co
 - **Days follow each other.** A zone and an hour that together move the clock by a whole day (Los Angeles 04:00 to Auckland 00:00) would leave a day out, or bring one back. It is refused before the yes and by the database, and the sentence says how: the zone first, the hour from a later day on.
 - **What is dated keeps its day.** A change begins at the start of a day that is still to come, never in the last ten minutes before it. A later change goes on top of the last one.
 - **A moment is told as the day it was then,** everywhere: `day-spans.ts` is the one place that chooses the zone by the moment, for conditions, reports, lists over records and stock, approvals, deadlines, "who owes us", missing bills, the day a step copies, what a company's own program is given and the day a closed period names. Without it they would have put old moments on another day than the books. A unit test refuses a new place that does it by itself, in SQL or in JavaScript. Where a business never changed, each statement stays as it was, letter for letter.
-- A booking keeps the zone it was made in, also when it is moved later.
+- A booking keeps the zone it was made in, also when it is moved later. The new hours are typed and told in the zone of now (BATCH-303; before, they were read in the old zone).
 - Refused, in words: somebody set it since; the same as now; a company with a calendar of its own; a business with a second place to work in (a trial beside the real one), for both share one calendar.
 - The review names each price rule that counts its days in another zone. A rule's zone is its own and is changed in Customize.
 

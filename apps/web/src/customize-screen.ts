@@ -4112,7 +4112,7 @@ async function signedInOverview(
           ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
           : 'The standard application, with no customizations.'
     }</p></section>`,
-    upgradeNotice(status.upgradeStands),
+    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),
     reviewRequests(await review.requests()),
     `<section class="panel" data-customize-changes><h2>Your changes</h2>${
       rows.length

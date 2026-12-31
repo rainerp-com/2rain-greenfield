@@ -111,6 +111,21 @@ test('no other place works a day out of a moment by itself', () => {
   assert.deepEqual(alone, Object.keys(OF_NOW));
 });
 
+test('who asks the calendar of a moment uses it in each statement', () => {
+  // BATCH-303: the zone of today, bound beside it, would be the old fault again.
+  const folder = 'packages/postgres-provider/src/';
+  const ofToday = readdirSync(folder)
+    .filter((name) => name.endsWith('.ts'))
+    .filter((name) => {
+      const text = readFileSync(folder + name, 'utf8');
+      return (
+        text.includes("from './day-spans.js'") &&
+        /AT TIME ZONE \$\{\w+\(/u.test(text)
+      );
+    });
+  assert.deepEqual(ofToday, [], 'BATCH-303 the zone of today for a moment');
+});
+
 test('no function of the database goes by the frozen calendar any more', () => {
   // BATCH-303: a migration that states one of them whole from an older text, and
   // is numbered after CALENDAR-SET-1, brings that reader back without a word.

@@ -167,7 +167,7 @@ test('storage that waits with it is said only where it does', () => {
 });
 
 test('the signed-in page shows it, and nothing where there is none', async () => {
-  const page = async (upgradeStands?: UpgradeStands) =>
+  const page = async (upgradeStands?: UpgradeStands, keeps = false) =>
     (
       await renderCustomizeScreen(
         {
@@ -185,8 +185,15 @@ test('the signed-in page shows it, and nothing where there is none', async () =>
             recordTypes: [],
             choiceFields: [],
             lists: [],
+            enginePartOffers: keeps
+              ? [{ value: 'a b', label: 'Books on “Company” (add it)', keeps }]
+              : [],
           }),
-          review: { kinds: [], requests: async () => [], send: async () => {} },
+          review: {
+            kinds: keeps ? ['declareEnginePart'] : [],
+            requests: async () => [],
+            send: async () => {},
+          },
         } as never,
         '/?customize',
         null,
@@ -197,5 +204,18 @@ test('the signed-in page shows it, and nothing where there is none', async () =>
     (await page({ state: 'waits' })).includes(
       upgradeNotice({ state: 'waits' }),
     ),
+  );
+  // BATCH-303: where the press stands on the page, the notice points to it.
+  const kept = await page({ state: 'keepButtons' }, true);
+  assert.match(kept, /data-keep-buttons/u);
+  assert.match(
+    kept,
+    /Press “Keep these buttons” further down on this page\./u,
+    'BATCH-303 the notice denies the press below it',
+  );
+  assert.doesNotMatch(kept, /cannot be done on this page/u);
+  assert.match(
+    await page({ state: 'keepButtons' }),
+    /cannot be done on this page yet/u,
   );
 });

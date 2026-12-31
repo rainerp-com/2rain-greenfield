@@ -3,6 +3,7 @@ import {
   isViewerBoundView,
   readsLinkedRecords,
 } from '@north-star/canonical-model';
+import { zoned } from '../../../packages/runtime/src/refusal-sentences.js';
 import { readCalendarSelection } from '../../../packages/runtime/src/calendar-read.js';
 import {
   formatRecordZone,
@@ -572,9 +573,18 @@ async function resourceRowSlots(
                 ? '<span>Booked in ' +
                   h(sourceZone) +
                   ' · ' +
-                  h(String(entry.entered.start ?? '')) +
+                  // Moved later, its hours were written in the zone of that day.
+                  h(
+                    entry.entered.kind === 'date'
+                      ? String(entry.entered.start ?? '')
+                      : zoned(entry.start, sourceZone),
+                  ) +
                   ' – ' +
-                  h(String(entry.entered.end ?? '')) +
+                  h(
+                    entry.entered.kind === 'date'
+                      ? String(entry.entered.end ?? '')
+                      : zoned(entry.end, sourceZone),
+                  ) +
                   '</span>'
                 : '';
             const occupied =

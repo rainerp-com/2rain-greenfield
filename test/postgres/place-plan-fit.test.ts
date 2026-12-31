@@ -737,6 +737,38 @@ test('who may not read one part of it has no button and learns nothing', async (
   assert.deepEqual((await w.rows(MADE_UP, w.ana, w.companyB)).rows, []);
 });
 
+test('booked before the company changed its time zone: moved to the very hours that are told', async () => {
+  const { id } = await flim('Zone', ['12:00', '13:00'], {
+    who: await w.norp('Norp Z'),
+  });
+  const stop = await zorb('Za', 25, { trip: id, turn: 1, takes: 15 });
+  await w.edit('Zorbs', stop, { takes: 90 });
+  // From a minute ago on the business has another zone, eleven hours away or so.
+  const { rowCount } = await w.admin.query(
+    `INSERT INTO platform.business_calendar_versions
+       (tenant_id, calendar_id, version, effective_from, time_zone, business_day_boundary)
+     SELECT tenant_id, calendar_id, max(version) + 1, clock_timestamp() - interval '1 minute', 'Asia/Tokyo', '00:00'
+       FROM platform.business_calendar_versions GROUP BY tenant_id, calendar_id`,
+  );
+  assert.equal(rowCount, 1);
+  const read = await run(w.ana, (view) =>
+    gateway.read(view, pressBook(id), {}),
+  );
+  assert.ok(
+    read?.kind === 'review',
+    `BATCH-303 a trip booked before cannot be moved: ${JSON.stringify(read)}`,
+  );
+  const done = await run(w.ana, (view) =>
+    gateway.agree(view, pressBook(id), {}, read),
+  );
+  assert.ok(done?.kind === 'done', JSON.stringify(done));
+  // The very hours, as they were told when it was booked.
+  assert.deepEqual(await hoursOf(id), {
+    norp: '12:00-13:00',
+    quax: '12:00-14:00',
+  });
+});
+
 test('two hundred trips of ten, and one of sixty: how long it takes', async (t) => {
   const id = await w.make('Flims', {
     name: 'Many',

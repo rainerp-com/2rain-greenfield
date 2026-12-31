@@ -90,6 +90,12 @@ DO $do$ DECLARE one record; said text; BEGIN
     CROSS JOIN LATERAL north_star_internal.tenant_calendar_at(f.tenant_id,coalesce(d.at,'-infinity')) c$a$),
     ('platform.booking_first_available(uuid,bigint,text,uuid[],timestamptz,timestamptz,integer,text,uuid)',1,
       'FROM platform.inventory_tenant_calendars WHERE tenant_id=t','FROM north_star_internal.tenant_calendar_at(t,north_star_internal.booking_now())'),
+    -- BATCH-303: the hours of a booking that is moved are written in the zone of now, in which every page, the assistant
+    -- and the dates of the record tell them. Read in the zone it was made in, they were other hours. Days stay as made.
+    ('north_star_internal.booking_resolve_window(jsonb,jsonb,timestamptz,platform.booking_interval)',1,
+      $a$  zone_name text := calendar->>'zone';$a$,
+      $a$  zone_name text := CASE WHEN previous_agreement IS NULL OR entered->>'kind'='date' THEN calendar->>'zone'
+    ELSE coalesce((SELECT c.time_zone FROM north_star_internal.tenant_calendar_at(north_star_internal.trusted_tenant_id(),decision) c),calendar->>'zone') END;$a$),
     -- The one writer: a business may have a second version, now that nobody works by the frozen copy.
     ('north_star_internal.business_calendar_put(uuid,uuid,uuid,timestamptz,text,time,smallint,smallint)',1,
       $a$  IF FOUND AND requested_company_id IS NULL THEN

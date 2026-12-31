@@ -336,6 +336,7 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
   await withEphemeralPostgres('calendar-set-bookings', async ({ pool }) => {
     const admin = await pool.connect();
     const pages = await pool.connect();
+    const issuer = await pool.connect();
     try {
       await runMigrations(admin, await loadMigrations('db/migrations'));
       await admin.query(
@@ -355,34 +356,30 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
         )
       ).rows[0]!.policy_version;
       await pages.query('SET ROLE north_star_runtime');
+      await issuer.query('SET ROLE north_star_approval_issuer');
       await pages.query(
         "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false),set_config('north_star.request_id',$4,false)",
         [tenant, environment, principal, requestId],
       );
-      const hold = async (at: string, n: number, day: string) => {
-        await admin.query('UPDATE public.booking_test_clock SET instant=$1', [
-          at,
-        ]);
+      const call = async (verb: string, input: object) => {
+        const action = `example.booking:operation.${verb}`;
+        const key = randomUUID();
+        const yes = randomUUID();
+        if (!verb.startsWith('hold'))
+          await issuer.query(
+            "SELECT platform.attest_booking_approval($1,$2,$3,$4,$4,$5,1,$6,$7,$8,'UI')",
+            [yes, tenant, environment, principal, release, action, key, input],
+          );
         const { rows } = await pages.query<{
           result: { bookingId: string; refused?: string };
         }>('SELECT platform.booking_apply($1,1,$2,$3,$4,$5) AS result', [
           release,
-          'example.booking:operation.hold_unit',
-          randomUUID(),
-          {
-            recordId: fixtureId(`owner${String(n)}`),
-            expectedOwnerRevision: 1,
-            resourceId: fixtureId('resource1'),
-            expectedRevision: 0,
-            quantity: '1',
-            interval: {
-              kind: 'time',
-              start: `${day}T09:00`,
-              end: `${day}T11:00`,
-            },
-          },
+          action,
+          key,
+          input,
           {
             executionPrincipal: { kind: 'HUMAN', principalId: principal },
+            approvalGrantId: yes,
             requestId,
             channel: 'UI',
             policyVersion: `northstar.current-policy/${policy}`,
@@ -390,6 +387,23 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
         ]);
         assert.equal(rows[0]!.result.refused, undefined);
         return rows[0]!.result.bookingId;
+      };
+      const hold = async (at: string, n: number, day: string) => {
+        await admin.query('UPDATE public.booking_test_clock SET instant=$1', [
+          at,
+        ]);
+        return call('hold_unit', {
+          recordId: fixtureId(`owner${String(n)}`),
+          expectedOwnerRevision: 1,
+          resourceId: fixtureId('resource1'),
+          expectedRevision: 0,
+          quantity: '1',
+          interval: {
+            kind: 'time',
+            start: `${day}T09:00`,
+            end: `${day}T11:00`,
+          },
+        });
       };
       const made = async (id: string) =>
         (
@@ -399,6 +413,12 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
           )
         ).rows[0]!;
       const old = await hold('2030-02-04T18:00Z', 1, '2030-02-11');
+      const own = {
+        recordId: fixtureId('owner1'),
+        expectedOwnerRevision: 1,
+        bookingId: old,
+      };
+      await call('confirm_unit', { ...own, expectedRevision: 1 });
       const first = await made(old);
       assert.deepEqual(
         [first.zone, first.starts.toISOString()],
@@ -411,6 +431,22 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
         'a booking after the change was made in the old time zone',
       );
       assert.deepEqual(await made(old), first, 'an older booking moved');
+      // Every page tells its hours in the zone of now, and they are typed so.
+      await call('changeinterval_unit', {
+        ...own,
+        expectedRevision: 2,
+        interval: {
+          kind: 'time',
+          start: '2030-02-11T18:00',
+          end: '2030-02-11T20:00',
+        },
+      });
+      const moved = await made(old);
+      assert.deepEqual(
+        [moved.zone, moved.starts.toISOString()],
+        ['America/Denver', '2030-02-11T17:00:00.000Z'],
+        'BATCH-303 moved to other hours than were typed',
+      );
       // A report dates each moment by the calendar of that moment.
       const day = async (at: string) => {
         const { zone, businessDate } = await reportHorizon(
@@ -430,6 +466,7 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
         'a report still reads the old calendar',
       );
     } finally {
+      issuer.release(true);
       pages.release();
       admin.release(true);
     }

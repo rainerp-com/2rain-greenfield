@@ -69,6 +69,57 @@
           "expected": "BATCH-303 no-weight reads met where it is met"
         }
       ]
+    },
+    {
+      "name": "b303-moved-to-the-hours-that-were-typed",
+      "claim": "Bookings: a booking made before the company changed its time zone, and moved after it, gets the hours that were typed and told, in the zone of now.",
+      "file": "db/migrations/0454_calendar_set.sql",
+      "original": "CASE WHEN previous_agreement IS NULL OR entered->>'kind'='date' THEN",
+      "replacement": "CASE WHEN true OR previous_agreement IS NULL OR entered->>'kind'='date' THEN",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "BATCH-303 moved to other hours than were typed"
+        }
+      ]
+    },
+    {
+      "name": "b303-valid-by-the-calendar-of-its-moment",
+      "claim": "Days: until when a linked record is valid goes by the calendar of that moment, not by the one of today.",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "  return `(${sql} AT TIME ZONE ${its.zone} - ${its.boundary})::date`;\n",
+      "replacement": "  void its;\n  return `(${sql} AT TIME ZONE ${bind(day.zone)}::text - ${bind(day.boundary)}::time)::date`;\n",
+      "test": {
+        "files": ["test/unit/day-spans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/day-spans.test.ts",
+          "name": "who asks the calendar of a moment uses it in each statement",
+          "expected": "BATCH-303 the zone of today for a moment"
+        }
+      ]
+    },
+    {
+      "name": "b303-notice-points-to-the-press",
+      "claim": "Customize: where the buttons a new version would take away can be kept on the page, the notice points to that press.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),\n",
+      "replacement": "    upgradeNotice(status.upgradeStands),\n",
+      "test": {
+        "files": ["test/unit/upgrade-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/upgrade-stands.test.ts",
+          "name": "the signed-in page shows it, and nothing where there is none",
+          "expected": "BATCH-303 the notice denies the press below it"
+        }
+      ]
     }
   ]
 }
