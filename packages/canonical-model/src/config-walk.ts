@@ -1369,6 +1369,9 @@ export class World {
   stageAt(at: number): string | null {
     return this.#stage(this.slots[0]!, this.reached[at]!.state) || null;
   }
+  statesAt(stage: string): readonly number[] {
+    return [...this.reached.keys()].filter((at) => this.stageAt(at) === stage);
+  }
   stagesReached(): readonly string[] {
     const there = new Set(
       [...this.reached.keys()].map((at) => this.stageAt(at)),

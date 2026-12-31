@@ -3326,7 +3326,21 @@ function walked(
       if (!all.includes(act.entityId)) return [];
       const own = world(act.entityId);
       const stages = act.unasked
-        ? own.stagesReached().filter((one) => !ground.shut(act, one))
+        ? own.stagesReached().filter((one) => {
+            // Put away it can be where nothing that links to it stays for ever.
+            const there = own.statesAt(one);
+            const archive = whole.acts.get(act.after ?? act.actId)!;
+            const free = own.archived(there, archive);
+            return (
+              !ground.shut(act, one) &&
+              there.every((at) => {
+                const need = free.has(at)
+                  ? undefined
+                  : own.stops(at, archive)?.need;
+                return free.has(at) || (need && need.want.kind !== 'none');
+              })
+            );
+          })
         : [...(own.done.get(act.actId)?.keys() ?? [])];
       if (!stages.length) return [];
       const asks = real.together(act);

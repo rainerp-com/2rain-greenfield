@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
-import { entity } from '../helpers/config-made-up.js';
+import { entity, operation } from '../helpers/config-made-up.js';
 import { presses } from '../helpers/config-press.js';
 import { WORKED } from '../helpers/config-worked.js';
 import { ConfigDriver, withConfigWorld } from '../helpers/config-world.js';
@@ -39,6 +39,7 @@ for (const [at, { key, types, press, ...pair }] of WORKED.entries())
           );
           const made = new Map<string, string>();
           const no: string[] = [];
+          const refused: string[] = [];
           for (const one of press(which)) {
             let answer: string;
             if ('make' in one) {
@@ -65,13 +66,19 @@ for (const [at, { key, types, press, ...pair }] of WORKED.entries())
                 { reviewed: steps(design, one.on) },
               );
             t.diagnostic(`${JSON.stringify(one)}: ${answer.slice(0, 400)}`);
-            if (answer !== 'succeeded') no.push(answer);
+            if (answer === 'succeeded') continue;
+            no.push(answer);
+            if ('press' in one)
+              refused.push(operation(`${one.on}_${one.press}`));
           }
           t.diagnostic(`the check: ${said.join(', ')}`);
           assert.equal(no.length > 0, which === 'wrong', no.join('\n'));
           if (which === 'wrong')
+            // Where it goes on another way, that way is given, and pressed by
+            // `config-ways.proof.ts`; here it is said when it is refused.
             assert.ok(
-              said.some((one) => one !== 'holds'),
+              said.some((one) => one !== 'holds') ||
+                report.hints.some(({ subject }) => refused.includes(subject)),
               said.join(', '),
             );
         },
