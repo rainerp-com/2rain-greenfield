@@ -720,8 +720,9 @@ export class PostgresWorkflowExecution {
       }),
     );
     if (!met) {
-      // A day that nobody can name never comes, whatever else is waited for.
-      if (began.today === null && call.branches.some((one) => 'day' in one))
+      // A day that nobody can name never comes. Where something else is waited
+      // for too, that still can: such a run waits on, and can be answered.
+      if (began.today === null && call.branches.every((one) => 'day' in one))
         await setStatus(client, run, 'SUSPENDED', NO_CALENDAR);
       else await setStatus(client, run, 'WAITING', null);
       return;

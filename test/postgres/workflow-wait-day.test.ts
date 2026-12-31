@@ -2,7 +2,8 @@
 /**
  * WAIT-DAY-1 on PostgreSQL: a run that waits for a day, in a company that has no
  * calendar. Nobody can say which day it is there, so it stops, says so, and goes
- * on once there is one. Two companies side by side, on a made-up type.
+ * on once there is one. A run that waits for something else too is never stopped:
+ * that can still come. Two companies side by side, on a made-up type.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -174,7 +175,9 @@ test(
           /** What each kettle waits for, by its name. */
           const WAITS: Readonly<Record<string, readonly Branch[]>> = {
             'a day': [{ day: THAT_DAY }],
+            'day or later day': [{ day: THAT_DAY }, { day: day(9) }],
             'answer or day': [{ ticket: 1 }, { day: THAT_DAY }],
+            'time or day': [{ milliseconds: 2 * DAY }, { day: THAT_DAY }],
             'now or day': [{ milliseconds: 0 }, { day: THAT_DAY }],
             'two days': [{ milliseconds: 2 * DAY }],
             'an answer': [{ ticket: 1 }],
@@ -263,15 +266,6 @@ test(
               answers.tryAgain(view, run_id),
             );
           };
-          const proposal = async () =>
-            (
-              await pool.query<{ id: string; status: string; reason: string }>(
-                'SELECT proposal_id AS id, status, reason FROM platform.workflow_proposals WHERE run_id=$1',
-                [(await run(without['answer or day']!)).run_id],
-              )
-            ).rows[0]!;
-          const asked = await proposal();
-
           await t.test(
             'without a calendar it stops at once, and is told among what failed',
             async () => {
@@ -279,7 +273,7 @@ test(
                 'SUSPENDED',
                 NO_CALENDAR,
               ]);
-              assert.deepEqual(await stands(without['answer or day']!), [
+              assert.deepEqual(await stands(without['day or later day']!), [
                 'SUSPENDED',
                 NO_CALENDAR,
               ]);
@@ -288,7 +282,7 @@ test(
                 told.runs
                   .map(({ record, mayGoOn }) => [record?.recordId, mayGoOn])
                   .sort(),
-                ['a day', 'answer or day']
+                ['a day', 'day or later day']
                   .map((name) => [without[name], true])
                   .sort(),
               );
@@ -296,7 +290,7 @@ test(
                 assert.equal(one.waitsDay, THAT_DAY);
                 assert.match(
                   stopWords(one.reason)!,
-                  /waits for a day, and this company has no calendar yet/u,
+                  /waited for a day while this company had no calendar/u,
                 );
               }
             },
@@ -339,19 +333,71 @@ test(
           await t.test(
             'let go on without a calendar it stops again, with the same words',
             async () => {
-              for (const name of ['a day', 'answer or day'])
+              for (const name of ['a day', 'day or later day'])
                 assert.equal(await goOn(name), true);
               await desk.work();
-              for (const name of ['a day', 'answer or day'])
+              for (const name of ['a day', 'day or later day'])
                 assert.deepEqual(await stands(without[name]!), [
                   'SUSPENDED',
                   NO_CALENDAR,
                 ]);
-              assert.deepEqual(await proposal(), {
-                id: asked.id,
-                status: 'lapsed',
-                reason: 'run-suspended',
-              });
+            },
+          );
+
+          await t.test(
+            'without a calendar an answer, or time, still ends a wait that names a day too',
+            async () => {
+              for (const name of ['answer or day', 'time or day'])
+                assert.deepEqual(await stands(without[name]!), [
+                  'WAITING',
+                  null,
+                ]);
+              const [asked] = (
+                await desk.as('manager', (answers, view) =>
+                  answers.open(view, { record: without['answer or day']! }),
+                )
+              ).rows;
+              assert.ok(asked);
+              const read = await desk.as('manager', (answers, view) =>
+                answers.read(view, asked.proposalId),
+              );
+              assert.ok(read?.status === 'review', J(read));
+              const yes = await desk.as('manager', (answers, view) =>
+                answers.yes(view, asked.proposalId, read.digest),
+              );
+              assert.ok(
+                yes?.status === 'answered' && yes.answer === 'done',
+                J(yes),
+              );
+              await desk.work();
+              const answered = await run(without['answer or day']!);
+              assert.deepEqual(
+                [answered.status, answered.journal.at(-1)!.result],
+                [
+                  'COMPLETED',
+                  {
+                    branch: 0,
+                    tickets: [
+                      {
+                        ticket: 1,
+                        answer: 'done',
+                        recordId: without['answer or day'],
+                      },
+                    ],
+                  },
+                ],
+              );
+              desk.later(3 * DAY);
+              await desk.work();
+              for (const name of ['time or day', 'two days'])
+                assert.deepEqual(await stands(without[name]!), [
+                  'COMPLETED',
+                  null,
+                ]);
+              assert.deepEqual(await stands(without['a day']!), [
+                'SUSPENDED',
+                NO_CALENDAR,
+              ]);
             },
           );
 
@@ -392,10 +438,10 @@ test(
                 'SUSPENDED',
                 NO_CALENDAR,
               ]);
-              for (const name of ['a day', 'answer or day'])
+              for (const name of ['a day', 'day or later day'])
                 assert.equal(await goOn(name), true);
               await desk.work();
-              for (const name of ['a day', 'answer or day'])
+              for (const name of ['a day', 'day or later day'])
                 assert.deepEqual(await stands(without[name]!), [
                   'WAITING',
                   null,
@@ -405,53 +451,6 @@ test(
                 { status: 'armed', reason: null },
               ]);
 
-              // What it asked is asked again: the same proposal, and answerable.
-              const open = await desk.as('manager', (answers, view) =>
-                answers.open(view, { record: without['answer or day']! }),
-              );
-              assert.ok(
-                open.rows.some(({ proposalId }) => proposalId === asked.id),
-              );
-              const read = await desk.as('manager', (answers, view) =>
-                answers.read(view, asked.id),
-              );
-              assert.ok(read?.status === 'review', J(read));
-              const yes = await desk.as('manager', (answers, view) =>
-                answers.yes(view, asked.id, read.digest),
-              );
-              assert.ok(
-                yes?.status === 'answered' && yes.answer === 'done',
-                J(yes),
-              );
-              await desk.work();
-              const answered = await run(without['answer or day']!);
-              assert.deepEqual(
-                [answered.status, answered.journal.at(-1)!.result],
-                [
-                  'COMPLETED',
-                  {
-                    branch: 0,
-                    tickets: [
-                      {
-                        ticket: 1,
-                        answer: 'done',
-                        recordId: without['answer or day'],
-                      },
-                    ],
-                  },
-                ],
-              );
-
-              desk.later(3 * DAY);
-              await desk.work();
-              assert.deepEqual(await stands(without['a day']!), [
-                'WAITING',
-                null,
-              ]);
-              assert.deepEqual(await stands(without['two days']!), [
-                'COMPLETED',
-                null,
-              ]);
               desk.later(3 * DAY);
               await desk.work();
               for (const record of [without, beside])
