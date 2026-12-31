@@ -8,8 +8,9 @@
 CREATE FUNCTION north_star_internal.ledger_costs_of(released uuid, company uuid, entities text[], records uuid[])
 RETURNS TABLE (whole boolean, entity text, record_id uuid, currency text, amount numeric, waiting bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
--- Joined all at once and not line by line: a table that was filled a moment ago is one PostgreSQL has no numbers of.
-SET enable_nestloop = off SET jit = off AS $$
+-- For a table that was filled a moment ago, one PostgreSQL has no right numbers of: joined all at once and not line by line,
+-- and in the order written here. In an order of its own it put entries beside accounts before lines: 14,000 took 59 s.
+SET enable_nestloop = off SET join_collapse_limit = 1 SET from_collapse_limit = 1 SET jit = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   catalog jsonb; storage jsonb; one text; complete boolean; tied boolean; BEGIN
@@ -23,6 +24,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     -- Text only for a type of this release that costs are kept of, of one company, whose record this person may read.
     IF one IS NULL OR north_star_internal.ledger_cost_target_sql(catalog,storage,company,one) IS NULL
       THEN RETURN NEXT; RETURN; END IF; END LOOP;
+  -- Asked of no record: whether this person may be told at all. No row is a yes.
+  IF cardinality(records) = 0 THEN RETURN; END IF;
   SELECT NOT EXISTS (SELECT FROM platform.ledger_lines l
       JOIN (SELECT s.set_id FROM platform.ledger_dimension_sets s CROSS JOIN LATERAL jsonb_array_elements(s.members) m
         WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company) AND m->>'dimensionId'='costObject'
