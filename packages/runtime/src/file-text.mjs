@@ -61,6 +61,15 @@ export class FileTextPieces {
       .toWellFormed()
       .normalize('NFC');
     let line = place.line ?? null;
+    // A name that was cut may end in half a sign, which no database takes.
+    const named = Object.fromEntries(
+      Object.entries(place).map(([key, value]) => [
+        key,
+        typeof value === 'string'
+          ? value.replaceAll('\u0000', '').toWellFormed()
+          : value,
+      ]),
+    );
     while (rest.trim() !== '') {
       const piece = rest.slice(0, endOfPiece(rest));
       if (piece.length > this.#left) {
@@ -70,7 +79,7 @@ export class FileTextPieces {
       if (piece.trim() !== '') {
         this.#left -= piece.length;
         this.pieces.push({
-          place: { ...PLACE, ...place, line },
+          place: { ...PLACE, ...named, line },
           text: piece,
           sure,
         });

@@ -24,7 +24,11 @@ export const FILE_READER_LOGIN = 'north_star_file_reader';
 /** Files one look takes, so that a stop is never far away. */
 const AT_A_TIME = 20;
 
-type Read = (bytes: Uint8Array, kind: string) => Promise<FileTextAnswer>;
+type Read = (
+  bytes: Uint8Array,
+  kind: string,
+  signal?: AbortSignal,
+) => Promise<FileTextAnswer>;
 
 /** What the database keeps of an answer. */
 function kept(answer: FileTextAnswer) {
@@ -45,6 +49,8 @@ export function fileTextWorker(
   pool: Pool,
   read: Read = readFileText,
   reader = FILE_TEXT_READER,
+  /** Ends the reading at once; the file is taken again after its ten minutes. */
+  signal?: AbortSignal,
 ): ScheduledWorker & {
   /** Whether there was a file to read. */
   next(): Promise<boolean>;
@@ -81,7 +87,7 @@ export function fileTextWorker(
         if (!bytes?.length) return true;
         parts.push(bytes);
       }
-      answer = await read(Buffer.concat(parts), file.content_type);
+      answer = await read(Buffer.concat(parts), file.content_type, signal);
     }
     await pool.query('SELECT platform.file_text_keep($1,$2,$3)', [
       file.ticket,
@@ -93,7 +99,11 @@ export function fileTextWorker(
   return {
     next,
     poll: async () => {
-      for (let done = 0; done < AT_A_TIME && (await next()); done += 1);
+      for (
+        let done = 0;
+        done < AT_A_TIME && !signal?.aborted && (await next());
+        done += 1
+      );
     },
   };
 }
@@ -127,13 +137,17 @@ export function startFileText(
     max: 1,
   });
   pool.on('error', reportFailure);
+  const ends = new AbortController();
   const stop = superviseWorkerPolls(
-    [fileTextWorker(pool)],
-    reportFailure,
+    [fileTextWorker(pool, readFileText, FILE_TEXT_READER, ends.signal)],
+    () => {
+      if (!ends.signal.aborted) reportFailure();
+    },
     5_000,
   );
   return {
     async close() {
+      ends.abort();
       await stop();
       await pool.end();
     },
