@@ -5,9 +5,9 @@
     {
       "name": "g12-s2-exact-component",
       "claim": "A qualified tax liability can only resolve the same component.",
-      "file": "db/migrations/0455_tax_boxes.sql",
-      "original": "      IF account IS NULL AND leg.qualifier IS NULL THEN",
-      "replacement": "      IF account IS NULL AND leg.qualifier IS NOT NULL THEN\n        SELECT b.account_id INTO account FROM platform.ledger_account_bindings b\n          WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,leg.role_id) AND b.qualifier IS NULL\n          AND (b.currency_code=currency OR b.currency_code IS NULL) ORDER BY b.currency_code NULLS LAST LIMIT 1; END IF;\n      IF account IS NULL AND leg.qualifier IS NULL THEN",
+      "file": "db/migrations/0498_rule_account.sql",
+      "original": "  IF NOT named AND component IS NULL THEN",
+      "replacement": "  IF NOT named THEN",
       "test": {
         "files": ["test/postgres/open-item-taxed-posting.test.ts"]
       },
