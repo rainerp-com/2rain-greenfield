@@ -27,6 +27,10 @@ import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { applied } from '../helpers/books-ask-design.js';
 import { oddList } from '../helpers/odd-entries-world.js';
 
+/** The days from the first paper of the exam to today. */
+const SINCE = Math.ceil(
+  (Date.now() - Date.parse('2026-06-01T00:00Z')) / 86_400_000,
+);
 const COSTS = [`${C.group}=operating`, `${C.group}=costOfSales`];
 const rule = (label: string, more: object) => ({
   kind: 'declareOddRule',
@@ -83,7 +87,7 @@ test(
                 {
                   sourceId: ODD_SOURCE,
                   company: COMPANY,
-                  days: 365,
+                  days: SINCE,
                   most: 1_000,
                 },
               );
