@@ -1,4 +1,4 @@
-# BATCH-303 — work at a place in order, what fits, a set whose times change together; a yes that asks; bills of two priced rules
+# BATCH-303 — work at a place in order, what fits, a set whose times change together; a yes that asks; bills of two priced rules; a company is not locked out by an upgrade
 
 Status: BUILDING
 CI tier: pull request
@@ -22,8 +22,12 @@ Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: 
 | CI-ONCE-5 `79c23ecf89` | `review-CI-ONCE-5-code-3` | none | none |
 | STANDING-YES-1A `061797e461` | `review-STANDING-YES-1A` | none | none |
 | TWO-PRICED-RULES-1 `fe01bcad2f` | `review-TWO-PRICED-RULES-1-1` | none | none |
+| COUNT-BUTTON-1 `447ddddcf2` | `review-COUNT-BUTTON-1-2` | none | none |
+| UPGRADE-REPAIR-1, slice 1 `488543ba99` | `review-UPGRADE-REPAIR-1-slice-1` | none | none |
+| FULL-RUN-TELLS-ALL-1 `0e0a1c26c0` | `review-FULL-RUN-TELLS-ALL-1-2` | none | none |
 
-**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
+**Batch 302 lands in this one** (its record: `BATCH-302.md`), on batch 296.
+**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **COUNT-BUTTON-1:** “Change how many … by kind” stands only where an answer can go through. **UPGRADE-REPAIR-1:** a company whose platform upgrade waits or is refused can go on changing its design, and is told that a new version is there and who does the next step. **FULL-RUN-TELLS-ALL-1:** on GitHub every suite of a job runs, also after a red one. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
 
 ## What git joined and was not right
 - **A page that only looks held the trip still.** “What this step still needs” (OUTSIDE-1-A2) asks every condition in a transaction that may write nothing; `planHolds` took its locks there, which the database refuses, so the whole page of the trip failed. It asks `holdsStill` now, as the other conditions do. Its answer is compared with the action itself before every press in `place-plan` (`needsBeside`); control `b303-a-look-holds-nothing`.
@@ -41,12 +45,13 @@ Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: 
 - **PostgreSQL, green, each on the tree of its time:** `place-plan` 12 (with `needsBeside`), `place-plan-fit` 16, `booking-set-times` 9 and `-page` 2, `booking-set-blocks` 1, `booking-set-customize` 2, `booking-commitments` 44, `dispatch-exact-set` 14, `guard-move` 7, `hire-right` 8, `link-later` 12, `change-link-button` 10, `record-facts-linked` 6, `step-needs-random` 4, `asked-when` 13, `batch-302-some-warned` 4, `closed-parts-in-sets` 5, `staff-open-kinds` 1, `migrations` 10, `part-pairs` 117, `workflow-asked-values` 3, `workflow-proposals` 12, `workflow-told-doors` 7, `standing-authority` 15, `trust-substrate` 3, `engine-grants-explicit` 6, `application-grants` 4. For the bills, on their own branch: `fee-with-time-prices` 3, `price-kind-agreed` 9, `several-units-bills` 17.
 - **Unit:** the files both sides changed, `customization-upgrade` 167, `step-buttons` 146, `design-writes` 16, `change-kind-descriptors` 370, `ai-builder-parity` 53, `ai-warns` 8, those of the assistant's first call and of the closed parts.
 - **What goes together** (`part-pairs.json`) answered by its script: 776 sets, none open, the 503 refusals as they were.
+- **The suites that a full run stops at** (agreement early-check), on the join as read: compiler, integration, agent, contracts: green. They found one name of the database in a file of the page, cured in batch 296.
 - **Architecture:** twelve files. Red for this machine alone, which has no Docker: `dependency-boundaries` 17 to 19, `repository-hygiene` 10; and `ci-checkout` 2, for want of older history.
-- **Controls run red and restored:** `b303-a-look-holds-nothing`, `b303-plan-closed-in-sets`, `b303-set-parts-closed-in-sets`, `rt-closed-in-sign-in`, `bt-closed-in-sign-in`, `su-two-cursors`, `sy1a-code-answers-for-a-person`, and the two of TWO-PRICED-RULES-1.
+- **Controls run red and restored:** `b303-a-look-holds-nothing`, `b303-kept-field-of-the-plan`, `b303-plan-closed-in-sets`, `b303-set-parts-closed-in-sets`, `rt-closed-in-sign-in`, `bt-closed-in-sign-in`, `su-two-cursors`, `sy1a-code-answers-for-a-person`, and the two of TWO-PRICED-RULES-1.
 - **Not run here; GitHub answers them:** the whole suites, a real browser on “Fit in”, a real model call, the pieces' own controls whose lines did not move.
 
 ## What comes later into this batch
-OUTSIDE-1-E1 (c105bfea2b, accepted) joins last: it needs an answer for every table that lands before it, those of 301 and 298 among them. Other pieces come once their reads accept them. The numbers move again with 302.
+Pieces whose reads accept them. After 298 and 301, for they are numbered and answered against them: OUTSIDE-1-B3 with B2 (298 holds B1 in numbers of its own), then OUTSIDE-1-E1 last, which needs an answer for every table. The numbers move again then.
 
 ## Open, none a must of its read
 ROUTES-3B-2: “Book the new times” is refused where a role that the plan does not name follows the same dates of the trip; the cure is ordered in ROUTES-3C.
