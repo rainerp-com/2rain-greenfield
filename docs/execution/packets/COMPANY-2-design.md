@@ -4,12 +4,12 @@ Example: you make "Harbour Kites" on Monday and take in 10 kites the same minute
 What we found: today a company with a clock of its own would book the goods on one day and the money on another. So its own clock stays closed until stock asks the same clock (part 2 below).
 **Your decision: who sees a new company?** (a) As today: whoever may see all companies sees it at once. (b) Only the people you tick when you make it.
 In the real sign-in your staff already have their roles company by company, so they do not see a new one until you give them a role there. The choice is only about helpers (AI) that you let into all companies.
-(a) costs nothing. (b) takes a part of its own, in rights. You can start with (a) and go over to (b) on any day. We recommend (a) now, with the names of those who will see it shown before you save.
+(a) costs nothing. (b) takes a part of its own, in rights. You can start with (a) and go over to (b) on any day. We recommend (a) now. That the names of those who will see it are shown before you save is a small part of its own (1b), after part 1.
 Nobody loses anything by parts 1 to 3. The first page that ended in an error with two companies is cured already, on this branch.
 
 # COMPANY-2: a company is set up whole. The design
 
-Status: DESIGN, not built (only section 2 of the order, the first page, is built). An independent read follows; another lane builds.
+Status: DESIGN, read (REVISE, `claude/review-COMPANY-2-design`) and corrected by that read and the rulings of `COMPANY-2-BUILD-1.md`. Built: the first page and part 1. Not built: 1b, 2, 3, 4.
 CI tier: pull request
 Base: `origin/main` 3f4df9ca5, which has BATCH-298. What was run, with file and line: `COMPANY-2.md`. RUN = seen on PostgreSQL 16; READ = opened at that line; NOT CHECKED is said.
 **RULE ZERO.** Which blocks make this? None is added: a company is an ordinary record with its ordinary form, and the set-up hangs on the write of the type that the storage plan marks as the company (`legalEntityMaster`), not on a name. The clock uses the button block and the general form with a yes that BATCH-303 brings. Can a company build the same? It needs nothing built: every company it makes, by any open way, gets it.
@@ -21,29 +21,27 @@ Base: `origin/main` 3f4df9ca5, which has BATCH-298. What was run, with file and 
    - The same migration refuses to change anything on the page of a company that has its own (`calendar.companyOwn`). Every new company would lock its owner out.
    - Not one of the ways to make a company carries a place. A field for it would be a second truth beside the clock.
    So the order stays: *first it is asked* whether a clock holds, *then* the stock row. No row of its own means: it follows the business. This is defined and works today (`business_calendar_at`).
-2. **"Every way" is three ways, not six.** Form, the assistant with a person's yes, and restore. A file, a workflow, an own button and an outside program cannot make a company, by rules that stand (see `COMPANY-2.md`). This design opens none of them. If one is opened later it passes the same write.
-3. **The companies of our own check.** A new installation holds 15 archived companies that nobody made: the check of a new version leaves them (RUN: 16 rows, 15 archived), and more come with every version. They must get no set-up, and the upgrade must pass them by.
+2. **"Every way" is five ways.** The form; the assistant with a person's yes; restore; a **button that copies a company** (`declareRecordCopy`, which Customize offers for it as for any type); and an **app that asks a person** (`askableActs`, `app-alone.ts:171`), whose yes is that person's own press. A file and a workflow by itself cannot, by rules that stand, and an app never does it alone. This design opens and closes none of them. If one is opened later it passes the same write.
+3. **The companies of our own check.** A new installation holds 15 archived companies that nobody made: the check of a new version leaves them (RUN: 16 rows, 15 archived), and more come with every version. They get no set-up, and the upgrade passes them by, also those that a check cut in the middle left unarchived. The check runs as an ordinary person of the installation, in the demo the buyer, so *who* it is says nothing: the program knows it by its mode.
 
 ## 2. The functions
 
-**`north_star_internal.company_stock_begin(company uuid) returns boolean`**, of the stock engine.
-- *Login:* none. Only the next two call it.
-- *Does:* adds the row in `platform.inventory_posting_configurations`. All settings (below zero, days back, reasons, limits) are those of the first company, found as today: the oldest row, `ORDER BY updated_at, legal_entity_id` (`0015:293`). The release root is that of the pointer that is live now. `ON CONFLICT DO NOTHING`; answers whether it added.
-- *Refuses:* no live release (`companySetup.notLive`). Where no company has a stock row there is nothing to copy: it adds none and answers false.
-- *Never:* changes a row that is there.
+**`north_star_internal.company_stock_begin(t uuid, e uuid, company uuid) returns boolean`**, of the stock engine.
+- *Login:* none. The next one calls it, and the installer's connection for companies that exist.
+- *Does:* adds the row in `platform.inventory_posting_configurations`; answers whether it added. The release root is that of the pointer that is live now. `ON CONFLICT DO NOTHING`.
+- *Settings:* copied from the first company, the oldest row (`ORDER BY updated_at, legal_entity_id`, `0015:293`): `configuration_version`, `maximum_backdate_days`, the five `*_reason_requirement` and the five `*_approval_threshold` (adjustment, transfer, count, correction, rebaseline). **Not copied: `negative_stock`, always `reject`.** It is the one that does harm unasked, and it bars the books of stock (`0146`).
+- *In order:* its own row is there: nothing. No company has a row: nothing to copy, nothing asked, so an installation without stock makes companies as before. Then that a clock holds (`calendar.undeclared`), then a live release (`companySetup.notLive`), then the row.
 
-**`platform.company_set_up(company uuid) returns text[]`**, the one that the write calls. Answers what it added.
-- *Login:* EXECUTE for `north_star_module_runtime` alone, the role without a sign-in that the record writer takes on for its write. It does not get `provision_inventory_scope`, which takes a tenant and every setting from its caller. This one takes an ID and works out the rest.
-- *In order:* the trusted scope; the row of this company; that a clock holds now; `company_stock_begin`.
-- *Refuses:* no trusted scope (42501). The company is not in the table that the live storage plan marks, is archived, or was not written by this same transaction (`companySetup.notThisWrite`, asked by `xmin` as in `0155:373`): so nobody can call it for a company that was made yesterday. No clock (`calendar.undeclared`).
-- *Does nothing* for the principal of our own check of a new version (`SYSTEM_EXECUTION_PRINCIPAL`, READ), and answers an empty list.
-- *For the builder:* `xmin` of a row written inside a savepoint is not that of the whole transaction. Test one company made with something else in one press.
+**`north_star_internal.company_set_up(company uuid) returns text[]`**, the one that the write calls. Answers what it added. It runs with the rights of its owner and a fixed search path.
+- *Login:* EXECUTE for `north_star_module_runtime` alone, the role that the record writer takes on for its write: a login of our own server, which no person has. The two projection writers are members of it and hold it too. It stands in this schema because that role may not use `platform` (RUN: "permission denied for schema platform").
+- *Refuses* (42501): no trusted scope (`companySetup.scope`). The company is not in the table that the live storage plan marks, is archived, or was not written by this transaction (`companySetup.notThisWrite`): `age(xmin)<=0`, as `0242:109`, for a record made under a savepoint has the savepoint's number. That lets a company through that somebody else finished a moment ago; it then only adds what is lacking.
+- *Never asks who the person is.* The interpreter does not call it when its mode is `verificationSentinel`.
 
-**`north_star_internal.companies_set_up_missing(t uuid, e uuid) returns integer`**, for companies that exist.
-- *Login:* none; the installer's connection, as the owner of the schema.
-- *Does:* `company_stock_begin` for each company that is not archived and has no stock row. Called in `reconcileInventoryScopeToPointer` (`composed-application-runtime.ts:2340`), which runs at every start and after every switch of a version, under the lock of that switch. So older companies get it at the upgrade, and an archived one when it is restored.
+**`north_star_internal.companies_set_up_missing(t uuid, e uuid) returns table (entity_id text, company uuid)`**, for companies that exist.
+- *Login:* none; the installer's connection, as the owner of the schema. *Does:* names each company that is not archived and has no stock row. It writes nothing.
+- Asked in `reconcileInventoryScopeToPointer`, which runs at every start and after every switch of a version, under the lock of that switch. The program passes by what an unfinished check left, by the proof of `verification-leftovers.ts` (its change documents, written under a version that never went live), and calls `company_stock_begin` for the rest. So older companies get it at the upgrade, and an archived one when it is restored.
 
-**The calls.** In `module-runtime-interpreter.ts`, at the end of `insertRecord` (`:19969`) and of a restore in `setArchiveState` (`:22121`), where `entity.legalEntityMaster` is set. Nowhere else: a test finds any other place that writes to that table. *Not taken:* a trigger on the table. One stands there already for the closed days of stock (`provision_inventory_period_lock`, RUN), and the trial for this design ran as one, but a new one changes the stored plan of every design and also fires for the very first company, before there is anything to copy.
+**The calls.** In `module-runtime-interpreter.ts`, at the end of `insertRecord` and of a restore in `setArchiveState` (which is given the mode), where `entity.legalEntityMaster` is set. The writer of an app (`program_act_write`) leaves `insertRecord` early: there a company is refused, beside the rule that an app never makes one alone. A test finds any other place that writes to that table. *Not taken:* a trigger on the table. One stands there already for the closed days of stock (`provision_inventory_period_lock`, RUN), and the trial for this design ran as one, but a new one changes the stored plan of every design and also fires for the very first company, before there is anything to copy.
 
 ## 3. Locks, two presses, a stop, a restore
 
@@ -63,9 +61,9 @@ Base: `origin/main` 3f4df9ca5, which has BATCH-298. What was run, with file and 
 
 **Part 2: stock and lists ask the company's clock.** The new `inventory_business_period(tenant, environment, company, at)` takes the place of the old one:
 - the check on the movement table (`module-storage-materializer.ts:3596, 7223`) and the posting itself (day, day of entry, closed days: `inventory-posting-service.ts:6423, 6910`);
-- the other callers: 17 calls in 12 files on main, and three database functions (`cost_plan_read`, `stock_hold_check`, `stock_lot_dates_of`). BATCH-304 brings more in its own new migrations: count again after the join;
-- the readers of the frozen copy: reports (`grouped-report.ts:94`), typed days and hours (`readBusinessCalendar`, `module-runtime-interpreter.ts:19814`), exchanges (`opened-records.ts:445`). BATCH-303 already turns these to the clock of the business in force; they need the company.
-- *No value changes:* no company has a clock of its own, so every answer is the same. The migration counts first and stops if one has. The old function is dropped, so that no caller can be forgotten.
+- the other callers: 17 calls in 12 files on main (the posting and the check are among them), and three database functions (`cost_plan_read`, `stock_hold_check`, `stock_lot_dates_of`). BATCH-304 brings more in its own new migrations: count again after the join;
+- the readers of the frozen copy: reports (`grouped-report.ts:94`), typed days and hours (`readBusinessCalendar`, `module-runtime-interpreter.ts:19814`), not exchanges, whose day is the calendar of the bookings (`opened-records.ts:441`). BATCH-303 already turns these to the clock of the business in force; they need the company.
+- *No value changes:* no company has a clock of its own, so every answer is the same. The migration counts first and stops if one has. The check on each movement table that stands names the old function and is written from the stored plan, so the same migration writes that check anew on every such table, in its one transaction; only then is the old function dropped. A tenant on an older version then compares with the new text, so the plan of that version has to render it too: to be shown in part 2 first.
 - *A list over several companies* tells each row on the day of its company. "Today" in such a list is that of the company the page stands in.
 - *Bookings stay on the clock of the business:* one thing can be booked by two companies, and its hours must be told alike. That is a decision, and it is said on the button.
 
@@ -91,7 +89,9 @@ Base: `origin/main` 3f4df9ca5, which has BATCH-298. What was run, with file and 
 
 **Today (RUN and READ).** To make or restore a company a person needs that right *for all companies*; with a role in one company it is refused (RUN), and that person does not see the new one (RUN). In the real sign-in such roles belong to owners, and to an AI helper that an owner gave a role without naming a company (`ai_employee_assign_role`). Staff roles always name one company (`0118`, `staff_assignment_has_company`). The two people of our local demo both have all companies: that is where "everybody sees it at once" was seen. Neither answer changes who may make one.
 
-**(a) Whoever may see all companies sees it at once.** Nothing is built in the rights. Part 1 adds one sentence to the form of a new company, read from the roles: "Seen at once by: Ana Ruiz (owner), the helper Pim." *Cost:* small.
+**(a) Whoever may see all companies sees it at once.** Nothing is built in the rights. *Cost:* small.
+
+**Part 1b, the sentence "Seen at once by: Ana Ruiz (owner), the helper Pim."** Not a line on one form: one entry in the shared catalogue of facts (`record-fact.ts`), found by the mark of the storage plan, shown by the general form and by the general "read it and say yes". So it stands on every way: form, assistant, restore, copy, app. The names are for who may read who has which role; anybody else reads "everybody who may see all companies". Its proof is on a design whose company type has another name. Built only if it takes that one entry and no wire to one page.
 
 **(b) Only the people ticked.** The form shows who could see it. Owners are ticked and cannot be unticked, or nobody could look after it. For staff a tick leads, after saving, to the page where roles are given, with the company filled in: each role still needs the owner's own confirmation. For a helper with all companies, no tick means: not this one.
 - *How:* one table, `company_kept_from` (company, principal, by whom, from when, until when; rows only added or ended), and one function `membership_covers(membership, company)`. It takes the place of the text "the role names no company, or this one", which today stands in **75 database functions and 7 places in 5 program files** (counted). A report over all companies leaves the kept ones out and says so.
@@ -115,14 +115,15 @@ Base: `origin/main` 3f4df9ca5, which has BATCH-298. What was run, with file and 
 
 | Part | What | Money | Stock | Permissions | Companies apart | Migration |
 |---|---|---|---|---|---|---|
-| 1 SET-UP | the three functions, the two calls, the upgrade, the plain refusal, the sentence of (a) | no | yes | yes, one EXECUTE | yes | yes |
+| 1 SET-UP | the three functions, the two calls, the upgrade, the plain refusal | no | yes | yes, one EXECUTE | yes | yes |
+| 1b WHO SEES IT | the sentence of (a), one entry in the catalogue of facts | no | no | reads only | yes | no |
 | 2 ONE DAY | stock and lists ask the company's clock | no | yes | no | yes | yes, the check on the movement table |
 | 3 OWN CLOCK | the button for one company; needs 2 and BATCH-303 on main | yes, days | yes, days | yes, owners only | yes | yes |
 | 4 TICKS | answer (b); only after the owner's yes | no | no | yes | yes | yes |
 
 Each part touches the five areas, so each gets one full run and one read. An expected-red control stands where it says "control".
 
-**Part 1, on PostgreSQL:** each open way (form clicked, assistant, restore) and then 10 pieces in. The settings equal those of the first company. The first company's settings changed: an existing second one keeps its own. A failing set-up leaves no company (control). The same press twice; two people with one code. A version goes live while a company is being made, both ways round, and goods in afterwards (control: the root). A call for a company of yesterday, for an archived one and for one of another tenant is refused (control for each). No other login may call it. Our own check of a version adds no stock row. The upgrade: an older company gets the row, an archived one and one with stock do not change. Goods, cost and holds of company 1 are read by a person of company 2 alone: nothing. A made-up record type of the new company, which no code names, takes its items from stock.
+**Part 1, on PostgreSQL:** each open way (form clicked, assistant, restore, copy, an app that asks) and then 10 pieces in, on a design that calls its companies something else. A company made under a savepoint among other records. The settings equal those of the first company. The first company's settings changed: an existing second one keeps its own. A failing set-up leaves no company (control). The same press twice; two people with one code. A version goes live while a company is being made, both ways round, and goods in afterwards (control: the root). A call for a company of yesterday, for an archived one and for one of another tenant is refused (control for each). No other login may call it. Our own check of a version adds no stock row, also when it is cut in the middle and the program starts again; the person it runs as makes a real company. The upgrade: an older company gets the row, an archived one and one with stock do not change. Goods, cost and holds of company 1 are read by a person of company 2 alone: nothing. A made-up record type of the new company, which no code names, takes its items from stock.
 **Part 2:** the same goods and the same money on one day at 00:30, in two companies with two clocks (control). Closed days of each company by its own clock. Every stored day before and after the migration is byte for byte the same. No caller of the old function is left.
 **Part 3:** not today, not back, not by a non-owner, a helper or a program (control for each). A whole day lost or come back is refused, also by a direct call. The business and the company change at once. A page opened before the change, saved after it.
 **Part 4:** for each of the 75 and 7 places the same question with and without a tick: at least one test through each door (list, report, search, assistant, file, paper, workflow, press), and the test that finds the old text (control).
@@ -144,4 +145,4 @@ Any type whose record needs something beside it (a company its stock row, a plac
 
 ## 11. NOT CHECKED
 
-How long a set-up takes with many companies. A helper with a role for all companies in the real sign-in (READ, not run). The three functions themselves are not written: the trial was one trigger in a throw-away database, with the same reads and the same insert.
+How long a set-up takes with many companies. A helper with a role for all companies in the real sign-in (READ, not run).

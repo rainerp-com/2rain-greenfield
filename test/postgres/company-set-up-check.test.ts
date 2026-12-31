@@ -86,7 +86,7 @@ test(
           assert.deepEqual(await rows(), [COMPANY], 'after an installation');
 
           // A real one of before, made by the person that checks run as.
-          const older = await make('OLDER');
+          const older: string = await make('OLDER');
           const drafted = await customize.service.draft(
             {
               kind: 'arrangeLayout',
@@ -105,7 +105,7 @@ test(
           });
           assert.equal(killed.signal, 'SIGKILL', killed.output.slice(-800));
           const left = (await live()).filter(
-            (id) => ![COMPANY, older].includes(id),
+            (id) => id !== COMPANY && id !== older,
           );
           assert.ok(left.length > 0, 'the cut check left no company');
           assert.deepEqual(

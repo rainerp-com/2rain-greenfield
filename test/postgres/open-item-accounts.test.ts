@@ -175,6 +175,17 @@ test(
               ),
             );
           const south = randomUUID();
+          // These offsets differ by exactly 24 hours, irrespective of the runner clock.
+          // There before the companies are: those are made with their stock, and from
+          // then on a calendar begins on a coming day only.
+          for (const [company, zone] of [
+            [northCompany, 'Etc/GMT+12'],
+            [south, 'Pacific/Fiji'],
+          ])
+            await pool.query(
+              "SELECT north_star_internal.business_calendar_put($1,$2,$3,'-infinity',$4,'00:00',1::smallint,1::smallint)",
+              [tenantId, environmentId, company, zone],
+            );
           for (const [id, code] of [
             [northCompany, 'NORTH'],
             [south, 'SOUTH'],
@@ -192,15 +203,6 @@ test(
             });
             assert.equal(other.outcome, 'succeeded', JSON.stringify(other));
           }
-          // These offsets differ by exactly 24 hours, irrespective of the runner clock.
-          for (const [company, zone] of [
-            [northCompany, 'Etc/GMT+12'],
-            [south, 'Pacific/Fiji'],
-          ])
-            await pool.query(
-              "SELECT north_star_internal.business_calendar_put($1,$2,$3,'-infinity',$4,'00:00',1::smallint,1::smallint)",
-              [tenantId, environmentId, company, zone],
-            );
           const empty = await run();
           assert.ok(empty.kind === 'accounts', JSON.stringify(empty));
           const day = empty.horizon.businessDate;

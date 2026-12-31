@@ -941,6 +941,7 @@ const suiteDefinitions = [
       'test/architecture/ci-main-push.test.ts',
       'test/architecture/ci-tiers.test.ts',
       'test/architecture/code-room-boundary.test.ts',
+      'test/architecture/company-set-up.test.ts',
       'test/architecture/compiler-hermeticity.test.ts',
       'test/architecture/connector-egress-sites.test.ts',
       'test/architecture/customization-sandbox-boundary.test.ts',

@@ -282,34 +282,23 @@ test(
       await t.test(
         'only the write that makes a company may call it, for that company alone',
         async () => {
-          const call = (company: string, scope?: readonly [string, string]) =>
-            w.past(
-              'north_star_module_runtime',
-              (client) =>
-                client
-                  .query(
-                    'SELECT north_star_internal.company_set_up($1) AS did',
-                    [company],
-                  )
-                  .then(
-                    ({ rows }) => JSON.stringify(rows),
-                    (error: Error) => error.message,
-                  ),
-              scope,
+          const call = (company: string) =>
+            w.past('north_star_module_runtime', (client) =>
+              client
+                .query('SELECT north_star_internal.company_set_up($1) AS did', [
+                  company,
+                ])
+                .then(
+                  ({ rows }) => JSON.stringify(rows),
+                  (error: Error) => error.message,
+                ),
             );
-          const gone = await w.make('GONE');
-          await w.move(gone, 'archive');
           assert.equal(
             await call(second),
             'companySetup.notThisWrite',
             'a company of yesterday was set up',
           );
-          assert.equal(
-            await call(gone),
-            'companySetup.notThisWrite',
-            'an archived company was set up',
-          );
-          // Written in this very transaction, but of another tenant.
+          // Written in this very transaction, past the program.
           const asked = async (change: string, scope: readonly string[]) => {
             const client = await pool.connect();
             try {
@@ -335,7 +324,27 @@ test(
           };
           const touch = `SET LOCAL session_replication_role=replica; UPDATE ${await w.table()} SET revision=revision WHERE record_id='${second}'`;
           assert.equal(
-            await asked(touch, [randomUUID(), randomUUID()]),
+            await asked(
+              `${touch}; ${touch.replace('revision=revision', 'archived_at=now()')}`,
+              w.scope,
+            ),
+            'companySetup.notThisWrite',
+            'an archived company was set up',
+          );
+          // Another tenant that runs the same version, and names this company.
+          const [tenant, environment] = [randomUUID(), randomUUID()];
+          const beside = [
+            ['active_release_pointers', { pointer_id: randomUUID() }],
+            ['tenant_release_projection_links', {}],
+            ['tenant_release_chunk_links', {}],
+          ]
+            .map(
+              ([table, more]) =>
+                `INSERT INTO platform.${table as string} SELECT (jsonb_populate_record(x,'${JSON.stringify({ tenant_id: tenant, environment_id: environment, ...(more as object) })}')).* FROM platform.${table as string} x WHERE x.tenant_id='${w.scope[0]}'`,
+            )
+            .join(';');
+          assert.equal(
+            await asked(`${touch};${beside}`, [tenant, environment]),
             'companySetup.notThisWrite',
             'a company of another tenant was set up',
           );

@@ -1,69 +1,62 @@
-# COMPANY-2: what is still true about a second company, and the first page
+When you make a second company, it can take goods in at once. Whichever way it is made, nobody has to set up anything else.
+Example: you make "Harbour Kites" and take 10 kites in the same minute. Before, you were told that whoever looks after the application must set it up.
+If its stock cannot be prepared, no company is made, and you read why in one plain sentence. A company you have already gets this at the next start.
+It takes over the stock rules of your first company, with one exception: it never begins with stock below zero allowed.
+It keeps the same business day as your others. A clock of its own stays closed until stock asks that clock too (part 2, not built).
+Nobody gains or loses a right, and no day of money or stock moves. Not built yet: the sentence that says who sees a new company at once.
 
-Status: DESIGN. Section B (the first page) is built; the rest is designed in `COMPANY-2-design.md`, not built.
+# COMPANY-2, part 1: a company is set up whole
+
+Status: BUILDING
 CI tier: pull request
-Branch `packet/COMPANY-2` from `origin/main` 3f4df9ca5 (BATCH-298 is on main by now). No migration, right, role, grant or design change. Invented names.
-**RULE ZERO:** no block is made. An existing rule (last company, else the main one, else the first) now holds for every page that is opened to be read, on made-up types as on ours.
+Branch `packet/COMPANY-2`, base `origin/main` 3f4df9ca5 (BATCH-298). The migration's number (0472) is given at the join. Invented names.
+**RULE ZERO.** Which blocks make this? None is added. A company is an ordinary record with its ordinary form, and the set-up hangs on the write of the type that the storage plan marks (`legalEntityMaster`), not on a name. A company needs to build nothing for it. Proof: a design that calls its companies "Boat house", and a repair order made in Customize that takes its parts from the new company's stock.
 
-## A. What is still true (RUN on PostgreSQL 16, the shipped application, empty company, 31 December 2026)
+## Which ways there are, and what each does now (RUN on PostgreSQL 16)
 
-| Way to make a second company | Can it? | Takes 10 pieces in | Its day at 00:30 | First page | Who sees it at once |
-|---|---|---|---|---|---|
-| Form (clicked in a browser) | yes | **no** | the day before | error (cured in B) | everybody with all companies |
-| Assistant (its channel, by the gateway) | yes, after a person's yes (`risk.ts:85`, READ) | **no** | the day before | the same | the same |
-| Restore from the archive | yes | **no** | the day before | the same | the same |
-| File | **no**, refused when it is set up | - | - | - | - |
-| Workflow | **no**, never by itself | - | - | - | - |
-| Own button | **no**, no act of the catalogue makes one | - | - | - | - |
-| Outside program | **no**, 0 of its acts are about a company | - | - | - | - |
+| Way to make a second company | Can it? | Takes 10 pieces in |
+|---|---|---|
+| Form, clicked in a browser | yes | yes |
+| Assistant (its channel, by the gateway) | yes, after a person's yes | yes |
+| A button that copies a company (`declareRecordCopy`) | yes | yes |
+| An app of the company that asks a person (`askableActs`) | yes, by that person's own press; alone it is refused (409) | yes |
+| Among other records in one press, under a savepoint | yes, by the writer such presses use; no act of the catalogue does it today | yes |
+| Restore from the archive | yes | yes |
+| File; workflow by itself | **no**, by rules that stand | - |
 
-- **Goods:** the first company took 10 in; each of the others was refused with `INVENTORY_POSTING_CONFIGURATION_UNDECLARED`, also after a restart. The stock row is written for one fixed company only (`composed-application-runtime.ts:1170, 1202, 2391`) and moved for those that have one (`:2340`). No sign-in may write it (RUN, `has_function_privilege`).
-- **Clock:** 03:30 UTC on 10 June is 00:30 in Halifax. A second company books it on 9 June, on the clock of all (Edmonton). With a clock of its own, put there by hand, its **money** is on 10 June and its **stock** still on 9 June. With real goods at 01:00 in Halifax: stock day stored 29 December, money day 30 December. The cause: `inventory_business_period` asks no company (`0073:177`). No sign-in may set a clock (RUN).
-- **A clock later:** a company with a stock row is refused one from the beginning (`calendar.overrideBackdated`), and gets one from the start of a coming day. Four moments around the change: only the one after it is another day; the other company does not change.
-- **First page:** 422, "Legal entity required", for a person who has chosen no company since the program started. Who has opened one before was sent there. Lists opened from the menu ended the same way.
-- **Who sees it:** both people of the local demo, at once; both have all companies. A person with a role in the first company alone sees only that one, and may not make a company (refused by the policy).
-- **Beside it:** a new installation holds 16 companies, 15 of them archived: our own check of a version leaves them.
-- **File:** "its records are issued, signed, posted or counted, and a file never does that". **Workflow:** a company is in the closed set of `workflowTierBDependencies`, so `provenAlone` (`workflow-gateway.ts:878`) refuses its create. **Button:** 968 offers of a design looked through, none makes a company.
+## The new functions (`db/migrations/0472_company_set_up.sql`), complete
 
-**What the earlier notes said otherwise.** WHOLE.md, A.10 has file, own button, automation and outside program make companies: they cannot. Its reason for "the clock before the stock row" falls away with BATCH-303 (design, section 1). Its question 1 speaks of Kim, "who works in all your companies": in the real sign-in a staff role always names one company, so this is about owners and helpers (READ, `0118`).
+| Function, all in `north_star_internal` | Login | What it may |
+|---|---|---|
+| `company_set_up(company)` | `north_star_module_runtime` alone, a login of our own server that no person has, and the two projection roles that are members of it | adds what is lacking for a live company that this very transaction wrote; refuses every other one, an archived one and another tenant's |
+| `company_stock_begin(t, e, company)` | none | adds one missing stock row; never changes one |
+| `companies_set_up_missing(t, e)` | none | names the live companies without that row; writes nothing |
 
-## B. The first page (built)
+No table, role, login, policy or clock. In the program: `setUpCompany` (last in `insertRecord` and in a restore), `setUpCompaniesThatStand` (at every start and after every switch of a version) and `leftByUnfinishedCheck`.
 
-- `apps/web/src/workspace-entry.ts`: `entryCompanyChoice` may be given a company to fall back on; `resolveWorkspaceEntry` gives one only to a page that is **opened to be read** (`toRead`): the main company, else the first this person may open. The company used last goes first. The page is then opened by an address that names the company.
-- **A press never gets it.** Saving, bringing in a file or changing many at once without a company is refused as before; else a page of company 2 that was open over a restart could save into company 1.
-- A record that all companies share still opens without one and asks. The company's own first pages had this rule already; both now read "the main one" at one place (`isMainCompany`).
-- One old test held the error in place ("the page asks for one", the warehouse page). It now holds the new way.
-- *Limit:* the company used last is known until the program is started again. Then it is the main one.
+## What people who work today notice
 
-**Tests:** `surface-runtime-contract.test.ts` (the choice), `surface-data-binding.test.ts` (main, last used, main one not theirs, none at all; what a press asks gets none), `menu-count-own-page.test.ts` on PostgreSQL (first page, and the list of a made-up type).
+- **A second company takes goods in.** Ben takes 10 kites into Harbour Kites; before, he was refused. One that is there already can do so after the next start or the next change of the design, an archived one when it is restored.
+- **A refusal in words:** "The company was not made, because its stock could not be prepared. Nothing was saved."
+- **The first page opens** with two companies, in the last one used, else the main one (built before, on this branch). New: a page that is drawn as the answer to a press never picks a company (`toRead: !feedback`), so its message is not lost.
+- **Moving goods between own companies,** where that is open, offers the new company to a person who has that right in both.
+- **A clock of its own** can begin only on a coming day once a company is made, for its stock row is there. Nobody can set one today, so nobody notices.
 
-**Test it yourself:** start the application, make a second company under Contacts, Companies, start it again and open it as the other person. You are on Today, in the main company; at the left you can choose the other.
+## Decisions, one line each
 
-## C. Gates
+- The set-up function stands in `north_star_internal`, not in `platform` as designed: the writer's role may not use `platform` (RUN), and it gets no wider right for this.
+- The design called that role one "without a sign-in". It has one, used by our own server (RUN); the design is corrected.
+- `companies_set_up_missing` names and does not write: only the change documents tell what a cut check left, and the program reads those.
+- A company that a check made and a person changed afterwards counts as real: it gets its row.
+- **Part 1b is left, as ruling 2 allows.** It takes more than one entry. A fact of the catalogue is asked by a move of a record that is there (`record-fact.ts`, its first comment): the general form of a new record and the general "read it and say yes" step show none, and would have to learn it first, with a rule for who may read the names.
+- The company type's ID is fixed by the compiler (`isPinnedLegalEntityMaster`); a business can call it otherwise, and the tests do. No code of this packet reads the ID.
 
-RUN on the tree of section B, in the cloud machine (Node 22.24, PostgreSQL 16 through `scripts/dev/fake-docker.sh`), nothing on GitHub:
-- `surface-runtime-contract` with `surface-data-binding` 274 of 274; `menu-count-own-page` 4 of 4; the neighbours `entry-speed` 9, `closed-words-menu` 7, `side-page-clicks` 11, `own-pages-clicks` 20 and `document-form-staging` 28, all green; architecture (seam, general blocks, first-party names) 14 of 14.
-- Both type checks, eslint over everything, prettier on the changed files, `regen-shared --check`, `scripts/check-expected-red.sh` (9,861 entries): green.
-- NOT CHECKED: the long click-through `composed-application.spec.ts` (Playwright) was read, not run. `check-record-ci-tier` needs older commits than this machine has. The runs of section A were made with throw-away scripts, which are not kept.
+## Tests and gates
+GATES
 
 ## Filed
 
-- `business_calendar_put` lets a change through that brings a day back (Auckland to Honolulu with a day from 04:00: 9 June, then 8 June). Nobody can call it today; the design cures it in part 3.
+- Copying the *main* company carries "Default entity: yes" along, and there can be one only. NOT CHECKED what the person reads then.
+- `business_calendar_put` lets a change through that brings a day back; nobody can call it today, part 3 cures it.
 
-```record-claim
-{
-  "schemaVersion": "northstar.record-claim/v1",
-  "packet": "COMPANY-2",
-  "base": "3f4df9ca5b6d7947b47d53861657b741b1d0d64d",
-  "head": "4ce15b58de4c0e8cd50e9ac811f8166cc04a7572",
-  "changedPaths": [
-    "apps/web/src/surface-runtime.ts", "apps/web/src/workspace-entry.ts",
-    "apps/web/test/surface-runtime-contract.test.ts",
-    "test/integration/surface-data-binding.test.ts", "test/postgres/menu-count-own-page.test.ts"
-  ],
-  "symbols": [
-    {"path": "apps/web/src/workspace-entry.ts", "name": "isMainCompany"},
-    {"path": "apps/web/src/workspace-entry.ts", "name": "resolveWorkspaceEntry"}
-  ]
-}
-```
+**Test it yourself:** start the application, make a second company under Contacts, Companies, choose it at the left, and take goods in under Inventory.

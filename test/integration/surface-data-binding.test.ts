@@ -9881,6 +9881,21 @@ test('COMPANY-2: with several companies a page opens to be read in the main one,
     f.gateways.queryGateway,
   );
   assert.equal(entered!.selected, null);
+  // Nor does the page that is drawn as the answer to a press: it says so.
+  const answered = await renderSurfaceRuntimeWithData(
+    await issuedView(f.entry, 'b'),
+    path,
+    f.gateways,
+    {
+      validation: {
+        fieldIds: [],
+        message: 'Choose a company.',
+        proposedValues: {},
+      },
+    },
+  );
+  assert.equal(answered.location, undefined);
+  assert.equal(answered.statusCode, 422);
   // The company the person opened last goes before the main one.
   await resolveWorkspaceEntry(
     await issuedView(f.entry, 'c'),

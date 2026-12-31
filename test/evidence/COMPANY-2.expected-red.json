@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "packet": "COMPANY-2",
+  "entries": [
+    {
+      "name": "company-set-up-by-the-write",
+      "claim": "A company has its stock from the write that makes it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  await setUpCompany(client, entity, input.recordId, mode, true);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/company-set-up-app.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up-app.test.ts",
+          "name": "a program asks a person for a company, and it takes goods in",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "company-or-nothing",
+      "claim": "Where the stock of a company cannot be prepared there is no company.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await client.query('SELECT north_star_internal.company_set_up($1)', [\n      recordId,\n    ]);\n",
+      "replacement": "    await client.query('SAVEPOINT set_up');\n    await client.query('SELECT north_star_internal.company_set_up($1)', [recordId]).catch(() => client.query('ROLLBACK TO SAVEPOINT set_up'));\n",
+      "test": {
+        "files": ["test/postgres/company-set-up-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up-together.test.ts",
+          "name": "a set-up that fails leaves no company, and says so in words",
+          "expected": "a company stands without its stock"
+        }
+      ]
+    },
+    {
+      "name": "company-root-is-live",
+      "claim": "A company made after a switch of a version stands on the new one.",
+      "file": "db/migrations/0472_company_set_up.sql",
+      "original": "VALUES (t, e, company, root, ",
+      "replacement": "VALUES (t, e, company, first.contract_release_root, ",
+      "test": {
+        "files": ["test/postgres/company-set-up-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up-together.test.ts",
+          "name": "a company that is made just after a switch stands on the new version",
+          "expected": "it stands on a version that is gone"
+        }
+      ]
+    },
+    {
+      "name": "company-of-yesterday",
+      "claim": "Nobody sets up a company that another write made.",
+      "file": "db/migrations/0472_company_set_up.sql",
+      "original": "SELECT age(c.xmin)<=0 FROM",
+      "replacement": "SELECT true FROM",
+      "test": {
+        "files": ["test/postgres/company-set-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up.test.ts",
+          "name": "only the write that makes a company may call it, for that company alone",
+          "expected": "a company of yesterday was set up"
+        }
+      ]
+    },
+    {
+      "name": "company-archived",
+      "claim": "An archived company is not set up.",
+      "file": "db/migrations/0472_company_set_up.sql",
+      "original": " = ($1, $2, $3) AND c.%I IS NULL',",
+      "replacement": " = ($1, $2, $3) AND (c.%I IS NULL OR true)',",
+      "test": {
+        "files": ["test/postgres/company-set-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up.test.ts",
+          "name": "only the write that makes a company may call it, for that company alone",
+          "expected": "an archived company was set up"
+        }
+      ]
+    },
+    {
+      "name": "company-of-another-tenant",
+      "claim": "Nobody sets up a company of another tenant.",
+      "file": "db/migrations/0472_company_set_up.sql",
+      "original": "WHERE (c.tenant_id, c.environment_id, c.%I) = ($1, $2, $3) AND",
+      "replacement": "WHERE ($1, $2, c.%I) IS DISTINCT FROM (NULL, NULL, NULL) AND c.record_id = $3 AND",
+      "test": {
+        "files": ["test/postgres/company-set-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up.test.ts",
+          "name": "only the write that makes a company may call it, for that company alone",
+          "expected": "a company of another tenant was set up"
+        }
+      ]
+    },
+    {
+      "name": "company-under-a-savepoint",
+      "claim": "A company made among other records in one press is set up as any other.",
+      "file": "db/migrations/0472_company_set_up.sql",
+      "original": "SELECT age(c.xmin)<=0 FROM",
+      "replacement": "SELECT c.xmin = pg_current_xact_id()::xid FROM",
+      "test": {
+        "files": ["test/postgres/company-set-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up.test.ts",
+          "name": "in one press with other records, each under its own savepoint",
+          "expected": "could not be prepared"
+        }
+      ]
+    },
+    {
+      "name": "company-set-up-grant",
+      "claim": "No other login may set a company up.",
+      "file": "db/migrations/0472_company_set_up.sql",
+      "original": "company_set_up(uuid) TO north_star_module_runtime;",
+      "replacement": "company_set_up(uuid) TO north_star_module_runtime, north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/company-set-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up.test.ts",
+          "name": "only the write that makes a company may call it, for that company alone",
+          "expected": "north_star_runtime"
+        }
+      ]
+    },
+    {
+      "name": "company-never-below-zero",
+      "claim": "A new company refuses stock below zero, whatever the first one allows.",
+      "file": "db/migrations/0472_company_set_up.sql",
+      "original": "first.configuration_version, 'reject',",
+      "replacement": "first.configuration_version, first.negative_stock,",
+      "test": {
+        "files": ["test/postgres/company-set-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up.test.ts",
+          "name": "the settings are the first company’s, but never stock below zero",
+          "expected": "negative_stock"
+        }
+      ]
+    },
+    {
+      "name": "company-of-a-check",
+      "claim": "A company that our own check of a version makes gets no stock settings.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": " || mode === 'verificationSentinel') return;\n  try {",
+      "replacement": ") return;\n  try {",
+      "test": {
+        "files": ["test/postgres/company-set-up-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up-check.test.ts",
+          "name": "a company that a check of a version left gets nothing, also after the check was cut",
+          "expected": "after an installation|a company of a running check got a row"
+        }
+      ]
+    },
+    {
+      "name": "company-of-a-cut-check",
+      "claim": "A company that a cut check left is no company of the business.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "      !(await leftByUnfinishedCheck(",
+      "replacement": "      !(await (async (..._: unknown[]) => (void leftByUnfinishedCheck, void _, false))(",
+      "test": {
+        "files": ["test/postgres/company-set-up-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up-check.test.ts",
+          "name": "a company that a check of a version left gets nothing, also after the check was cut",
+          "expected": "the start took a company of a cut check for a real one"
+        }
+      ]
+    }
+  ]
+}
