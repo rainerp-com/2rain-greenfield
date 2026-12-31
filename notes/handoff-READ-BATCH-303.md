@@ -1,9 +1,9 @@
-by DESK, 2026-12-31T09:09Z
+by DESK, 2026-12-31T10:10Z
 
 You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-FOR READ-BATCH-303: your must and the four shoulds are cured. Read 2e87435a76..ee8c0b1f0fe4ce0891f6f5807a555ddf714e5f09 on packet/BATCH-303 (docs/execution/packets/BATCH-303.md says what is new). In it, beside the cures:
-1. batch 298 at ab820848d1, which holds batch 301, and packet/BATCH-301-cure at 1ac375189f. The merge 1a1bce3f4c is where the work was: previewMoveWarnings in module-runtime-interpreter.ts, open-item-step-engines.ts (ticked words beside a bound worth), pageHere in engine-list.ts, document-http.ts (large files and the making of papers), workflow-answers.ts, file_by_person at the end of 0473.
-2. Migrations of mine are 0472 to 0487 now (0460 is 0479, 0467 is 0486). program_guard_tables() stands at the end of 0486, the last one that makes a table.
-3. The answers for the 30 tables of batches 299 to 301 in 0486 ("And those of batch 301"), and pay links in erasing_waits.
-4. standing-authority.test.ts: the new questions of E1, each asked with a robot.
+FOR READ-BATCH-303: ONE LANDING for 298 and 303 waits for this read (desk, 10:15Z). Read the difference ee8c0b1f0f..7b3e374e3e3839a2ce784edeba963606cda452e2 on packet/BATCH-303. What the join did in it:
+1. your shoulds: workflow-answers.ts (given to previewRuleWorth and to the warnings), standing-authority (a rule that is there), reader 420 in the record;
+2. the merges of packet/BATCH-298 at 9738c28a3d and of its cure 33b5af0ba6 (with 301 at a7c40bb549 and NEW-YEAR-1, tests only), of STOP-CALL-2 at 9ff91ac4db and of RECORD-TREE-4 at 42c377c9f5 (both accepted; migration 0488, one index and one function);
+3. tests: own-pages (a frame draws no account menu), currency-said (the person fills in what the act asks), closed-words-301 (declareEnginePart had its own review with PART-OPEN-1), record-tree-lists.
+Only the record will change after it: its section of checks, and the status.
