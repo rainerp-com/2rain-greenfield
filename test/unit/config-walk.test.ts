@@ -23,7 +23,12 @@ import {
   type,
   waits,
 } from '../helpers/config-made-up.js';
-import { DESIGNS, step, type Made } from '../helpers/config-reader-three.js';
+import {
+  DESIGNS,
+  lockedStages,
+  step,
+  type Made,
+} from '../helpers/config-reader-three.js';
 
 const said = ({ answer, question, block }: Finding) =>
   `${answer} ${question} ${block}`;
@@ -224,7 +229,12 @@ const saws = () =>
     ),
     type('Job'),
     link('job', 'Saw', 'saw'),
-    stages('job', ['Planned', 'Begun', 'Begin'], ['Begun', 'Done', 'End']),
+    lockedStages(
+      'job',
+      ['Begun'],
+      ['Planned', 'Begun', 'Begin'],
+      ['Begun', 'Done', 'End'],
+    ),
     step('job', 'Begin', 'job_saw', 'saw_action_give_out'),
     step('job', 'End', 'job_saw', 'saw_action_take_in'),
   ]);
@@ -239,13 +249,9 @@ test('what an earlier act needed is there: only the first one is told', () => {
 });
 
 test('what has a record that can be booked is never refused for where it stands; who else frees it is not known', () => {
-  const plain = checkConfig(saws());
-  assert.ok(
-    plain.findings.some(
-      ({ subject, question }) =>
-        subject === operation('job_action_end') && question === 'when',
-    ),
-  );
+  const refused = ({ hints }: ConfigReport) =>
+    hints.some(({ story }) => /“End”.* When Saw is Sold, that/u.test(story));
+  assert.ok(refused(checkConfig(saws())));
   const design = structuredClone(saws()) as {
     operations: Record<string, unknown>[];
     stateMachines: {
@@ -266,15 +272,10 @@ test('what has a record that can be booked is never refused for where it stands;
         .map(({ stateId }) => stateId),
     },
   };
-  const { findings } = checkConfig(design);
+  const booked = checkConfig(design);
+  assert.ok(!refused(booked));
   assert.ok(
-    !findings.some(
-      ({ subject, question }) =>
-        subject === operation('job_action_end') && question === 'when',
-    ),
-  );
-  assert.ok(
-    findings.some(
+    booked.findings.some(
       ({ subject, answer, block }) =>
         subject === operation('saw_action_take_in') &&
         answer === 'notKnown' &&
