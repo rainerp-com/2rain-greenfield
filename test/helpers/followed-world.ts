@@ -245,13 +245,22 @@ export async function restatedByHand(
   quantity = '1',
 ): Promise<void> {
   const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
-    'SELECT north_star_internal.inventory_stock_plan(tenant_id,environment_id,release_id) AS plan FROM platform.active_release_pointers LIMIT 1',
+    'SELECT platform.document_storage(tenant_id,environment_id) AS plan FROM platform.active_release_pointers LIMIT 1',
   );
   const movement = rows[0]!.plan.entities.find((e) => e.factStorage)!;
-  const c = movement.factStorage!.fieldColumns;
-  const number = movement.columns.find((x) =>
-    x.canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
-  )!.physicalName;
+  const column = (name: string) =>
+    movement.columns.find((x) =>
+      x.canonicalFieldId?.endsWith(`:field.inventory_movement_${name}`),
+    )!.physicalName;
+  const c = {
+    itemId: column('item_id'),
+    locationId: column('location_id'),
+    sourceId: column('source_id'),
+    quantityDelta: column('quantity_delta'),
+    recordedAt: column('recorded_at'),
+    effectiveAt: column('effective_at'),
+  };
+  const number = column('tracking_number');
   const table = `north_star_module."${movement.physicalTableName}"`;
   const client = await pool.connect();
   try {
