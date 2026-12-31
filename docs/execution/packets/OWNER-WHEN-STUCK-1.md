@@ -35,10 +35,14 @@ Which blocks make this, and can a company build it itself? None: approving a ver
 ## Decisions, one line each
 - Somebody who only made the release itself, and no change or answer in it, counts as one who can approve, and the owner waits. In the sign-in the worker makes it, so nobody meets this.
 - Where the only approver made a change and has no owner's seat, they now read why nobody can (`staff-sole-owner-upgrade` said only that it is refused).
+- Pressed, and before it is recorded one more approver who made a change is added: the signed words are others then, it is refused as 'reviewed decision changed' and the owner presses again. ANSWERS-SIGNED-1 writes "not recorded, and why" for a yes that is refused for good; whoever joins both sees that 'reviewed decision changed' is among its reasons.
 - An approval given is void when who may approve changes before it is live, as before; the owner then presses again.
 
 ## Found, not mine, on the board as `open-answered-version-cannot-be-recorded`
 Answering a new version is closed in the sign-in. Once it is opened, no answered version could be recorded there, whoever approves it: the verifier renders the text without the answers and refuses. It fails on the safe side. So `staff-owner-answers` goes with the owner's own answers through the review, the press and the database's yes, and asks the approval row by itself; from there to live could not be tried.
+
+## Read
+ACCEPT at 1cf9955eb0 (`claude/review-OWNER-WHEN-STUCK-1-1`), no musts, three shoulds. The first is cured: an approver no longer reads that the owner made a change where the owner made none. The second stands under Decisions. The third was this record.
 
 ## Test it yourself
 1. In a company with two people who can approve, let each make a change live. Start a server with a newer version of ours.
