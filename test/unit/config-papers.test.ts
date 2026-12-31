@@ -373,7 +373,11 @@ test('goods that come in: only the check of a line is not followed; stock in the
   const [only, ...more] = told(goods, stock(STOCK_OUTSIDE), RECEIVE);
   // What is left is of the line's own check, which an ordinary block states.
   assert.deepEqual([only?.answer, more.length], ['notKnown', 0]);
-  assert.match(only!.story, /compares two stored values/u);
+  // Which of the two is said first is chance: that check, or what it does to a limit.
+  assert.match(
+    only!.story,
+    /compares two stored values|has a say in “Arrived”/u,
+  );
   // SAY-2 states it for the books: it has to be switched on there.
   for (const said of [undefined, 'yes']) {
     const findings = told(goods, stock(said), RECEIVE);

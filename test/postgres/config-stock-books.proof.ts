@@ -11,8 +11,8 @@ import { checkConfig } from '../../packages/canonical-model/src/config-check.js'
 import { stockActOn } from '../../packages/canonical-model/src/config-blocks-stock-books.js';
 import { STOCK_SETTING } from '../../packages/canonical-model/src/config-blocks-goods.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
-import { COMPANY } from '../agent/agent-world.js';
 import { operation } from '../helpers/config-made-up.js';
+import { chooseStock } from '../helpers/config-stock-chosen.js';
 import { dealsDesign, takenDesign } from '../helpers/config-taken.js';
 import {
   at,
@@ -21,46 +21,8 @@ import {
   shop,
   slipOf,
   type Desk,
-  type Values,
 } from '../helpers/config-taken-world.js';
 
-const SETUP = 'northstar.app:operation.bookkeeping_stock_setup';
-/** The page “Choose the accounts of stock”: an act by its words there. */
-async function choose(
-  { driver }: Desk,
-  act: string,
-  { cost = false } = {},
-): Promise<string> {
-  const typed = {
-    ...{ operationId: act, inventoryAccount: '1200' },
-    ...{ clearingAccount: '2100', permanent: 'yes' },
-    costOfSalesAccount: cost ? '5000' : '',
-  };
-  const steps = [
-    {
-      operation: { targetId: SETUP },
-      bindings: Object.keys(typed).map((name) => ({
-        path: ['arguments', name],
-        value: { source: 'input', inputId: name },
-      })),
-    },
-  ];
-  const { runtime, world } = driver.at;
-  const shown = await driver.owner()((view) =>
-    runtime.taskInputReview.review(view, { steps } as never, COMPANY, typed),
-  );
-  if (shown?.kind !== 'reviewed') return JSON.stringify(shown);
-  const { revision } = await world.read('legal_entity', COMPANY);
-  return driver.invoke(
-    driver.owner(),
-    SETUP,
-    {
-      ...{ recordId: COMPANY, expectedRevision: revision },
-      arguments: { ...typed, ...(shown as { inputs: Values }).inputs },
-    },
-    false,
-  );
-}
 const OFF = 'INVENTORY_STOCK_ACTION_NOT_ENABLED';
 const REFUSED = 'INVENTORY_STOCK_ACCOUNTING_REFUSED|';
 const BACK = 'INVENTORY_DOCUMENT_RETURN_QUANTITY|';
@@ -74,7 +36,7 @@ async function begun(desk: Desk, first: string) {
   const { books } = desk;
   const account = async (...given: Parameters<typeof books.account>) =>
     void (await books.account(...given));
-  assert.match(await choose(desk, RECEIVE), /No active Inventory asset/u);
+  assert.match(await chooseStock(desk, RECEIVE), /No active Inventory asset/u);
   await books.start(first);
   await books.home('CAD');
   await account('inventory_asset', '1200');
@@ -114,7 +76,7 @@ const booked = async (desk: Desk) => {
   ) => {
     assert.ok(!goes(type, does), label);
     await act('not switched on', type, does, id, OFF);
-    assert.equal(await choose(desk, label, more), 'succeeded', label);
+    assert.equal(await chooseStock(desk, label, more), 'succeeded', label);
     on.push(operation(`${type}_${does}`));
     assert.ok(goes(type, does), label);
     await act('switched on', type, does, id, null);
@@ -163,7 +125,7 @@ const booked = async (desk: Desk) => {
   const RECEIVES = 'action_receive_stock';
   // The accounts are chosen with the first act, whichever that is.
   assert.equal(
-    await choose(desk, 'Put back in stock (Wick deals lines return)', {
+    await chooseStock(desk, 'Put back in stock (Wick deals lines return)', {
       cost: true,
     }),
     'succeeded',
@@ -304,8 +266,11 @@ const costless = async (desk: Desk) => {
   const { ware, shelf, goods, seller } = await shop(desk);
   await begun(desk, day(5));
   const label = 'Take from stock (Wick calls lines slip)';
-  assert.match(await choose(desk, label), /Choose one of these stock actions/u);
-  assert.equal(await choose(desk, RECEIVE), 'succeeded');
+  assert.match(
+    await chooseStock(desk, label),
+    /Choose one of these stock actions/u,
+  );
+  assert.equal(await chooseStock(desk, RECEIVE), 'succeeded');
   const some = await ware('P1');
   await goods.came(seller, some, day(3));
   const one = await order(CALLS, shelf, [[some, '1']]);

@@ -197,6 +197,7 @@ const suiteDefinitions = [
       'test/unit/config-papers.test.ts',
       'test/unit/config-reader.test.ts',
       'test/unit/config-roads.test.ts',
+      'test/unit/config-stock-guards.test.ts',
       'test/unit/config-taken.test.ts',
       'test/unit/config-walk.test.ts',
       'test/unit/connector-secrets.test.ts',

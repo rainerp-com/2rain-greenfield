@@ -31,6 +31,7 @@ import {
   listDesign,
   takenDesign,
 } from '../helpers/config-taken.js';
+import { DESIGNS as READ } from '../helpers/config-taken-reader.js';
 
 const made = takenDesign();
 const ALL: CheckInput = {
@@ -366,4 +367,98 @@ test('stock in the books: each act is asked whether it is switched on, and outsi
     ),
   );
   assert.ok(told(made, slip, {}).every(({ answer }) => answer === 'notKnown'));
+});
+
+// ------------------------------------------------ SAY-2-CURE: what the read found
+const BENCH = 'somebody with the role “Bench”';
+const both = (local: string) =>
+  ['slip_take', 'return_put_back'].map((one) =>
+    operation(`${local}_lines_stock_${one}`),
+  );
+/** Each design of the reader, and what the check says of it, once. */
+const seen = new Map<
+  string,
+  { readonly design: Row; readonly report: ReturnType<typeof checkConfig> }
+>();
+const READ_ = (name: string) => {
+  const design = seen.get(name)?.design ?? READ[name]!();
+  const one = seen.get(name) ?? { design, report: checkConfig(design, ALL) };
+  seen.set(name, one);
+  return one;
+};
+const canOf = (name: string, act: string) =>
+  READ_(name).report.can.find(({ act: one }) => one.actId === act)?.by ?? [];
+
+test('B1: whoever takes goods at a cost, or puts them back, may see what goods cost or holds the tick', () => {
+  for (const act of both('kite_builds')) {
+    assert.ok(!canOf('W1', act).includes(BENCH), act);
+    assert.ok(canOf('W1', act).includes('the owner'), act);
+    for (const twin of ['W1, with the tick', 'W1, who sees it'])
+      assert.ok(canOf(twin, act).includes(BENCH), `${twin}: ${act}`);
+  }
+  // The tick says nothing of goods that come in again: that takes the reads.
+  const again = together(deals).acts.get(
+    operation('oil_again_action_move_goods'),
+  )!;
+  assert.ok(again.by.kind === 'person');
+  assert.ok(
+    again.by.rights.some(
+      ({ permissionId }) =>
+        permissionId === id('permission.inventory_movement_read'),
+    ),
+  );
+  // Where nobody may see it, and it is not whole, that is said too.
+  const told_ = (name: string) =>
+    JSON.stringify(
+      together(READ_(name).design).acts.get(both('kite_builds')[0]!)!.needs,
+    );
+  assert.match(told_('W1, with the tick'), /that cost has to be known whole/u);
+  assert.doesNotMatch(told_('W1'), /that cost has to be known whole/u);
+});
+
+test('B2: a limit of taking beside a check of the company is “not known”; beside another box it is met', () => {
+  const act = TAKE('kite_repairs');
+  const findings = (name: string) =>
+    READ_(name).report.findings.filter(({ subject }) => subject === act);
+  const [only, ...more] = findings('W2');
+  assert.deepEqual([only?.answer, more.length], ['notKnown', 0]);
+  assert.match(only!.story, /has a say in “Asked”/u);
+  assert.notEqual(
+    READ_('W2').report.types.get(entity('kite_repairs')),
+    'holds',
+  );
+  // Nobody holds the two against each other yet, so its twin is as open.
+  assert.equal(findings('W2, above nothing')[0]?.answer, 'notKnown');
+  assert.deepEqual(findings('W2, another box'), []);
+  assert.ok(canOf('W2, another box', act).includes('the owner'));
+});
+
+test('B3 and S1: goods that lie there and are not free, and a ware that waits for the books, are told with a way out', () => {
+  const needs = together(READ_('R1').design).acts.get(
+    both('kite_sales')[0]!,
+  )!.needs;
+  for (const [code, says, cure] of [
+    [
+      'FULFILLMENT_RESERVATION_SHORTAGE',
+      /held for another record/u,
+      /lets go/u,
+    ],
+    ['INVENTORY_STOCK_BOOKED', /booked/u, /cancel that booking/u],
+    ['INVENTORY_STOCK_HELD', /place nor the lot/u, /may release it/u],
+    ['INVENTORY_LOT_EXPIRED', /past its day/u, /Take another lot/u],
+  ] as const) {
+    const one = needs.find(({ refusal }) => refusal === code);
+    assert.match(one!.says, says);
+    assert.match(one!.cure, cure);
+  }
+  const books = together(READ_('R2').design)
+    .acts.get(both('kite_builds')[0]!)!
+    .needs.find(({ says }) => /may wait for them/u.test(says))!;
+  assert.match(
+    books.says,
+    /no arrival, no slip, and nothing that was put back/u,
+  );
+  assert.match(books.cure, /Make its account active again, or reopen/u);
+  // No page releases what waits, so none is named.
+  assert.match(books.cure, /on no page of this application/u);
 });

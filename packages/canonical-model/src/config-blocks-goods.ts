@@ -88,8 +88,8 @@ const insideOf = (numbered: boolean): Inside => ({
 const FAMILIES = Object.values(costInputs.sources).map(({ family }) => family);
 /** What says what goods cost (`costReads`): whoever moves goods at a cost has to
  * be able to read all of it. The tick “without seeing the cost” stands in only
- * where goods go out (K:4094). */
-function costsOf(design: unknown, { costing }: Json): readonly string[] {
+ * where goods go out or are put back (K:4094, `config-blocks-lines.ts`). */
+export function costsOf(design: unknown, { costing }: Json): readonly string[] {
   if (!['actual', 'movingAverage'].includes(String(costing))) return [];
   const types = live(design, 'entities').map(({ entityId }) =>
     String(entityId),

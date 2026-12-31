@@ -12,7 +12,8 @@
  * that was not is “not known”, and `open` below says which.
  */
 import { billStagesOf } from './bill-stages.js';
-import { STOCK_CHOICE } from './config-blocks-goods.js';
+import { keptTo } from './config-blocks-bills.js';
+import { costsOf, STOCK_CHOICE } from './config-blocks-goods.js';
 import {
   CALENDAR,
   OWN,
@@ -25,6 +26,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 const BLOCK = 'lines that take stock';
@@ -126,6 +128,14 @@ const asking =
       otherwise: 'refuse',
     });
   };
+/** A limit on what stands in these boxes: beside a check or a program of the
+ * company that has a say in one of them it is “not known”. */
+const within = (design: unknown, ...boxes: readonly unknown[]): Want =>
+  keptTo(
+    design,
+    boxes.filter((one) => typeof one === 'string'),
+    LIMIT,
+  );
 const LIMIT: Want = Object.freeze({ kind: 'limit', values: [] });
 /** What the engine says in a sentence of its own, all under one code. */
 const SAID = 'LINE_STOCK_DRAFT_REFUSED';
@@ -145,7 +155,8 @@ function takeOf(design: unknown, take: Take): StatedLines {
   const { op, host, noun, lines, entityId, issue, slip } = take;
   const needs: Need[] = [];
   const ask = asking(needs);
-  const says = (what: string, cure: string) => ask(SAID, what, LIMIT, cure);
+  const says = (what: string, cure: string, ...boxes: readonly unknown[]) =>
+    ask(SAID, what, within(design, ...boxes), cure);
   const location = host.location as Json;
   const place = String(location.relation);
   const [item, quantity] = [String(host.item), String(host.quantity)];
@@ -177,6 +188,7 @@ function takeOf(design: unknown, take: Take): StatedLines {
   says(
     `something of what its ${noun} ask for has to be left to take: a line with ${nameOf(design, item)} that is kept in stock, and ${nameOf(design, quantity)} above nothing`,
     'Fill both in on a line, or choose a ware that is kept in stock.',
+    ...[item, quantity],
   );
   // T, `chosenSlipQuantity`: who says how many of each line.
   says(
@@ -193,6 +205,7 @@ function takeOf(design: unknown, take: Take): StatedLines {
     (issue.roles as Json).trackingNumber === undefined
       ? 'Take it on lines that were set up since.'
       : 'Choose the number on the page where it is taken.',
+    item,
   );
   // T, “needs a location to take … from”.
   if (location.on === 'header')
@@ -207,6 +220,7 @@ function takeOf(design: unknown, take: Take): StatedLines {
     says(
       `${nameOf(design, place)} has to be filled in on every line that takes goods`,
       `Make ${nameOf(design, place)} a must on the lines.`,
+      place,
     );
   }
   // T, “is in …, but … is counted in …”.
@@ -214,6 +228,7 @@ function takeOf(design: unknown, take: Take): StatedLines {
     says(
       `${nameOf(design, host.unit)} of a line has to stay empty, or be the one that ${what} is counted in`,
       'Type that unit, and how many of it.',
+      ...[host.unit, item],
     );
   const stages = billStagesOf(design, entityId);
   const roles = issue.roles as Readonly<Record<string, string>>;
@@ -268,7 +283,7 @@ const inside = (act: string, label: string): Inside => ({
   answers: [{ chosen: {} }],
 });
 /** `inventory-posting-service.ts`: the day of a posting, as each asks it. */
-function onDay(ask: Ask, day: string): void {
+function onDay(design: unknown, ask: Ask, day: string, box: unknown): void {
   ask(
     'Company calendar unavailable',
     'the day it moves is told by the business calendar of the company',
@@ -285,7 +300,10 @@ function onDay(ask: Ask, day: string): void {
       `${day} may not be in a month that is closed for stock`,
     ],
   ] as const)
-    ask(refusal, says, LIMIT, 'Discard it, and write it anew today.');
+    ask(
+      ...([refusal, says, within(design, box)] as const),
+      'Discard it, and write it anew today.',
+    );
 }
 
 /** `freezeReceiptCosts` and what follows it: a cost that stands is not worked
@@ -300,6 +318,86 @@ function atCost(ask: Ask, { costing }: Json): void {
   );
 }
 
+/** `withTick`: whoever moves goods at a cost has to be able to read what says
+ * what goods cost, or to hold the tick “without seeing the cost”. It counts for
+ * goods that go out and are put back, and for nothing else. Where no role has
+ * it, that is a right like any other; where one has, `takenFrom` are the roles
+ * that have neither. */
+function costRights(
+  design: unknown,
+  posting: Json,
+): Pick<StatedLines, 'sees' | 'takenFrom'> & { readonly ticked: boolean } {
+  const costs = costsOf(design, posting);
+  const roles = rows(design, 'staffRoles');
+  const has = ({ choices }: Json) =>
+    (choices as readonly string[] | undefined)?.includes('takeStock') === true;
+  if (!costs.length || !roles.some(has)) return { sees: costs, ticked: false };
+  const byName = byNameOnlyPermissions(design as never);
+  const rights = live(design, 'queries')
+    .filter(
+      ({ queryType, tier, readModel, sourceEntity }) =>
+        queryType === 'get' &&
+        tier === 'q0' &&
+        !readModel &&
+        costs.includes(target(sourceEntity)),
+    )
+    .map(({ permission }) => target(permission));
+  return {
+    sees: [],
+    ticked: true,
+    takenFrom: roles
+      .filter(
+        (role) =>
+          !has(role) &&
+          !rights.every((right) =>
+            selectionHolds(
+              role.applicationPermissions as 'all' | readonly string[],
+              ...([right, byName] as const),
+            ),
+          ),
+      )
+      .map(({ roleKey }) => String(roleKey)),
+  };
+}
+const REFUSED = 'INVENTORY_STOCK_ACCOUNTING_REFUSED';
+/** `costNotReady`: who may not see a cost is not told that it is not whole. */
+const wholeCost = (ask: Ask) =>
+  ask(
+    REFUSED,
+    'where whoever does it may not see what goods cost, that cost has to be known whole',
+    LIMIT,
+    'Let somebody do it who may see costs.',
+  );
+/** `badReturn`: a cost goes back into what is there, and that has to have one. */
+export const POOL = [
+  'INVENTORY_DOCUMENT_COST_POOL_INVALID',
+  'what lies there of that ware may not have gone below nothing since, for then its cost has nothing to go back into',
+  'Have what is missing of it come in first.',
+] as const;
+/** `enforceNegativeStock`, `booking_stock_keep`, `stock_hold_check`: goods that
+ * lie there, and are not free to leave. */
+export const NOT_FREE: readonly (readonly [
+  refusal: string,
+  says: string,
+  cure: string,
+])[] = [
+  [
+    'FULFILLMENT_RESERVATION_SHORTAGE',
+    'none of what it takes may be held for another record',
+    'Have more come in, or do what lets go of it on the record that holds it.',
+  ],
+  [
+    'INVENTORY_STOCK_BOOKED',
+    'none of what it takes may be booked, or be out with somebody on a booking',
+    'Take less, or cancel that booking or bring back what is out on it first.',
+  ],
+  [
+    'INVENTORY_STOCK_HELD',
+    'neither the place nor the lot it takes from may be held back',
+    'Take other stock, or ask whoever may release it.',
+  ],
+];
+
 /** What becomes of a slip: its goods leave. */
 function issueOf(design: unknown, take: Take): StatedLines {
   const { entityId, issue, slip } = take;
@@ -313,10 +411,29 @@ function issueOf(design: unknown, take: Take): StatedLines {
     LIMIT,
     'Have the goods come in first, or discard it and take less.',
   );
-  onDay(ask, 'the moment it was written');
+  for (const [refusal, says, cure] of NOT_FREE) ask(refusal, says, LIMIT, cure);
+  // `stock_expired_take`: only a lot that has a number has a day.
+  if (roles.trackingNumber !== undefined)
+    ask(
+      'INVENTORY_LOT_EXPIRED',
+      'a lot may not be past its day, unless whoever takes it gave a yes for that lot in the last 24 hours, and the company lets such a lot go',
+      LIMIT,
+      'Take another lot, or give that yes on the page of the ware, with “Take an expired lot”.',
+    );
+  // `assertPostingMasters`. One that was only put away is no case: that is
+  // refused while a slip names it.
+  ask(
+    'INVENTORY_ITEM_MERGED',
+    'its ware may not have been merged into another one since',
+    LIMIT,
+    'Discard it, and write it anew for the ware that stayed.',
+  );
+  onDay(design, ask, 'the moment it was written', roles.effectiveAt);
   atCost(ask, issue);
+  const { sees, ticked, ...who } = costRights(design, issue);
+  if (ticked) wholeCost(ask);
   return {
-    block: BLOCK,
+    ...{ block: BLOCK, ...who },
     act: {
       entityId: slipOf(take),
       label: String(
@@ -331,7 +448,7 @@ function issueOf(design: unknown, take: Take): StatedLines {
       ...[roles.item, roles.location, roles.costObject].map((id) =>
         toOf(design, id),
       ),
-      entityId,
+      ...[entityId, ...sees],
     ],
   };
 }
@@ -341,7 +458,8 @@ function backOf(design: unknown, take: Take, op: Json): StatedLines {
   const { back, issue, put, noun, slip, entityId, takeIn } = take;
   const needs: Need[] = [];
   const ask = asking(needs);
-  const says = (what: string, cure: string) => ask(SAID, what, LIMIT, cure);
+  const says = (what: string, cure: string, ...boxes: readonly unknown[]) =>
+    ask(SAID, what, within(design, ...boxes), cure);
   const hostName = labelOf(design, entityId);
   byTheDay(ask);
   if (takeIn)
@@ -365,17 +483,26 @@ function backOf(design: unknown, take: Take, op: Json): StatedLines {
     says(
       'how many of a line come back has to be above nothing, and no more than are out still',
       'Type a quantity that is still out, or none and all of it comes back.',
+      lines.quantity,
+    );
+  // `returnedLines`, “is one piece”, “took …, not …”.
+  if (lines && (issue.roles as Json).trackingNumber !== undefined)
+    says(
+      'what left under a lot or serial number comes back under that number, and one with a serial number as one piece',
+      'Leave the number as it is, and type 1 for one piece.',
     );
   const again = back.sendAgain as Json | undefined;
   if (again)
     says(
       `${nameOf(design, String(again.field))} has to be answered`,
       'Say yes or no.',
+      again.field,
     );
   if (lines?.place !== undefined)
     says(
       `${nameOf(design, String(lines.place))} has to stay empty, or be a place whose stock is not offered`,
       'Choose a place that is in quarantine or damaged, or none.',
+      lines.place,
     );
   const to = String((put.header as Json).entity);
   const roles = put.roles as Readonly<Record<string, string>>;
@@ -425,10 +552,40 @@ function putOf(design: unknown, take: Take): StatedLines {
   const lines = put.lines as Json | undefined;
   const needs: Need[] = [];
   const ask = asking(needs);
-  onDay(ask, 'the moment it was written');
+  onDay(
+    ...([design, ask, 'the moment it was written'] as const),
+    (put.roles as Json).effectiveAt,
+  );
   atCost(ask, put);
+  const [refusal, says, cure] = POOL;
+  if (put.costing !== 'quantityOnly') ask(refusal, says, LIMIT, cure);
+  // `requireHeldBackPlace` asks once more.
+  if (lines?.place !== undefined)
+    ask(
+      'INVENTORY_DOCUMENT_RETURN_PLACE',
+      `${nameOf(design, String(lines.place))} may not be offered again since it was written`,
+      within(design, lines.place),
+      'Discard it, and write it anew with another place.',
+    );
+  // `enforceTrackedUnits`.
+  if (roles.trackingNumber !== undefined)
+    ask(
+      'INVENTORY_TRACKING_UNIT_DUPLICATE',
+      'a serial number that comes back may not lie in stock already',
+      LIMIT,
+      'Take out first what lies there under that number.',
+    );
+  // `planCarry`.
+  ask(
+    'INVENTORY_RETURN_NOT_CARRIED',
+    'goods whose ware was merged into another one since go on to that one: neither of the two may be followed by lot or serial number, and what both cost has to be known, in one currency',
+    LIMIT,
+    'Take them in on a document that names the ware that stayed.',
+  );
+  const { sees, ticked, ...who } = costRights(design, put);
+  if (ticked) wholeCost(ask);
   return {
-    block: BLOCK,
+    ...{ block: BLOCK, ...who },
     act: {
       entityId: String((put.header as Json).entity),
       label: String(
@@ -441,7 +598,7 @@ function putOf(design: unknown, take: Take): StatedLines {
       ...(lines ? [String(lines.entity)] : []),
       ...[slipOf(take), fromOf(design, (issue.lines as Json).relation)],
       ...[roles.item, roles.location].map((id) => toOf(design, id)),
-      entityId,
+      ...[entityId, ...sees],
     ],
   };
 }
@@ -452,6 +609,8 @@ export interface StatedLines {
   readonly sees: readonly string[];
   /** It moves its own documents too, which nobody presses: by whom, in words. */
   readonly steps?: string;
+  /** Roles that may not do it, whatever else they hold. */
+  readonly takenFrom?: readonly string[];
 }
 /** What this engine states of an act of its own; nothing: it does not. */
 export function statedLinesAct(
@@ -544,37 +703,44 @@ function around(
       ask(
         HELD,
         `${nameOf(design, place)} has to be filled in where its ${noun} hold goods`,
-        LIMIT,
+        within(design, place),
         `Make ${nameOf(design, place)} a must.`,
       );
     } else
       ask(
         HELD,
         `${nameOf(design, place)} has to be filled in on every line that holds goods`,
-        LIMIT,
+        within(design, place),
         `Make ${nameOf(design, place)} a must on the lines.`,
       );
     ask(
       HELD,
       `${nameOf(design, item)} of a line may not be followed by lot or serial number, for it holds no numbers yet`,
-      LIMIT,
+      within(design, item),
       'Take such a ware from stock instead, where its number is chosen.',
     );
     if (typeof host.unit === 'string')
       ask(
         HELD,
         `${nameOf(design, host.unit)} of a line has to stay empty, or be the one that ${nameOf(design, item)} is counted in`,
-        LIMIT,
+        within(design, host.unit, item),
         'Type that unit, and how many of it.',
       );
     // What can be ordered for the lines is waited for (TAKEN-LINE-1).
     if (host.orderedOn === undefined)
       ask(
         HELD,
-        `all that its ${noun} ask for has to lie there, and be held for nobody else`,
-        LIMIT,
+        `all that its ${noun} ask for has to lie there, be held for nobody else, and neither it nor its place may be held back`,
+        within(design, item, host.quantity),
         'Have the goods come in first, or ask for less.',
       );
+    // `reservation_stock_keep`: a visit has it already.
+    ask(
+      'INVENTORY_STOCK_BOOKED',
+      'none of what it holds may be booked, or be out with somebody on a booking',
+      within(design, item, host.quantity),
+      'Ask for less, or cancel that booking or bring back what is out on it first.',
+    );
   }
   // H, `role === 'archive'`.
   if ((hold.placeMoves?.length ?? 0) > 0)
@@ -603,7 +769,7 @@ function around(
     ask(
       'LINE_STOCK_PARTS_OUT',
       `a line may not ask for less, or for other goods, than were taken for it and not put back`,
-      LIMIT,
+      within(design, item, host.quantity),
       'Put the goods back first, on the slip they left with.',
     );
     // H, `role === 'lines'`: what was held by an action.
@@ -661,6 +827,7 @@ registerConfigBlock({
       lifecycle=active|retired`,
     fields: 'fieldId entity@ref label lifecycle=active|retired',
     entities: 'entityId label lifecycle=active|retired',
+    staffRoles: 'roleKey applicationPermissions choices=takeStock',
   },
   quiet: {
     'how it is kept': { operations: 'lineStock(bindingVersion)' },

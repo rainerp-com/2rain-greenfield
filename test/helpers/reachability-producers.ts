@@ -872,6 +872,7 @@ export const reachabilityProducers = [
     'test/unit/staff-draft-steps.test.ts',
     'test/unit/mail-parts.test.ts',
     'test/unit/config-walk.test.ts',
+    'test/unit/config-stock-guards.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

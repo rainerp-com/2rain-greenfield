@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 
-interface Snapshot {
+export interface Snapshot {
   readonly routines: readonly { name: string; definition: string }[];
   readonly triggers: readonly {
     schema: string;
@@ -26,6 +26,8 @@ export interface Reach {
   readonly guards: ReadonlyMap<string, string>;
   /** It writes into the journal. */
   readonly books: boolean;
+  /** Every function that it runs, or sets off. */
+  readonly runs: ReadonlySet<string>;
 }
 const CODE = /'([a-z][A-Za-z]+\.[a-z][A-Za-z]+)[':]/gu;
 /** All that an act can meet, from the functions it runs. */
@@ -82,7 +84,7 @@ export function reachFrom(
   roots.forEach(run);
   for (const root of roots)
     if (!bodies.has(root)) throw new Error(`The database has no ${root}`);
-  return { codes, guards, books: seen.has('ledger_write_entry') };
+  return { codes, guards, books: seen.has('ledger_write_entry'), runs: seen };
 }
 
 const all = (why: string, codes: string): Readonly<Record<string, string>> =>

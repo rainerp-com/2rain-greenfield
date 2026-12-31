@@ -8,7 +8,7 @@
  * What is stated was pressed on PostgreSQL (`config-taken.proof.ts`). A button
  * with a part that was not is “not known”, and `creditGap` says which part.
  */
-import { billGap } from './config-blocks-bills.js';
+import { billGap, keptTo } from './config-blocks-bills.js';
 import {
   CALENDAR,
   OWN,
@@ -226,8 +226,12 @@ registerConfigBlock({
         actId: String((credit!.issue as Json).operationId),
         need: {
           ...{ block: BLOCK, says: says!, cure: cure!, refusal: SAID },
-          ...{ where: OWN, want: { kind: 'limit', values: [] } },
-          otherwise: 'refuse',
+          ...{ where: OWN, otherwise: 'refuse' },
+          want: keptTo(
+            design,
+            [String((button.target as Json).quantityFieldId)],
+            { kind: 'limit', values: [] },
+          ),
         } satisfies Need,
       }));
     }),

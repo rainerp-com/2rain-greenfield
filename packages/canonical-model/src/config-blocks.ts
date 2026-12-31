@@ -1101,13 +1101,17 @@ registerConfigBlock({
         said.set(of, [...(said.get(of) ?? []), `“${label}”`]);
         // One that makes a move stands once, where that does (`stage`).
         if (!('act' in stated)) continue;
+        const by = withRights(
+          person(design, op, narrowed),
+          stated.sees.map((one) => target(readOf(design, one)?.permission)),
+        );
+        const { takenFrom = [] } = stated as {
+          readonly takenFrom?: readonly string[];
+        };
         acts.push({
           ...{ actId: String(op.operationId), block: stated.block },
           ...{ shows: [], fills: [], needs: [], ...stated.act },
-          by: withRights(
-            person(design, op, narrowed),
-            stated.sees.map((one) => target(readOf(design, one)?.permission)),
-          ),
+          by: { ...by, notRoles: [...by.notRoles, ...takenFrom] },
         });
         continue;
       }
@@ -2157,8 +2161,9 @@ registerConfigBlock({
           .map((fact) => String(fact.field ?? fact.link)),
       );
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
-      const credit = statedCredit(design, one);
-      const bill = statedBill(design, one) ?? credit;
+      const bill:
+        | (Pick<Act, 'from'> & NonNullable<ReturnType<typeof statedCredit>>)
+        | null = statedBill(design, one) ?? statedCredit(design, one);
       // One record for each that links here: their values are copied then.
       const each = (goal.perLinked ?? goal.perLine) as Json | undefined;
       const eachOf = each && linkFrom(design, String(each.relationId));
@@ -2235,14 +2240,14 @@ registerConfigBlock({
         entityId,
         by: withRights(
           person(design, op, narrowed),
-          [...(bill?.sees ?? []), ...(credit?.sees ?? [])].map((id) =>
+          (bill?.sees ?? []).map((id) =>
             target(readOf(design, id)?.permission),
           ),
         ),
         ...unattended(op),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }
-          : bill && 'from' in bill && bill.from
+          : bill?.from
             ? { from: bill.from }
             : {}),
         shows: [],
@@ -2652,7 +2657,7 @@ registerConfigBlock({
     },
     'rights on pages of ours, which no action of the design takes': {
       staffRoles: `manageStaff
-        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures|takeStock`,
+        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures`,
     },
   },
   open: {

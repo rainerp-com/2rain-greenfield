@@ -11,7 +11,13 @@
  * its entry waits, and so do the goods for whoever takes them.
  */
 import type { ActContract, ActValue } from './act-behavior.js';
-import { STOCK_CHOICE, type statedGoodsAct } from './config-blocks-goods.js';
+import { keptTo } from './config-blocks-bills.js';
+import {
+  costsOf,
+  STOCK_CHOICE,
+  type statedGoodsAct,
+} from './config-blocks-goods.js';
+import { NOT_FREE, POOL } from './config-blocks-lines.js';
 import {
   CALENDAR,
   OWN,
@@ -129,40 +135,143 @@ function choiceOf(
     ],
   };
 }
-/** What each asks there of what is typed, and of what became of the goods; with
- * a code of its own where that is another one. */
-const ASKED: Readonly<
-  Record<
-    string,
-    readonly (readonly [says: string, cure: string, refusal?: string])[]
-  >
-> = {
+/** One thing that is asked there, by a role of the act that it is about. */
+interface Asked {
+  readonly says: string;
+  readonly cure: string;
+  /** Absent: all that the books refuse stands under one code. */
+  readonly refusal?: string;
+  readonly of?: 'effectiveAt' | 'currency' | 'quantity' | 'unitCost';
+}
+const IN = 'where the stock is in the books,';
+const ANEW = 'Discard it, and write it anew today.';
+const LATER = 'Type a later day.';
+/** What made it wait comes first. That alone lets nothing go that waits already:
+ * `stock_release_hold` does, and no operation of the application runs it. */
+const RELEASE =
+  'Make its account active again, or reopen the books, so that nothing more waits. What waits already is released on no page of this application: ask whoever runs it to do that.';
+/** `ledger_write_entry`; it is refused with no word of why. */
+const firstDay = (cure: string): Asked => ({
+  says: `${IN} its day may not be before their first`,
+  ...{ cure, refusal: 'INVENTORY_POSTING_STORAGE_REJECTED' },
+  of: 'effectiveAt',
+});
+/** `stock_require_append`, “stockAccounting.beforeFunding”; and
+ * `stock_cost_movement_guard`, of costs and bills that count from a day. */
+const later = (cure: string): readonly Asked[] => [
+  {
+    says: `${IN} its day may not be before the one on which something of that ware that waited was released to them`,
+    ...{ cure, of: 'effectiveAt' },
+  },
+  {
+    says: 'its day may not be before the one from which a cost that was added to that ware counts, or the price of its bill',
+    ...{ cure, of: 'effectiveAt' },
+  },
+];
+/** `stock_books_send_back`: goods that go back to whoever sold them, and those
+ * that come in again. Nothing of these waits for the books. */
+const SELLER: readonly Asked[] = [
+  {
+    says: `${IN} its day may not be one that they are closed for`,
+    cure: 'Type a day in an open month, or reopen the books.',
+    of: 'effectiveAt',
+  },
+  {
+    says: `${IN} the accounts that its arrival was booked on have to be in use`,
+    cure: 'Make the account active again.',
+  },
+  {
+    says: 'a line that names a line of an order has to name the one its goods arrived for',
+    cure: 'Choose the line of the order that its arrival names.',
+  },
+];
+/** What each asks there of what is typed, and of what became of the goods. */
+const ASKED: Readonly<Record<string, readonly Asked[]>> = {
   receive: [
-    [
-      'where the stock is in the books, it has to be in their currency',
-      'Write it in the currency of the books.',
-    ],
-    [
-      'where the stock is in the books, its day may not be before their first',
-      'Type that day or a later one.',
-      // It is refused with no word of why.
-      'INVENTORY_POSTING_STORAGE_REJECTED',
-    ],
+    // `postDocumentIssue`, “a positive base quantity”; `freezeReceiptCosts`.
+    {
+      says: 'how much comes in on a line has to be above nothing',
+      cure: 'Type how much came in, or take the line off.',
+      ...{ refusal: 'INVENTORY_POSTING_INPUT_INVALID', of: 'quantity' },
+    },
+    {
+      says: 'what one costs may not be below nothing',
+      cure: 'Type a cost of nothing or more.',
+      ...{ refusal: 'INVENTORY_POSTING_INPUT_INVALID', of: 'unitCost' },
+    },
+    {
+      says: `${IN} it has to be in their currency`,
+      cure: 'Write it in the currency of the books.',
+      of: 'currency',
+    },
+    firstDay('Type that day or a later one.'),
+    {
+      // `stockAccounting.heldInList`: by hand it waits, in a list it does not.
+      says: `${IN} an arrival that is received with others in one press has to find them open, and its accounts in use`,
+      cure: 'Make the account active again, or reopen the books, or receive it by itself.',
+      of: 'effectiveAt',
+    },
   ],
   issue: [
-    [
-      'where the stock is in the books, the arrival of the goods may not wait for them',
-      'Reopen the books, and release what waits.',
-    ],
+    {
+      // `stock_ship_relief_average`: one that is not booked spoils the pool.
+      says: `${IN} nothing of that ware may wait for them: no arrival, no slip, and nothing that was put back`,
+      cure: RELEASE,
+    },
+    {
+      says: `${IN} all that lies there of that ware has to have a cost, in one currency`,
+      cure: 'Give what has no cost its cost first, or take another ware.',
+    },
+    firstDay('Discard it, and write it anew from that day on.'),
+    ...later(ANEW),
   ],
-  return: [],
+  return: [
+    {
+      says: `${IN} the slip that the goods left with may not wait for them`,
+      cure: RELEASE,
+    },
+    {
+      says: `${IN} the goods have to have left since it is`,
+      cure: 'Write a new arrival for goods that left before.',
+    },
+    firstDay('Discard it, and write it anew from that day on.'),
+    ...later(ANEW),
+  ],
   sendBack: [
-    [
-      'where the stock is in the books, its arrival may not wait for them',
-      'Reopen the books, and release what waits.',
-    ],
+    {
+      says: `${IN} its arrival may not wait for them`,
+      cure: RELEASE,
+    },
+    {
+      says: `${IN} its arrival has to have come in since it is`,
+      cure: 'Take the goods out as used, and write the credit of the seller by hand.',
+    },
+    ...SELLER,
+    {
+      // `stockAccounting.returnValue`.
+      says: 'what stays of that ware has to keep a worth that fits it: where some of it left at an average, less may go back',
+      cure: 'Send back fewer, or take the goods out as used, and write the credit of the seller by hand.',
+      of: 'quantity',
+    },
+    {
+      // `stockCost.receiptHasCost`, `stockCost.returnLeavesCost`.
+      says: 'no cost may have been added to its arrival since, like freight or duty',
+      cure: 'Take that cost off again first.',
+    },
+    {
+      // `supplierCredit.returnTwoBills`.
+      says: 'goods of two bills with tax go back one bill at a time',
+      cure: 'Send back what is on one bill, and the rest on another one.',
+      of: 'quantity',
+    },
+    firstDay('Type that day or a later one.'),
+    ...later(LATER),
   ],
-  takeBack: [],
+  takeBack: [
+    ...SELLER,
+    firstDay('Type that day or a later one.'),
+    ...later(LATER),
+  ],
 };
 
 /** The same act, and what it asks where the stock is in the books. */
@@ -176,17 +285,48 @@ export function inBooks(
   if (!stated || !posting || !act?.inside) return stated;
   const { contract } = act.inside;
   const books = choiceOf(design, op);
+  const effect = String(posting.effect);
+  const boxOf = (of: Asked['of']) =>
+    of === undefined
+      ? []
+      : [
+          (posting.roles as Json)[of],
+          ...(of === 'quantity'
+            ? [(posting.lines as Json | undefined)?.quantity]
+            : []),
+        ].filter((one): one is string => typeof one === 'string');
+  const need = (refusal: string, says: string, cure: string, want: Want) =>
+    ({
+      ...{ block: BLOCK, says, cure, where: OWN, want, refusal },
+      otherwise: 'refuse',
+    }) satisfies Need;
   return {
     ...stated,
     act: {
       ...act,
       needs: [
         ...(act.needs ?? []),
-        ...(ASKED[String(posting.effect)] ?? []).map(
-          ([says, cure, refusal = REFUSED]): Need => ({
-            ...{ block: BLOCK, says, cure, where: OWN, want: LIMIT },
-            ...{ otherwise: 'refuse', refusal },
-          }),
+        ...(effect === 'sendBack' ? NOT_FREE : []).map(
+          ([refusal, says, cure]) => need(refusal, says, cure, LIMIT),
+        ),
+        // `#leads`: what names the ware that is gone cannot be carried on.
+        ...(['sendBack', 'takeBack'].includes(effect)
+          ? [
+              need(
+                'INVENTORY_ITEM_MERGED',
+                'its ware may not have been merged into another one since',
+                'Write these goods in, or out, under the ware that stayed.',
+                LIMIT,
+              ),
+              need(...POOL, LIMIT),
+            ]
+          : []),
+        ...(ASKED[effect] ?? []).flatMap(
+          ({ says, cure, refusal = REFUSED, of }) =>
+            // An arrival without a box for a cost says none.
+            of === 'unitCost' && !boxOf(of).length
+              ? []
+              : need(refusal, says, cure, keptTo(design, boxOf(of), LIMIT)),
         ),
       ],
       inside: {
@@ -269,7 +409,7 @@ export function statedTakeBack(design: unknown, op: Json): Stated | undefined {
       `Make ${nameOf(design, value)} a must on the lines.`,
       here,
     );
-  for (const [says, cure] of [
+  for (const [says, cure, ...boxes] of [
     [
       `every line has to name a line of that ${original}, and each only once`,
       'Choose a line of the one it names.',
@@ -277,17 +417,18 @@ export function statedTakeBack(design: unknown, op: Json): Stated | undefined {
     [
       `${nameOf(design, lines.quantity!)} of a line has to be above nothing, and no more than still waits for the credit of the supplier`,
       'Type a quantity that still waits.',
+      lines.quantity!,
     ],
     [
       'what went back has to have been billed before it went',
       'Write a new arrival for goods that nobody had billed.',
     ],
   ] as const)
-    ask(RETURN, says, LIMIT, cure);
+    ask(RETURN, says, keptTo(design, boxes, LIMIT), cure);
   ask(
     'INVENTORY_DOCUMENT_COST_ORDER',
     'the ware may not have moved at a later moment, because its cost stands since',
-    LIMIT,
+    keptTo(design, [effectiveAt!], LIMIT),
     'Type a moment after that.',
   );
   ask(
@@ -310,8 +451,21 @@ export function statedTakeBack(design: unknown, op: Json): Stated | undefined {
     ask(
       refusal,
       `${nameOf(design, effectiveAt!)} ${says}`,
-      { kind: 'limit', values: [effectiveAt!] },
+      keptTo(design, [effectiveAt!], {
+        ...{ kind: 'limit', values: [effectiveAt!] },
+      }),
       'Type another day.',
+    );
+  // `enforceTrackedUnits`, where its arrival has a box for a number.
+  const came = live(design, 'operations').find(
+    ({ operationId }) => operationId === sent.receiveOperation,
+  )?.documentPosting as Json | undefined;
+  if ((came?.roles as Json | undefined)?.trackingNumber !== undefined)
+    ask(
+      'INVENTORY_TRACKING_UNIT_DUPLICATE',
+      'a serial number that comes in again may not lie in stock already',
+      LIMIT,
+      'Take out first what lies there under that number.',
     );
   const back = linkOf(design, lines.originalLine);
   return {
@@ -328,7 +482,9 @@ export function statedTakeBack(design: unknown, op: Json): Stated | undefined {
         answers: [{ chosen: {} }],
       },
     },
+    // No tick stands in for these here (`withTick`).
     sees: [
+      ...costsOf(design, posting),
       target(linkOf(design, lines.relation)?.sourceEntity),
       target(back?.targetEntity),
       target(linkOf(design, originalReceipt)?.targetEntity),
@@ -347,9 +503,10 @@ registerConfigBlock({
   reads: {
     operations: `operationId label permission@ref
       effect:registeredCapabilityEffect(capability@ref)
-      documentPosting(costing effect=receive|sendBack|takeBack
-        sendBackOperation header(entity) lines(relation originalLine quantity)
-        state(from to) options roles(effectiveAt originalReceipt))`,
+      documentPosting(costing effect=receive|sendBack|takeBack|issue|return
+        sendBackOperation receiveOperation header(entity) lines(relation originalLine quantity)
+        state(from to) options roles(effectiveAt originalReceipt currency quantity unitCost
+          trackingNumber))`,
   },
   states: (): Statement => ({}),
 });
