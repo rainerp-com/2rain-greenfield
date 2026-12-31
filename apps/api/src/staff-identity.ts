@@ -62,10 +62,15 @@ function field(value: unknown, limit: number): string {
 export function customizeDecisionTitle(terms: unknown): string | undefined {
   const target = (terms as { targets?: unknown } | null)?.targets;
   const first = Array.isArray(target) ? (target[0] as unknown) : undefined;
-  const { patches, upgrade } = (first ?? {}) as {
+  const { patches, upgrade, stepBack } = (first ?? {}) as {
     patches?: unknown;
     upgrade?: unknown;
+    stepBack?: { readonly version?: unknown };
   };
+  if (stepBack)
+    return stepBack.version === true
+      ? 'One step back, from the new version of the application'
+      : 'One step back, from the latest change';
   if (upgrade) return 'New version of the application';
   if (!Array.isArray(patches) || patches.length === 0) return undefined;
   const changes = patches.map(

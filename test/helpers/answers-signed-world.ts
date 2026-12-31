@@ -140,7 +140,8 @@ export function answeringStore(f: BrowserStaffFixture) {
           preparation: MintedUuid;
         }>(
           `SELECT status, refusal_code AS refusal, preparation_id AS preparation
-             FROM platform.staff_customize_review_requests WHERE patch_id=$1`,
+             FROM platform.staff_customize_review_requests WHERE patch_id=$1
+            ORDER BY requested_at DESC LIMIT 1`,
           [drafted.patchId],
         );
         assert.deepEqual(

@@ -326,12 +326,25 @@ type NotDrafted = Exclude<DraftOutcome, { status: 'drafted' }>;
  */
 export function refusedWithoutNames(
   outcome: NotDrafted,
-  read: {
-    readonly hidden: ReadonlySet<string>;
-    readonly hiddenLabels: readonly string[];
-  },
+  read: HiddenNames,
 ): NotDrafted {
-  const said = JSON.stringify(outcome).toLowerCase();
+  return namesHidden(outcome, read)
+    ? {
+        status: 'refused',
+        code: 'CUSTOMIZE_CHANGE_DOES_NOT_FIT',
+        message:
+          'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.',
+      }
+    : outcome;
+}
+
+interface HiddenNames {
+  readonly hidden: ReadonlySet<string>;
+  readonly hiddenLabels: readonly string[];
+}
+/** True where something names a type this person may not read. */
+function namesHidden(what: unknown, read: HiddenNames): boolean {
+  const said = JSON.stringify(what).toLowerCase();
   const names = (text: string) => {
     const escaped = JSON.stringify(text)
       .slice(1, -1)
@@ -342,15 +355,11 @@ export function refusedWithoutNames(
       'u',
     ).test(said);
   };
-  return [...read.hidden, ...read.hiddenLabels].some(names)
-    ? {
-        status: 'refused',
-        code: 'CUSTOMIZE_CHANGE_DOES_NOT_FIT',
-        message:
-          'This change does not fit the rest of the application. Nothing was saved. Ask the owner to make it.',
-      }
-    : outcome;
+  return [...read.hidden, ...read.hiddenLabels].some(names);
 }
+/** ROAD-SIGNED-1: such a sentence is said without the name. */
+const NOT_YOURS_TO_READ =
+  'It also changes something that you may not open. Whoever approves it reads what.';
 
 /**
  * A provider's failure reads as one plain sentence; its own words, which may
@@ -598,6 +607,8 @@ export function staffCustomize(
         : { token: patchId + '.' + signature(patchId).toString('hex') };
       return { ...outcome, review };
     };
+    const plain = (sentence: string) =>
+      namesHidden(sentence, read) ? NOT_YOURS_TO_READ : sentence;
     const policyEpoch = () =>
       withReadSnapshot(pool, () =>
         withTrustedRequestRead(pool, person, (_client, snapshot) =>
@@ -663,6 +674,33 @@ export function staffCustomize(
             );
           else await drafting.requestStaffReview(patchId, person, generation);
         },
+      },
+      stepBack: {
+        async state() {
+          const back = await drafting.staffStepBack(person);
+          return (
+            back && {
+              ...back,
+              refused: back.refused && plain(back.refused),
+            }
+          );
+        },
+        async ask(releaseId, fence) {
+          if (
+            releaseId !== generation.releaseId ||
+            fence !== String(generation.fence)
+          )
+            throw Object.assign(
+              new Error(
+                'Something else went live meanwhile. Open Customize again and read what one step back takes away now.',
+              ),
+              { code: 'CUSTOMIZE_DRAFT_STALE' },
+            );
+          await drafting.requestStepBack(person, generation);
+        },
+        withdraw: async (requestId) =>
+          WHOLE_ID.test(requestId) &&
+          (await drafting.withdrawStaffReview(requestId, person)),
       },
       async draft(input, _channel, signal, actor) {
         const author = required(actor);
@@ -746,7 +784,9 @@ export function staffCustomize(
           readable(),
         ]);
         // Recovery, roll back and upgrades belong to the staff worker; that a
-        // new version is there, and who does the next step, is told.
+        // new version is there, and who does the next step, is told. A step back is
+        // asked for (`stepBack`), and what it leaves open is said before that.
+        const latest = status.activeChain.at(-1);
         return {
           activeChain: status.activeChain,
           activeFence: status.activeFence,
@@ -754,6 +794,13 @@ export function staffCustomize(
           ...(status.historyUnavailable && { historyUnavailable: true }),
           patches: status.patches.filter(({ patchId }) => ids.has(patchId)),
           rollbackAvailable: false,
+          ...(status.rollbackHides && {
+            rollbackHides: plain(status.rollbackHides),
+          }),
+          ...(status.rollbackLeaves && {
+            rollbackLeaves: [...new Set(status.rollbackLeaves.map(plain))],
+          }),
+          ...(latest && !namesHidden(latest, read) && { latest }),
           upgradeRefusal: null,
           ...(status.upgradeStands && { upgradeStands: status.upgradeStands }),
           upgrades: [],

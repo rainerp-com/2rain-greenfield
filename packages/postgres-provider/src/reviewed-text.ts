@@ -32,6 +32,11 @@ import {
 
 import { atZeroSentence, countOf } from './credit-limit-zero.js';
 import type { ReleaseDiffBinding } from './release-diff-binding.js';
+import {
+  STEP_BACK_HEADING,
+  stepBackText,
+  type StepBackSaid,
+} from './step-back-text.js';
 import type { renderWorkflowReview } from './workflow-review.js';
 
 type Design = Parameters<typeof wholeLoss>[0];
@@ -61,6 +66,8 @@ export interface ReviewedAdditions {
   readonly workflow: ReturnType<typeof renderWorkflowReview> | null;
   /** SIGNIN-KEY-1: the assistant helped to write the change. */
   readonly assistantHelped: boolean;
+  /** ROAD-SIGNED-1: the way back to the version before. */
+  readonly stepBack: StepBackSaid | null;
 }
 
 export const nothingAdded: ReviewedAdditions = Object.freeze({
@@ -69,6 +76,7 @@ export const nothingAdded: ReviewedAdditions = Object.freeze({
   returning: [],
   workflow: null,
   assistantHelped: false,
+  stepBack: null,
 });
 
 /** SIGNIN-KEY-1 (A0): what the reviewers' text says of such a change. */
@@ -87,7 +95,9 @@ export function reviewedText(
       : undefined);
   const said = withReturningSentence(
     [
+      added.stepBack && STEP_BACK_HEADING,
       compared,
+      added.stepBack && stepBackText(added.stepBack),
       added.answers && answersText(added.answers),
       added.change && atZeroSentence(added.change.now, added.change.drafted),
       reports?.length ? reuseReportText(reports) : null,
@@ -114,7 +124,9 @@ export function reviewedBinding(
   return Object.freeze({
     ...binding,
     ...reviewedText(binding.renderedText, added),
-    counted: countOf(added.change?.now),
+    counted:
+      countOf(added.change?.now) ??
+      (added.stepBack && { underWay: added.stepBack.underWay }),
   });
 }
 

@@ -494,6 +494,8 @@ interface CustomizationStatus {
   readonly activeFence: number;
   readonly historyUnavailable?: true;
   readonly rollbackAvailable: boolean;
+  /** ROAD-SIGNED-1: the change that went live last, where this person may read it. */
+  readonly latest?: CustomizationStatus['activeChain'][number];
   /** COST-HOME-1: what nobody is told any more once it is rolled back. */
   readonly rollbackHides?: string;
   /** UPGRADE-REPAIR-1: what stays open until the newer version is live again. */
@@ -951,6 +953,21 @@ export type CustomizeReviewOffer =
   /** The sentence shown in place of "Send for review". */
   | { readonly withheld: string };
 
+/** ROAD-SIGNED-1: how a step back stands for whoever opened the page. */
+export interface StepBackState {
+  readonly offered: boolean;
+  /** What went live last is a new version of ours. */
+  readonly version: boolean;
+  readonly refused: string | null;
+  readonly asked: { readonly me: boolean; readonly name: string } | null;
+  readonly mine: {
+    readonly requestId: string;
+    readonly status: string;
+    readonly sentence: string;
+    readonly open: boolean;
+  } | null;
+}
+
 /** SIGNIN-PAGE-1: the signed-in server's part of the screen. */
 export interface CustomizeReview {
   /** The kinds a form may be offered for; every other form is left out. */
@@ -989,6 +1006,14 @@ export interface CustomizeScreenService extends UpgradeAnswering {
   activate?(patchId: string): Promise<ActivationOutcome>;
   /** SIGNIN-PAGE-1: the signed-in server sends a change for review instead. */
   readonly review?: CustomizeReview;
+  /** ROAD-SIGNED-1: one step back, asked for and approved like a change. */
+  readonly stepBack?: {
+    /** Null: it could not be read just now. */
+    state(): Promise<StepBackState | null>;
+    ask(releaseId: string, fence: string): Promise<void>;
+    /** False where somebody decided it meanwhile. */
+    withdraw(requestId: string): Promise<boolean>;
+  };
   reviewWorkflow?(
     patchId: string,
     actor?: TrustedRequestContext,
@@ -3521,6 +3546,33 @@ export async function renderCustomizeScreen(
           `${pageHeading('Sent for review', 'Nothing is live yet')}<p role="status">Your change was sent. It goes live after it is approved on Decisions.</p>${reviewRequests(await service.review.requests())}${backLink()}`,
           'data-customize-result="sent"',
         );
+      case 'askStepBack':
+        if (!service.stepBack) return failure(NOT_AN_ACTION);
+        if (!submission.releaseId || !submission.fence)
+          return failure(
+            'Open Customize again and read what one step back takes away.',
+          );
+        await service.stepBack.ask(submission.releaseId, submission.fence);
+        return page(
+          'Asked for one step back',
+          `${pageHeading('Asked for one step back', 'Nothing is live yet')}<p role="status">Your request was sent. The version before is live again after it is approved on Decisions.</p>${backLink()}`,
+          'data-customize-result="sent"',
+        );
+      case 'withdrawStepBack': {
+        if (!service.stepBack) return failure(NOT_AN_ACTION);
+        const gone = await service.stepBack.withdraw(
+          String(submission.requestId ?? ''),
+        );
+        return gone
+          ? page(
+              'Withdrawn',
+              `${pageHeading('Withdrawn', 'Nothing changed')}<p role="status">Nobody can approve this step back any more.</p>${backLink()}`,
+              'data-customize-result="withdrawn"',
+            )
+          : failure(
+              'It was decided or ended meanwhile, so it could not be withdrawn.',
+            );
+      }
       case 'answerUpgrade': {
         const answer = await answerUpgradePage(
           service,
@@ -4162,6 +4214,43 @@ function reviewRequests(
   }</section>`;
 }
 
+/** ROAD-SIGNED-1: what one step back takes away, before anybody asks for it. */
+function stepBackPanel(
+  back: StepBackState | null,
+  status: CustomizationStatus,
+): string {
+  const said = [
+    back?.mine &&
+      `<p data-step-back-mine="${escapeHtml(back.mine.status)}"><strong>Your request</strong>: ${escapeHtml(back.mine.sentence)}</p>${back.mine.open ? button('withdrawStepBack', 'Withdraw it', { requestId: back.mine.requestId }) : ''}`,
+    !back
+      ? '<p>Whether there is a step back could not be read just now.</p>'
+      : back.asked
+        ? back.asked.me
+          ? ''
+          : `<p data-step-back-asked>${escapeHtml(back.asked.name)} asked for one step back already. It is on Decisions, or goes live in a moment.</p>`
+        : back.refused
+          ? `<p data-step-back-refused>There is no step back now. ${escapeHtml(back.refused)}</p>`
+          : back.offered
+            ? `<p data-step-back-of>Takes back what went live last: ${
+                back.version
+                  ? 'the new version of the application'
+                  : status.latest
+                    ? escapeHtml(describe(status.latest))
+                    : 'the latest change'
+              }. The version before it is live again. What was typed under it is kept, and is there again when the same is added once more.</p>${
+                status.rollbackHides
+                  ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>`
+                  : ''
+              }${underWayList(status.rollbackLeaves)}<p>It is approved on Decisions, as every change is.</p>${button('askStepBack', 'Ask to go one step back', { releaseId: status.activeReleaseId, fence: String(status.activeFence) })}`
+            : '',
+  ]
+    .filter(Boolean)
+    .join('');
+  return said
+    ? `<section class="panel" data-step-back><h2>One step back</h2>${said}</section>`
+    : '';
+}
+
 /**
  * SIGNIN-PAGE-1: the page a signed-in author opens. It shows their own saved
  * changes, their own requests and the forms of the kinds that are open;
@@ -4207,6 +4296,9 @@ async function signedInOverview(
           : 'The standard application, with no customizations.'
     }</p></section>`,
     upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),
+    service.stepBack
+      ? stepBackPanel(await service.stepBack.state(), status)
+      : '',
     reviewRequests(await review.requests()),
     `<section class="panel" data-customize-changes><h2>Your changes</h2>${
       rows.length
