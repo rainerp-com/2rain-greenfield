@@ -1210,6 +1210,24 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "platform.outside_door_counts($1,'everyone')",
         [w.west],
       ],
+      // BANK-RULES-1: who keeps what was made of a row, undoes it, reads of it, or
+      // has seen what a rule would do.
+      'platform.row_make_keep': [
+        "platform.row_make_keep($1,$2,'{}')",
+        [some, w.west],
+      ],
+      'platform.row_make_undo': [
+        'platform.row_make_undo($1,$2,$1,false)',
+        [some, w.west],
+      ],
+      'platform.row_makes_of': [
+        'EXISTS (SELECT FROM platform.row_makes_of($2,$1,NULL,NULL))',
+        [some, w.west],
+      ],
+      'platform.row_rule_looked': [
+        "platform.row_rule_looked($2,$1,'{}')",
+        [some, w.west],
+      ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>
@@ -1293,6 +1311,10 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'assistant_spending_calls.principal_id',
   'bank_deposits.principal_id',
   'bank_deposits.void_principal_id',
+  // CARD-1: who said whose an account is, and who took that back. The yes stands in
+  // the one-time grant of the press, as for the rest of the bank's work.
+  'bank_account_holders.back_principal_id',
+  'bank_account_holders.principal_id',
   // BANK-LINES-1 and BANK-MATCH-1: who brought lines in or took them back, who named
   // the account's statements, who matched and who undid it. The yes stands in the
   // one-time grant of the press; by itself a match is made in a run of the AI.
