@@ -16,6 +16,11 @@
           "file": "test/postgres/paid-amount.test.ts",
           "name": "money of another customer pays nothing",
           "expected": "is not its customer"
+        },
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "a record that nothing bills",
+          "expected": "customer is not filled in"
         }
       ]
     },
