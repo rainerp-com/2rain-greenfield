@@ -15,12 +15,12 @@
         {
           "file": "test/unit/live-change.test.ts",
           "name": "what holds money or stock is not ended until it says what stays of it",
-          "expected": "?"
+          "expected": "'live'"
         },
         {
           "file": "test/unit/live-change.test.ts",
           "name": "a place to sign, and a credit for corrected time, are refused as money is",
-          "expected": "?"
+          "expected": "cannot be made again as it was"
         }
       ]
     },
@@ -37,12 +37,12 @@
         {
           "file": "test/unit/live-change.test.ts",
           "name": "a posting rule ends only where it is the one that stands",
-          "expected": "?"
+          "expected": "'live'"
         },
         {
           "file": "test/unit/live-change.test.ts",
           "name": "a numbering ends by its own way: the numbers stay in their field",
-          "expected": "?"
+          "expected": "'live'"
         }
       ]
     },
@@ -59,7 +59,7 @@
         {
           "file": "test/unit/live-change.test.ts",
           "name": "no right comes back by an ending, whatever kind it is about",
-          "expected": "?"
+          "expected": "'live'"
         }
       ]
     },
@@ -76,7 +76,7 @@
         {
           "file": "test/unit/live-change.test.ts",
           "name": "an approval neither goes nor changes by an ending, and an ended one does not come back",
-          "expected": "?"
+          "expected": "'live'"
         }
       ]
     },
@@ -93,7 +93,7 @@
         {
           "file": "test/unit/live-change.test.ts",
           "name": "a difference is put on the design it was worked out on, and on no other",
-          "expected": "?"
+          "expected": "\\[Object|!== null|actual|deepEqual"
         }
       ]
     },
@@ -110,7 +110,7 @@
         {
           "file": "test/postgres/live-change-stands.test.ts",
           "name": "a change is ended by its own company alone, and nobody brings what it does",
-          "expected": "?"
+          "expected": "did not match the regular expression"
         }
       ]
     }

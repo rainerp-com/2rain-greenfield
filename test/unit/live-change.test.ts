@@ -3,7 +3,6 @@
  * form, with others live behind it. On a record type that no code names.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -24,7 +23,11 @@ import {
 import { DESIGN, same } from '../helpers/live-chance.js';
 import { asSeen, company, type LiveCompany } from '../helpers/live-company.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
-import { basePatches, forfeitMember } from '../helpers/posting-rule-fixture.js';
+import {
+  basePatches,
+  endedTotalPatches,
+  forfeitMember,
+} from '../helpers/posting-rule-fixture.js';
 import {
   entity,
   id,
@@ -134,21 +137,25 @@ test('on a newer version of ours an ended change is one that was left out', () =
   holds(one);
 });
 
+const ticketField = (label: string): Json => ({
+  kind: 'addField',
+  entity: entity('job_ticket'),
+  field: { label, type: 'text' },
+});
 test('what holds money or stock is not ended until it says what stays of it', () => {
-  const { change } = JSON.parse(
-    readFileSync('test/fixtures/change-kinds.json', 'utf8'),
-  ).declareLineStock as { change: unknown };
-  assert.ok(CustomizationPatchSchema.safeParse(change).success);
-  const one = zorbles();
-  one.chain.push({
-    ...one.chain.at(-1)!,
-    id: '00000000-0000-4000-8000-000000000007',
-    change: change as never,
+  const one = company(firstPartyAuthored as Json);
+  // A type with lines, their sum, and a total that is stored of it.
+  const made = endedTotalPatches.slice(0, 5).map((patch) => one.ship(patch));
+  const total = made.at(-1)!;
+  const refused = /holds money, stock or a signature\. What stays of it/u;
+  assert.match(one.ends(total), refused);
+  assert.match(one.ends(total, { instead: endedTotalPatches[4] }), refused);
+  // What was added beside it ends all the same.
+  const set = one.ship({
+    kind: 'changeSet',
+    patches: [ticketField('Seen'), ticketField('Read')],
   });
-  assert.match(
-    one.ends('00000000-0000-4000-8000-000000000007'),
-    /holds money, stock or a signature\. What stays of it/u,
-  );
+  assert.equal(one.ends(set, { member: 1 }), 'live');
 });
 
 test('another form may name what came later, on our next version too', () => {
