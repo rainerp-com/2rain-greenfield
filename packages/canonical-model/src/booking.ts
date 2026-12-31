@@ -113,6 +113,23 @@ export const BOOKING_MOMENTS_OPERATION_READER = 262;
 /** GOING-OUT-1: a role that goes out after its booked end with a new one needs
  * migration 0397; an older runtime would refuse the key unnamed. */
 export const BOOKING_LATE_END_OPERATION_READER = 279;
+/** ROUTES-3B: a set whose times change together, or whose roles book what a
+ * link names, needs migration 0478; an older runtime would refuse the act
+ * unnamed, and would hold a role that its record names nothing for. */
+export const BOOKING_SET_TIMES_OPERATION_READER = 416;
+export const hasBookingSetTimes = (revision: unknown): boolean => {
+  const operations = (revision as { readonly operations?: unknown } | null)
+    ?.operations;
+  return (
+    Array.isArray(operations) &&
+    operations.some(
+      (op: { readonly booking?: Record<string, unknown> } | null) =>
+        op?.booking?.bindingVersion === 'booking.exactSet/v1' &&
+        (op.booking.operation === 'changeInterval' ||
+          op.booking.links !== undefined),
+    )
+  );
+};
 /** Whether a role of the design does. */
 export const hasLateEnd = (revision: unknown): boolean => {
   const operations = (revision as { readonly operations?: unknown } | null)
@@ -898,7 +915,34 @@ export function bookingDeclarationProblem(
       }
     }
     if (b.bindingVersion === 'booking.exactSet/v1') {
-      const signature = JSON.stringify([b.setId, b.ownerEntity, b.slots]);
+      const signature = JSON.stringify([
+        b.setId,
+        b.ownerEntity,
+        b.slots,
+        ...(b.links ? [b.links] : []),
+      ]);
+      // ROUTES-3B: each link is one of the record's own, to what the role books.
+      if (
+        b.links &&
+        (new Set(b.links.map((one) => one.slotId)).size !== b.links.length ||
+          b.links.some(({ slotId, relationId }) => {
+            const at = b.slots.indexOf(slotId);
+            const member = pkg.operations.find(
+              (o) => o.operationId === b.memberOperations[at],
+            );
+            return !pkg.relations.some(
+              (r) =>
+                r.relationId === relationId &&
+                r.lifecycle === 'active' &&
+                r.cardinality === 'manyToOne' &&
+                r.sourceEntity.targetId === b.ownerEntity &&
+                member !== undefined &&
+                'booking' in member &&
+                r.targetEntity.targetId === member.booking?.resourceEntity,
+            );
+          }))
+      )
+        return operation.operationId;
       const prior = exactRevisions.get(b.setRevision);
       const permissionKey = JSON.stringify([
         b.setId,

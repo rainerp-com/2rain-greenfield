@@ -1,4 +1,4 @@
-// postgres-suite: postgres-896 (estimate 90 s)
+// postgres-suite: postgres-805 (estimate 120 s)
 /**
  * EXPLAIN-1 in Chromium: a wine house, whose types no line of the program names,
  * says by clicking alone which casks are worth a look, adds the ready list in

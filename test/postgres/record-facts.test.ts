@@ -9,6 +9,10 @@ import test, { after } from 'node:test';
 
 import { returnedUnitWorld } from '../helpers/returned-unit-world.js';
 import { ENTRIES_PERMISSION, timeWorld } from '../helpers/time-clock-world.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['partsTaken', 'clocksStopped']);
 
 let opened: ReturnType<typeof returnedUnitWorld> | undefined;
 const shared = () => (opened ??= returnedUnitWorld('record-facts'));

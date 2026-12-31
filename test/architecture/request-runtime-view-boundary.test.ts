@@ -49,6 +49,24 @@ test('Freeze D has one provider-neutral RequestRuntimeView authority and preserv
   );
 });
 
+test('a view with other engines is issued for the trial of a query alone', () => {
+  // QUERY-TRIAL-1: whoever else wants one says here why.
+  const callers = ['packages', 'apps'].flatMap((root) =>
+    readdirSync(resolve(root), { recursive: true })
+      .map((name) => `${root}/${String(name)}`)
+      .filter(
+        (path) =>
+          /\/src\/.*\.ts$/u.test(path) &&
+          !path.includes('node_modules') &&
+          read(path).includes('viewWithEngines('),
+      ),
+  );
+  assert.deepEqual(callers.sort(), [
+    'packages/postgres-provider/src/company-query-read.ts',
+    'packages/runtime/src/request-runtime-view.ts',
+  ]);
+});
+
 test('policy stays live and deferred pinning stays explicit and serializable', () => {
   const runtime = read('packages/runtime/src/request-runtime-view.ts');
 

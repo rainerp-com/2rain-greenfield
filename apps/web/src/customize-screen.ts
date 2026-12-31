@@ -1,3 +1,5 @@
+import { upgradeNotice } from './customize-upgrade-answers.js';
+import type { UpgradeStands } from '../../../packages/customization/src/upgrade-stands.js';
 import {
   showWhenAnswers,
   showWhenCondition,
@@ -427,7 +429,10 @@ import {
   type Condition,
   type ConditionValue,
 } from '../../../packages/canonical-model/src/condition.js';
-import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
+import {
+  acceptedContentTypes,
+  acceptedMostBytes,
+} from '../../../packages/customization/src/field-member-draft.js';
 
 /*
  * The shapes this screen reads from the customization service, declared here:
@@ -463,6 +468,8 @@ interface ScreenPatch extends PatchSummary {
   readonly reuse?: readonly ReuseReport[];
   /** SOLE-OWNER-APPROVAL-1: approved by its own author as the sole owner. */
   readonly ownApproval?: true;
+  /** UPGRADE-REPAIR-1: what is under way that it would leave open now. */
+  readonly underWay?: readonly string[];
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -474,6 +481,8 @@ interface CustomizationStatus {
   readonly rollbackAvailable: boolean;
   /** COST-HOME-1: what nobody is told any more once it is rolled back. */
   readonly rollbackHides?: string;
+  /** UPGRADE-REPAIR-1: what stays open until the newer version is live again. */
+  readonly rollbackLeaves?: readonly string[];
   /** Why the latest change cannot be rolled back, shown instead of the button. */
   readonly rollbackRefused?: string;
   readonly activeChain: readonly PatchSummary[];
@@ -484,6 +493,7 @@ interface CustomizationStatus {
     readonly report?: { readonly upgradeId: string };
     readonly issues?: readonly string[];
   } | null;
+  readonly upgradeStands?: UpgradeStands;
   readonly upgrades: readonly {
     readonly candidateReleaseId: string;
     readonly upgradeId: string;
@@ -520,6 +530,7 @@ interface CustomizationTargets {
   readonly readyButtons?: ServiceTargets['readyButtons'];
   readonly conditionButtons?: ServiceTargets['conditionButtons'];
   readonly answerButtons?: ServiceTargets['answerButtons'];
+  readonly fileButtons?: ServiceTargets['fileButtons'];
   readonly billRules?: ServiceTargets['billRules'];
   readonly stageBills?: ServiceTargets['stageBills'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
@@ -779,8 +790,17 @@ import {
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
 import {
+  linkedHasQuestion,
+  NAMER_NAMES,
+  namerRows,
+  withNamers,
+} from './linked-has-forms.js';
+import { conditionOfRows } from '../../../packages/customization/src/condition-draft.js';
+import {
   conditionFromForm,
+  conditionNames,
   conditionRows,
+  typedCondition,
   customizeTable,
 } from './customize-condition.js';
 import { escapeHtml } from './html.js';
@@ -792,6 +812,11 @@ import {
 import { NOT_A_NUMBER } from '../../../packages/canonical-model/src/line-totals.js';
 import type { ReadAs } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
+import { draftButtonFiles } from '../../../packages/customization/src/button-files-draft.js';
+import {
+  buttonFilesForms,
+  submittedButtonFiles,
+} from './customize-button-files-form.js';
 import { draftButtonAnswers } from '../../../packages/customization/src/button-answers-draft.js';
 import {
   answerFields,
@@ -2047,6 +2072,24 @@ export async function renderCustomizeScreen(
               ),
             );
           }
+          // OUTSIDE-1-A6: which files go along.
+          if (submission.filesButton !== undefined) {
+            const buttons = (await loadTargets()).fileButtons ?? [];
+            return drafted(
+              await service.draft(
+                draftButtonFiles(
+                  buttons,
+                  submittedButtonFiles(
+                    (key) => String(submission[key] ?? '').trim(),
+                    buttons,
+                  ),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          }
           // FACTS-OF-DATES-1: what must hold of the record for a button.
           if (submission.conditionButton !== undefined) {
             const buttons = (await loadTargets()).conditionButtons ?? [];
@@ -2617,6 +2660,17 @@ export async function renderCustomizeScreen(
             (m) => m.operationId === submission.operationId,
           );
           const message = String(submission.message ?? '').trim();
+          // OUTSIDE-1-A1: of which records it is asked, said on a page of its
+          // own, so that not every form carries the rows of a condition.
+          const named = linkedHasQuestion(target, submission);
+          if (named)
+            return page(
+              named.title,
+              pageHeading(named.title) + named.ask + backLink(),
+            );
+          const of = askedOfRecords(target, submission);
+          if (of && 'ask' in of) return page(of.title, of.ask + backLink());
+          const askedOf = of ?? {};
           // BOOKING-EDGES-1 (N8): refuse or warn, and the record's own bookings.
           const warn = submission.otherwise === 'warn';
           // SIGNED-MOVE-1: the same rule, waiting for a listed signature slot.
@@ -2644,6 +2698,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: { kind: 'signed', field: signature.field },
@@ -2663,6 +2718,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: notBookedRequirement(submission),
@@ -2681,6 +2737,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: own,
@@ -2709,6 +2766,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: {
@@ -2738,6 +2796,7 @@ export async function renderCustomizeScreen(
             await service.draft(
               {
                 kind: 'guardMove',
+                ...askedOf,
                 entity: target.entityId,
                 action: move.label,
                 requires: {
@@ -3638,7 +3697,8 @@ async function overview(
           stateLabel(patch.state) +
             (patch.ownApproval
               ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
-              : ''),
+              : '') +
+            underWayList(patch.underWay),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
           action + rowsOf,
         ],
@@ -3661,7 +3721,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + underWayList(status.rollbackLeaves) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
@@ -3776,6 +3836,7 @@ function overviewGroups(
         readyButtonForms(targets.readyButtons ?? []),
         conditionButtonForms(targets.conditionButtons ?? []),
         buttonAnswerForms(targets.answerButtons ?? []),
+        buttonFilesForms(targets.fileButtons ?? []),
         billRuleForms(targets.billRules ?? []),
         stageBillForms(targets.stageBills ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
@@ -3943,9 +4004,16 @@ function closedEditor(
       if (params.has('viewType')) continue;
       return KIND_NOT_OPEN;
     }
-    const kind = Object.hasOwn(EDITOR_KINDS, editor)
-      ? EDITOR_KINDS[editor]!
-      : undefined;
+    // PART-OPEN-1: a declarative form is named by the kind it drafts.
+    if (editor === 'offer' && params.has('changeKind')) continue;
+    const kind =
+      editor === 'changeKind'
+        ? Object.hasOwn(SIGNED_IN_FORMS, value)
+          ? value
+          : undefined
+        : Object.hasOwn(EDITOR_KINDS, editor)
+          ? EDITOR_KINDS[editor]!
+          : undefined;
     if (!kind || !kinds.includes(kind)) return KIND_NOT_OPEN;
   }
   return null;
@@ -3975,7 +4043,20 @@ export const SIGNED_IN_FORMS: Readonly<
   addMetricCard: metricPicker,
   addReportRevision: reportPicker,
   arrangeLayout: arrangePicker,
+  // PART-OPEN-1: what a new version waits for stands first, filled in.
+  declareEnginePart: (targets) =>
+    (partsKept(targets).length
+      ? `<section class="panel"><h3>Keep the buttons you have</h3>${keepsButtons(targets)}</section>`
+      : '') +
+    listedChangeKindForm(changeKindDescriptor('declareEnginePart')!, targets),
   saveListView: savedViewPicker,
+  // CALENDAR-SET-1: the one act of an engine that opens by its own name.
+  setCalendar: ({ popupActions = [] }) =>
+    missingButtons(
+      actsWithoutButton(popupActions).filter(
+        ({ engine }) => engine?.kind === 'setCalendar',
+      ),
+    ),
 });
 
 /** What may follow a saved change: send it, or why it cannot be sent. */
@@ -4041,6 +4122,7 @@ async function signedInOverview(
           ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
           : 'The standard application, with no customizations.'
     }</p></section>`,
+    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),
     reviewRequests(await review.requests()),
     `<section class="panel" data-customize-changes><h2>Your changes</h2>${
       rows.length
@@ -5605,7 +5687,7 @@ export function patchFromForm(
           visibility: 'internal',
           retentionClass: 'northstar.documents:retention.manual',
           documentExpiryDate: null,
-          maxBytes: 20 * 1024 * 1024,
+          maxBytes: acceptedMostBytes(images ? 'images' : 'files'),
           contentTypes: acceptedContentTypes(images ? 'images' : 'files'),
         }))
         .concat(customer);
@@ -6317,6 +6399,12 @@ function describe(patch: PatchSummary): string {
       return `${patch.kind} (${patch.patchId})`;
   }
 }
+
+/** UPGRADE-REPAIR-1: read before the press it stands beside. */
+const underWayList = (says: readonly string[] | undefined): string =>
+  says?.length
+    ? `<ul data-under-way>${says.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>`
+    : '';
 
 function stateLabel(state: string): string {
   return (
@@ -7481,12 +7569,17 @@ function popupPicker(
   ];
   // BUTTON-ACTS-1: an engine a company turned on before its buttons were there
   // brings none by itself; here they are added in one press.
-  const without = actsWithoutButton(options);
-  const missing = without.length
-    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
-    : '';
+  const missing = missingButtons(actsWithoutButton(options));
   return `${missing}${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
 }
+
+/** The acts of engines that have no button yet, to be ticked. */
+const missingButtons = (
+  without: ReturnType<typeof actsWithoutButton>,
+): string =>
+  without.length
+    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
+    : '';
 
 function popupEditor(
   options: readonly PopupOption[],
@@ -9462,6 +9555,7 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
         given: [name, value],
         ask,
         choices = [],
+        words,
         boxes,
         number,
         alone,
@@ -9470,7 +9564,7 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
           legend,
           about,
           requires,
-          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}">${select.required ? '' : '<option value="">Not looked at</option>'}${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${number ? `<label>${escapeHtml(number.label)} <input type="number" name="${number.name}" required min="1" max="${String(number.most)}" value="${String(number.value)}"></label>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${words ? `<label>What they are called <input name="wordsTitle" maxlength="120" required></label><label>The words, as plain text of 20 to 4000 characters <textarea name="wordsText" rows="8" maxlength="4000" required></textarea></label><label>Language <select name="wordsLocale">${words.languages.map((one) => `<option>${escapeHtml(one)}</option>`).join('')}</select></label>` : ''}${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}">${select.required ? '' : '<option value="">Not looked at</option>'}${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${number ? `<label>${escapeHtml(number.label)} <input type="number" name="${number.name}" required min="1" max="${String(number.most)}" value="${String(number.value)}"></label>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
           alone,
         ),
     ),
@@ -9479,6 +9573,20 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
 
 const creditOption = (value: string, label: string) =>
   `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+
+const PAID_SHARE =
+  '<label>How much has to be paid, in percent (leave empty for all of it) <input name="share" inputmode="decimal" maxlength="8"></label>';
+/** OUTSIDE-1-A7: a share of the bills, an amount, or an amount of the record;
+ * `type` is escaped already. */
+const howMuchPaid = (
+  offer: NonNullable<GuardMoveTarget['billsPaid']>,
+  type: string,
+): string =>
+  `${offer.unbilled ? '' : PAID_SHARE}<fieldset><legend>${offer.unbilled ? 'So much has to be paid' : 'Or so much has to be paid, also before there is a bill'}</legend><label>An amount <input name="paidAmount" inputmode="decimal" maxlength="20" placeholder="500.00"></label> <label>Its currency, by three letters <input name="paidCurrency" maxlength="3" placeholder="CAD"></label>${
+    offer.amounts?.length
+      ? `<label>Or the amount this ${type} has in <select name="paidField"><option value="">None</option>${offer.amounts.map((one) => `<option value="${escapeHtml(one.fieldId)}">${escapeHtml(one.label)}</option>`).join('')}</select></label>`
+      : ''
+  }<p class="hint">Only money in the same currency counts. Fill in ${offer.unbilled ? 'one of these' : 'a share, an amount or an amount of the record, never two of them'}.</p></fieldset>`;
 
 /** GOING-OUT-1: the form of the rule that waits for the bills of a record. */
 export function billsPaidForms(target: GuardMoveTarget): string[] {
@@ -9491,7 +9599,7 @@ export function billsPaidForms(target: GuardMoveTarget): string[] {
     .join('');
   const type = escapeHtml(target.label);
   return [
-    `<form method="post" data-customize-form="billsPaid"><fieldset class="panel"><legend>Rule on an action: ${type} only when it is paid</legend><p>Before the action, it is looked at what the issued bills of this ${type} still owe (${escapeHtml(offer.bills.join(', '))}). A bill in draft is not enough. If something is missing, the action is refused and the person reads what. Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="billsPaid"><label>Action <select name="operationId">${actions}</select></label><label>How much has to be paid, in percent (leave empty for all of it) <input name="share" inputmode="decimal" maxlength="8"></label>${offer.held.length ? `<fieldset><legend>Money held for it that counts as paid</legend><p class="hint">Tick only money that pays the price. A security that comes back, such as a damage deposit, pays nothing. What is not ticked is named and left out.</p>${offer.held.map((kind) => `<label><input type="checkbox" name="${escapeHtml(HELD_TICK + kind.entityId)}" value="yes"${kind.partOfPrice ? ' checked' : ''}> ${escapeHtml(kind.label)}</label>`).join(' ')}</fieldset>` : ''}${offer.goesOut ? '<label><input type="checkbox" name="atOut" value="yes" checked> Ask again when it is handed over, exchanged for another one, or its stock is taken, so that a payment taken back meanwhile stops it</label>' : ''}<label>Somebody may let one ${type} go unpaid with <select name="letThrough"><option value="">Nobody</option>${actions}</select></label><p class="hint">Add an action of its own for this first, for example “Let go unpaid”${offer.goesOut ? `, with a stage of its own that no other action leads to. One that was let go and then moves on to another stage is asked again when it goes out` : ''}. Only the roles you give that action to can press it, and it moves only that one ${type}.</p>${target.texts?.length ? `<label>The reason stands in <select name="reason">${target.texts.map((text) => option(text.fieldId, text.label)).join('')}</select></label>` : `<p class="hint">Letting one go needs a text for the reason. Add an optional text to ${type} first.</p>`}<button>Add rule on an action</button></fieldset></form>`,
+    `<form method="post" data-customize-form="billsPaid"><fieldset class="panel"><legend>Rule on an action: ${type} only when it is paid</legend><p>Before the action, it is looked at ${offer.unbilled ? `what is held for this ${type}` : `what the issued bills of this ${type} still owe (${escapeHtml(offer.bills.join(', '))}), or whether so much is paid. A bill in draft is not enough`}. If something is missing, the action is refused and the person reads what. Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="billsPaid"><label>Action <select name="operationId">${actions}</select></label>${howMuchPaid(offer, type)}${offer.held.length ? `<fieldset><legend>Money held for it that counts as paid</legend><p class="hint">Tick only money that pays the price. A security that comes back, such as a damage deposit, pays nothing. What is not ticked is named and left out.</p>${offer.held.map((kind) => `<label><input type="checkbox" name="${escapeHtml(HELD_TICK + kind.entityId)}" value="yes"${kind.partOfPrice ? ' checked' : ''}> ${escapeHtml(kind.label)}</label>`).join(' ')}</fieldset>` : ''}${offer.goesOut ? '<label><input type="checkbox" name="atOut" value="yes" checked> Ask again when it is handed over, exchanged for another one, or its stock is taken, so that a payment taken back meanwhile stops it</label>' : ''}<label>Somebody may let one ${type} go unpaid with <select name="letThrough"><option value="">Nobody</option>${actions}</select></label><p class="hint">Add an action of its own for this first, for example “Let go unpaid”${offer.goesOut ? `, with a stage of its own that no other action leads to. One that was let go and then moves on to another stage is asked again when it goes out` : ''}. Only the roles you give that action to can press it, and it moves only that one ${type}.</p>${target.texts?.length ? `<label>The reason stands in <select name="reason">${target.texts.map((text) => option(text.fieldId, text.label)).join('')}</select></label>` : `<p class="hint">Letting one go needs a text for the reason. Add an optional text to ${type} first.</p>`}<button>Add rule on an action</button></fieldset></form>`,
   ];
 }
 
@@ -9527,7 +9635,70 @@ export function notBookedRequirement(
   };
 }
 
+/** OUTSIDE-1-A1: beside every rule on an action, of which records it asks. */
+const RULE_BUTTON = '<button>Add rule on an action</button>';
+const ASKED_OF =
+  '<label>Asked of <select name="askedOf"><option value="">every record</option><option value="some">only some records (say which on the next page)</option><option value="every">every record again, where only some are asked now</option></select></label>';
+/** What was chosen: nothing said, the condition, or the page that asks it. */
+export function askedOfRecords(
+  target: GuardMoveTarget | undefined,
+  form: CustomizeScreenSubmission,
+):
+  | null
+  | { readonly askedWhen: Condition | null }
+  | { readonly title: string; readonly ask: string } {
+  if (form.askedOf === 'every') return { askedWhen: null };
+  const values = target?.askedBy ?? [];
+  if (form.askedOf !== 'some' || !target) return null;
+  const typed = form.askedSaid ? typedCondition(form, 'asked') : undefined;
+  const said =
+    typed &&
+    withNamers(
+      conditionOfRows(typed.rows, typed.match, values),
+      typed.match,
+      target,
+      form,
+    );
+  if (said) return { askedWhen: said };
+  const own = new Set([
+    'askedSaid',
+    ...conditionNames('asked'),
+    ...NAMER_NAMES,
+  ]);
+  const move = target.moves.find((m) => m.operationId === form.operationId);
+  return {
+    title: 'Asked only of some records',
+    ask: `${pageHeading('Of which records is it asked?')}<form method="post" data-customize-form="askedOf">${Object.entries(
+      form,
+    )
+      .filter(([name]) => !own.has(name))
+      .map(
+        ([name, value]) =>
+          `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+      )
+      .join(
+        '',
+      )}<input type="hidden" name="askedSaid" value="yes"><p>The rule on “${escapeHtml(move?.label ?? 'the action')}” of ${escapeHtml(target.label)} is asked of a record only when this is so at the moment of the action.</p>${typed ? '<p role="alert">Say at least one condition, or go back and ask it of every record.</p>' : ''}${conditionRows(
+      values,
+      target.askedByDay === true,
+      undefined,
+      {
+        keep: 'Ask it only when',
+        id: 'asked',
+        legend: 'Asked only when',
+        prefix: 'asked',
+        known: true,
+        note: 'What cannot be told, such as an amount that is empty or in another currency, is asked. Rows about the same list are asked of one and the same line, where all of them have to be true.',
+        ...(typed && { typed }),
+      },
+    )}${namerRows(target, form)}${RULE_BUTTON}</form>`,
+  };
+}
+
 function guardMoveForms(targets: CustomizationTargets): string {
+  return ruleForms(targets).replaceAll(RULE_BUTTON, ASKED_OF + RULE_BUTTON);
+}
+function ruleForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
     .flatMap((target) => [
       ...(target.booked
@@ -12142,19 +12313,29 @@ function listedChangeKindForms(
   /** SCREENS-UPGRADE-1: what is of the whole company, not of a record type. */
   ofTheCompany = false,
 ): string {
-  const h = escapeHtml;
-  return CHANGE_KINDS.flatMap((kind) => {
+  return CHANGE_KINDS.map((kind) => {
     const descriptor: AnyChangeKindDescriptor = kind;
-    if ((descriptor.kind === 'declareCompanyLook') !== ofTheCompany) return [];
-    const { listed, reviewLabel, offerLabel } = descriptor.builder;
-    const offers = listed
-      ? changeKindOffers(descriptor, targets as ServiceTargets)
-      : [];
-    if (!offers.length) return [];
-    return [
-      `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,
-    ];
+    return (descriptor.kind === 'declareCompanyLook') === ofTheCompany
+      ? listedChangeKindForm(descriptor, targets)
+      : '';
   }).join('');
+}
+/** The way to one of them, with what it can be used on. */
+function listedChangeKindForm(
+  descriptor: AnyChangeKindDescriptor,
+  targets: CustomizationTargets,
+): string {
+  const h = escapeHtml;
+  const { listed, reviewLabel, offerLabel, offered } = descriptor.builder;
+  // Its number is that among all offers, for the form opens it by that.
+  const offers = listed
+    ? changeKindOffers(descriptor, targets as ServiceTargets)
+        .map((offer, at) => ({ offer, at }))
+        .filter(({ offer }) => offered?.(offer) !== false)
+    : [];
+  return offers.length
+    ? `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map(({ offer, at }) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`
+    : '';
 }
 
 /**

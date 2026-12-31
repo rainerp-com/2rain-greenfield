@@ -51,7 +51,6 @@
       "${h(title)}": 1
     },
     "apps/web/src/surface-runtime.ts": {
-      "${escapeHtml(STOCK_NUMBER_TITLE)}": 1,
       "${escapeHtml(label)}": 1,
       "${escapeHtml(operation.label)}": 4,
       "${escapeHtml(operation.label)} unavailable": 2,
@@ -107,6 +106,11 @@
     "apps/web/src/surface-runtime.ts | ${escapeHtml(words.title)} | 1": "test/postgres/told-beside-lists.test.ts",
     "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
     "apps/web/src/outside-parts.ts | ${text} | 1": "test/unit/outside-page.test.ts",
+    "apps/web/src/erasing-page.ts | ${h(record.name)} | 1": "test/postgres/erasing-clicks.test.ts",
+    "apps/web/src/erasing-page.ts | ${h(rule.title)} | 1": "test/unit/erasing-customize.test.ts",
+    "apps/web/src/surface-runtime.ts | ${escapeHtml(ERASING_TITLE)} | 1": "test/postgres/erasing-clicks.test.ts",
+    "'entity'": "erasing-page.ts, the block “How long it is kept”: of which record type the record is that somebody holds; test/postgres/erasing-clicks.test.ts",
+    "ERASING_PARAMETER": "erasing-page.ts, the step of reading and signing a rule of the block “How long it is kept”: which rule of the design, or the list of what is due, is looked at",
     "OUTSIDE_PARAMETER": "outside-page.ts, the page made of parts for people outside: which page or view of the design is looked at",
     "'outside'": "document-http.ts, the pictures of the page made of parts for people outside: by which company's pages a small copy is looked at",
     "CUSTOMER_PARAMETER": "outside-page.ts, the page made of parts for people outside: whose page is looked at, a record of any type a view names as its customer",
@@ -187,14 +191,6 @@
     "TAX_PARAMETER": {
       "page": "Sales tax",
       "replacedBy": "after BUTTON-ACTS-1"
-    },
-    "STOCK_NUMBER_PARAMETER": {
-      "page": "Where did this number go",
-      "replacedBy": "after BOOKS-REPORT-1"
-    },
-    "STOCK_NUMBER_ITEM_PARAMETER": {
-      "page": "Where did this number go",
-      "replacedBy": "after BOOKS-REPORT-1"
     },
     "MY_RESULT_PARAMETER": {
       "page": "My result",
@@ -385,6 +381,8 @@
     "add-work-plan.ts": "stood on 27 December 2026",
     "board-view.ts": "stood on 27 December 2026",
     "booking-set.ts": "stood on 27 December 2026",
+    "declare-load-limits.ts": "What fits, on any place plan: a company names the choice that brings, what a load stands on and each limit, all of them fields and links of its own types",
+    "declare-place-plan.ts": "Work plan: the work is at a place, for any record type that links to what goes out: order, address, times and speed are the company's own fields; lists over an engine's rows show it",
     "builder.ts": "stood on 27 December 2026",
     "calendar-view.ts": "stood on 27 December 2026",
     "declare-budget.ts": "stood on 27 December 2026",
@@ -408,6 +406,7 @@
     "declare-row-rule.ts": "a row of any source fits a condition, so a record of any type is made of it, with its steps (BANK-RULES-1)",
     "declare-file-import.ts": "stood on 27 December 2026",
     "declare-first-page.ts": "stood on 27 December 2026",
+    "declare-erasing.ts": "How long it is kept: which words and files of ANY record type are due to go, how long after what and in which stages; no block said that words end, only what may not be taken away; proof on made-up types in test/unit/erasing-customize.test.ts and test/postgres/erasing-rule.test.ts",
     "declare-follower.ts": "stood on 27 December 2026",
     "declare-held-money.ts": "stood on 27 December 2026",
     "declare-journal-tax.ts": "stood on 27 December 2026",
@@ -422,11 +421,13 @@
     "declare-ordered-cost.ts": "stood on 27 December 2026",
     "declare-no-bill-yet.ts": "the list block over the shared catalogue: what a company says comes every month, of the books or of any record type (ACCRUE-1; no-bill-yet-carry, on a made-up type)",
     "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
+    "declare-other-names.ts": "the block \"Other names\", on any record type with a list of its own, ours or a company's: its records are found by other names in every list, box, search, scan and file, and one list of words that mean the same (other-names, other-names-rights, on made-up types)",
     "declare-partner-codes.ts": "the block \"Codes of a partner\", on any record type with two links and a text; it says how its rows are read by every box, search, scan, import and paper (partner-codes, partner-codes-clicks, partner-codes-customize-clicks, on made-up types)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
     "declare-new-beside.ts": "the link block of every form: a record of any linked type is added from the form that links to it, on that type's own form with fewer fields (new-beside-clicks, on made-up types)",
     "declare-ready-before.ts": "the block \"Ready before\": any step of any record type waits until lists of the company are empty (ready-before, ready-before-clicks, on made-up types)",
+    "declare-record-tree.ts": "the link block: links a company chooses, on any types it may change, make a tree in which no record stands inside itself, whoever writes (record-tree, record-tree-moves, on made-up types)",
     "declare-record-codes.ts": "the block \"Codes to scan\", on any record type; its codes are a part of a record page and its acts stand behind buttons (record-codes-clicks, scan-forms-clicks, on made-up types)",
     "declare-record-copy.ts": "the button block: what a copy of any record takes along, for the button \"Make a copy\"; it has no page (COPY-RECORD-1, record-copy and record-copy-prices, on made-up types)",
     "declare-result-mark.ts": "stood on 27 December 2026",
@@ -442,6 +443,7 @@
     "resource-rows-view.ts": "stood on 27 December 2026",
     "timeline-view.ts": "stood on 27 December 2026",
     "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)",
+    "declare-outside-form.ts": "Ask outside: a form for people nobody knows, on ANY record type a company keeps, with and without stages and lines; its fields, lines, words and whose questions it asks are the company's; proof on made-up types in test/unit/outside-form.test.ts",
     "declare-outside-page.ts": "Outside page: a page for people outside made of parts (words, any Show-outside view as cards or a table, a button to a page); proof on made-up types in test/unit/outside-page.test.ts",
     "declare-outside-view.ts": "Show outside: what of ANY record type everyone, or the customer it belongs to, may be shown; proof on made-up types in test/unit/outside-view-customize.test.ts",
     "declare-odd-rule.ts": "a rule for the source \"Odd entries\" of the shared catalogue (`engine-sources.ts`), over any list or source with an amount and a day, shown by the ordinary list, report or part (odd-entries, on made-up types without money)"

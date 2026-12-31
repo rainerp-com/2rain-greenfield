@@ -10,7 +10,7 @@ import type { QuestionShown } from '../../packages/postgres-provider/src/engine-
 import { COMPANY } from '../agent/agent-world.js';
 import { questionOf, SAYS } from './try-price-design.js';
 import { publishedEarlier } from './hire-invoices.js';
-import type { UNITS } from './rate-hires.js';
+import type { HireType } from './hire-design.js';
 import {
   after,
   controls,
@@ -26,7 +26,13 @@ export const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 export const buyer = { headers: { cookie: 'northstar-demo-actor=buyer' } };
 
 /** A line as it is typed: from, until, how many. */
-export type AskedLine = readonly [from: string, until: string, many?: string];
+export type AskedLine = readonly [
+  from: string,
+  until: string,
+  many?: string,
+  /** What its rules price by, one for each box. */
+  ...things: string[],
+];
 export const askerOf =
   ({ app }: Pick<Hires, 'app'>, who = manager) =>
   async (
@@ -49,10 +55,14 @@ export const askerOf =
         answers: {
           customer,
           ...Object.fromEntries(
-            lines.flatMap(([from, until, many], at) => [
+            lines.flatMap(([from, until, many, ...things], at) => [
               [`lines.${String(at)}.from`, from],
               [`lines.${String(at)}.until`, until],
               ...(many ? [[`lines.${String(at)}.howMany`, many]] : []),
+              ...things.map((thing, k) => [
+                `lines.${String(at)}.thing${k ? String(k + 1) : ''}`,
+                thing,
+              ]),
             ]),
           ),
         },
@@ -124,23 +134,30 @@ export async function billedCents({ pool }: Pick<Hires, 'pool'>, on: Hire) {
 /** The same thing saved, used and billed the ordinary way. */
 export async function billOf(
   w: Hires,
-  type: HireRule | typeof UNITS,
+  type: HireType,
   {
     starts,
     length,
     party,
     units,
     stopped,
+    unit,
+    links,
   }: {
     readonly starts: string;
     readonly length: number;
     readonly party?: string | undefined;
     readonly units?: string | undefined;
+    /** The one that is booked and goes out; else a new one. */
+    readonly unit?: string | undefined;
+    /** What it is linked to besides its customer, by relation. */
+    readonly links?: Record<string, string> | undefined;
     /** Its charge stopped then, and it came back at the end of `length`. */
     readonly stopped?: ((on: Hire) => Promise<void>) | undefined;
   },
 ): Promise<number> {
-  const on = await w.hire(type, starts, length / DAY, party);
+  const on = await w.hire(type, starts, length / DAY, party, links);
+  if (unit !== undefined) on.next.unit = unit;
   if (units !== undefined) {
     const { revision } = await w.world.read(type.local, on.recordId);
     const done = await w.world.invoke(`${type.local}_update`, {

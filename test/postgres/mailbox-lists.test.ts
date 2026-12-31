@@ -1,4 +1,4 @@
-// postgres-suite: postgres-908 (estimate 100 s)
+// postgres-suite: postgres-410 (estimate 65 s)
 /**
  * MAIL-1, slice 1, as people press it: the four lists of the mail made in
  * Customize over made-up types, a mailbox connected from its list, a paper sent

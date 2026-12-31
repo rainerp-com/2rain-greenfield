@@ -1,4 +1,4 @@
-// postgres-suite: postgres-895 (estimate 50 s)
+// postgres-suite: postgres-427 (estimate 44 s)
 // DOOR-1: the login that answers a company's programs has a rule of its own on
 // every table of a record type. The builder writes it where it makes a table; a
 // company that had its tables before the upgrade gets it from the migration, or

@@ -127,6 +127,10 @@ test('the v2 reader applies grain and link policy, company scope, the required p
         "INSERT INTO platform.inventory_tenant_calendars VALUES ($1,'America/Toronto','04:00')",
         [tenantId],
       );
+      await client.query(
+        `CREATE FUNCTION platform.business_calendar_of(at timestamptz) RETURNS TABLE(tenant_id uuid, time_zone text, business_day_boundary time, spans jsonb)
+           LANGUAGE sql STABLE AS 'SELECT *, NULL::jsonb FROM platform.inventory_tenant_calendars'`,
+      );
       const scope =
         'tenant_id uuid, environment_id uuid, legal_entity_id uuid, record_id uuid, archived_at timestamptz, visible boolean';
       for (const [table, columns] of [

@@ -144,6 +144,13 @@ export function rowRefusal(error: unknown): StepRefused | null {
           'refused',
           'Something hangs on what was made, such as lines that were typed on it. Remove that first, on its own page, then undo it here. Nothing was done.',
         );
+      // BATCH-302: what the company's own rule on the move waits for, in the
+      // words the press on its page uses: a paper, a photo, words to agree to.
+      case 'MODULE_TRANSITION_GUARD_REFUSED':
+        return refused(
+          'refused',
+          at.message.replace(/ Nothing was changed\./u, ' Nothing was done.'),
+        );
       // Its type posts by a rule of the company, which says why it refuses.
       case 'MODULE_POSTING_RULE_REFUSED':
         return refused(

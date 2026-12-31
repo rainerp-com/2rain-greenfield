@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 45 s)
+// postgres-suite: postgres-92 (estimate 32 s)
 /**
  * BOOKS-PARTS-1 on PostgreSQL: what a company did not place is not there. A
  * company puts the bank on a record type of its own: a deposit is pressed there,

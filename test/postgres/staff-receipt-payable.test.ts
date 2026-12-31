@@ -369,7 +369,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       );
       assert.match(
         page.html,
-        /Receipt<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 4(?:\.0+)?<\/td>/u,
+        /Receipt<\/th><td[^>]*>5(?:\.0+)? EA<\/td><td[^>]*>CAD 4(?:\.0+)?<\/td>/u,
         'wrong receipt price on the saved payable',
       );
       const splitBill = async (amounts: string[]) => {

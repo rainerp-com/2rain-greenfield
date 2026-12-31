@@ -4885,6 +4885,18 @@
       "versions": []
     }
   },
+  "declareOutsideForm": {
+    "change": {
+      "kind": "declareOutsideForm",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "fields": ["northstar.app:field.custom_repair_order_name"]
+    },
+    "writes": {
+      "ids": ["northstar.app:outside_form.custom_repair_order_repair_order"],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareCompanyLook": {
     "change": {
       "kind": "declareCompanyLook",
@@ -4994,6 +5006,19 @@
     },
     "writes": {
       "ids": ["northstar.app:rule.custom_taken_pool_drawn"],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareRecordTree": {
+    "change": {
+      "kind": "declareRecordTree",
+      "stands": "yes",
+      "name": "Where it is",
+      "links": ["northstar.app:relation.location_parent"]
+    },
+    "writes": {
+      "ids": ["northstar.app:record_tree.custom_where_it_is"],
       "types": {},
       "versions": []
     }
@@ -5170,6 +5195,125 @@
     },
     "writes": {
       "ids": ["northstar.app:no_bill_yet.monthly_journals"],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declarePlacePlan": {
+    "change": {
+      "kind": "declarePlacePlan",
+      "entity": "northstar.app:entity.custom_drops",
+      "trip": "northstar.app:relation.custom_drops_goes_with",
+      "turn": "northstar.app:field.custom_drops_turn",
+      "place": "northstar.app:field.custom_drops_where",
+      "from": "northstar.app:field.custom_drops_opens",
+      "until": "northstar.app:field.custom_drops_shuts",
+      "within": "finish",
+      "minutes": "northstar.app:field.custom_drops_takes",
+      "leftOut": ["northstar.app:state.custom_drops_called_off"],
+      "leaves": "northstar.app:field.custom_runs_leaves",
+      "back": "northstar.app:field.custom_runs_home_by",
+      "start": "northstar.app:field.custom_runs_base",
+      "ends": "start",
+      "speed": "100"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareLoadLimits": {
+    "change": {
+      "kind": "declareLoadLimits",
+      "entity": "northstar.app:entity.custom_drops",
+      "say": "does",
+      "brings": ["northstar.app:option.custom_drops_what_deliver"],
+      "collects": ["northstar.app:option.custom_drops_what_pick_up"],
+      "reloads": ["northstar.app:option.custom_drops_what_load_again"]
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareOtherNames": {
+    "change": {
+      "kind": "declareOtherNames",
+      "entity": "northstar.app:entity.custom_harness",
+      "names": "on"
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:action.custom_other_names_of_harness_open_harness",
+        "northstar.app:assertion.custom_other_names_of_harness_walking_slice",
+        "northstar.app:column.custom_other_names_of_harness_link_harness",
+        "northstar.app:column.custom_other_names_of_harness_other_name",
+        "northstar.app:entity.custom_other_names_of_harness",
+        "northstar.app:field.custom_other_names_of_harness_other_name",
+        "northstar.app:list_column.custom_other_names_of_harness_list_other_name",
+        "northstar.app:module.custom_other_names_of_harness",
+        "northstar.app:operation.custom_other_names_of_harness_archive",
+        "northstar.app:operation.custom_other_names_of_harness_create",
+        "northstar.app:operation.custom_other_names_of_harness_restore",
+        "northstar.app:operation.custom_other_names_of_harness_update",
+        "northstar.app:parameter.custom_other_names_of_harness_get_legal_entity_scope",
+        "northstar.app:parameter.custom_other_names_of_harness_list_legal_entity_scope",
+        "northstar.app:parameter.custom_other_names_of_harness_resolve_legal_entity_scope",
+        "northstar.app:parameter.custom_other_names_of_harness_search_legal_entity_scope",
+        "northstar.app:permission.custom_other_names_of_harness_archive",
+        "northstar.app:permission.custom_other_names_of_harness_create",
+        "northstar.app:permission.custom_other_names_of_harness_read",
+        "northstar.app:permission.custom_other_names_of_harness_restore",
+        "northstar.app:permission.custom_other_names_of_harness_update",
+        "northstar.app:query.custom_other_names_of_harness_get",
+        "northstar.app:query.custom_other_names_of_harness_list",
+        "northstar.app:query.custom_other_names_of_harness_resolve",
+        "northstar.app:query.custom_other_names_of_harness_search",
+        "northstar.app:relation.custom_other_names_of_harness_harness",
+        "northstar.app:resolve-key.custom_other_names_of_harness_name",
+        "northstar.app:selection.custom_other_names_of_harness_get_1",
+        "northstar.app:selection.custom_other_names_of_harness_list_1",
+        "northstar.app:selection.custom_other_names_of_harness_resolve_1",
+        "northstar.app:selection.custom_other_names_of_harness_search_1",
+        "northstar.app:slot.custom_other_names_of_harness_detail_breadcrumb",
+        "northstar.app:slot.custom_other_names_of_harness_detail_child_tables",
+        "northstar.app:slot.custom_other_names_of_harness_detail_command_bar",
+        "northstar.app:slot.custom_other_names_of_harness_detail_key_facts",
+        "northstar.app:slot.custom_other_names_of_harness_detail_sections",
+        "northstar.app:slot.custom_other_names_of_harness_detail_title_status",
+        "northstar.app:slot.custom_other_names_of_harness_form_breadcrumb",
+        "northstar.app:slot.custom_other_names_of_harness_form_command_bar",
+        "northstar.app:slot.custom_other_names_of_harness_form_key_facts",
+        "northstar.app:slot.custom_other_names_of_harness_form_sections",
+        "northstar.app:slot.custom_other_names_of_harness_form_title_status",
+        "northstar.app:slot.custom_other_names_of_harness_list_bulk_actions",
+        "northstar.app:slot.custom_other_names_of_harness_list_data_grid",
+        "northstar.app:slot.custom_other_names_of_harness_list_title",
+        "northstar.app:storage.custom_other_names_of_harness",
+        "northstar.app:surface.custom_other_names_of_harness_detail",
+        "northstar.app:surface.custom_other_names_of_harness_form",
+        "northstar.app:surface.custom_other_names_of_harness_list"
+      ],
+      "types": {
+        "northstar.app:field.custom_other_names_of_harness_other_name": "textFieldType, maximumLength 240"
+      },
+      "versions": []
+    }
+  },
+  "declareErasing": {
+    "change": {
+      "kind": "declareErasing",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "title": "Old repairs",
+      "parts": ["notes"],
+      "after": "stage northstar.app:state.custom_repair_order_done",
+      "days": "180",
+      "stages": ["northstar.app:state.custom_repair_order_done"]
+    },
+    "writes": {
+      "ids": ["northstar.app:erasing.custom_old_repairs"],
       "types": {},
       "versions": []
     }

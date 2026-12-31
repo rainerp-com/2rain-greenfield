@@ -25,6 +25,7 @@ import {
   toldApart,
   docgenLineNumberFieldId,
   documentGenerationProblem,
+  canonicalize,
   createdLists,
   type DocumentGenerationCreateLines,
   type DocumentGenerationCreateMapping,
@@ -162,6 +163,7 @@ function buildGeneration(
   if (target.kind === 'condition')
     return setButtonCondition(authored, patch, target);
   if (target.kind === 'answers') return setAnswers(authored, patch, target);
+  if (target.kind === 'files') return setFiles(authored, patch, target);
   if (target.kind === 'rules') return setBillRules(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
@@ -688,6 +690,61 @@ function partnersProblem(
   return open
     ? `${declaration.label} does not say what ${open.answers.map((one) => `“${one}”`).join(', ')} of ${open.choice} becomes. Give every answer a partner.`
     : null;
+}
+
+/** OUTSIDE-1-A6: the files a live button takes along; what else it copies, whom
+ * it lets and what it makes stay as they are. */
+function setFiles(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'files' }>,
+): Outcome | null {
+  const buttons = (authored.documentGenerations ??
+    []) as unknown as DocumentGenerationDeclaration[];
+  const at = buttons.findIndex(
+    (one) =>
+      one.operationId === asked.button &&
+      one.sourceEntityId === patch.source &&
+      one.label === patch.label,
+  );
+  const button = buttons[at];
+  if (button?.target.kind !== 'create')
+    return invalid('Choose a button that makes a record.');
+  const place = (one: (typeof asked.files)[number]['from']) => ({
+    fieldId: one.field,
+    ...(one.kind && { categoryId: one.kind }),
+  });
+  const { files: before, ...target } = button.target;
+  const files = asked.files.length
+    ? {
+        places: asked.files.map(({ from, to }) => ({
+          from: place(from),
+          to: place(to),
+        })),
+        whenLeft: asked.whenLeft,
+      }
+    : undefined;
+  if (canonicalize(before ?? null) === canonicalize(files ?? null))
+    return invalid(
+      `“${button.label}” already says that. Choose something else.`,
+    );
+  const after: DocumentGenerationDeclaration = {
+    ...button,
+    target: { ...target, ...(files && { files }) },
+  };
+  const documentGenerations = buttons.with(
+    at,
+    after,
+  ) as unknown as Json['documentGenerations'];
+  const problem = documentGenerationProblem(
+    normalizeApplicationPackage(
+      structuredClone({ ...authored, documentGenerations }),
+    ) as VersionedNormalizedApplicationPackage,
+    after,
+  );
+  if (problem) return invalid(problem);
+  authored.documentGenerations = documentGenerations;
+  return null;
 }
 
 /** OUTSIDE-1-A5: new partners for choices a live button copies already; what it

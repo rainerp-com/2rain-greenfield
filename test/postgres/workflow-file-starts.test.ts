@@ -1,4 +1,4 @@
-// postgres-suite: postgres-933 (estimate 410 s)
+// postgres-suite: postgres-868 (estimate 364 s)
 /**
  * BILL-IN-1, slice D, on PostgreSQL: a photo that somebody hands in starts a
  * workflow, as an email does, for a company that cuts reeds. It is put on a type
@@ -468,6 +468,39 @@ test(
                   files: 1,
                 },
               ]);
+            },
+          );
+
+          await t.test(
+            'BATCH-303: a file that a button takes along was not handed in, and starts nothing',
+            async () => {
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                const starts = async (from: string | null) => {
+                  const { rows } = await client.query<{ id: string }>(
+                    `INSERT INTO platform.document_versions SELECT (jsonb_populate_record(v, jsonb_build_object('link_id', gen_random_uuid(),
+                         'version_id', gen_random_uuid(), 'upload_id', gen_random_uuid(), 'carried_from', $2::uuid))).* FROM platform.document_versions v WHERE v.link_id = $1
+                       RETURNING link_id AS id`,
+                    [first, from],
+                  );
+                  return (
+                    await client.query(
+                      'SELECT FROM platform.file_starts WHERE file_id = $1',
+                      [rows[0]!.id],
+                    )
+                  ).rowCount;
+                };
+                assert.equal(await starts(null), 1);
+                assert.equal(
+                  await starts(first),
+                  0,
+                  'BATCH-303 a file taken along began a workflow',
+                );
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
             },
           );
 

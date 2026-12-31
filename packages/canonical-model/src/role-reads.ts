@@ -103,6 +103,12 @@ const WITHHELD: readonly RegExp[] = [
   // customer is shown. No person of a role reads by it; the page that shows
   // staff what outsiders see has to read as that person, through the gateway.
   /^outsideViews\[\]\.(?:(?:only|order|parts\[\](?:\.parts\[\])?)\.fieldId|narrowBy\[\])$/u,
+  // OUTSIDE-1-C6: what people outside fill in; it shows no record to anybody.
+  /^outsideForms\[\]\.(?:(?:lines\.)?fields\[\]\.fieldId|lines\.manyField|dates\.(?:from|until)|said\.(?:amountField|atField))$/u,
+  // ROUTES-3: a list tells nothing that rests on a field kept from the person.
+  /^placePlans\[\]\./u,
+  // and how long it is kept: an owner reads that page, and no value stands on it.
+  /^erasings\[\]\.(?:after|parts\[\])\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -130,6 +136,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   // BANK-RULES-1: its rows and records are read by the one who presses, through
   // the reader of every source.
   'rowRules',
+  // OUTSIDE-1, E: how long it is kept. The list asks who may read each record.
+  'erasings',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
   // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
@@ -139,6 +147,7 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'logicalFields',
   'operations',
   // OUTSIDE-1: for people outside; the same holds as for a hidden field.
+  'outsideForms',
   'outsideViews',
   'permissions',
   'queries',
@@ -182,9 +191,15 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.(?:fields|children)\[\]\./u,
   /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\./u,
+  // RECORD-TREE-1: a tree says which links lead up, and opens no record. A list
+  // kept to what stands under one record asks this rule of its own rows, of the
+  // record at the top and of the records its rows link to.
+  /^recordTrees\[\]\.links\[\]$/u,
   // OUTSIDE-1: a field of a linked record, for people outside. Staff who look
   // read it through the gateway, which says of others that they are not shown.
   /^outsideViews\[\]\.parts\[\](?:\.parts\[\])?\.(?:fieldId|relationId)$/u,
+  // OUTSIDE-1-C6: a line of a form names the type by the link it is chosen by.
+  /^outsideForms\[\]\.lines\.(?:relationId|chosen\.relationId)$/u,
 ];
 
 /**
@@ -398,6 +413,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   firstPages: 'the first page of a role',
   ownPages: 'a page of your own',
   menuCounts: 'a number in the menu',
+  recordTrees: 'a tree of records',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',
   lineFills: 'lines filled from a list',
@@ -416,6 +432,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   queries: 'the search for records',
   resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
+  placePlans: 'the order and times of work at a place',
   stepDeadlines: 'the day a stage must be done by',
   workflows: 'an automatic step',
 };

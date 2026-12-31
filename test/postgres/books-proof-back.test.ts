@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 100 s)
+// postgres-suite: postgres-202 (estimate 102 s)
 /**
  * BOOKS-PROOF-1: the lists of the trail are placed and taken off in Customize
  * and the proof is kept all the same; what posts is turned back from its row on
@@ -98,7 +98,7 @@ test(
                 },
               ]);
           }
-          // Its worker, which no test here runs, would have ended both.
+          // Its worker, which takes no chat here (`opened`), would have ended both.
           await w.pool.query(
             "UPDATE platform.agent_runs SET status='stopped' WHERE run_id=ANY($1)",
             [chats],

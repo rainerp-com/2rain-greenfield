@@ -1,4 +1,4 @@
-// postgres-suite: postgres-619 (estimate 120 s)
+// postgres-suite: postgres-619 (estimate 71 s)
 /**
  * JOB-GAPS-276 on PostgreSQL. A ready-made list brings its prices into a
  * record of the same currency, to the cent; in another currency, or for a
@@ -29,6 +29,10 @@ import { words } from '../helpers/rate-hires.js';
 import { hide, roleReadsRelease } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import type { Person } from '../helpers/time-clock-world.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['filesGiven', 'hasLine', 'textGiven']);
 
 const PATTERN = 'custom_pattern';
 const SHEET = 'custom_sheet';

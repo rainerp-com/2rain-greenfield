@@ -336,8 +336,8 @@
       "name": "parts-slip-at-this-moment",
       "claim": "A slip somebody is confirming at this moment is waited for in words, not missed.",
       "file": "packages/postgres-provider/src/parts-out.ts",
-      "original": "  if (condition.otherwise === 'refuse') {",
-      "replacement": "  if (condition.otherwise === 'refuse' && !recordId) {",
+      "original": "  if (holdsStill(asked)) {",
+      "replacement": "  if (holdsStill(asked) && !recordId) {",
       "test": {
         "files": ["test/postgres/parts-settled.test.ts"]
       },

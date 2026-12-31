@@ -21,7 +21,7 @@ import {
 import {
   DOCUMENT_DEMO_SCANNER_LABEL,
   DOCUMENT_FILES_SURFACE_FLOOR,
-  DOCUMENT_TENANT_MAX_BYTES,
+  DOCUMENT_BLOB_MAX_BYTES,
   documentAttachOperation,
 } from '../../packages/canonical-model/src/documents.js';
 import {
@@ -246,7 +246,8 @@ test(
             415,
           );
           assert.equal(
-            (await upload(itemUrl, Buffer.alloc(20 * 1024 * 1024 + 1))).status,
+            (await upload(itemUrl, Buffer.alloc(DOCUMENT_BLOB_MAX_BYTES + 1)))
+              .status,
             413,
           );
           assert.deepEqual(await counts(), admitted, 'a refusal wrote a file');
@@ -685,6 +686,14 @@ test(
 
           const manager = { cookie: 'northstar-demo-actor=manager' };
           const beforeQuota = (await counts())!;
+          // FILE-ROOM-1: this company may keep 100 MiB, so that a test can fill it.
+          const DOCUMENT_TENANT_MAX_BYTES = 100 * 1024 * 1024;
+          await pool.query(
+            `INSERT INTO platform.file_room (tenant_id,environment_id,most_bytes,most_by,most_since)
+             VALUES ($1,$2,$3,'a test',now()) ON CONFLICT (tenant_id,environment_id) DO UPDATE
+               SET most_bytes=excluded.most_bytes, most_by=excluded.most_by, most_since=excluded.most_since`,
+            [tenantId, environmentId, DOCUMENT_TENANT_MAX_BYTES],
+          );
           await pool.query(
             `INSERT INTO platform.document_blobs (tenant_id, environment_id, owner_scope, digest, content_type, bytes)
          SELECT $1, $2, 'shared', encode(sha256(bytes), 'hex'), 'image/png', bytes

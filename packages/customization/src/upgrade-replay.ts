@@ -90,6 +90,8 @@ const declarationKeys = {
   stateMachines: 'machineId',
   outsideViews: 'viewId',
   outsidePages: 'pageId',
+  outsideForms: 'formId',
+  erasings: 'erasingId',
 } as const;
 function declarations(def: Definition) {
   const ids = new Map<string, Member>();
@@ -157,6 +159,19 @@ function referencedIds(
       const { fields, lines = [] } = value as Record<string, string[]>;
       for (const place of [...fields!, ...lines])
         referencedIds(place.split('>'), out, skipped);
+    }
+    // OUTSIDE-1-C6: a link of a line and the view it is chosen from.
+    if (kind === 'declareOutsideForm')
+      for (const place of (value as { from?: string[] }).from ?? [])
+        referencedIds(place.split('>'), out, skipped);
+    // OUTSIDE-1, E: what goes, after what, each in one word: `line link>field`.
+    if (kind === 'declareErasing') {
+      const { parts, after = '' } = value as {
+        parts: readonly string[];
+        after?: string;
+      };
+      for (const word of [...parts, after])
+        referencedIds(word.split(/[ >]/u), out, skipped);
     }
     // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
     // and a brought one whose page went is left out: neither stops an upgrade.
@@ -744,6 +759,7 @@ function applyRefusal(
                 patch.target.kind === 'ready' ||
                 patch.target.kind === 'condition' ||
                 patch.target.kind === 'answers' ||
+                patch.target.kind === 'files' ||
                 patch.target.kind === 'takeBack' ||
                 patch.target.kind === 'moveLines' ||
                 patch.target.kind === 'rules'
@@ -922,7 +938,13 @@ function applyRefusal(
         observed: outcome.message,
       };
     }
-    const link = 'link' in requires ? requires.link : undefined;
+    // OUTSIDE-1-A3: with no link of its own, the one of what has to name it.
+    const link =
+      'link' in requires && requires.link !== undefined
+        ? requires.link
+        : requires.kind === 'linkedHas'
+          ? requires.named
+          : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
       (r) => link !== undefined && r.relationId === link,
     );
@@ -930,7 +952,10 @@ function applyRefusal(
       ? String(
           (
             relation[
-              requires.kind === 'linkedHereIn' ? 'sourceEntity' : 'targetEntity'
+              requires.kind === 'linkedHereIn' ||
+              (requires.kind === 'linkedHas' && link === requires.named)
+                ? 'sourceEntity'
+                : 'targetEntity'
             ] as Member
           ).targetId,
         )

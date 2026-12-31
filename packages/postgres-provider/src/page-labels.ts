@@ -24,6 +24,18 @@ export function fieldLabel(
   return null;
 }
 
+/** OUTSIDE-1-A2: what a place for files or a signature is called. */
+export function documentFieldLabel(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  fieldId: string,
+): string | null {
+  const { fields = [] } = (view.projections.documents?.payload ?? {}) as {
+    readonly fields?: readonly Row[];
+  };
+  const label = fields.find((one) => one.fieldId === fieldId)?.label;
+  return typeof label === 'string' ? label : null;
+}
+
 /** What the pages call a stage or a choice. */
 export function optionLabel(
   view: Pick<RequestRuntimeView, 'projections'>,

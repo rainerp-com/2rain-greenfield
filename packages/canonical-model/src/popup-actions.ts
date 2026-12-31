@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { neverAnswered } from './booking-kind.js';
 import {
   conditionProblem,
   PlainBoundConditionSchema,
@@ -712,13 +713,32 @@ const fieldOf = (field: Row, entity: string | undefined): Field => {
   };
 };
 
-/** The options of every page of a design, in one walk of its steps. */
+/**
+ * The options of every page of a design, in one walk of its steps, as Customize
+ * offers them. COUNT-BUTTON-2: an operation that refuses every answer is no
+ * choice for a new button. One that is there can be read and taken off. What
+ * binds a stored button (`popupOptions`) still knows it, so it stops no change
+ * and no upgrade.
+ */
 export function allPopupOptions(def: LayoutDefinition): PopupOption[] {
   const offers = buttonOffers(def);
   const lists = new PickLists(def);
-  return def.surfaces.flatMap((surface) =>
-    popupOptions(def, surface, offers, lists),
-  );
+  const refused = new Set(neverAnswered(def));
+  return def.surfaces
+    .flatMap((surface) => popupOptions(def, surface, offers, lists))
+    .flatMap((option) =>
+      option.target.kind === 'engineAction' ||
+      !refused.has(option.target.operationId)
+        ? [option]
+        : option.existing.some(({ status }) => status === 'active')
+          ? [
+              {
+                ...option,
+                idle: 'Every answer to it is refused on these records, so it is not shown to anybody. Take it off if you do not want it.',
+              },
+            ]
+          : [],
+    );
 }
 
 function taskOptions(def: LayoutDefinition, surface: Row): PopupOption[] {

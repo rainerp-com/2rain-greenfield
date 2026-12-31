@@ -119,8 +119,8 @@ const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
   // Balances and old months are the Post of the journal that was brought in.
   '0453_moving_over.sql': [1, 'asks'],
   '0302_credit_limit_closed.sql': [1, 'no stage'],
-  // DOOR-2: what an app does alone; the record stands in its first stage before and
-  // after, or the function refuses it.
+  // DOOR-2: what an app writes by itself. The record is in its first stage before
+  // and after, or nothing of it is written.
   '0469_program_door.sql': [1, 'no stage'],
 };
 const WRITES_A_RECORD =

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 60 s)
+// postgres-suite: postgres-456 (estimate 41 s)
 /**
  * OUTSIDE-1-B2, what “Try it” says of a price and what it does not: to whom, in
  * whose company, for how many, and why there is none. The figures here are
@@ -7,12 +7,16 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import test from 'node:test';
+
+import pg from 'pg';
 
 import { registerEngineSourceProvider } from '../../packages/canonical-model/src/engine-sources.js';
 import { ownPagesOf } from '../../packages/canonical-model/src/own-page.js';
 import { TIME_WHYS } from '../../packages/canonical-model/src/time-price-question.js';
 import { registerEngineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import { timePriceAnswer } from '../../packages/postgres-provider/src/time-price-question-read.js';
 import { registeredSemanticQueryFromPinnedView } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { permissionGrant } from '../helpers/charge-so-far-reads.js';
@@ -184,10 +188,11 @@ test(
           );
         });
         await t.test(
-          'priced by what is taken: the reason, no figure',
+          'priced by what is taken: that is asked first, and no figure without it',
           async () => {
             const shown = await ask(BY_THING, [line(2)]);
-            assert.deepEqual(linesOf(shown), [none('byThing')]);
+            assert.equal(shown!.problem?.at, 'lines.0.thing');
+            assert.equal(shown!.said, undefined);
             assert.doesNotMatch(JSON.stringify(shown), /CAD|0\.00/u);
           },
         );
@@ -388,6 +393,86 @@ test(
           assert.ok(linesOf(shown).every((one) => /^CAD /u.test(one)));
           assert.match(saidOf(shown).total!, /^Total: CAD /u);
         });
+        await t.test(
+          '25 lines of five years: others are served between two lines, and what is not begun in time says so',
+          async () => {
+            // Prices since 2024, by the hour, day, week and month.
+            const years = Array.from({ length: 25 }, (_, at) =>
+              lineFor('2024-02-01T09:00', (1800 - at) * DAY + 5 * HOUR),
+            );
+            const waits = monitorEventLoopDelay({ resolution: 5 });
+            waits.enable();
+            const from = performance.now();
+            const shown = await ask(UNITS, years);
+            const took = performance.now() - from;
+            waits.disable();
+            t.diagnostic(
+              `25 lines of five years: ${took.toFixed(0)} ms, others wait ${(waits.max / 1e6).toFixed(0)} ms at most`,
+            );
+            for (const one of linesOf(shown))
+              assert.match(one, /^CAD |It took too long/u);
+            // A clock that is late as soon as one line is worked out.
+            const { host, port, database } = pool.options;
+            const runtime = new pg.Pool({
+              host,
+              port,
+              database,
+              user: 'north_star_runtime',
+              max: 2,
+            });
+            try {
+              const answer = (days: readonly number[], now: () => number) =>
+                app.runtime.entry.run(manager, (view) =>
+                  timePriceAnswer(
+                    {
+                      view,
+                      company: COMPANY,
+                      pool: runtime,
+                    } as Parameters<typeof timePriceAnswer>[0],
+                    questionOf(UNITS),
+                    {
+                      once: {},
+                      lines: days.map((days) => ({
+                        from: '2026-06-01T15:00:00.000Z',
+                        until: `2026-06-0${String(1 + days)}T15:00:00.000Z`,
+                      })),
+                      zone: 'America/Edmonton',
+                    },
+                    now,
+                  ),
+                );
+              let clock = 0;
+              const told = await answer([1, 2, 3], () => (clock += 3000));
+              assert.deepEqual(told, {
+                lines: [
+                  { amount: '100.00', currency: 'CAD' },
+                  { why: 'later' },
+                  { why: 'later' },
+                ],
+              });
+              // Whatever waits is served between any two lines: the clock is read
+              // once for each, and never twice in one round of the program.
+              let round = 0;
+              let counting = true;
+              const count = () => {
+                round += 1;
+                if (counting) setImmediate(count);
+              };
+              setImmediate(count);
+              const rounds: number[] = [];
+              await answer([1, 2, 3, 4, 5, 6], () => rounds.push(round) * 0);
+              counting = false;
+              assert.equal(rounds.length, 6);
+              assert.equal(
+                new Set(rounds.slice(1)).size,
+                5,
+                `lines worked out in one round: ${rounds.join()}`,
+              );
+            } finally {
+              await runtime.end();
+            }
+          },
+        );
         await t.test('on the page, by clicking', async () => {
           const clicks = await clicksOn(app.baseUrl);
           try {

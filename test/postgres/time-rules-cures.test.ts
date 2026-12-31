@@ -173,7 +173,14 @@ test('who can add a picture is asked for it; a field that is full, no right to a
     await mayAdd(true);
   }
 
-  // The file space: 100 MB for the whole company, all of it taken.
+  // The file space: 100 MB for this company, all of it taken.
+  const roomOf = (most: number | null) =>
+    w.admin.query(
+      `UPDATE platform.file_room SET most_bytes=$3::bigint, most_by=CASE WHEN $3::bigint IS NOT NULL THEN 'a test' END,
+         most_since=CASE WHEN $3::bigint IS NOT NULL THEN now() END WHERE (tenant_id,environment_id)=($1,$2)`,
+      [w.tenant, w.environment, most],
+    );
+  assert.equal((await roomOf(104857600)).rowCount, 1);
   const full = await w.record(FIRING, 'No file space');
   await w.admin.query(
     `INSERT INTO platform.document_blobs(tenant_id,environment_id,owner_scope,digest,content_type,bytes,unversioned_reserve)
@@ -182,9 +189,10 @@ test('who can add a picture is asked for it; a field that is full, no right to a
     [w.tenant, w.environment, COMPANY],
   );
   try {
-    await assert.rejects(add(w.ben, full), /quota is full/u);
+    await assert.rejects(add(w.ben, full), /room for files is full/u);
     await ends('the file space is full', full, '2025-03-07');
   } finally {
+    await roomOf(null);
     await w.admin.query(
       "UPDATE platform.document_blobs SET unversioned_reserve=false WHERE tenant_id=$1 AND content_type='application/pdf'",
       [w.tenant],

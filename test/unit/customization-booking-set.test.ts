@@ -503,6 +503,7 @@ test('targets list sets; preview speaks plain words', () => {
       label: 'Delivery crew',
       slotIds: [TRUCK_SLOT, TECH_SLOT],
       lifecycle: 'active',
+      revision: fx().crew.setRevision,
     },
   ]);
   assert.ok(customizationTargets(fx().published as never).bookingSets?.length);

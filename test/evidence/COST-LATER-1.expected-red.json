@@ -16,6 +16,11 @@
           "file": "test/unit/design-writes.test.ts",
           "name": "what a step and a fill of an older release copied stays withheld, as it was then",
           "expected": "what was copied before is shown"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "why a field keeps an amount back is said beside a former starting value too",
+          "expected": "nothing says why the field is withheld"
         }
       ]
     },

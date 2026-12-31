@@ -1,4 +1,4 @@
-// postgres-suite: postgres-893 (estimate 180 s)
+// postgres-suite: postgres-475 (estimate 120 s)
 /**
  * COST-RATE-1 on PostgreSQL: a rate names any field of the hour's record or of
  * a record one link away; two rates that would be equally close are refused.
@@ -584,9 +584,10 @@ test('the page asks each thing and lists it in words', async () => {
       w.world.runtime as never,
     ),
   );
-  const list = /<section class="panel pay-rates"[\s\S]*?<\/section>/u.exec(
-    html,
-  )![0];
+  const list =
+    /data-known="northstar\.time:source\.pay_rates"[\s\S]*?<\/section>/u.exec(
+      html,
+    )![0];
   assert.match(list, /Toxic: No/u);
   assert.match(list, /Kiln: Shed: n 2/u);
   assert.match(list, /Litres: 2\.5</u);
