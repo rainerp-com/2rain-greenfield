@@ -189,6 +189,7 @@ export async function programsWalk(f: BrowserStaffFixture) {
   const robotMay = async (
     workflowId: string,
     rights: readonly (readonly [type: string, action: string])[],
+    more = '',
   ) =>
     provisionLocalDemoAuthorization(
       f.pool,
@@ -206,7 +207,7 @@ export async function programsWalk(f: BrowserStaffFixture) {
         permissionId: `northstar.app:permission.custom_${type}_${action}`,
         resourceId: entity(type),
       })) as never,
-      `flow-${workflowId}`,
+      `flow-${workflowId}${more}`,
     );
   const latest = async (sql: string, values: readonly unknown[] = []) =>
     (await f.pool.query<{ id: MintedUuid }>(sql, [...values])).rows[0]?.id;

@@ -9,9 +9,13 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import { openReviewKinds } from '../../apps/api/src/staff-customize.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { companyCodeRunsIn } from '../../packages/postgres-provider/src/company-code-place.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { hireBase } from '../helpers/company-rule-fixture.js';
 import { engineForm } from '../helpers/engine-press.js';
 import {
@@ -40,6 +44,12 @@ import { levyOver250, SAYS } from '../helpers/workflow-flow-text.js';
 import { entity, flowRelease } from '../helpers/workflow-flow-world.js';
 
 const LONG = 60_000;
+/** What a statement said, in a transaction that is thrown away. */
+class Undone extends Error {
+  constructor(readonly said: unknown) {
+    super('undone');
+  }
+}
 const NOT_OPEN = /not open here yet/u;
 interface Placed {
   readonly kind: string;
@@ -334,7 +344,10 @@ test(
                 const seen = await clerk(walk.page('outing', outing));
                 assert.equal(seen.status, 200);
                 assert.match(visibleText(seen.html), /Second/u);
-                assert.ok(!seen.html.includes(SAYS));
+                assert.ok(
+                  !seen.html.includes(ask!.id),
+                  'it is offered to them',
+                );
                 for (const act of ['sayYes', 'sayNo', 'stopRun'])
                   assert.equal(
                     (await press(clerk, outing, act, ask!.id)).done,
@@ -382,6 +395,46 @@ test(
             );
 
             await t.test(
+              'a run that lost a right stands still, and goes on once an owner signs that it may',
+              async () => {
+                const outing = await back('Later', '265');
+                await pool.query(
+                  `UPDATE platform.current_policy_memberships m SET revoked_at=clock_timestamp() FROM platform.current_policy_roles r
+                    WHERE r.role_id=m.role_id AND r.role_key=$1 AND m.revoked_at IS NULL`,
+                  [`flow-${workflowId}`],
+                );
+                await work();
+                const [run] = await rows<{ id: string; reason: string }>(
+                  'SELECT r.run_id AS id, r.reason FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (instance_id) WHERE i.trigger_record_id=$1',
+                  outing,
+                );
+                assert.equal(run?.reason, 'current-policy-refused');
+                await walk.robotMay(workflowId, [['outing', 'read']], 'again');
+                // Not by the pages' login, whoever it says it acts for.
+                await assert.rejects(
+                  pool.query(
+                    "UPDATE platform.workflow_runs SET status='RUNNABLE', reason=NULL WHERE run_id=$1",
+                    [run.id],
+                  ),
+                  /requires its current staff Retry decision/u,
+                );
+                const read = await walk.signs(who.owner, {
+                  kind: 'retry',
+                  outcome: 'retry',
+                  company: f.company,
+                  targets: [run.id],
+                });
+                assert.match(
+                  String(read.terms.targets[0]!.whatHappens),
+                  /It goes on where it stood/u,
+                );
+                await f.review!.activations();
+                await work();
+                assert.equal((await asks(outing))[0]?.status, 'open');
+              },
+            );
+
+            await t.test(
               'a new version while a run is open: the old run stands still, and says so',
               async () => {
                 const outing = await back('Fourth', '280');
@@ -390,7 +443,7 @@ test(
                 await walk.live(
                   await walk.written({
                     ...made,
-                    body: made.body.replace('<= 250', '<= 275'),
+                    body: made.body.replace('<= 250', '<= 255'),
                   }),
                   second,
                 );
@@ -401,8 +454,8 @@ test(
                 });
                 const late = await press(who.visit, outing, 'sayYes', ask!.id);
                 assert.equal(await levies(outing), 0, late.asked);
-                const under = await back('Fifth', '260');
-                const over = await back('Sixth', '276');
+                const under = await back('Fifth', '252');
+                const over = await back('Sixth', '256');
                 await work();
                 assert.equal((await asks(under)).length, 0);
                 assert.equal((await asks(over)).length, 1);
@@ -416,8 +469,72 @@ test(
                 await work();
                 const [ask] = await asks(outing);
                 assert.equal(ask?.status, 'open');
+                const [{ run, digest }] = (await rows<{
+                  run: string;
+                  digest: string;
+                }>(
+                  'SELECT run_id AS run, plan_digest AS digest FROM platform.workflow_proposals WHERE proposal_id=$1',
+                  ask.id,
+                )) as [{ run: string; digest: string }];
+                /** Each door as the pages' own login finds it, for the owner. */
+                const doors = async () => {
+                  const owner = await walk.ownerNow();
+                  const says = (sql: string, ...values: unknown[]) =>
+                    withTrustedRequestTransaction(
+                      f.review!.runtime,
+                      owner,
+                      async (client) => {
+                        const { rows: found } = await client.query<{
+                          said: unknown;
+                        }>(sql, values);
+                        throw new Undone(found[0]?.said);
+                      },
+                    ).catch((error: unknown) => {
+                      if (error instanceof Undone) return error.said;
+                      throw error;
+                    });
+                  const count = (from: string, ...values: unknown[]) =>
+                    says(
+                      `SELECT count(*) > 0 AS said FROM platform.${from}`,
+                      ...values,
+                    );
+                  return {
+                    answer: await says(
+                      'SELECT answer AS said FROM platform.workflow_take_proposal($1,$2)',
+                      ask.id,
+                      digest,
+                    ),
+                    asks: await count(
+                      'workflow_proposal_rows(NULL,NULL,NULL,9)',
+                    ),
+                    runs: await count(
+                      'workflow_run_rows(NULL,NULL,NULL,9,false)',
+                    ),
+                    mayStop: await says(
+                      'SELECT platform.workflow_may_stop() AS said',
+                    ),
+                    stops: await says(
+                      'SELECT platform.workflow_stop_run($1) AS said',
+                      run,
+                    ),
+                  };
+                };
+                assert.deepEqual(await doors(), {
+                  answer: 'taken',
+                  asks: true,
+                  runs: true,
+                  mayStop: true,
+                  stops: true,
+                });
                 await closePrograms(pool);
                 try {
+                  assert.deepEqual(await doors(), {
+                    answer: 'closed',
+                    asks: false,
+                    runs: false,
+                    mayStop: false,
+                    stops: false,
+                  });
                   const shown = visibleText(
                     (await who.visit(walk.page('outing', outing))).html,
                   );
@@ -436,6 +553,24 @@ test(
                   );
                   await back('Eighth', '400');
                   await work();
+                  // Whoever has the worker's login and asks for it by hand.
+                  const worker = new pg.Pool({
+                    connectionString: f.review!.databaseUrl(
+                      'north_star_workflow_worker',
+                    ),
+                    max: 1,
+                  });
+                  try {
+                    await assert.rejects(
+                      new PostgresWorkflowConsumer(worker).claim({
+                        tenant_id: f.realm.tenantId,
+                        environment_id: f.realm.environmentId,
+                      }),
+                      /programs\.closed/u,
+                    );
+                  } finally {
+                    await worker.end();
+                  }
                   assert.deepEqual(
                     await rows(
                       'SELECT count(*)::int AS n FROM platform.workflow_instances',
@@ -469,7 +604,7 @@ test(
                  SELECT g.tenant_id,g.environment_id,$3,g.permission_id,g.resource_id FROM platform.current_policy_permission_grants g
                    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
                   WHERE (g.tenant_id,g.environment_id,r.role_key)=($1,$2,'staff-owner') AND g.revoked_at IS NULL
-                    AND (g.permission_id LIKE 'northstar.runtime:%' OR g.permission_id LIKE '%custom_outing_read' OR g.permission_id LIKE '%custom_zibbet_read')`,
+                    AND (g.permission_id LIKE 'northstar.runtime:%' OR g.permission_id LIKE '%\\_read')`,
               [...walk.scope, role],
             );
             await pool.query(

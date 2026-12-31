@@ -24,7 +24,8 @@ company are refused in words. Why: [ADR-0073](../decisions/ADR-0073-workflow-iso
 1. The account, which nobody signs in with and which holds no login, key or password file:
    `useradd --system --no-create-home --shell /usr/sbin/nologin erp-room`
 2. The group that may use the socket: `groupadd --system erp-code-room`, then
-   `usermod -aG erp-code-room <account of the ERP>` and the same for the account of the staff worker. Nobody else.
+   `usermod -aG erp-code-room <account of the ERP>` and the same for the accounts of the staff worker and of
+   `staff programs`. Nobody else.
    The new account reads the program folder. **No file with a login, key or password may be readable to it**, there or
    anywhere: the service looks only at its own settings and home. Try it: `sudo -u erp-room cat <that file>` must be refused.
 3. Copy [the unit file](code-room/erp-code-room.service) to `/etc/systemd/system/` and put this server's paths in.
@@ -35,7 +36,7 @@ company are refused in words. Why: [ADR-0073](../decisions/ADR-0073-workflow-iso
    other server, also Ubuntu 22.04 and Debian 12**, whose AppArmor is too old for this profile: take the line
    `AppArmorProfile=` out of the unit file. With a profile that is not loaded the service does not start.
 5. `systemctl daemon-reload && systemctl enable --now erp-code-room`
-6. Give the ERP and the staff worker `CODE_ROOM_SOCKET=/run/erp-code-room/room.sock` and restart them.
+6. Give the ERP, the staff worker and `staff programs` `CODE_ROOM_SOCKET=/run/erp-code-room/room.sock` and restart them.
 
 At each start the service runs a program that tries every wall from the inside: environment, files, writing,
 `/proc`, other processes, open handles, network, sockets, names, further namespaces, rights, memory, many

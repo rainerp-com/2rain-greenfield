@@ -51,6 +51,7 @@ import {
 } from '../helpers/reed-design.js';
 import { readSourceView } from '../helpers/source-lists.js';
 import { textPdf } from '../helpers/text-pdf.js';
+import { inSignedStore, openPrograms } from '../helpers/programs-word.js';
 import { clockDesk, COMPANY, J } from '../helpers/workflow-clock-desk.js';
 import {
   entity,
@@ -1112,6 +1113,30 @@ test(
                 { status: 'SUSPENDED', reason: 'clock-person-no-right' },
               ]);
               assert.equal(asked.length, calls);
+            },
+          );
+
+          await t.test(
+            'PROGRAMS-SIGNED-1: with the real sign-in a file starts nothing until the word is on',
+            async () => {
+              papers.set('signed', slip('S-70'));
+              const file = await hand(dot, 'signed', tray);
+              await inSignedStore(pool, async () => {
+                assert.match(
+                  (
+                    await begin('trays').catch((error: Error) => ({
+                      said: error.message,
+                    }))
+                  ).said,
+                  /not open here yet|unavailable/u,
+                );
+                await go();
+                assert.deepEqual(await became(file), ['trays: waits']);
+                await openPrograms(pool);
+                await go();
+                assert.deepEqual(await became(file), ['trays: started']);
+                assert.equal((await reading(file))!.outcome, 'made');
+              });
             },
           );
 
