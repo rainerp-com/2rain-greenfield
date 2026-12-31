@@ -38,6 +38,19 @@ fi
 shift
 [ "$#" -gt 0 ] || usage
 
+# NEW-YEAR-1, on packet/NEW-YEAR-1-clock ONLY, never to land: every suite of one
+# full run with the runner's clock on another day.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  image="$(grep -ohE 'postgres@sha256:[0-9a-f]{64}' "$REPOSITORY_ROOT/test/helpers/postgres-container.ts" | head -1)"
+  docker pull --quiet "$image" || docker pull --quiet "$image" || true
+  sudo timedatectl set-ntp false
+  sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true
+  began="$(date +%s)"
+  up="$(cut -d. -f1 /proc/uptime)"
+  sudo date -u -s "2027-01-02T12:00Z"
+  trap 'sudo date -u -s "@$((began + $(cut -d. -f1 /proc/uptime) - up))"' EXIT
+fi
+
 node --import tsx "$REPOSITORY_ROOT/test/helpers/prepare-reachability-evidence.ts" "$SUITE"
 PREPARE_RC="$?"
 if [ "$PREPARE_RC" -ne 0 ]; then
