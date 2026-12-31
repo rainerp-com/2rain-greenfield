@@ -191,6 +191,7 @@ const isSet = (offer: unknown) => !offered(offer).off;
 export const recordCopyKind = defineChangeKind({
   kind: 'declareRecordCopy',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_RECORD_COPY_INVALID',
     repairable: true,

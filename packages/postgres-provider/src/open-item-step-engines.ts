@@ -10,7 +10,7 @@ import {
   whereButton,
 } from '../../canonical-model/src/button-words.js';
 import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
-import { openingLeft } from './opening-balances-step.js';
+import { dayBefore, openingLeft } from './opening-balances-step.js';
 import type { Pool } from 'pg';
 import {
   isOpenItemCarryIn,
@@ -186,6 +186,10 @@ const money = (amount: string) => {
 
 interface Standing {
   readonly start: string | null;
+  /** The currency the books are kept in; null where they keep several apart. */
+  readonly home: string | null;
+  /** They are kept in one, and it is not told here (`openPapersHome`). */
+  readonly homeShut?: true;
   readonly day: string | null;
   readonly open: boolean;
   readonly bills: readonly {
@@ -313,6 +317,50 @@ export function carryInEngine(
   return {
     kind: 'carryIn',
     may: mayDo(options),
+    comes(view, thing, sums) {
+      const item = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      )
+        .map((op) =>
+          'openItem' in op
+            ? (op.openItem as OpenItemOperationBinding | undefined)
+            : undefined,
+        )
+        .flatMap((one) =>
+          isOpenItemCarryIn(one) && one.item.entityId === thing.entityId
+            ? [one.item]
+            : [],
+        )[0];
+      if (!item) return [];
+      // A paper of what is owed to us is a debit there, one of what we owe a
+      // credit, and what is not used yet the other way round.
+      const credit =
+        (item.direction === 'payable') !== (item.side === 'credit');
+      return sums.map(({ currency, amount }) => ({
+        accountKind: item.direction,
+        currency,
+        amount: credit ? `-${amount}` : amount,
+      }));
+    },
+    async notBeside(view, thing, currencies) {
+      const now = await standing(view, thing);
+      if (now?.homeShut)
+        return 'Which currency your books are kept in is not told here yet, so nobody can say whether these papers fit. Leave this list and the balances out, bring these papers in on their own page once the books have begun, and then the balances. Whoever runs this system can open it.';
+      const home = now?.home;
+      const other = currencies.find((one) => one && home && one !== home);
+      return other
+        ? `These papers are in ${other}, and your books are kept in ${home!}, so what they come to there is not known exactly here. Leave this list and the balances out, bring these papers in on their own page once the books have begun, where each rate is read before its yes, and then the balances.`
+        : null;
+    },
+    async restsOn(view, thing) {
+      return dayBefore((await standing(view, thing))?.day ?? null);
+    },
+    async stays(view, thing) {
+      const now = await standing(view, thing);
+      return now?.day && !now.open
+        ? `They are booked on ${now.day}, the day before the books start, and that day is closed. Ask who may to open it again.`
+        : null;
+    },
     async holds(view, thing, currency) {
       const on = ((await standing(view, thing))?.balances ?? []).filter(
         (one) => currency === null || one.currency === currency,
@@ -432,15 +480,17 @@ export function carryInEngine(
               },
             ],
           },
-          worth
-            ? {
-                ...follows,
-                sentences: [
-                  worthWords(asked.currency, worth),
-                  ...follows.sentences,
-                ],
-              }
-            : follows,
+          // Marked as a rate, so that a list of many says it before the yes too.
+          ...(worth
+            ? [
+                {
+                  kind: 'follows' as const,
+                  rate: true as const,
+                  sentences: [worthWords(asked.currency, worth)],
+                },
+              ]
+            : []),
+          follows,
         ],
         moves: { currency, amount: outstanding },
         agreed,

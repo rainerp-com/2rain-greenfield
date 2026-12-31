@@ -1,4 +1,4 @@
-// postgres-suite: postgres-881 (estimate 100 s)
+// postgres-suite: postgres-201 (estimate 84 s)
 /**
  * OUTSIDE-1-A7 on PostgreSQL: only money that came in pays an amount. What a
  * write-off, an ordinary credit or a credit of a line takes off a bill, or a

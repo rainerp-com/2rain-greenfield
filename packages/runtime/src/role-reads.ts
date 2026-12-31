@@ -2,6 +2,7 @@ import { namesField } from '../../canonical-model/src/item-costs.js';
 import {
   ROLE_READS_POLICY_INPUT_KIND,
   companyRoleKey,
+  ownRule,
   type CompiledRoleRead,
   type HeldRole,
   type OwnRecordsPlan,
@@ -280,8 +281,7 @@ export async function fieldsHiddenFromRoles(
   );
   for (const entityId of asked) {
     const ofType = entries.filter((one) => one.entityId === entityId);
-    const ownOf = (roleKey: string) =>
-      ofType.find((one) => one.roleKey === roleKey)?.own?.relationId;
+    const ownOf = (roleKey: string) => ruleOf(ofType, roleKey);
     const allKept = await everyRoleKept(policy, view, entityId, companies);
     for (const fieldId of new Set(
       ofType.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),
@@ -294,7 +294,7 @@ export async function fieldsHiddenFromRoles(
           (roleKey) =>
             keepers.some((one) => one.roleKey === roleKey) ||
             (ownOf(roleKey) !== undefined &&
-              keepers.some((one) => one.own?.relationId !== ownOf(roleKey))),
+              keepers.some((one) => ownOf(one.roleKey) !== ownOf(roleKey))),
         )
       )
         hidden.push(fieldId);
@@ -302,6 +302,19 @@ export async function fieldsHiddenFromRoles(
   }
   return hidden;
 }
+
+/**
+ * Which records of a type are own to one role; undefined: it reads them all.
+ * RECORD-TREE-6: two roles are compared by the whole rule, never by the link
+ * alone: with one link, one of them may pass down a tree.
+ */
+const ruleOf = (
+  ofType: readonly CompiledRoleRead[],
+  roleKey: string,
+): string | undefined => {
+  const own = ofType.find((one) => one.roleKey === roleKey)?.own;
+  return own ? ownRule(own) : undefined;
+};
 
 /**
  * Whether somebody with these roles, all of which read the type, is shown a
@@ -313,8 +326,7 @@ export function rolesShowPrice(
   fieldId: string,
   roles: readonly string[],
 ): boolean {
-  const own = (roleKey: string) =>
-    ofType.find((one) => one.roleKey === roleKey)?.own?.relationId;
+  const own = (roleKey: string) => ruleOf(ofType, roleKey);
   return roles.some(
     (role) =>
       ofType.some(
@@ -376,8 +388,8 @@ export async function pricesShownToRoles(
 export type OwnRecords = ReadonlyMap<string, readonly OwnRecordsPlan[]>;
 
 /**
- * Two roles kept to their own records by different links hold the person to
- * both: a record must name them in each. That is the stricter answer.
+ * Two roles kept to their own records by different rules hold the person to
+ * both: a record must be theirs by each. That is the stricter answer.
  */
 export async function ownRecordsFor(
   policy: CurrentPolicyGateway,
@@ -398,12 +410,12 @@ export async function ownRecordsFor(
       })
     )
       continue;
-    const links = new Map(
+    const rules = new Map(
       ofType
         .filter(({ roleKey }) => held.size === 0 || held.has(roleKey))
-        .map(({ own }) => [own!.relationId, own!] as const),
+        .map(({ own }) => [ownRule(own!), own!] as const),
     );
-    plans.set(entityId, [...links.values()]);
+    plans.set(entityId, [...rules.values()]);
   }
   return plans;
 }
@@ -454,7 +466,7 @@ export function readsOthersRecords(
       cut.every((plan) => plan.parentRelationId !== undefined) &&
       own
         .get(outer)!
-        .every((plan) => cut.some((one) => one.relationId === plan.relationId))
+        .every((plan) => cut.some((one) => ownRule(one) === ownRule(plan)))
     )
   );
 }
@@ -515,8 +527,9 @@ export function ownedLinkTarget(
       entries.find(
         ({ roleKey, own }) =>
           roleKey === line.roleKey &&
-          own?.relationId === line.own!.relationId &&
-          own.parentRelationId === undefined,
+          own?.parentRelationId === undefined &&
+          own !== null &&
+          ownRule(own) === ownRule(line.own!),
       )?.entityId) ??
     null
   );

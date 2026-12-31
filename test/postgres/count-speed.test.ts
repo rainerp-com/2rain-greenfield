@@ -1,4 +1,4 @@
-// postgres-suite: postgres-896 (estimate 150 s)
+// postgres-suite: postgres-81 (estimate 303 s)
 /**
  * COUNT-SPEED-1: posting a stock document asks and writes for all its lines
  * together. What is held here is not a time, which a busy machine decides, but

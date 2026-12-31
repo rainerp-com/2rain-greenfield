@@ -1,4 +1,4 @@
-// postgres-suite: postgres-919 (estimate 150 s)
+// postgres-suite: postgres-91 (estimate 90 s)
 /**
  * OUTSIDE-1-A2 on PostgreSQL: designs nobody chose, records nobody chose. Before
  * each press the page's reader says what the action still needs; the press then

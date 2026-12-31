@@ -1,4 +1,4 @@
-// postgres-suite: postgres-450 (estimate 186 s)
+// postgres-suite: postgres-450 (estimate 146 s)
 /**
  * BUILDER-STAFF-BOOKS-START-1. Whether the signed-in staff owner, using the
  * published bookkeeping operations of the installed release, can start the

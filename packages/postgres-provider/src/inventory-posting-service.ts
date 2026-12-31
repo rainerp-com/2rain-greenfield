@@ -1,3 +1,4 @@
+import { toldShort } from '../../runtime/src/asked-short.js';
 import { saysItWaits, settlePress } from './ready-before.js';
 import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
 import { currencySentence } from '../../canonical-model/src/currency-words.js';
@@ -7246,6 +7247,32 @@ async function enforceNegativeStock(
       // tracked identity refuses a negative prefix whatever the company's dial
       // says: that is how issuing a lot that is not there, or shipping a serial
       // twice, refuses in the kernel.
+      // ASKED-SHORT-1: what this posting asks for of one item at one place.
+      const wanted = -identityMovements.reduce(
+        (sum, { quantityScaled }) => sum + quantityScaled,
+        0n,
+      );
+      const missing = (refusal: InventoryPostingError, by: bigint) =>
+        wanted > 0n && by > 0n
+          ? toldShort(refusal, {
+              asking: {
+                entityId: binding.transaction.entityId,
+                recordId: identity.sourceId,
+              },
+              thing: {
+                entityId: binding.item.entityId,
+                recordId: identity.itemId,
+              },
+              place: {
+                entityId: binding.location.entityId,
+                recordId: identity.locationId,
+              },
+              asked: scaledToDecimal(wanted),
+              short: scaledToDecimal(by < wanted ? by : wanted),
+              // Checked before: it is the unit the item is counted in.
+              unit: identity.unitId,
+            })
+          : refusal;
       const projected = new Map<string | null, bigint>();
       for (const movement of ordered) {
         const member = movement.trackingNumber ?? null;
@@ -7253,16 +7280,19 @@ async function enforceNegativeStock(
         projected.set(member, balance);
         if (balance >= 0n) continue;
         if (member !== null || configuration.negativeStock === 'reject') {
-          throw postingError(
-            'INVENTORY_STOCK_NEGATIVE',
-            `movement ${movement.movementId} projects stock below zero`,
-            {
-              itemId: identity.itemId,
-              locationId: identity.locationId,
-              movementId: movement.movementId,
-              projectedBalance: scaledToDecimal(balance),
-              ...(member === null ? {} : { trackingNumber: member }),
-            },
+          throw missing(
+            postingError(
+              'INVENTORY_STOCK_NEGATIVE',
+              `movement ${movement.movementId} projects stock below zero`,
+              {
+                itemId: identity.itemId,
+                locationId: identity.locationId,
+                movementId: movement.movementId,
+                projectedBalance: scaledToDecimal(balance),
+                ...(member === null ? {} : { trackingNumber: member }),
+              },
+            ),
+            -balance,
           );
         }
         if (configuration.negativeStock === 'allowWithFlag') flagged = true;
@@ -7345,15 +7375,18 @@ async function enforceNegativeStock(
           reservedAfter < 0n ||
           (reservedAfter > 0n && finalOnHand < reservedAfter)
         )
-          throw postingError(
-            'FULFILLMENT_RESERVATION_SHORTAGE',
-            'Stock-reducing posting would consume inventory held by live reservations',
-            {
-              itemId: identity.itemId,
-              locationId: identity.locationId,
-              onHandAfter: scaledToDecimal(finalOnHand),
-              reservedAfter: scaledToDecimal(reservedAfter),
-            },
+          throw missing(
+            postingError(
+              'FULFILLMENT_RESERVATION_SHORTAGE',
+              'Stock-reducing posting would consume inventory held by live reservations',
+              {
+                itemId: identity.itemId,
+                locationId: identity.locationId,
+                onHandAfter: scaledToDecimal(finalOnHand),
+                reservedAfter: scaledToDecimal(reservedAfter),
+              },
+            ),
+            reservedAfter - finalOnHand,
           );
         // LOT-TRACE-1: held stock covers no reservation, or what is left for one
         // could never be delivered and nobody would be told. A posting is refused

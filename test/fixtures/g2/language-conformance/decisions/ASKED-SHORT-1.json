@@ -1,0 +1,11 @@
+{
+  "packet": "ASKED-SHORT-1",
+  "rationale": {
+    "unobserved": "ASKED-SHORT-1: of which record types an ask that was not to be had is kept (`askedShort`) is written only by declareChangeHistory for a company that chose it; no coverage sample binds it. test/unit/asked-short.test.ts declares it; test/postgres/asked-short.test.ts acts by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.askedShort.$presence",
+    "authoredLanguage:$.askedShort[].relationId.$presence",
+    "authoredLanguage:$.askedShort[].worthFieldId.$presence"
+  ]
+}

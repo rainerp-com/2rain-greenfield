@@ -1,4 +1,4 @@
-// postgres-suite: postgres-908 (estimate 120 s)
+// postgres-suite: postgres-696 (estimate 147 s)
 /**
  * TAX-BOXES-1 on PostgreSQL, the cases a return must not lose or count twice:
  * two tax offices, money paid by hand, papers older than the first return, two

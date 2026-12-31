@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "SHOP-PLAN-3",
+  "entries": [
+    {
+      "name": "sp3-every-piece-holds",
+      "claim": "Work starts after the last of all it waits for. Red: only its one link is asked, and a second piece is left out.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "      const all = w.after ? [w.after, ...(w.waits ?? [])] : (w.waits ?? []);",
+      "replacement": "      const all = w.after ? [w.after] : [...(w.waits ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 1);",
+      "test": {
+        "files": ["test/unit/work-plan-waits.test.ts"],
+        "namePattern": "^a frame starts when its last piece is ready, however it is said$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-waits.test.ts",
+          "name": "a frame starts when its last piece is ready, however it is said",
+          "expected": "2026-06-09 to 2026-06-09"
+        }
+      ]
+    },
+    {
+      "name": "sp3-quote-holds-no-order",
+      "claim": "A quote that says it goes into agreed work never moves it. Red: it holds that work like any piece.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "        (a) => !a.finished && !(a.quoteInto && w.phase !== 'quoted'),",
+      "replacement": "        (a) => !a.finished,",
+      "test": {
+        "files": ["test/unit/work-plan-waits.test.ts"],
+        "namePattern": "^a quote that goes into agreed work does not hold it; one that work names does$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-waits.test.ts",
+          "name": "a quote that goes into agreed work does not hold it; one that work names does",
+          "expected": "2026-06-15 to 2026-06-15"
+        }
+      ]
+    },
+    {
+      "name": "sp3-time-after-done",
+      "claim": "Time that must pass goes on once the work is done. Red: done work holds nobody, and what follows starts too early.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "                finished && done ? [[id, done] as const] : [],",
+      "replacement": "                finished && done && done.pass < 0 ? [[id, done] as const] : [],",
+      "test": {
+        "files": ["test/unit/work-plan-waits.test.ts"],
+        "namePattern": "^done work holds what follows by the time alone, at every reading$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-waits.test.ts",
+          "name": "done work holds what follows by the time alone, at every reading",
+          "expected": "2026-06-08 08:00"
+        }
+      ]
+    },
+    {
+      "name": "sp3-time-begins-once",
+      "claim": "A later stage that also means done does not start the time again. Red: every move into such a stage does.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              AND (c#>>'{oldState,value}' = ANY($6::text[])) IS NOT TRUE\n            ORDER BY",
+      "replacement": "              AND true\n            ORDER BY",
+      "test": {
+        "files": ["test/postgres/work-plan-waits.test.ts"],
+        "namePattern": "^time that must pass goes on over nights and days off, and after it is done$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan-waits.test.ts",
+          "name": "time that must pass goes on over nights and days off, and after it is done",
+          "expected": "3 11:"
+        }
+      ]
+    },
+    {
+      "name": "sp3-place-taken-once",
+      "claim": "A place in which work stands is given to nobody else, by night too. Red: it stays free round the clock.",
+      "file": "packages/canonical-model/src/work-plan-times.ts",
+      "original": "        round.set(id, round.get(id)!.without(list, n, true));",
+      "replacement": "        round.set(id, round.get(id)!);",
+      "test": {
+        "files": ["test/unit/work-plan-waits.test.ts"],
+        "namePattern": "^nothing begins that has no place at its end; it is counted back from when one frees$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-waits.test.ts",
+          "name": "nothing begins that has no place at its end; it is counted back from when one frees",
+          "expected": "06-08 12:00"
+        }
+      ]
+    },
+    {
+      "name": "sp3-place-by-night",
+      "claim": "A place is read with its bookings uncut. Red: a booking after its working hours is not seen.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "        round: down ? [] : dayRoom(all, null, atOnce, spans).free,",
+      "replacement": "        round: down ? [] : dayRoom(all, null, atOnce, []).free,",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^a place is read with its bookings uncut, and done work there is told by name or not at all$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "a place is read with its bookings uncut, and done work there is told by name or not at all",
+          "expected": "2026-11-02 08:00"
+        }
+      ]
+    },
+    {
+      "name": "sp3-done-still-stands",
+      "claim": "Done work keeps its place until its time is over, also that of another company. Red: once done it stands nowhere.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      return stand && until > seconds\n",
+      "replacement": "      return stand && until > seconds && r.passes === 'never'\n",
+      "test": {
+        "files": ["test/postgres/work-plan-waits.test.ts"],
+        "namePattern": "^what is done still stands in its place: also hidden, with its own booking once, and where nobody wrote down which$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan-waits.test.ts",
+          "name": "what is done still stands in its place: also hidden, with its own booking once, and where nobody wrote down which",
+          "expected": "0 08:00"
+        }
+      ]
+    },
+    {
+      "name": "sp3-list-needs-its-right",
+      "claim": "Who may not read the list of what work waits for reads only “other work”. Red: the names on it are told.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      if (!waits || waits.decision !== 'ALLOW') awaitedWithheld = true;",
+      "replacement": "      if (!waits) awaitedWithheld = true;",
+      "test": {
+        "files": ["test/postgres/work-plan-waits.test.ts"],
+        "namePattern": "^who may not read the list has the same dates, and only “other work”$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan-waits.test.ts",
+          "name": "who may not read the list has the same dates, and only “other work”",
+          "expected": "Piece 3"
+        }
+      ]
+    },
+    {
+      "name": "sp3-hidden-piece-untold",
+      "claim": "A piece the reader may not read is told by no name, number or day. Red: it is named as the one that decided.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "    (rows.has(id) ? rows.get(id)!.visible : names.has(id)) &&",
+      "replacement": "    (rows.has(id) || names.has(id)) &&",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^a hidden piece is only “other work”: no name, no number, no mark; the day is the same$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "a hidden piece is only “other work”: no name, no number, no mark; the day is the same",
+          "expected": "count: 2"
+        }
+      ]
+    },
+    {
+      "name": "sp3-hidden-standing-said",
+      "claim": "Where something stands that the reader may not read, that is said without a name. Red: the place looks free.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "    return { work: may, other: may.length < ids.length };",
+      "replacement": "    return { work: may, other: false };",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^a place is read with its bookings uncut, and done work there is told by name or not at all$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "a place is read with its bookings uncut, and done work there is told by name or not at all",
+          "expected": "other: false"
+        }
+      ]
+    },
+    {
+      "name": "sp3-typed-code-stops-nobody",
+      "claim": "One mistyped number of hours on done work, also of another company, leaves everybody their plan. Red: it goes uncut into a moment that the database cannot hold.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "least($5::numeric, ${String(MOST_PASSING_HOURS)}) * 3600)",
+      "replacement": "$5::numeric * 3600)",
+      "test": {
+        "files": ["test/postgres/work-plan-waits.test.ts"],
+        "namePattern": "^a bar code typed as hours stops nobody’s plan"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan-waits.test.ts",
+          "name": "a bar code typed as hours stops nobody’s plan: over a hundred years are as good as for ever",
+          "expected": "sqlstate=22008"
+        }
+      ]
+    },
+    {
+      "name": "sp3-used-quote-moves-nobody",
+      "claim": "A quote with its hours used takes no place before agreed work. Red: it is laid with the agreed work and moves it.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "      if (w.phase !== 'quoted' && !refused.has(w.id)) placer.standIdle(w);",
+      "replacement": "      if (!refused.has(w.id)) placer.standIdle(w);",
+      "test": {
+        "files": ["test/unit/work-plan-waits.test.ts"],
+        "namePattern": "^a quote with its hours used takes its place after agreed work, and never moves it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-waits.test.ts",
+          "name": "a quote with its hours used takes its place after agreed work, and never moves it",
+          "expected": "06-08 14:15"
+        }
+      ]
+    }
+  ]
+}

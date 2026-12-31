@@ -26,9 +26,11 @@ const NOTICE =
   'What you write here, and the records the assistant reads for you, are sent to the AI provider this company uses. It asks you before every change.';
 
 /**
- * What of the books the assistant does behind the real sign-in, from the first
- * day: the owner's yes of 30 December 2026 to these three and no others (on 31
- * December: money on papers both ways, bills and customers' invoices). A
+ * What the assistant does behind the real sign-in, from the first day: the
+ * owner's yes of 30 December 2026 to the first three (on 31 December: money on
+ * papers both ways, bills and customers' invoices), and of 31 December 2026 to
+ * the search over everything and the other lists that answer typed words, asked
+ * as the person who talks to it (FILE-SEARCH-1). To these four and no others. A
  * person's yes stands before every change, and each answer and act leaves its
  * proof. This is the one place: `false` closes a part.
  */
@@ -36,6 +38,7 @@ const OPEN_PARTS: Readonly<Record<AssistantPart, boolean>> = {
   answers: true,
   moneyOnPapers: true,
   moneyAccount: true,
+  findAnything: true,
 };
 
 /**

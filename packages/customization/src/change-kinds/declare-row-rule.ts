@@ -159,6 +159,7 @@ const NOTHING = { value: '', label: 'Nothing said' };
 export const rowRuleKind = defineChangeKind({
   kind: 'declareRowRule',
   upgrade: true,
+  takenOff: { holds: ['check', 'money'] },
   refusal: {
     code: 'CUSTOMIZE_ROW_RULE_INVALID',
     repairable: true,

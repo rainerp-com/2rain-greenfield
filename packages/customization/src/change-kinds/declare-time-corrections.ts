@@ -40,6 +40,7 @@ export function timeCorrectionsOffers(
 export const timeCorrectionsKind = defineChangeKind({
   kind: 'declareTimeCorrections',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   refusal: {
     code: 'CUSTOMIZE_TIME_CORRECTIONS_INVALID',
     repairable: true,

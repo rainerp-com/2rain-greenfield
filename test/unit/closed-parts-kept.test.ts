@@ -113,10 +113,17 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'declareDocumentGeneration $.**.files',
     'declareDocumentGeneration $.**.kind ? (@ == "files")',
   ],
+  'SHOP-PLAN-3': [
+    'addWorkPlan $.**.afterRows',
+    'addWorkPlan $.**.intoRelationId',
+    'addWorkPlan $.**.passing',
+    'addWorkPlan $.**.stands',
+  ],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],
   'CODE-SCREEN-1': ['saveListView $.**.conditions'],
+  'GOODS-ODD-1': ['declareStockCosts $.**.refused'],
   // Its answers stand behind a button, its rows in a part of a page.
   'CODE-FLOW-1': [
     'addPopupActionRevision $.**.kind ? (@ == "engineAction")',

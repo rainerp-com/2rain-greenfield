@@ -54,15 +54,32 @@ import type { FoundRest } from './link-rests.js';
 import {
   auditFieldId,
   LINK_SET_REFUSALS,
+  MODULE_RUNTIME_READ_ROLE,
   ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import {
+  CHOSE_HIDDEN,
+  linkOpens,
+  namesOthers,
+  passesDownBy,
+  STANDS_IN_HIDDEN,
+} from './link-change-rights.js';
 import { proposedChangesRead } from './record-changes-read.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
   withConfirmedStepRequest,
 } from './record-writer-transaction.js';
-import { withoutReadSnapshot } from './request-context.js';
+import {
+  withoutReadSnapshot,
+  withTrustedRequestRead,
+} from './request-context.js';
+import { filledSql, treeTypes } from './record-tree-walk.js';
+import {
+  pinnedRecordTrees,
+  type BoundRecordTree,
+} from '../../canonical-model/src/record-tree.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -121,6 +138,14 @@ export type LinkChangeAnswer =
       readonly to: Side | null;
       /** What this person may read of it; null where nothing can be told. */
       readonly changes: RecordChanges | null;
+      /** RECORD-TREE-3: the other places of a tree it stood in, that the same
+       * yes empties: it stands in one place at a time. */
+      readonly leaves: readonly {
+        readonly relationId: string;
+        readonly from: Side;
+      }[];
+      /** The trees it moves in, with everything that stands under it. */
+      readonly trees: readonly string[];
       /** Something that can follow is kept from this person. Said by the
        * design and their rights, never by whether it changes. */
       readonly more: boolean;
@@ -143,8 +168,10 @@ export type LinkChangeAnswer =
         readonly relationId: string;
         readonly now: Side;
       }[];
-      /** The links that change and say who may open this record. */
+      /** The links that change and say who may open this record; and those of
+       * them that also say it of what stands under it (`linkOpens`). */
       readonly opensFor: readonly string[];
+      readonly opensUnder: readonly string[];
       /** What is done to the records that follow this one. */
       readonly followers: readonly string[];
       /** Bills go by this link: what they are worked out with follows then. */
@@ -220,11 +247,19 @@ class LinkChangeMoved extends Error {}
 interface Press {
   /** Set when its operation went through whole. */
   through?: true;
+  /** Of the record, when it was pressed. */
+  revision?: number;
   readonly action: RegisteredRecordOperationDefinition;
   readonly change: LinkChange;
 }
 /** Of the records that follow nothing was read yet. */
 const UNREAD = 'unread';
+/** RECORD-TREE-3: why a record does not leave a place of a tree. */
+const TREE_PLACE = {
+  kept: 'It stands in a record that you may not open, so you cannot move it. Ask somebody who may.',
+  stays:
+    'It stands in another place of this tree, by a link that you cannot change here. That one has to be emptied first.',
+} as const;
 /** What a read may be asked of at once. */
 const LINKS_AT_ONCE = MAXIMUM_RELATION_TARGETS;
 const words = (error: ModuleRuntimeInterpreterError) =>
@@ -424,6 +459,32 @@ export function createLinkChangeGateway(options: {
           ? null
           : await label(view, relation.targetEntityId, now, ask.company),
     };
+    // RECORD-TREE-6: where a role sees only its own of what this link names, a
+    // place it may not open is none it can choose; and where what is own passes
+    // down by the link, nobody takes a record out of one they may not open.
+    const roles = roleReadsOfView(view);
+    const passes = passesDownBy(view, ask.relationId);
+    const hidden = (side: Side | null) => side?.label === UNOPENABLE_RECORD;
+    const said = (sentence: string) => ({
+      answer: {
+        kind: 'refused',
+        reason: 'said',
+        about,
+        sentence,
+      } as LinkChangeAnswer,
+    });
+    // A record that is not theirs reads as an empty link, so that is asked first.
+    if (namesOthers(record, ask.relationId) || (passes && hidden(about.from)))
+      return said(STANDS_IN_HIDDEN);
+    if (
+      typeof ask.to === 'string' &&
+      (passes ||
+        roles.some(
+          ({ entityId, own }) => own && entityId === relation.targetEntityId,
+        )) &&
+      hidden(await label(view, relation.targetEntityId, ask.to, ask.company))
+    )
+      return said(CHOSE_HIDDEN);
     if (!open(view, action, record))
       return {
         answer: { kind: 'refused', reason: 'stage', about } as LinkChangeAnswer,
@@ -484,6 +545,134 @@ export function createLinkChangeGateway(options: {
     change: { operationId: action.operationId, recordId, target, look },
   });
 
+  /** The links by which a record stands somewhere in these trees, as stored. */
+  const storedPlaces = (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    storage: StorageTargetPayloadV1,
+    trees: readonly BoundRecordTree[],
+  ): Promise<readonly string[]> =>
+    withTrustedRequestRead(
+      options.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client, snapshot) => {
+        const read = async () => {
+          const found = new Set<string>();
+          for (const tree of trees) {
+            const type = treeTypes(storage, tree).find(
+              ({ entityId }) => entityId === ask.entityId,
+            )!;
+            const { rows } = await client.query<{ above: (string | null)[] }>(
+              filledSql(type, '$1::uuid', '$2::uuid'),
+              [ask.recordId, type.company === null ? null : ask.company],
+            );
+            for (const { above } of rows)
+              for (const [k, { relationId }] of type.links.entries())
+                if (above[k]) found.add(relationId);
+          }
+          return [...found].sort();
+        };
+        return snapshot ? read() : withModuleRuntimeRole(client, read);
+      },
+      MODULE_RUNTIME_READ_ROLE,
+    );
+
+  /** RECORD-TREE-3: the presses that empty the other places of a record in the
+   * trees it is moved in, or why it stays. A move out of or into a record this
+   * person may not open is no move of theirs. */
+  const leavesFor = async (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    seen: {
+      readonly naming: Naming;
+      readonly storage: StorageTargetPayloadV1;
+    },
+    to: Side | null,
+    look: boolean,
+  ): Promise<
+    | { readonly refused: string }
+    | {
+        readonly presses: readonly Press[];
+        readonly places: Extract<
+          LinkChangeAnswer,
+          { kind: 'preview' }
+        >['leaves'];
+        readonly trees: readonly string[];
+      }
+  > => {
+    const trees = pinnedRecordTrees(view.projections.surface.payload).filter(
+      ({ links }) =>
+        links.some(({ relationId }) => relationId === ask.relationId),
+    );
+    if (!trees.length) return { presses: [], places: [], trees: [] };
+    if (to?.label === UNOPENABLE_RECORD)
+      return { refused: LINK_SET_REFUSALS.unavailable.message };
+    // What is stored: a place that is kept from this person reads as empty.
+    const stands = await storedPlaces(view, ask, seen.storage, trees);
+    const own = actions(view, ask.entityId);
+    const presses: Press[] = [];
+    const places: { relationId: string; from: Side }[] = [];
+    for (let at = 0; at < stands.length; at += LINKS_AT_ONCE) {
+      const some = stands.slice(at, at + LINKS_AT_ONCE);
+      const names = (await seen.naming(some))?.relationLabels;
+      for (const relationId of some) {
+        const now = names?.[relationId]?.recordId;
+        const relation = seen.storage.relations.find(
+          (one) => one.relationId === relationId,
+        )!;
+        const from =
+          now && (await label(view, relation.targetEntityId, now, ask.company));
+        if (!from || from.label === UNOPENABLE_RECORD)
+          return { refused: TREE_PLACE.kept };
+        if (!to || relationId === ask.relationId) continue;
+        const by = own.find(({ effect }) => effect.relationId === relationId);
+        if (
+          !by ||
+          !relation.relationColumn.nullable ||
+          !(await mayPress(view, by.operationId, ask.company))
+        )
+          return { refused: TREE_PLACE.stays };
+        presses.push(pressOf(by, ask.recordId, null, look));
+        places.push({ relationId, from });
+      }
+    }
+    const changed = new Set([
+      ask.relationId,
+      ...places.map(({ relationId }) => relationId),
+    ]);
+    // A place it leaves may stand in one more tree: it goes out of that too.
+    return {
+      presses,
+      places,
+      trees: pinnedRecordTrees(view.projections.surface.payload)
+        .filter(({ links }) =>
+          links.some(({ relationId }) => changed.has(relationId)),
+        )
+        .map(({ label: called }) => called),
+    };
+  };
+  /** The trees a link moves the record in that is only suggested with the chosen
+   * one; null where it stays as it is. Nobody chose that place, so it goes out of
+   * no record that is kept from this person, and leaves no other place. */
+  const suggestedMove = async (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    seen: Parameters<typeof leavesFor>[2],
+    one: { readonly relationId: string; readonly to: string },
+  ): Promise<readonly string[] | null> => {
+    const type = seen.storage.relations.find(
+      ({ relationId }) => relationId === one.relationId,
+    )!.targetEntityId;
+    const moved = await leavesFor(
+      view,
+      { ...ask, relationId: one.relationId, to: one.to },
+      seen,
+      await label(view, type, one.to, ask.company),
+      true,
+    );
+    return 'refused' in moved || moved.presses.length ? null : moved.trees;
+  };
+
   /** Every link of the press, in one transaction that ends as `through` says. */
   const press = (
     view: RequestRuntimeView,
@@ -497,6 +686,8 @@ export function createLinkChangeGateway(options: {
       readonly follows: readonly string[];
     },
     after: () => void,
+    /** Which press is the person's own: those before it empty other places. */
+    lead = 0,
   ) =>
     withoutReadSnapshot(() =>
       through(
@@ -505,7 +696,9 @@ export function createLinkChangeGateway(options: {
         request.key,
         async () => {
           let { revision } = request;
-          for (const [at, { action, change }] of presses.entries()) {
+          for (const [at, one] of presses.entries()) {
+            const { action, change } = one;
+            one.revision = revision;
             const input = {
               recordId: change.recordId,
               expectedRevision: revision,
@@ -541,10 +734,10 @@ export function createLinkChangeGateway(options: {
                   ),
                 ),
               );
-            // The first is the person's own press; what goes with it is a
-            // request of its own in the same commit.
+            // One is the person's own press; what goes with it is a request of
+            // its own in the same commit.
             const done =
-              at === 0
+              at === lead
                 ? await run(view, request.token, request.key)
                 : await withConfirmedStepRequest(
                     view,
@@ -592,9 +785,10 @@ export function createLinkChangeGateway(options: {
     for (const rule of rules) {
       const one = found.find(({ relationId }) => relationId === rule.fieldId);
       if (!one) continue;
-      const from =
-        (await seen.naming([one.relationId]))?.relationLabels?.[one.relationId]
-          ?.recordId ?? null;
+      const record = await seen.naming([one.relationId]);
+      // A record that is not theirs is not empty: nothing is suggested there.
+      if (!record || namesOthers(record, one.relationId)) continue;
+      const from = record.relationLabels?.[one.relationId]?.recordId ?? null;
       if (from !== one.recordId)
         out.push({ relationId: one.relationId, from, to: one.recordId });
     }
@@ -615,10 +809,28 @@ export function createLinkChangeGateway(options: {
       target === null
         ? null
         : await label(view, about.targetEntityId, target, ask.company);
-    const offers = await suggestedWith(view, ask, seen);
+    const leaves = await leavesFor(view, ask, seen, to, true);
+    if ('refused' in leaves)
+      return {
+        kind: 'refused',
+        reason: 'said',
+        about,
+        to,
+        sentence: leaves.refused,
+      };
+    const lead = leaves.presses.length;
+    const offers = (await suggestedWith(view, ask, seen)).filter(
+      ({ relationId }) =>
+        !leaves.places.some((one) => one.relationId === relationId),
+    );
     const own = actions(view, ask.entityId);
     const closed = new Set<string>();
-    for (const { relationId } of offers) {
+    const suggestedIn = new Map<string, readonly string[]>();
+    for (const offer of offers) {
+      const { relationId } = offer;
+      const moves = await suggestedMove(view, ask, seen, offer);
+      if (moves) suggestedIn.set(relationId, moves);
+      else closed.add(relationId);
       const by = own.find(({ effect }) => effect.relationId === relationId);
       if (!by || !(await mayPress(view, by.operationId, ask.company)))
         closed.add(relationId);
@@ -631,6 +843,9 @@ export function createLinkChangeGateway(options: {
     // that may not change here, and records that follow.
     for (let tries = 0; ; tries++) {
       presses = [
+        ...leaves.presses.map((one) =>
+          pressOf(one.action, ask.recordId, null, true),
+        ),
         pressOf(action, ask.recordId, target, true),
         ...offers.flatMap((one) => {
           const by = own.find(
@@ -654,6 +869,7 @@ export function createLinkChangeGateway(options: {
             follows: asks,
           },
           () => undefined,
+          lead,
         );
         break;
       } catch (error) {
@@ -671,11 +887,12 @@ export function createLinkChangeGateway(options: {
           continue;
         }
         const refused = presses[at];
-        if (at > 0 && within(error, ModuleRuntimeInterpreterError)) {
+        if (at > lead && within(error, ModuleRuntimeInterpreterError)) {
           closed.add(refused!.action.effect.relationId!);
           continue;
         }
-        return asRefusal(view, ask, about, to, presses[0]!.change, error);
+        const stopped = at >= 0 && at < lead ? at : lead;
+        return asRefusal(view, ask, about, to, presses[stopped]!.change, error);
       }
     }
     // The value a rule looked up is kept beside its field for the next time;
@@ -746,35 +963,43 @@ export function createLinkChangeGateway(options: {
         ...(closed.has(one.relationId) && { closed: true as const }),
       });
     }
-    const first = presses[0]!.change.done!;
-    const sum = (of: (done: typeof first) => number) =>
-      presses.reduce((all, { change }) => all + of(change.done!), 0);
+    const sum = (
+      of: (done: NonNullable<LinkChange['done']>) => number,
+      some = presses,
+    ) => some.reduce((all, { change }) => all + of(change.done!), 0);
+    /** What the move itself did, with the places it left. */
+    const moves = presses.slice(0, lead + 1);
     return {
       kind: 'preview',
       about,
       to,
       changes: changes && { ...changes, leftOut: false },
       more: told === 'withheld' || told.unseen === true,
-      waits: first.waits,
-      agreed: first.agreed,
+      leaves: leaves.places,
+      trees: [
+        ...new Set([
+          ...leaves.trees,
+          ...[...takes.keys()].flatMap((id) => suggestedIn.get(id) ?? []),
+        ]),
+      ],
+      waits: sum((done) => done.waits, moves),
+      agreed: moves.some(({ change }) => change.done!.agreed),
       stops: sum((done) => done.stops),
-      papers: first.papers,
+      papers: sum((done) => done.papers, moves),
       suggested,
       stays: await staysOf(view, ask, seen, [
         ...takes.keys(),
         ...changed.map(({ fieldId }) => fieldId),
       ]),
-      opensFor: [...takes.keys()].filter((relationId) =>
-        roleReadsOfView(view).some((one) =>
-          JSON.stringify(one.own ?? null).includes(`"${relationId}"`),
-        ),
-      ),
+      ...linkOpens(view, [...takes.keys()]),
       followers: followers.flatMap((one) => one?.sentences ?? []),
-      billed: action.effect.asks?.includes('billed') ?? false,
+      billed: moves.some(({ action: { effect } }) =>
+        effect.asks?.includes('billed'),
+      ),
       confirmation: {
         token: mediation.issueOrdinaryGrant(view, action.operationId, {
           recordId: ask.recordId,
-          expectedRevision: record.revision,
+          expectedRevision: presses[lead]!.revision!,
           target,
         }),
         digest: sealLinkChange(
@@ -784,7 +1009,9 @@ export function createLinkChangeGateway(options: {
         ),
         revision: record.revision,
         follows: presses.map((_one, at) => followers[at]?.digest ?? ''),
-        takes: [...takes.keys()].slice(1),
+        takes: presses
+          .slice(lead + 1)
+          .map(({ action: { effect } }) => effect.relationId!),
       },
     };
   };
@@ -844,7 +1071,13 @@ export function createLinkChangeGateway(options: {
       if (ask.to === now) return { kind: 'refused', reason: 'already', about };
       await mediation.resolveConfirmationGrant(view, ask.token);
       const own = actions(view, ask.entityId);
-      const presses = [pressOf(action, ask.recordId, ask.to, false)];
+      const leaves = await leavesFor(view, ask, seen, to, false);
+      if ('refused' in leaves) return { kind: 'refused', reason: 'moved' };
+      const lead = leaves.presses.length;
+      const presses = [
+        ...leaves.presses,
+        pressOf(action, ask.recordId, ask.to, false),
+      ];
       // Those that were read; the seal says whom each of them named.
       if (ask.takes.length)
         for (const one of await suggestedWith(view, ask, seen)) {
@@ -854,7 +1087,8 @@ export function createLinkChangeGateway(options: {
           if (
             by &&
             ask.takes.includes(one.relationId) &&
-            (await mayPress(view, by.operationId, ask.company))
+            (await mayPress(view, by.operationId, ask.company)) &&
+            (await suggestedMove(view, ask, seen, one))
           )
             presses.push(pressOf(by, ask.recordId, one.to, false));
         }
@@ -882,9 +1116,12 @@ export function createLinkChangeGateway(options: {
             )
               throw new LinkChangeMoved();
           },
+          lead,
         );
       } catch (error) {
-        return asRefusal(view, ask, about, to, presses[0]!.change, error);
+        const at = presses.findIndex((one) => !one.through);
+        const stopped = at >= 0 && at < lead ? at : lead;
+        return asRefusal(view, ask, about, to, presses[stopped]!.change, error);
       }
       return { kind: 'changed', about, to };
     },
@@ -902,6 +1139,7 @@ export function createLinkChangeGateway(options: {
         if (!record) return null;
         for (const action of some)
           if (
+            !namesOthers(record, action.effect.relationId!) &&
             open(view, action, record) &&
             (await mayPress(view, action.operationId, ask.company))
           )

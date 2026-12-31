@@ -1,3 +1,4 @@
+import { boardDigest } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { addBoardViewRevision } from '../apply/board.js';
 import {
@@ -13,6 +14,10 @@ import { draftId, draftName, sameLabel } from './draft-ids.js';
 export const boardView = defineChangeKind({
   kind: 'addBoardViewRevision',
   upgrade: true,
+  takenOff: {
+    holds: 'nothing',
+    seal: (patch) => ({ ...patch, resultDigest: boardDigest(patch.body) }),
+  },
   boardRevision: true,
   refusal: {
     code: 'CUSTOMIZE_BOARD_CONFLICT',

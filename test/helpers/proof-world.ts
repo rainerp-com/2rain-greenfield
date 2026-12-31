@@ -30,6 +30,7 @@ import { outcome, previewPosting } from './billing-drafts-world.js';
 import { installableRelease } from './combined-business.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { N, ZONE, field, relation, type Json } from './proof-names.js';
+import { onTestClock, withTestClockAway } from './test-clock-away.js';
 import { composeSteps, type Step } from './three-in-one-setup.js';
 
 export * from './proof-names.js';
@@ -177,15 +178,12 @@ export async function openProofWorld(
       const before = kept.length;
       steps = [...kept, ...more];
       made = composedAsDrafted(steps);
-      // The clock is no table of a release, so it is put away meanwhile.
-      const { rows } = await pool.query<{ instant: Date }>(
-        'SELECT instant FROM public.booking_test_clock',
-      );
-      await pool.query('DROP TABLE public.booking_test_clock');
-      if (instead)
-        assert.equal((await opened.service.rollback()).status, 'rolledBack');
-      await save(made.drafts.slice(before));
-      await startClock(rows[0]!.instant);
+      const { drafts } = made;
+      await withTestClockAway(pool, async () => {
+        if (instead)
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+        await save(drafts.slice(before));
+      });
     };
     const startClock = async (instant: Date) => {
       await pool.query(
@@ -199,9 +197,7 @@ export async function openProofWorld(
 
     // The test clock: bookings, and the day a charge review reads.
     await startClock(new Date());
-    await pool.query(
-      'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
-    );
+    await onTestClock(pool);
     // Every read of "now" that a hire, its charge and its invoice share takes
     // the test's clock, so they agree on the day as they do on a real one.
     const NOW = '(SELECT instant FROM public.booking_test_clock)';

@@ -114,6 +114,9 @@ export interface BooksAct {
   /** What it makes, and the answer that names it: for whoever asks whether that
    * is in use by now. */
   readonly makes?: { readonly thing: 'account'; readonly by: string };
+  /** BOOKS-START-1: all books rest on what it sets, so the ledger is asked what
+   * would hold it there before anything that came after it goes. */
+  readonly holdsAll?: 'booksStart';
   /** BOOKS-START-1: it may stand in a ready-made set (`StepInSet`). */
   readonly inSet?: StepInSet;
 }
@@ -218,6 +221,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       day('expectedPrior', 'Current books start (empty the first time)', true),
     ],
     undo: 'Set another day, as long as nothing is recorded but openings that were taken back.',
+    holdsAll: 'booksStart',
     inSet: {
       once: true,
       // A set begins what is not there yet, so it expects no day.
@@ -228,7 +232,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
           'until something is booked that is not an opening which was taken back, and never once stock is kept in the books',
         answers: { date: { says: '' }, expectedPrior: { same: 'date' } },
         // Without accounts every issue from that day on would be refused.
-        keeps: ['putAccount'],
+        keeps: ['putAccount', 'putAccounts'],
       },
     },
   },

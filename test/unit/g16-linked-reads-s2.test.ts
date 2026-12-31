@@ -1104,7 +1104,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/last-paid-price.ts',
     // LINES-FOLLOW-1: whether a person made a line, yes or no; see below.
     'packages/postgres-provider/src/line-maker.ts',
-    // SMALL-GAPS-275: the highest number of a series that was written over.
+    // SMALL-GAPS-275: the highest number of a series that was written over;
+    // SHOP-PLAN-3: since when work is done; see below.
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
     // FIND-AND-NOTICE-1: when what a view goes by last changed; see below.
     'packages/postgres-provider/src/notice-read.ts',
@@ -1119,6 +1120,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
+    // RECORD-TREE-4: which record a link of a tree led to, and since when; see below.
+    'packages/postgres-provider/src/record-tree-stays-read.ts',
     // LINES-AT-ONCE-1: which record a request made, by its IDs only; see below.
     'packages/postgres-provider/src/record-with-lines.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
@@ -1186,6 +1189,23 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     withLines.match(/`SELECT [^`]*?FROM platform\.\w+/gu)?.length,
     3,
     'a record with its lines asks the database something new',
+  );
+  // RECORD-TREE-4: it returns the IDs that the links of a tree led to, chosen by
+  // a parameter, and the company a new record names; no other value. Who may see
+  // which of those records is asked of each afterwards.
+  assert.deepEqual(
+    source('record-tree-stays-read')
+      .match(
+        /\bd\.changes\b[^\n]*|c->>'fieldId' = [^\n]*|made->>'fieldId'[^\n]*/gu,
+      )
+      ?.map((line) => line.trim()),
+    [
+      'd.changes) made',
+      "made->>'fieldId' = 'legalEntityId')) AS company,",
+      'd.changes) c',
+      "c->>'fieldId' = ANY($5::text[])",
+    ],
+    'where a record was reads a change document’s values elsewhere',
   );
   // PAPER-NAMES-1: it returns old values, of the fields given to it and no
   // other, and is given only fields and links the person may read now.
@@ -1307,9 +1327,16 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     [['d.changes) c'], ["c->>'fieldId' = $8"]],
     'Late reads a change document’s values elsewhere',
   );
+  // CALENDAR-SET-1: the moment stands apart, for its day goes by the calendar of
+  // that moment.
   assert.match(
     late,
-    /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
+    /const began =\n\s+'CASE WHEN moved\.state = \$5 THEN moved\.at WHEN moved\.at IS NULL AND \$9 THEN made\.at END';/u,
+    'the moment a stage began is something else than a moment',
+  );
+  assert.match(
+    late,
+    /`SELECT asked\.id,\n\s+to_char\(\(\(\$\{began\}\) AT TIME ZONE \$\{its\.zone\} - \$\{its\.boundary\}\)::date, 'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
     'Late returns something of a change document but a day',
   );
   // FIND-AND-NOTICE-1: it asks whether a field the view goes by was changed, of
@@ -1632,18 +1659,59 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // SMALL-GAPS-275: the next number of a series looks at one field, the number
   // itself, chosen by a parameter, in documents that made a move, and answers
   // with the highest one of each company. Its caller gives the next one.
+  // SHOP-PLAN-3: the plan compares the one field that is the stage, chosen by a
+  // parameter, and answers with the ID of done work and the moment it was done.
   const series = source('module-runtime-interpreter');
-  assert.equal(series.match(/trust_business_change_documents/gu)?.length, 1);
+  assert.equal(series.match(/trust_business_change_documents/gu)?.length, 4);
   assert.deepEqual(
     [
       series.match(/\bd\.changes\b[^\n]*/gu),
       series.match(/\b[cm]->>'fieldId'[^\n]*/gu),
     ],
     [
-      ['d.changes) c', 'd.changes) m'],
-      ["c->>'fieldId' = $5", "m->>'fieldId' = $6)"],
+      ['d.changes) c', 'd.changes) m', 'd.changes) c', 'd.changes) c'],
+      [
+        "c->>'fieldId' = $5",
+        "m->>'fieldId' = $6)",
+        "c->>'fieldId' = $6",
+        "c->>'fieldId' = $5",
+      ],
     ],
-    'the next number reads a change document’s values elsewhere',
+    'the next number or the plan reads a change document’s values elsewhere',
+  );
+  assert.deepEqual(
+    series.match(/\bc#>>'\{(?:old|new)State,value\}'[^\n]*/gu),
+    [
+      // The next number, as above.
+      "c#>>'{oldState,value}'), (c#>>'{newState,value}')) v(text)",
+      "c#>>'{newState,value}' = ANY($7::text[])) IS TRUE",
+      "c#>>'{oldState,value}' = ANY($7::text[])) IS NOT TRUE`,",
+      "c#>>'{newState,value}' = ANY($6::text[])) IS TRUE",
+      "c#>>'{oldState,value}' IS NOT NULL",
+      "c#>>'{oldState,value}' = ANY($6::text[])) IS NOT TRUE",
+    ],
+    'the plan does more with a stage than compare it',
+  );
+  assert.equal(
+    series.match(/auditFieldId\(derivedStateFieldId\(/gu)?.length,
+    2,
+    'the plan asks the history for another field than the stage',
+  );
+  assert.match(
+    series,
+    /`SELECT DISTINCT d\.record_id AS id\n\s+FROM platform\.trust_business_change_documents d/u,
+    'what still stands returns something of a change document but an ID',
+  );
+  assert.match(
+    series,
+    /`SELECT asked\.id, ceil\(extract\(epoch FROM coalesce\(moved\.at, made\.at\)\)\)::text AS since\n\s+FROM unnest/u,
+    'since when work is done returns something but a moment',
+  );
+  assert.equal(
+    series.match(
+      /`?SELECT d\.recorded_at AS at\n\s+FROM platform\.trust_business_change_documents d/gu,
+    )?.length,
+    2,
   );
   assert.match(
     series,

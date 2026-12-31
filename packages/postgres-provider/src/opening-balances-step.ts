@@ -29,8 +29,20 @@ import {
   said,
 } from './journal-post-step.js';
 import { insidePress, withRecordRead } from './record-writer-transaction.js';
+import {
+  add as added,
+  equal,
+  toDecimalString,
+  ZERO,
+  type ExactDecimal,
+} from '../../runtime/src/import-profile/plan.js';
+import {
+  negated,
+  parseStoredNumber,
+} from '../../runtime/src/import-profile/exact-decimal.js';
 import type {
   StepEngine,
+  StepHeldAgainst,
   StepPart,
   StepRefused,
   StepThing,
@@ -292,6 +304,14 @@ export const laterRest = (months: readonly string[]) =>
   `${inWords(months)} ${months.length === 1 ? 'stands' : 'stand'} on the months before. Take ${months.length === 1 ? 'it' : 'them'} back first: old books go back last month first.`;
 export const NOT_STARTED =
   'The books of this company have not started yet. Set the day they start on the company page first.';
+/** What a list that is booked on the day before the books start rests on. */
+export const dayBefore = (day: string | null) =>
+  day === null
+    ? null
+    : {
+        rows: [{ label: 'Booked on', value: repeatDayWords(day) }],
+        moved: 'The books start on another day than was agreed.',
+      };
 const notOver = (day: string) =>
   `The balances are those of ${day}, the day before the books start, and that day is not over yet.`;
 const elsewhere = (account: string) =>
@@ -417,12 +437,15 @@ export function openingPresses(options: Acting) {
         `The books are closed through ${found.closedThrough ?? day}, so the balances of ${day} stay. Ask who may to open that month again.`,
       );
     if (refusal === 'months')
-      return refusedAs(
-        'refused',
-        found.old
-          ? laterRest(found.months)
-          : `Old books stand on these balances: ${monthList(found.months).join(', ')}. Take the old books by month back first.`,
-      );
+      return {
+        ...refusedAs(
+          'refused',
+          found.old
+            ? laterRest(found.months)
+            : `Old books stand on these balances: ${monthList(found.months).join(', ')}. Take the old books by month back first.`,
+        ),
+        named: 'months',
+      };
     if (refusal === 'matched')
       return refusedAs(
         'refused',
@@ -458,16 +481,61 @@ export function openingPresses(options: Acting) {
     };
   }
 
-  return { actsOf, invoke, ask, movingIn, review, press, back };
+  /** Of a list as a whole: the day it rests on, and what keeps it. */
+  const whole = {
+    async notBeside(
+      view: RequestRuntimeView,
+      thing: StepThing,
+      currencies: readonly string[],
+    ) {
+      const acts = actsOf(view, thing);
+      const home = acts && (await movingIn(view, thing, acts.post))?.home;
+      const other = currencies.find((one) => one && home && one !== home);
+      return other ? notHome(other, home!) : null;
+    },
+    async restsOn(view: RequestRuntimeView, thing: StepThing) {
+      const acts = actsOf(view, thing);
+      const now = acts && (await movingIn(view, thing, acts.post));
+      return dayBefore(now?.booksStart ? now.day : null);
+    },
+    async stays(
+      view: RequestRuntimeView,
+      thing: StepThing,
+      own: readonly string[],
+      going: ReadonlySet<string>,
+    ) {
+      const acts = actsOf(view, thing);
+      if (!acts) return 'Nobody can say whether it can go.';
+      const months = (await movingIn(view, thing, acts.post))?.months ?? [];
+      const said = new Set<string>();
+      for (const recordId of own) {
+        const now = await back(view, { ...thing, recordId }, acts.post);
+        if (now.kind !== 'refused' || now.reason === 'already') continue;
+        // What rests on it and goes before it is no reason.
+        const left =
+          now.named === 'months'
+            ? months.filter(
+                ({ recordId: one }) => !going.has(one) && !own.includes(one),
+              )
+            : null;
+        if (left && !left.length) continue;
+        said.add(now.sentence ?? 'It cannot be taken back now.');
+      }
+      return said.size ? [...said].join(' ') : null;
+    },
+  };
+
+  return { actsOf, invoke, ask, movingIn, review, press, back, whole };
 }
 
 export function openingBalancesEngine(options: Acting): StepEngine {
   const { pool, operationGateway } = options;
-  const { actsOf, invoke, movingIn, review, press, back } =
+  const { actsOf, invoke, movingIn, review, press, back, whole } =
     openingPresses(options);
   type View = Parameters<typeof operationGateway.invoke>[0];
 
   return Object.freeze({
+    ...whole,
     kind: 'openBooks',
     async may(view, thing) {
       const acts = actsOf(view, thing);
@@ -573,6 +641,12 @@ export function openingBalancesEngine(options: Acting): StepEngine {
       const now = acts && (await movingIn(view, thing, acts.post));
       return now ? wordsOf(now, words) : [];
     },
+    async against(view, thing, list) {
+      const acts = actsOf(view, thing);
+      const now =
+        acts && (await movingIn(view, thing, acts.post, list.currency));
+      return now?.booksStart ? heldAgainst(now, list) : null;
+    },
   } satisfies StepEngine);
 }
 
@@ -637,6 +711,59 @@ function partsOf(found: Opening): StepPart[] {
       ],
     },
   ];
+}
+
+/** A list of balances before the papers that come before it are in: each account
+ * of papers and stock has to hold what the list says once they are. The ledger
+ * compares the same again when it is booked (`ledger_opening_plan`). */
+export function heldAgainst(
+  now: MovingIn,
+  { currency, rows, coming }: Parameters<NonNullable<StepEngine['against']>>[2],
+): StepHeldAgainst {
+  const sum = (all: readonly string[]) =>
+    all.reduce(
+      (to, one) => added(to, parseStoredNumber(one) ?? ZERO),
+      ZERO as ExactDecimal,
+    );
+  const active = now.accounts.filter(({ active: on }) => on);
+  const only = (kind: string) => {
+    const all = active.filter((one) => one.kind === kind);
+    return all.length === 1 ? all[0]! : null;
+  };
+  const stood = new Map(now.stood.map(({ code, amount }) => [code, amount]));
+  const problems: string[] = [];
+  const unnamed: StepHeldAgainst['unnamed'][number][] = [];
+  for (const one of active) {
+    if (one.holder !== 'papers' && one.holder !== 'stock') continue;
+    const comes = coming.filter(
+      (each) => each.accountKind === one.kind && each.currency === currency,
+    );
+    // Which of several accounts takes them only the ledger says.
+    if (comes.length && only(one.kind) !== one) continue;
+    const here = sum([
+      stood.get(one.code) ?? '0',
+      ...comes.map(({ amount }) => amount),
+    ]);
+    const own = rows.filter(({ of }) => of === one.code);
+    const listed = sum(own.map(({ amount }) => amount));
+    if (equal(here, listed)) continue;
+    const places = (value: ExactDecimal) => plain(toDecimalString(value), 2);
+    const says = differs(
+      {
+        account: one.code,
+        label: one.label,
+        holder: one.holder,
+        given: own.length > 0,
+        listed: places(listed),
+        here: places(here),
+        differs: places(added(listed, negated(here))),
+      },
+      currency,
+    );
+    if (own.length) problems.push(says);
+    else unnamed.push({ of: one.code, amount: places(here), says });
+  }
+  return { problems, unnamed, rest: only('opening_balance')?.code ?? null };
 }
 
 /** The accounts of a list that this company cannot take under their own number:

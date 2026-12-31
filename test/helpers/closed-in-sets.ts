@@ -26,7 +26,7 @@ const holding = (kind: string, field: string, part: Part): object => {
     return { kind, choices: { stock: {}, ...part } };
   if (kind === 'declareOpenItem') return { kind, creditsLines: part };
   // Said of the kind itself, and nowhere further down.
-  if (field === 'billPrice') return { kind, ...part };
+  if (field === 'billPrice' || field === 'refused') return { kind, ...part };
   return { kind, target: part };
 };
 const SHAPED = ['guardMove', 'addDocumentField', 'addBookingSlotTasks'];

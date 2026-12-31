@@ -1,4 +1,4 @@
-// postgres-suite: postgres-922 (estimate 200 s)
+// postgres-suite: postgres-795 (estimate 159 s)
 /**
  * UPGRADE-REPAIR-1 (owner, 30 December 2026: "Yes, allow it"): somebody who runs
  * a company alone takes a new version of ours that carries the company's own
@@ -17,16 +17,21 @@ import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { openStaffDraftingService } from '../../apps/api/src/staff-drafting.js';
 import { bootstrapStaff, scoped } from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
+import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
+import { upgradeIdOf } from '../../packages/postgres-provider/src/customization-service.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { ITEM, shippedVersion, withOurs } from '../helpers/shipped-version.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
 import { ownerSession, transport } from '../helpers/staff-preview-client.js';
+import { leaves } from '../helpers/answered-chain.js';
 import { plantTwin } from '../helpers/planted-upgrade.js';
 import { pending } from '../helpers/staff-passkey-review.js';
 import {
@@ -93,7 +98,11 @@ test('a sole owner takes a new version that carries the changes of the company, 
       );
 
       // A server of ours starts with a newer version, and the worker puts it up.
-      const ship = async (names: readonly string[], before: unknown) => {
+      const ship = async (
+        names: readonly string[],
+        before: unknown,
+        answered = false,
+      ) => {
         const next = shippedVersion(
           withOurs(
             names.map((label) => ({ label })),
@@ -124,6 +133,45 @@ test('a sole owner takes a new version that carries the changes of the company, 
           compiled: next.envelope,
           acknowledgement: next.acknowledgement,
         };
+        // One that was answered before the company had staff accounts is not
+        // put up for a decision: the yes to it would be refused.
+        if (answered) {
+          const was = (
+            await pool.query<{ payload: Buffer }>(
+              'SELECT payload FROM platform.customization_upgrades WHERE upgrade_id=$1',
+              [drafted.upgradeId],
+            )
+          ).rows[0]!.payload;
+          const bytes = Buffer.from(
+            canonicalize({
+              ...(JSON.parse(was.toString('utf8')) as object),
+              answers: [leaves({ patchId: changes[0]!, member: 0 })],
+            }),
+          );
+          const becomes = (payload: Buffer, from: string, to: string) =>
+            replica(
+              (client) =>
+                client.query(
+                  `UPDATE platform.customization_upgrades SET upgrade_id=$3, payload=$2, payload_digest=encode(sha256($2),'hex')
+                    WHERE upgrade_id=$1`,
+                  [from, payload, to],
+                ),
+              'COMMIT',
+            );
+          await becomes(bytes, drafted.upgradeId, upgradeIdOf(bytes));
+          const none: { status: string }[] = [];
+          await review.activations({
+            release,
+            staging: new Map(),
+            staged: none,
+          });
+          assert.deepEqual(
+            none,
+            [],
+            'a version that nobody may approve is put up for a decision',
+          );
+          await becomes(was, upgradeIdOf(bytes), drafted.upgradeId);
+        }
         const staged: { status: string; preparationId?: MintedUuid }[] = [];
         await review.activations({ release, staging: new Map(), staged });
         const preparation = staged[0]?.preparationId;
@@ -133,6 +181,46 @@ test('a sole owner takes a new version that carries the changes of the company, 
       const { drafted, release, preparation } = await ship(
         ['Dock note'],
         readCompiledRelease('apps/web/release/app.compiled'),
+        true,
+      );
+      // Answering a new version is not open in the real sign-in, by no way in:
+      // the row itself is refused, in the very place of one that stands there.
+      const withAnswers = (answers: readonly number[]) =>
+        `UPDATE platform.customization_upgrades u SET payload=n.payload, payload_digest=encode(sha256(n.payload),'hex')
+           FROM (SELECT upgrade_id, convert_to((convert_from(payload,'UTF8')::jsonb||'{"answers":[${answers.map((one) => `{"answer":${String(one)}}`).join()}]}')::text,'UTF8') AS payload
+             FROM platform.customization_upgrades) n WHERE n.upgrade_id=u.upgrade_id AND u.upgrade_id=$1`;
+      const written = (
+        upgradeId: string,
+        answers: readonly number[],
+        live?: { readonly upgradeId: string; readonly answers: number[] },
+      ) =>
+        replica(async (client) => {
+          if (live)
+            await client.query(withAnswers(live.answers), [live.upgradeId]);
+          await client.query(withAnswers(answers), [upgradeId]);
+          await client.query(
+            `CREATE TEMP TABLE answered ON COMMIT DROP AS
+               SELECT * FROM platform.customization_upgrades WHERE upgrade_id='${upgradeId}'`,
+          );
+          await client.query(
+            'DELETE FROM platform.customization_upgrades WHERE upgrade_id=$1',
+            [upgradeId],
+          );
+          await client.query('SET LOCAL session_replication_role = origin');
+          return client
+            .query(
+              'INSERT INTO platform.customization_upgrades SELECT * FROM answered',
+            )
+            .then(
+              () => 'written',
+              (error: Error) => error.message,
+            );
+        });
+      assert.equal(await written(drafted.upgradeId, []), 'written');
+      assert.equal(
+        await written(drafted.upgradeId, [1]),
+        'upgrade.answersClosed',
+        'an answered upgrade was written in the real sign-in',
       );
       // She reads the notice, and then the review on Decisions.
       const app = await ownerSession(f);
@@ -485,12 +573,12 @@ test('a sole owner takes a new version that carries the changes of the company, 
         ),
       );
       // The row itself asks once more what the review and the verifier asked.
-      const again = (sql?: string) =>
+      const again = (sql?: string, of = changes[1]) =>
         replica(async (client) => {
           await client.query(
-            'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval',
+            'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval, ENABLE ALWAYS TRIGGER upgrade_answers_closed',
           );
-          if (sql) await client.query(sql, [changes[1]]);
+          if (sql) await client.query(sql, [of]);
           return client
             .query<{ own: { proof?: string } | null }>(
               `INSERT INTO platform.release_approvals
@@ -522,6 +610,12 @@ test('a sole owner takes a new version that carries the changes of the company, 
         ALONE,
         'the approval row did not ask whether the upgrade replays the live design',
       );
+      // One that was answered before the company had staff accounts.
+      assert.equal(
+        await again(withAnswers([1]), drafted.upgradeId),
+        'upgrade.answersClosed',
+        'an answered upgrade was approved in the real sign-in',
+      );
       assert.equal(await stands(), 'approved');
       assert.deepEqual(
         (await review.activations({ release, staging: new Map() })).map(
@@ -537,8 +631,66 @@ test('a sole owner takes a new version that carries the changes of the company, 
         /<h2>Approved by one person alone<\/h2><ul><li data-own-approval><strong>New version of the application<\/strong>: approved on [^<]* by the only person who could approve it then/u,
       );
 
-      // And the version after it, on top of a new version she approved herself.
+      // A change of her own in between, made on the new version and approved by
+      // her alone as well.
+      const live = await readVerifiedServing(review.runtime, person);
+      assert.ok(live);
+      const on = {
+        pointerId: live.pointerId,
+        releaseId: live.releaseId,
+        fence: live.fence,
+      };
+      const own = await at.drafting.draftStaffPreview(
+        note('Rack note'),
+        person,
+        on,
+      );
+      assert.ok(own.status === 'drafted', JSON.stringify(own).slice(0, 900));
+      await at.drafting.requestStaffReview(own.patchId, person, on);
+      const worker = await openStaffPublisher(
+        review.databaseUrl('postgres'),
+        realm,
+        review.verifier,
+        release,
+      );
+      review.onClose(async () => {
+        await worker.close();
+      });
+      assert.deepEqual(
+        (await worker.publisher.prepareRequestedReviews()).map(
+          ({ status }) => status,
+        ),
+        ['PREPARED'],
+      );
+      const { rows: sent } = await pool.query<{ preparation_id: MintedUuid }>(
+        'SELECT preparation_id FROM platform.staff_customize_review_requests WHERE patch_id=$1',
+        [own.patchId],
+      );
+      assert.deepEqual(
+        await verify(await press(choiceOf(sent[0]!.preparation_id))),
+        ['recorded'],
+      );
+      assert.deepEqual(
+        (await review.activations({ release, staging: new Map() })).map(
+          ({ status }) => status,
+        ),
+        ['SWAPPED_VERIFIED'],
+      );
+
+      // And the version after it, on top of a new version she approved herself
+      // and of that change.
       const after = await ship(['Dock note', 'Gate note'], release.compiled);
+      // Answers that are live already go along with it, and no others.
+      const answeredLive = { upgradeId: drafted.upgradeId, answers: [1] };
+      assert.equal(
+        await written(after.drafted.upgradeId, [1], answeredLive),
+        'written',
+        'a company with old answers cannot take another version',
+      );
+      assert.equal(
+        await written(after.drafted.upgradeId, [1, 2], answeredLive),
+        'upgrade.answersClosed',
+      );
       const last = choiceOf(after.preparation);
       assert.deepEqual(await asOwner(last), offered);
       assert.deepEqual(await verify(await press(last)), ['recorded']);

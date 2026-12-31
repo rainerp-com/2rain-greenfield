@@ -13,6 +13,8 @@ import {
   LayoutTextSchema,
   layoutDigest,
   defaultPartId,
+  COMES_BACK,
+  comesBack,
   defaultPartsFor,
   MAX_PAGE_MEMBERS,
   PAGE_MEMBER,
@@ -616,6 +618,8 @@ export interface LayoutReplay {
   sourceContracts: Map<string, Record<string, unknown>>;
   findings: LayoutReplayFinding[];
   externalFailures?: ReadonlyMap<string, EditLocation>;
+  /** UPGRADE-REPAIR-1: the edits that were answered with "leave it out". */
+  leftOut?: ReadonlySet<number>;
   blocked: { editIndex: number; blockedBy: number | EditLocation }[];
 }
 
@@ -884,6 +888,11 @@ export function applyLayoutRevision(
           contracts,
         );
         applyEdit(original, edit, false);
+        if (replay.leftOut?.has(editIndex)) {
+          if (edit.kind === 'createSection' || edit.kind === 'placePart')
+            failed.set(edit.id, editIndex);
+          continue;
+        }
         const waits = edit.kind === 'showWhen' ? waitRule(edit) : null;
         const asked = waits && showWhenAnswers(waits);
         if (asked && !conflict && !locate(body, asked.on)) {
@@ -990,6 +999,7 @@ const FORM_WORDS: Readonly<Record<SourceFormKind, string>> = {
   talk: 'as a talk',
   standing: 'by where it stands',
   ticks: 'to tick off',
+  tree: 'as a tree',
 };
 const PART_ACTIONS = ['addPart', 'changePart', 'removePart'];
 
@@ -1293,6 +1303,8 @@ export function layoutCommand(
         standing.entries.some(({ source }) => source === sourceId),
     )?.stays;
     if (stays) throw new Error(stays);
+    if (command.action === 'removePart' && comesBack(b, member))
+      throw new Error(COMES_BACK);
     return draft(
       command.action === 'removePart'
         ? {
@@ -1407,7 +1419,7 @@ export function partInWords(part: RecordPart, definition: unknown): string {
       ({ columnId, label }) =>
         label ?? columns.get(columnId) ?? 'a column no longer known',
     );
-    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : entry.show === 'figures' ? 'figures' : { talk: 'a talk', standing: 'a list of where each stands, with Stop', ticks: 'a list to tick off' }[entry.show]}: ${named.join(', ')}${entry.ways ? `, ${entry.ways.length ? `with the links ${entry.ways.map(({ wayId, label }) => `“${label ?? ways.get(wayId) ?? 'a link no longer known'}”`).join(', ')}` : 'without its links'}` : ''}`;
+    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : entry.show === 'figures' ? 'figures' : { talk: 'a talk', standing: 'a list of where each stands, with Stop', ticks: 'a list to tick off', tree: 'a tree to open and close' }[entry.show]}: ${named.join(', ')}${entry.ways ? `, ${entry.ways.length ? `with the links ${entry.ways.map(({ wayId, label }) => `“${label ?? ways.get(wayId) ?? 'a link no longer known'}”`).join(', ')}` : 'without its links'}` : ''}`;
   });
   return `${part.label.text} (what the system knows: ${shown.join('; ')}${part.when ? `; only while ${conditionWords(part.when.where, values(part))}` : ''})`;
 }
@@ -1461,4 +1473,50 @@ function readWords(definition: unknown) {
       return partValues(definition, typeOfField.get(first ?? '') ?? '');
     },
   };
+}
+
+/** UPGRADE-REPAIR-1: what one edit is about, by the words on the page. */
+export function editInWords(edit: unknown, designs: readonly unknown[]) {
+  const { kind, id, label } = edit as {
+    readonly kind: Edit['kind'];
+    readonly id: string;
+    readonly label?: { readonly text: string };
+  };
+  const found = (value: unknown): string | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const one = value as {
+      readonly id?: unknown;
+      readonly fieldId?: unknown;
+      readonly label?: string | { readonly text?: string };
+    };
+    if (one.id === id || one.fieldId === id) {
+      const text = typeof one.label === 'string' ? one.label : one.label?.text;
+      if (text) return text;
+    }
+    for (const child of Object.values(value)) {
+      const text = found(child);
+      if (text) return text;
+    }
+    return undefined;
+  };
+  const name =
+    label?.text ??
+    designs.reduce<string | undefined>(
+      (text, one) => text ?? found(one),
+      undefined,
+    ) ??
+    '';
+  const of = name ? `“${name}”` : 'a part of it';
+  switch (kind) {
+    case 'createSection':
+      return `the section ${of}`;
+    case 'rename':
+      return `the name ${of}`;
+    case 'move':
+      return `the place of ${of}`;
+    case 'showWhen':
+      return `when ${of} is shown`;
+    default:
+      return 'what stands on the page';
+  }
 }

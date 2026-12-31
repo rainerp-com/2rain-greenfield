@@ -1,4 +1,4 @@
-// postgres-suite: postgres-863 (estimate 50 s)
+// postgres-suite: postgres-244 (estimate 46 s)
 /**
  * BOOKS-READ-1: a view of a list gives the assistant the rows its page shows, also
  * where it goes by what is open, by a day before today or by a figure. Never more

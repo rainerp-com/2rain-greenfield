@@ -1,4 +1,4 @@
-/** BOOKS-START-1: what the database refuses of a ready-made set (0408), in words:
+/** BOOKS-START-1: what the database refuses of a ready-made set (0414), in words:
  * for its own page, and for any other place such a refusal comes to. */
 const SENTENCES: Readonly<Record<string, string>> = {
   'readySet.changed':
@@ -14,6 +14,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'What was answered, agreed to and done is kept as it was. Nothing was changed.',
   'readySet.stopped':
     'This step was not done. Read the set again: it says why it stopped.',
+  'readySet.listUnderWay':
+    'A list of this is still coming in, or going back. Press “Go on” until it is over, or stop it on its own page; then go on with this. If somebody else began that list, they stop it, or an owner of the business does. Nothing was done.',
   'readySet.tooLong': 'These answers are too long to be kept.',
 };
 

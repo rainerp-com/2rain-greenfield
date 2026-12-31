@@ -8,6 +8,8 @@ import type { KindShortPanel } from '../../../../packages/canonical-model/src/ki
 import type { TaxReasons } from '../../../../packages/canonical-model/src/tax-answer-words.js';
 import type { LimitNames } from '../../../../packages/operations-agent/src/limit-words.js';
 import type { AiLimit } from '../../../../packages/operations-agent/src/run-rights.js';
+import type { LinkChangeGateway } from '../../../../packages/postgres-provider/src/link-change-gateway.js';
+import type { RecordTreeLevels } from '../../../../packages/postgres-provider/src/record-tree-level.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { RecordStaysGateway } from '../../../../packages/postgres-provider/src/record-tree-stays-read.js';
 import type { PriceOfTimeGateway } from './price-of-time.js';
@@ -23,7 +25,7 @@ import type { StockNumberTrace } from '../../../../packages/postgres-provider/sr
 import type { StockTrackingScreens } from '../../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import type { UnbilledLinesGateway } from '../bill-stage-words.js';
 import type { BookedStockGateway } from '../booked-stock.js';
-import type { DailyStockShown } from '../daily-stock.js';
+import type { DailyStockGateway } from '../daily-stock.js';
 import type { DuePageGateway } from '../due-again.js';
 import type { JournalReversalsGateway } from '../journal-reversal.js';
 import type {
@@ -84,12 +86,12 @@ interface EngineReads {
       recordIds: readonly string[],
     ) => Promise<ReadonlyMap<string, { readonly long: string }>>;
   };
-  readonly dailyStock: {
-    shown(view: never): Promise<DailyStockShown>;
-  };
+  readonly dailyStock: Pick<DailyStockGateway, 'page' | 'sheet' | 'shown'>;
   readonly dueAgain: DuePageGateway;
   readonly recordChanges: RecordChangesGateway;
   readonly recordStays: RecordStaysGateway;
+  readonly recordTrees: RecordTreeLevels;
+  readonly linkChanges: Pick<LinkChangeGateway, 'may'>;
   readonly recordCodes: Pick<RecordCodesGateway, 'codesOf'>;
   readonly fileImport: RecordFileImportGateway;
   readonly linkedFigures: LinkedFiguresGateway;

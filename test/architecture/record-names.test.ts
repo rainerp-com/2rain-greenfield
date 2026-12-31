@@ -35,6 +35,8 @@ const ADMITTED: readonly {
       // Lists over records (SOURCES-MORE-1): `typedRecords` puts whose they are
       // into every statement, and asks each type's own read before it.
       'approval-read.ts': 1,
+      // The record it was asked on, the same way (ASKED-SHORT-1).
+      'asked-short-read.ts': 1,
       // The accounts this program proposes; no record of anybody.
       'books-start-read.ts': 1,
       'currency-read.ts': 1,
@@ -75,6 +77,8 @@ const ADMITTED: readonly {
   {
     why: 'The record the person acts on, its own lines, or a list no role can be cut from.',
     files: {
+      // GOODS-ODD-1: only that the record itself is cancelled, once it was opened.
+      'goods-odd-action.ts': 1,
       'line-item-later.ts': 1,
       'lines-moved.ts': 1,
       // The payment that is taken back, and the papers it comes off: told only to
@@ -92,6 +96,8 @@ const ADMITTED: readonly {
   {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
+      // The accounts this program proposes for a place, the same for everybody.
+      'books-start-read.ts': 1,
       'document-attachments.ts': 1,
       'mail-files.ts': 1,
       // The names of the person's own companies, told only where they passed.

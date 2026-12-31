@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 10 s)
+// postgres-suite: postgres-164 (estimate 7 s)
 /**
  * OUTSIDE-1-A5, the database alone: a part of a change that is closed when it
  * comes by itself is closed inside a set as well, also where everything that can
@@ -77,6 +77,30 @@ test('the database closes inside a set what it closes alone', async (t) => {
           [...Object.keys(OPEN_IN_A_SET), ...Object.keys(OPENS_BY_NAME)].sort(),
           'the database admits a set with a part that is closed alone',
         );
+      });
+
+      await t.test('what passes down a tree, alone and in a set', async () => {
+        // RECORD-TREE-6: also where the kind it is a part of is open.
+        const reads = {
+          kind: 'declareRoleReads',
+          roleKey: 'warden',
+          entity: 'x',
+          hiddenFields: [],
+          ownBy: 'y',
+        };
+        const passing = { ...reads, ownUnder: 'z' };
+        for (const [change, said] of [
+          [reads, true],
+          [passing, false],
+          [{ kind: 'changeSet', patches: [reads] }, true],
+          [{ kind: 'changeSet', patches: [reads, passing] }, false],
+        ] as const)
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            assert.equal(
+              await admitted(change, channel),
+              said,
+              `${channel} ${JSON.stringify(change)}`,
+            );
       });
 
       await t.test(
@@ -160,6 +184,37 @@ test('the database closes inside a set what it closes alone', async (t) => {
           { kind: 'files', button: 'x', files: [] },
         ])
           assert.equal(await said(target), true, 'files alone are let through');
+      });
+
+      await t.test('TIME-PRICE-1: each of its choices, in a set', async () => {
+        const field = { kind: 'addField', entity: 'x', label: 'Note' };
+        const plan = (more: object, bindings: object = {}) => ({
+          kind: 'addRatePlanVersion',
+          ratePlan: { components: [{ kind: 'time', ...more }], bindings },
+        });
+        const ends = { serviceEnds: { kind: 'allBack' } };
+        const bill = (rules: object) => ({
+          kind: 'declareDocumentGeneration',
+          target: { kind: 'rules', button: 'b', rules },
+        });
+        const set = (patch: object) => ({
+          kind: 'changeSet',
+          patches: [field, patch],
+        });
+        assert.equal(await admitted(set(plan({}))), true);
+        assert.equal(await admitted(set({ kind: 'bindRatePlan' })), true);
+        for (const [part, patch] of Object.entries({
+          blockHours: plan({ blockHours: 4 }),
+          'serviceEnds of a plan': plan({}, ends),
+          'serviceEnds of its binding': { kind: 'bindRatePlan', ...ends },
+          workedOut: bill({ workedOut: [{}] }),
+        }))
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            assert.equal(
+              await admitted(set(patch), channel),
+              false,
+              `a set is admitted with ${part}`,
+            );
       });
     } finally {
       client.release();

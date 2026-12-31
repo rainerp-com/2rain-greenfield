@@ -1,4 +1,4 @@
-// postgres-suite: postgres-935 (estimate 180 s)
+// postgres-suite: postgres-605 (estimate 132 s)
 /**
  * RECORD-TREE-1 on PostgreSQL: links a company chose make a tree, and whoever
  * writes, a record never stands inside itself, nor in two places, nor too deep.
@@ -175,8 +175,10 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
           const b = await w.add('nook', 'B', { in_nook: a });
           const c = await w.add('nook', 'C', { in_nook: b });
           const trinket = await w.add('trinket', 'T', { in_nook: c });
-          // Out of the cabin first: a record has one place at a time.
-          assert.match(await refusalOf(w.put('nook', a, 'in_nook', c)), TWO);
+          // RECORD-TREE-3: one yes leaves the cabin and goes into the nook, or
+          // does neither: the place is under it, so it stays in the cabin.
+          assert.match(await refusalOf(w.put('nook', a, 'in_nook', c)), LOOP);
+          assert.equal(await w.place('nook', a), cabin.recordId);
           await w.move('nook', a, 'in_cabin', null);
           for (const inside of [b, c]) {
             const said = await refusalOf(w.put('nook', a, 'in_nook', inside));

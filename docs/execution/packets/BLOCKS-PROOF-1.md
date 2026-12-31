@@ -36,7 +36,7 @@ Even the everyday kinds are opened for a customer by the installer, one by one. 
 - **The same, for (c), (d) and (e):** booking tasks, stages that stop a booking, booking only when agreed, steps on other records; with it (c) corrections of a booking and calling off, (d) and (e) lines that leave the stock and taking back what an action did, (d) invoices from lines.
 
 ## What cannot be set up: the words of today, and the smallest general addition
-1. (a) An item names the item it needs: "A link on Item is optional and points to a record type you built." **A built-in type may link to itself.**
+1. (a) An item names the item it needs: "A link on Item is optional and points to a record type you built." **A built-in type may link to itself.** (Cured by RECORD-TREE-3, batch 304.)
 2. (a) The other line required at Save: approved, then ends going live, "required relation arrangement cycle". **The check before going live tries a required link to its own type with one step.**
 3. (a) Both lines on one order: "These links of Things do not lead to records of one type, so they cannot be compared." A line can name a line of another order. **The rule "links agree" takes the line's own record.**
 4. (a) Count lines without a link: "No field … to filter on." **A total's condition takes "link is empty".**

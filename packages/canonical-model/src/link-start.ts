@@ -11,6 +11,7 @@
  * closed: a place nobody has ruled on closes the link. It is asked of every
  * change of the design, whichever came last.
  */
+import { recordTreesOf } from './record-tree.js';
 import type { StartingValueDeclaration } from './starting-value-schema.js';
 
 type Json = Readonly<Record<string, unknown>>;
@@ -157,6 +158,17 @@ export function linkIsMoreThanAName(
     if (!LINK_ONLY_A_NAME.some((one) => one.test(path)))
       return 'another part of the application works by it';
   }
+  // RECORD-TREE-6: a link of a tree in which what is a role's own passes down.
+  if (
+    recordTreesOf(definition).some(
+      ({ treeId, links }) =>
+        links.includes(relationId) &&
+        rowsOf(definition, 'roleReads').some(
+          ({ ownTreeId }) => ownTreeId === treeId,
+        ),
+    )
+  )
+    return 'it decides whose records a role sees';
   const below = new Set([...asked, relationId]);
   for (const to of copiedInto(definition, relationId))
     if (!below.has(to)) {

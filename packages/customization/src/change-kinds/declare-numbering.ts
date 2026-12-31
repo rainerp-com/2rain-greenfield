@@ -51,6 +51,10 @@ const NumberingDraft = NumberingPatch.omit({
 export const numberingKind = defineChangeKind({
   kind: 'declareNumbering',
   upgrade: true,
+  takenOff: {
+    holds: ['check'],
+    fills: ({ numberField }) => (numberField ? [numberField] : []),
+  },
   refusal: {
     code: 'CUSTOMIZE_NUMBERING_INVALID',
     repairable: true,

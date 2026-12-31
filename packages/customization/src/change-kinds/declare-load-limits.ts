@@ -270,6 +270,7 @@ const fixed = (...all: readonly (readonly [string, string])[]) => ({
 export const loadLimitsKind = defineChangeKind({
   kind: 'declareLoadLimits',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_LOAD_LIMITS_INVALID',
     repairable: true,

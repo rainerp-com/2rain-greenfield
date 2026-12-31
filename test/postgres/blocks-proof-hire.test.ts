@@ -1,4 +1,4 @@
-// postgres-suite: postgres-914 (estimate 220 s)
+// postgres-suite: postgres-649 (estimate 254 s)
 /**
  * BLOCKS-PROOF-1 (c), (d), (e): the company of `blocks-proof-goods.ts` that
  * hires out, sells and repairs its pumps, on PostgreSQL, set up through

@@ -1397,6 +1397,9 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.ledger_apply_stock_setup',
       // BANK-MATCH-1: the same; behind it a robot is refused, in bank-match.test.ts.
       'north_star_internal.bank_match_parts',
+      // BOOKS-START-1: behind every right of a set; a robot that holds them is
+      // refused in ready-set-people.test.ts.
+      'platform.ready_set_go',
       // Rights reads: they need the caller's own role, which no robot has.
       'platform.ledger_stock_setup_read',
       'platform.open_item_receipt_cost',

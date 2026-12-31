@@ -7,6 +7,10 @@ import {
   restrictableRoles,
   roleReadsOf,
 } from '../../../canonical-model/src/role-reads.js';
+import {
+  bindRecordTrees,
+  RECORD_TREE_LEVELS,
+} from '../../../canonical-model/src/record-tree.js';
 import { applyRoleReads } from '../apply/declare-role-reads.js';
 import { relationLabels } from '../relation-labels.js';
 import { defineChangeKind } from './descriptor.js';
@@ -25,6 +29,8 @@ export interface RoleReadsOffer {
   readonly fields: readonly Choice[];
   /** Links to a person who can sign in. */
   readonly people: readonly Choice[];
+  /** Trees in which a record of the type stands in another. */
+  readonly trees: readonly Choice[];
   /** Prices made of a cost and a mark-up. */
   readonly prices: readonly Choice[];
   /** What is kept from it now. */
@@ -32,6 +38,7 @@ export interface RoleReadsOffer {
   /** The prices it sees now without the right to see the cost. */
   readonly shown: readonly string[];
   readonly ownBy?: string;
+  readonly ownUnder?: string;
 }
 
 const stableRole = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
@@ -48,6 +55,8 @@ export const RoleReadsPatch = z.strictObject({
   hiddenFields: z.array(draftId).max(64),
   /** The link to a person: the role sees only records that name that person. */
   ownBy: draftId.optional(),
+  /** RECORD-TREE-6: a tree in which what is the role's own passes down. */
+  ownUnder: draftId.optional(),
   /** Prices made of a cost and a mark-up that the role sees without the cost. */
   shownPrices: z.array(draftId).max(64).optional(),
 });
@@ -60,6 +69,7 @@ export function roleReadsOffers(
   if (roles.length === 0) return [];
   const nameOfLink = relationLabels(definition as Row);
   const now = roleReadsOf(definition);
+  const trees = bindRecordTrees(definition);
   const types = ((definition.entities ?? []) as readonly Row[])
     .filter((entity) => entity.lifecycle !== 'retired')
     .map((entity) => {
@@ -89,9 +99,17 @@ export function roleReadsOffers(
               label: nameOfLink(link),
             }))
           : [],
+        trees: id.includes(':entity.custom_')
+          ? trees
+              .filter(({ links }) => links.some(({ from }) => from === id))
+              .map(({ treeId, label }) => ({ id: treeId, label }))
+          : [],
       };
     })
-    .filter(({ fields, people }) => fields.length || people.length);
+    .filter(
+      ({ fields, people, trees: stands }) =>
+        fields.length || people.length || stands.length,
+    );
   return roles
     .flatMap((role) =>
       types.map((type): RoleReadsOffer => {
@@ -106,6 +124,7 @@ export function roleReadsOffers(
           hidden: entry?.hiddenFieldIds ?? [],
           shown: entry?.shownFieldIds ?? [],
           ...(entry?.ownRelationId && { ownBy: entry.ownRelationId }),
+          ...(entry?.ownTreeId && { ownUnder: entry.ownTreeId }),
         };
       }),
     )
@@ -120,11 +139,12 @@ export function roleReadsOffers(
 export const roleReadsKind = defineChangeKind({
   kind: 'declareRoleReads',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   refusal: {
     code: 'CUSTOMIZE_ROLE_READS_INVALID',
     repairable: true,
     rules: [
-      'declareRoleReads names a listed role, a listed record type of that role, listed fields and, optionally, one listed link to a person. It states everything that is kept from the role on that record type; an empty hiddenFields and no ownBy gives all of it back. shownPrices names listed prices only, and none that is in hiddenFields. It is refused when it changes nothing, and when a printed paper, a rule, an action or another part would still show a hidden field: take the field out of that part first.',
+      'declareRoleReads names a listed role, a listed record type of that role, listed fields and, optionally, one listed link to a person and one listed tree. It states everything that is kept from the role on that record type; an empty hiddenFields, no ownBy and no ownUnder gives all of it back. ownUnder needs a record type above this one in the tree on which the same role has an ownBy; add that first or in the same set. shownPrices names listed prices only, and none that is in hiddenFields. It is refused when it changes nothing, and when a printed paper, a rule, an action or another part would still show a hidden field: take the field out of that part first.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -133,7 +153,7 @@ export const roleReadsKind = defineChangeKind({
   drafter: {
     input: RoleReadsPatch,
     guidance:
-      'Use declareRoleReads when the owner wants to keep a field from a role, or to let a role see only its own records. For example: "technicians must not see the purchase price", "a technician sees only the jobs they are on". roleKey and entity are one listed pair; hiddenFields lists the field IDs the role no longer sees, on pages, lists, searches, reports, exports and through the assistant, together with everything worked out from them; ownBy is a listed link from that record type to a person, and the role then sees only records, and their lines, that name the signed-in person there. shownPrices lists prices (from prices) that are made of a cost and a mark-up and that this role is to see although it may not see the cost ("technicians may see the selling price, not what it cost us"); the cost, the mark-up and the note of where the price came from stay hidden. State everything that is kept from the role on this record type, also what is kept already (hidden, ownBy) and the prices it is shown already (shown). It gives nobody a right.',
+      'Use declareRoleReads when the owner wants to keep a field from a role, or to let a role see only its own records. For example: "technicians must not see the purchase price", "a technician sees only the jobs they are on". roleKey and entity are one listed pair; hiddenFields lists the field IDs the role no longer sees, on pages, lists, searches, reports, exports and through the assistant, together with everything worked out from them; ownBy is a listed link from that record type to a person, and the role then sees only records, and their lines, that name the signed-in person there. shownPrices lists prices (from prices) that are made of a cost and a mark-up and that this role is to see although it may not see the cost ("technicians may see the selling price, not what it cost us"); the cost, the mark-up and the note of where the price came from stay hidden. ownUnder is one of the listed trees: records that stand under an own record there are own as well ("a mechanic sees the engines of their machines"), and the role may do with them what it may do with its own. Leave it out unless the owner asks for that. State everything that is kept from the role on this record type, also what is kept already (hidden, ownBy, ownUnder) and the prices it is shown already (shown). It gives nobody a right.',
     examples: [
       {
         kind: 'declareRoleReads',
@@ -185,6 +205,20 @@ export const roleReadsKind = defineChangeKind({
                 ? `${link.label} (chosen now)`
                 : link.label,
           })),
+      },
+      {
+        name: 'ownUnder',
+        label: `And those that stand under a record of their own in this tree, up to ${String(RECORD_TREE_LEVELS)} levels down: the role sees them and may do with them what it may do with its own, such as change or archive them (leave empty to pass nothing down)`,
+        control: 'select',
+        options: (offer) =>
+          (offer as RoleReadsOffer).trees.map((tree) => ({
+            value: tree.id,
+            label:
+              (offer as RoleReadsOffer).ownUnder === tree.id
+                ? `${tree.label} (chosen now)`
+                : tree.label,
+          })),
+        shown: (offer) => (offer as RoleReadsOffer).trees.length > 0,
       },
     ],
     offerInput: (offer) => ({

@@ -10,7 +10,7 @@ import {
 } from '../../canonical-model/src/role-choices.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
-import { ownRecordsFor } from './role-reads.js';
+import { ownRecordsAsOpened, ownRecordsFor } from './role-reads.js';
 import {
   authorizeCurrentPolicy,
   legalEntityIdsFromIssuedReadScope,
@@ -18,6 +18,7 @@ import {
   type RequestRuntimeView,
 } from './request-runtime-view.js';
 import {
+  QUERY_POLICY_INPUT_VERSION,
   registeredQueryFromPinnedView,
   type SemanticQueryGateway,
 } from './semantic-query-gateway.js';
@@ -68,9 +69,12 @@ export function restsAsker(
           queryId,
           list.legalEntityScope ? company : null,
         )) === 'eligible' &&
-          !(await gateway.previewOwnRecordsOnly(view as never, queryId, [
-            company,
-          ]))
+          !(await gateway.previewOwnRecordsOnly(
+            view as never,
+            queryId,
+            // A type every company shares: as its own list asks it, for none.
+            list.legalEntityScope ? [company] : [],
+          ))
           ? []
           : null;
       // Asked first without recording a denial.
@@ -131,7 +135,7 @@ export function restsAsker(
     // TICK-ACT-1: a type every company shares has no list in a company, so it
     // stands here; who is kept to their own of it is kept to them all the same.
     if (rests.readQueryIds?.length) {
-      const kept = await ownRecordsFor(policy, view, [company]);
+      const kept = await ownRecordsAsOpened(policy, view, company);
       for (const queryId of rests.readQueryIds) {
         const entityId = registeredQueryFromPinnedView(
           view as never,
@@ -140,6 +144,32 @@ export function restsAsker(
         const plans = entityId === undefined ? undefined : kept.get(entityId);
         if (plans?.length) own.set(queryId, plans);
       }
+    }
+    // As the gateway asks a list that is kept to a tree: what stands where is
+    // told to who may open that list itself, and it is of no company.
+    for (const queryId of rests.sharedQueryIds ?? []) {
+      const list = registeredQueryFromPinnedView(view as never, queryId);
+      if (!list || list.legalEntityScope || list.lifecycle !== 'active')
+        return null;
+      const { decision } = await authorizeCurrentPolicy(
+        policy,
+        view,
+        list.permissionId,
+        Object.freeze({
+          arguments: Object.freeze({}),
+          kind: 'registeredSemanticListRelationPolicyInput',
+          queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+        }),
+      );
+      if (decision !== 'ALLOW') return null;
+      // For no company, as that list: a role that sees them all in one company
+      // widens nothing there.
+      const plans = (await ownRecordsFor(policy, view)).get(
+        list.sourceEntityId,
+      );
+      if (plans?.length) own.set(queryId, plans);
     }
     for (const { queryId, fieldIds } of rests.names ?? [])
       if (

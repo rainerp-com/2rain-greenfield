@@ -1,4 +1,4 @@
-// postgres-suite: postgres-957 (estimate 190 s)
+// postgres-suite: postgres-898 (estimate 190 s)
 /**
  * STANDING-YES-1, slice 1: an app of the company asks for a slip on a record whose
  * lines take stock. From the owner's tick to a person's yes: the proposal stands

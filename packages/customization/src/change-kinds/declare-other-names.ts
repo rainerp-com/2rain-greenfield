@@ -139,6 +139,7 @@ export function otherNamesSentences(
 export const otherNamesKind = defineChangeKind({
   kind: 'declareOtherNames',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_OTHER_NAMES_INVALID',
     repairable: true,

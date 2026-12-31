@@ -126,6 +126,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   stock_finish_sources: POSTED,
   cost_waits:
     'its record is not put away while something waits (`require_record_archivable`)',
+  goods_beyond:
+    'its record is not put away while goods used on it stand open (`require_record_archivable`)',
   cost_hours: 'the clocked time is asked',
   own_equipment_moves: POSTED,
   stock_return_credit_uses: POSTED,

@@ -267,10 +267,11 @@ async function furnishLineStockWorld(
    * the van, posted as the opening balance was, so each scenario owns its
    * stock.
    */
-  const stockItem = async (label: string, qty: string) => {
+  const stockItem = async (label: string, qty: string, unit = baseUnit) => {
     const itemId = await master('item', {
       [`${NS}field.item_sku`]: label,
       [`${NS}field.item_name`]: label,
+      ...(unit !== baseUnit && { [`${NS}field.item_base_unit`]: unit }),
     });
     const transaction = randomUUID();
     const at = new Date().toISOString();
@@ -297,7 +298,7 @@ async function furnishLineStockWorld(
         to_location_id: van,
         line_number: '1',
         quantity: qty,
-        unit_id: baseUnit,
+        unit_id: unit,
       },
       { transaction },
     );

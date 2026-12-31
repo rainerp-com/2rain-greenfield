@@ -220,6 +220,11 @@ test('a ready form writes the same kinds in the worker and in SQL, and never a p
     false,
     'a bill at another price is taken',
   );
+  assert.equal(
+    member('declareStockCosts', { refused: true }),
+    false,
+    'refused goods are taken',
+  );
   assert.equal(member('guardMove', { requires: { kind: 'signed' } }), true);
   assert.equal(member('guardMove', { requires: { kind: 'linkedIn' } }), false);
   assert.equal(member('addDocumentField', { type: 'signature' }), true);
@@ -619,4 +624,24 @@ test('a billing button with a customer on each line waits for a ruling, one for 
     true,
   );
   assert.equal(holdsClosedPart(button({ kind: 'relation' })), false);
+});
+
+test('TIME-PRICE-1: a block of hours, an end of its own and a worked-out line wait for a ruling', () => {
+  const plan = (more: object) =>
+    ({ kind: 'addRatePlanVersion', ratePlan: more }) as never;
+  const ends = { serviceEnds: { kind: 'firstBack' } };
+  const bill = (rules: object) =>
+    ({
+      kind: 'declareDocumentGeneration',
+      target: { kind: 'rules', button: 'b', rules },
+    }) as never;
+  for (const [name, patch] of Object.entries({
+    blockHours: plan({ components: [{ blockHours: 4 }] }),
+    'serviceEnds of a plan': plan({ bindings: ends }),
+    'serviceEnds of its binding': { kind: 'bindRatePlan', ...ends } as never,
+    workedOut: bill({ workedOut: [] }),
+  }))
+    assert.equal(holdsClosedPart(patch), true, name);
+  assert.equal(holdsClosedPart(plan({ components: [{ rates: {} }] })), false);
+  assert.equal(holdsClosedPart({ kind: 'bindRatePlan' } as never), false);
 });

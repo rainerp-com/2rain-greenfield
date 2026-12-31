@@ -6,8 +6,9 @@ import {
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
 import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
-import { askedUnder, treeMap } from './tree-words.js';
-import { selectionProblem } from './bulk-selection.js';
+import { treeMap } from './tree-words.js';
+import { askedUnder } from '../../runtime/src/tree-asked.js';
+import { besideSelectionProblem, selectionProblem } from './bulk-selection.js';
 import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
@@ -384,9 +385,11 @@ export interface PlanForApproval {
 /**
  * BATCH-298: what a host opens or closes of the books as a whole. `answers`:
  * figures of reports and lists; `moneyOnPapers`: a payment put on bills, and
- * taken off again; `moneyAccount`: the bank account a payment goes through.
+ * taken off again; `moneyAccount`: the bank account a payment goes through;
+ * `findAnything`: lists that answer typed words, as the search over everything.
  */
-export type AssistantPart = 'answers' | 'moneyOnPapers' | 'moneyAccount';
+export type AssistantPart =
+  'answers' | 'moneyOnPapers' | 'moneyAccount' | 'findAnything';
 
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
@@ -3283,7 +3286,8 @@ export class OperationsAgentSession {
             query?.queryId ?? id,
             this.#options.companyId,
           );
-          if (found) sources.set(id, found);
+          if (found && !(await this.#shut(view, String(found.queryId))))
+            sources.set(id, found);
         }
         const contracts: ImmutableJsonValue[] = await Promise.all(
           ids.map(async (id) => {
@@ -3585,6 +3589,13 @@ export class OperationsAgentSession {
   #open(part: AssistantPart): boolean {
     return this.#options.parts?.[part] !== false;
   }
+  /** FILE-SEARCH-1: the lists that answer typed words, where those are closed. */
+  #typed: ReadonlySet<string> = new Set();
+  async #shut(view: RequestRuntimeView, sourceId: string): Promise<boolean> {
+    if (this.#open('findAnything')) return false;
+    await this.#askable(view);
+    return this.#typed.has(sourceId);
+  }
   async #askable(view: RequestRuntimeView): Promise<AskableSources> {
     const company = this.#options.companyId;
     const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
@@ -3594,6 +3605,14 @@ export class OperationsAgentSession {
         view as never,
         company,
       )) ?? { open: [], kept: [] };
+      if (!this.#open('findAnything')) {
+        const [shut, open] = [
+          known.open.filter(({ typed }) => typed),
+          known.open.filter(({ typed }) => !typed),
+        ];
+        this.#typed = new Set(shut.map(({ id }) => id));
+        known = { ...known, open };
+      }
       this.#asks.clear();
       this.#asks.set(key, known);
     }
@@ -3620,6 +3639,7 @@ export class OperationsAgentSession {
         queryId,
         company: this.#options.companyId,
         words,
+        ...(!this.#open('findAnything') && { typed: false }),
         offset: 0,
         mark: readMark(cursor),
         most: limit,
@@ -3634,6 +3654,7 @@ export class OperationsAgentSession {
     };
     // By its full name, whatever short one was asked.
     this.#note(String(answer.content.queryId));
+    for (const id of answer.lists ?? []) this.#note(id);
     for (const { typeId, recordId, label } of answer.records) {
       this.#touched.delete(recordId);
       this.#touched.set(recordId, {
@@ -4071,7 +4092,7 @@ export class OperationsAgentSession {
       SOURCE_WORDS.some((word) => Object.hasOwn(args, word)) &&
       !Object.hasOwn(args, 'metric')
     ) {
-      const { search, view: listed, filters, parent, under, ...words } = args;
+      const { search, view: listed, filters, parent, ...words } = args;
       const instead = Object.entries({
         search,
         view: listed,
@@ -4082,11 +4103,6 @@ export class OperationsAgentSession {
         .map(
           ([word]) =>
             `arguments.${word} (with "by", "figures" or "rows" say it in "conditions")`,
-        );
-      // RECORD-TREE-1: no condition says what stands under a record.
-      if (under !== undefined)
-        instead.push(
-          'arguments.under (it goes with a list alone, without "by", "figures" or "rows")',
         );
       if (outside.length || instead.length)
         throw new WrongShape(
@@ -8691,7 +8707,8 @@ export class OperationsAgentSession {
       if (!isRecord(selection))
         throw new ToolInputError('selection says which records of a list');
       // Nothing it says may be left out in silence: each word narrows.
-      const wrong = selectionProblem(selection);
+      const wrong =
+        selectionProblem(selection) ?? besideSelectionProblem(intent);
       if (wrong !== null) throw new ToolInputError(wrong);
       const list = catalog.query(
         requiredText(selection.queryId, 'selection.queryId'),
@@ -8842,6 +8859,15 @@ export class OperationsAgentSession {
       },
       catalog,
     );
+    // One on a field that the view has settled already is left out of a list.
+    if (
+      Array.isArray(selection.filters) &&
+      filters.length <
+        selection.filters.length + (presetView?.fieldFilters.length ?? 0)
+    )
+      throw new ToolInputError(
+        'A filter is on a field that this view has settled already, so it would be left out. Leave out the view or the filter.',
+      );
     // Never more records than the view shows: what narrows it beside plain
     // values either goes along or refuses it.
     if (

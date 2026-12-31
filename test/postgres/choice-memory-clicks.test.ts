@@ -1,4 +1,4 @@
-// postgres-suite: postgres-858 (estimate 120 s)
+// postgres-suite: postgres-600 (estimate 114 s)
 /**
  * CHOICE-MEMORY-1 clicked in a real browser. The owner says in Customize that a
  * field starts from what was chosen before, reads what it does and puts it

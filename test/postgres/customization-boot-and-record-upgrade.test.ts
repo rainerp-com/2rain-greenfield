@@ -1,4 +1,4 @@
-// postgres-suite: postgres-280 (estimate 375 s)
+// postgres-suite: postgres-280 (estimate 131 s)
 import { RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receivables-capability-executor.js';
 import { PAYABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/payables-capability-executor.js';
 import { FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/fulfillment-capability-executor.js';
@@ -358,7 +358,10 @@ test(
                 null,
               );
               assert.equal(page.statusCode, 200, page.html);
-              assert.match(page.html, /Platform upgrade refused/u);
+              assert.match(
+                page.html,
+                /The new version could not be prepared.*This is a fault of ours/su,
+              );
               assert.match(page.html, /Roll back the latest change/u);
               assert.match(page.html, /data-starter-unreadable/u);
               const step = await opened.service.draftStarter('distribution', [

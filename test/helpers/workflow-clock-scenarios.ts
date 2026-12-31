@@ -2,7 +2,11 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 
-import { threeTallies, type ClockDesk } from './workflow-clock-desk.js';
+import {
+  EVERY_DAY,
+  threeTallies,
+  type ClockDesk,
+} from './workflow-clock-desk.js';
 
 type Steps = Pick<TestContext, 'test'>;
 const seen = (runs: Awaited<ReturnType<ClockDesk['clockRuns']>>) =>
@@ -100,7 +104,14 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
   await t.test(
     'late and rule saved together: too late is left out where the company chose that',
     async () => {
-      const other = await desk.set(ada, 'three-tallies', { leavesOut: true });
+      // Half a day from now: within an hour after its own time the clock would
+      // rightly start today's too.
+      const [hour] = (await desk.time()).split(':');
+      const at = `${String((Number(hour) + 12) % 24).padStart(2, '0')}:00`;
+      const other = await desk.set(ada, 'three-tallies', {
+        leavesOut: true,
+        rule: { ...EVERY_DAY, at },
+      });
       assert.equal((await desk.clock(clock)).state, 'ended', 'one clock');
       await desk.due(other, '2026-03-05', 90);
       await desk.look();

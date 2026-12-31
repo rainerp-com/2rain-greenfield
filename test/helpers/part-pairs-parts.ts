@@ -2769,7 +2769,7 @@ part(
       kind: 'declarePlacePlan',
       entity: entity(ORDER),
       trip: relation(`${ORDER}_round`),
-      order: field(`${ORDER}_turn`),
+      turn: field(`${ORDER}_turn`),
       place: field(`${ORDER}_goes_to`),
       leaves: field(`${ROUND}_leaves`),
       start: field(`${ROUND}_starts_at`),

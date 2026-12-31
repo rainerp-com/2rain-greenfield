@@ -106,8 +106,9 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/xlsx-writer.test.ts',
     'test/unit/file-taken-in.test.ts',
-    'test/unit/prepared-credit-words.test.ts',
-    'test/unit/standing-yes-reads.test.ts',
+    'test/unit/record-tree-page.test.ts',
+    'test/unit/role-tree-customize.test.ts',
+    'test/unit/refused-goods.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -189,6 +190,7 @@ export const reachabilityProducers = [
     'test/unit/declare-record-tree-customize.test.ts',
     'test/unit/workflow-papers.test.ts',
     'test/unit/payment-service.test.ts',
+    'test/unit/asked-short.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -410,6 +412,9 @@ export const reachabilityProducers = [
     'test/unit/row-rule-waits.test.ts',
     'test/unit/goods-between.test.ts',
     'test/unit/payment-door.test.ts',
+    'test/unit/taken-off-options.test.ts',
+    'test/unit/upgrade-answers-again.test.ts',
+    'test/unit/prepared-credit-words.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -476,7 +481,9 @@ export const reachabilityProducers = [
     'test/unit/declare-expected-need-customize.test.ts',
     'test/unit/approval-steps.test.ts',
     'test/unit/file-text.test.ts',
-    'test/unit/prepared-closed-box.test.ts',
+    'test/unit/record-under.test.ts',
+    'test/unit/worked-lines.test.ts',
+    'test/unit/upgrade-answers-page.test.ts',
     'test/unit/standing-acts.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
@@ -556,6 +563,10 @@ export const reachabilityProducers = [
     'test/unit/route-search.test.ts',
     'test/unit/books-exam-first-day.test.ts',
     'test/unit/row-papers.test.ts',
+    'test/unit/time-price.test.ts',
+    'test/unit/customization-work-plan-waits.test.ts',
+    'test/unit/upgrade-left-out-stays.test.ts',
+    'test/unit/standing-yes-reads.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -791,6 +802,9 @@ export const reachabilityProducers = [
     'test/unit/day-spans.test.ts',
     'test/unit/row-paper-share.test.ts',
     'test/unit/first-guess.test.ts',
+    'test/unit/work-plan-waits.test.ts',
+    'test/unit/upgrade-answer-holds.test.ts',
+    'test/unit/prepared-closed-box.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -863,6 +877,7 @@ export const reachabilityProducers = [
     'test/unit/declare-ready-set-customize.test.ts',
     'test/unit/staff-draft-steps.test.ts',
     'test/unit/mail-parts.test.ts',
+    'test/unit/work-plan-made-up-shops.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -92,6 +92,7 @@ export const priceWords = (
 
 const RATE_NAMES: Record<TimePriceUnit, string> = {
   hour: 'hourly rate',
+  hourBlock: 'rate for a block of hours',
   day: 'daily rate',
   week: 'weekly rate',
   fourWeek: '4-week rate',
@@ -100,7 +101,11 @@ const RATE_NAMES: Record<TimePriceUnit, string> = {
 interface PricedBlock {
   readonly period: TimePriceUnit;
   readonly rate: string;
+  readonly hours?: number;
 }
+/** "4-hour rate" for a block of hours, else the name of its period. */
+const rateName = ({ period, hours }: Pick<PricedBlock, 'period' | 'hours'>) =>
+  hours === undefined ? RATE_NAMES[period] : `${String(hours)}-hour rate`;
 /** One pricing window as the billing engine rated it (`timeWindows` of its quote). */
 export interface RatedTime {
   readonly quantity: string;
@@ -302,7 +307,14 @@ const blockGroups = (blocks: readonly PricedBlock[]) =>
   [...TIME_PRICE_UNITS].reverse().flatMap((period) => {
     const same = blocks.filter((block) => block.period === period);
     return same.length
-      ? [{ period, count: same.length, rate: plainAmount(same[0]!.rate) }]
+      ? [
+          {
+            period,
+            named: rateName(same[0]!),
+            count: same.length,
+            rate: plainAmount(same[0]!.rate),
+          },
+        ]
       : [];
   });
 
@@ -339,8 +351,8 @@ function windowWords(
 ): string {
   const used = blockGroups(window.blocks)
     .map(
-      ({ period, count, rate }) =>
-        `${count > 1 ? `${String(count)} x ` : ''}${RATE_NAMES[period]} ${rate}`,
+      ({ named, count, rate }) =>
+        `${count > 1 ? `${String(count)} x ` : ''}${named} ${rate}`,
     )
     .join(' + ');
   const { instead, agreed } = window;
@@ -596,7 +608,7 @@ export function timeChargeWords(
     before <= 0n
       ? ''
       : without > now
-        ? ` The ${RATE_NAMES[longest!.period]} ${later ? 'takes' : 'took'} over: ${part('')}, so this bill ${later ? 'will be' : 'is'} ${centsWords(now)} instead of ${centsWords(without)}.`
+        ? ` The ${longest!.named} ${later ? 'takes' : 'took'} over: ${part('')}, so this bill ${later ? 'will be' : 'is'} ${centsWords(now)} instead of ${centsWords(without)}.`
         : ` ${part(' of it')}.`;
   const early = reachedWords(last, plan.bindings?.agreedInterval?.zone);
   const each = units === 1n ? '' : `For each of ${String(units)} units, `;

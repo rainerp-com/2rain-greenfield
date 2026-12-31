@@ -109,6 +109,7 @@ const pick = (key: 'states' | 'dates' | 'closedDates') => (offer: unknown) =>
 export const stepDeadlineKind = defineChangeKind({
   kind: 'declareStepDeadline',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_STEP_DEADLINE_INVALID',
     repairable: true,

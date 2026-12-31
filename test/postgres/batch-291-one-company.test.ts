@@ -1,4 +1,4 @@
-// postgres-suite: postgres-871 (estimate 210 s)
+// postgres-suite: postgres-755 (estimate 280 s)
 /**
  * BATCH-291: the pieces in ONE company of its own types, every figure by hand.
  * Paint: 10 on the shelf, lots L-1 and L-2 of 5 each. A customer is promised 12.

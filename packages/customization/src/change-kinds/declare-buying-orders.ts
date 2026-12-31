@@ -102,6 +102,7 @@ const some =
 export const buyingOrdersKind = defineChangeKind({
   kind: 'declareBuyingOrders',
   upgrade: true,
+  takenOff: { holds: ['stock'] },
   refusal: {
     code: 'CUSTOMIZE_BUYING_ORDERS_INVALID',
     repairable: false,

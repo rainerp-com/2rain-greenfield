@@ -55,7 +55,7 @@ Without `reversals` nothing reverses a journal by itself: the books then cannot 
 
 **Opening stock in the books.** What a business already had on the shelf when its books start comes in with a stock count of the type "Opening inventory", at a cost a person states, against opening balances. It is closed until the installer opens it the same way, under the name `openingStock`; until then such a count is an ordinary one.
 
-`STAFF_ERP_CHAT` puts the assistant's panel on the signed-in pages: `off` (the default) leaves it out; `on` needs the same key. It reads as the person who asks, changes nothing before that person presses Yes, and forgets the conversation when they sign out. What people write there **and the records it reads for them** go to the AI provider, so switch it on only for a company that agreed to that in writing.
+`STAFF_ERP_CHAT` puts the assistant's panel on the signed-in pages: `off` (the default) leaves it out; `on` needs the same key. It reads and searches as the person who asks, changes nothing before that person presses Yes, and forgets the conversation when they sign out. What people write there **and the records it reads for them** go to the AI provider, so switch it on only for a company that agreed to that in writing.
 
 **The monthly limit.** Neither setting is enough by itself: until the installer sets a limit for the company, no call is made and the page says so. Run `corepack pnpm --filter @north-star/api staff assistant-limit` with the realm settings, `STAFF_INSTALLER_DATABASE_URL`, `STAFF_ASSISTANT_LIMIT_RULING` (who decided, and when) and, for another figure than 50 US dollars, `STAFF_ASSISTANT_MONTHLY_LIMIT_USD`. `0` closes the assistant again at once. Each call is counted in the database before it is made, at the most it can cost, and corrected to what it did cost. A call whose answer was lost, or that somebody stopped, keeps counting in full. A month is a UTC month. Prices are the list prices this version knows; with a `NORTH_STAR_CUSTOMIZE_MODEL` it has no price for, the ERP refuses to start.
 
@@ -178,6 +178,17 @@ Run it with the realm settings and `STAFF_INSTALLER_DATABASE_URL`, outside the i
 
 It prints what it opened, the database login that did it, and everything that is open afterwards. **The ruling is typed, not verified:** anybody with the installer's login can type one. Each opening and closing stays on record with its login and time.
 
+**What the owner of this product said yes to, and an installer gives a customer by its word** (each stays closed until it is given):
+
+| Word | What it opens | Whose yes, and when |
+|---|---|---|
+| `setCalendar` | The button "Set the time zone and the start of the day", for an owner of the business alone | the owner, 31 December 2026 |
+| `moreFiles` | Files of Word, Excel, text and CSV; up to 100 MB a file and 2 GiB a company. Only where the server has that room: see `staff file-room` | the owner, 31 December 2026 |
+
+```bash
+corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 December 2026" setCalendar moreFiles
+```
+
 Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.
 
 ## The public site (`staff site`), closed
@@ -214,7 +225,7 @@ The contact origin serves a single issued PDF. Set `CONTACT_ORIGIN` to its fixed
 
 ## Room for files
 
-`staff file-room` shows how much this company keeps in files, how much it may keep, and the same for the whole server; it warns from 80 % on. Say first what the whole server may keep: `staff file-room --server-gib 900 --ruling "<whose yes, and when>"`. Take less than the disk has free, for copies need room too. Until that is said, each company has 2 GiB; after it, 100 GiB. One company gets more, or less, with `--gib`. No restart is needed. After one company was put back alone from a copy, run the command once: it counts anew.
+`staff file-room` shows how much this company keeps in files, how much it may keep, and the same for the whole server; it warns from 80 % on. Say first what the whole server may keep: `staff file-room --server-gib 900 --ruling "<whose yes, and when>"`. Take less than the disk has free, for copies need room too. Until more files are opened for a company, it has 100 MiB, whatever the server may keep. Once they are opened, it has 2 GiB until the number of the server is said, and 100 GiB after it. One company gets more, or less, with `--gib`. No restart is needed. After one company was put back alone from a copy, run the command once: it counts anew.
 
 One file may have 100 MiB. ClamAV needs four lines for that in its `clamd.conf`: `StreamMaxLength 100M`, `MaxFileSize 100M`, `MaxScanSize 600M` (what a packed file may hold) and `AlertExceedsMax yes`. The last one matters most: without it ClamAV leaves out what is over its limits, or takes too long, and still calls the file clean. Our scanner service tries that once with a harmless file. If ClamAV calls it clean, the service says so in its log and no file is taken until the line is there. Over `StreamMaxLength` a file is refused with "Document scanning is unavailable". If a proxy stands before the ERP or the contact service, let it pass bodies of 100 MiB and wait 130 seconds.
 

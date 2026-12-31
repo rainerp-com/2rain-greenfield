@@ -650,7 +650,7 @@ test('a rule with one price keeps the bytes it had before there were several', (
 });
 
 test('the units read back from the plan, and one unit is never claimed for several prices', () => {
-  const plan = pricePlan(rule({ also: [...TIME_PRICE_UNITS] }));
+  const plan = pricePlan(rule({ also: [...TIME_PRICE_UNITS], blockHours: 4 }));
   assert.deepEqual(
     planPriceUnits(plan as never)!.map((u) => u.unit),
     [...TIME_PRICE_UNITS],

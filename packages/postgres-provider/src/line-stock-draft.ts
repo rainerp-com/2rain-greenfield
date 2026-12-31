@@ -24,6 +24,7 @@
  * line, whether the goods are sent again, and a place for goods that are not to
  * be offered; otherwise the whole slip comes back and no other key is admitted.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
@@ -275,6 +276,30 @@ interface DraftInput {
     readonly sendAgain: boolean | undefined;
     readonly place?: string;
   };
+}
+
+/**
+ * GOODS-ODD-1: what is noted as used and not on the list is no longer to be
+ * taken: an ordinary Take leaves it out. Only the act that settles a note takes
+ * it, and says here of which line and how much.
+ */
+const settling = new AsyncLocalStorage<ReadonlyMap<string, bigint>>();
+export const whileSettling = <T>(
+  lines: ReadonlyMap<string, bigint>,
+  take: () => Promise<T>,
+): Promise<T> => settling.run(lines, take);
+/** How much of each of these lines is noted and not settled. */
+export async function notedOfLines(
+  client: PoolClient,
+  company: string,
+  lineIds: readonly string[],
+): Promise<ReadonlyMap<string, bigint>> {
+  const { rows } = await client.query<{ line: string; quantity: string }>(
+    `SELECT line_id::text AS line,trim_scale(quantity)::text AS quantity
+       FROM north_star_internal.goods_beyond_of_lines($1::uuid,$2::uuid[])`,
+    [company, lineIds],
+  );
+  return new Map(rows.map((row) => [row.line, decimalUnits(row.quantity)]));
 }
 
 /** LOT-SERIAL-2: one lot or serial of a line, or the whole line with none. */
@@ -735,6 +760,22 @@ async function draftTake(
     if (typeof scale !== 'number') return malformed();
   }
   const { delivered } = input;
+  const noted = await notedOfLines(
+    client,
+    company,
+    position.lines.map(({ lineId }) => lineId),
+  );
+  /** What this Take may still take of a line. */
+  const owedOf = ({ lineId, status }: (typeof position.lines)[number]) => {
+    if (status.kind !== 'toTake') return '0';
+    const free =
+      decimalUnits(status.quantity) -
+      (noted.get(lineId) ?? 0n) +
+      (settling.getStore()?.get(lineId) ?? 0n);
+    return free > 0n ? unitsDecimal(free) : '0';
+  };
+  const usedAlready = (row: { readonly id: string; readonly number: string }) =>
+    `Line ${row.number}: ${unitsDecimal(noted.get(row.id)!)} of it were used already and were not on the list of stock. Settle them where goods used on a record are listed; no slip takes them before that.`;
   type TakenRow = (typeof lines.rows)[number] & {
     readonly outstanding: string;
     readonly trackingNumber: string | null;
@@ -762,14 +803,18 @@ async function draftTake(
         );
       const mode = tracking?.modeOf(row.tracking) ?? 'none';
       const bounds = {
-        owed: p.status.kind === 'toTake' ? p.status.quantity : '0',
+        owed: owedOf(p),
         limit: binding.host.limitPerSlip ? row.limit_per_slip : null,
         scale: scale!,
       };
       const named = parts.map((part) => {
         const quantity = chosenSlipQuantity(part.quantity, bounds);
         if ('problem' in quantity)
-          return refuse(`Line ${row.number}: ${quantity.problem}`);
+          return refuse(
+            noted.has(row.id)
+              ? usedAlready(row)
+              : `Line ${row.number}: ${quantity.problem}`,
+          );
         const wrong = numberProblem(row, mode, part, quantity.quantity);
         if (wrong) return refuse(`Line ${row.number}: ${wrong}`);
         return {
@@ -791,6 +836,11 @@ async function draftTake(
     }
     if (p.status.kind !== 'toTake') return [];
     const row = lines.rows.find((r) => r.id === p.lineId)!;
+    const owed = owedOf(p);
+    if (owed === '0') {
+      notes.push(usedAlready(row));
+      return [];
+    }
     const followed = (tracking?.modeOf(row.tracking) ?? 'none') !== 'none';
     // LOST-UNIT-2: a line an action added is about one that has its number.
     const own = followed ? actionLineNumber(row.id) : undefined;
@@ -799,8 +849,8 @@ async function draftTake(
         `Line ${row.number}: ${row.sku ?? 'its item'} is followed by lot or serial number. Choose which numbers to take.`,
       );
     const quantity = binding.host.limitPerSlip
-      ? limitedSlipQuantity(p.status.quantity, row.limit_per_slip)
-      : p.status.quantity;
+      ? limitedSlipQuantity(owed, row.limit_per_slip)
+      : owed;
     if (quantity === null)
       return refuse(`Line ${row.number} needs a positive quantity per slip.`);
     return [{ ...row, outstanding: quantity, trackingNumber: own ?? null }];

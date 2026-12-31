@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 110 s)
+// postgres-suite: postgres-716 (estimate 84 s)
 /**
  * CURRENCY-1 slice 2 on PostgreSQL: a payment is put on its paper in another
  * currency, on types this test makes itself. What the paper carried is let go
@@ -1014,6 +1014,47 @@ test(
       );
 
       await t.test(
+        'the assistant uses no payment that books a gain or a loss: it sends the person to the page that says it',
+        async () => {
+          const paid = await pay('100', paidOn);
+          const ladder = await bill('Ladder', '100');
+          const assistant = new OperationsAgentSession({
+            immediateEdits: [],
+            runtime: w.app.runtime,
+            personHeaders: { cookie: 'northstar-demo-actor=manager' },
+            companyId: COMPANY,
+            approve: () => Promise.resolve(true),
+          });
+          for (const [type, recordId] of [
+            ['custom_office_payment', paid],
+            [BILL_TYPE.split('.').at(-1)!, ladder],
+          ] as const)
+            await assistant.call('erp_query', {
+              queryId: `${NS}:query.${type}_get`,
+              arguments: { recordId },
+            });
+          const before = await count();
+          const answer = JSON.stringify(
+            await assistant.call('erp_plan', {
+              intents: [
+                {
+                  operationId: `${NS}:operation.custom_office_allocation_create`,
+                  target: paid,
+                  arguments: { lines: [{ target: ladder, amount: '100' }] },
+                },
+              ],
+            }),
+          );
+          assert.match(
+            answer,
+            /also books a gain or a loss.*page of the payment/u,
+            answer,
+          );
+          assert.equal(await count(), before);
+        },
+      );
+
+      await t.test(
         'used after its month was closed, the difference is of the first open day',
         async () => {
           const last = later(firstOf(0), -1);
@@ -1106,47 +1147,6 @@ test(
           );
           assert.equal(cost('USD'), -Number(settled[0]!.n));
           assert.equal(cost('CAD'), -5_000);
-        },
-      );
-
-      await t.test(
-        'the assistant uses no payment that books a gain or a loss: it sends the person to the page that says it',
-        async () => {
-          const paid = await pay('100', paidOn);
-          const ladder = await bill('Ladder', '100');
-          const assistant = new OperationsAgentSession({
-            immediateEdits: [],
-            runtime: w.app.runtime,
-            personHeaders: { cookie: 'northstar-demo-actor=manager' },
-            companyId: COMPANY,
-            approve: () => Promise.resolve(true),
-          });
-          for (const [type, recordId] of [
-            ['custom_office_payment', paid],
-            [BILL_TYPE.split('.').at(-1)!, ladder],
-          ] as const)
-            await assistant.call('erp_query', {
-              queryId: `${NS}:query.${type}_get`,
-              arguments: { recordId },
-            });
-          const before = await count();
-          const answer = JSON.stringify(
-            await assistant.call('erp_plan', {
-              intents: [
-                {
-                  operationId: `${NS}:operation.custom_office_allocation_create`,
-                  target: paid,
-                  arguments: { lines: [{ target: ladder, amount: '100' }] },
-                },
-              ],
-            }),
-          );
-          assert.match(
-            answer,
-            /also books a gain or a loss.*page of the payment/u,
-            answer,
-          );
-          assert.equal(await count(), before);
         },
       );
 

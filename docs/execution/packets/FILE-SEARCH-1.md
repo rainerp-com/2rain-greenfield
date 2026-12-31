@@ -17,7 +17,7 @@ Type `E47` in the search box. The answer is the record, and under "Found in": `k
 4. Two tables, `file_text_reads` (one row a file: read or not, and what is missing) and `file_texts` (the words). No login reads or writes them.
 5. An index `document_versions_content` (from the bytes to their records), and two triggers: one more small row when a file is saved; the words go when the bytes go.
 6. A background process, off until the installer sets `NORTH_STAR_FILE_TEXT=on` and `NORTH_STAR_FILE_TEXT_DATABASE_URL`. It is wired to the test sign-in only. **Starting it in the real sign-in is the owner's yes.**
-7. The assistant may ask the search over everything, as the person who talks to it. Before, it could not. **This is not behind the switch:** it starts with the landing, also where no file is read.
+7. The assistant may ask the search over everything, as the person who talks to it. Before, it could not. In the real sign-in it is shut until the owner's yes (`findAnything` in `staff-chat.ts`, BATCH-303).
 
 ## Waiting for the owner
 Reading scans and photos needs a program (Tesseract, free, on our server): board note `owner-read-scans-and-photos`. Until then a scan and a photo are kept as "not read", with the pages. Words that a scanner put under its picture are read already, and marked "less sure". When a reader of pictures is there, `FILE_TEXT_READER` rises and every file is read again by itself.

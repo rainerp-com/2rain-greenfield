@@ -24,6 +24,7 @@ import {
   pickListUrl,
   PICKS,
   sheetRows,
+  TAKES_BUTTON,
 } from '../helpers/daily-stock-world.js';
 import {
   applyChain,
@@ -64,7 +65,7 @@ test(
           connection,
           pool,
           'pick-sheet-units',
-          { lineStock: false, before: [PICKS] },
+          { lineStock: false, before: [PICKS, TAKES_BUTTON()] },
         );
         try {
           await w.ship({
@@ -201,8 +202,8 @@ test(
             ['repair_order', [`${NS}state.custom_repair_order_open`]],
           ] as const)
             assert.equal(
-              (await choosePicks(w.app.baseUrl, ent(type), { stages })).status,
-              303,
+              (await choosePicks(w.app.baseUrl, ent(type), { stages })).given,
+              true,
               type,
             );
           const html = await (

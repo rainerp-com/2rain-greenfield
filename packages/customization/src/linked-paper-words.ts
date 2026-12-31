@@ -14,12 +14,11 @@ import {
   restrictableRoles,
   roleReadsOf,
 } from '../../canonical-model/src/role-reads.js';
+import { keptToOwn } from '../../canonical-model/src/role-reads-schema.js';
 
 const lines = (source: unknown): ReadonlyMap<string, string> => {
   const definition = source as PaperDefinition;
-  const own = roleReadsOf(definition).filter(
-    ({ ownRelationId }) => ownRelationId !== undefined,
-  );
+  const own = roleReadsOf(definition).filter(keptToOwn);
   const active = new Set(
     (definition.documentTemplatePointers ?? []).map(
       ({ activeRevisionId }) => activeRevisionId,

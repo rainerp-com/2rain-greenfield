@@ -118,6 +118,7 @@ import {
   readingPage,
   rowRead,
 } from './charge-page.js';
+import { asAgreed, notEndedYet, serviceEndOf } from './service-end.js';
 import { planByRhythm, type RhythmSaid } from './billing-rhythm.js';
 import { calledOffOf } from './called-off-times.js';
 import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
@@ -475,15 +476,24 @@ export const billingPlannedPrice = (
 export const billingUnsavedPrice = (
   pool: Pool,
   view: ReadModelRequest['view'],
-  read: Omit<ServiceRead, 'saved'>,
+  read: Omit<ServiceRead, 'saved' | 'endedBy'>,
   planned: Pick<PlannedDates, 'booked' | 'beforeWork' | 'asksLeast'> & {
     /** For a rule that bills by use. */
     readonly neverOut?: NeverOut;
   },
 ): Promise<PlannedPrice> =>
-  answered({ ...planned, record: {} }, (planned) =>
-    workedOut(pool, view, read, undefined, undefined, planned),
-  );
+  answered({ ...planned, record: {} }, (planned) => {
+    const ends = read.plan.bindings?.serviceEnds;
+    const endedBy = ends && notEndedYet(ends);
+    return workedOut(
+      pool,
+      view,
+      { ...read, ...(endedBy && { endedBy }) },
+      undefined,
+      undefined,
+      planned,
+    );
+  });
 
 async function answered(
   planned: PlannedDates,
@@ -544,6 +554,9 @@ export interface ServiceRead {
   readonly end: string | null;
   /** LOST-UNIT-1B: its end is that of a loss, so no minimum binds. */
   readonly cutShort?: boolean;
+  /** TIME-PRICE-1: what ends it, where its rule says so. Of what nobody saved
+   * `billingUnsavedPrice` says it: nothing yet, so it ends as agreed. */
+  readonly endedBy?: Awaited<ReturnType<typeof serviceEndOf>>;
   /** Exactly as many as the rule counts. */
   readonly quantity: string;
   /** What it is a service of, as the evidence names it. */
@@ -606,7 +619,7 @@ async function reviewService(
   const reviewed = await workedOut(
     pool,
     request.view,
-    await readService(request, planned),
+    await readService(pool, request, planned),
     prior,
     issuedFrom,
     planned,
@@ -617,6 +630,7 @@ async function reviewService(
 
 /** The first half for a saved record: what the rule reads of it. */
 async function readService(
+  pool: Pool,
   request: ReadModelRequest,
   planned: PlannedDates | undefined,
 ): Promise<ServiceRead & Required<Pick<ServiceRead, 'saved'>>> {
@@ -721,14 +735,41 @@ async function readService(
       // what it booked was lost.
       lostAt = byDates ? endOfLosses(await lossesOf(base, company)) : undefined,
       agreedEnd = dated('end'),
+      // TIME-PRICE-1: such a rule ends with what it says, not with that end.
+      endedBy =
+        b.serviceEnds &&
+        (await serviceEndOf(pool, view, b.serviceEnds, row, fields.zone)),
       // What was over by agreement before the loss is owed as agreed.
       cutShort =
         lostAt !== undefined &&
+        (!endedBy || asAgreed(endedBy)) &&
         !(
           typeof agreedEnd === 'string' &&
           Date.parse(agreedEnd) <= Date.parse(lostAt)
         ),
-      end = cutShort ? lostAt : agreedEnd;
+      end = cutShort
+        ? lostAt
+        : !endedBy || asAgreed(endedBy)
+          ? agreedEnd
+          : // A price for planned dates: what is out comes back when agreed, or
+            // now where that is over.
+            planned && endedBy.at === null && typeof agreedEnd === 'string'
+            ? new Date(
+                Math.max(Date.parse(agreedEnd), Date.now()),
+              ).toISOString()
+            : endedBy.at;
+    if (
+      endedBy?.at &&
+      typeof anchor === 'string' &&
+      Date.parse(endedBy.at) <= Date.parse(anchor)
+    )
+      throw new BillingReviewRefusal(
+        'billing.endNotAgreed',
+        'What ends the service came before its start',
+        endedBy.kind === 'onDay'
+          ? 'The day on which this amount ends is before the start of this record, so nothing can be charged. Correct one of the two, then try again.'
+          : 'What was handed over for this record was back before its agreed start, so nothing can be charged by it. Correct the start or the return, then try again.',
+      );
     if (
       lostAt !== undefined &&
       typeof anchor === 'string' &&
@@ -793,6 +834,7 @@ async function readService(
       start: anchor,
       end,
       cutShort,
+      ...(endedBy && { endedBy }),
       quantity,
       service: row,
       // A billed line's parent revision is part of what was read: a header
@@ -819,6 +861,7 @@ async function workedOut(
     start: anchor,
     end,
     cutShort,
+    endedBy,
     quantity,
     service,
     sourceRevision: revision,
@@ -974,6 +1017,12 @@ async function workedOut(
         anchor,
         periodStart: prior?.periodStart ?? anchor,
         serviceEnd: end,
+        ...(endedBy && { endedBy }),
+        // What is billed ahead is billed for whole periods until it ends.
+        ...(endedBy &&
+          !asAgreed(endedBy) &&
+          endedBy.kind !== 'onDay' &&
+          hasBillingTiming(p) && { agreedEnd: null }),
         ...(cutShort && { noMinimum: true as const }),
         asOf: snapshot.as_of.toISOString(),
         basis: 'agreed',

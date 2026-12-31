@@ -1031,7 +1031,14 @@ export function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
       add(counterRole.lineRoleFieldId);
       add(counterRole.lineAccountFieldId);
     }
-  for (const { target } of source?.documentGenerations ?? []) {
+  for (const { target, rules } of source?.documentGenerations ?? []) {
+    // And a line that is worked out from the others.
+    if (record(rules) && Array.isArray(rules.workedOut))
+      for (const line of rules.workedOut as readonly unknown[])
+        if (record(line)) {
+          const code = taxedBy(line);
+          if (record(code)) add(code.fieldId);
+        }
     if (!record(target)) continue;
     const lines = record(target.lines) ? target.lines : {};
     // What a bill reads its currency, account or tax code from.

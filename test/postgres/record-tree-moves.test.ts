@@ -1,4 +1,4 @@
-// postgres-suite: postgres-911 (estimate 180 s)
+// postgres-suite: postgres-782 (estimate 160 s)
 /**
  * RECORD-TREE-1 on PostgreSQL: moves in a tree that meet, and moves nobody
  * chose. The types are a made-up shore's (`record-tree-types.ts`).
@@ -10,7 +10,9 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { entity, link, WHERE_IT_IS } from '../helpers/record-tree-types.js';
+import { treePart, treeRows } from '../helpers/record-tree-part.js';
 import { refusalOf, shoreWorld } from '../helpers/record-tree-world.js';
 
 const LOOP =
@@ -45,6 +47,55 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
             assert.ok((atA === null) !== (atB === null), 'one of them moved');
           }
         });
+
+        await t.test(
+          'from one kind of place to another, whole or not at all',
+          async () => {
+            const cabin = await w.add('cabin', 'Hut');
+            const outer = await w.add('nook', 'Outer');
+            const inner = await w.add('nook', 'Inner', { in_nook: outer });
+            const thing = await w.add('trinket', 'Bell', { in_nook: inner });
+            // One yes empties the nook it was in and fills in the cabin.
+            const seen = await w.preview('nook', inner, 'in_cabin', cabin);
+            assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+            assert.deepEqual(
+              seen.leaves.map(({ relationId, from }) => [
+                relationId,
+                from.label,
+              ]),
+              [[link('nook_in_nook'), 'Outer']],
+            );
+            assert.deepEqual(seen.trees, ['Where it is']);
+            assert.deepEqual(await w.places('nook', inner), [
+              outer.recordId,
+              null,
+            ]);
+            await w.move('nook', inner, 'in_cabin', cabin);
+            assert.deepEqual(await w.places('nook', inner), [
+              null,
+              cabin.recordId,
+            ]);
+            // What stands in it went along, and nothing of it was written.
+            assert.equal(await w.place('trinket', thing), inner.recordId);
+            assert.equal(await w.revision('trinket', thing), 1);
+            // And back. The first yes was read before: it does nothing now.
+            const yes = await w.look('nook', inner, 'in_nook', outer);
+            const other = await w.look('nook', inner, 'in_nook', outer);
+            assert.equal(await refusalOf(yes()), 'succeeded');
+            assert.match(await refusalOf(other()), /^(already|moved)/u);
+            // A refusal of the second half leaves the first undone.
+            const deep = await w.add('nook', 'Deep', { in_nook: inner });
+            await w.move('nook', outer, 'in_cabin', cabin);
+            assert.match(
+              await refusalOf(w.put('nook', outer, 'in_nook', deep)),
+              LOOP,
+            );
+            assert.deepEqual(await w.places('nook', outer), [
+              null,
+              cabin.recordId,
+            ]);
+          },
+        );
 
         await t.test('a link that starts by itself is asked too', async () => {
           // A chart shows a nook. A nook that names a chart stands in the one
@@ -151,6 +202,137 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
             inner.recordId,
             'it follows',
           );
+        });
+
+        await t.test(
+          'a place that is only suggested is asked too',
+          async () => {
+            await w.ship({
+              kind: 'declareStartingValue',
+              entity: entity('nook'),
+              fieldId: link('nook_in_nook'),
+              from: `${link('nook_chart')} ${link('chart_shows')}`,
+              suggest: 'yes',
+            });
+            const from = await w.add('nook', 'From');
+            const to = await w.add('nook', 'To');
+            const chart = await w.add('chart', 'Shows To', { shows: to });
+            const one = await w.add('nook', 'One', { in_nook: from });
+            const seen = await w.preview('nook', one, 'chart', chart);
+            assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+            assert.deepEqual(
+              [seen.suggested.map(({ taken }) => taken), seen.trees],
+              [[true], ['Where it is']],
+              'what goes with it is told',
+            );
+            // Beside another kind of place it would be a second one, so it stays.
+            const hut = await w.add('cabin', 'Hut');
+            const in_hut = await w.add('nook', 'In hut', { in_cabin: hut });
+            const beside = await w.preview('nook', in_hut, 'chart', chart);
+            assert.ok(beside.kind === 'preview', JSON.stringify(beside));
+            assert.deepEqual(
+              [beside.suggested.map(({ closed }) => closed), beside.trees],
+              [[true], []],
+            );
+            // The place it stands in is kept from this person: it reads as empty,
+            // and the record goes out of it by no yes of theirs.
+            const show = w.keepFrom(from);
+            try {
+              const kept = await w.preview('nook', one, 'chart', chart);
+              assert.ok(kept.kind === 'preview', JSON.stringify(kept));
+              assert.deepEqual(
+                [kept.suggested.map(({ closed }) => closed), kept.trees],
+                [[true], []],
+                'a suggested place takes it out of a hidden one',
+              );
+              await w.move('nook', one, 'chart', chart);
+            } finally {
+              show();
+            }
+            assert.deepEqual(await w.places('nook', one), [
+              from.recordId,
+              null,
+            ]);
+            // Looked at while the place was open, and hidden before the yes: the
+            // yes does nothing at all.
+            const two = await w.add('nook', 'Two', { in_nook: from });
+            const yes = await w.look('nook', two, 'chart', chart);
+            const open = w.keepFrom(from);
+            const said = await refusalOf(yes()).finally(open);
+            assert.deepEqual(
+              [said.split(':')[0], await w.places('nook', two)],
+              ['moved', [from.recordId, null]],
+              'a yes from before took it out of a hidden one',
+            );
+          },
+        );
+
+        await t.test('a built-in type under its own kind', async () => {
+          const N = 'northstar.app:';
+          const item = `${N}entity.item`;
+          const inside = `${N}relation.custom_item_inside`;
+          await w.ship({
+            kind: 'changeSet',
+            patches: [
+              { kind: 'addLink', entity: item, target: item, label: 'Inside' },
+              {
+                kind: 'declareLinkLater',
+                entity: item,
+                links: [inside],
+                change: 'yes',
+              },
+              {
+                kind: 'declareLinkLater',
+                entity: `${N}entity.location`,
+                links: [`${N}relation.location_parent`],
+                change: 'yes',
+              },
+              {
+                kind: 'declareRecordTree',
+                stands: 'yes',
+                name: 'Inside each other',
+                links: [inside],
+              },
+            ],
+          });
+          // Two items there are; the check of a release leaves them archived.
+          const items = `north_star_module."${physicalNameFor('table', item)}"`;
+          const { rows } = await pool.query<{ id: string }>(
+            `UPDATE ${items} SET archived_at = NULL
+              WHERE record_id IN (SELECT record_id FROM ${items} ORDER BY record_id LIMIT 2)
+              RETURNING record_id::text AS id`,
+          );
+          assert.equal(rows.length, 2);
+          const [a, b] = rows.map(({ id }) => id) as [string, string];
+          const put = (recordId: string, to: string) =>
+            refusalOf(
+              w.change({
+                entityId: item,
+                recordId,
+                relationId: inside,
+                company: null,
+                to,
+              }),
+            );
+          assert.equal(await put(a, b), 'succeeded');
+          assert.match(
+            await put(b, a),
+            /lies under it in “Inside each other”/u,
+          );
+          // On the page of an item, which is opened in a company and is of none.
+          const tree = `${N}record_tree.custom_inside_each_other`;
+          await w.ship(treePart(await w.layouts(), 'item', tree, 'Inside'));
+          const page = await fetch(
+            `${w.app.baseUrl}/?${new URLSearchParams({
+              surface: `${N}surface.item_detail`,
+              record: b,
+            }).toString()}`,
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+          );
+          const html = await page.text();
+          assert.equal(page.status, 200, html.slice(0, 300));
+          assert.equal(treeRows(html, tree).length, 1);
+          assert.ok(html.includes(a), 'what stands in it is not on its page');
         });
 
         await t.test('taken off, the links are plain again', async () => {

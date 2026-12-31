@@ -8,6 +8,7 @@ import { AMOUNT_WORDS_SURFACE_READER } from '../../packages/canonical-model/src/
 import { FIELD_CHANGED_OPERATION_READER } from '../../packages/canonical-model/src/field-changed.js';
 import { FILE_LAYOUT_SURFACE_READER } from '../../packages/canonical-model/src/file-layout.js';
 import { TRY_IT_SURFACE_READER } from '../../packages/canonical-model/src/own-page.js';
+import { ASKED_SHORT_OPERATION_READER } from '../../packages/canonical-model/src/asked-short.js';
 import { NO_BILL_YET_OPERATION_READER } from '../../packages/canonical-model/src/no-bill-yet.js';
 import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
@@ -76,7 +77,10 @@ import {
   OWN_PAGE_SURFACE_READER,
   SIDE_PAGE_SURFACE_READER,
 } from '../../packages/canonical-model/src/own-page.js';
-import { FORM_PART_SURFACE_READER } from '../../packages/canonical-model/src/record-parts.js';
+import {
+  FORM_PART_SURFACE_READER,
+  TREE_PART_SURFACE_READER,
+} from '../../packages/canonical-model/src/record-parts.js';
 import { RECORD_TREE_OPERATION_READER } from '../../packages/canonical-model/src/record-tree.js';
 import { MENU_COUNT_SURFACE_READER } from '../../packages/canonical-model/src/menu-count.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
@@ -103,7 +107,10 @@ import {
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
-import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import {
+  BILLING_BLOCK_SURFACE_READER,
+  BILLING_RHYTHM_SURFACE_READER,
+} from '../../packages/canonical-model/src/billing.js';
 import { LINKED_HAS_OPERATION_READER } from '../../packages/canonical-model/src/linked-has-schema.js';
 import { ASKED_WHEN_OPERATION_READER } from '../../packages/canonical-model/src/asked-when-schema.js';
 import { PAID_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/paid-amount-schema.js';
@@ -147,6 +154,7 @@ import {
   ROLE_PAPERS_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
   ROLE_APPS_OPERATION_READER,
+  ROLE_GOODS_ODD_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
@@ -213,6 +221,7 @@ import {
   LINE_TIME_TOTAL_NOTE,
   WORK_PLAN_PLACES_READER,
   WORK_PLAN_READER,
+  WORK_PLAN_WAITS_SURFACE_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   BOOKED_TIME_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
@@ -236,6 +245,7 @@ import {
   DOCGEN_LINE_CUSTOMER_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
+  DOCGEN_WORKED_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
@@ -246,7 +256,10 @@ import {
   LINKED_STEP_GOODS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
 } from '../../packages/canonical-model/src/linked-step.js';
-import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
+import {
+  ROLE_READS_QUERY_READER,
+  ROLE_TREE_OPERATION_READER,
+} from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   CHOICE_MEMORY_OPERATION_READER,
   FIRST_GUESS_OPERATION_READER,
@@ -618,6 +631,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DOCGEN_FILES_SURFACE_READER,
     // FILE-ROOM-1, in the family of pages.
     FILE_KINDS_SURFACE_READER,
+    // SHOP-PLAN-3, in the family of pages.
+    WORK_PLAN_WAITS_SURFACE_READER,
     // NEW-BESIDE-1, in the family of pages.
     NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
@@ -656,6 +671,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SOURCE_REPORT_SURFACE_READER,
     // LAST-RULES-1, in the family of pages.
     DOCGEN_BOUGHT_SURFACE_READER,
+    // TIME-PRICE-1, both in the family of pages.
+    BILLING_BLOCK_SURFACE_READER,
+    DOCGEN_WORKED_SURFACE_READER,
     // BILL-CONTROL-1: one number in two families.
     APPROVED_ISSUE_OPERATION_READER,
     LIST_FILE_SURFACE_READER,
@@ -687,12 +705,18 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SIDE_PAGE_SURFACE_READER,
     // RECORD-TREE-1.
     RECORD_TREE_OPERATION_READER,
+    // RECORD-TREE-3, in the family of pages.
+    TREE_PART_SURFACE_READER,
+    // RECORD-TREE-6, in the family of operations.
+    ROLE_TREE_OPERATION_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
     // YEAR-SLIPS-1, in the family of pages.
     ROW_PAPER_SURFACE_READER,
     // ACCRUE-1: what is expected and not here.
     NO_BILL_YET_OPERATION_READER,
+    // ASKED-SHORT-1: what was asked for and not to be had.
+    ASKED_SHORT_OPERATION_READER,
     // TOGETHER-1, in the family of pages.
     DOCGEN_LINE_CUSTOMER_SURFACE_READER,
     // BILL-FIRST-1.
@@ -735,6 +759,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_LAYOUT_SURFACE_READER,
     // FIRST-GUESS-1, in the family of operations.
     FIRST_GUESS_OPERATION_READER,
+    // GOODS-ODD-1: two rights beside the stock.
+    ROLE_GOODS_ODD_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

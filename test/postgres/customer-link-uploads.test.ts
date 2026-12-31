@@ -875,6 +875,8 @@ test(
       await verify(
         'a contact’s repeated rejected uploads never block a staff upload',
         async () => {
+          // A file of staff as large as may wait beside theirs.
+          await openStockDifferences(f.pool as never, true, 'moreFiles');
           const target = await createStop(f.morgan);
           // Exactly the category's 1 MB limit.
           const large = () => {

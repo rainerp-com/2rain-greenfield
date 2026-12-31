@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   JOURNAL_INQUIRY_BINDING,
@@ -69,6 +69,18 @@ import {
   BUDGET_READ_MS,
   budgetBeside,
 } from './ledger-budget-read.js';
+
+/**
+ * After five readings on one connection PostgreSQL would take a plan made for
+ * any company and any days, slow for books of a hundred thousand entries (as in
+ * `books-source-read`); and what it would compile first is read before that.
+ */
+async function openRead(client: PoolClient, remaining: () => number) {
+  await setTransactionDeadline(client, remaining);
+  await client.query(
+    "SELECT set_config('plan_cache_mode','force_custom_plan',true),set_config('jit','off',true)",
+  );
+}
 
 const inquiryArgs = z.strictObject({
   asOf: z.iso.date().optional(),
@@ -528,7 +540,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     /** BUDGET-GROUPS-1: the kind of each account, or null when not to be told. */
     const kindsOf = async (left: () => number) => {
       const answer = await withTrustedRequestRead(pool, ctx, async (client) => {
-        await setTransactionDeadline(client, left);
+        await openRead(client, left);
         return (
           await client.query<{ answer: unknown }>(
             'SELECT platform.ledger_account_kinds($1,$2,$3,$4) AS answer',
@@ -579,7 +591,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         from = ask.from ?? null,
       ) =>
         withTrustedRequestRead(pool, ctx, async (client) => {
-          await setTransactionDeadline(client, remaining);
+          await openRead(client, remaining);
           return (
             await client.query<{ answer: unknown }>(sql, [
               ...access,
@@ -822,7 +834,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
                 ask.currency,
                 (day, currency, seek, pageSize) =>
                   withTrustedRequestRead(pool, ctx, async (client) => {
-                    await setTransactionDeadline(client, left);
+                    await openRead(client, left);
                     return (
                       await client.query<{ answer: unknown }>(
                         "SELECT platform.ledger_report_page($1,$2,$3,$4,false,$5,NULL,NULL,$6,true,'ordinary',$7,$8) AS answer",
@@ -924,7 +936,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       if (statement) {
         const answer = await dated((asOf, from) =>
           withTrustedRequestRead(pool, ctx, async (client) => {
-            await setTransactionDeadline(client, remaining);
+            await openRead(client, remaining);
             return (
               await client.query<{ answer: unknown }>(
                 'SELECT platform.ledger_statement_page($1,$2,$3,$4,$5,$6,$7,$8,$9) AS answer',
@@ -988,7 +1000,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       const pageSize = ask.pageSize ?? REPORT_READER_POLICY.page;
       const raw = await dated((asOf, from) =>
         withTrustedRequestRead(pool, ctx, async (client) => {
-          await setTransactionDeadline(client, remaining);
+          await openRead(client, remaining);
           return (
             await client.query<{ answer: unknown }>(
               'SELECT platform.ledger_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS answer',

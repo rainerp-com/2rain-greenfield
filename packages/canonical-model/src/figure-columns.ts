@@ -30,12 +30,15 @@ export const figureAsColumn = ({
   ...(known === 'shown' && { known }),
 });
 
-/** Whether it can be compared, sorted by and added up. */
+/** Whether it can be added up over records. */
 export const figureAdds = ({
   known,
   value,
-}: Pick<EngineFigureDeclaration, 'known' | 'value'>): boolean =>
-  known === 'every' && ['money', 'quantity', 'count'].includes(value.kind);
+  overlaps,
+}: Pick<EngineFigureDeclaration, 'known' | 'value' | 'overlaps'>): boolean =>
+  known === 'every' &&
+  !overlaps &&
+  ['money', 'quantity', 'count'].includes(value.kind);
 
 /** The column a List declares for a figure. */
 export function figureColumn(

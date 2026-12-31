@@ -11,6 +11,7 @@ import type {
   StepAskShown,
   StepButtonGateway,
   StepButtonShown,
+  StepOrdinary,
   StepConfirm,
   StepFile,
   StepPart,
@@ -52,7 +53,7 @@ import {
 } from './ready-before-page.js';
 import type { GonePast } from '../../../packages/canonical-model/src/ready-before.js';
 
-export type { StepButtonGateway, StepButtonShown };
+export type { StepButtonGateway, StepButtonShown, StepOrdinary };
 
 export const ASK_SEARCH = 'find:';
 /** Between a question and one of the things ticked for it. */

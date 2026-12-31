@@ -1,10 +1,11 @@
-// postgres-suite: postgres-379 (estimate 163 s)
+// postgres-suite: postgres-379 (estimate 138 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { MAIL_SOURCES } from '../../packages/canonical-model/src/mail-source-ids.js';
+import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
 import { PAY_SOURCE } from '../../packages/canonical-model/src/online-payment-types.js';
 import { BANK_FITS_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -419,7 +420,8 @@ const GOT_PUT = 'custom_quarry_receipt_use';
 const GAP = 'custom_quarry_gap';
 const LOAD = 'custom_quarry_load';
 
-// BATCH-298: the owner's yes of 30 December 2026. Three parts are open here from
+// BATCH-298: the owner's yes of 30 December 2026, and of 31 December to the
+// search over everything (BATCH-304). Four parts are open here from
 // the first day, each change waits for a press, and all of it leaves a proof.
 // On 31 December: the payment in both directions, a customer's on its invoices too.
 test('open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account', async () => {
@@ -595,6 +597,66 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
           /"kept-back".*may not read what this rests on/u,
         ),
       );
+
+      // BATCH-304, the owner's yes of 31 December 2026: the search over
+      // everything, as the person who asks. A record they may not read, and one
+      // of a company they are not in, is told as one that does not exist.
+      const found = async (text: string) => {
+        script.say(
+          call('erp_query', { queryId: FIND_SOURCE, arguments: { text } }),
+          () => ({ text: 'Searched.' }),
+        );
+        await mine.ask('Where is that one?', page).done;
+        // What was typed stands in the answer.
+        return lastAnswer().replaceAll(text, 'TYPED');
+      };
+      await create(GAP, { name: 'Zorrel paper ZK-4471' }, {});
+      const away = await create(GAP, { name: 'Zorrel paper ZK-5582' }, {});
+      await create(LOAD, { name: 'Zorrel load ZK-6693' }, {});
+      for (const [code, name] of [
+        ['ZK-4471', /Zorrel paper/u],
+        ['ZK-5582', /Zorrel paper/u],
+        ['ZK-6693', /Zorrel load/u],
+      ] as const)
+        assert.match(
+          await found(code),
+          name,
+          'BATCH-304 the search is not open to the assistant',
+        );
+      const mover = await f.pool.connect();
+      try {
+        // Fixture state: this one is of another company now.
+        await mover.query('BEGIN');
+        await mover.query('SET LOCAL session_replication_role = replica');
+        const moved = await mover.query(
+          `UPDATE north_star_module.${physicalNameFor('table', ns + 'entity.' + GAP)}
+              SET legal_entity_id=$1 WHERE record_id=$2`,
+          [randomUUID(), away],
+        );
+        assert.equal(moved.rowCount, 1);
+        await mover.query('COMMIT');
+      } finally {
+        mover.release();
+      }
+      const never = await found('ZK-5583');
+      assert.doesNotMatch(never, /Zorrel/u);
+      assert.equal(
+        await found('ZK-5582'),
+        never,
+        'a record of another company leaves a hint',
+      );
+      await withoutRight(
+        { pool: f.pool, scope: [tenantId, environmentId] } as never,
+        actor.principalId,
+      )(ns + 'permission.' + LOAD + '_read', async () => {
+        const none = await found('ZK-6694');
+        assert.doesNotMatch(none, /Zorrel/u);
+        assert.equal(
+          await found('ZK-6693'),
+          none,
+          'a record they may not read leaves a hint',
+        );
+      });
 
       /** Asked, not done before the press, and done once after it. */
       const agreed = async (
@@ -814,6 +876,7 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
             name: 'Lines of the bank, and what fits',
             draft: readyList(BANK_FITS_SOURCE),
           },
+          { name: 'Find anything', draft: readyList(FIND_SOURCE) },
           {
             name: 'Quarry gap',
             draft: () => ({

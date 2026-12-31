@@ -1,4 +1,13 @@
-import { upgradeNotice } from './customize-upgrade-answers.js';
+import {
+  answerAgainPage,
+  answerUpgradePage,
+  proposedAnswersPage,
+  questionsPage,
+  upgradeNotice,
+  upgradePanel,
+  type UpgradeAnswering,
+} from './customize-upgrade-answers.js';
+import type { UpgradeAnswer } from '../../../packages/customization/src/upgrade-answers.js';
 import type { UpgradeStands } from '../../../packages/customization/src/upgrade-stands.js';
 import {
   showWhenAnswers,
@@ -25,6 +34,10 @@ import {
   PAGE_FACTS,
   PAGE_FIGURES,
 } from '../../../packages/canonical-model/src/page-entries.js';
+import {
+  COMES_BACK,
+  comesBack,
+} from '../../../packages/canonical-model/src/record-part-defaults.js';
 import {
   PAGE_MEMBER,
   pageMemberLabel,
@@ -470,6 +483,8 @@ interface ScreenPatch extends PatchSummary {
   readonly ownApproval?: true;
   /** UPGRADE-REPAIR-1: what is under way that it would leave open now. */
   readonly underWay?: readonly string[];
+  /** UPGRADE-REPAIR-1: what the live version was answered about it. */
+  readonly answered?: 'leftOut' | 'changed';
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -498,6 +513,7 @@ interface CustomizationStatus {
     readonly candidateReleaseId: string;
     readonly upgradeId: string;
     readonly state: string;
+    readonly answers?: readonly UpgradeAnswer[];
   }[];
   readonly patches: readonly ScreenPatch[];
 }
@@ -964,7 +980,7 @@ export interface CustomizeReview {
  * This is the minimal screen the six-week test needs, not the §8.5 builder
  * archetype (filed).
  */
-export interface CustomizeScreenService {
+export interface CustomizeScreenService extends UpgradeAnswering {
   /**
    * SIGNIN-PAGE-1: Approve, Activate, Recover and Roll back exist only where
    * the composition hands them in (the local demo). In the signed-in server
@@ -3505,6 +3521,76 @@ export async function renderCustomizeScreen(
           `${pageHeading('Sent for review', 'Nothing is live yet')}<p role="status">Your change was sent. It goes live after it is approved on Decisions.</p>${reviewRequests(await service.review.requests())}${backLink()}`,
           'data-customize-result="sent"',
         );
+      case 'answerUpgrade': {
+        const answer = await answerUpgradePage(
+          service,
+          submission,
+          newVersion,
+          actor,
+        );
+        if (!answer) return failure(NOT_AN_ACTION);
+        return page(
+          answer.done ? 'The new version is ready' : 'Answer the new version',
+          `${pageHeading(answer.done ? 'The new version is ready' : 'Answer the new version', 'Nothing is live yet')}${answer.body}${backLink()}`,
+          `data-customize-result="${answer.done ? 'drafted' : 'refused'}"`,
+          answer.done ? 200 : 422,
+        );
+      }
+      case 'answerUpgradeAgain': {
+        const again = await answerAgainPage(
+          service,
+          String(submission.patchId),
+          actor,
+        );
+        return again === null
+          ? failure(NOT_AN_ACTION)
+          : page(
+              'Answer the new version',
+              `${pageHeading('Answer the new version', 'Nothing is live yet')}${again}${backLink()}`,
+            );
+      }
+      case 'workOutUpgradeQuestions': {
+        const asked = await questionsPage(service, actor);
+        return asked === null
+          ? failure(NOT_AN_ACTION)
+          : page(
+              'Answer the new version',
+              `${pageHeading('Answer the new version', 'Nothing is live yet')}${asked}${backLink()}`,
+            );
+      }
+      case 'proposeUpgradeAnswers': {
+        const proposed = await proposedAnswersPage(
+          service,
+          submission.instead ?? '',
+          button,
+          actor,
+        );
+        return proposed === null
+          ? failure(NOT_AN_ACTION)
+          : page(
+              'Answer the new version',
+              `${pageHeading('Answer the new version', 'Nothing is live yet')}${proposed}${backLink()}`,
+            );
+      }
+      case 'reviewUpgrade': {
+        if (!service.prepareUpgrade || !service.approve)
+          return failure(NOT_AN_ACTION);
+        const ready = await service.prepareUpgrade(
+          submission.patchId || undefined,
+        );
+        if (ready.status !== 'drafted')
+          return failure(
+            'message' in ready
+              ? ready.message
+              : 'The new version is live already.',
+            'code' in ready ? ready.code : undefined,
+          );
+        return page(
+          'The new version',
+          `${pageHeading('The new version', 'Nothing is live yet')}${newVersion(ready.upgradeId, ready.renderedDiff)}${backLink()}`,
+          'data-customize-result="drafted"',
+        );
+      }
       case 'approve': {
         if (!service.approve) return failure(NOT_AN_ACTION);
         const approved = await service.approve(
@@ -3648,7 +3734,6 @@ async function overview(
     : latest
       ? describe(latest)
       : null;
-  const refusal = status.upgradeRefusal;
   const rows = status.patches
     .slice()
     .reverse()
@@ -3695,6 +3780,7 @@ async function overview(
               : ''),
           // SOLE-OWNER-APPROVAL-1 (ruling 5): said in the history to everyone.
           stateLabel(patch.state) +
+            answeredLabel(patch.answered) +
             (patch.ownApproval
               ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
               : '') +
@@ -3725,9 +3811,7 @@ async function overview(
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
-    refusal
-      ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}${keepsButtons(targets)}</section>`
-      : '',
+    await upgradePanel(service, status, button, keepsButtons(targets), actor),
     `<section class="panel" data-customize-changes><h2>Changes</h2>${
       rows.length
         ? customizeTable(['Change', 'State', 'Drafted', ''], rows)
@@ -4101,7 +4185,7 @@ async function signedInOverview(
           approved: 'Approved, going live',
           drafted: 'Saved, not live',
           stale: 'Out of date. Draft it again',
-        }[patch.state],
+        }[patch.state] + answeredLabel(patch.answered),
         `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
         patch.state === 'drafted' && service.reviewChange
           ? button('reviewChange', 'Open', { patchId: patch.patchId })
@@ -4134,21 +4218,6 @@ async function signedInOverview(
 }
 
 /** SIGNIN-PAGE-1: a signed-in person who may not author changes. */
-/** PICK-LIST-1: one line at the end of the Customize page. */
-export const withPickChoice = (
-  href: string | null,
-  response: CustomizeScreenResponse,
-): CustomizeScreenResponse =>
-  href === null
-    ? response
-    : {
-        ...response,
-        html: response.html.replace(
-          '</main>',
-          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What is to be taken from stock</a></p></main>`,
-        ),
-      };
-
 export function renderCustomizeUnavailable(
   stylesheetHref: string,
 ): CustomizeScreenResponse {
@@ -6406,6 +6475,15 @@ const underWayList = (says: readonly string[] | undefined): string =>
     ? `<ul data-under-way>${says.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>`
     : '';
 
+const answeredLabel = (answered: ScreenPatch['answered']): string =>
+  answered
+    ? ` <span data-answered="${answered}">· ${
+        answered === 'leftOut'
+          ? 'left out of the new version, or a part of it'
+          : 'changed to fit the new version'
+      }</span>`
+    : '';
+
 function stateLabel(state: string): string {
   return (
     {
@@ -6517,6 +6595,11 @@ async function rulesTried(
     );
   }
 }
+/** UPGRADE-REPAIR-1: a prepared new version, read as any change is. */
+const newVersion = (upgradeId: string, renderedDiff: string): string =>
+  diffBlock(renderedDiff) +
+  button('approve', 'Approve', { patchId: upgradeId });
+
 function diffBlock(text: string): string {
   return `<section class="panel" data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;
 }
@@ -7066,6 +7149,7 @@ const PART_SHOWS = {
   talk: 'A talk, with a box to write in',
   standing: 'By where each stands, with Stop',
   ticks: 'A list to tick off',
+  tree: 'A tree to open and close',
 } as const;
 /** RECORD-PARTS-1: what a person says of one part: its title, the columns of
  * each thing it shows, their names and order, how it is shown, and when. */
@@ -7311,10 +7395,11 @@ function layoutEditor(target: LayoutTarget) {
     siblings: string[],
     standing?: RecordPart,
   ) => {
-    const stays = known?.sources.find(
-      (one) =>
-        one.stays && entries.some(({ source: its }) => its === one.sourceId),
-    )?.stays;
+    const stays =
+      known?.sources.find(
+        (one) =>
+          one.stays && entries.some(({ source: its }) => its === one.sourceId),
+      )?.stays ?? (comesBack(body, id) ? COMES_BACK : undefined);
     const more = (known?.sources ?? []).filter(
       ({ sourceId }) => !entries.some(({ source: one }) => one === sourceId),
     );
@@ -9933,7 +10018,10 @@ function billRuleForms(buttons: readonly BillRuleButton[]): string {
 export function billRulesSubmission(
   buttons: readonly BillRuleButton[],
   form: Readonly<Record<string, string>>,
-) {
+): {
+  readonly button: string | undefined;
+  readonly rules: Readonly<Record<string, unknown>> | null;
+} {
   const given = (name: string) => (form[name] ?? '').trim();
   const button = buttons.find((one) => one.button === form.billRules);
   const options =
@@ -9994,6 +10082,8 @@ export function billRulesSubmission(
       : [],
   );
   const rules = {
+    // TIME-PRICE-1: this form does not show it, so it does not take it off.
+    ...(button?.now?.workedOut && { workedOut: button.now.workedOut }),
     ...(Object.keys(marks).length
       ? { marks: { fieldId: form.billChoice, ...marks } }
       : {}),

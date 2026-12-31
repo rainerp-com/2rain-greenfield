@@ -16,6 +16,7 @@ import {
   type SourceReport,
 } from './declared-report.js';
 import { restsAsker, type RestsAsker } from './engine-rests.js';
+import { openTreeLists } from './tree-asked.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
@@ -2115,6 +2116,7 @@ export class SemanticQueryGateway {
         ).catch(() => null);
         return !!report && report.linkLists.every(({ hidden }) => !hidden);
       },
+      treeLists: () => openTreeLists(this.askRests(view, company), view),
       readable,
       typed: async (one, text) => {
         const query = parseSharedListArguments(
@@ -3136,6 +3138,7 @@ export class SemanticQueryGateway {
                 ...places.map((place) => place.relationId),
                 intervalSource.afterRelationId,
                 intervalSource.withRelationId,
+                intervalSource.intoRelationId,
               ].filter((relationId) => relationId !== undefined)
             : [intervalSource.relationId],
         ],
@@ -3218,6 +3221,37 @@ export class SemanticQueryGateway {
       );
     }
     let windowAuthority: SemanticQueryExecutionRequest['windowAuthority'];
+    if (timelineAsk && rowsOf?.kind === 'plannedWork' && rowsOf.afterRows) {
+      // SHOP-PLAN-3: asked by itself. Without the right to the list the dates
+      // are the same, and what it names is only “other work”.
+      const { getQueryId, rowRelationId, afterRelationId } = rowsOf.afterRows;
+      const list = await this.#dependentAsRead(
+        view,
+        getQueryId,
+        [],
+        timelineAsk.company,
+      );
+      const waits =
+        list &&
+        !own.has(list.sourceEntityId) &&
+        (await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          list.permissionId,
+          {
+            kind: 'registeredSemanticDependentReadPolicyInput',
+            queryId: getQueryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            arguments: {
+              fieldIds: [],
+              relationIds: [rowRelationId, afterRelationId],
+              legalEntityId: timelineAsk.company,
+            },
+          },
+        ));
+      if (!waits || waits.decision !== 'ALLOW') awaitedWithheld = true;
+    }
     if (windowAsk && definition.queryType === 'list' && definition.readModel) {
       const allowed = async (key: string, fields: string[]) => {
         const dep = await this.#dependentAsRead(
@@ -3654,6 +3688,7 @@ export class SemanticQueryGateway {
    * READ-SCOPE-1: for a person who sees only their own records of this type:
    * the link that must name them, and the record they are (null: their
    * sign-in is linked to nobody). A new record's page starts with it.
+   * `rules`: all that makes a record theirs; each must hold.
    */
   async previewOwnStart(
     view: IssuedRequestRuntimeView,
@@ -3661,6 +3696,7 @@ export class SemanticQueryGateway {
     companies: readonly string[] = [],
   ): Promise<{
     readonly relationIds: readonly string[];
+    readonly rules: readonly OwnRecordsPlan[];
     readonly recordId: string | null;
   } | null> {
     assertRequestRuntimeView(view);
@@ -3673,7 +3709,8 @@ export class SemanticQueryGateway {
     if (!plans || plans.some((plan) => plan.parentRelationId !== undefined))
       return null;
     return {
-      relationIds: plans.map((plan) => plan.relationId),
+      relationIds: plans.flatMap((plan) => plan.relationId ?? []),
+      rules: plans,
       recordId:
         (await this.executor?.linkedRecord?.(
           trustedContextForRequestRuntimeView(view),

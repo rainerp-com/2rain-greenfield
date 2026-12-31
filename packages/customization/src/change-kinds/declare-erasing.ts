@@ -145,6 +145,8 @@ const now = (offer: unknown) => (offer as ErasingOffer).now;
 export const erasingKind = defineChangeKind({
   kind: 'declareErasing',
   upgrade: true,
+  // What nobody may keep longer goes by it.
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_ERASING_INVALID',
     repairable: true,

@@ -9,6 +9,7 @@ import {
   dayRoom,
   DIARY_READS,
   hoursToSeconds,
+  passingSeconds,
   planAroundDiary,
   planToday,
   workingHours,
@@ -34,6 +35,11 @@ test('stored hours become whole seconds, a part of one rounded up', () => {
     [12 * H, 900, 1, 0, 0, 27000],
   );
   assert.equal(hoursToSeconds(null), null);
+  // Time that passes has an end that a day can be named for.
+  assert.deepEqual(
+    ['12', '-3', '0', '1000001', '5901234123457', null].map(passingSeconds),
+    [12 * H, 0, 0, 1_000_000 * H, 1_000_000 * H, null],
+  );
 });
 
 test('a day is the working hours in the business’s zone, today only the rest', () => {
@@ -684,4 +690,296 @@ test('work that has begun: its written start stays, and nothing “no longer fit
     true,
     false,
   ]);
+});
+
+// SHOP-PLAN-3: who reads what of the several that work waits for.
+const waiting = async (
+  waits: WorkRow['waits'],
+  seen: Partial<Record<'leg' | 'rail', boolean>> = {},
+  more: Partial<WorkRow> = {},
+) => {
+  const ids = ['one', 'two', 'three'];
+  const page = await planAroundDiary(
+    facts(
+      [
+        row('leg', '3', { resourceId: 'one', visible: seen.leg ?? true }),
+        row('rail', '9', { resourceId: 'two', visible: seen.rail ?? true }),
+        row('frame', '3', {
+          resourceId: 'three',
+          ...(waits && { waits }),
+          ...more,
+        }),
+      ],
+      {
+        resources: ids.map((recordId) => ({
+          recordId,
+          label: recordId,
+          atOnce: null,
+          hours: null,
+        })),
+      },
+    ),
+    () => Promise.resolve({ spans: [], down: [], cursor: null, named: true }),
+    () => Promise.resolve(new Map()),
+  );
+  assert.ok(typeof page !== 'string');
+  return page.lines.find((l) => l.recordId === 'frame')!;
+};
+const told = (id: string) => ({ id, told: true });
+
+test('a hidden piece is only “other work”: no name, no number, no mark; the day is the same', async () => {
+  const both = [told('leg'), told('rail')];
+  const open = await waiting(both);
+  assert.equal(open.start, '2026-11-04');
+  assert.deepEqual(open.after, {
+    recordId: 'rail',
+    label: 'rail',
+    end: '2026-11-03',
+  });
+  assert.deepEqual(open.waits, { count: 2, other: false });
+  // The one that decides is hidden, by its own right or by that of the list.
+  for (const line of [
+    await waiting(both, { rail: false }),
+    await waiting([told('leg'), { id: 'rail', told: false }]),
+  ]) {
+    assert.equal(line.start, open.start);
+    assert.deepEqual(line.after, { recordId: null, label: null, end: null });
+    assert.deepEqual(line.waits, { count: 1, other: true });
+    assert.ok(!/rail|2026-11-03/u.test(JSON.stringify(line)));
+  }
+  // The one that decides is known, another is not.
+  const other = await waiting(both, { leg: false });
+  assert.equal(other.after!.recordId, 'rail');
+  assert.deepEqual(other.waits, { count: 1, other: true });
+  assert.ok(!/"leg"/u.test(JSON.stringify(other)));
+  // Beside a day of its own no kind of cause is told either.
+  const asked = { earliest: '2026-11-03' };
+  assert.equal((await waiting(both, {}, asked)).begins!.by, 'before');
+  const dated = await waiting(both, { rail: false }, asked);
+  assert.equal(dated.begins!.by, 'partner');
+  assert.equal(dated.begins!.on, null);
+  // A circle through a list that may not be read names nobody else.
+  const circle = await waiting([{ id: 'frame', told: false }]);
+  assert.equal(circle.notPlanned, 'circle');
+  // Without such links in the plan the line has none of this.
+  const plain = await waiting(undefined, {}, { afterId: 'rail' });
+  assert.ok(!('waits' in plain));
+});
+
+test('hours that must pass are hours of the clock, over the night it changes', async () => {
+  // New York, a machine that is open all day; the clocks go back on 1 November.
+  const day = { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '24:00' };
+  const page = async (more: Partial<WorkRow>, seen = true) => {
+    const result = await planAroundDiary(
+      facts(
+        [
+          // 22:00 in New York.
+          row('coat', '14', {
+            resourceId: 'one',
+            passes: '12',
+            within: '1',
+            visible: seen,
+          }),
+          row('next', '1', {
+            resourceId: 'two',
+            afterId: 'coat',
+            waits: [],
+            ...more,
+          }),
+        ],
+        {
+          zone: 'America/New_York',
+          now: at('2026-10-31T12:00:00Z'),
+          calendar: day,
+          timed: true,
+          resources: ['one', 'two'].map((recordId) => ({
+            recordId,
+            label: recordId,
+            atOnce: null,
+            hours: null,
+          })),
+        },
+      ),
+      () => Promise.resolve({ spans: [], down: [], cursor: null, named: true }),
+      () => Promise.resolve(new Map([['gone', 'Gone']])),
+    );
+    assert.ok(typeof result !== 'string');
+    return result.lines;
+  };
+  const [coat, next] = await page({});
+  assert.deepEqual([coat!.end, coat!.places!.endsAt], ['2026-10-31', '22:00']);
+  assert.deepEqual(
+    [next!.start, next!.places!.startsAt],
+    ['2026-11-01', '09:00'],
+  );
+  assert.deepEqual(next!.after!.passes, {
+    seconds: 12 * H,
+    until: { day: '2026-11-01', at: '09:00' },
+  });
+  assert.equal(next!.tooLate![0]!.after, 12 * H);
+  const [unseen] = await page({}, false);
+  assert.equal(unseen!.places!.startsAt, '09:00');
+  assert.deepEqual(unseen!.after, { recordId: null, label: null, end: null });
+  assert.equal(unseen!.tooLate, undefined);
+  // Done work is named with the moment, as long as its time runs.
+  const done = (since: string) => ({
+    afterId: null,
+    waits: [
+      {
+        id: 'gone',
+        told: true,
+        done: { since: at(since) / 1000, pass: 12 * H, within: 24 * H },
+      },
+    ],
+  });
+  const [, held] = await page(done('2026-11-01T02:00:00Z'));
+  assert.equal(held!.places!.startsAt, '09:00');
+  assert.deepEqual(held!.after, {
+    recordId: 'gone',
+    label: 'Gone',
+    end: null,
+    passes: {
+      seconds: 12 * H,
+      until: { day: '2026-11-01', at: '09:00' },
+      done: { day: '2026-10-31', at: '22:00' },
+    },
+  });
+  assert.deepEqual(held!.waits, { count: 1, other: false });
+  const [, over] = await page(done('2026-10-29T02:00:00Z'));
+  assert.equal(over!.after, null);
+  assert.deepEqual(over!.tooLate, [
+    { recordId: 'gone', label: 'Gone', within: 24 * H, after: 58 * H },
+  ]);
+  // Of one this reader may not read there is no name, no figure and no mark.
+  const unread = done('2026-10-29T02:00:00Z').waits.map((one) => ({
+    ...one,
+    told: false,
+  }));
+  const [, hidden] = await page({ afterId: null, waits: unread });
+  assert.equal(hidden!.tooLate, undefined);
+});
+
+test('a place is read with its bookings uncut, and done work there is told by name or not at all', async () => {
+  const booked = (from: string, until: string, work: string | null) => ({
+    resourceId: 'rack',
+    from: at(from),
+    until: at(until),
+    whole: work === null,
+    work,
+    diary: 0,
+    owner: work,
+  });
+  const page = async (
+    more: Partial<WorkFacts>,
+    spans: readonly ReturnType<typeof booked>[] = [],
+    stands: Partial<NonNullable<NonNullable<WorkRow['stands']>[0]>> = {},
+  ) => {
+    const result = await planAroundDiary(
+      facts(
+        [
+          row('paint', '2', {
+            resourceId: 'saw',
+            also: [{ resourceId: 'rack', of: null, needed: null, diary: 0 }],
+            stands: [null, { hours: '3', places: null, only: true, ...stands }],
+          }),
+        ],
+        {
+          timed: true,
+          resources: ['saw', 'rack'].map((recordId) => ({
+            recordId,
+            label: recordId,
+            atOnce: null,
+            hours: null,
+          })),
+          standing: [],
+          ...more,
+        },
+      ),
+      ({ resourceIds }) =>
+        Promise.resolve({
+          spans: spans.filter((s) => resourceIds.includes(s.resourceId)),
+          down: [],
+          cursor: null,
+          named: true,
+        }),
+      () => Promise.resolve(new Map([['door', 'Door']])),
+    );
+    assert.ok(typeof result !== 'string');
+    return result;
+  };
+  const starts = ({ lines }: WorkPlanPage) =>
+    `${lines[0]!.start!} ${lines[0]!.places!.startsAt}`;
+  assert.equal(starts(await page({})), '2026-11-02 08:00');
+  // Booked in the evening, after its working hours: from 14:00 on Monday it
+  // would have to be free until 17:00, so the work is done by 12:00 at best.
+  const evening = [
+    booked('2026-11-02T15:00:00Z', '2026-11-02T22:00:00Z', null),
+  ];
+  assert.equal(starts(await page({}, evening)), '2026-11-02 08:00');
+  assert.equal(
+    starts(await page({}, evening, { hours: '6' })),
+    '2026-11-02 12:15',
+  );
+  // The work's own booking of the place counts once.
+  const own = [booked('2026-11-02T09:00:00Z', '2026-11-03T22:00:00Z', 'paint')];
+  const mine = await page({}, own);
+  assert.equal(starts(mine), '2026-11-02 08:00');
+  // It stands there under its own name, and a booking by night is no fault.
+  const rackDay = mine.rows.find((r) => r.recordId === 'rack')!.days[1]!;
+  assert.deepEqual(
+    [rackDay.other, rackDay.work],
+    [0, [{ recordId: 'paint', seconds: 6 * H }]],
+  );
+  const night = [
+    booked('2026-11-02T18:00:00Z', '2026-11-02T22:00:00Z', 'paint'),
+  ];
+  assert.deepEqual((await page({}, night)).lines[0]!.marks, []);
+  // Done work, by the end of its time; with a name only for who may read it.
+  const until = at('2026-11-03T10:30:00Z') / 1000;
+  const door = {
+    resourceId: 'rack',
+    of: null,
+    diary: 0,
+    until,
+    places: 1,
+  };
+  const told = await page({ standing: [{ ...door, recordId: 'door' }] });
+  assert.equal(starts(told), '2026-11-03 08:30');
+  assert.deepEqual(told.standing, [
+    {
+      recordId: 'door',
+      label: 'Door',
+      resourceId: 'rack',
+      until: { day: '2026-11-03', at: '10:30' },
+    },
+  ]);
+  const rack = (p: WorkPlanPage) =>
+    p.rows.find((r) => r.recordId === 'rack')!.days;
+  assert.deepEqual(rack(told)[0]!.stands, {
+    work: [{ recordId: 'door', label: 'Door' }],
+    other: false,
+  });
+  assert.equal(rack(told)[2]!.stands, undefined);
+  const hidden = await page({ standing: [{ ...door, recordId: 'HIDDEN' }] });
+  assert.equal(starts(hidden), starts(told));
+  assert.equal(hidden.standing, undefined);
+  assert.deepEqual(rack(hidden)[0]!.stands, { work: [], other: true });
+  assert.ok(!/HIDDEN/u.test(JSON.stringify(hidden)));
+  // In a place that is not on this page: nothing is said without its name.
+  const elsewhere = await page({
+    standing: [
+      { ...door, recordId: 'door', resourceId: 'far' },
+      { ...door, recordId: 'door' },
+    ],
+  });
+  assert.deepEqual(elsewhere.standing, told.standing);
+  const far = await page({
+    standing: [{ ...door, recordId: 'door', resourceId: 'far' }],
+  });
+  assert.equal(far.standing, undefined);
+  // Its own booking of the place, by night too, is not a second one.
+  const twice = await page({ standing: [{ ...door, recordId: 'door' }] }, [
+    booked('2026-11-01T09:00:00Z', '2026-11-03T10:30:00Z', 'door'),
+  ]);
+  assert.equal(starts(twice), '2026-11-03 08:30');
 });

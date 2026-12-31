@@ -215,7 +215,9 @@ function readProblem(catalogue: EngineCatalogue, id: string): string | null {
     : figure
       ? figureReadsWhole(figure)
         ? null
-        : `A workflow cannot read “${figure.label}”: it is worked out for the person and the page that show it.`
+        : figure.overlaps
+          ? `A workflow cannot read “${figure.label}”: it says beside a record what is in it and why it may be missing, and a workflow is not handed that yet.`
+          : `A workflow cannot read “${figure.label}”: it is worked out for the person and the page that show it.`
       : `It reads ${id}, and no engine of this design gives that.`;
 }
 

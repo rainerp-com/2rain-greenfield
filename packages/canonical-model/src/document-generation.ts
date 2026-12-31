@@ -1,5 +1,6 @@
 import { recordConditionRefusal } from './record-condition.js';
-import { taxReasonFieldIds } from './document-tax-schema.js';
+import { WORKED_TEXT_MINIMUM, type WorkedLine } from './worked-line.js';
+import { taxedBy, taxReasonFieldIds } from './document-tax-schema.js';
 import type {
   ReportCurrencyBinding,
   VersionedNormalizedApplicationPackage,
@@ -213,6 +214,9 @@ export const DOCGEN_RULES_SURFACE_READER = 259;
 /** LAST-RULES-1: a rule that reads what suppliers billed; a lower runtime
  * refuses the unknown key. Provisional: renumbered at merge. */
 export const DOCGEN_BOUGHT_SURFACE_READER = 284;
+/** TIME-PRICE-1: a line of a bill that is worked out from its other lines; a
+ * lower runtime would leave it out. Provisional: renumbered at merge. */
+export const DOCGEN_WORKED_SURFACE_READER = 423;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;
@@ -1520,6 +1524,12 @@ export function billRulesProblem(
   const { rules, target } = decl;
   if (!rules) return null;
   const v6 = def as Def;
+  // TIME-PRICE-1: every button that bills may say it, that of time too.
+  if (rules.workedOut) {
+    const problem = workedOutProblem(v6, decl, rules.workedOut);
+    if (problem) return problem;
+    if (Object.keys(rules).length === 1) return null;
+  }
   if (target.kind !== 'bill' || target.lines.kind === 'time')
     return `“${decl.label}” does not bill the lines of a record, so no line can say how it is billed.`;
   const { lines } = target;
@@ -1713,6 +1723,207 @@ export function billRulesProblem(
       (link && currency?.kind === 'stored' ? currency.fieldId : null)
     )
       return 'The deposit names the field that says its currency, where it stands on another record.';
+  }
+  return null;
+}
+
+/** TIME-PRICE-1: why a line cannot be worked out from others, or null. */
+function workedOutProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  worked: readonly WorkedLine[],
+): string | null {
+  const { target, sourceEntityId } = decl;
+  const source = def.entities.find((e) => e.entityId === sourceEntityId);
+  if (target.kind !== 'bill' || !source)
+    return `“${decl.label}” does not bill a record, so no line of a bill can be worked out.`;
+  const bound = bindOpenItems(def);
+  const issue =
+    bound.status === 'bound'
+      ? [...bound.binding.operations.values()].find(
+          (one) =>
+            isOpenItemIssue(one) &&
+            one.item.entityId === target.documentEntityId,
+        )
+      : undefined;
+  const document = def.entities.find(
+    (e) => e.entityId === target.documentEntityId,
+  );
+  if (!isOpenItemIssue(issue) || !issue.item.lines || !document)
+    return 'Choose an invoice with lines.';
+  const docLines = issue.item.lines;
+  const computed = readOnlyComputed(def);
+  const stored = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        (f.fieldId as string) === fieldId &&
+        (f.entity.targetId as string) === entityId &&
+        isActive(f),
+    );
+  const plain = (field: Field | undefined): boolean =>
+    field?.fieldType.kind === 'exactDecimalFieldType' ||
+    field?.fieldType.kind === 'integerFieldType';
+  /** The buttons whose lines can stand on one draft with this one's. */
+  const beside = documentGenerationsOf(def).flatMap((g) =>
+    g.sourceEntityId === sourceEntityId &&
+    g.target.kind === 'bill' &&
+    g.target.documentEntityId === target.documentEntityId
+      ? [{ operationId: g.operationId, target: g.target, rules: g.rules }]
+      : [],
+  );
+  const every = beside.flatMap((g) => g.rules?.workedOut ?? []);
+  if (
+    new Set(every.map(({ id }) => id)).size !== every.length ||
+    new Set(every.map(({ name }) => name.toLowerCase())).size !== every.length
+  )
+    return `Give each worked-out line on ${document.label} a name of its own.`;
+  const choiceProblem = (
+    table: { readonly entityId: string; readonly label: string },
+    one: { readonly fieldId: string; readonly optionIds: readonly string[] },
+  ): string | null => {
+    const choice = stored(table.entityId, one.fieldId);
+    if (choice?.fieldType.kind !== 'enumFieldType')
+      return `Choose a choice of ${table.label} that says what kind of line it is.`;
+    const options = new Set<string>(
+      choice.fieldType.options.map((o) => o.optionId),
+    );
+    return new Set(one.optionIds).size !== one.optionIds.length ||
+      one.optionIds.some((id) => !options.has(id))
+      ? `Choose answers of “${choice.label}”, each once.`
+      : null;
+  };
+  for (const line of worked) {
+    const { name, amount, of, unless } = line;
+    const said = `“${name}”`;
+    if ('fieldId' in amount.value) {
+      if (!plain(stored(sourceEntityId, amount.value.fieldId)))
+        return `Choose a plain number of ${source.label} for ${said}, or write the number down.`;
+    } else if (
+      Number(amount.value.number) <= 0 ||
+      (amount.kind === 'percent' && Number(amount.value.number) > 100)
+    )
+      return amount.kind === 'percent'
+        ? `Give ${said} a percentage above 0 and up to 100.`
+        : `Give ${said} an amount above 0 for each hour.`;
+    const seen = new Set<string>();
+    for (const one of of) {
+      const key = canonicalize(
+        (one.kind === 'time'
+          ? 'time'
+          : [one.relationId, one.only?.fieldId ?? null]) as never,
+      );
+      if (seen.has(key))
+        return `Name each kind of line once for ${said}, with all its answers together.`;
+      seen.add(key);
+      if (one.kind === 'time') {
+        if (!beside.some((g) => g.target.lines.kind === 'time'))
+          return `No button bills the time of ${source.label} onto ${document.label}, so ${said} cannot count it.`;
+        continue;
+      }
+      const table = lineTable(def, sourceEntityId, one.relationId);
+      const bills = beside.filter(
+        (g) =>
+          g.target.lines.kind !== 'time' &&
+          g.target.lines.relationId === one.relationId,
+      );
+      if (!table || !bills.length)
+        return `Choose a list of ${source.label} that is billed onto ${document.label} for ${said}.`;
+      // Of one list either all lines count, or some by one choice of theirs.
+      if (
+        of.some(
+          (other) =>
+            other !== one &&
+            other.kind === 'lines' &&
+            other.relationId === one.relationId,
+        )
+      )
+        return `Name ${table.label} once for ${said}, with all its answers together.`;
+      if (one.only) {
+        const problem = choiceProblem(table, one.only);
+        if (problem) return problem;
+      }
+      if ((amount.kind === 'perHour') !== (one.hoursFieldId !== undefined))
+        return amount.kind === 'perHour'
+          ? `Say which number of ${table.label} is its hours: ${said} is an amount for each hour billed.`
+          : `${said} is a percentage, so it counts no hours of ${table.label}.`;
+      if (one.hoursFieldId !== undefined) {
+        const hours = stored(table.entityId, one.hoursFieldId);
+        if (!plain(hours) && hours?.fieldType.kind !== 'quantityFieldType')
+          return `Choose a number of ${table.label} for the hours ${said} counts.`;
+        if (
+          bills.some(
+            (g) =>
+              g.target.lines.kind !== 'relation' ||
+              g.target.lines.share !== undefined,
+          )
+        )
+          return `${table.label} is billed in parts, which say no hours of their own, so ${said} cannot count them.`;
+      }
+    }
+    if (unless) {
+      const table = lineTable(def, sourceEntityId, unless.relationId);
+      if (!table)
+        return `Choose a list of ${source.label} on which a person may type ${said} themself.`;
+      const problem = choiceProblem(table, unless);
+      if (problem) return problem;
+    }
+    // Its text, account and tax on the bill, as for clocked time.
+    const roleFieldId = issue.item.posting?.counterRole.lineRoleFieldId;
+    const describe = stored(docLines.entityId, line.describeFieldId);
+    if (
+      describe?.fieldType.kind !== 'textFieldType' ||
+      computed.has(describe.fieldId) ||
+      serverWritten(def).has(describe.fieldId) ||
+      describe.fieldId === roleFieldId ||
+      describe.fieldId === issue.item.posting?.counterRole.lineAccountFieldId ||
+      taxLineFieldIds(issue.tax).includes(describe.fieldId)
+    )
+      return `Choose a text of the ${document.label} lines that says what ${said} is.`;
+    if (describe.fieldType.maximumLength < WORKED_TEXT_MINIMUM)
+      return `${describe.label} holds ${String(describe.fieldType.maximumLength)} characters; ${said} needs ${String(WORKED_TEXT_MINIMUM)}.`;
+    if (roleFieldId !== undefined) {
+      if (
+        !line.role ||
+        !(issue.item.posting?.counterRole.allowedRoleIds ?? []).includes(
+          line.role.roleId,
+        )
+      )
+        return `${document.label} lines choose their account; choose one it allows for ${said}.`;
+    } else if (line.role)
+      return `${document.label} has one account for every line; ${said} cannot choose one.`;
+    const code = taxedBy(line);
+    if (code && !issue.tax)
+      return `${document.label} is not taxed; leave the tax code of ${said} out.`;
+    if (code && 'code' in code && !TAX_CODE_PATTERN.test(code.code))
+      return 'Choose a tax code from the catalog.';
+    if (
+      code &&
+      'fieldId' in code &&
+      stored(sourceEntityId, code.fieldId)?.fieldType.kind !== 'textFieldType'
+    )
+      return `Choose a text of ${source.label} for the tax code of ${said}.`;
+    if (code && 'kind' in code && (!issue.tax?.rules || !isTaxKind(code.kind)))
+      return issue.tax?.rules
+        ? 'Name the kind of line in a few words.'
+        : `${document.label} does not work with tax rules; name a tax code instead of a kind of line.`;
+    // Nothing else a line of this bill needs may be left empty.
+    const filled = new Set<string>([
+      docLines.amountFieldId,
+      describe.fieldId,
+      docgenLineNumberFieldId(docLines.entityId),
+      ...(roleFieldId ? [roleFieldId] : []),
+      ...taxLineFieldIds(issue.tax),
+      ...serverWritten(def),
+    ]);
+    const required = def.fields.find(
+      (f) =>
+        isActive(f) &&
+        f.presence === 'required' &&
+        f.entity.targetId === docLines.entityId &&
+        !filled.has(f.fieldId),
+    );
+    if (required)
+      return `${required.label} is required on the lines of ${document.label}; a worked-out line cannot fill it.`;
   }
   return null;
 }

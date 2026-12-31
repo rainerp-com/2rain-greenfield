@@ -1,9 +1,11 @@
 // postgres-suite: postgres-325 (estimate 130 s)
 /**
- * BATCH-272: the menu's question about the dates of lots is
- * carried by the statement that opens a page's read snapshot. The two links
- * still come and go with the owner's switch on the very next page, and only
- * for a person who works in the company that added the part.
+ * BATCH-272: the question about the dates of lots is
+ * carried by the statement that opens a page's read snapshot. What it answers
+ * still comes and goes with the owner's switch on the very next page, and only
+ * for a person who works in the company that added the part. Since
+ * HAND-SCREENS-1 the parts and buttons of an item and a company ask it, and the
+ * menu has no link of its own to them.
  */
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
@@ -38,18 +40,6 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
     const { dailyStock } = runtime;
     const person = (who: typeof BUYER) =>
       runtime.entry.run(who, (view) => Promise.resolve(view.principalId));
-    /** The links of daily stock in the menu of this person's next page. */
-    const links = async (who: typeof BUYER, path = '') => {
-      const response = await fetch(app.baseUrl + path, who);
-      const html = await response.text();
-      assert.equal(response.status, 200);
-      assert.match(html, /class="shell-account/u, 'the page has its menu');
-      return [
-        ...html.matchAll(
-          /<a href="[^"]*">(Pick list|Expiry dates of lots)<\/a>/gu,
-        ),
-      ].map(([, name]) => name);
-    };
     /** What a page is told, and what the same read says alone. */
     const told = async (who: typeof BUYER) => {
       const ask = () =>
@@ -57,6 +47,17 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
       const alone = await ask();
       assert.deepEqual(await runtime.readSnapshot(ask), alone);
       return alone;
+    };
+    /** Whose lots have a date for this person, asked by their next page. */
+    const dates = async (who: typeof BUYER, path = '/') => {
+      const response = await fetch(app.baseUrl + path, who);
+      const html = await response.text();
+      assert.equal(response.status, 200);
+      assert.match(html, /class="shell-account/u, 'the page has its menu');
+      assert.doesNotMatch(html, />(?:Pick list|Expiry dates of lots)<\/a>/u);
+      return (await told(who)).added.flatMap((one) =>
+        one.part === 'lotExpiry' ? [one.company] : [],
+      );
     };
     const item = randomUUID();
     const turn = async (
@@ -94,32 +95,36 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
     const owner = await managerIsOwner({ app } as never, pool, scope);
     await switchStockTracking(pool, scope, owner, company);
 
-    await t.test('closed here: no link, for the owner either', async () => {
-      assert.deepEqual(await links(MANAGER), []);
-      assert.deepEqual(await links(BUYER), []);
+    await t.test('closed here, for the owner either', async () => {
+      for (const who of [MANAGER, BUYER]) {
+        assert.equal((await told(who)).lotExpiry, false);
+        assert.deepEqual(await dates(who), []);
+      }
     });
     await openDailyStock(pool, scope, ['lotExpiry', 'pickList']);
-    await t.test('open: the owner’s menu leads there at once', async () => {
-      assert.deepEqual(await links(MANAGER), ['Expiry dates of lots']);
-      assert.deepEqual(await links(BUYER), [], 'no company added one yet');
+    await t.test('open: the owner may add it at once', async () => {
+      const { lotExpiry, owner: owns } = await told(MANAGER);
+      assert.deepEqual([lotExpiry, owns], [true, true]);
+      assert.equal((await told(BUYER)).owner, false);
+      assert.deepEqual(await dates(BUYER), [], 'no company added one yet');
     });
     await t.test(
-      'the links come and go with the owner’s switch, on the next page',
+      'it comes and goes with the owner’s switch, on the next page',
       async () => {
-        // Which records take from stock is no page of a buyer's.
+        // Which records take from stock is another part.
         await turn('pickList', true);
-        assert.deepEqual(await links(BUYER), []);
+        assert.deepEqual(await dates(BUYER), []);
         await turn('pickList', false);
         await dated();
-        assert.deepEqual(await links(BUYER), ['Expiry dates of lots']);
+        assert.deepEqual(await dates(BUYER), [company]);
         await turn('lotExpiry', false);
-        assert.deepEqual(await links(BUYER), []);
+        assert.deepEqual(await dates(BUYER), []);
         await dated();
-        assert.deepEqual(await links(BUYER), ['Expiry dates of lots']);
+        assert.deepEqual(await dates(BUYER), [company]);
       },
     );
     await t.test(
-      'a person of another company, and one with no role, get no link',
+      'a person of another company, and one with no role, are told nothing',
       async () => {
         assert.equal((await told(BUYER)).added.length, 1);
         const before = await pool.query<{ id: string; at: string | null }>(
@@ -131,9 +136,9 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
         assert.deepEqual((await told(BUYER)).added, []);
         assert.equal((await told(BUYER)).owner, false);
         // Items are shared: this page serves a person of any company.
-        assert.deepEqual(await links(BUYER, ITEMS), []);
+        assert.deepEqual(await dates(BUYER, ITEMS), []);
         await buyerWorksIn(company);
-        assert.deepEqual(await links(BUYER, ITEMS), ['Expiry dates of lots']);
+        assert.deepEqual(await dates(BUYER, ITEMS), [company]);
         assert.equal((await told(BUYER)).added.length, 1);
         await pool.query(
           `UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp()

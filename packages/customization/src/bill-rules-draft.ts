@@ -5,6 +5,7 @@
  * leads back the step that takes a press back. The second is one choice of the
  * line whose options the owner gives a meaning. Nothing is read from a name.
  */
+import { taxedBy } from '../../canonical-model/src/document-tax-schema.js';
 import { z } from 'zod';
 
 import {
@@ -19,6 +20,12 @@ import {
   billRulesProblem,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  bindOpenItems,
+  isOpenItemIssue,
+} from '../../canonical-model/src/open-item.js';
+import { postingRoleLabel } from './open-item-posting.js';
+import type { WorkedOf } from '../../canonical-model/src/worked-line.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
 import {
   CanonicalIdSchema,
@@ -72,7 +79,26 @@ export interface BillRuleButton {
   })[];
   /** Of a button that bills in shares: its stages. */
   readonly stages: readonly Choice[];
+  /** TIME-PRICE-1: what a line worked out from the others is made of. */
+  readonly worked?: BillWorkedChoices;
   readonly now: BillRules | null;
+}
+export interface BillWorkedChoices {
+  /** Lists of the record that are billed onto the same bill, the choices that
+   * say what kind of line one is, and the numbers that can be its hours. */
+  readonly lists: readonly (Choice & {
+    readonly choices: BillRuleButton['choices'];
+    readonly hours: readonly Choice[];
+  })[];
+  /** Whether clocked time is billed onto it. */
+  readonly time: boolean;
+  /** Numbers of the record that can be the percentage or the amount an hour. */
+  readonly numbers: readonly Choice[];
+  /** Texts of the line of the bill that can say what it is. */
+  readonly texts: readonly Choice[];
+  /** The accounts to choose from, where such a line names its own. */
+  readonly roles: readonly Choice[];
+  readonly taxed: boolean;
 }
 
 type Def = Extract<
@@ -101,16 +127,8 @@ export function billRuleButtons(source: unknown): BillRuleButton[] {
       );
   const fieldsOf = (id: string) =>
     def.fields.filter((f) => live(f) && f.entity.targetId === id);
-  return documentGenerationsOf(def).flatMap((button): BillRuleButton[] => {
-    const { target, sourceEntityId } = button;
-    if (target.kind !== 'bill' || target.lines.kind === 'time') return [];
-    const { lines } = target;
-    const table = def.relations.find((r) => r.relationId === lines.relationId)
-      ?.sourceEntity.targetId;
-    if (!table) return [];
-    const fits = (rules: BillRules) =>
-      billRulesProblem(def, { ...button, rules }) === null;
-    const choices = fieldsOf(table).flatMap((f) =>
+  const choicesOf = (id: string): BillRuleButton['choices'] =>
+    fieldsOf(id).flatMap((f) =>
       f.fieldType.kind === 'enumFieldType'
         ? [
             {
@@ -124,6 +142,129 @@ export function billRuleButtons(source: unknown): BillRuleButton[] {
           ]
         : [],
     );
+  const buttons = documentGenerationsOf(def);
+  const workedOf = (
+    button: DocumentGenerationDeclaration,
+  ): BillWorkedChoices | undefined => {
+    const { target, sourceEntityId } = button;
+    if (target.kind !== 'bill') return undefined;
+    const bound = bindOpenItems(def);
+    const issue =
+      bound.status === 'bound'
+        ? [...bound.binding.operations.values()]
+            .filter(isOpenItemIssue)
+            .find(({ item }) => item.entityId === target.documentEntityId)
+        : undefined;
+    if (!issue?.item.lines) return undefined;
+    const beside = buttons.flatMap(({ target: other, sourceEntityId: of }) =>
+      of === sourceEntityId &&
+      other.kind === 'bill' &&
+      other.documentEntityId === target.documentEntityId
+        ? [other.lines]
+        : [],
+    );
+    const time = beside.some(({ kind }) => kind === 'time');
+    const relationIds = [
+      ...new Set(
+        beside.flatMap((one) => (one.kind === 'time' ? [] : [one.relationId])),
+      ),
+    ];
+    const { counterRole } = issue.item.posting ?? {};
+    const roles = counterRole?.lineRoleFieldId
+      ? counterRole.allowedRoleIds.map((id) => ({
+          id: id as string,
+          label: postingRoleLabel(id),
+        }))
+      : [];
+    const first: WorkedOf | undefined = relationIds[0]
+      ? { kind: 'lines', relationId: relationIds[0] }
+      : time
+        ? { kind: 'time' }
+        : undefined;
+    const texts = fieldsOf(issue.item.lines.entityId).flatMap((f) =>
+      first &&
+      f.fieldType.kind === 'textFieldType' &&
+      billRulesProblem(def, {
+        ...button,
+        rules: {
+          workedOut: [
+            {
+              id: 'offered',
+              name: ' ',
+              amount: { kind: 'percent', value: { number: '1' } },
+              of: [first],
+              describeFieldId: f.fieldId,
+              ...(roles[0] && { role: { roleId: roles[0].id } }),
+            },
+          ],
+        },
+      }) === null
+        ? [{ id: f.fieldId as string, label: f.label }]
+        : [],
+    );
+    if (!texts.length) return undefined;
+    const numbers = (id: string, kinds: readonly string[]) =>
+      fieldsOf(id).flatMap((f) =>
+        kinds.includes(f.fieldType.kind)
+          ? [{ id: f.fieldId as string, label: f.label }]
+          : [],
+      );
+    const plain = ['exactDecimalFieldType', 'integerFieldType'];
+    return {
+      lists: relationIds.flatMap((relationId) => {
+        const table = def.relations.find((r) => r.relationId === relationId)
+          ?.sourceEntity.targetId;
+        return table
+          ? [
+              {
+                id: relationId,
+                label: typeName(table),
+                choices: choicesOf(table),
+                hours: numbers(table, [...plain, 'quantityFieldType']),
+              },
+            ]
+          : [];
+      }),
+      time,
+      numbers: numbers(sourceEntityId, plain),
+      texts,
+      roles,
+      taxed: issue.tax !== undefined,
+    };
+  };
+  return buttons.flatMap((button): BillRuleButton[] => {
+    const { target, sourceEntityId } = button;
+    if (target.kind !== 'bill') return [];
+    const worked = workedOf(button);
+    const { lines } = target;
+    // Clocked time has no lines of its own to mark: only worked-out ones.
+    if (lines.kind === 'time')
+      return worked
+        ? [
+            {
+              button: button.operationId,
+              source: sourceEntityId,
+              label: button.label,
+              description: `${typeName(sourceEntityId)} · ${button.label}`,
+              choices: [],
+              mayTotal: false,
+              books: false,
+              waitsFor: [],
+              costs: [],
+              bought: [],
+              deposits: [],
+              stages: [],
+              worked,
+              now: button.rules ?? null,
+            },
+          ]
+        : [];
+    const table = def.relations.find((r) => r.relationId === lines.relationId)
+      ?.sourceEntity.targetId;
+    if (!table) return [];
+    const fits = (rules: BillRules) =>
+      billRulesProblem(def, { ...button, rules }) === null;
+    const choices = choicesOf(table);
     const amounts = (id: string) =>
       fieldsOf(id).filter(
         (f) =>
@@ -272,6 +413,7 @@ export function billRuleButtons(source: unknown): BillRuleButton[] {
                 )
                 .map(({ id, label }) => ({ id, label }))
             : [],
+        ...(worked && { worked }),
         now: button.rules ?? null,
       },
     ];
@@ -296,7 +438,7 @@ export function draftBillRules(
     parsed.success && buttons.find((one) => one.button === parsed.data.button);
   if (!parsed.success || !found)
     throw new Error(
-      'Choose a listed button that bills the lines of a record, and say what its lines are with its listed choice, amounts and stages.',
+      'Choose a listed button that bills a record, and say what its lines are with its listed choice, amounts and stages.',
     );
   return DeclareDocumentGenerationSchema.parse({
     kind: 'declareDocumentGeneration',
@@ -315,11 +457,13 @@ export function billRulesSentences(
 ): string[] {
   const def = definitionOf(source);
   const { rules, target, label } = button;
+  if (!rules && target.kind === 'bill' && target.lines.kind === 'time')
+    return [`“${label}” works out no line from the others any more.`];
   if (!rules)
     return [
       `“${label}” bills every line again: no line is an agreed total, waits or is left out, and no difference or deposit is worked out.`,
     ];
-  if (target.kind !== 'bill' || target.lines.kind === 'time') return [];
+  if (target.kind !== 'bill') return [];
   const type = (entityId: string | undefined) =>
     def.entities.find((e) => e.entityId === entityId)?.label ?? 'record';
   const field = (fieldId: string) =>
@@ -332,6 +476,57 @@ export function billRulesSentences(
   const source_ = type(button.sourceEntityId);
   const { marks, difference, deposit, upTo } = rules;
   const said: string[] = [];
+  const answers = (one: {
+    readonly fieldId: string;
+    readonly optionIds: readonly string[];
+  }) => {
+    const choice = def.fields.find((f) => f.fieldId === one.fieldId);
+    const options =
+      choice?.fieldType.kind === 'enumFieldType'
+        ? choice.fieldType.options
+        : [];
+    return `whose “${choice?.label ?? one.fieldId}” is ${listOr(
+      one.optionIds.map(
+        (id) => `“${options.find((o) => o.optionId === id)?.label ?? id}”`,
+      ),
+    )}`;
+  };
+  const listed = (relationId: string) =>
+    `“${type(def.relations.find((r) => r.relationId === relationId)?.sourceEntity.targetId)}”`;
+  for (const line of rules.workedOut ?? []) {
+    const { amount, of, unless, role } = line;
+    const tax = taxedBy(line);
+    const value =
+      'number' in amount.value
+        ? amount.value.number
+        : `what “${field(amount.value.fieldId)}” of the ${source_} says`;
+    const parts = of.map((one) =>
+      one.kind === 'time'
+        ? 'the time clocked on it'
+        : `the lines of ${listed(one.relationId)}${one.only ? ` ${answers(one.only)}` : ''}${one.hoursFieldId ? `, by their “${field(one.hoursFieldId)}”` : ''}`,
+    );
+    said.push(
+      `A bill of a ${source_} gets a line “${line.name}” that is worked out from its other lines: ${
+        amount.kind === 'percent'
+          ? `${value} ${'number' in amount.value ? '%' : 'percent'} of`
+          : `${value}, in the currency of the bill, for each hour billed of`
+      } ${parts.join(' and ')}, as they stand on that same draft before tax, rounded once to the cent. It says so in “${field(line.describeFieldId)}”.${
+        role ? ` It is posted to “${postingRoleLabel(role.roleId)}”.` : ''
+      } ${
+        tax === undefined
+          ? 'It names no tax code.'
+          : 'code' in tax
+            ? `It is taxed by its own code, ${tax.code}.`
+            : 'fieldId' in tax
+              ? `It is taxed by the code in “${field(tax.fieldId)}” of the ${source_}.`
+              : `It is taxed as a line of the kind “${tax.kind}”.`
+      }${
+        unless
+          ? ` There is none where the ${source_} has a line of ${listed(unless.relationId)} ${answers(unless)}: a person typed it.`
+          : ''
+      } It is never counted itself. When a line it counts is changed, added or taken off, the button makes it again; a draft on which it is out of date is not issued. When a line it counted is credited, its own part is credited with it.`,
+    );
+  }
   if (marks) {
     const choice = def.fields.find((f) => f.fieldId === marks.fieldId);
     const options = new Map(
