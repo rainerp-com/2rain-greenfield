@@ -18,6 +18,7 @@ import {
   openedKinds,
   partWaits,
   readyFormMember,
+  STAFF_ACTS_OPENABLE,
   STAFF_FORM_KINDS,
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_NEVER_OPENED,
@@ -73,6 +74,50 @@ test('every field of every kind that may ever open has an answer, open or closed
       [],
       `${kind} no longer has a field that was ruled on`,
     );
+  }
+});
+
+// CALENDAR-SET-1: an act of an engine that opens by its own name, and it alone.
+test('one act behind a button opens by its name, the same in SQL, and nothing else with it', () => {
+  const body = lastFunctionText('north_star_internal.staff_act_opened');
+  assert.deepEqual(
+    [
+      ...body
+        .split('ARRAY[')[1]!
+        .split(']')[0]!
+        .matchAll(/'(\w+)'/gu),
+    ].map((m) => m[1]),
+    [...STAFF_ACTS_OPENABLE],
+  );
+  const button = (action: string, more: object = {}) => ({
+    kind: 'addPopupActionRevision',
+    target: { kind: 'engineAction', action },
+    ...more,
+  });
+  const open = (names: string[], ...members: object[]) =>
+    everyKindOpened(
+      (members.length === 1
+        ? members[0]
+        : { kind: 'changeSet', patches: members }) as CustomizationPatch,
+      openedKinds(names),
+    );
+  const name = ['setCalendar'];
+  assert.equal(open(name, button('setCalendar')), true);
+  assert.equal(open([], button('setCalendar')), false);
+  assert.equal(
+    open(['addPopupActionRevision'], button('setCalendar')),
+    false,
+    'opened with every other button',
+  );
+  for (const other of [
+    button('addAiLimit'),
+    button('setCalendar', { scan: true }),
+    button('setCalendar', { more: { kind: 'workflowStart' } }),
+    { kind: 'addPopupActionRevision', target: { kind: 'task' } },
+    { kind: 'addField' },
+  ]) {
+    assert.equal(open(name, other), false, JSON.stringify(other));
+    assert.equal(open(name, button('setCalendar'), other), false);
   }
 });
 

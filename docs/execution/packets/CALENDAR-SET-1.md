@@ -7,7 +7,7 @@ Branch `packet/CALENDAR-SET-1` from `packet/BATCH-296` a9c5e3fc58. Critical: the
 **What was missing.** 0073 keeps the calendar in versions, each from a day on. Only the program that sets up a database could write one, and it wrote one fixed city for everybody. Bookings, days off, reports and typed times read a frozen copy of that first version, so a second one was refused.
 
 ## For the owner: everything new, checked against the picture of the database
-No new login, role, right or tick. One table that no login reaches; four functions the pages' login may call; two inner functions.
+No new login, role, right or tick. One table that no login reaches; four functions the pages' login may call; three inner functions.
 
 | New | What it is |
 |---|---|
@@ -15,9 +15,9 @@ No new login, role, right or tick. One table that no login reaches; four functio
 | `business_calendar_of`, `business_calendar_spans` | The pages ask which calendar holds at a moment, and which ones a company had. The second only for who may read that company's calendar. |
 | `business_calendar_standing`, `business_calendar_change` | What holds now and what waits; setting it. **Only for an owner of the business**, by hand: never for an AI, an automation or a company's own code. |
 | `tenant_calendar_at`, `calendar_spans` (inner) | The calendar of the whole business at a moment; the ones there were, one after the other. |
-| Said anew, 12 functions | Bookings, days off, the day a rental stopped: each reads the calendar of its own moment, no longer the frozen copy. The one writer takes a second version for a whole business. |
+| Said anew, 13 functions | Bookings, days off, the day a rental stopped: each reads the calendar of its own moment, no longer the frozen copy. The one writer takes a second version for a whole business. |
 
-**Stays closed in the real sign-in:** the button. It is an act of an engine (`engineAction`), which nobody can place there until that is opened. Opening it is the owner's yes.
+**Opens in the real sign-in, by the owner's yes of 31 December 2026** (board, `agreement-calendar-set-opens`): this one act, only for an owner of the business. The installer types `staff open-kinds --ruling "<that yes>" setCalendar` for a customer; nothing opens by a release or a migration. The signed-in owner then finds the button on the Customize page, and a second person approves it. Every other act that waits for `engineAction` stays closed, also in the same set and also where every other button is open. One more inner function holds that in the database (`staff_act_opened`; `staff_member_opened` asks it).
 
 ## RULE ZERO
 No page and no list of ours. One act of the catalogue, `setCalendar`, which a company puts behind a button of its own on the page of its company, words and moves and takes off, as "Add an AI limit". It knows no page, trade or record type.
@@ -44,12 +44,13 @@ The calendar page and the booking window draw a whole range in the zone of now, 
 
 ## The read
 `claude/review-CALENDAR-SET-1-1` at ae6985a101: REVISE, three musts, all cured after it: the whole day; `copy-day.ts` asked a stricter right than before (a person of the demo or an AI employee was stopped); `company-query-read.ts` made a day with the zone of now. Should 1 (`asOf`) and 3 (said above) are in; should 2 waits for the first calendar of one company.
+`claude/review-CALENDAR-SET-1-2` at cbe8f29173: REVISE, one must: a change back by exactly a whole day let one day stand twice. The moment just before the change is asked too now, in the form and in the database. Its shoulds 1, 2, 4 and 5 are in; of 3, `asOf` and a company's program are right by reading and have no test of their own.
 
 ## Checked in the lane (no run on GitHub)
 - Both type checks, eslint and prettier on what changed, document names, `regen-shared`, shards packed, `check-expected-red.sh` (9,399 entries). The picture of the database is made anew.
 - **PostgreSQL, green:** `calendar-set-button`, `calendar-set-days` (six changes of the calendar, east, west, over the date line and of the hour; each ten minutes of 23 days: stock, books, bookings, a condition and a page name one day), `business-calendar`, its reader, grants, migrations, trust-substrate, inventory-storage, engine-grants, booking-commitments, booking-times, booking-availability, booking-class-reservation, kind-count, has-now, dispatch-exact-set, rent-stops (moments, money, stock), open-accounts, report-days, both report providers, source-lists, source-list-clicks, engine-figures, condition-words, view-conditions, approval-steps, no-bill-yet (two), row-rule-lists, batch-274-units-due, billing-exchange, date-time-field-appointment-form, ai-limits-button, lost-unit, ai-five-together, bulk-rest, own-pages-speed, report-read-only, report-reader-bounds.
 - **Unit and architecture, green:** `day-spans` (new), step-buttons, step-catalog, design-writes, engine-buttons-stored, rows-pages-replay, refusal words (both), reachability, tenant list, general blocks, live targets of the controls, and seven more.
-- **After the cures of the read, green:** both type checks, the two files of this piece, `day-spans`, refusal words, live targets, `bill-first-*` but one, company-query (two), period-lock-commands, lost-says-locks, view-conditions, source-lists; control `calendar-set-days-follow` red and restored.
+- **After the cures of the read, green:** both type checks, the two files of this piece, `day-spans`, refusal words, live targets, `bill-first-*` but one, company-query (two), period-lock-commands, lost-says-locks, view-conditions, source-lists; control `calendar-set-days-follow` red and restored. After the second read and with the opening: LAST_GATES
 - **Controls:** seven before that, each red for its own reason and restored; two of 0073 run again (`calendar-mirror-frozen`, `calendar-future-day-future`). The others of 0073 were not: their text did not move.
 - **Red and not from here:** `standing-authority` 12 and 13 name functions and columns of batch 296 alone, as `finding-new-functions-and-robots` says. `bill-first-clicks` looks for the button of the books start on the page of a new signed-in company; red the same way at a9c5e3fc58, run there.
 - **Speed:** `own-pages-speed` was red once: a report asked two questions more. It learns of earlier calendars with its horizon now, and the count of the test stands as it was. "Who owes us" and a list of late steps ask one thing more each time they are read.

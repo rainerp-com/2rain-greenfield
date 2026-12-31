@@ -520,6 +520,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   outsideDoor    an owner may open pages for people outside with a passkey
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
+ * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
+ *   setCalendar    an owner sets the time zone and the start of the day
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -548,6 +550,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'takeOffFiles',
   'stockHold',
   'outsideDoor',
+  'setCalendar',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -792,7 +795,14 @@ export function staffReviewAdmits(
   opened: OpenedKinds,
 ): boolean {
   const base = STAFF_REVIEWABLE[record.channel];
-  return !!base && (base.includes(record.kind) || opened.has(record.kind));
+  return (
+    !!base &&
+    (base.includes(record.kind) ||
+      opened.has(record.kind) ||
+      // Which act it is, `everyKindOpened` asks of the change itself.
+      (record.kind === 'addPopupActionRevision' &&
+        STAFF_ACTS_OPENABLE.some((act) => opened.has(act))))
+  );
 }
 
 /**
@@ -868,6 +878,35 @@ export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
     kinds[member.kind]?.some((part) => carries(member, part)),
   );
 
+/**
+ * CALENDAR-SET-1: acts of engines that open by a name of their own, while
+ * `engineAction` stays a closed part of every other button. The owner's yes of
+ * 31 December 2026 is to this one. `staff_act_opened` holds the same list.
+ */
+export const STAFF_ACTS_OPENABLE: readonly StaffPart[] = Object.freeze([
+  'setCalendar',
+]);
+/** A button of such an act, with nothing else in it that is closed. */
+export function isOpenedAct(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (
+    member.kind !== 'addPopupActionRevision' ||
+    member.target?.kind !== 'engineAction'
+  )
+    return false;
+  const { action } = member.target;
+  return (
+    (STAFF_ACTS_OPENABLE as readonly string[]).includes(action) &&
+    opened.has(action) &&
+    !holdsClosedPart({
+      ...member,
+      target: { ...member.target, kind: 'openedAct' },
+    } as unknown as SingleCustomizationPatch)
+  );
+}
+
 /** Whether every kind in a change was opened; one closed member closes a set. */
 export function everyKindOpened(
   change: CustomizationPatch,
@@ -877,7 +916,9 @@ export function everyKindOpened(
   return (
     members.length > 0 &&
     members.every(
-      (member) => opened.has(member.kind) && !holdsClosedPart(member),
+      (member) =>
+        (opened.has(member.kind) && !holdsClosedPart(member)) ||
+        isOpenedAct(member, opened),
     )
   );
 }

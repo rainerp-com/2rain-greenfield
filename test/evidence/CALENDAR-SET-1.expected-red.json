@@ -159,6 +159,40 @@
           "expected": "a day stood twice"
         }
       ]
+    },
+    {
+      "name": "calendar-set-opens-no-other-act",
+      "claim": "In the real sign-in the name setCalendar opens that one act of an engine and no other, in the database.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar']) AND member#>>'{target,action}'=ANY(opened)",
+      "replacement": "    AND 'setCalendar'=ANY(opened)",
+      "test": {
+        "files": ["test/postgres/staff-calendar-set.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-calendar-set.test.ts",
+          "name": "an owner sets the time zone in the real sign-in, once that one act is opened",
+          "expected": "more was opened than the one act"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-opens-nothing-beside",
+      "claim": "A button of the opened act that holds something else that is closed stays closed.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    opened.has(action) &&\n    !holdsClosedPart({",
+      "replacement": "    opened.has(action) ||\n    !holdsClosedPart({",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "one act behind a button opens by its name, the same in SQL, and nothing else with it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     }
   ]
 }

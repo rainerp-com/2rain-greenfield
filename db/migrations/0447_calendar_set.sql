@@ -166,3 +166,19 @@ REVOKE ALL ON FUNCTION platform.business_calendar_of(timestamptz),platform.busin
   platform.business_calendar_change(uuid,uuid,text,time without time zone,date,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.business_calendar_of(timestamptz),platform.business_calendar_spans(uuid),platform.business_calendar_standing(uuid),
   platform.business_calendar_change(uuid,uuid,text,time without time zone,date,integer) TO north_star_runtime;
+
+-- In the real sign-in a button that starts an act of an engine is a closed part of `addPopupActionRevision` (0277). This one
+-- act has a name of its own that the installer opens (`staff open-kinds setCalendar`, with the owner's ruling), and it alone:
+-- no other act, and nothing else that is closed in such a button. STAFF_ACTS_OPENABLE in staff-review-kinds.ts is the twin.
+CREATE FUNCTION north_star_internal.staff_act_opened(opened text[],member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(member->>'kind'='addPopupActionRevision' AND member#>>'{target,kind}'='engineAction'
+    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar']) AND member#>>'{target,action}'=ANY(opened)
+    AND NOT north_star_internal.staff_member_closed_part(jsonb_set(member,'{target,kind}','"openedAct"')), false) $$;
+REVOKE ALL ON FUNCTION north_star_internal.staff_act_opened(text[],jsonb) FROM PUBLIC;
+DO $do$ DECLARE said text; was constant text:='AND NOT north_star_internal.staff_member_closed_part(member), false)'; BEGIN
+  said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_member_opened(text[],jsonb)'::regprocedure);
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'CALENDAR-SET-1: staff_member_opened is not the text this change was written for'; END IF;
+  EXECUTE replace(said,was,'AND NOT north_star_internal.staff_member_closed_part(member), false)
+    OR north_star_internal.staff_act_opened(opened,member)'); END $do$;
