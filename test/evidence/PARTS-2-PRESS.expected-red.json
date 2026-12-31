@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-PRESS",
+  "entries": [
+    {
+      "name": "p2p-press-without-the-row",
+      "claim": "An act whose function takes a lock of its own is not saved in the second of the ending (stock). The mutant asks and shares nothing.",
+      "file": "db/migrations/0499_part_press.sql",
+      "original": "  IF own THEN\n",
+      "replacement": "  IF own AND false THEN\n",
+      "test": { "files": ["test/postgres/part-press-stock.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/part-press-stock.test.ts",
+          "name": "an act with a lock of its own is asked, and shares the row, before it counts",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "p2p-end-not-asked",
+      "claim": "A writer that knows nothing of parts is asked before its transaction commits (stock). The mutant leaves that out.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "      if (parts) await settleParts(client, parts);\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/part-press-stock.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/part-press-stock.test.ts",
+          "name": "an act with a lock of its own is asked, and shares the row, before it counts",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "p2p-older-picture",
+      "claim": "A transaction that looked before the ending does not save after it (money, stock). The mutant takes the row alone and does not change it.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "    UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL;",
+      "replacement": "    PERFORM FROM platform.active_release_pointers p\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL FOR UPDATE;",
+      "test": { "files": ["test/postgres/part-press.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/part-press.test.ts",
+          "name": "one company lends, the other does not, and then it ends",
+          "expected": "an older picture may not save"
+        }
+      ]
+    },
+    {
+      "name": "p2p-step-of-another-record",
+      "claim": "A step of another record's button begins nothing after the ending (stock, money): it presses nothing and comes in by no door. The mutant does not ask where a record is moved.",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "  await askMoveOfParts(client, writer.operationId, catalog, move);\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/part-press.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/part-press.test.ts",
+          "name": "one company lends, the other does not, and then it ends",
+          "expected": "the ways round it are closed"
+        }
+      ]
+    },
+    {
+      "name": "p2p-record-that-is-made",
+      "claim": "A record that a button makes begins nothing after the ending (money, stock). The mutant does not ask where a record is made.",
+      "file": "packages/postgres-provider/src/record-creation-occurrences.ts",
+      "original": "  await askMadeOfParts(client, entity.entityId, company);\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/part-press.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/part-press.test.ts",
+          "name": "one company lends, the other does not, and then it ends",
+          "expected": "the ways round it are closed"
+        }
+      ]
+    },
+    {
+      "name": "p2p-part-of-another-company",
+      "claim": "A press in the company without the part is refused though another one has it (companies apart). The mutant takes any company of the person.",
+      "file": "db/migrations/0499_part_press.sql",
+      "original": "SELECT CASE WHEN companies IS NOT NULL THEN companies ELSE ARRAY(",
+      "replacement": "SELECT CASE WHEN false THEN companies ELSE ARRAY(",
+      "test": { "files": ["test/postgres/part-press-file.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/part-press-file.test.ts",
+          "name": "a file begins nothing of a part that is away or ending",
+          "expected": "confirmToken|undefined"
+        }
+      ]
+    },
+    {
+      "name": "p2p-program-door",
+      "claim": "The database itself refuses the act of a company's program after the ending (permission): its process is not believed. The mutant does not ask there.",
+      "file": "db/migrations/0499_part_press.sql",
+      "original": "  PERFORM north_star_internal.part_required(ARRAY[operation], ARRAY[c.company_id]);\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/part-press-program.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/part-press-program.test.ts",
+          "name": "a program begins nothing of a part that is away or ending",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "p2p-width-past-a-door",
+      "claim": "A part gets no width while an act of it goes through a door that does not ask (money, stock). The mutant registers it all the same.",
+      "file": "packages/canonical-model/src/engine-parts.ts",
+      "original": "  const [first] = actsNotAsked(acts);\n",
+      "replacement": "  const [first] = actsNotAsked([]);\n",
+      "test": { "files": ["test/architecture/part-doors.test.ts"] },
+      "kills": [
+        {
+          "file": "test/architecture/part-doors.test.ts",
+          "name": "the register refuses a width while an act goes through a door that does not ask",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}
