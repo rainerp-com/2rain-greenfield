@@ -54,10 +54,10 @@ Customize refused to arrange any part on a page that shows a link marked "May be
 **Closed:** the sources are there only for a design with a tree, and making one waits for the owner's yes. **Live from the first day, for every company:** the one line under "Found on the way". Customize stops refusing to arrange a page that shows a link which may change later; it gives no right and changes no page by itself.
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
-- PostgreSQL, 0 failed: `record-tree-past` (9 parts); before the cure, and not touched by it: `record-parts-budget`, `customize-link-later`, `application-grants`, `standing-authority`.
+- PostgreSQL, 0 failed: `record-tree-past` (9 parts); before the cure, and not touched by it: `customize-link-later`, `application-grants`.
 - All nine controls of `RECORD-TREE-4.expected-red.json` red for the reason they name, and restored, at the cured code.
 - Before the cure: `test:compiler` 243, `test:agent` 116, `test:contracts` 94, `test:integration` 530 (16 of `code-room` were red only because Node lay in a private folder; 17 of 17 green with another Node), the unit files of links, parts, closed kinds and conditions, 12 architecture files.
-- After it: TYPES eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, `check-records.sh`, the picture of the database.
+- After it: `record-parts-budget` and `standing-authority` again, both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, `check-records.sh`, the picture of the database.
 - Red here alone, for want of a real Docker: `repository-hygiene` part 10 and `dependency-boundaries` parts 18 to 20.
 - NOT VERIFIED: the whole unit and PostgreSQL suites; placing the part by clicking in a browser; a live model; the write of a document on a real disk.
 

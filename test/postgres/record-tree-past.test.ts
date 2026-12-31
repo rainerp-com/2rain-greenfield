@@ -375,7 +375,6 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
               entityId: entity('nook'),
               recordId: place,
               company: COMPANY,
-              companies: [COMPANY],
               which: 'here',
             }),
           ) as Promise<RecordStays>;
