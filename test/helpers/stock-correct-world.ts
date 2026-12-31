@@ -33,9 +33,54 @@ export type Way = 'addStock' | 'takeOffStock';
 type Answers = Readonly<Record<string, string>>;
 type Actor = 'buyer' | 'manager';
 
+const LINE = 'inventory_transaction_line';
+const v = 'v6';
+/** A check of the company's own on the lines of its stock documents. */
+const MOST = {
+  kind: 'addValidation',
+  rule: {
+    kind: 'validationRule',
+    schemaVersion: v,
+    ruleId: `${N}rule.custom_most_of_one`,
+    targetId: `${N}entity.${LINE}`,
+    boundOperationIds: ['create', 'update'].map(
+      (does) => `${N}operation.${LINE}_${does}`,
+    ),
+    trigger: { schemaVersion: v, kind: 'afterDefaultsOrChangedFields' },
+    absence: { schemaVersion: v, kind: 'validationThreeValued' },
+    effect: 'refuse',
+    existingRecords: 'grandfather',
+    message: 'Never more than 500 of one thing',
+    fieldAnchors: [`${N}field.${LINE}_quantity`],
+    predicate: {
+      schemaVersion: v,
+      kind: 'comparison',
+      operator: 'lessThanOrEqual',
+      left: {
+        schemaVersion: v,
+        kind: 'field',
+        fieldId: `${N}field.${LINE}_quantity`,
+        select: 'value',
+      },
+      right: {
+        schemaVersion: v,
+        kind: 'literal',
+        scalar: {
+          kind: 'decimal',
+          value: '500',
+          precision: 38,
+          scale: 18,
+          currency: null,
+          unit: null,
+        },
+      },
+    },
+  },
+};
+
 /** The shipped design, a record type of the company's own, and the buttons. */
 export function correctingDesign() {
-  const authored = asSaved(
+  const typed = asSaved(
     JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
     {
       kind: 'addRecordType',
@@ -44,6 +89,7 @@ export function correctingDesign() {
       fields: [{ label: 'Name', type: 'text', required: true }],
     },
   );
+  const authored = asSaved(typed, MOST);
   placeButtons(
     ['item', 'addStock'],
     ['item', 'takeOffStock'],

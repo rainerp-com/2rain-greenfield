@@ -261,6 +261,13 @@ test(
           },
         );
 
+        await t.test('a check of the company says its own words', async () => {
+          assert.equal(
+            sentence(await c.read('addStock', peas, { quantity: '501' })),
+            'Never more than 500 of one thing. Nothing was changed.',
+          );
+        });
+
         await t.test('above an amount the company wants a yes', async () => {
           await w.settings('codeOnly', '4');
           assert.match(

@@ -36,7 +36,10 @@ import {
   InventoryPersistenceError,
   loadInventoryPostingConfiguration,
 } from './migrations.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import { recordChoices } from './record-choices.js';
 import {
   readRecordLabels,
@@ -124,6 +127,8 @@ type Figures = Pick<
   'summary' | 'columns' | 'rows'
 > | null;
 
+/** What a right that went away since is called. */
+const DENIED = 'SEMANTIC_OPERATION_POLICY_DENIED';
 /** Ends a rehearsal: everything it wrote is taken back with it. */
 class Rehearsed extends Error {}
 class Refuses extends Error {
@@ -452,6 +457,27 @@ export function stockCorrectEngines(options: {
     if (error instanceof Refuses) return error.why;
     const posting = translateInventoryPostingError(error);
     if (uncertainFailure(posting)) throw posting;
+    if ((posting as { code?: unknown }).code === DENIED)
+      return no('notAllowed');
+    // A check of the company's own says its own words.
+    if (
+      posting instanceof ModuleRuntimeInterpreterError &&
+      posting.code === 'MODULE_VALIDATION_REFUSED'
+    )
+      return no(
+        'refused',
+        `${posting.message.replace(/[^.!?]$/u, '$&.')} Nothing was changed.`,
+      );
+    // A rule or a must of the company's own on its stock documents: this form
+    // has no box for it, and the page of one has.
+    if (posting instanceof ModuleRuntimeInterpreterError)
+      return {
+        ...no(
+          'refused',
+          'This company asks more of its stock documents than this button does. Enter it on the page of a stock document. Nothing was changed.',
+        ),
+        named: posting.code,
+      };
     if (!(posting instanceof InventoryPostingError)) throw error;
     const { sentence } = posting.details;
     const known =
