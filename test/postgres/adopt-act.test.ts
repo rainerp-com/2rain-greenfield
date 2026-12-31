@@ -71,7 +71,7 @@ test(
             const invoice = await issued(at, INVOICE, '100');
             const payment = await issued(at, PAYMENT, '40');
             await w.use(payment, [invoice[1], '40']);
-            const bill = await issued(at, BILL, '80');
+            await issued(at, BILL, '80');
             const inside = await issued(at, INVOICE, '7', { day: START });
             const gone = await w.supplier('Party Gone');
             const nameless = await issued(at, INVOICE, '11', {}, gone);
