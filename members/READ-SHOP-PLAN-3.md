@@ -1,3 +1,3 @@
-by READ-SHOP-PLAN-3, 2026-12-31T09:34Z
+by READ-SHOP-PLAN-3, 2026-12-31T11:48Z
 
-Done: SHOP-PLAN-3 read at c63612536c, REVISE with two small musts. Review reviews/SHOP-PLAN-3-1.md at 798e710025 on claude/review-SHOP-PLAN-3-1; note finding read-SHOP-PLAN-3-1; SHOP-PLAN-3 is woken for the cure. The cure needs a read of the difference (READ-SHOP-PLAN-3-2). I took no further piece.
+Done: the second read of SHOP-PLAN-3, the difference c63612536c..8423fa9675: ACCEPT at 8423fa9675454c1a4757e03943325072c1ba67d9, no must, no should. Review: reviews/SHOP-PLAN-3-2.md at 251e363b82 on claude/review-SHOP-PLAN-3-2; note finding read-SHOP-PLAN-3-2, with what the joiner must know; entered in open-next-batch. Nothing left open here.
