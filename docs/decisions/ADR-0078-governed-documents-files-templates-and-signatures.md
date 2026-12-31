@@ -43,8 +43,21 @@ branded printouts and in-place signing. The implementation follows the
   40 MiB cap. These are platform constants, not business settings. Backup and restore carry the full retained blob set, so capacity
   and recovery rehearsals include a tenant at quota. Check restored digests and quota
   totals before serving.
+  *Amended 2026-12-31 (FILE-ROOM-1):* one file has at most 100 MiB. What a company may keep
+  stands in `platform.file_room`, set for one company or for the whole server by the
+  installer (`staff file-room`): 100 GiB each once the server has its number, 2 GiB until
+  then. What is kept is counted as it comes in. Staging has 400 MiB for each tenant and
+  environment; of it unsaved forms have 120 MiB, one person's forms 40 MiB, one file on an
+  unsaved form 20 MiB, and uploads by customers 120 MiB of their own. A file the scanner refused
+  gives its bytes back at once. Every clock on the way in, through the scan and out adds one
+  second for each MiB to its 30 seconds or less. A file over 20 MiB has one place of its own in
+  each process beside the two. A photo is stored at most 2000 points long and drawn anew from
+  its points; a small one and every PNG lose their notes (place, device, time). Lists show a small
+  copy, made at the first look. When the bytes of a file go, that copy goes and the count falls.
+  Measurements: `docs/execution/packets/FILE-ROOM-1.md`.
 - The versioned platform enum `DocumentContentTypeV1` initially admits PDF, standard
-  JPEG and PNG. Categories reference enum members. An allow-list change versions the
+  JPEG and PNG. Categories reference enum members. *Amended 2026-12-31 (FILE-ROOM-1):* also Word (.docx), Excel (.xlsx),
+  plain text and CSV, which are only downloaded, never shown in the page; without macros. An allow-list change versions the
   platform enum without changing patch payload keys. Use the server-detected
   type from byte sniffing and bounded format validation. Refuse invalid, ambiguous or
   mismatched content, encrypted PDFs that cannot be inspected, active or embedded PDF

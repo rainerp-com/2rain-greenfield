@@ -45,6 +45,8 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
   ],
   ['north_star_internal.card_guard_registry', 'kernel-integrity-witness'],
   ['north_star_internal.workflow_start_limits', 'kernel-integrity-witness'],
+  // FILE-ROOM-1: one line, how much all companies of a server keep together.
+  ['north_star_internal.file_room_server', 'kernel-integrity-witness'],
   ['north_star_internal.module_storage_elements', 'shared-immutable-catalog'],
   ['north_star_internal.schema_migrations', 'migration-history'],
   ['north_star_internal.staff_store_mode', 'kernel-integrity-witness'],

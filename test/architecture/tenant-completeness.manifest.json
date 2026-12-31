@@ -22,7 +22,7 @@
       "table": "file_room_server",
       "classification": "tenant-independent",
       "reasonCode": "kernel-integrity-witness",
-      "reason": "Holds one database-wide operator policy for workflow admission. The singleton contains only numerical limits."
+      "reason": "Holds how many bytes of files all companies of this server may keep together. The singleton contains one number, whose word it was and when."
     },
     {
       "schema": "north_star_internal",

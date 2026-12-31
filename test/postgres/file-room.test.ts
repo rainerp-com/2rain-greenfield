@@ -95,6 +95,11 @@ test(
     const used = (at: DocumentTarget, who = owner) =>
       who.run((view) => documents.roomUsed!(view, at));
     try {
+      // The sign-in the installer's command asks for.
+      await pool.query(
+        `INSERT INTO platform.staff_relying_parties VALUES($1,$2,'localhost','https://localhost:6100','https://erp.localhost:6101') ON CONFLICT DO NOTHING`,
+        scope,
+      );
       await w.hold(['addFiles', 'openFiles']);
       const large = photo(3000, 1500, { turn: 6 });
       const at = await w.record('Repairs');
@@ -132,6 +137,7 @@ test(
       await t.test(
         'a list gets a small copy, made once, and only who may open the file gets it',
         async () => {
+          const at = await w.record('Repairs');
           const file = await add(at, large);
           const one = await small(at, file);
           assert.ok('copy' in one);
@@ -204,11 +210,7 @@ test(
             'a full room took a file',
           );
           assert.deepEqual(await owner.at(next).list(), []);
-          assert.equal((await owner.at(at).list()).length, 3);
-          await pool.query(
-            `INSERT INTO platform.staff_relying_parties VALUES($1,$2,'localhost','https://localhost:6100','https://erp.localhost:6101') ON CONFLICT DO NOTHING`,
-            scope,
-          );
+          assert.equal((await owner.at(at).list()).length, 2);
           const more = await fileRoom(
             pool as never,
             { tenantId, environmentId },
@@ -254,6 +256,7 @@ test(
       await t.test(
         'when the bytes of a file go, its small copy goes and the count falls',
         async () => {
+          const at = await w.record('Repairs');
           const file = await add(at, photo(500, 200));
           await small(at, file);
           const of = async (query: typeof pool.query) =>
@@ -294,6 +297,7 @@ test(
       await t.test(
         'a piece of a file is read without the rest, and by no login',
         async () => {
+          const at = await w.record('Repairs');
           const file = await add(at, photo(640, 200));
           const bytes = await stored(at, file);
           const piece = `SELECT north_star_internal.file_piece($1,$2,v.owner_scope,v.digest,$4,$5) AS part
