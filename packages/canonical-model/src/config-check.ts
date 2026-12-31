@@ -170,6 +170,9 @@ interface No {
 }
 /** The one way to answer: met for a reason, not met, or not known. */
 export type Said = Met | ((NotKnown | No) & { readonly need?: Need });
+/** Only what a person types can be made to fit. */
+const isTyped = (one: Said) =>
+  one.can === 'yes' && (one.because === 'box' || one.because === 'must');
 const no = (
   question: Question,
   why: string,
@@ -436,13 +439,9 @@ export function together(
         ...(inside?.needs ?? []),
       ],
       ...(also.has(actId) ? { also: also.get(actId)! } : {}),
-      by:
-        act.by.kind === 'person' && act.inside?.contract.rights
-          ? {
-              ...act.by,
-              rights: joined(act.by.rights, act.inside.contract.rights),
-            }
-          : act.by,
+      ...(act.by.kind === 'person' && act.inside?.contract.rights
+        ? { by: withRights(act.by, act.inside.contract.rights) }
+        : {}),
     });
   }
   // Whoever presses an act takes the rights of what it does as well; and where
@@ -456,8 +455,7 @@ export function together(
     acts.set(actId, {
       ...act,
       by: {
-        ...act.by,
-        rights: joined(act.by.rights, ...steps.map((by) => by.rights)),
+        ...withRights(act.by, ...steps.map((by) => by.rights)),
         ...(steps.some((by) => by.shared) ? { shared: true as const } : {}),
       },
     });
@@ -484,48 +482,36 @@ export function together(
           return [];
         // The company has it or not, whoever makes the record.
         if (values.get(want.value)?.is === 'setUp') return [need];
+        const as = (one: Want): Need[] => [{ ...need, want: one }];
         const pair = copies.find(({ to }) => to === want.value);
+        // The button asks for its own copies; what else needs them does not.
+        if (pair && act.needs.some((one) => valueOf(one.want) === pair.from))
+          return [];
         if (pair)
-          // The button asks for its own copies; what else needs them does not.
-          return act.needs.some(
-            (one) => one.want.kind === 'filled' && one.want.value === pair.from,
-          )
-            ? []
-            : [
-                {
-                  ...need,
-                  want: made.each
-                    ? {
-                        kind: 'open',
-                        why: 'It is copied from each record that links here, and nobody has said that it is filled in there.',
-                      }
-                    : { kind: 'filled', value: pair.from },
-                },
-              ];
-        const put =
+          return as(
+            made.each
+              ? {
+                  kind: 'open',
+                  why: 'It is copied from each record that links here, and nobody has said that it is filled in there.',
+                }
+              : { kind: 'filled', value: pair.from },
+          );
+        if (
           gives.some(({ to }) => to === want.value) ||
-          fillsIn(maker!, want.value);
-        return put || keeps.has(want.value)
-          ? [
-              {
-                ...need,
-                want: put
-                  ? { kind: 'met', because: 'made' }
-                  : {
-                      kind: 'open',
-                      why: 'Something fills it in by itself, and what it may be is not followed.',
-                    },
+          fillsIn(maker!, want.value)
+        )
+          return as({ kind: 'met', because: 'made' });
+        return as(
+          keeps.has(want.value)
+            ? {
+                kind: 'open',
+                why: 'Something fills it in by itself, and what it may be is not followed.',
+              }
+            : {
+                kind: 'never',
+                why: `“${act.label}” makes that record and does not put it in.`,
               },
-            ]
-          : [
-              {
-                ...need,
-                want: {
-                  kind: 'never',
-                  why: `“${act.label}” makes that record and does not put it in.`,
-                },
-              },
-            ];
+        );
       });
     });
     if (asked.length)
@@ -541,11 +527,17 @@ export function together(
     ...{ runs, open },
   };
 }
-const joined = (...all: readonly (readonly ActRight[])[]): ActRight[] => [
-  ...new Map(
-    all.flat().map((one) => [one.permissionId, one] as const),
-  ).values(),
-];
+const withRights = (
+  by: Extract<Act['by'], { kind: 'person' }>,
+  ...more: readonly (readonly ActRight[])[]
+) => ({
+  ...by,
+  rights: [
+    ...new Map(
+      [by.rights, ...more].flat().map((one) => [one.permissionId, one]),
+    ).values(),
+  ],
+});
 
 /** Of every ID of the design, the record types it belongs to. */
 function owners(design: unknown): ReadonlyMap<string, string> {
@@ -2085,8 +2077,7 @@ class Walk {
     id: string,
     values?: readonly string[],
   ): Said {
-    if (given.can !== 'yes' || !['box', 'must'].includes(given.because))
-      return given;
+    if (!isTyped(given)) return given;
     const needs = this.saved(entityId).filter((rule) => readsOwn(rule, id));
     const maker = (this.whole.of.get(entityId) ?? []).find(
       ({ makes }) => makes,
@@ -2213,12 +2204,10 @@ class Walk {
     const values = want.kind === 'answer' ? want.values : undefined;
     if (values && this.#stageOf(entityId) === want.value) return comes(values);
     const given = this.#there(entityId, want.value, values);
-    const typed =
-      given.can === 'yes' && ['box', 'must'].includes(given.because);
     return worstOf(
       [
         this.#fits(given, entityId, want.value, values),
-        ...(typed ? [lines(want.value)] : []),
+        ...(isTyped(given) ? [lines(want.value)] : []),
       ],
       given.can === 'yes' ? given.because : 'box',
     );
@@ -2258,15 +2247,11 @@ class Walk {
     const open = new Set<string>();
     for (const writer of writers) {
       if (!this.free && !this.can(writer)) continue;
-      const limits = writer.needs.filter(
-        (need) =>
-          need.where.at === 'linked' &&
-          need.where.relationId === relation.relationId &&
-          need.want.kind === 'stage',
+      const limits = writer.needs.flatMap(
+        (need) => stagesOver(need, 'linked', String(relation.relationId)) ?? [],
       );
       if (!limits.length) return good;
-      for (const { want } of limits)
-        if (want.kind === 'stage') for (const s of want.stateIds) open.add(s);
+      for (const one of limits) open.add(one);
     }
     if (stage === null || open.has(stage)) return good;
     const start = this.first(act.entityId);
@@ -2348,9 +2333,11 @@ class Walk {
     const id = String(operand.fieldId ?? operand.relationId ?? '');
     const options = this.#options(id);
     const known = this.#fields.get(id) ?? this.#relations.get(id);
+    /** The most letters its box takes. */
+    const most = (known?.fieldType as Json | undefined)?.maximumLength;
     const more = {
       ...(options ? { answers: options } : {}),
-      ...this.#longest(known),
+      ...(typeof most === 'number' ? { longest: most } : {}),
     };
     // What is worked out may stay empty, must or not; a number never does.
     const kept = this.whole.keeps.get(id);
@@ -2383,16 +2370,13 @@ class Walk {
     const said = this.whole.answers.get(id);
     if (said)
       return { empty: false, filled: met('stated'), stated: said.stated };
-    // What a paper or a customer gives stands in no field of the record; its
-    // own block says who gives it, or that nobody has said so yet.
+    // What a paper or a customer gives stands in no field of the record.
     if (known === undefined && !kept && !this.whole.values.has(id))
       return {
         empty: true,
-        filled: this.#outside(id)
-          ? notKnown(
-              `“${this.name(id)}” is given by another part; how is not followed.`,
-            )
-          : { can: 'no' },
+        filled: notKnown(
+          `“${this.name(id)}” is given by another part, if it is there; how is not followed.`,
+        ),
       };
     const given = this.#given(act, stage, id, false);
     const is =
@@ -2406,29 +2390,14 @@ class Walk {
       ...more,
     };
   }
-  /** That it is given is not enough for a condition: only what a person types
-   * can be made to fit. */
+  /** That it is given is not enough for a condition. */
   #mayBe(id: string, given: Said): ValueDomain['filled'] {
     if (given.can === 'no') return { can: 'no' };
-    return given.can === 'open' || ['box', 'must'].includes(given.because)
+    return given.can === 'open' || isTyped(given)
       ? given
       : notKnown(
           `“${this.name(id)}” is put in by the system; what it may be is not followed.`,
         );
-  }
-  /** The most letters its box takes. */
-  #longest(field: Json | undefined): { longest?: number } {
-    const most = (field?.fieldType as Json | undefined)?.maximumLength;
-    return typeof most === 'number' ? { longest: most } : {};
-  }
-  /** Named by a part of the design other than the record's own fields. */
-  #outside(id: string): boolean {
-    return Object.entries(this.design as Json).some(
-      ([section, value]) =>
-        Array.isArray(value) &&
-        !['formulaRules', 'assertions'].includes(section) &&
-        (value as Json[]).some((row) => row?.fieldId === id && active(row)),
-    );
   }
   ask(
     act: Act,
@@ -3132,29 +3101,25 @@ class Walk {
   /** How somebody comes to stand in a stage, in their own words. */
   story(entityId: string, stage: string | null): string {
     const said: string[] = [];
-    let at: string | null = stage;
+    const name = this.name(entityId);
     const seen = new Set<string>();
-    while (at !== null && !seen.has(at)) {
+    for (let at = stage; at !== null && !seen.has(at);) {
       seen.add(at);
       const by = this.#cameBy.get(`${entityId} ${at}`);
       if (!by) break;
+      const own = by.act.entityId === entityId;
       said.unshift(
         by.act.makes
-          ? `Somebody makes a ${this.name(entityId)}`
-          : by.act.entityId === entityId
+          ? `Somebody makes a ${name}`
+          : own
             ? `presses “${by.act.label}”`
             : `“${by.act.label}” on ${this.name(by.act.entityId)} brings it there`,
       );
-      if (by.act.entityId !== entityId) break;
-      at = by.from;
+      at = own ? by.from : null;
     }
-    const where =
-      stage === null || stage === ONLY ? '' : ` It is ${this.name(stage)} now.`;
-    return said.length
-      ? `${said.join(', ')}.${where}`
-      : stage === null
-        ? `Somebody wants to make a ${this.name(entityId)}.`
-        : `There is a ${this.name(entityId)}.${where}`;
+    if (stage === null) return `Somebody wants to make a ${name}.`;
+    const where = stage === ONLY ? '' : ` It is ${this.name(stage)} now.`;
+    return `${said.length ? said.join(', ') : `There is a ${name}`}.${where}`;
   }
 }
 
@@ -3967,45 +3932,42 @@ function walked(
   // The whole: every stage is reached, and has a way on.
   for (const [entityId, { states }] of whole.stages) {
     const acts = whole.of.get(entityId) ?? [];
+    const fault = (subject: string, story: string, cure: string) =>
+      add({
+        ...{ answer: 'doesNotHold', question: 'whole', block: 'stage' },
+        ...{ entityId, subject, story, cure },
+      });
     for (const { stateId, label, end } of states) {
       asked += 1;
-      const engines = acts.some(
-        (act) => act.by.kind === 'step' && act.to === stateId,
-      );
-      if (engines && !real.at(entityId).has(stateId)) {
-        continue; // an engine's stage that no part of this design uses
-      }
+      const reached = real.at(entityId).has(stateId);
+      // An engine's stage that no part of this design uses.
+      if (
+        !reached &&
+        acts.some((act) => act.by.kind === 'step' && act.to === stateId)
+      )
+        continue;
       const structurally =
         free.at(entityId).has(stateId) ||
         [...whole.acts.values()].some((act) =>
           act.also?.some((s) => whole.acts.get(s.actId)?.to === stateId),
         );
-      if (!structurally) {
-        add({
-          answer: 'doesNotHold',
-          question: 'whole',
-          block: 'stage',
-          entityId,
-          subject: stateId,
-          story: `Nothing ever brings a ${real.name(entityId)} to “${label}”.`,
-          cure: `Add an action that leads to “${label}”, or take the stage off.`,
-        });
-        continue;
-      }
-      if (!real.at(entityId).has(stateId)) continue; // follows from a fault
-      const on = acts.filter((act) => act.to && act.from?.includes(stateId));
-      if (!on.length && !end) {
-        add({
-          answer: 'doesNotHold',
-          question: 'whole',
-          block: 'stage',
-          entityId,
-          subject: stateId,
-          story: `${real.story(entityId, stateId)} “${label}” is no end, and no action leads on from it.`,
-          cure: `Add an action that leads on from “${label}”, or say that the work ends there.`,
-        });
-        continue;
-      }
+      if (!structurally)
+        fault(
+          stateId,
+          `Nothing ever brings a ${real.name(entityId)} to “${label}”.`,
+          `Add an action that leads to “${label}”, or take the stage off.`,
+        );
+      // Not reached: that follows from a fault.
+      else if (
+        reached &&
+        !end &&
+        !acts.some((act) => act.to && act.from?.includes(stateId))
+      )
+        fault(
+          stateId,
+          `${real.story(entityId, stateId)} “${label}” is no end, and no action leads on from it.`,
+          `Add an action that leads on from “${label}”, or say that the work ends there.`,
+        );
     }
   }
   for (const wait of waitsFound(design)) {

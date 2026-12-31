@@ -982,14 +982,12 @@ registerConfigBlock({
             shows: [],
             fills: [],
             needs: [
-              {
-                block: 'stage',
-                says: 'a payment has to be used for it',
-                where: OWN,
-                want: { kind: 'settled', by: applies },
-                otherwise: 'refuse',
-                cure: 'Add the record that uses a payment for it.',
-              },
+              needOf(
+                'stage',
+                'a payment has to be used for it',
+                { kind: 'settled', by: applies },
+                'Add the record that uses a payment for it.',
+              ),
             ],
           });
     }
@@ -1482,19 +1480,17 @@ registerConfigBlock({
         const crosses = (t: Json) =>
           inside.includes(target(t.fromState)) !==
           inside.includes(target(t.toState));
-        const need = (more: Partial<Need> = {}): Need => ({
-          block: 'kept while',
-          says: `it stays as it is while the linked ${labelOf(design, linked)} is ${stageNames(design, linkedIn)}`,
-          where: { at: 'linked', relationId },
-          want: { kind: 'stage', stateIds },
-          otherwise: 'refuse',
-          cure: 'Name the action as one that may change it there, or let it be done before.',
-          ...more,
-        });
+        const need = needOf(
+          'kept while',
+          `it stays as it is while the linked ${labelOf(design, linked)} is ${stageNames(design, linkedIn)}`,
+          { kind: 'stage', stateIds },
+          'Name the action as one that may change it there, or let it be done before.',
+          { at: 'linked', relationId },
+        );
         for (const t of moves)
           if (crosses(t) && !named.includes(String(t.transitionId)))
             for (const actId of actsOfMove(design, String(t.transitionId)))
-              needs.push({ actId, need: need() });
+              needs.push({ actId, need });
         // An action that lets a record in from outside lets a new one in too.
         const lets = moves.some(
           (t) =>
@@ -1506,14 +1502,14 @@ registerConfigBlock({
           const { kind } = effectOf(one) as { kind: string };
           if (target(effectOf(one).entity) !== entityId) continue;
           if (kind === 'createRecordEffect' && !lets)
-            needs.push({ actId: String(one.operationId), need: need() });
+            needs.push({ actId: String(one.operationId), need });
           else if (
             ['updateRecordEffect', 'archiveRecordEffect'].includes(kind) ||
             (kind === 'setRelationEffect' && effectOf(one).later === true)
           )
             needs.push({
               actId: String(one.operationId),
-              need: need({ whileIn: inside }),
+              need: { ...need, whileIn: inside },
             });
         }
         for (const line of live(design, 'relations'))
@@ -1832,16 +1828,17 @@ const writes = (
   const from = value.kind === 'field' ? value.fieldId : CALENDAR.id;
   const day = from === CALENDAR.id;
   return {
-    block: 'step over a link',
-    says: day
-      ? `the action writes the day it is for “${fieldLabel(design, fieldId)}”, by the business calendar of the company`
-      : `“${fieldLabel(design, from)}” has to be filled in, because the action copies it to “${fieldLabel(design, fieldId)}”`,
-    where: OWN,
-    want: { kind: 'filled', value: from },
-    otherwise: goesOn ? 'warn' : 'refuse',
-    cure: day
-      ? SET_UP_CURE
-      : `Make “${fieldLabel(design, from)}” a must, or let it be filled in where the action begins.`,
+    ...needOf(
+      'step over a link',
+      day
+        ? `the action writes the day it is for “${fieldLabel(design, fieldId)}”, by the business calendar of the company`
+        : `“${fieldLabel(design, from)}” has to be filled in, because the action copies it to “${fieldLabel(design, fieldId)}”`,
+      { kind: 'filled', value: from },
+      day
+        ? SET_UP_CURE
+        : `Make “${fieldLabel(design, from)}” a must, or let it be filled in where the action begins.`,
+    ),
+    ...(goesOn ? { otherwise: 'warn' as const } : {}),
   };
 };
 registerConfigBlock({
@@ -1871,17 +1868,14 @@ registerConfigBlock({
           actIds.map((actId) => ({
             actId,
             need: {
-              block: 'step over a link',
-              says: `“${fieldLabel(design, String(step.relationId))}” has to be filled in, because ${step.rule ? 'a rule of the company may do' : 'the action also does'} something there`,
+              ...needOf(
+                'step over a link',
+                `“${fieldLabel(design, String(step.relationId))}” has to be filled in, because ${step.rule ? 'a rule of the company may do' : 'the action also does'} something there`,
+                { kind: 'filled', value: String(step.relationId) },
+                'Let the link be a must when the record is made, or take the step off the action.',
+              ),
               // A rule may answer no: that is never the same as “never asks”.
               ...(step.rule ? { sometimes: true as const } : {}),
-              where: OWN,
-              want: {
-                kind: 'filled' as const,
-                value: String(step.relationId),
-              },
-              otherwise: 'refuse' as const,
-              cure: 'Let the link be a must when the record is made, or take the step off the action.',
             },
           })),
         ),
@@ -2271,14 +2265,12 @@ registerConfigBlock({
         fills: [],
         needs: one.customerRelationId
           ? [
-              {
-                block: 'sent paper',
-                says: `“${fieldLabel(design, String(one.customerRelationId))}” has to be filled in, because the paper goes there`,
-                where: OWN,
-                want: { kind: 'filled', value: String(one.customerRelationId) },
-                otherwise: 'refuse',
-                cure: 'Make the link to the customer required, or let it be filled in before the paper is final.',
-              },
+              needOf(
+                'sent paper',
+                `“${fieldLabel(design, String(one.customerRelationId))}” has to be filled in, because the paper goes there`,
+                { kind: 'filled', value: String(one.customerRelationId) },
+                'Make the link to the customer required, or let it be filled in before the paper is final.',
+              ),
             ]
           : [],
       };
