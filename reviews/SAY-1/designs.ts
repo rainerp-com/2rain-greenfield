@@ -82,25 +82,20 @@ const keeper = (more: readonly string[]) => {
     },
   };
 };
-/** Leaves boxes off every form, as the form page of Customize does. */
-const hidden = (design: Row, ids: readonly string[]): Row => {
+/** Leaves a box off the form of its type, as the form page of Customize does.
+ * (Mended after the first run: a form that says nothing of itself has no `form`
+ * yet, and then nothing was left off. The design meant is the same.) */
+const hidden = (design: Row, type: string, ids: readonly string[]): Row => {
   const copy = structuredClone(design);
-  for (const surface of copy.surfaces as Row[]) {
-    const form = surface.form as Row | undefined;
-    if (!form) continue;
-    const query = (copy.queries as Row[]).find(
-      ({ queryId }) =>
-        queryId === (surface.dataSource as Row | undefined)?.targetId,
-    );
-    const of = String((query?.sourceEntity as Row | undefined)?.targetId);
-    const mine = ids.filter((one) =>
-      (copy.fields as Row[]).some(
-        (f) => f.fieldId === one && (f.entity as Row).targetId === of,
-      ),
-    );
-    if (mine.length)
-      form.omit = [...((form.omit as string[] | undefined) ?? []), ...mine];
-  }
+  const form = (copy.surfaces as Row[]).find(
+    ({ surfaceId }) => surfaceId === id(`surface.custom_${type}_form`),
+  )!;
+  form.form = {
+    kind: 'surfaceForm',
+    schemaVersion: 'v6',
+    ...(form.form as Row | undefined),
+    omit: ids,
+  };
   return copy;
 };
 
@@ -129,9 +124,26 @@ export const DESIGNS: Readonly<Record<string, () => Row>> = {
   W1: () => designOf([...jobsWith(['closed'], ['open']), ...jobMoney()]),
   W2: () => designOf([...wickGoods(true), ...oilPapers(), keeper([])]),
   W3: () =>
-    hidden(designOf([...wickJobs(true), ...jobCredits()]), [
+    hidden(designOf([...wickJobs(true), ...jobCredits()]), 'job_bills', [
       field('job_bills_document_date'),
     ]),
+  W3B: () => {
+    const says = (type: string, currency: string) =>
+      check(
+        type,
+        `in_${currency.toLowerCase()}`,
+        compare(
+          own(`${type}_currency`),
+          'equal',
+          fixed({ kind: 'text', value: currency }),
+        ),
+      );
+    return designOf([
+      ...wickPapers(),
+      says('wick_bills', 'USD'),
+      says('wick_money', 'CAD'),
+    ]);
+  },
   W4: () =>
     designOf([
       ...oilPapers(),
