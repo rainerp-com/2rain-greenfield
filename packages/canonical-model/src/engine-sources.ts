@@ -983,9 +983,14 @@ export const readsWhole = (source: EngineSourceDeclaration): boolean =>
   !source.reaches &&
   !source.ofOneRecord &&
   !source.ownStep;
-/** The same of a figure: worked out for every record, not for one page. */
+/** The same of a figure: worked out for every record, not for one page. One that
+ * `overlaps` may say beside a record why it has no value, or what is in it; a
+ * program is not handed that, and would take the empty place for "none". */
 export const figureReadsWhole = (figure: EngineFigureDeclaration): boolean =>
-  figure.speaksOf === 'now' && figure.known === 'every' && !figure.judged;
+  figure.speaksOf === 'now' &&
+  figure.known === 'every' &&
+  !figure.judged &&
+  !figure.overlaps;
 /** What a report adds up is there without anybody typing. */
 const reports = ({ ofOneRecord, answersText }: ProvidedSource) =>
   !ofOneRecord && !answersText;

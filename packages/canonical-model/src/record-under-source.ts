@@ -115,7 +115,10 @@ function listOf(
 }
 
 /** The number fields of a type that a sum can be made of. An amount whose
- * currency another record says is none: two currencies could not be told apart. */
+ * currency another record says is none: two currencies could not be told apart.
+ * Nor is a bare number of ours, which the design does not say the currency or
+ * unit of: a limit may be in the currency of its customer, a level in the unit of
+ * its item. What a number the company added stands for is the company's to know. */
 function numbersOf(def: unknown, entityId: string) {
   const known = new Map(
     rows(def, 'fields').map((field) => [String(field.fieldId), field]),
@@ -130,12 +133,15 @@ function numbersOf(def: unknown, entityId: string) {
     if (!field || !(kind === 'number' || (kind === 'money' && currency)))
       return [];
     const { baseUnit } = field.fieldType as Json;
+    const bare = kind === 'number' && !baseUnit;
+    if (bare && !String(field.fieldId).includes(':field.custom_')) return [];
     return [
       {
         fieldId: String(field.fieldId),
         label,
         currency: kind === 'money' ? currency : undefined,
         unit: unitWord(def, baseUnit ? target(baseUnit) : undefined),
+        bare,
       },
     ];
   });
@@ -169,6 +175,9 @@ function costReadOf(def: unknown, entityId: string): string | undefined {
     : undefined;
 }
 
+/** Of a number without a unit: whoever approves decides whether it adds up. */
+const BARE =
+  '. It is a number without a unit: added up it says something only where every record counts the same thing, never for a year, a grade or a percentage';
 const EACH = 'the record itself and all that stands under it, at any depth';
 const ARCHIVED =
   'Archived records count as well, and how much is on them is said beside it. Whoever may not see every record in it is told nothing';
@@ -335,12 +344,12 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
           : []),
         ...[...under].sort().flatMap((entityId) =>
           numbersOf(revision, entityId).flatMap(
-            ({ fieldId, label, currency, unit }) => {
+            ({ fieldId, label, currency, unit, bare }) => {
               const by = currency?.kind === 'stored' ? currency.by : undefined;
               const of = labels.get(entityId) ?? entityId;
               return figure(fieldId, new Set([entityId]), {
                 label: entityId === top ? label : `${of}: ${label}`,
-                about: `“${label}” of all “${of}” added up, over ${EACH}`,
+                about: `“${label}” of all “${of}” added up, over ${EACH}${bare ? BARE : ''}`,
                 ...(by !== undefined
                   ? inCurrencyOf(fieldId)
                   : {

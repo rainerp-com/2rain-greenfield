@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { engineCatalogue } from '../../packages/canonical-model/src/index.js';
+import { figureReadsWhole } from '../../packages/canonical-model/src/engine-sources.js';
 import { figureAdds } from '../../packages/canonical-model/src/figure-columns.js';
 import { RECORD_TREE_LEVELS } from '../../packages/canonical-model/src/record-tree.js';
 import {
@@ -121,6 +122,52 @@ test('a type every company shares has them, and two trees are told apart', () =>
       'Trinket: Weight, with everything under it (Where it is)',
     ],
   );
+});
+
+test('a number of ours that does not say what it is in is not offered', () => {
+  const party = `${N}entity.party`;
+  const figures = offered(
+    {
+      kind: 'addRecordType',
+      label: 'Coast',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    // The list of customers becomes one of the company's own design first.
+    {
+      kind: 'arrangeLayout',
+      surface: `${N}surface.party_list`,
+      relabel: [{ field: `${N}field.party_name`, label: 'Called' }],
+    },
+    {
+      kind: 'addLink',
+      entity: party,
+      target: entity('coast'),
+      label: 'On coast',
+    },
+    {
+      kind: 'addField',
+      entity: party,
+      field: { label: 'Boats', type: 'decimal', scale: 0 },
+    },
+    {
+      ...WHERE_IT_IS,
+      links: [link('party_on_coast')],
+    },
+  );
+  // Each customer has a limit in a currency of its own, which only the engine
+  // that reads it knows; the number the company added is the company's to know.
+  assert.deepEqual(
+    figures.map(({ label }) => label.replace(/^.*: /u, '')),
+    ['Boats, with everything under it'],
+    'an amount is added up over currencies',
+  );
+  assert.match(figures[0]!.about!, /a number without a unit/u);
+});
+
+test('no program is handed a figure whose note it would not see', () => {
+  const figures = offered(...shoreTypes(), ...numbers, WHERE_IT_IS);
+  assert.ok(figures.every((one) => !figureReadsWhole(one)));
 });
 
 const place = (id: string, above: string | null): RecordPlace => ({

@@ -186,6 +186,23 @@
           "expected": "a tick told what stands under a shared record"
         }
       ]
+    },
+    {
+      "name": "under-amount-that-says-no-currency",
+      "claim": "An amount of a built-in type whose currency the design does not say, such as the limit of a customer, is not added up as a plain number over currencies.",
+      "file": "packages/canonical-model/src/record-under-source.ts",
+      "original": "    if (bare && !String(field.fieldId).includes(':field.custom_')) return [];",
+      "replacement": "    if (bare && !String(field.fieldId).includes(':field.')) return [];",
+      "test": {
+        "files": ["test/unit/record-under.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-under.test.ts",
+          "name": "a number of ours that does not say what it is in is not offered",
+          "expected": "an amount is added up over currencies"
+        }
+      ]
     }
   ]
 }
