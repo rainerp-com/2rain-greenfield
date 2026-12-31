@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 60 s)
+// postgres-suite: postgres-614 (estimate 60 s)
 /**
  * OUTSIDE-1-B1 over HTTP: what “Try it” tells whom, in whose company, about
  * record types made up here and named by no code; that nothing is saved; and

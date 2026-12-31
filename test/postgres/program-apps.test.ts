@@ -1,4 +1,4 @@
-// postgres-suite: postgres-896 (estimate 90 s)
+// postgres-suite: postgres-934 (estimate 90 s)
 /**
  * DOOR-1, slice 1b, as people press it: the two lists of a company's own apps,
  * made in Customize; an app written down, signed, given a key that is shown

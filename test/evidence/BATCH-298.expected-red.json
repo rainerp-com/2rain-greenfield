@@ -480,6 +480,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "BATCH-298: no app closes a month, and the boxes for people who look at the books bring it nothing",
           "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "who asks only for an AI employee or a robot is listed with its reason",
+          "expected": "role_press_held"
         }
       ]
     },
