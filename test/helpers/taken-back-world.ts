@@ -215,6 +215,20 @@ async function companyOf(
       await client.end();
     }
   };
+  /** CHANGE-1: a change as the service recorded it. */
+  const recorded = async (patchId: string): Promise<Json> => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ payload: Buffer }>(
+        'SELECT payload FROM platform.customization_patches WHERE patch_id = $1',
+        [patchId],
+      );
+      return JSON.parse(rows[0]!.payload.toString('utf8')) as Json;
+    } finally {
+      await client.end();
+    }
+  };
   const read = (recordId: string, type = 'zorble') =>
     world.read(`custom_${type}`, recordId);
   return {
@@ -225,6 +239,7 @@ async function companyOf(
     ship,
     takeBack,
     design,
+    recorded,
     read,
     addLine,
     linesOf,

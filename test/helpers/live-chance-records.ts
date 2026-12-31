@@ -75,16 +75,28 @@ export async function recordsByChance(
       };
     } else sent = added(by, beside);
     if (!sent) continue;
-    const said = beside.save(sent);
-    if (said !== 'live') continue;
-    const step = beside.chain.at(-1)!;
-    const story = `design ${String(seed)}, step ${String(beside.chain.length)}: ${JSON.stringify(sent).slice(0, 300)}`;
+    if (beside.save(sent) !== 'live') continue;
+    beside.undo();
+    const story = `design ${String(seed)}, step ${String(beside.chain.length + 1)}: ${JSON.stringify(sent).slice(0, 300)}`;
     if (sent.kind === 'declareLiveChange') {
       endings += 1;
       await real.ship({ ...sent, of: patches.get(String(sent.of))! }, story);
     } else await real.ship(sent, story);
-    const { activeChain } = await real.service.status();
-    patches.set(step.id, activeChain.at(-1)!.patchId);
+    // Beside it the change is made as the service recorded it: some things the
+    // server writes into it. What an ending does is worked out there again.
+    const { patchId } = (await real.service.status()).activeChain.at(-1)!;
+    const {
+      difference: _difference,
+      leaves: _leaves,
+      ...change
+    } = await real.recorded(patchId);
+    void [_difference, _leaves];
+    assert.equal(
+      beside.save({ ...change, ...(sent.of !== undefined && { of: sent.of }) }),
+      'live',
+      story,
+    );
+    patches.set(beside.chain.at(-1)!.id, patchId);
     same(
       story,
       pretty(await real.design()),

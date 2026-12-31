@@ -175,11 +175,28 @@ export type LiveChangeWorked =
     };
 type Refused = Extract<LiveChangeWorked, { refused: string }>;
 
+/** The buttons that a change brought are written into it by the server, and
+ * nobody sends them: another form of it goes on having them. */
+function withItsButtons(
+  patch: LiveChange,
+  { chain, origins, answers }: LiveChangeInput,
+): LiveChange {
+  if (!patch.instead || 'buttons' in patch.instead) return patch;
+  const patchIds = origins.map(({ patchId }) => patchId);
+  const form = standingMembers(chain, patchIds, answers)[
+    patchIds.indexOf(patch.of)
+  ]?.[patch.member ?? 0];
+  return form && 'buttons' in form
+    ? { ...patch, instead: { ...patch.instead, buttons: form.buttons } }
+    : patch;
+}
+
 /** The change with its difference, or in words why it is not made. */
 export function workOutLiveChange(
-  patch: LiveChange,
+  sent: LiveChange,
   input: LiveChangeInput,
 ): LiveChangeWorked {
+  const patch = withItsButtons(sent, input);
   const live = authoredOfStored(input.tip);
   const may = askable(patch, input, live);
   if (typeof may === 'string') return { refused: may };

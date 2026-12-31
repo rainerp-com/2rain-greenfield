@@ -7,8 +7,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
   customizationTargets,
   CustomizationPatchSchema,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -552,4 +555,40 @@ test('a record type with many boxes and lines comes back in one change', () => {
   // One change holds at most 64 KiB (0029).
   const bytes = JSON.stringify(one.chain.at(-1)!.change).length;
   assert.ok(bytes < 40_000, String(bytes));
+});
+
+// What a change like this does is never taken from anybody: the service refuses
+// it in words (`live-change-stands`, on PostgreSQL).
+test('the assistant may name an earlier change', async () => {
+  const one = zorbles();
+  const of = one.ship(field('Note'));
+  const drafted = async (input: unknown) => {
+    const answers = [
+      {
+        name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        input: { kinds: ['declareLiveChange'] },
+      },
+      { name: DRAFT_CUSTOMIZATION_TOOL, input },
+    ];
+    return draftPatchFromRequest(
+      {
+        modelId: 'declare-live-change',
+        next() {
+          const answer = answers.shift();
+          return Promise.resolve({
+            text: answer ? '' : 'no tool',
+            toolCalls: answer ? [{ id: 'c', ...answer }] : [],
+          });
+        },
+      },
+      'We do not need the note any more',
+      customizationTargets(normalizeApplicationPackage(one.design()) as never),
+      { maximumRepairs: 0 },
+    );
+  };
+  const asked = { kind: 'declareLiveChange', of };
+  const made = await drafted(asked);
+  assert.ok('status' in made && made.status === 'parsed', JSON.stringify(made));
+  assert.deepEqual(made.patch, asked);
+  assert.equal(one.save(made.patch), 'live');
 });

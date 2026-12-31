@@ -5729,6 +5729,17 @@ export class PostgresCustomizationService {
       provisional,
     );
     if (problem) return problem;
+    // CHANGE-1: another form of a change is asked what a new one is.
+    if (provisional.kind === 'declareLiveChange' && provisional.instead) {
+      const form = await this.#savedChangeProblem(
+        context,
+        prepared.live,
+        candidate,
+        normalized,
+        provisional.instead as unknown as CustomizationPatch,
+      );
+      if (form) return form;
+    }
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
@@ -10211,7 +10222,13 @@ export class PostgresCustomizationService {
       if (admitted.status !== 'admitted') return admitted;
       sent = {
         ...patch,
-        instead: admitted.change as unknown as Record<string, unknown>,
+        // Recorded as any change is, with what the server writes into it.
+        instead: recordedChange(
+          withoutEngineButtons(withoutWritten(admitted.change)),
+          parseNormalizedApplicationPackageJson(
+            (await this.#live(context, state)).normalizedDefinitionBytes,
+          ),
+        ) as unknown as Record<string, unknown>,
       };
     }
     const chain = await this.#readPatches(context, state.chain);

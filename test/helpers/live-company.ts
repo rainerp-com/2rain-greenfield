@@ -123,6 +123,10 @@ export function company(base: Json = firstPartyAuthored as Json) {
     chain,
     save,
     drafted,
+    /** The last step was only tried. */
+    undo: () => {
+      live = chain.pop()!.before;
+    },
     ship: (sent: unknown) => {
       assert.equal(save(sent), 'live', JSON.stringify(sent).slice(0, 300));
       return chain.at(-1)!.id;
