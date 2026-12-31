@@ -59,7 +59,7 @@ export function numberMovesAnswer(
   const called = (id: string) => companies.get(id) ?? 'a company';
   const cell = (
     record: TracedRecord | null,
-    companyId: string,
+    company: string,
   ): PartCell | null =>
     record && {
       text: record.label,
@@ -67,7 +67,7 @@ export function numberMovesAnswer(
         record: {
           entityId: record.entityId,
           recordId: record.recordId,
-          companyId,
+          company,
         },
       }),
     };

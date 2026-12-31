@@ -7562,7 +7562,17 @@ function partWay(
     ? ` aria-label="${escapeHtml(`${way.label}${way.to ? `: ${way.to}` : ''}, ${of}`)}"`
     : '';
   if (way.sends)
-    const href = button ? startLink(plain, button.revision.actionId) : plain;
+    return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<form method="post" action="${escapeHtml(plain)}" data-way-on>${Object.entries(
+      way.sends,
+    )
+      .map(
+        ([name, value]) =>
+          `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+      )
+      .join(
+        '',
+      )}<button class="secondary-action" type="submit"${spoken}>${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</button></form>`;
+  const href = button ? startLink(plain, button.revision.actionId) : plain;
   return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(href)}"${spoken}>${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</a>`;
 }
 
@@ -7795,12 +7805,12 @@ function renderKnownEntry(
     }
     return [html && `<ul class="known-tree">${html}</ul>`, at];
   };
-  const drawn = entry.show === 'tree' ? treeOf(0, 1)[0] : rows;
+  const body = entry.show === 'tree' ? treeOf(0, 1)[0] : rows;
   const ways = waysOf(answer.ways);
   const lookFor = answer.look
     ? `<form method="get" action="/" role="search" aria-label="${escapeHtml(answer.look.label)}">${answer.look.beside.map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join('')}<label>${escapeHtml(answer.look.label)} <input type="search" name="${escapeHtml(answer.look.name)}" value="${escapeHtml(answer.look.value)}" maxlength="120"></label> <button type="submit" class="secondary-action">Look</button></form>`
     : '';
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && drawn ? `<details><summary>${escapeHtml(answer.folded)}</summary>${drawn}</details>` : drawn}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && body ? `<details><summary>${escapeHtml(answer.folded)}</summary>${body}</details>` : body}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,
