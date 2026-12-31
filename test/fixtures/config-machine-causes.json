@@ -1,8 +1,79 @@
 [
   {
-    "shape": "nothing found move | own this act step move",
+    "cause": 1,
+    "title": "its own earlier action moved the linked record on",
+    "kind": "stuck",
+    "of": "b at Two",
+    "shape": "nothing found move after its own act | own another act step move | own this act waits linkedIn",
+    "came": [20144, 20736],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "waits",
+          "type": "b",
+          "move": ["Two", "One"],
+          "asks": {
+            "ask": "linkedIn",
+            "link": "a",
+            "stages": ["One"]
+          }
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["One", "Two"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 2,
+    "title": "a step begins where the linked record does not stand any more",
     "kind": "stuck",
     "of": "b at One",
+    "shape": "nothing found move | own this act step move",
+    "came": [
+      20002, 20045, 20060, 20064, 20066, 20097, 20099, 20141, 20144, 20145,
+      20174, 20197, 20319, 20351, 20352, 20393, 20423, 20479, 20515, 20530,
+      20585, 20613, 20638, 20640, 20675, 20685, 20747, 20768, 20857, 20901,
+      21016, 21051, 21143, 21205, 21222
+    ],
     "world": {
       "parts": [
         {
@@ -50,9 +121,211 @@
     }
   },
   {
+    "cause": 3,
+    "title": "whoever may press the action may not do its step",
+    "kind": "stuck",
+    "of": "b at Two",
+    "shape": "nothing found move after its own act | own this act step move | only these people",
+    "came": [20236, 21027, 21169],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["Two", "Three"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["One", "Two"]
+          },
+          "goesOn": true
+        },
+        {
+          "part": "role",
+          "role": "Clerk",
+          "takes": [
+            "a read",
+            "a create",
+            "a archive",
+            "a One>Two",
+            "a Two>Three",
+            "b read",
+            "b create",
+            "b update",
+            "b archive",
+            "b One>Two"
+          ]
+        },
+        {
+          "part": "role",
+          "role": "Keeper",
+          "takes": ["a read", "b read", "a update", "b Two>Three"]
+        }
+      ],
+      "staff": ["Clerk", "Keeper"]
+    }
+  },
+  {
+    "cause": 4,
+    "title": "a step writes into a box that is fixed once",
+    "kind": "stuck",
+    "of": "c at One",
+    "shape": "nothing found move | other once | own this act step set",
+    "came": [20549, 20704, 20799, 20924, 20950, 21172],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": [
+            {
+              "name": "Word",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "part": "type",
+          "type": "c",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "c",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "c",
+          "to": "b",
+          "must": true
+        },
+        {
+          "part": "once",
+          "type": "b",
+          "box": "Word"
+        },
+        {
+          "part": "step",
+          "type": "c",
+          "move": ["One", "Two"],
+          "link": "b",
+          "does": {
+            "does": "set",
+            "box": "Word",
+            "value": {
+              "put": "fixed",
+              "value": "Written"
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 5,
+    "title": "a step writes on a record that takes no change at that stage",
+    "kind": "stuck",
+    "of": "b at Three",
+    "shape": "nothing found move | other locks | own this act step set",
+    "came": [20078, 20106, 20382, 20604, 20638, 20897, 21197],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Pick",
+              "kind": "choice"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": ["Two"]
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"],
+            ["Three", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["Three", "One"],
+          "link": "a",
+          "does": {
+            "does": "set",
+            "box": "Pick",
+            "value": {
+              "put": "fixed",
+              "value": "Right"
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 5,
+    "title": "a step writes on a record that takes no change at that stage",
+    "kind": "stuck",
+    "of": "b at One",
     "shape": "nothing found move | other has lines | own this act step set",
-    "kind": "untold",
-    "of": "b One>Two",
+    "came": [
+      20077, 20162, 20174, 20252, 20375, 20393, 20693, 20721, 20764, 20789
+    ],
     "world": {
       "parts": [
         {
@@ -117,101 +390,12 @@
     }
   },
   {
-    "shape": "nothing found move | own this act waits linkedIn",
+    "cause": 5,
+    "title": "a step writes on a record that takes no change at that stage",
     "kind": "stuck",
-    "of": "b at Two",
-    "world": {
-      "parts": [
-        {
-          "part": "type",
-          "type": "a",
-          "boxes": []
-        },
-        {
-          "part": "stages",
-          "type": "a",
-          "moves": [["One", "Two"]],
-          "locked": []
-        },
-        {
-          "part": "type",
-          "type": "b",
-          "boxes": []
-        },
-        {
-          "part": "stages",
-          "type": "b",
-          "moves": [
-            ["One", "Two"],
-            ["Two", "One"]
-          ],
-          "locked": []
-        },
-        {
-          "part": "link",
-          "type": "b",
-          "to": "a",
-          "must": true
-        },
-        {
-          "part": "waits",
-          "type": "b",
-          "move": ["Two", "One"],
-          "asks": {
-            "ask": "linkedIn",
-            "link": "a",
-            "stages": ["One"]
-          }
-        }
-      ]
-    }
-  },
-  {
-    "shape": "nothing found move after its own act | own has lines | own this act waits hasLine",
-    "kind": "stuck",
-    "of": "a at Two",
-    "world": {
-      "parts": [
-        {
-          "part": "type",
-          "type": "a",
-          "boxes": []
-        },
-        {
-          "part": "stages",
-          "type": "a",
-          "moves": [
-            ["One", "Two"],
-            ["Two", "Three"]
-          ],
-          "locked": []
-        },
-        {
-          "part": "lines",
-          "type": "a",
-          "boxes": [
-            {
-              "name": "Item",
-              "kind": "text",
-              "must": true
-            }
-          ]
-        },
-        {
-          "part": "waits",
-          "type": "a",
-          "move": ["Two", "Three"],
-          "asks": {
-            "ask": "hasLine"
-          }
-        }
-      ]
-    }
-  },
-  {
-    "shape": "nothing found move after its own act | other act step set | own locks | own this act waits linkedHereIn",
-    "kind": "stuck",
-    "of": "a at Two",
+    "of": "b at One",
+    "shape": "nothing found move | other act waits linkedHereIn | other locks | own this act step set",
+    "came": [20487, 21213],
     "world": {
       "parts": [
         {
@@ -283,9 +467,12 @@
     }
   },
   {
-    "shape": "nothing found move after its own act | own has lines | own this act waits linesIn",
+    "cause": 6,
+    "title": "the action makes a record by a button that works once",
     "kind": "stuck",
-    "of": "a at Two",
+    "of": "a at One",
+    "shape": "nothing found move | button from own by an act",
+    "came": [20621, 20682, 20690, 20693, 20956, 21163, 21192],
     "world": {
       "parts": [
         {
@@ -296,100 +483,37 @@
         {
           "part": "stages",
           "type": "a",
-          "moves": [
-            ["One", "Two"],
-            ["Two", "One"]
-          ],
-          "locked": []
-        },
-        {
-          "part": "lines",
-          "type": "a",
-          "boxes": [
-            {
-              "name": "Item",
-              "kind": "text",
-              "must": true
-            },
-            {
-              "name": "Pick",
-              "kind": "choice",
-              "must": true
-            }
-          ]
-        },
-        {
-          "part": "waits",
-          "type": "a",
-          "move": ["Two", "One"],
-          "asks": {
-            "ask": "linesIn",
-            "box": "Pick",
-            "answers": ["Left"]
-          }
-        }
-      ]
-    }
-  },
-  {
-    "shape": "nothing found move | other once | own this act step set",
-    "kind": "stuck",
-    "of": "c at One",
-    "world": {
-      "parts": [
-        {
-          "part": "type",
-          "type": "b",
-          "boxes": [
-            {
-              "name": "Word",
-              "kind": "text"
-            }
-          ]
-        },
-        {
-          "part": "type",
-          "type": "c",
-          "boxes": []
-        },
-        {
-          "part": "stages",
-          "type": "c",
           "moves": [["One", "Two"]],
           "locked": []
         },
         {
+          "part": "type",
+          "type": "c",
+          "boxes": []
+        },
+        {
           "part": "link",
           "type": "c",
-          "to": "b",
+          "to": "a",
           "must": true
         },
         {
-          "part": "once",
-          "type": "b",
-          "box": "Word"
-        },
-        {
-          "part": "step",
-          "type": "c",
-          "move": ["One", "Two"],
-          "link": "b",
-          "does": {
-            "does": "set",
-            "box": "Word",
-            "value": {
-              "put": "fixed",
-              "value": "Written"
-            }
-          }
+          "part": "button",
+          "from": "a",
+          "to": "c",
+          "copies": [],
+          "by": ["One", "Two"]
         }
       ]
     }
   },
   {
+    "cause": 7,
+    "title": "what is kept while the linked record is agreed",
+    "kind": "stuck",
+    "of": "a at One",
     "shape": "nothing found move | button from own by an act | other kept",
-    "kind": "never",
-    "of": "a One>Two",
+    "came": [20012],
     "world": {
       "parts": [
         {
@@ -437,19 +561,518 @@
     }
   },
   {
-    "shape": "alarm at once move | own once | own this act waits whenThen",
-    "kind": "alarm",
-    "of": "a Two>Three",
+    "cause": 7,
+    "title": "what is kept while the linked record is agreed",
+    "kind": "never",
+    "of": "b Two>Three",
+    "shape": "nothing found move after its own act | own another act step move | own kept",
+    "came": [20326],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["One", "Two"]
+          }
+        },
+        {
+          "part": "kept",
+          "type": "b",
+          "link": "a",
+          "whileIn": ["Two"],
+          "stages": ["Two"]
+        }
+      ]
+    }
+  },
+  {
+    "cause": 7,
+    "title": "what is kept while the linked record is agreed",
+    "kind": "stuck",
+    "of": "a at Two",
+    "shape": "nothing found move after its own act | other kept | own this act waits linkedHereIn",
+    "came": [20057, 20791],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["One", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a"
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "One"],
+          "asks": {
+            "ask": "linkedHereIn",
+            "from": "b",
+            "link": "a",
+            "stages": ["Three"]
+          }
+        },
+        {
+          "part": "kept",
+          "type": "b",
+          "link": "a",
+          "whileIn": ["Two"],
+          "stages": ["Two"]
+        }
+      ]
+    }
+  },
+  {
+    "cause": 8,
+    "title": "lines are asked for where none can be written any more",
+    "kind": "stuck",
+    "of": "a at Two",
+    "shape": "nothing found move after its own act | own has lines | own this act waits hasLine",
+    "came": [20204, 20630, 20634, 20732, 20756, 20975, 21128, 21159, 21214],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            }
+          ]
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "Three"],
+          "asks": {
+            "ask": "hasLine"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 8,
+    "title": "lines are asked for where none can be written any more",
+    "kind": "stuck",
+    "of": "a at Two",
+    "shape": "nothing found move after its own act | own has lines | own this act waits linesIn",
+    "came": [20077, 20519],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            },
+            {
+              "name": "Pick",
+              "kind": "choice",
+              "must": true
+            }
+          ]
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "One"],
+          "asks": {
+            "ask": "linesIn",
+            "box": "Pick",
+            "answers": ["Left"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 8,
+    "title": "lines are asked for where none can be written any more",
+    "kind": "stuck",
+    "of": "a at Three",
+    "shape": "nothing found move | other act step move | other worked | own has lines | own this act waits hasLine",
+    "came": [21176],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"],
+            ["Three", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": [
+            {
+              "name": "Pick",
+              "kind": "choice"
+            },
+            {
+              "name": "Height",
+              "kind": "decimal"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            }
+          ]
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Three", "One"],
+          "asks": {
+            "ask": "hasLine"
+          }
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["Three", "One"]
+          },
+          "goesOn": true
+        },
+        {
+          "part": "worked",
+          "type": "b",
+          "box": "Pick",
+          "from": "Height",
+          "how": "answer"
+        }
+      ]
+    }
+  },
+  {
+    "cause": 9,
+    "title": "waits for a stage of the linked record that has gone by",
+    "kind": "stuck",
+    "of": "b at Two",
+    "shape": "nothing found move | own this act waits linkedIn",
+    "came": [
+      20036, 20066, 20080, 20107, 20301, 20311, 20327, 20378, 20561, 20657,
+      20690, 20736, 20922, 20935, 20947, 20948, 20988, 21009, 21015, 21082,
+      21159, 21222
+    ],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "waits",
+          "type": "b",
+          "move": ["Two", "One"],
+          "asks": {
+            "ask": "linkedIn",
+            "link": "a",
+            "stages": ["One"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 9,
+    "title": "waits for a stage of the linked record that has gone by",
+    "kind": "stuck",
+    "of": "b at Three",
+    "shape": "nothing found move | own locks | own this act waits whenThen",
+    "came": [20143, 20857, 20954],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": [
+            {
+              "name": "Pick",
+              "kind": "choice"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"],
+            ["Three", "Two"]
+          ],
+          "locked": ["Three"]
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "waits",
+          "type": "b",
+          "move": ["One", "Two"],
+          "asks": {
+            "ask": "whenThen",
+            "box": "Pick",
+            "answer": "Left",
+            "then": {
+              "is": "stage",
+              "link": "a",
+              "stages": ["One"]
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 10,
+    "title": "waits for all that link here, and nobody can bring that about",
+    "kind": "stuck",
+    "of": "a at Two",
+    "shape": "nothing found move | other has lines | own this act waits linkedHereIn",
+    "came": [20798, 21105, 21191],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "c",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "c",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"],
+            ["Two", "Four"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "c",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "lines",
+          "type": "c",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            }
+          ]
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "One"],
+          "asks": {
+            "ask": "linkedHereIn",
+            "from": "c",
+            "link": "a",
+            "stages": ["Three"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 10,
+    "title": "waits for all that link here, and nobody can bring that about",
+    "kind": "stuck",
+    "of": "a at Two",
+    "shape": "nothing found move after its own act | other act step set | own locks | own this act waits linkedHereIn",
+    "came": [20487],
     "world": {
       "parts": [
         {
           "part": "type",
           "type": "a",
           "boxes": [
-            {
-              "name": "Pick",
-              "kind": "choice"
-            },
             {
               "name": "Word",
               "kind": "text"
@@ -463,40 +1086,196 @@
             ["One", "Two"],
             ["Two", "Three"]
           ],
+          "locked": ["Two"]
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"],
+            ["Three", "Four"]
+          ],
           "locked": []
         },
         {
-          "part": "once",
-          "type": "a",
-          "box": "Word"
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "set",
+            "box": "Word",
+            "value": {
+              "put": "fixed",
+              "value": "Written"
+            }
+          }
         },
         {
           "part": "waits",
           "type": "a",
           "move": ["Two", "Three"],
           "asks": {
-            "ask": "whenThen",
-            "box": "Pick",
-            "answer": "Off",
-            "then": {
-              "is": "box",
-              "box": "Word"
-            }
+            "ask": "linkedHereIn",
+            "from": "b",
+            "link": "a",
+            "stages": ["Four"]
           }
         }
       ]
     }
   },
   {
-    "shape": "alarm at once move | own this act check answer",
-    "kind": "alarm",
-    "of": "a One>Two",
+    "cause": 11,
+    "title": "a refusal that nobody told",
+    "kind": "untold",
+    "of": "a edit",
+    "shape": "nothing found edit after its own act | own yes in steps",
+    "came": [20677, 21089],
     "world": {
       "parts": [
         {
           "part": "type",
           "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Three"]],
+          "locked": []
+        },
+        {
+          "part": "role",
+          "role": "Keeper",
+          "takes": ["a read", "b read", "a create"]
+        },
+        {
+          "part": "yes",
+          "type": "a",
+          "on": ["One", "Three"],
+          "role": "Keeper",
+          "steps": 2
+        }
+      ]
+    }
+  },
+  {
+    "cause": 11,
+    "title": "a refusal that nobody told",
+    "kind": "untold",
+    "of": "b link a",
+    "shape": "nothing found link a | own later | own save check linkedStage",
+    "came": [20281, 20460],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a"
+        },
+        {
+          "part": "later",
+          "type": "b",
+          "link": "a"
+        },
+        {
+          "part": "check",
+          "type": "b",
+          "at": "save",
+          "test": {
+            "test": "linkedStage",
+            "link": "a",
+            "stage": "Two"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 12,
+    "title": "other ways to be stuck",
+    "kind": "never",
+    "of": "a_lines make",
+    "shape": "nothing found make | other act waits linesIn | other act waits noOther | other has lines",
+    "came": [21151],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
           "boxes": [
+            {
+              "name": "Note",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a"
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            },
             {
               "name": "Pick",
               "kind": "choice"
@@ -504,28 +1283,35 @@
           ]
         },
         {
-          "part": "stages",
-          "type": "a",
-          "moves": [["One", "Two"]],
-          "locked": []
+          "part": "waits",
+          "type": "b",
+          "move": ["Two", "Three"],
+          "asks": {
+            "ask": "noOther",
+            "box": "Note",
+            "stages": ["Three"]
+          }
         },
         {
-          "part": "check",
+          "part": "waits",
           "type": "a",
-          "at": ["One", "Two"],
-          "test": {
-            "test": "answer",
+          "move": ["Two", "Three"],
+          "asks": {
+            "ask": "linesIn",
             "box": "Pick",
-            "answer": "Left"
+            "answers": ["Off"]
           }
         }
       ]
     }
   },
   {
-    "shape": "alarm at once move | own this act waits numberGiven",
+    "cause": 13,
+    "title": "FALSE ALARM: the box can be filled in there and then",
     "kind": "alarm",
-    "of": "a One>Two",
+    "of": "a make",
+    "shape": "alarm at once make | own save check ifThen",
+    "came": [20210, 20224, 20349, 20562, 20893],
     "world": {
       "parts": [
         {
@@ -533,33 +1319,40 @@
           "type": "a",
           "boxes": [
             {
-              "name": "Size",
-              "kind": "number"
+              "name": "Day",
+              "kind": "date",
+              "must": true
+            },
+            {
+              "name": "Word",
+              "kind": "text"
             }
           ]
         },
         {
-          "part": "stages",
+          "part": "check",
           "type": "a",
-          "moves": [["One", "Two"]],
-          "locked": []
-        },
-        {
-          "part": "waits",
-          "type": "a",
-          "move": ["One", "Two"],
-          "asks": {
-            "ask": "numberGiven",
-            "box": "Size"
+          "at": "save",
+          "test": {
+            "test": "ifThen",
+            "box": "Day",
+            "then": "Word"
           }
         }
       ]
     }
   },
   {
-    "shape": "alarm at once move | own this act waits textGiven",
+    "cause": 13,
+    "title": "FALSE ALARM: the box can be filled in there and then",
     "kind": "alarm",
     "of": "c One>Two",
+    "shape": "alarm at once move | own this act waits textGiven",
+    "came": [
+      20075, 20076, 20142, 20291, 20324, 20388, 20419, 20515, 20553, 20580,
+      20590, 20738, 20771, 20807, 20862, 20975, 21002, 21126, 21130, 21150,
+      21241
+    ],
     "world": {
       "parts": [
         {
@@ -591,9 +1384,53 @@
     }
   },
   {
-    "shape": "alarm at once move | own another act step move | own this act step move",
+    "cause": 13,
+    "title": "FALSE ALARM: the box can be filled in there and then",
+    "kind": "alarm",
+    "of": "a One>Two",
+    "shape": "alarm at once move | own this act waits numberGiven",
+    "came": [
+      20043, 20072, 20131, 20201, 20218, 20296, 20320, 20380, 20425, 20469,
+      20484, 20525, 20551, 20578, 20602, 20719, 20793, 20803, 20826, 20835,
+      20860, 21055, 21057, 21065, 21087, 21103, 21110, 21173
+    ],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Size",
+              "kind": "number"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["One", "Two"],
+          "asks": {
+            "ask": "numberGiven",
+            "box": "Size"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 14,
+    "title": "FALSE ALARM: an earlier action asks for it already",
     "kind": "alarm",
     "of": "b Two>One",
+    "shape": "alarm at once move | own another act step move | own this act step move",
+    "came": [20092, 20146, 20678, 21190],
     "world": {
       "parts": [
         {
@@ -650,135 +1487,12 @@
     }
   },
   {
-    "shape": "alarm at once move | own this act check number",
-    "kind": "alarm",
-    "of": "a One>Two",
-    "world": {
-      "parts": [
-        {
-          "part": "type",
-          "type": "a",
-          "boxes": [
-            {
-              "name": "Size",
-              "kind": "number"
-            }
-          ]
-        },
-        {
-          "part": "stages",
-          "type": "a",
-          "moves": [["One", "Two"]],
-          "locked": []
-        },
-        {
-          "part": "check",
-          "type": "a",
-          "at": ["One", "Two"],
-          "test": {
-            "test": "number",
-            "box": "Size",
-            "than": "lessThan",
-            "by": 5
-          }
-        }
-      ]
-    }
-  },
-  {
-    "shape": "alarm at once make | own save check ifThen",
-    "kind": "alarm",
-    "of": "a make",
-    "world": {
-      "parts": [
-        {
-          "part": "type",
-          "type": "a",
-          "boxes": [
-            {
-              "name": "Day",
-              "kind": "date",
-              "must": true
-            },
-            {
-              "name": "Word",
-              "kind": "text"
-            }
-          ]
-        },
-        {
-          "part": "check",
-          "type": "a",
-          "at": "save",
-          "test": {
-            "test": "ifThen",
-            "box": "Day",
-            "then": "Word"
-          }
-        }
-      ]
-    }
-  },
-  {
-    "shape": "alarm at once move | own this act waits whenThen",
-    "kind": "alarm",
-    "of": "c One>Two",
-    "world": {
-      "parts": [
-        {
-          "part": "type",
-          "type": "a",
-          "boxes": []
-        },
-        {
-          "part": "stages",
-          "type": "a",
-          "moves": [["One", "Two"]],
-          "locked": []
-        },
-        {
-          "part": "type",
-          "type": "c",
-          "boxes": [
-            {
-              "name": "Pick",
-              "kind": "choice"
-            }
-          ]
-        },
-        {
-          "part": "stages",
-          "type": "c",
-          "moves": [["One", "Two"]],
-          "locked": []
-        },
-        {
-          "part": "link",
-          "type": "c",
-          "to": "a"
-        },
-        {
-          "part": "waits",
-          "type": "c",
-          "move": ["One", "Two"],
-          "asks": {
-            "ask": "whenThen",
-            "box": "Pick",
-            "answer": "Right",
-            "then": {
-              "is": "stage",
-              "link": "a",
-              "stages": ["One"]
-            }
-          }
-        }
-      ]
-    }
-  },
-  {
-    "shape": "alarm later move | own this act check linkedNumber",
+    "cause": 15,
+    "title": "TOLD AS A FAULT, and people get through on another record",
     "kind": "alarm",
     "of": "b One>Two",
+    "shape": "alarm later move | own this act check linkedNumber",
+    "came": [20801, 20986, 20987],
     "world": {
       "parts": [
         {
@@ -819,6 +1533,131 @@
             "than": "lessThan",
             "by": 2
           }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 15,
+    "title": "TOLD AS A FAULT, and people get through on another record",
+    "kind": "alarm",
+    "of": "b Two>Three",
+    "shape": "alarm later move | other has lines | own this act waits linkedActive",
+    "came": [20068, 20093],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            },
+            {
+              "name": "Pick",
+              "kind": "choice"
+            }
+          ]
+        },
+        {
+          "part": "waits",
+          "type": "b",
+          "move": ["Two", "Three"],
+          "asks": {
+            "ask": "linkedActive",
+            "link": "a",
+            "box": "Pick",
+            "answer": "Left"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "cause": 15,
+    "title": "TOLD AS A FAULT, and people get through on another record",
+    "kind": "alarm",
+    "of": "b One>Two",
+    "shape": "alarm later move | other yes in steps | own this act step move",
+    "came": [20485, 20610, 20668],
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["One", "Two"]
+          }
+        },
+        {
+          "part": "role",
+          "role": "Keeper",
+          "takes": ["a read", "b read", "a update", "b update"]
+        },
+        {
+          "part": "yes",
+          "type": "a",
+          "on": ["One", "Two"],
+          "role": "Keeper",
+          "steps": 1
         }
       ]
     }

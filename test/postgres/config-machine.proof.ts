@@ -19,19 +19,22 @@
  *   --beside=4 --together=25   applications at one time, and worlds in each
  *   --presses=200      in one world
  *   --known=<file>     small worlds of an earlier run (`….small.json`), tried first
+ *   --only=<words>     make small only finds that look like this
+ *   --most=24 --rounds=4   finds made small at one time, and how often
  *   --only-compare     count, and make nothing small
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { sayPress } from '../helpers/config-machine-judge.js';
+import { plainSaid, sayPress } from '../helpers/config-machine-judge.js';
 import { changesOf, type World } from '../helpers/config-machine-make.js';
 import {
   causesOf,
   checkerOf,
   compared,
   helper,
+  lookOf,
   mapsOf,
   shownBy,
   type Cause,
@@ -56,7 +59,7 @@ function told({ shape, small, came }: Cause, at: number): string {
     `## ${String(at + 1)}. ${title}${find.sure ? '' : ' (to look at)'}, in ${seen}: ${find.of}`,
     '',
     `- What meets: ${shape.split(' | ').slice(1).join('; ') || 'nothing else'}`,
-    `- ${find.kind === 'alarm' ? 'The check' : `The program (${find.kind})`}: ${find.said.slice(0, 420)}`,
+    `- ${find.kind === 'alarm' ? 'The check' : `The program (${find.kind})`}: ${plainSaid(find.said).slice(0, 420)}`,
     `- Numbers: ${came.slice(0, 8).join(', ')}${came.length > 8 ? ', …' : ''}`,
     ...(world.staff ? [`- Who works there: ${world.staff.join(', ')}`] : []),
     ...find.way.map(
@@ -148,7 +151,9 @@ const main = async (): Promise<number> => {
         number: -1,
       }))
     : [];
-  const { causes, left } = await causesOf(found, check, setting, {
+  const only = new RegExp(option('only') ?? '', 'u');
+  const wanted = found.filter((one) => only.test(lookOf(one)));
+  const { causes, left } = await causesOf(wanted, check, setting, {
     known,
     most: Number(option('most') ?? 24),
     rounds: Number(option('rounds') ?? 4),

@@ -289,15 +289,16 @@ export function judged(
     });
   }
   // What nobody ever stood before follows from what stopped them earlier.
+  // And where the walk was cut off, it says nothing at all.
   const own = finds.filter(({ way }) => way.length);
-  return own.length ? own : finds;
+  return own.length ? own : finds.filter(({ sure }) => sure);
 }
 const stageOf = (map: Map_, at: string, name: string) =>
   map.states.get(at)?.find((one) => one.name === name)?.stage ?? null;
 
 /** What stops it was done by an earlier act of the record itself: nobody
  * pressed anything on another record on the way. */
-const byItself = (mine: string, { kind, way }: Find): boolean =>
+export const byItself = ({ kind, type: mine, way }: Find): boolean =>
   kind !== 'alarm' &&
   way
     .slice(0, -1)
@@ -318,12 +319,22 @@ export function shapeOf(world: World, find: Find): string {
       : isLines(type) && type === linesOf(mine)
         ? 'lines'
         : 'other';
-  const at = (type: string, one: unknown) =>
+  // A rule of an action holds for each one that leads to the same stage.
+  const leads = new Set(
+    partsOf(world, 'stages')
+      .filter(({ type }) => type === mine)
+      .flatMap(({ moves }) => moves)
+      .filter((one) => one.join('>') === move || one[0] === from)
+      .map(([, to]) => to),
+  );
+  const at = (type: string, one: unknown, rule = false) =>
     !Array.isArray(one)
       ? ''
       : type !== mine
         ? ' act'
-        : one.join('>') === move || one[0] === from
+        : one.join('>') === move ||
+            one[0] === from ||
+            (rule && leads.has(one[1] as never))
           ? ' this act'
           : ' another act';
   const told = (part: Part): string | null => {
@@ -337,9 +348,9 @@ export function shapeOf(world: World, find: Find): string {
       case 'stages':
         return part.locked.length ? `${side(part.type)} locks` : null;
       case 'waits':
-        return `${side(part.type)}${at(part.type, part.move)} waits ${part.asks.ask}`;
+        return `${side(part.type)}${at(part.type, part.move, true)} waits ${part.asks.ask}`;
       case 'check':
-        return `${side(part.type)}${at(part.type, part.at)}${part.at === 'save' ? ' save' : ''} check ${part.test.test}`;
+        return `${side(part.type)}${at(part.type, part.at, true)}${part.at === 'save' ? ' save' : ''} check ${part.test.test}`;
       case 'step':
         return `${side(part.type)}${at(part.type, part.move)} step ${part.does.does}`;
       case 'button':
@@ -357,10 +368,27 @@ export function shapeOf(world: World, find: Find): string {
       .replace(
         /^\S+>\S+$|^at \S+$/u,
         'move',
-      )}${byItself(mine, find) ? ' after its own act' : ''}`,
+      )}${byItself(find) ? ' after its own act' : ''}`,
     ...world.parts.flatMap((part) => told(part) ?? []).sort(),
     ...(world.staff ? ['only these people'] : []),
   ].join(' | ');
+}
+
+/** What the program answered, short: the review of an action says of each step
+ * on another record why it would not go. */
+export function plainSaid(said: string): string {
+  if (!said.startsWith('review: ')) return said;
+  const one = (key: string) =>
+    new RegExp(`"${key}":"([^"]+)"`, 'u').exec(said)?.[1];
+  const stage = (key: string) => one(key)?.replace(/^.*_/u, '');
+  const outcome = /"outcome":"(?!ready|goes)(\w+)"/u.exec(said)?.[1];
+  const code = /"refusal":\{"code":"(\w+)"/u.exec(said)?.[1];
+  const step = one('operationId')?.replace(/^.*\.custom_/u, '');
+  return `the review says no: its step ${String(step)} answers ${String(outcome)}${
+    stage('currentStateId')
+      ? ` (it begins at “${String(stage('fromStateId'))}”, the record stands at “${String(stage('currentStateId'))}”)`
+      : ''
+  }${code ? `, ${code}` : ''}`;
 }
 
 const plainBoxes = (boxes: Readonly<Record<string, string | null>>) =>
@@ -382,5 +410,5 @@ export function sayPress({ does, who, said, to }: Pressed): string {
             : does.do === 'button'
               ? `${does.on} “Make ${does.makes}”`
               : `archive ${does.on}`;
-  return `${by}${act}${to === undefined ? ` — REFUSED ${said}` : ''}`;
+  return `${by}${act}${to === undefined ? ` — REFUSED ${plainSaid(said)}` : ''}`;
 }

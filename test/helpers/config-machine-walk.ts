@@ -502,10 +502,14 @@ export class Walk {
       stands.filter(({ type }) => type === one).length;
     for (const one of this.#types) {
       const count = many(one);
+      const choice = partsOf(this.world, 'later').some(
+        ({ link }) => link === one,
+      );
       if (count < this.#most.get(one)!)
         for (const does of this.#makes(one, stands))
           if (this.#meets(one, does, stands))
-            acts.push({ does, weight: 2 + count * 20 });
+            // A link that may be changed later has to have somewhere to go.
+            acts.push({ does, weight: 2 + (choice ? 1 : count * 20) });
     }
     for (const { name, type, archived, stage, boxes, links } of stands) {
       if (archived) continue;

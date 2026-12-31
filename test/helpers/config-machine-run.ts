@@ -14,6 +14,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { hireBase, hireRelease, type Row } from './company-rule-fixture.js';
 import {
+  byItself,
   judged,
   offered,
   shapeOf,
@@ -165,10 +166,21 @@ async function walked(
   say: (what: string) => void,
 ): Promise<Kept[]> {
   if (!jobs.length) return [];
+  const inHalves = async () => {
+    const half = Math.ceil(jobs.length / 2);
+    return [
+      ...(await walked(jobs.slice(0, half), limits, say)),
+      ...(await walked(jobs.slice(half), limits, say)),
+    ];
+  };
   let design: Row = hireBase();
   for (const { world, tag } of jobs) {
     const made = put(world, tag, design);
-    if ('refused' in made) throw new Error(`${tag}: ${made.why}`);
+    if ('refused' in made) {
+      // Each goes by itself; together they may be more than one design holds.
+      if (jobs.length > 1) return inHalves();
+      throw new Error(`${tag}: ${made.why}`);
+    }
     ({ design } = made);
   }
   const kept: Kept[] = [];
@@ -236,11 +248,7 @@ async function walked(
           why: String((error as Error).message).slice(0, 600),
         },
       ];
-    const half = Math.ceil(jobs.length / 2);
-    return [
-      ...(await walked(jobs.slice(0, half), limits, say)),
-      ...(await walked(jobs.slice(half), limits, say)),
-    ];
+    return inHalves();
   }
   return kept;
 }
@@ -439,7 +447,11 @@ export async function shownBy(
   return compared(numbers, check).found;
 }
 const same = (left: Find, right: Find) =>
-  left.kind === right.kind && left.of === right.of;
+  left.kind === right.kind &&
+  left.of === right.of &&
+  // Refused in the same words, and by the same doing: else it is another find.
+  codeOf(left) === codeOf(right) &&
+  byItself(left) === byItself(right);
 /** Every part of the small shape stands in the large one as well. */
 function holdsIn(small: string, large: string): boolean {
   const [head, ...parts] = small.split(' | ');
@@ -502,7 +514,7 @@ async function shrunk(
     );
     return all.find(({ sure }) => sure) ?? all[0] ?? null;
   };
-  for (let round = 0; round < 12; round += 1) {
+  for (let round = 0; round < 8; round += 1) {
     const jobs: (Omit<Job, 'want'> & { of: (typeof now)[number] })[] = [];
     for (const one of now) {
       if (one.done) continue;
@@ -542,7 +554,7 @@ async function shrunk(
       // They are small, so more of them go into one application.
       inTens(
         jobs,
-        Math.min(45, Math.max(12, Math.ceil(jobs.length / setting.beside))),
+        Math.min(36, Math.max(12, Math.ceil(jobs.length / setting.beside))),
       ).map((some) => ({
         jobs: some.map(({ tag, world, of }) => ({
           ...{ tag, world },
@@ -613,7 +625,7 @@ export const codeOf = ({ said }: Find): string => {
 };
 /** What stands on the act itself, and how the program put it: finds that look
  * alike are likely to have one cause, so one of them is made small first. */
-function lookOf({ world, find }: Found): string {
+export function lookOf({ world, find }: Found): string {
   const [head, ...parts] = shapeOf(world, find).split(' | ');
   const code = codeOf(find);
   return [
