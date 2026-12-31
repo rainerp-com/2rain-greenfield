@@ -5,7 +5,7 @@ You press it and read: 3 papers come in, customers then owe you 60.00 in the boo
 You say yes once. The page goes on by itself, a part at a time, and says how many are in. A paper that goes wrong meanwhile stays out alone; the others go.
 Papers you may not see are told as a number, "3 more that you may not see; ask whoever may", and never come in by your yes.
 A yes ends after a day. While a right is taken away it sleeps, and it wakes when the right is back.
-**From the landing on** you notice the longer list, with its reasons, in the demo sign-in. In the real sign-in the button is **closed**, and a paper with sales tax in it still stays out until an accountant has answered.
+**From the landing on** you notice the longer list, with its reasons. The button works in the demo sign-in alone; in the real sign-in it is **closed**, and a paper with sales tax in it still stays out until an accountant has answered.
 
 Status: CODE FINAL (slice 2 of 5; one full run and one read follow)
 CI tier: pull request
@@ -13,7 +13,7 @@ Slice 2 of `ADOPT-1-design.md`, on slice 1 at bdef2f2612. Critical: money, right
 **RULE ZERO. Which blocks make this, and can a company build the same?** A list, a button on it, and one entry of the step catalogue, `bringOlderPapersIn`. A company puts all three together in Customize; no page is made and no kind of paper is named. The tests run on made-up types.
 
 ## Claims
-1. **Each paper is asked for, not only its kind**: at the list, in the plan and at every press (`isOwnRecord`, for many at once). An unseen paper is a number and no more, also where it holds back a seen one.
+1. **Each paper is asked for, not only its kind**: at the list, in the plan and at every press (`isOwnRecord`, for many at once). An unseen paper is a number and no more, also where it holds back a seen one. The customer or supplier beside a paper is named by the read that asks whether this person may open that very record.
 2. **Every paper that cannot enter is named with its reason before the yes**, and the others go. Papers of 0.00 and groups with everything paid are not in the list; it says how many. Income spread over months enters whole: said. A tax typed as an ordinary line is not seen by the program: the review says so and asks. "Yes" stops the act, and how such a tax is treated is for an accountant.
 3. Typed balances may hold the same debt: they are shown and asked about. If papers and account differ before or after, both figures are said; before, nothing enters.
 4. The yes holds the exact list. A list that changed since it was read is refused; one pressed twice does its work once.
@@ -42,10 +42,16 @@ Changed at one place each: the three plans, `ledger_adopts_complete` and `open_i
 Whoever else books in that company waits for one press at most (`adopt-many`). One press takes 50 papers; a larger group is never cut. At 5,000 the plan took 9.5 s; its two slow parts were then cured from 7.6 s to 0.75 s, measured one by one and not as a whole again. The database had 121 MB.
 
 ## Controls (`test/evidence/ADOPT-2.expected-red.json`)
-Each RUN red for its declared reason, then green: `adopt-changed-since-the-yes`, `adopt-needs-a-person`, `adopt-without-the-right`, `adopt-unseen-paper`, `adopt-unseen-at-a-later-press`, `adopt-difference-not-told`, `adopt-savepoint`, `adopt-rule-once-for-a-group`. Of slice 1, `adopt-commit-check-not-asked`, `adopt-half-a-group` and `adopt-yes-of-another` RUN again: still red. `entryMissing`, `accountDiffers`, a use outside and a paper nobody named are a second lock; each has its test, by the owner of the tables.
+Each RUN red for its declared reason, then green: `adopt-changed-since-the-yes`, `adopt-needs-a-person`, `adopt-without-the-right`, `adopt-unseen-paper`, `adopt-unseen-at-a-later-press`, `adopt-difference-not-told`, `adopt-savepoint`, `adopt-rule-once-for-a-group`. Of slice 1, `adopt-commit-check-not-asked`, `adopt-half-a-group`, `adopt-yes-of-another` and `adopt-yes-that-ended` RUN again: still red. `entryMissing`, `accountDiffers`, a use outside and a paper nobody named are a second lock; each has its test, by the owner of the tables.
 
 ## Gates
-GATES
+PostgreSQL 16 in the sandbox (`fake-docker.sh`), Node 22.22.2. **RUN and green:** both type checks; eslint and prettier on every file touched; `regen-shared --check`; `check-expected-red.sh`; the schema snapshot was written anew.
+- New: `adopt-act`, `adopt-seen`, `adopt-many`, `adopt-beside`, `adopt-savepoint`, in shards 650, 660, 686, 688 and 714. Slice 1: `adopt-papers`, `adopt-yes`, `adopt-at-once`.
+- Older, 53 files that name what is touched: the books (start, posting, close, reports, plans, mirrors, locks), open items and credits, opening bills, paying online, currencies, payment runs, lists and ready sets, roles, every table and login, migrations, the walk of the assistant. Most ran before the last change (how a name is read, and `jit = off` in two functions); the new files and `books-start-clicks` ran after it.
+- `test/architecture` whole: four files of it named something to add; cured and RUN again. Eleven tests are red and stand as red of the base in the record of slice 1 (older history, a real Docker, lock observability, shard 976).
+- Unit: 163 of 813 files, among them all that name the catalogue, the lists or a file touched. `step-buttons` had three red cases, cured and RUN again by name. One is red: `link-set-later` misses `workflow-answers.ts` on its list, a file this branch does not touch. Three more, about bookings, were cut short.
+
+**NOT RUN:** the other unit files; a browser; the real sign-in, where it is closed; a full run on GitHub; `check-records.sh`. The time of 5,000 papers was not measured again after the last change. `books-hands-walk` counted 112 and 64 where the base has 115 and 68; it now says 116 and 68.
 
 ## Said openly
 - **Not a step of a set yet**: a set runs a step in one transaction, and this act goes in parts. Slice 3 brings that, as the design has it.
