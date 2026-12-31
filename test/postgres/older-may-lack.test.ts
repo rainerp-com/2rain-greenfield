@@ -113,7 +113,11 @@ test(
         (live) => JSON.stringify(live),
         (error: Error) => error.message,
       );
-      assert.match(said, /2 records of “Zorble” have nothing in “Tint”/u, said);
+      assert.match(
+        said,
+        /2 records of “Zorble” have nothing in “Tint”/u,
+        `it went live though records lack it: ${said}`,
+      );
       // Nothing was changed: the old one is still saved as it is.
       const fresh = await a.add({ name: 'Fresh', tint: BLUE });
       assert.equal(await a.edit(fresh, { name: 'Fresher' }), 'saved');

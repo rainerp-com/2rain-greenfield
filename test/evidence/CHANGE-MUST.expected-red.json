@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/older-may-lack.test.ts",
           "name": "only new records: asked by its name, and a full must once none lacks it",
-          "expected": "2 records of “Zorble” have nothing in “Tint”"
+          "expected": "it went live though records lack it"
         }
       ]
     },
