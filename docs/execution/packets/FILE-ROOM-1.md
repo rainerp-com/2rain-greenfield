@@ -1,6 +1,6 @@
 # FILE-ROOM-1 — room for files
 
-Status: BUILT, being read
+Status: BUILT
 CI tier: pull request
 Branch `packet/FILE-ROOM-1` from `c110f6b0bc` (BATCH-296), with FILE-TYPES-1 (`4646c0e62e`) and through it FILE-SEARCH-1's `b3661a3fc1` and OTHER-NAMES-1's `27fede530f`. Critical: rights, companies apart, migration `0447` (number provisional). The design was read at `e97877a200`: REVISE, five musts, all cured, see below.
 
@@ -22,7 +22,7 @@ Which blocks make this, and can a company build the same without us? The files f
 - Nobody may run: `file_room_usual`, `file_rooms`, `file_room_left`, `file_room_count`, `file_bytes_gone`, `file_open`, `file_piece`.
 - No role, no right of a person, no login more. Nothing reaches outside. Nothing is erased.
 - Changed in place, one passage each: `document_publish_stage`, `contact_upload_publish`, `time_picture_possible` (ask the room), `stage_document_upload`, `contact_upload_stage` (what may wait), `record_document_scan` (a refused file gives its bytes back at once), `apply_form_documents` (it is still told as refused).
-- Word, Excel, text and CSV can also come from customers by a link, where a category for customers names them. Customize itself offers customers pictures alone, as before.
+- Word, Excel, text and CSV can also come from customers by a link, where a category for customers names them. Customize itself offers customers pictures alone, as before. The four new kinds are ordinary choices, not closed parts: nothing in them posts, pays, gives a right or reaches outside.
 - Command of the installer: `staff file-room [--gib N] [--server-gib N] --ruling "..."`.
 **Small choices, to change if you like:**
 1. A company has 100 GiB once the installer has said what the whole server may keep, and 2 GiB until then.
@@ -59,12 +59,13 @@ Which blocks make this, and can a company build the same without us? The files f
 - **Design (`e97877a200`), five musts:** customers have their own room for what waits, and a refused file gives its bytes back at once; every clock grows with the file; small photos and PNG lose their notes too; when the bytes of a row go, its small copy goes and the count falls (nothing does that today); a number for the whole server ends every room.
 - **Code (`4bdd7f15fd`), one must:** the virus check, see "Not checked". Its shoulds are done: a large file on its way out has a place of its own; `staff file-room` takes its locks as an upload does; no small copy is kept after its file went; what older categories take is said above; nobody who changes a design or a right waits for a scan; of a PNG only what its picture needs is kept.
 - **Difference (`46e66cc25f`), one must, in a test:** the tests of customers' links waited for a transaction the scanner no longer holds; they hold the row themselves now, with one case more. Shoulds 1, 2, 3 and 6 are done. Not 5: no test holds the large place on the way out, nor the order of locks in `staff file-room`. "A running scan holds" in 0128 and 0136 is true only for customers' statements and for local use without the scanner service.
+- **Last two differences:** ACCEPT at `3c1ee173a8` and at `64a01f3f21`. In the second a small copy is emptied with its file and its line stays, so the hard-delete rule needs no exception. After it only tests, their lists and this record moved.
 - **Found on the way, older than this piece:** `request-work-meter.ts` wrote every value of a query out as text to count repeats: 4.5 GB of memory for a file of 99 MB. It takes the digest of bytes now.
 
 ## What ran, in the sandbox
 - **PostgreSQL, green:** `file-room` 9, `document-attachments`, `document-form-staging`, `customer-link-uploads`, `customer-link-views`, `document-templates`, `outside-pictures`, `outside-preview`, `file-off`, `time-rules-cures`, `search-places`, `migrations`, `application-grants`, `standing-authority`, `trust-substrate`.
-- **Browser:** `files-dropzone-page`, green. **Unit and integration:** the files that name what changed are still running, none red so far. `performance-budget` asks for a machine at rest and was not measured here.
-- **Types, lint, prettier, `regen-shared --check`, schema snapshot, names of all controls:** green before the last two cures; the types are owed once more on the last text. **Controls:** nine of our own and two of X14 whose test changed are being run; which are done is said here when they end.
+- **Browser:** `files-dropzone-page`, green. **Unit, integration, architecture:** the 108 files that name what changed, all of architecture, and `performance-budget` on a machine at rest: green, but for cases that need Docker or the whole history of git (`ci-checkout`, `dependency-boundaries`, `repository-hygiene`, `test-lock-observability`): GitHub's.
+- **On the last text:** types, lint, prettier, `regen-shared --check`, names of all controls, `file-room`. `customer-link-uploads` ran on `3c1ee173a8`; nothing it touches moved since. **Controls:** nine of our own and two of X14 whose test changed, each red for its own reason and back.
 
 ## For the join
 - `0447` changes seven texts in place, so it comes after every migration that states one of them whole.
