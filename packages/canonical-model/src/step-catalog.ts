@@ -3168,108 +3168,116 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   // GOODS-ODD-1: goods the list of stock does not have, and what a used thing
   // counts on one record.
-  useBeyond: engine('useBeyond', ['record', 'value', 'draft'], {
-    notAStep: 'a person says how many were used, and why more than there are',
-    button: {
-      version: 1,
-      on: 'record',
-      label: 'Used more than the list says',
-      does: 'It is for goods that were used although the list of stock does not have them all. What is there goes on an ordinary stock slip, which a person confirms as always. The rest is written down on the record at an estimated cost, with a reason, and stays on a list until somebody settles it. The rest moves no stock and is in no books.',
-      asks: [
-        {
-          id: 'line',
-          label: 'Line',
-          type: 'choice',
-          required: true,
-          starts: 'now',
-        },
-        {
-          id: 'used',
-          label: 'How many of it were used now, all together',
-          type: 'quantity',
-          required: true,
-          starts: 'empty',
-          after: 'line',
-        },
-        {
-          id: 'cost',
-          label: 'What one costs, estimated',
-          type: 'text',
-          required: false,
-          starts: 'now',
-          maximumLength: 20,
-          after: 'line',
-        },
-        BEYOND_REASON,
-      ],
-      offered: { byOperation: takesStock },
-      whoMay:
-        'a person with a role on which the company ticked “May use more than the list of stock says there is”, and who may take stock for the record,',
-      reads: [
-        'how many are there and go on a slip, and how many the list does not have',
-        'what those are estimated to cost',
-      ],
-      refusals: BEYOND_REFUSALS,
-      again: 'The same form writes it down once, however often it is sent.',
-      undo: { entry: 'settleBeyond' },
-      compared: 'underLocks',
-      keys: 'form',
-    },
-  }),
-  settleBeyond: engine('settleBeyond', ['record', 'value', 'draft'], {
-    notAStep: 'a person says what became of it',
-    button: {
-      version: 1,
-      on: { row: STOCK_USED_SOURCE },
-      label: 'Settle',
-      does: 'It settles goods that were used and that the list of stock did not have. They came in after all, or the list was counted wrong: then they are on the list by now, and an ordinary stock slip takes them for the record; the estimate ends when a person confirms that slip. Or they were not used, and the estimate ends at once.',
-      asks: [
-        {
-          id: 'answer',
-          label: 'What became of it',
-          type: 'choice',
-          required: true,
-          starts: 'empty',
-        },
-        {
-          id: 'quantity',
-          label: 'How many',
-          type: 'quantity',
-          required: true,
-          starts: 'now',
-        },
-        {
-          id: 'number',
-          label: 'Lot or serial number, where the item has one',
-          type: 'text',
-          required: false,
-          starts: 'empty',
-          maximumLength: 160,
-        },
-        BEYOND_REASON,
-      ],
-      offered: {
-        byDesign: (index) =>
-          someTakeStock(index) ? [answers(STOCK_USED_SOURCE)] : [],
+  useBeyond: {
+    // The slip it prepares moves stock once a person confirms it.
+    ...engine('useBeyond', ['record', 'value', 'draft'], {
+      notAStep: 'a person says how many were used, and why more than there are',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Used more than the list says',
+        does: 'It is for goods that were used although the list of stock does not have them all. What is there goes on an ordinary stock slip, which a person confirms as always. The rest is written down on the record at an estimated cost, with a reason, and stays on a list until somebody settles it. The rest moves no stock and is in no books.',
+        asks: [
+          {
+            id: 'line',
+            label: 'Line',
+            type: 'choice',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'used',
+            label: 'How many of it were used now, all together',
+            type: 'quantity',
+            required: true,
+            starts: 'empty',
+            after: 'line',
+          },
+          {
+            id: 'cost',
+            label: 'What one costs, estimated',
+            type: 'text',
+            required: false,
+            starts: 'now',
+            maximumLength: 20,
+            after: 'line',
+          },
+          BEYOND_REASON,
+        ],
+        offered: { byOperation: takesStock },
+        whoMay:
+          'a person with a role on which the company ticked “May use more than the list of stock says there is”, and who may take stock for the record,',
+        reads: [
+          'how many are there and go on a slip, and how many the list does not have',
+          'what those are estimated to cost',
+        ],
+        refusals: BEYOND_REFUSALS,
+        again: 'The same form writes it down once, however often it is sent.',
+        undo: { entry: 'settleBeyond' },
+        compared: 'underLocks',
+        keys: 'form',
       },
-      whoMay:
-        'a person with a role on which the company ticked “May use more than the list of stock says there is”',
-      reads: [
-        'what was used, on which record, and why',
-        'whether as many are on the list now, and what is taken',
-      ],
-      refusals: {
-        ...BEYOND_REFUSALS,
-        already: 'It is settled already. Nothing was changed.',
-        fromStock:
-          'These goods were taken from stock, so there is nothing to settle.',
+    }),
+    also: ['movesStock'],
+  },
+  settleBeyond: {
+    // The slip it prepares moves stock once a person confirms it.
+    ...engine('settleBeyond', ['record', 'value', 'draft'], {
+      notAStep: 'a person says what became of it',
+      button: {
+        version: 1,
+        on: { row: STOCK_USED_SOURCE },
+        label: 'Settle',
+        does: 'It settles goods that were used and that the list of stock did not have. They came in after all, or the list was counted wrong: then they are on the list by now, and an ordinary stock slip takes them for the record; the estimate ends when a person confirms that slip. Or they were not used, and the estimate ends at once.',
+        asks: [
+          {
+            id: 'answer',
+            label: 'What became of it',
+            type: 'choice',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'quantity',
+            label: 'How many',
+            type: 'quantity',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'number',
+            label: 'Lot or serial number, where the item has one',
+            type: 'text',
+            required: false,
+            starts: 'empty',
+            maximumLength: 160,
+          },
+          BEYOND_REASON,
+        ],
+        offered: {
+          byDesign: (index) =>
+            someTakeStock(index) ? [answers(STOCK_USED_SOURCE)] : [],
+        },
+        whoMay:
+          'a person with a role on which the company ticked “May use more than the list of stock says there is”',
+        reads: [
+          'what was used, on which record, and why',
+          'whether as many are on the list now, and what is taken',
+        ],
+        refusals: {
+          ...BEYOND_REFUSALS,
+          already: 'It is settled already. Nothing was changed.',
+          fromStock:
+            'These goods were taken from stock, so there is nothing to settle.',
+        },
+        again: 'The same form settles it once, however often it is sent.',
+        undo: 'A slip that is not confirmed yet can be discarded, and it stands on the list again. Said “not used” by mistake: write it down once more.',
+        compared: 'underLocks',
+        keys: 'form',
       },
-      again: 'The same form settles it once, however often it is sent.',
-      undo: 'A slip that is not confirmed yet can be discarded, and it stands on the list again. Said “not used” by mistake: write it down once more.',
-      compared: 'underLocks',
-      keys: 'form',
-    },
-  }),
+    }),
+    also: ['movesStock'],
+  },
   sayWorkCost: engine('sayWorkCost', ['record', 'value', 'figures'], {
     notAStep: 'a person says what it counts on this record, and why',
     button: {
