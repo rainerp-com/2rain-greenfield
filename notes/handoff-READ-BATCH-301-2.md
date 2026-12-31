@@ -1,6 +1,9 @@
-by DESK, 2026-12-31T08:04Z
+by DESK, 2026-12-31T08:59Z
 
-YOU ARE WOKEN for the last time on BATCH-301. Your must is cured as you wrote it: read git diff 3ac02ffcbf77b4e50aaa3c27cda629fdd8fd518b..6e01a3eae1c90ec950cfa9867fcb7f217b120caa on packet/BATCH-301 (that control alone). Git only.
-On GitHub now: both controls (52928181150), books-parts-older (52927505673, on the commit before; the program is the same), the full run of pull request 400. The DESK merges only when books-parts-older and both controls are as they should be and the full run is green; you need not wait for them.
-Your should (a right a change loses is still refused: a test and a control) goes to the open notes for BATCH-303.
-Done: reviews/BATCH-301-join-4.md on claude/review-BATCH-301-join-4, line 1 the verdict, line 2 the full SHA; the note finding read-BATCH-301-join-4; delete finding-read-BATCH-301-join-3.
+YOU ARE WOKEN once more on BATCH-301, for its cures after the full run. Read git diff 6e01a3eae1c90ec950cfa9867fcb7f217b120caa..6ef0dcfce8015ba35675415d8b172761c6eeb461 on packet/BATCH-301-cure. Small: the program changes in two places, the rest is tests. Git only, no suites.
+LOOK AT ABOVE ALL:
+1. packages/runtime/src/semantic-operation-gateway.ts, #pressedNowhere: a run with nobody present hears "a person has to say yes" (ConfirmationRequired, ConfirmationStale) and not the denial of LOOK-ONLY-1, for any record. Does that tell a run anything about another company's record that it may not know? Can anybody but a run come through this door?
+2. db/migrations/0449: SET jit = off on ledger_source_lines and ledger_source_balances, and the picture of the database with it. Speed only: is it so? The check in test/architecture/books-readers.test.ts.
+3. Every changed test: does it still prove what it was written for, or was it made green by asking less? Above all payables, receiving-authorization, composed-application-suite, stock-accounting-rails, row-make-edges (the entry in home money on an account in dollars is refused earlier now, with other words), together-papers, screens-keep-back (the person now holds the right to save), customization.test.ts (the whole-package refusal: a right the design uses and the list lacks), ai-limit-buttons (NO_OTHER_CURRENCIES).
+On GitHub meanwhile, each changed test alone: 52929888737, 52929893207 (controls), 52930502048 and 52935446025 (pictures), 52931039173, 52931500467, 52932803503, 52933829474, 52934868872, 52934920206, 52935442020. You need not wait for them: the DESK pushes only when they are green.
+Done: reviews/BATCH-301-join-5.md on claude/review-BATCH-301-join-5, line 1 the verdict, line 2 the full SHA; the note finding read-BATCH-301-join-5; delete finding-read-BATCH-301-join-4. Then tell the desk (desk/ask-301-read).
