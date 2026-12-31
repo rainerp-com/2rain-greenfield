@@ -467,6 +467,28 @@ test(
       );
 
       await t.test(
+        'one of them begins between the look and the yes: nothing moves',
+        async () => {
+          const dye = await w.item('DYE');
+          await m.adjust(VAN, dye, '5');
+          const two = m.goods(VAN, HUT, [{ item: dye, quantity: '2' }]);
+          const shown = m.said(await m.preview(two));
+          await apart.follows(HUT, dye, 'batch');
+          const before = await m.everything();
+          const said = async () => {
+            const answer = await m.confirm(two, shown);
+            assert.equal(answer.kind, 'refused', JSON.stringify(answer));
+            return (answer as { sentence: string }).sentence;
+          };
+          assert.match(await said(), /HUT follows DYE.* Enter the number/u);
+          // Began while the press was under way: the posting itself refuses.
+          assert.match(await apart.unasked(said), /followed by lot or serial/u);
+          assert.deepEqual(await m.everything(), before);
+          assert.deepEqual(await under(VAN, dye), { '-': 5 });
+        },
+      );
+
+      await t.test(
         'the other company began since: send it back as a new move',
         async () => {
           const wax = await w.item('WAX');
