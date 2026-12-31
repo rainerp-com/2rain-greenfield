@@ -157,8 +157,8 @@ test(
             /its stock has to be set up first/u,
             'STOCK-REASON-1 another company was changed in its place',
           );
-          await w.setUp(harbour);
         });
+        await w.setUp(harbour);
 
         await t.test('the owner says yes for one company', async () => {
           await w.settings('codeOnly');
