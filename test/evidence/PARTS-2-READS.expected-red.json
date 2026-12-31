@@ -35,6 +35,11 @@
           "file": "test/postgres/part-reads.test.ts",
           "name": "an engine's rows and figures",
           "expected": "ineligible"
+        },
+        {
+          "file": "test/postgres/part-reads.test.ts",
+          "name": "the assistant is told of what is there",
+          "expected": "repair_bill_list"
         }
       ]
     },

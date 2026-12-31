@@ -202,9 +202,8 @@ test('the door: no reader is asked for a company that has it not', async () => {
     shown: one(new Map([['x', {}]])),
     shownFigure: one(new Map([['x', {}]])),
     answer: one({ lines: [true] }),
-    record: (at, wants) => {
+    record: (_at: unknown, wants: (...ids: string[]) => boolean) => {
       heard.push(wants(source) ? 'wanted' : 'not wanted');
-      void at;
       return Promise.resolve([
         { source, state: 'told', columns: [], rows: [], say: [] },
       ]);

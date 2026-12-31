@@ -575,6 +575,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs connection_pass_take',
               'runs nsm_search_key_v1',
               'runs nsm_unicode_case_fold_v1',
+              'runs part_reads',
+              'runs part_things_read',
               'runs pg_advisory_xact_lock',
               ...[
                 'answer',
@@ -774,6 +776,15 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           connection_pass_take: {
             asks: /connection_calls/u,
             run: "platform.connection_pass_take('a',sha256('a'))",
+          },
+          // PARTS-2, reads: for the company of the call alone.
+          part_reads: {
+            asks: /part_asker\(\)/u,
+            run: "platform.part_reads(ARRAY['a.b:part.c'])",
+          },
+          part_things_read: {
+            asks: /part_asker\(\)/u,
+            run: 'platform.part_things_read()',
           },
           program_act_answer: {
             asks: /program_scope\(\)/u,
@@ -1532,6 +1543,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'north_star_internal.inventory_business_period':
               'its own scope: names it',
             'north_star_internal.is_not_a_person': 'names it',
+            'north_star_internal.part_asker':
+              'names it: only while its call is live, for its own company',
             'north_star_internal.program_ask_answerable':
               'for the pages’ login alone: only a person answers',
             'north_star_internal.program_call': 'for it alone',
