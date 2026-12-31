@@ -5,8 +5,13 @@
  */
 import {
   CustomizationPatchSchema,
+  draftRecordAdditions,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
+import {
+  draftLinkedDocument,
+  openDocument,
+} from '../../packages/customization/src/linked-document-draft.js';
 import type { Row } from './company-rule-fixture.js';
 import { goodsBillsDesign } from './config-goods-bills.js';
 import {
@@ -81,11 +86,9 @@ const holds = (local: string, more: Row = {}): Row => ({
     ...more,
   },
 });
-const works = (label: string, does: readonly string[], sees: boolean): Row => {
-  const made = role(label.toLowerCase().replace(' ', '-'), label, [
-    ...does.map((one) => `wick_sales_lines_stock_${one}`),
-    ...(sees ? ['wick_sales_read'] : []),
-  ]);
+/** A role that also sees wares and places. */
+const reads = (label: string, more: readonly string[]): Row => {
+  const made = role(label.toLowerCase().replace(' ', '-'), label, more);
   return {
     ...made,
     role: {
@@ -97,6 +100,11 @@ const works = (label: string, does: readonly string[], sees: boolean): Row => {
     },
   };
 };
+const works = (label: string, does: readonly string[], sees: boolean): Row =>
+  reads(label, [
+    ...does.map((one) => `wick_sales_lines_stock_${one}`),
+    ...(sees ? ['wick_sales_read'] : []),
+  ]);
 /** Three ways: `wick_sales` holds when it is opened, and all it holds has to be
  * there; `wick_calls` holds nothing and takes from a place of each line, in the
  * unit it says; `wick_waits` can be ordered for, and waits for goods. */
@@ -162,6 +170,152 @@ export function takenDesign(): Row {
           one === 'Carrier',
         ),
       ),
+    ].map(saved),
+    base,
+  );
+}
+
+/** Deals: they take goods like the others, are billed line by line, and have a
+ * button that drafts the credit for what came back. */
+export function dealsDesign(): Row {
+  const money = {
+    ...{ label: 'Amount', type: 'money' },
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  };
+  const paper = (
+    local: string,
+    label: string,
+    prefix: string,
+    more: readonly unknown[] = [],
+  ) =>
+    openDocument(
+      ...([entity(local), label, entity('wick_buyer'), prefix] as const),
+      ...(more as []),
+    );
+  const base = designOf(
+    [
+      type('Wick buyer'),
+      type('Wick deals', [
+        { label: 'Currency', type: 'currency', required: true },
+      ]),
+      common('wick_deals', 'Shelf', 'location'),
+      {
+        ...{ kind: 'addLink', entity: entity('wick_deals') },
+        ...{ label: 'Customer', target: entity('wick_buyer'), required: true },
+      },
+      lines('wick_deals', 'Lines', [
+        ...[NOTE, { label: 'Asked', ...many, required: true }],
+        money,
+      ]),
+      common('wick_deals_lines', 'Ware', 'item'),
+      steps('wick_deals'),
+      member('wick_deals', {
+        ...{ partReturns: true, costing: 'withCost' },
+        take: {
+          when: 'button',
+          inStates: [id('state.custom_wick_deals_open')],
+        },
+      }),
+      ...paper('deal_bills', 'Deal bills', 'DB'),
+      {
+        ...{ kind: 'declareDocumentGeneration', schemaVersion: 'v6' },
+        ...{ label: 'Bill it', source: entity('wick_deals') },
+        target: {
+          ...{ kind: 'bill', document: entity('deal_bills') },
+          counterparty: relation('wick_deals_customer'),
+          currency: { fieldId: field('wick_deals_currency') },
+          lines: {
+            kind: 'relation',
+            relation: relation('wick_deals_lines_parent'),
+            amount: field('wick_deals_lines_amount'),
+            words: {
+              into: field('deal_bills_lines_item'),
+              own: field('wick_deals_lines_note'),
+            },
+            lock: 'notIssued',
+          },
+          earned: { kind: 'pressDay' },
+        },
+      },
+      ...paper('deal_credits', 'Deal credits', 'DC', [
+        ...['credit', 'receivable', 'northstar.ledger:role.revenue', false],
+        {
+          ...{ invoice: entity('deal_bills'), quantity: true },
+          lines: entity('deal_bills_lines'),
+          from: entity('deal_credits_lines'),
+          eachAccount: false,
+        },
+      ]),
+    ].map(saved),
+    goodsBillsDesign(true),
+  );
+  const drafted = draftRecordAdditions(base, entity('wick_deals'), {
+    returnCredit: true,
+  } as never) as unknown as Row;
+  // Three who may press it: one of them may not open the bills, one makes no
+  // credit by hand.
+  const clerk = (label: string, more: readonly string[]) =>
+    role(label.toLowerCase().replace(' ', '-'), label, [
+      ...['wick_deals_deal_credits_generate', 'wick_deals_read'],
+      ...more,
+    ]);
+  const bills = ['deal_bills_read', 'deal_bills_lines_read'];
+  return designOf(
+    [
+      ...((drafted.patches as unknown[] | undefined) ?? [drafted]),
+      clerk('Clerk', [
+        ...bills,
+        'deal_credits_create',
+        'deal_credits_lines_create',
+      ]),
+      clerk('Billless clerk', ['deal_credits_create']),
+      clerk('Handless clerk', bills),
+    ].map(saved),
+    base,
+  );
+}
+
+/** What is short is ordered from the list of wares, into orders of its own.
+ * `asks`: they need a value that the list does not put in. */
+export function listDesign(asks = false): Row {
+  const base = goodsBillsDesign();
+  const drafted = draftLinkedDocument(
+    base,
+    id('entity.location'),
+    'Wick buys',
+    'exactDecimal',
+    {
+      ...{ linesLabel: 'Lines', valueLabel: 'Asked', stock: 'supply' },
+      headerReference: { target: id('entity.party'), label: 'From' },
+      reference: { target: id('entity.item'), label: 'Ware' },
+      columns: [
+        { label: 'Unit', format: 'shortCode' },
+        { label: 'Unit price', format: 'exactDecimal' },
+      ],
+    },
+  ) as unknown as { patches: Row[] };
+  const lines_ = ['wick_buys_read', 'wick_buys_lines_read'];
+  return designOf(
+    [
+      ...drafted.patches,
+      {
+        ...{ kind: 'declareBuyingOrders', entity: entity('wick_buys') },
+        ...{ ordering: 'fromList', supplier: relation('wick_buys_from') },
+        price: field('wick_buys_lines_unit_price'),
+      },
+      ...(asks
+        ? [
+            {
+              ...{ kind: 'addField', entity: entity('wick_buys') },
+              field: { label: 'Asked by', type: 'text', required: true },
+            },
+          ]
+        : []),
+      reads('Buyer', [
+        ...lines_,
+        ...['wick_buys_create', 'wick_buys_lines_create'],
+      ]),
+      reads('Lineless buyer', [...lines_, 'wick_buys_create']),
     ].map(saved),
     base,
   );

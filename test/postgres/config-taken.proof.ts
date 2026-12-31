@@ -5,264 +5,38 @@
  * that no code names.
  */
 import assert from 'node:assert/strict';
-import test, { describe } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { describe } from 'node:test';
 
-import {
-  checkConfig,
-  together,
-} from '../../packages/canonical-model/src/config-check.js';
+import type { Pool } from 'pg';
+
+import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
+import { buyingOrders } from '../../packages/postgres-provider/src/buying-orders.js';
+import { commitConfirmedSteps } from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { hireRelease } from '../helpers/company-rule-fixture.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { entity, field, operation } from '../helpers/config-made-up.js';
+import { dealsDesign, listDesign } from '../helpers/config-taken.js';
+import { type Run } from '../helpers/config-world.js';
+
 import {
-  entity,
-  field,
-  id,
-  operation,
-  relation,
-} from '../helpers/config-made-up.js';
-import { booksOf, goodsOf, papersOf } from '../helpers/config-papers-world.js';
-import { presses } from '../helpers/config-press.js';
-import { takenDesign } from '../helpers/config-taken.js';
-import {
-  ConfigDriver,
-  withConfigWorld,
-  type ConfigWorld,
-  type Run,
-} from '../helpers/config-world.js';
-
-type Values = Record<string, ImmutableJsonValue>;
-type Row = readonly [ware: string, asked: string, says?: Values];
-const day = (back: number) =>
-  new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
-const [SALES, CALLS, WAITS] = ['wick_sales', 'wick_calls', 'wick_waits'];
-const slipOf = (type: string) => `${type}_lines_stock_slip`;
-const backOf = (type: string) => `${type}_lines_stock_return`;
-
-const made = takenDesign();
-/** Presses on orders, their slips and what comes back, by local names. */
-function deskOf(
-  world: ConfigWorld,
-  { met, told }: { met: Met; told: (one: string) => void },
-) {
-  const driver = new ConfigDriver(world, made, checkConfig(made), true);
-  const papers = papersOf(world, driver);
-  const make = async (local: string, values: Values, links: Values) => {
-    const named = (all: Values, of: typeof field) =>
-      Object.fromEntries(
-        Object.entries(all).map(([key, one]) => [of(`${local}_${key}`), one]),
-      );
-    return papers.create(
-      operation(`${local}_create`),
-      named(values, field),
-      named(links, relation),
-    );
-  };
-  /** What a press made of this type, and what was said to it. */
-  const making = async (type: string, press: () => Promise<string>) => {
-    const before = await papers.all(type);
-    const said = await press();
-    const one = (await papers.all(type)).find((id) => !before.includes(id));
-    return { said, id: one ?? '' };
-  };
-  const draft = (does: string, input: Values, who: Run = driver.owner()) =>
-    driver.invoke(who, operation(does), input, false);
-  return {
-    ...{ driver, make, met, told, books: booksOf(world) },
-    papers: {
-      ...papers,
-      /** Those of a type that name this record. */
-      linking: async (type: string, link: string, recordId: string) =>
-        (
-          await world.pool.query<{ id: string }>(
-            `SELECT record_id::text AS id FROM north_star_module.${physicalNameFor('table', entity(type))}
-              WHERE ${physicalNameFor('column', `${relation(`${type}_${link}`)}/target-record-id`)} = $1`,
-            [recordId],
-          )
-        ).rows.map(({ id }) => id),
-      yes: (type: string, does: string, recordId: string) =>
-        presses(world, driver).yesOfMyOwn(
-          type,
-          `${type}_action_${does}`,
-          recordId,
-        ),
-    },
-    /** An order with these lines; opened where that is asked. */
-    async order(
-      type: string,
-      place: string,
-      rows: readonly Row[],
-      open = type !== CALLS,
-    ) {
-      const { recordId, said } = await make(
-        type,
-        { name: 'An order' },
-        type === CALLS ? {} : { shelf: place },
-      );
-      assert.equal(said, 'succeeded');
-      const lines: string[] = [];
-      for (const [at, [ware, asked, says = {}]] of rows.entries()) {
-        const line = await make(
-          `${type}_lines`,
-          { line_number: String(at + 1), asked, ...says },
-          {
-            ...{ parent: recordId, ware },
-            ...(type === CALLS ? { shelf: place } : {}),
-          },
-        );
-        assert.equal(line.said, 'succeeded');
-        lines.push(line.recordId);
-      }
-      if (open)
-        assert.equal(
-          await papers.act(type, 'action_open', recordId),
-          'succeeded',
-        );
-      return { id: recordId, lines };
-    },
-    /** One act on a record, met or refused by a code that is stated. */
-    async act(
-      what: string,
-      type: string,
-      does: string,
-      recordId: string,
-      code: string | null,
-      values?: Values,
-    ) {
-      met(
-        what,
-        operation(`${type}_${does}`),
-        await papers.act(type, does, recordId, values),
-        code,
-      );
-    },
-    /** The button that writes a slip; the slip. */
-    async take(
-      what: string,
-      type: string,
-      recordId: string,
-      code: string | null,
-      quantities?: readonly Values[],
-      who?: Run,
-    ) {
-      const does = `${type}_lines_stock_draft_take`;
-      const { said, id: slip } = await making(slipOf(type), () =>
-        draft(does, { recordId, ...(quantities && { quantities }) }, who),
-      );
-      met(what, operation(does), said, code);
-      return slip;
-    },
-    /** And the one that writes what comes back; the return. */
-    async back(
-      what: string,
-      type: string,
-      recordId: string,
-      code: string | null,
-      more: Values = {},
-    ) {
-      const does = `${type}_lines_stock_draft_put_back`;
-      const { said, id: one } = await making(backOf(type), () =>
-        draft(does, { recordId, ...more }),
-      );
-      met(what, operation(does), said, code);
-      return one;
-    },
-    issue(what: string, type: string, slip: string, code: string | null) {
-      return this.act(what, slipOf(type), 'take', slip, code);
-    },
-    who: (role: string) =>
-      world.people.get(`somebody with the role “${role}”`)!,
-    /** Whether somebody with this role may; what is said to nobody is a no. */
-    async may(role: string, type: string, does: string, recordId: string) {
-      const { revision } = await world.world.read(`custom_${type}`, recordId);
-      const said = await driver.invoke(
-        this.who(role),
-        operation(`${type}_${does}`),
-        does.startsWith('lines_stock_draft')
-          ? { recordId }
-          : { recordId, expectedRevision: revision },
-        false,
-      );
-      told(`${role}, ${type} ${does}: ${said}`);
-      const by = checkConfig(made)
-        .can.find(({ act }) => act.actId === operation(`${type}_${does}`))!
-        .by.includes(`somebody with the role “${role}”`);
-      assert.equal(said === 'succeeded', by, `${role} ${does}: ${said}`);
-    },
-    put(what: string, type: string, one: string, code: string | null) {
-      return this.act(what, backOf(type), 'put_back', one, code);
-    },
-  };
-}
-type Met = (
-  what: string,
-  actId: string,
-  said: string,
-  code: string | null,
-) => void;
-type Desk = ReturnType<typeof deskOf>;
-
-const at = (name: string, work: (desk: Desk) => Promise<void>) =>
-  test(name, { timeout: 500_000 }, async (t) => {
-    const { acts } = together(made);
-    /** All that came out otherwise, told together. */
-    const no: string[] = [];
-    let pressed = 0;
-    const met: Met = (what, actId, said, code) => {
-      pressed += 1;
-      t.diagnostic(`${actId.split('custom_')[1]!}, ${what}: ${said}`);
-      const [stated, words = ''] = (code ?? '').split('|') as [string, string?];
-      if (
-        code === null
-          ? said !== 'succeeded'
-          : !said.includes(stated) || !said.includes(words)
-      )
-        no.push(`${actId}, ${what}: ${said}`);
-      else if (
-        code !== null &&
-        !acts.get(actId)!.needs.some(({ refusal }) => refusal === stated)
-      )
-        no.push(`${actId}, ${what}: ${code} is stated by nobody`);
-    };
-    await withConfigWorld(
-      `taken-${name.replaceAll(/\W+/gu, '-').toLowerCase()}`,
-      made,
-      hireRelease(made),
-      (world) => work(deskOf(world, { met, told: (one) => t.diagnostic(one) })),
-    );
-    t.diagnostic(`${String(pressed)} presses`);
-    assert.deepEqual(no, []);
-  });
-
-const SAID = 'LINE_STOCK_DRAFT_REFUSED|';
-const HELD = 'LINE_STOCK_HOLD_REFUSED|';
-const WAITING = 'LINE_STOCK_SLIP_WAITING';
-const OUT = 'LINE_STOCK_PARTS_OUT';
-const option = (one: string) => id(`option.${one}`);
-
-/** Places, wares, and a seller whose goods come in. */
-async function shop(desk: Desk) {
-  const { papers } = desk;
-  const place = (code: string, more: Values = {}) =>
-    papers.common('location', {
-      ...{ code, name: 'A place', type: option('warehouse') },
-      ...more,
-    });
-  const ware = (sku: string, more: Values = {}) =>
-    papers.common('item', { sku, name: 'A ware', base_unit: 'ea', ...more });
-  const shelf = await place('W1');
-  const goods = goodsOf(papers, shelf);
-  const seller = await goods.seller();
-  return {
-    ...{ place, ware, shelf, goods, seller },
-    /** So many of this ware come in; two at a time. */
-    async full(sku: string, times: number) {
-      const one = await ware(sku);
-      for (let n = 0; n < times; n += 1) await goods.came(seller, one, day(3));
-      return one;
-    },
-  };
-}
+  at,
+  backOf,
+  CALLS,
+  day,
+  HELD,
+  option,
+  OUT,
+  SAID,
+  SALES,
+  shop,
+  slipOf,
+  WAITING,
+  WAITS,
+  type Desk,
+  type Values,
+} from '../helpers/config-taken-world.js';
 
 const taken = async (desk: Desk) => {
   const { order, act, take, papers } = desk;
@@ -637,9 +411,249 @@ const others = async (desk: Desk) => {
   await desk.put('no calendar', CALLS, home, unavailable);
 };
 
+/** The button that drafts the credit for what came back. */
+const credited = async (desk: Desk) => {
+  const { make, act, take, papers, driver, met, books } = desk;
+  const { full, ware, goods, seller, shelf } = await shop(desk);
+  const some = await full('P1', 4);
+  const DEALS = 'wick_deals';
+  const went = async (...given: Parameters<typeof make>) => {
+    const { recordId, said } = await make(...given);
+    assert.equal(said, 'succeeded', given[0]);
+    return recordId;
+  };
+  const buyer = await went('wick_buyer', { name: 'Wicks & Co' }, {});
+  const deal = await went(
+    DEALS,
+    { name: 'A deal', currency: 'CAD' },
+    { shelf, customer: buyer },
+  );
+  await went(
+    `${DEALS}_lines`,
+    { line_number: '1', note: 'Wicks', asked: '4', amount: '20' },
+    { parent: deal, ware: some },
+  );
+  await act('all there', DEALS, 'action_open', deal, null);
+  /** One press of a button on the deal, and what it made. */
+  const button = async (
+    what: string,
+    makes: 'deal_bills' | 'deal_credits',
+    code: string | null,
+    who: Run = driver.owner(),
+  ) => {
+    const before = await papers.all(makes);
+    const { revision } = await driver.at.world.read(`custom_${DEALS}`, deal);
+    const does = operation(`${DEALS}_${makes}_generate`);
+    met(
+      what,
+      does,
+      await driver.invoke(
+        who,
+        does,
+        { recordId: deal, expectedRevision: revision },
+        false,
+      ),
+      code,
+    );
+    return (await papers.all(makes)).find((id) => !before.includes(id)) ?? '';
+  };
+  const said = (words: string) => `SEMANTIC_OPERATION_INPUT_INVALID|${words}`;
+  const slip = await take('all there', DEALS, deal, null);
+  await desk.issue('all there', DEALS, slip, null);
+  await button('nothing is back', 'deal_credits', said('No confirmed return'));
+  const [line] = (await papers.linesOf(slipOf(DEALS), slip)) as [string];
+  const home = async (quantity: string) => {
+    const one = await desk.back(quantity, DEALS, slip, null, {
+      ...{ sendAgain: false, quantities: [{ lineId: line, quantity }] },
+    });
+    await desk.put(quantity, DEALS, one, null);
+  };
+  await home('2');
+  await button('not billed', 'deal_credits', said('nothing was billed'));
+  const bill = await button('all there', 'deal_bills', null);
+  await button('billed on a draft', 'deal_credits', said('still a draft'));
+  await act('its day', 'deal_bills', 'update', bill, null, {
+    document_date: day(0),
+  });
+  await act('all there', 'deal_bills', 'action_issue', bill, null);
+  const who = (role: string) =>
+    [
+      ...([`by a ${role}`, 'deal_credits'] as const),
+      ...([null, desk.who(role)] as const),
+    ] as const;
+  const [what, makes, , blind] = who('Billless clerk');
+  await button(what, makes, said('right to read the invoice'), blind);
+  const credit = await button(...who('Handless clerk'));
+  await button('one is a draft', 'deal_credits', said('open draft credit'));
+  const [back] = (await papers.linesOf('deal_credits', credit)) as [string];
+  for (const [quantity, code] of [
+    ['0', said('cannot be below zero, or zero')],
+    ['3', said('only 2 came back')],
+    ['2', null],
+  ] as const) {
+    await act(quantity, 'deal_credits_lines', 'update', back, null, {
+      quantity,
+    });
+    await act(quantity, 'deal_credits', 'action_issue', credit, code);
+  }
+  await button(
+    'all is credited',
+    'deal_credits',
+    said('nothing left to credit'),
+  );
+  // Of two slips that wait, the one that is written later went first: at a cost
+  // that stands since, the other has to be written anew; and so what comes back.
+  const next = async () => {
+    const one = await went(
+      DEALS,
+      { name: 'A deal', currency: 'CAD' },
+      { shelf, customer: buyer },
+    );
+    await went(
+      `${DEALS}_lines`,
+      { line_number: '1', note: 'Wicks', asked: '1', amount: '5' },
+      { parent: one, ware: some },
+    );
+    await act('all there', DEALS, 'action_open', one, null);
+    return take('all there', DEALS, one, null);
+  };
+  const order = 'INVENTORY_DOCUMENT_COST_ORDER';
+  const [early, late] = [await next(), await next()];
+  await desk.issue('all there', DEALS, late, null);
+  await desk.issue('one written later went', DEALS, early, order);
+  await act('it is discarded', slipOf(DEALS), 'action_discard', early, null);
+  const waits = await desk.back('all of it', DEALS, late, null, {
+    sendAgain: true,
+  });
+  await desk.issue('all there', DEALS, await next(), null);
+  await desk.put('others went since', DEALS, waits, order);
+  await act('it is discarded', backOf(DEALS), 'action_discard', waits, null);
+
+  // Outside the books nothing waits for a credit: so nothing comes in again.
+  const came = await goods.came(seller, await ware('P2'), day(3));
+  let from: string = came.arrival;
+  let line_: string = came.came;
+  for (const [type, code] of [
+    ['oil_returned', null],
+    ['oil_again', 'INVENTORY_DOCUMENT_RETURN_QUANTITY'],
+  ] as const) {
+    const one = await goods.back(type, from, `${day(1)}T10:00`, [
+      [line_, came.asked, '1'],
+    ]);
+    assert.equal(
+      await papers.act(type, 'action_mark_ready', one.id),
+      'succeeded',
+    );
+    await act(
+      'stock outside the books',
+      type,
+      'action_move_goods',
+      one.id,
+      code,
+    );
+    from = one.id;
+    line_ = one.lines[0]!;
+  }
+  await home('1');
+  await books.noCalendar();
+  await button(
+    ...(['no calendar', 'deal_credits'] as const),
+    'SEMANTIC_OPERATION_EXECUTION_FAILED',
+  );
+};
+
+/** The press that makes draft orders out of the list of what is short, with the
+ * pool of the application itself. */
+async function orderer(desk: Desk) {
+  const { driver, papers } = desk;
+  const { ware, shelf } = await shop(desk);
+  const { entry, queryGateway, operationGateway, operationMediation } =
+    driver.at.runtime;
+  const { pool } = (entry as unknown as { loader: { pool: Pool } }).loader;
+  const orders = buyingOrders(
+    ...([pool, queryGateway, operationGateway, operationMediation] as const),
+  );
+  const some = await ware('P1');
+  const from = await papers.common('party' as never, {
+    ...{ number: 'S-1', name: 'Wicks & Co', contact_summary: 'By phone' },
+  });
+  const items = [{ itemId: some, unit: 'ea' }];
+  return {
+    mark: () =>
+      driver.owner()(async (view) => {
+        const answer = await orders.read(view, COMPANY, items);
+        assert.ok(answer !== 'withheld');
+        return answer.facts.get(some)!.mark;
+      }),
+    /** One draft for three of the ware, by somebody who read the list so. */
+    press: (seen: string, who: Run = driver.owner()): Promise<string> =>
+      who((view) =>
+        commitConfirmedSteps(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          randomUUID(),
+          () =>
+            orders.make(view, COMPANY, randomUUID(), new Map([[some, seen]]), [
+              {
+                ...{ supplierId: from, name: 'Wicks', currency: null },
+                ...{ placeId: shelf, expected: null },
+                lines: [
+                  {
+                    ...{ itemId: some, item: 'A ware', unit: 'ea' },
+                    ...{ quantity: '3', price: '2', expected: null },
+                  },
+                ],
+              },
+            ]),
+        ),
+      ).then(
+        ({ status }) => (status === 'made' ? 'succeeded' : status),
+        (error: Error) => error.message,
+      ),
+  };
+}
+const ORDERS = `orders into ${entity('wick_buys')}`;
+const listed = async (desk: Desk) => {
+  const { met, papers } = desk;
+  const { mark, press } = await orderer(desk);
+  const first = await mark();
+  met('all there', ORDERS, await press(first), null);
+  met('ordered since it was read', ORDERS, await press(first), 'changed');
+  met('read again', ORDERS, await press(await mark()), null);
+  // Whoever may not make both, or read both, makes none.
+  const { by } = checkConfig(listDesign()).can.find(
+    ({ act }) => act.actId === ORDERS,
+  )!;
+  for (const [role, may] of [
+    ['Buyer', true],
+    ['Lineless buyer', false],
+    ['Mechanic/Driver', false],
+  ] as const) {
+    const before = (await papers.all('wick_buys')).length;
+    const said = await press(await mark(), desk.who(role));
+    desk.told(`${role}: ${said}`);
+    assert.equal(said === 'succeeded', may, role);
+    assert.equal(by.includes(`somebody with the role “${role}”`), may, role);
+    assert.equal((await papers.all('wick_buys')).length - before, may ? 1 : 0);
+  }
+};
+/** An order that needs what the list does not put in: none is made. */
+const listless = async (desk: Desk) => {
+  const { mark, press } = await orderer(desk);
+  assert.match(await press(await mark()), /required .* is missing/u);
+  const [found] = checkConfig(listDesign(true)).findings.filter(
+    ({ subject }) => subject === ORDERS,
+  );
+  assert.equal(found?.answer, 'doesNotHold');
+  assert.match(found.story, /“Asked by” has to be filled in/u);
+};
+
 describe('what lines that take stock state is what the application does', () => {
   at('Lines that hold and take', taken);
   at('Lines that only take', called);
   at('Lines that wait', waited);
   at('Numbers, rights and a calendar', others);
+  at('A credit for what came back', credited, dealsDesign);
+  at('Orders from a list', listed, listDesign);
+  at('A list that lacks a must', listless, () => listDesign(true));
 });

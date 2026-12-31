@@ -288,6 +288,18 @@ function onDay(ask: Ask, day: string): void {
     ask(refusal, says, LIMIT, 'Discard it, and write it anew today.');
 }
 
+/** `freezeReceiptCosts` and what follows it: a cost that stands is not worked
+ * out again, so what is confirmed is in the order in which it was written. */
+function atCost(ask: Ask, { costing }: Json): void {
+  if (costing === 'quantityOnly') return;
+  ask(
+    'INVENTORY_DOCUMENT_COST_ORDER',
+    'the ware may not have moved since it was written, because its cost stands since',
+    LIMIT,
+    'Discard it, and write it anew.',
+  );
+}
+
 /** What becomes of a slip: its goods leave. */
 function issueOf(design: unknown, take: Take): StatedLines {
   const { entityId, issue, slip } = take;
@@ -302,6 +314,7 @@ function issueOf(design: unknown, take: Take): StatedLines {
     'Have the goods come in first, or discard it and take less.',
   );
   onDay(ask, 'the moment it was written');
+  atCost(ask, issue);
   return {
     block: BLOCK,
     act: {
@@ -411,7 +424,9 @@ function putOf(design: unknown, take: Take): StatedLines {
   const roles = issue.roles as Readonly<Record<string, string>>;
   const lines = put.lines as Json | undefined;
   const needs: Need[] = [];
-  onDay(asking(needs), 'the moment it was written');
+  const ask = asking(needs);
+  onDay(ask, 'the moment it was written');
+  atCost(ask, put);
   return {
     block: BLOCK,
     act: {

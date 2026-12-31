@@ -8,8 +8,11 @@
  * check then answers "not known": the inside of an engine, a company's own code
  * without a ring (`code-ring.ts`).
  */
+import './config-blocks-list.js';
 import './config-blocks-shown.js';
+import { statedCredit } from './config-blocks-back.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
+import { inBooks, statedTakeBack } from './config-blocks-books.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedLinesAct } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
@@ -860,8 +863,12 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 /** What an engine states of its own act; nothing: it does not yet. */
 const statedOf = (design: unknown, op: Json) =>
   statedPaperAct(design, String(op.operationId)) ??
-  statedGoodsAct(design, op) ??
-  statedLinesAct(design, op);
+  inBooks(
+    ...([design, op] as const),
+    statedGoodsAct(design, op) ??
+      statedLinesAct(design, op) ??
+      statedTakeBack(design, op),
+  );
 /** Of one that is stated: who makes the moves of its own documents with it. */
 const ownSteps = (stated: ReturnType<typeof statedOf>): string | undefined =>
   stated && 'steps' in stated && typeof stated.steps === 'string'
@@ -2084,7 +2091,7 @@ registerConfigBlock({
   open: {
     ...Object.fromEntries(
       [
-        ...['collect', 'correctedTime', 'credit', 'moveLines'],
+        ...['collect', 'correctedTime', 'moveLines'],
         ...['takeBack', 'unusedTime'],
       ].map((kind) => [
         `documentGenerations.target:${kind}`,
@@ -2148,7 +2155,8 @@ registerConfigBlock({
           .map((fact) => String(fact.field ?? fact.link)),
       );
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
-      const bill = statedBill(design, one);
+      const credit = statedCredit(design, one);
+      const bill = statedBill(design, one) ?? credit;
       // One record for each that links here: their values are copied then.
       const each = (goal.perLinked ?? goal.perLine) as Json | undefined;
       const eachOf = each && linkFrom(design, String(each.relationId));
@@ -2223,11 +2231,16 @@ registerConfigBlock({
         block: 'button',
         label: String(one.label),
         entityId,
-        by: person(design, op, narrowed),
+        by: credit
+          ? withRights(
+              person(design, op, narrowed),
+              credit.sees.map((id) => target(readOf(design, id)?.permission)),
+            )
+          : person(design, op, narrowed),
         ...unattended(op),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }
-          : bill?.from
+          : bill && 'from' in bill && bill.from
             ? { from: bill.from }
             : {}),
         shows: [],
