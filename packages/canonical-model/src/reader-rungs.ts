@@ -1,4 +1,5 @@
 import { ASKED_WHEN_OPERATION_READER } from './asked-when-schema.js';
+import { DOCGEN_FILES_SURFACE_READER } from './created-files.js';
 import { RETURNED_GOODS_OPERATION_READER } from './open-item-returned-goods.js';
 import { STATEMENT_SURFACE_READER } from './customer-statement.js';
 import {
@@ -638,6 +639,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_LISTS_SURFACE_READER,
+  DOCGEN_FILES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_PER_LINKED_SURFACE_READER,

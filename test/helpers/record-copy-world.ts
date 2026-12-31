@@ -305,10 +305,17 @@ export async function withTeaHouse(
   name: string,
   run: (w: TeaWorld) => Promise<void>,
   steps: ReturnType<typeof composeSteps> = teaHouse(),
+  /** With files: the scanner of the isolated demo, which every file passes. */
+  files = false,
 ) {
   await withEphemeralPostgres(name, async ({ connection: c, pool }) => {
     const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
+    if (files)
+      await pool.query(
+        `ALTER DATABASE "${String(c.database)}" SET north_star.isolated_document_demo='on'`,
+      );
     const app = await startComposedApplication({
+      ...(files && { documentDemoScanner: true as const }),
       compiledApplication: installableRelease(
         steps.changes.map(({ patch }) => patch),
       ),

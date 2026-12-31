@@ -523,6 +523,11 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
   // OUTSIDE-1-A5: nor does saying what the answers it copies become.
   if (target?.kind === 'answers')
     return 'Says what the choices become that a button copies from';
+  // OUTSIDE-1-A6: nor does saying which files go along.
+  if (target?.kind === 'files')
+    return (target as { readonly files?: readonly unknown[] }).files?.length
+      ? 'Says which files go along with a button on'
+      : 'Takes no files along any more with a button on';
   // STAGE-BILLS-1: nor does saying what its lines are.
   if (target?.kind === 'rules') return 'Says how the lines are billed of';
   if (target?.kind === 'takeBack')

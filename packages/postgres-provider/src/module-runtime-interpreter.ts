@@ -1344,6 +1344,8 @@ export interface RaisedCreateLines {
     readonly readsLinks?: true;
   }[];
   readonly rows: readonly {
+    /** OUTSIDE-1-A6: the new line's own ID, where its files come after it. */
+    readonly recordId?: string | undefined;
     /** Which of `tables`; the first one if not said. */
     readonly parentRelationId?: string | undefined;
     readonly values: Readonly<Record<string, ImmutableJsonValue>>;
@@ -6274,7 +6276,7 @@ export class PostgresModuleRuntimeInterpreter
                         lineCreateFor(into.lineEntityId),
                         into.parentRelationId,
                         rows.map((row, index) => ({
-                          recordId: randomUUID(),
+                          recordId: row.recordId ?? randomUUID(),
                           relations: row.relations,
                           values: into.lineNumberFieldId
                             ? {

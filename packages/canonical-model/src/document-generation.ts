@@ -15,6 +15,7 @@ import { givesTimeBack } from './document-generation-schema.js';
 import { takeBackProblem, type TakeBackDeclaration } from './press-undo.js';
 import { lineMoveProblem, type LineMoveDeclaration } from './line-move.js';
 import { createdLists } from './document-generation-schema.js';
+import { createdFilesProblem } from './created-files.js';
 import { answersProblem, listsProblem, sharesList } from './created-lists.js';
 import type {
   DocumentGenerationCreateLines,
@@ -250,6 +251,7 @@ export {
   type DocumentGenerationCreateTarget,
   type DocumentGenerationCreditTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationFiles,
   type DocumentGenerationLineWords,
   type DocumentGenerationMapping,
   type DocumentGenerationTakeBackTarget,
@@ -1331,7 +1333,10 @@ export function documentGenerationProblem(
       continue;
     return `${decl.label} must check each line's unit as ${target.label} declares.`;
   }
-  return operationProblem(def, decl, source);
+  return (
+    createdFilesProblem(def, { ...decl, target: create }) ??
+    operationProblem(def, decl, source)
+  );
 }
 
 /** The choices a button may write into a record it makes: not worked out, and

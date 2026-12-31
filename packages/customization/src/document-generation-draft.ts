@@ -14,6 +14,11 @@ import {
   draftButtonAnswers,
   type AnswerButton,
 } from './button-answers-draft.js';
+import {
+  ButtonFiles,
+  draftButtonFiles,
+  type FileButton,
+} from './button-files-draft.js';
 import { DOCGEN_MORE_LISTS } from '../../canonical-model/src/document-generation-schema.js';
 import { noteUnreadOffer } from './unread-offers.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
@@ -1942,6 +1947,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
     .optional(),
   // OUTSIDE-1-A5: partners for the answers of a listed live button.
   buttonAnswers: ButtonAnswers.optional(),
+  // OUTSIDE-1-A6: which files a listed live button takes along.
+  buttonFiles: ButtonFiles.optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
   forEachLinked: ForEachLinked.optional(),
   /** STAGE-BILLS-1: what the lines of a listed live button are. */
@@ -1975,6 +1982,11 @@ const ButtonAnswersDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().trim().min(1).max(60),
   buttonAnswers: ButtonAnswers,
+});
+const ButtonFilesDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  buttonFiles: ButtonFiles,
 });
 const MoveLinesDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
@@ -2024,6 +2036,7 @@ export function draftDocumentGenerationFromInput(
     readonly readyButtons?: readonly ReadyButton[];
     readonly conditionButtons?: readonly ConditionButton[];
     readonly answerButtons?: readonly AnswerButton[];
+    readonly fileButtons?: readonly FileButton[];
     readonly billRules?: readonly BillRuleButton[];
     readonly pressUndos?: readonly PressUndoTarget[];
     readonly lineMoves?: readonly LineMoveTarget[];
@@ -2123,6 +2136,19 @@ export function draftDocumentGenerationFromInput(
       targets.answerButtons ?? [],
       parsed.data.buttonAnswers,
     );
+  }
+  // OUTSIDE-1-A6: and which files it takes along.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { buttonFiles?: unknown }).buttonFiles !== undefined
+  ) {
+    const parsed = ButtonFilesDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'Files that go along have only kind, label (the button’s own) and buttonFiles (a listed button, listed places, and whether a press stops or goes on).',
+      );
+    return draftButtonFiles(targets.fileButtons ?? [], parsed.data.buttonFiles);
   }
   // STAGE-BILLS-1: and what its lines are.
   if (

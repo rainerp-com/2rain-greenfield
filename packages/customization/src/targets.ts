@@ -197,6 +197,7 @@ import {
 } from './bill-rules-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
 import { answerButtons, type AnswerButton } from './button-answers-draft.js';
+import { fileButtons, type FileButton } from './button-files-draft.js';
 import {
   conditionButtons,
   type ConditionButton,
@@ -496,6 +497,7 @@ export interface CustomizationTargets {
   readonly readyButtons?: readonly ReadyButton[];
   readonly conditionButtons?: readonly ConditionButton[];
   readonly answerButtons?: readonly AnswerButton[];
+  readonly fileButtons?: readonly FileButton[];
   readonly billRules?: readonly BillRuleButton[];
   readonly stageBills?: readonly StageBillTarget[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
@@ -2908,6 +2910,7 @@ function formOffers(
   readyButtons?: readonly ReadyButton[];
   conditionButtons?: readonly ConditionButton[];
   answerButtons?: readonly AnswerButton[];
+  fileButtons?: readonly FileButton[];
   billRules?: readonly BillRuleButton[];
   stageBills?: readonly StageBillTarget[];
   timeBilling?: readonly TimeBillingTarget[];
@@ -3048,6 +3051,11 @@ function formOffers(
     () => answerButtons(definition),
     [],
   );
+  const filed = safe(
+    'which files a button takes along',
+    () => fileButtons(definition),
+    [],
+  );
   const conditioned = safe(
     'when a button is there',
     () => conditionButtons(definition),
@@ -3165,6 +3173,7 @@ function formOffers(
     ...(readied.length ? { readyButtons: readied } : {}),
     ...(conditioned.length ? { conditionButtons: conditioned } : {}),
     ...(answered.length ? { answerButtons: answered } : {}),
+    ...(filed.length ? { fileButtons: filed } : {}),
     ...(billRules.length ? { billRules } : {}),
     ...(stageBills.length ? { stageBills } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),

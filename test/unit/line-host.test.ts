@@ -203,6 +203,7 @@ import {
   bindLineTotals,
   parseCompiledRollups,
 } from '../../packages/canonical-model/src/line-totals.js';
+import { DOCGEN_FILES_SURFACE_READER } from '../../packages/canonical-model/src/created-files.js';
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_LISTS_SURFACE_READER,
@@ -581,6 +582,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DOCGEN_LISTS_SURFACE_READER,
     // EXPLAIN-1, in the family of pages.
     EXPLAIN_SURFACE_READER,
+    // OUTSIDE-1-A6, the same.
+    DOCGEN_FILES_SURFACE_READER,
     // NEW-BESIDE-1, in the family of pages.
     NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.

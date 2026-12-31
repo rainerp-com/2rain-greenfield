@@ -518,6 +518,7 @@ interface CustomizationTargets {
   readonly readyButtons?: ServiceTargets['readyButtons'];
   readonly conditionButtons?: ServiceTargets['conditionButtons'];
   readonly answerButtons?: ServiceTargets['answerButtons'];
+  readonly fileButtons?: ServiceTargets['fileButtons'];
   readonly billRules?: ServiceTargets['billRules'];
   readonly stageBills?: ServiceTargets['stageBills'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
@@ -793,6 +794,11 @@ import {
 import { NOT_A_NUMBER } from '../../../packages/canonical-model/src/line-totals.js';
 import type { ReadAs } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
+import { draftButtonFiles } from '../../../packages/customization/src/button-files-draft.js';
+import {
+  buttonFilesForms,
+  submittedButtonFiles,
+} from './customize-button-files-form.js';
 import { draftButtonAnswers } from '../../../packages/customization/src/button-answers-draft.js';
 import {
   answerFields,
@@ -2038,6 +2044,24 @@ export async function renderCustomizeScreen(
                 draftButtonAnswers(
                   buttons,
                   submittedButtonAnswers(
+                    (key) => String(submission[key] ?? '').trim(),
+                    buttons,
+                  ),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          }
+          // OUTSIDE-1-A6: which files go along.
+          if (submission.filesButton !== undefined) {
+            const buttons = (await loadTargets()).fileButtons ?? [];
+            return drafted(
+              await service.draft(
+                draftButtonFiles(
+                  buttons,
+                  submittedButtonFiles(
                     (key) => String(submission[key] ?? '').trim(),
                     buttons,
                   ),
@@ -3787,6 +3811,7 @@ function overviewGroups(
         readyButtonForms(targets.readyButtons ?? []),
         conditionButtonForms(targets.conditionButtons ?? []),
         buttonAnswerForms(targets.answerButtons ?? []),
+        buttonFilesForms(targets.fileButtons ?? []),
         billRuleForms(targets.billRules ?? []),
         stageBillForms(targets.stageBills ?? []),
         timeBillingForms(targets.timeBilling ?? []) +

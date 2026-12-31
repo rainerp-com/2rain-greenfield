@@ -1,0 +1,12 @@
+{
+  "packet": "OUTSIDE-1-A6",
+  "rationale": {
+    "unobserved": "OUTSIDE-1-A6 adds one optional shape no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. files (from which place for files into which, and whether a press stops when a file does not go) is set by declareDocumentGeneration with kind files and proved by test/postgres/button-files.test.ts, button-files-on.test.ts and button-files-clicks.test.ts. What it refuses, says and drafts: test/unit/button-files.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.files.$presence",
+    "authoredLanguage:$.documentGenerations[].target.files.places[].from.categoryId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.files.places[].to.categoryId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.files.whenLeft"
+  ]
+}

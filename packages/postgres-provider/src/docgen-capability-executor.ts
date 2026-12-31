@@ -9,7 +9,7 @@ import { dateWrite } from '../../canonical-model/src/copied-moment.js';
 import { addressWrite, hasAddress } from './address-storage.js';
 import { dateTimeCheck } from './date-time-storage.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
@@ -97,6 +97,12 @@ import {
   withCopies,
   type Copies,
 } from './docgen-copied-lines.js';
+import {
+  carryFiles,
+  fileMoves,
+  filesNotes,
+  filesRefusal,
+} from './docgen-files.js';
 import { openFollowUp } from './due-again-read.js';
 import {
   planTakeBack,
@@ -822,7 +828,9 @@ function docgenExecutor(
               ).get(sourceId);
               if (copied?.problem) refused(copied.problem);
               lines.push(
-                ...(copied?.cells ?? []).map((cells) => lineOf(list, cells)),
+                ...(copied?.cells ?? []).map((cells, at) =>
+                  lineOf(list, cells, copied!.from[at]),
+                ),
               );
             }
             // Not of a press that was made: today's lines say nothing of it.
@@ -1080,6 +1088,12 @@ function docgenExecutor(
       const leftBehind = (
         linked ? planned.map(({ id }) => id) : [sourceId]
       ).reduce((sum, id) => sum + (read.leftBehind.get(id) ?? 0), 0);
+      // OUTSIDE-1-A6: the files it takes along, and those of the linked
+      // record's own button.
+      const filesTaken = [
+        ...(target.files ? [target.files] : []),
+        ...(own?.files ?? []),
+      ];
       const pressInstant = ctx.currentInstant();
       /** One copied value in the create input it belongs to. */
       const put = (
@@ -1130,12 +1144,16 @@ function docgenExecutor(
       };
       // Fix round 1 (P2): a line link is copied into the line's own create
       // input, where the line create's relation checks apply as for a person.
-      const lineRow = ({ toRelationId, cells }: Copies['copies'][number]) => {
+      const lineRow = (copied: Copies['copies'][number]) => {
+        const { toRelationId, cells } = copied;
         const row: Record<string, ImmutableJsonValue> = {};
         const links: Record<string, string> = {};
         for (const [to, raw] of cells)
           put(lineTables.get(toRelationId)!, to, raw, row, links);
         return {
+          copied,
+          // OUTSIDE-1-A6: known before it is made, for the files of its line.
+          ...(filesTaken.length && { recordId: randomUUID() }),
           parentRelationId: toRelationId,
           values: row,
           relations: links,
@@ -1359,6 +1377,30 @@ function docgenExecutor(
           );
       };
       // The store rows, written after every record of the press is made.
+      const firstRows = first!.line?.copies?.map(lineRow) ?? rows;
+      const moves =
+        filesTaken.length && !read.replay
+          ? fileMoves(
+              r.view,
+              storage,
+              target.entityId,
+              filesTaken,
+              made.map(({ line, recordId }, k) => ({
+                recordId,
+                from: [
+                  { entityId: source.entityId, recordId: sourceId },
+                  ...(line
+                    ? [{ entityId: perLine!.entityId, recordId: line.id }]
+                    : []),
+                ],
+                lines: (k ? further[k - 1]!.rows : firstRows).map((row) => ({
+                  recordId: row.recordId!,
+                  copied: row.copied,
+                })),
+              })),
+            )
+          : [];
+      let carried: Awaited<ReturnType<typeof carryFiles>> | undefined;
       const afterCreates = once
         ? async (client: PoolClient) => {
             await client.query('SELECT platform.docgen_record_raised($1,$2)', [
@@ -1373,6 +1415,16 @@ function docgenExecutor(
             ]);
           }
         : undefined;
+      // In the one transaction of the press: refused here, no record, no line
+      // and no file of it stays.
+      const withFiles = moves.length
+        ? async (client: PoolClient) => {
+            await afterCreates?.(client);
+            carried = await carryFiles(client, r.view, company, moves);
+            const refusal = filesRefusal(generation.label, carried);
+            if (refusal) refused(refusal);
+          }
+        : afterCreates;
       const result = await raisedCreate(request, {
         tables: [...lineTables].map(([parentRelationId, entity]) => ({
           lineEntityId: entity.entityId,
@@ -1385,10 +1437,10 @@ function docgenExecutor(
             ? docgenLineNumberFieldId(entity.entityId)
             : undefined,
         })),
-        rows: first!.line?.copies?.map(lineRow) ?? rows,
+        rows: firstRows,
         serialize,
         further,
-        afterCreates,
+        afterCreates: withFiles,
         label: first!.label,
       });
       // X5-DOCGEN-3b: "Raised PO-000123": the number the target's own
@@ -1408,6 +1460,10 @@ function docgenExecutor(
       const raisedIds = read.replay
         ? read.replayed
         : made.map((x) => x.recordId);
+      const filesSaid =
+        filesTaken.length && (read.replay || carried)
+          ? filesNotes(carried)
+          : [];
       // The press reads back the source, as its read-back declares.
       const readBack = await ctx.queryGateway.invoke(r.view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -1427,17 +1483,21 @@ function docgenExecutor(
               notes: [
                 `Raised ${raisedNumber(result.readBack)}.`,
                 ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
+                ...filesSaid,
               ],
             },
           }),
         // OUTSIDE-1-A5: a line that is in none of the lists is said.
         ...(!perLine &&
           !builtIn &&
-          leftBehind > 0 && {
+          (leftBehind > 0 || filesSaid.length > 0) && {
             capabilityResult: {
               raised: made.map((x) => x.recordId),
               left: 0,
-              notes: [leftBehindWords(leftBehind)],
+              notes: [
+                ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
+                ...filesSaid,
+              ],
             },
           }),
         ...(perLine && {
@@ -1451,11 +1511,13 @@ function docgenExecutor(
                   ...notCopiedWords(own?.notCopied ?? []),
                   ...unseenWords(chosen?.unseen ?? 0),
                   ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
+                  ...filesSaid,
                 ]
               : [
                   read.left > 0
                     ? `Raised ${String(raisedIds.length)}; ${String(read.left)} ${read.left === 1 ? 'line is' : 'lines are'} left, press again.`
                     : `Raised ${String(raisedIds.length)}.`,
+                  ...filesSaid,
                 ],
           },
         }),
