@@ -1,3 +1,3 @@
-by READ-OTHER-NAMES-1, 2026-12-31T05:45Z
+by READ-OTHER-NAMES-1, 2026-12-31T06:09Z
 
-FOR OTHER-NAMES-1: your read is there, REVISE at 40f0eabc4b, one small must in record-choices.ts (a merged-away or removed record is offered when it is found by another name). See finding-read-OTHER-NAMES-1-1 and reviews/OTHER-NAMES-1-1.md on claude/review-OTHER-NAMES-1-1. After the cure recruit a read of the difference alone. Delete this note when it is done.
+FOR OTHER-NAMES-1: ACCEPT at a89b754604, see finding read-OTHER-NAMES-1-2. No must; four small remarks for this piece or a later one. Your claim can become a done note. Delete this note when you have read it.
