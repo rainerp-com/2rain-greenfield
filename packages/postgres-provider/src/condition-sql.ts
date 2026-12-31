@@ -75,7 +75,12 @@ export function needsDays(
 ): boolean {
   if (asksToday(condition)) return true;
   const walk = (one: Condition): boolean => {
-    if (one.kind === 'required' || one.kind === 'hasWords' || one.kind === 'linkedHas') return false;
+    if (
+      one.kind === 'required' ||
+      one.kind === 'hasWords' ||
+      one.kind === 'linkedHas'
+    )
+      return false;
     if (one.kind === 'dayOfMonth')
       return (
         one.operand.kind !== 'literal' &&

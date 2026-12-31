@@ -9,9 +9,7 @@
       "original": "return read.has(digest)",
       "replacement": "return read.size > 0",
       "test": {
-        "files": [
-          "test/unit/words-agreed.test.ts"
-        ]
+        "files": ["test/unit/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "given.wordsRead?.includes(digest) ||",
       "replacement": "(given.wordsRead?.length ?? 0) > 0 ||",
       "test": {
-        "files": [
-          "test/postgres/words-agreed.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -52,9 +48,7 @@
       "original": "  const { title } = condition.consent;\n  return tells(",
       "replacement": "  const { title } = condition.consent;\n  if (!given.wordsRead?.length) return null;\n  return tells(",
       "test": {
-        "files": [
-          "test/unit/words-agreed.test.ts"
-        ]
+        "files": ["test/unit/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -71,9 +65,7 @@
       "original": "channel === 'UI' && typeof input",
       "replacement": "channel !== ('NONE' as string) && typeof input",
       "test": {
-        "files": [
-          "test/unit/words-agreed.test.ts"
-        ]
+        "files": ["test/unit/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -90,9 +82,7 @@
       "original": "AND d.record_id = $2",
       "replacement": "AND $2::text IS NOT NULL",
       "test": {
-        "files": [
-          "test/postgres/words-agreed-closed.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
       },
       "kills": [
         {
@@ -109,9 +99,7 @@
       "original": "        // Gone, archived or another company's: the press says that itself.\n        if (\n          !(await loadRawRecord(\n            client,\n            entity,\n            recordId,\n            false,\n            [],\n            false,\n            company,",
       "replacement": "        // Gone, archived or another company's: the press says that itself.\n        if (\n          !(await loadRawRecord(\n            client,\n            entity,\n            recordId,\n            false,\n            [],\n            false,\n            null,",
       "test": {
-        "files": [
-          "test/postgres/words-agreed.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -128,9 +116,7 @@
       "original": "name=\"agree_${digest}\" value=\"yes\" required>",
       "replacement": "name=\"agree_${digest}\" value=\"yes\" required checked>",
       "test": {
-        "files": [
-          "test/unit/words-agreed.test.ts"
-        ]
+        "files": ["test/unit/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -147,9 +133,7 @@
       "original": "      'kind=wordsAgreed',\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/words-agreed.test.ts"
-        ]
+        "files": ["test/unit/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -166,9 +150,7 @@
       "original": "(one.kind === 'guardMove' && carries(one, 'kind=wordsAgreed')) ||",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/words-agreed.test.ts"
-        ]
+        "files": ["test/unit/words-agreed.test.ts"]
       },
       "kills": [
         {
@@ -185,9 +167,7 @@
       "original": "(@ == \"wordsAgreed\")",
       "replacement": "(@ == \"never\")",
       "test": {
-        "files": [
-          "test/postgres/words-agreed-closed.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
       },
       "kills": [
         {
@@ -204,9 +184,7 @@
       "original": "(@.kind == \"wordsAgreed\")",
       "replacement": "(@.kind == \"never\")",
       "test": {
-        "files": [
-          "test/postgres/words-agreed-closed.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
       },
       "kills": [
         {
@@ -223,9 +201,7 @@
       "original": "({ kind }) => !looking || kind !== 'wordsAgreed',",
       "replacement": "({ kind }) => !looking || kind !== undefined,",
       "test": {
-        "files": [
-          "test/postgres/words-agreed-paid.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed-paid.test.ts"]
       },
       "kills": [
         {
@@ -252,9 +228,7 @@
       "original": "if (credit && (!credit.sentence || warned?.includes(credit.sentence))) {",
       "replacement": "if (credit) {",
       "test": {
-        "files": [
-          "test/postgres/words-agreed-paid.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed-paid.test.ts"]
       },
       "kills": [
         {
@@ -271,9 +245,7 @@
       "original": "if (!words.length) return null;",
       "replacement": "if (words.length >= 0) return null;",
       "test": {
-        "files": [
-          "test/postgres/words-agreed-clicks.test.ts"
-        ]
+        "files": ["test/postgres/words-agreed-clicks.test.ts"]
       },
       "kills": [
         {

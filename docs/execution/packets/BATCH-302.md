@@ -1,9 +1,9 @@
 # BATCH-302 — the webstore's first blocks: asked only of some, files that go along, a valid paper, what a step still needs, words to agree to
 
-Status: BUILDING
+Status: BUILDING (the pieces are in and green here; it lands after 301 and 298, and is numbered anew then)
 CI tier: pull request
-PIECES IN BATCH-302: OUTSIDE-1-A1, A6, A3, A2 and A4. A7 comes by a note if it is accepted in time.
-Branch `packet/BATCH-302` from `packet/BATCH-296` at 0ca7d3359b, with 296 whole at a9c5e3fc58 (JOINED BATCH-296). Integrator lane: no new feature. Critical: money, rights, signing, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens a block that stands: the rule on an action, the button that makes a record, the part of a record's page (its record). The join adds no block, page or change kind.
+PIECES IN BATCH-302: OUTSIDE-1-A1, A6, A3, A2 and A4. A7 goes into BATCH-303, inside which this batch lands. **The read of the join is still owed;** nobody else has read it yet.
+Branch `packet/BATCH-302` from `packet/BATCH-296` at 0ca7d3359b, with 296 whole at c110f6b0bc (accepted). Integrator lane: no new feature. Critical: money, rights, signing, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens a block that stands: the rule on an action, the button that makes a record, the part of a record's page (its record). The join adds no block, page or change kind.
 
 ## For the owner: everything new, checked against the picture of the database
 **No new login, role, right, table, setting, tick or clock, and no way outward.**
@@ -48,7 +48,11 @@ The loader refuses a gap, so the numbers follow 296. **301 holds 0448 to 0452: w
 301 starts a workflow when a file is handed in (`file_by_person`, 0451 there). A file that a button takes along is not handed in. Whoever is second adds `AND v.carried_from IS NULL` there, with a test and a control. Git shows no conflict.
 
 ## Checked here
-@@CHECKS@@
+- Both type projects, the build with its declarations, eslint and prettier on what was touched, `regen-shared --check`, all 9,475 control texts, boundaries, document names, language coverage, the shipped release, the demo, the lineage, the page budget.
+- **PostgreSQL, green, 45 files,** more than the rule's 25: after each piece the files of the places both sides changed, among them every new file of the five, closed parts, migrations, grants, standing authority, selling, credit, bills, files, undo, the bank, approvals in steps, exchanges, rows by rules, the speed of own pages. Browser: the clicks of the five pieces in Chromium.
+- **Unit and compiler, 220 files** that touch what both sides changed: green, `linked-step` and `report-two` after 296's cure. **Architecture, 59 files:** green but for `ci-checkout` (it wants the whole history) and one test of `repository-hygiene` (a real Docker); two reds were ours and are cured. `dependency-boundaries` and `test-lock-observability` were not run here. Preflight: all steps green but `records`, which wants the whole history too.
+- **Controls run red and restored:** the ten of the join (`b302-…`); on the moved lines `aw-row-` and `aw-set-in-the-database`, `lh-row-` and `lh-set-in-the-database`, `lh-other-customer`, `lh-a-day-short`, `lh-taken-back`, `a6-files-closed`, `a6-files-closed-in-sets`, `wa-closed` and its three, `wa-same-id-elsewhere`, `wa-said-after-the-tick`, `wa-figures-not-shown`, `be-exchange-rule-unsaid`. The other controls of the pieces were not run again: each still finds its text exactly once.
+- The whole suites are left to the full run on GitHub.
 
 ## Limits
 - A1: a plain "not booked" after "nothing has it, only of some" is refused as said already (its read, should 1). A3: a finished paper that names a merged double does not count. A6: whoever erases a file must follow `carried_from`. The rest stands in the pieces.
