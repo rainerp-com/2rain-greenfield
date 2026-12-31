@@ -74,8 +74,8 @@
       "name": "ps1-the-program-is-read-before-it-is-signed",
       "claim": "Whoever approves a program reads its whole text in the terms they sign. Without it a person signs for code that nobody showed them.",
       "file": "db/migrations/0499_programs_word.sql",
-      "original": "    'whatItsProgramsDo',north_star_internal.workflow_words_to_sign(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,a.release_id),$now$); END $$;",
-      "replacement": "    'whatItsProgramsDo',NULL::text,$now$); END $$;",
+      "original": "'whatItsProgramsDo',north_star_internal.workflow_words_to_sign(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,a.release_id),$now$",
+      "replacement": "'whatItsProgramsDo',NULL::text,$now$",
       "test": {
         "files": ["test/postgres/programs-signed.test.ts"]
       },
