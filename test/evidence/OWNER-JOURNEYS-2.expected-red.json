@@ -58,7 +58,7 @@
     },
     {
       "name": "purchase-author-reviews-own-design",
-      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0498_owner_when_stuck.sql",
       "claim": "In the purchase journey the reviewer is never the author: the owner, an eligible approver since install, cannot open a review of their own design.",
       "original": "  IF item->>'maker'=p::text OR EXISTS (SELECT FROM platform.customization_upgrades u\n    WHERE (u.tenant_id,u.environment_id,u.upgrade_id)=(t,e,upgrade) AND convert_from(u.payload,'UTF8')::jsonb ? 'answers'\n      AND u.authored_by::text=p::text)\n    OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch\n    WHERE patch->>'author'=p::text) THEN",
       "replacement": "  IF false THEN",

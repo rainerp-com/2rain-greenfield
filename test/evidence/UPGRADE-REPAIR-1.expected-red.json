@@ -73,7 +73,7 @@
     {
       "name": "upgrade-replays-live",
       "claim": "A sole owner approves a new version only when the changes it replays are exactly those of the live design (release approved that should be refused).",
-      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0498_owner_when_stuck.sql",
       "original": "        ELSE north_star_internal.staff_upgrade_replays_live(t,e,upgrade) END)\n",
       "replacement": "        ELSE true END)\n",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "upgrade-row-asks-again",
       "claim": "The approval row itself asks whether the new version replays the live design and nothing else (release approved that should be refused).",
-      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0498_owner_when_stuck.sql",
       "original": "      AND NOT north_star_internal.staff_upgrade_replays_live(NEW.tenant_id,NEW.environment_id,NEW.customization_upgrade_id))",
       "replacement": "      AND false)",
       "test": {

@@ -1,0 +1,227 @@
+// postgres-suite: postgres-795 (estimate 150 s)
+/**
+ * OWNER-WHEN-STUCK-1: the owner's own answers to a new version of ours go by the
+ * same exception. Answering is closed in the real sign-in (0490); here its two
+ * triggers are taken off, as the migration that opens it will, so that the
+ * approval is tried before anybody can come to it.
+ */
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import { runStaffWorkerPass } from '../../apps/api/src/staff-decisions.js';
+import {
+  bootstrapStaff,
+  StaffIdentity,
+} from '../../apps/api/src/staff-identity.js';
+import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
+import {
+  answersOf,
+  bakeryVersions,
+  leftOut,
+  type Opened,
+  ownPart,
+  publish,
+  text,
+} from '../helpers/bakery.js';
+import {
+  aside,
+  decidingPerson,
+  type OwnApproval,
+  verified,
+} from '../helpers/owner-decides.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
+
+test('the owner approves the answers they gave, where everybody else who can approve made a change', async () => {
+  await withEphemeralPostgres(
+    'staff-owner-answers',
+    async ({ connection, pool }) => {
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+      const { first, next } = bakeryVersions();
+      const at = (version: { readonly envelope: unknown }) => ({
+        databaseUrl,
+        tenantSlug: 'bakery',
+        compiledApplication: version.envelope,
+      });
+      const on = async <T>(
+        version: { readonly envelope: unknown },
+        work: (
+          opened: Opened,
+          scope: { tenantId: string; environmentId: string },
+        ) => Promise<T>,
+      ) => {
+        const app = await startComposedApplication({ ...at(version), port: 0 });
+        await app.runtime.customizationQuestions;
+        const opened = await openCustomizeService(at(version));
+        try {
+          return await work(opened, app.runtime.identity);
+        } finally {
+          await opened.close();
+          await app.close();
+        }
+      };
+      const crates = await on(first, async (opened) => {
+        await ownPart(opened);
+        return publish(opened, text('Crate count'));
+      });
+      // Answered while the company has no staff accounts, as today.
+      const { upgradeId, scope } = await on(next, async (opened, identity) => {
+        const questions = await opened.service.upgradeQuestions();
+        assert.ok(questions);
+        const prepared = await opened.service.answerUpgrade(
+          answersOf(
+            questions,
+            questions.asks.map((ask) => leftOut(questions, ask)),
+          ),
+        );
+        assert.ok(
+          prepared.status === 'drafted',
+          JSON.stringify(prepared).slice(0, 900),
+        );
+        const { tenantId, environmentId } = identity;
+        return {
+          upgradeId: prepared.upgradeId,
+          scope: { tenantId, environmentId },
+        };
+      });
+      const { rows: made } = await pool.query<{ by: string }>(
+        'SELECT authored_by::text AS by FROM platform.customization_upgrades WHERE upgrade_id=$1',
+        [upgradeId],
+      );
+      const release = {
+        authored: next.authored,
+        compiled: next.envelope,
+        acknowledgement: next.acknowledgement,
+      };
+      const realm = {
+        ...scope,
+        identityOrigin: 'https://localhost:6100',
+        erpOrigin: 'https://erp.localhost:6101',
+        rpId: 'localhost',
+      };
+      const login = (user: string) => {
+        const one = new pg.Pool({ ...connection, user });
+        one.on('error', () => undefined);
+        return one;
+      };
+      const verifier = login('north_star_activation_verifier');
+      const signIn = login('north_star_identity');
+      // The sign-in is set up, and nobody has an account yet.
+      await pool.query(
+        'INSERT INTO platform.staff_relying_parties(tenant_id,environment_id,rp_id,identity_origin,application_origin) VALUES($1,$2,$3,$4,$5)',
+        [
+          realm.tenantId,
+          realm.environmentId,
+          realm.rpId,
+          realm.identityOrigin,
+          realm.erpOrigin,
+        ],
+      );
+      const publisher = await openStaffPublisher(
+        databaseUrl,
+        realm,
+        verifier,
+        release,
+      );
+      try {
+        // Put up before the first staff account, for the sign-in puts up none.
+        const staged = (await publisher.publisher.stageDraftedUpgrades!()) as {
+          status: string;
+          preparationId?: string;
+        }[];
+        const preparation = staged[0]?.preparationId;
+        assert.ok(preparation, JSON.stringify(staged));
+        await pool.query(`
+          DROP TRIGGER upgrade_answers_closed ON platform.customization_upgrades;
+          DROP TRIGGER upgrade_answers_closed ON platform.release_approvals`);
+        // The people of the example leave, and it is a store of the sign-in.
+        await aside(
+          pool,
+          async (client) => {
+            await client.query('TRUNCATE north_star_internal.staff_store_mode');
+            await client.query(
+              "UPDATE platform.current_policy_roles SET role_key='left-'||role_key WHERE role_key LIKE 'local-demo-%'",
+            );
+          },
+          'COMMIT',
+        );
+        await bootstrapStaff(pool, realm, {
+          name: 'Olive Owner',
+          contact: 'attended channel',
+        });
+        const owner = (
+          await pool.query<{ id: string }>(
+            "UPDATE platform.staff_accounts SET status='active' WHERE tenant_id=$1 RETURNING principal_id::text AS id",
+            [scope.tenantId],
+          )
+        ).rows[0]!.id;
+        const wes = await anotherApprover(pool, scope, 'Wes Maker');
+        const tess = await anotherApprover(pool, scope, 'Tess None');
+        // Olive gave the answers and made no change; Wes made one.
+        await aside(
+          pool,
+          async (client) => {
+            await client.query(
+              'UPDATE platform.customization_upgrades SET authored_by=$2 WHERE upgrade_id=$1',
+              [upgradeId, owner],
+            );
+            await client.query(
+              'UPDATE platform.customization_patches SET authored_by=$2 WHERE patch_id=$1',
+              [crates, wes],
+            );
+          },
+          'COMMIT',
+        );
+        assert.ok(made[0]!.by !== owner);
+        const identity = new StaffIdentity(signIn, realm, randomBytes(32));
+        const her = await decidingPerson(pool, realm, identity, owner);
+        assert.equal(
+          await her.offered(preparation),
+          'decision requires a separate approver (another approver can now decide)',
+          'the owner was offered their own answers while somebody without a change can approve',
+        );
+        await pool.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,false,$3,$4)',
+          [scope.tenantId, tess, owner, randomUUID()],
+        );
+        const said = (await her.offered(preparation)) as OwnApproval;
+        assert.deepEqual(
+          [said.reason, said.approvers, said.makers],
+          ['owner-when-stuck', 2, [{ person: wes, name: 'Wes Maker' }]],
+        );
+        assert.deepEqual(
+          await verified(verifier, realm, await her.press(preparation)),
+          ['recorded'],
+        );
+        const pass = await runStaffWorkerPass(
+          {
+            verifier,
+            publisher: publisher.publisher,
+            failures: new Map(),
+            staging: new Map(),
+          },
+          realm,
+        );
+        assert.deepEqual(
+          pass.activations.map(({ status }) => status),
+          ['SWAPPED_VERIFIED'],
+          JSON.stringify(pass.activations),
+        );
+      } finally {
+        await publisher.close();
+        await verifier.end();
+        await signIn.end();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+});
