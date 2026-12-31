@@ -107,6 +107,7 @@ export const reachabilityProducers = [
     'test/unit/xlsx-writer.test.ts',
     'test/unit/file-taken-in.test.ts',
     'test/unit/prepared-credit-words.test.ts',
+    'test/unit/standing-yes-reads.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
