@@ -1,4 +1,4 @@
-// postgres-suite: postgres-954 (estimate 140 s)
+// postgres-suite: postgres-901 (estimate 140 s)
 /**
  * REAL-FAULTS-1: a box that is fixed once a record is made goes live, whatever
  * kind of box it is, also where a check at the save reads it. The trial of a
