@@ -5,6 +5,8 @@
  * bills for the wish it is linked to is what it did cost, by itself: 135.00
  * makes 18.00 more on the client's next draft.
  */
+import '../helpers/use-books-design.js';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
