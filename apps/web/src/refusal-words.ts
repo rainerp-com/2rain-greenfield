@@ -1486,6 +1486,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is not enough free stock at this place. Take less, or choose another place.',
   FULFILLMENT_RESERVATION_STATE_CONFLICT:
     'What was kept for this order changed meanwhile. Open the order again.',
+  INVENTORY_ADJUSTMENT_REASON_REQUIRED:
+    'Say why the stock is corrected: press Edit and choose a Reason. If this company asks for it, write in Narrative what happened as well. Then post it again.',
   INVENTORY_BACKDATE_LIMIT_EXCEEDED:
     'That is longer ago than stock may still be entered. Choose a later day.',
   INVENTORY_BASE_UNIT_IMMUTABLE:

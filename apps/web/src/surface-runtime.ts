@@ -1083,7 +1083,11 @@ import {
   type RowButton,
   pageLook,
 } from './page-look.js';
-import type { StockTrackingSettings } from './stock-tracking-settings.js';
+import type {
+  StockReasonChange,
+  StockReasonSettings,
+  StockTrackingSettings,
+} from './stock-tracking-settings.js';
 import {
   ARRIVAL_DAY,
   typedLotDays,
@@ -1667,6 +1671,11 @@ export interface StockTrackingScreens {
     view: RuntimeViewContract.RequestRuntimeView,
     turnOn?: { readonly company: string; readonly confirmation: string },
   ) => Promise<StockTrackingSettings>;
+  /** STOCK-REASON-1: whether a company asks why its stock is corrected. */
+  readonly reasons: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    change?: StockReasonChange,
+  ) => Promise<StockReasonSettings>;
   readonly itemNote: (
     view: RuntimeViewContract.RequestRuntimeView,
     record: SemanticRecordDto,

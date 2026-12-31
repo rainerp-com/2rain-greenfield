@@ -162,7 +162,9 @@ import {
   renderCustomizeScreen,
   renderCustomizeUnavailable,
   renderStaffActivationSettings,
+  renderStockReasonYes,
   renderStockTrackingSettings,
+  stockReasonSection,
   renderStaffNames,
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
@@ -854,13 +856,21 @@ async function handleRequest(
     url.searchParams.get('customize') === 'stock-tracking'
   ) {
     const posted = request.method === 'POST';
-    const company = form?.stockTrackingCompany;
+    // STOCK-REASON-1: the other setting of the page has fields of its own.
+    const reason = form?.stockReasonCompany !== undefined;
+    const company = reason
+      ? form.stockReasonCompany
+      : form?.stockTrackingCompany;
     const confirmation = form?.stockTrackingConfirmation;
+    const asks = form?.stockReasonAsks;
+    const agreed = form?.stockReasonYes === 'yes';
     if (
       posted &&
       (!form ||
         !sameOriginRequest(request) ||
-        Object.keys(form).length !== (confirmation === undefined ? 1 : 2) ||
+        Object.keys(form).length !==
+          (reason ? (agreed ? 3 : 2) : confirmation === undefined ? 1 : 2) ||
+        (reason && asks !== 'yes' && asks !== 'no') ||
         typeof company !== 'string' ||
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(company))
     ) {
@@ -872,30 +882,53 @@ async function handleRequest(
       );
       return;
     }
-    const { settings } = gateways.stockTracking;
+    const { settings, reasons } = gateways.stockTracking;
     const result = await entry
       .run({ headers: request.headers }, async (view) => {
+        const why = await reasons(
+          view,
+          reason && agreed && company !== undefined
+            ? { company, asks: asks === 'yes' }
+            : undefined,
+        );
+        const companies = await loadStaffNames(
+          view,
+          gateways,
+          'company',
+          url.searchParams.get('search') ?? '',
+        );
+        const one =
+          reason && !agreed && why.owner
+            ? companies.rows.find(({ id }) => id === company)
+            : undefined;
+        if (one && why.companies.has(one.id))
+          return renderStockReasonYes(
+            why,
+            one,
+            asks === 'yes',
+            SURFACE_STYLESHEET.href,
+          );
         const read = await settings(
           view,
-          company !== undefined && confirmation !== undefined
+          !reason && company !== undefined && confirmation !== undefined
             ? { company, confirmation }
             : undefined,
         );
         return renderStockTrackingSettings(
           read,
-          await loadStaffNames(
-            view,
-            gateways,
-            'company',
-            url.searchParams.get('search') ?? '',
-          ),
+          companies,
           SURFACE_STYLESHEET.href,
-          company ?? null,
-          confirmation !== undefined && read.refusal === null,
+          reason ? null : (company ?? null),
+          !reason && confirmation !== undefined && read.refusal === null,
+          stockReasonSection(
+            why,
+            companies,
+            reason && agreed && why.refusal === null ? (company ?? null) : null,
+          ),
         );
       })
       .catch((error: unknown) =>
-        failedPage(error, 'lot and serial settings', () =>
+        failedPage(error, 'stock settings', () =>
           renderApplicationDiagnostic(403, {
             code: 'OPERATION_PERMISSION_DENIED',
           }),
