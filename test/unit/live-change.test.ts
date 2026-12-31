@@ -13,6 +13,7 @@ import {
   DRAFT_CUSTOMIZATION_TOOL,
   draftPatchFromRequest,
   parseCustomizationPatch,
+  standingMembers,
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
@@ -591,4 +592,106 @@ test('the assistant may name an earlier change', async () => {
   assert.ok('status' in made && made.status === 'parsed', JSON.stringify(made));
   assert.deepEqual(made.patch, asked);
   assert.equal(one.save(made.patch), 'live');
+});
+
+test('a live design in older words of ours loses only what ends', () => {
+  const one = zorbles();
+  const note = one.ship(field('Note'));
+  const action = one.ship(finish());
+  const said = 'Zorble detail';
+  assert.ok(text(one.stored()).includes(said));
+  one.inOldWords(said, 'Everything about one Zorble');
+  assert.equal(one.ends(note), 'live');
+  assert.equal(one.ends(action), 'live');
+  assert.ok(!text(one.stored()).includes(said));
+  assert.ok(text(one.stored()).includes('Everything about one Zorble'));
+  assert.ok(!JSON.stringify(one.design()).includes('action_finish'));
+});
+
+test('a link that had to be chosen does not come back as a must in silence', () => {
+  const one = company(DESIGN);
+  const set = one.ship({
+    kind: 'changeSet',
+    patches: [
+      type('Zorble', []),
+      type('Quint', []),
+      {
+        kind: 'addLink',
+        entity: ZORBLE,
+        label: 'Belongs to',
+        target: entity('quint'),
+        required: true,
+      },
+    ],
+  });
+  assert.equal(one.ends(set, { member: 2 }), 'live');
+  holds(one);
+  assert.match(
+    one.ends(one.chain.at(-1)!.id),
+    /A link that is live cannot become a must yet/u,
+  );
+});
+
+test('the answer about older records is asked for each box by itself', () => {
+  const one = zorbles();
+  const boxes = ['Tint', 'Weight'].map((label) => ({
+    label,
+    of: one.ship(field(label)),
+  }));
+  const must = (label: string): Json => ({
+    ...field(label),
+    field: { label, type: 'text', required: true },
+  });
+  const [tint, weight] = boxes as [(typeof boxes)[0], (typeof boxes)[0]];
+  assert.equal(
+    one.ends(tint.of, { instead: must('Tint'), old: 'whenEdited' }),
+    'live',
+  );
+  // What was said about the one says nothing about the other.
+  assert.match(
+    one.ends(weight.of, { instead: must('Weight') }),
+    /may have nothing in “Weight”/u,
+  );
+  holds(one);
+});
+
+test('what a company answered to a version of ours and what it ended since are one list', () => {
+  const [a, b, e] = ['1', '2', '3'].map(
+    (end) => `00000000-0000-4000-8000-00000000000${end}`,
+  ) as [string, string, string];
+  const changes = [look('teal'), look('plum')].map((change) =>
+    CustomizationPatchSchema.parse(change),
+  );
+  const answer = (patchId: string, to: Json | null) => ({
+    patchId,
+    member: 0,
+    findings: [{ code: 'ASKED', subject: 'ASKED' }],
+    from: '0'.repeat(64),
+    changes: 2,
+    answer: to
+      ? { do: 'change' as const, to }
+      : { do: 'leaveOut' as const, with: [] },
+  });
+  const given = [answer(a, look('rust')), answer(b, null)];
+  const ending = CustomizationPatchSchema.parse({
+    kind: 'declareLiveChange',
+    of: a,
+  });
+  const stands = (chain: typeof changes, ids: readonly string[]) =>
+    standingMembers(chain, ids, given).map(([one]) => one && accentOf(one));
+  const accentOf = (one: object) => (one as { accent?: string }).accent ?? null;
+  assert.deepEqual(stands(changes, [a, b]), ['rust', null]);
+  assert.deepEqual(stands([...changes, ending], [a, b, e]), [null, null, null]);
+  // The ending ends: the answer that was given stands again.
+  const back = CustomizationPatchSchema.parse({
+    kind: 'declareLiveChange',
+    of: e,
+  });
+  assert.deepEqual(
+    stands(
+      [...changes, ending, back],
+      [a, b, e, '00000000-0000-4000-8000-000000000004'],
+    ),
+    ['rust', null, null, null],
+  );
 });

@@ -10269,7 +10269,15 @@ export class PostgresCustomizationService {
           this.options.sandbox,
         ),
       (index) => this.#authoredOn(context, state.chain[index]!),
-    );
+    ).catch((error: unknown) => {
+      // Every change since is made twice for it: with very many it takes long.
+      if (error instanceof SandboxFailure && error.code === 'SANDBOX_TIMED_OUT')
+        return {
+          refused:
+            'So many changes came after this one that working it out took too long. Nothing was changed. End the later ones first that are about the same thing, or ask whoever runs your application.',
+        };
+      throw error;
+    });
     return 'patch' in made
       ? { status: 'worked', patch: made.patch }
       : refuse(made.refused);

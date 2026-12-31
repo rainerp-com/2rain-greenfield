@@ -59,6 +59,9 @@ export interface Row {
   /** What its own way of taking it off keeps in use, and the general ending
    * would put away: then the kind has to say what ends it (`ends`). */
   readonly keeps?: readonly string[];
+  /** What the go-live says where a right or an approval would come back or go:
+   * whoever ends such a thing waits for slice 5 of CHANGE-1. */
+  readonly opens?: string;
   /** What stays of it for what happened with it (`taken-off.ts`, `ends`). Money,
    * stock and signatures are not ended by the general change before it is said. */
   readonly stays: Stays;
@@ -638,7 +641,12 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
     };
     const example = alone(kind, whole);
     if (process.env.UPDATE_LIVE_CHANGES === '1' && !pins[kind]) {
-      pins[kind] = rowOf(kind, example);
+      const row = rowOf(kind, example);
+      const said = endedInCompiler(whole);
+      pins[kind] = {
+        ...row,
+        ...(said.startsWith('By this ') && { opens: said.split(' {')[0]! }),
+      };
       writeFileSync(PATH, `${JSON.stringify(pins, null, 1)}\n`);
     }
     const pin = pins[kind];
@@ -646,7 +654,8 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
       pin,
       `${kind} does not say how it is changed or taken off a live design: UPDATE_LIVE_CHANGES=1`,
     );
-    assert.deepEqual(rowOf(kind, example, pin), pin, kind);
+    const { opens, ...judged } = pin;
+    assert.deepEqual(rowOf(kind, example, pin), judged, kind);
     // What holds money, stock or a signature is refused until it says what
     // stays of it; so is what wrote nothing into the design.
     if (pin.stays === 'not said yet') {
@@ -675,6 +684,10 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
       `${kind}: its own way keeps something that the general ending puts away. Say what ends it (taken-off.ts, ends)`,
     );
     if (pin.stays === 'nothing has to')
-      assert.equal(endedInCompiler(whole), 'ends', kind);
+      assert.equal(
+        endedInCompiler(whole).split(' {')[0],
+        opens ?? 'ends',
+        kind,
+      );
   }
 }

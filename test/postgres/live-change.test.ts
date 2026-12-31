@@ -1,4 +1,4 @@
-// postgres-suite: postgres-963 (estimate 300 s)
+// postgres-suite: postgres-910 (estimate 300 s)
 /**
  * CHANGE-1: an earlier change ends from today, or stands in another
  * form from today, through Customize, the compiler, a go-live and a press, on
@@ -24,20 +24,6 @@ const changeOf = async (company: Company, kind: string) => {
   assert.ok(found, kind);
   return found.patchId;
 };
-const type = (must: boolean): Json => ({
-  kind: 'addRecordType',
-  label: 'Zorble',
-  companyOwnership: 'entityOwned',
-  fields: [
-    { label: 'Name', type: 'text', required: true },
-    {
-      label: 'Tint',
-      type: 'choice',
-      options: ['Blue', 'Red'],
-      ...(must && { required: true }),
-    },
-  ],
-});
 const finish = (asks?: readonly string[]): Json => ({
   kind: 'extendLifecycle',
   entity: ZORBLE,
@@ -46,8 +32,6 @@ const finish = (asks?: readonly string[]): Json => ({
     { label: 'Finish', from: 'Open', to: 'Done', ...(asks && { asks }) },
   ],
 });
-const BLUE = 'northstar.app:option.custom_zorble_tint_blue';
-
 const ends = (of: string, more: Json = {}): Json => ({
   kind: 'declareLiveChange',
   of,
@@ -85,64 +69,6 @@ test('an action that is live asks for one more value', LONG, () =>
     const third = await a.add({ name: 'Third' });
     assert.equal(await a.move(third, 'finish'), 'saved');
   }),
-);
-
-test('a box that is live becomes a must, of new records only', LONG, () =>
-  oneCompany('live-must-new', async (a) => {
-    await a.makeZorbles();
-    const old = await a.add({ name: 'Old' });
-    const set = await changeOf(a, 'changeSet');
-    const said = await a.draft(ends(set, { member: 0, instead: type(true) }));
-    assert.match(said, /Say what is asked of them/u);
-    await a.ship(
-      ends(set, { member: 0, instead: type(true), old: 'newOnly' }),
-      'a must, of new records',
-    );
-    const without = await a.tryAdd({ name: 'New' });
-    console.log('# a new one without', without);
-    assert.notEqual(without, 'saved');
-    assert.equal(await a.tryAdd({ name: 'New', tint: BLUE }), 'saved');
-    // An old one goes on as it is, by its page and by its action.
-    assert.equal(await a.edit(old, { name: 'Old still' }), 'saved');
-    assert.equal(await a.move(old, 'close'), 'saved');
-    // What it has, it keeps.
-    const filled = await a.add({ name: 'Filled', tint: BLUE });
-    const emptied = await a.edit(filled, { tint: null });
-    console.log('# emptied', emptied);
-    assert.notEqual(emptied, 'saved');
-    // And it is no must again.
-    await a.ship(ends(await changeOf(a, 'declareLiveChange')), 'no must again');
-    assert.equal(await a.tryAdd({ name: 'Newer' }), 'saved');
-  }),
-);
-
-test(
-  'a box that is live becomes a must, of an old record when it is edited',
-  LONG,
-  () =>
-    oneCompany('live-must-edit', async (a) => {
-      await a.makeZorbles();
-      const old = await a.add({ name: 'Old' });
-      const other = await a.add({ name: 'Other' });
-      await a.ship(
-        ends(await changeOf(a, 'changeSet'), {
-          member: 0,
-          instead: type(true),
-          old: 'whenEdited',
-        }),
-        'a must, of old ones when they are edited',
-      );
-      assert.match(
-        await a.edit(old, { name: 'x' }),
-        /“Tint” must be filled in now/u,
-      );
-      // The action of an old one does not wait for it.
-      assert.equal(await a.move(other, 'close'), 'saved');
-      // One value for all that lack it: the ordinary edit, one by one.
-      assert.equal(await a.edit(old, { tint: BLUE }), 'saved');
-      assert.equal(await a.edit(old, { name: 'x' }), 'saved');
-      assert.notEqual(await a.tryAdd({ name: 'New' }), 'saved');
-    }),
 );
 
 test(

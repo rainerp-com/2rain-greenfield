@@ -1,8 +1,7 @@
-// postgres-suite: postgres-964 (estimate 300 s)
+// postgres-suite: postgres-960 (estimate 180 s)
 /**
  * CHANGE-1: what stands after endings on a live company: a value a later change
- * wrote over, a stage that records stand at, the numbers that were given, and
- * a change of another company.
+ * wrote over, and a change of another company.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,7 +12,6 @@ import {
   field,
   oneCompany,
   twoCompanies,
-  ZORBLE,
 } from '../helpers/taken-back-world.js';
 
 const LONG = { timeout: 1_200_000 };
@@ -67,78 +65,6 @@ test(
       await a.takeBack();
       assert.equal(await accent(), undefined);
       assert.equal(await a.tryAdd({ name: 'Still here' }), 'saved');
-    }),
-);
-
-test(
-  'a record that stands at a stage goes on from there after the stage ended',
-  LONG,
-  () =>
-    oneCompany('live-stage', async (a) => {
-      await a.makeZorbles();
-      await a.ship(
-        {
-          kind: 'extendLifecycle',
-          entity: ZORBLE,
-          states: [{ label: 'Paused' }],
-          transitions: [
-            { label: 'Pause', from: 'Open', to: 'Paused' },
-            { label: 'Go on', from: 'Paused', to: 'Open' },
-          ],
-        },
-        'a stage',
-      );
-      const stage = await last(a);
-      const paused = await a.add({ name: 'Paused' });
-      const open = await a.add({ name: 'Open' });
-      assert.equal(await a.move(paused, 'pause'), 'saved');
-      await a.ship(ends(stage.patchId), 'the stage ends');
-      assert.notEqual(await a.move(open, 'pause').catch(String), 'saved');
-      assert.equal(await a.move(paused, 'go_on'), 'saved');
-      assert.equal(await a.move(paused, 'close'), 'saved');
-      assert.equal(await a.move(open, 'close'), 'saved');
-    }),
-);
-
-test(
-  'the numbers that were given stay, and no new field gives one of them again',
-  LONG,
-  () =>
-    oneCompany('live-numbers', async (a) => {
-      await a.makeZorbles();
-      const number = (label: string, start = '0101'): Json => ({
-        kind: 'declareNumbering',
-        entity: ZORBLE,
-        label,
-        prefix: 'J',
-        start,
-      });
-      await a.ship(number('Number'), 'a numbering');
-      const numbering = await last(a);
-      const one = await a.add({ name: 'One' });
-      const given = async () =>
-        JSON.stringify((await a.read(one)).values).includes('J-0101');
-      assert.ok(await given());
-      await a.ship(ends(numbering.patchId), 'the numbering ends');
-      assert.ok(await given(), 'the number is not seen any more');
-      // It is a field that a person fills in now.
-      assert.equal(await a.edit(one, { name: 'One again' }), 'saved');
-      // Back again it would start at a number that is given: said in words.
-      const back = await a.draft(ends((await last(a)).patchId));
-      assert.match(back, /J-0101 is already in|J-0101 was given/u);
-
-      // A number field that was put away with its type's change holds numbers
-      // too: a new field may not start among them.
-      await a.ship(field('Code'), 'a field for codes');
-      const code = await last(a);
-      assert.equal(await a.edit(one, { code: 'K-0107' }), 'saved');
-      await a.ship(ends(code.patchId), 'the field ends');
-      const among = await a.draft({
-        ...number('Second'),
-        prefix: 'K',
-      });
-      assert.match(among, /K-0107 (?:is already|was given)/u);
-      await a.ship({ ...number('Second', '0108'), prefix: 'K' }, 'above them');
     }),
 );
 

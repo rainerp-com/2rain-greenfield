@@ -31,6 +31,7 @@ export async function recordsByChance(
   const patches = new Map<string, string>();
   const saved: Saved[] = [];
   let endings = 0;
+  let texts = 36;
   const steps = 5 + by.below(4);
   const rows = (table: string) => beside.rows(table);
   const boxesOf = (entity: string) =>
@@ -49,7 +50,9 @@ export async function recordsByChance(
         ? '7'
         : kind === 'dateFieldType'
           ? '2026-11-03'
-          : 'abc';
+          : // A number that is typed again is on one record alone; a rule can
+            // want three letters at most.
+            (texts += 1).toString(36);
   };
 
   for (let tries = 0; beside.chain.length < steps && tries < 120; tries += 1) {
@@ -78,10 +81,16 @@ export async function recordsByChance(
     if (beside.save(sent) !== 'live') continue;
     beside.undo();
     const story = `design ${String(seed)}, step ${String(beside.chain.length + 1)}: ${JSON.stringify(sent).slice(0, 300)}`;
-    if (sent.kind === 'declareLiveChange') {
-      endings += 1;
-      await real.ship({ ...sent, of: patches.get(String(sent.of))! }, story);
-    } else await real.ship(sent, story);
+    const drafted = await real.draft(
+      sent.kind === 'declareLiveChange'
+        ? { ...sent, of: patches.get(String(sent.of))! }
+        : sent,
+    );
+    // What only the records know: a number that is given is not given again.
+    if (/the numbers cannot start (?:at|there)/u.test(drafted)) continue;
+    assert.match(drafted, /^[0-9a-f-]{36}$/u, `${story}: ${drafted}`);
+    await real.publish(drafted, story);
+    if (sent.kind === 'declareLiveChange') endings += 1;
     // Beside it the change is made as the service recorded it: some things the
     // server writes into it. What an ending does is worked out there again.
     const { patchId } = (await real.service.status()).activeChain.at(-1)!;

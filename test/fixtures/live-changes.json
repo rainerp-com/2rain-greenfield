@@ -1898,7 +1898,8 @@
       "by": "the same change"
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "opens": "By this everybody has “Cancel”, and everybody has “Done”, and everybody has “Invoice”, and everybody has “Parts used”, and everybody has “Reopen”. To give a right back by ending or changing something is not open yet."
   },
   "declarePlacePlan": {
     "kind": "declarePlacePlan",
@@ -2205,7 +2206,8 @@
       "by": "the same change"
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "opens": "By this the role “Mechanic/Driver” sees more. To give a right back by ending or changing something is not open yet."
   },
   "declareRowRule": {
     "kind": "declareRowRule",
@@ -2488,7 +2490,8 @@
       "says": "It is there: nothing took it off."
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "opens": "By this the role “viewer” may use an action again. To give a right back by ending or changing something is not open yet."
   },
   "removeCompanyRule": {
     "kind": "removeCompanyRule",
@@ -2522,7 +2525,8 @@
       "says": "It is there: nothing took it off."
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "opens": "By this a yes that is asked for today is not asked for, or of others. To give a right back by ending or changing something is not open yet."
   },
   "retireDocumentTemplate": {
     "kind": "retireDocumentTemplate",

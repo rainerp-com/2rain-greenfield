@@ -411,22 +411,22 @@ function madeNothing(
     : 'It wrote nothing into your design, so there is nothing of it to end here. Take it off where it was made.';
 }
 
-/** What was said about old records when the form that stands again was made. */
+/** What was said about old records when the form that stands again was made: of
+ * the part that this very ending is about, and of no other. */
 function oldAnswer(
   asked: LiveChange,
   { chain, origins, answers }: LiveChangeInput,
 ): LiveChange['old'] {
-  const { endings } = whatStands(
-    [...chain, asked],
-    [...origins.map(({ patchId }) => patchId), ITSELF],
-    answers,
-  );
-  return chain.findLast(
-    (one, index): one is LiveChange =>
-      one.kind === 'declareLiveChange' &&
-      one.old !== undefined &&
-      endings.get(index)?.stands === true,
-  )?.old;
+  const patchIds = [...origins.map(({ patchId }) => patchId), ITSELF];
+  const { endings, forms } = whatStands([...chain, asked], patchIds, answers);
+  const before = whatStands(chain, patchIds, answers).forms;
+  for (const [place, { at }] of forms) {
+    if (before.get(place)?.at === at) continue;
+    const said = chain[at];
+    if (said?.kind === 'declareLiveChange' && endings.get(at)?.stands)
+      return said.old;
+  }
+  return undefined;
 }
 
 /** The boxes and links that every record has to have from now on, and that a

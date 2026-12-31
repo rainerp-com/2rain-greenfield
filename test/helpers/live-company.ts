@@ -123,6 +123,21 @@ export function company(base: Json = firstPartyAuthored as Json) {
     chain,
     save,
     drafted,
+    /** A version of ours from before wrote it all in other words. */
+    inOldWords: (now: string, then: string) => {
+      const said = (stored: Uint8Array) =>
+        new TextEncoder().encode(
+          new TextDecoder().decode(stored).replaceAll(now, then),
+        );
+      chain.forEach((step, index) => {
+        chain[index] = {
+          ...step,
+          before: said(step.before),
+          after: said(step.after),
+        };
+      });
+      live = said(live);
+    },
     /** The last step was only tried. */
     undo: () => {
       live = chain.pop()!.before;

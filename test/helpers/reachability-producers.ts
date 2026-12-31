@@ -408,6 +408,9 @@ export const reachabilityProducers = [
     'test/unit/row-rule-waits.test.ts',
     'test/unit/goods-between.test.ts',
     'test/unit/payment-door.test.ts',
+    'test/unit/live-chance-1.test.ts',
+    'test/unit/live-chance-5.test.ts',
+    'test/unit/live-table-3.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -477,6 +480,9 @@ export const reachabilityProducers = [
     'test/unit/taken-off-options.test.ts',
     'test/unit/upgrade-answer-holds.test.ts',
     'test/unit/upgrade-answers-page.test.ts',
+    'test/unit/live-chance-2.test.ts',
+    'test/unit/live-chance-6.test.ts',
+    'test/unit/live-table-4.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -557,6 +563,8 @@ export const reachabilityProducers = [
     'test/unit/row-papers.test.ts',
     'test/unit/upgrade-answers-again.test.ts',
     'test/unit/upgrade-left-out-stays.test.ts',
+    'test/unit/live-chance-3.test.ts',
+    'test/unit/live-table-1.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -793,6 +801,8 @@ export const reachabilityProducers = [
     'test/unit/row-paper-share.test.ts',
     'test/unit/first-guess.test.ts',
     'test/unit/live-change.test.ts',
+    'test/unit/live-chance-4.test.ts',
+    'test/unit/live-table-2.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
