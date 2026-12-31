@@ -1694,9 +1694,12 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         );
         await pool.query(`CREATE OR REPLACE FUNCTION north_star_internal.connection_key_logins() RETURNS TABLE (connector_id text,key_login name)
           LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$ VALUES ('kite-post'::text,'north_star_kite_worker'::name) $$`);
-        await assert.rejects(put(), /connection\.noProgram/u);
-        await world.newKey(planner);
-        await pool.query(stood[0]!.text);
+        try {
+          await assert.rejects(put(), /connection\.noProgram/u);
+          await world.newKey(planner);
+        } finally {
+          await pool.query(stood[0]!.text);
+        }
         await put();
       },
     );
