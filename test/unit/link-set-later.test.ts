@@ -283,7 +283,11 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
     'packages/postgres-provider/src/bulk-jobs.ts',
+    // CURRENCY-1: only looked at, here and in a match: what the ledger proposes
+    // for an act of the books, and what a payment made by a match is worth.
+    'packages/postgres-provider/src/company-act-step.ts',
     'packages/postgres-provider/src/journal-post-step.ts',
+    'packages/postgres-provider/src/match-steps.ts',
     'packages/postgres-provider/src/open-item-step-engines.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
@@ -310,9 +314,6 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // yes to all of them, over the day, currency and sums that were read, for
     // the lines the list holds; one that comes out otherwise is not made.
     'packages/postgres-provider/src/journal-post-step.ts',
-    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
-    // digest of the very lines that were read.
-    'packages/postgres-provider/src/journal-turn-back.ts',
     // BANK-MATCH-1: the one yes to a match covers the Issue and the use of the
     // payments it makes, and to its undo what takes them back, over the figures
     // that were read. By itself (closed, nothing calls it) nobody reads them: it

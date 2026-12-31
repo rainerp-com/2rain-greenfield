@@ -85,11 +85,19 @@ test(
           await customize.close();
         }
       },
-      addTo(withoutBooks(), logType, berthType, partOn('books', LOG), {
-        kind: 'declareReadySet',
-        show: true,
-        set: MORE,
-      }) as never,
+      {
+        authored: addTo(
+          withoutBooks(),
+          logType,
+          berthType,
+          partOn('books', LOG),
+          {
+            kind: 'declareReadySet',
+            show: true,
+            set: MORE,
+          },
+        ) as never,
+      },
     );
   },
 );

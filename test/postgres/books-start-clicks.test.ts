@@ -428,7 +428,7 @@ test(
           },
         );
       },
-      addTo(withoutBooks(), invoiceType) as never,
+      { authored: addTo(withoutBooks(), invoiceType) as never },
     );
   },
 );
