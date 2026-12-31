@@ -17,6 +17,7 @@ import {
   JOURNAL_POST,
   journalPage,
   panelText,
+  REVERSAL_PART,
   reversingJournalInitial,
   reversingJournals,
 } from '../helpers/staff-reversing-journal.js';
@@ -192,7 +193,7 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
           assert.equal(page.status, 200);
           assert.doesNotMatch(
             page.html,
-            /data-journal-reversal/u,
+            /northstar\.journals:source\.reversal/u,
             'the reversal is offered to a person who may not post journals',
           );
           assert.doesNotMatch(
@@ -217,7 +218,10 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
         'the journal shows the exact mirror, and the press posts it',
         async () => {
           const page = await visit(journal);
-          assert.match(page.html, /data-journal-reversal="due"/u);
+          assert.match(
+            panelText(page.html, REVERSAL_PART) ?? '',
+            /is not in the books yet.*Review the reversal/u,
+          );
           const shown = await visit(
             journal,
             press(page.html, { operationId: JOURNAL_POST, recordId: draft }),
@@ -267,8 +271,7 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
           await visit(journal, confirm);
           assert.deepEqual(await books.stored(draft), [original, mirror]);
           assert.match(
-            panelText((await visit(journal)).html, 'data-journal-reversal') ??
-              '',
+            panelText((await visit(journal)).html, REVERSAL_PART) ?? '',
             /was reversed on 2026-01-31 by journal entry 3, confirmed by Pilot owner\./u,
           );
         },
@@ -284,7 +287,7 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
         async () => {
           assert.match(
             (await visit(journalPage(f.company, later))).html,
-            /data-journal-reversal="later"/u,
+            /is to be reversed (?:by hand )?on/u,
           );
           await assert.rejects(books.review(later), /ledger\.reversalNotDue/u);
           // Only the database owner can move the reversal clock (0154).

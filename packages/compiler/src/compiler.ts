@@ -165,6 +165,7 @@ import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
 import { otherNameProblem } from '../../canonical-model/src/other-names.js';
 import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
+import { recordTreeProblem } from '../../canonical-model/src/record-tree.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
 import {
@@ -1002,6 +1003,23 @@ function compileApplicationInternal(
             nameProblem.entityId,
           ),
           rule: nameProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // RECORD-TREE-1: the same check Customize apply calls.
+  const treeProblem = recordTreeProblem(packageRevision);
+  if (treeProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordTrees',
+            treeProblem.treeId,
+          ),
+          rule: treeProblem.message,
         },
       ],
       maximumDiagnostics,

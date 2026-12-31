@@ -191,6 +191,10 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.(?:fields|children)\[\]\./u,
   /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\./u,
+  // RECORD-TREE-1: a tree says which links lead up, and opens no record. A list
+  // kept to what stands under one record asks this rule of its own rows, of the
+  // record at the top and of the records its rows link to.
+  /^recordTrees\[\]\.links\[\]$/u,
   // OUTSIDE-1: a field of a linked record, for people outside. Staff who look
   // read it through the gateway, which says of others that they are not shown.
   /^outsideViews\[\]\.parts\[\](?:\.parts\[\])?\.(?:fieldId|relationId)$/u,
@@ -409,6 +413,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   firstPages: 'the first page of a role',
   ownPages: 'a page of your own',
   menuCounts: 'a number in the menu',
+  recordTrees: 'a tree of records',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',
   lineFills: 'lines filled from a list',

@@ -3,17 +3,23 @@ import {
   BOOKED_SOURCE,
   CREDIT_EXPECTED_COLUMNS,
   CREDIT_EXPECTED_SOURCE,
+  CREDIT_SAID_COLUMNS,
+  CREDIT_TO_GIVE_SOURCE,
+  DRAFT_CREDIT_WAY,
   SLIP_COLUMNS,
   SLIP_SOURCE,
   TAKEN_COLUMNS,
   TAKEN_SOURCE,
+  UNUSED_TIME_SOURCE,
 } from '../../../../packages/canonical-model/src/stock-facts-source.js';
 import type { BookedStock } from '../../../../packages/canonical-model/src/booked-stock.js';
 import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
+import type { ReturnCreditOffer } from '../../../../packages/canonical-model/src/return-credit.js';
 import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
 import { bookedStockWords } from '../booked-stock.js';
 import {
   linePositionWords,
+  returnCreditWords,
   slipPositionWords,
   type LinePositionWords,
 } from '../line-position.js';
@@ -96,6 +102,77 @@ const creditAnswer = (waiting: CreditsWaiting): RecordPartAnswer => ({
   ],
 });
 
+/** RETURN-CREDIT-1: on the page of a return, the way to the button of the record
+ * the goods came back from; on that record the button stands with the others.
+ * CREDIT-AHEAD-1: and what was billed ahead and not used, on its own page. */
+export function creditAnswers(
+  offers: readonly ReturnCreditOffer[],
+  entityId: string,
+): readonly RecordPartAnswer[] {
+  const columns = CREDIT_SAID_COLUMNS;
+  const said = (offer: ReturnCreditOffer, at: number) =>
+    returnCreditWords(offer).map((words, k) =>
+      row(columns, `${String(at)}/${String(k)}`, [words]),
+    );
+  const back = offers.filter(
+    (one) => one.takeOperationId !== undefined && one.entityId !== entityId,
+  );
+  const unused = offers.filter((one) => one.takeOperationId === undefined);
+  return [
+    ...(back.length
+      ? [
+          {
+            source: CREDIT_TO_GIVE_SOURCE,
+            columns: named(columns),
+            rows: back.flatMap((offer, at) => [
+              ...said(offer, at),
+              row(columns, `${String(at)}/of`, [
+                'This covers everything that came back of',
+                {
+                  text: offer.recordName,
+                  record: {
+                    entityId: offer.entityId,
+                    recordId: offer.recordId,
+                  },
+                },
+              ]),
+            ]),
+            say: [],
+            ways: back
+              .filter(({ offered }) => offered)
+              .map((offer) => ({
+                wayId: DRAFT_CREDIT_WAY,
+                label: offer.label,
+                ...(back.length > 1 && { to: offer.recordName }),
+                opens: {
+                  record: {
+                    entityId: offer.entityId,
+                    recordId: offer.recordId,
+                  },
+                },
+                sends: {
+                  compositionAction: offer.operationId.replace(
+                    ':operation.',
+                    ':action.',
+                  ),
+                },
+              })),
+          },
+        ]
+      : []),
+    ...(unused.length
+      ? [
+          {
+            source: UNUSED_TIME_SOURCE,
+            columns: named(columns),
+            rows: unused.flatMap(said),
+            say: [],
+          },
+        ]
+      : []),
+  ];
+}
+
 registerEngineSourceReader({
   provider: 'northstar.outstanding',
   recordSources: [
@@ -103,6 +180,8 @@ registerEngineSourceReader({
     SLIP_SOURCE,
     BOOKED_SOURCE,
     CREDIT_EXPECTED_SOURCE,
+    CREDIT_TO_GIVE_SOURCE,
+    UNUSED_TIME_SOURCE,
   ],
   record: async (at, wants) => {
     const { view, record, company, companies, working } = at;
@@ -162,6 +241,13 @@ registerEngineSourceReader({
             : null;
       }),
     ]);
-    return answers.flatMap((one) => one ?? []);
+    return [
+      ...answers.flatMap((one) => one ?? []),
+      ...creditAnswers(
+        (at.beside.returnCredits as readonly ReturnCreditOffer[] | undefined) ??
+          [],
+        record.entityId,
+      ),
+    ];
   },
 });

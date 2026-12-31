@@ -170,6 +170,9 @@ export function limitedModel(
           // The reservation keeps counting in full: never too little.
           process.stderr.write('STAFF_ASSISTANT_COST_UNSETTLED\n');
         });
+      // STOP-CALL-1: a Stop that came while that was written: nothing is asked.
+      if (request.signal?.aborted) await settle(0);
+      request.signal?.throwIfAborted();
       let turn;
       try {
         turn = await adapter.next({ ...request, maxOutputTokens });

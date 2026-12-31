@@ -156,6 +156,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareRecordCopy',
   'declarePartnerCodes',
   'declareOtherNames',
+  'declareRecordTree',
   'declareNewBeside',
   'declareReadyBefore',
   'declareClockStages',

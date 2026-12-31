@@ -1202,16 +1202,16 @@ expressible in a provably-finite expression language, and no escape body resolve
 either, because a body receives values and cannot fetch rows. G2-P7 descoped Location's
 hierarchy on exactly this boundary.
 
-The intended answer is **materialized ancestry**: declaring a self-referencing parent
-relation makes the compiler maintain each record's ancestor path and lower descendant
-queries to a prefix match, so traversal becomes an indexed lookup rather than an iteration.
+The answer is a **declared tree over stored links** (RECORD-TREE-1): a company says which
+links lead up, every write of such a link is checked on what is stored, and the platform, not
+an expression, walks the indexed links within a fixed number of levels and records. No
+ancestor path is stored: measured, the walk is fast enough, a move then changes one row, and
+no second copy can go wrong. A path may be added later behind the same read.
 
-That is a **candidate capability, not a supported one.** Under section 5.11 it requires a
-versioned full-space contract first, deciding at minimum cycle rejection, reparenting and
-subtree rewrite cost, a maximum path depth, concurrent-move behaviour, what archiving an
-interior node means for its descendants, and migration for existing rows. Until that
-contract exists and a slice ships, hierarchy is an explicit capability gap and is reported
-as one.
+It is **not supported until its slices ship.** Its contract, `docs/execution/packets/RECORD-TREE-1.md`,
+settles what section 5.11 asks: cycle rejection, reparenting, maximum depth, concurrent
+moves, archiving an interior node, and existing rows. Until then hierarchy is an explicit
+capability gap and is reported as one.
 
 ### 5.15 Domain reference corpus
 
@@ -4306,7 +4306,7 @@ re-ratifies the target before promotion.
 | Escapes substituting for primitives | opaque bodies answer head demand; logic stops being analyzable, SQL-lowerable, reportable, upgradeable, and agent-visible | the §5.12 floor, §5.13's classification test, and tracked body density |
 | Domain-blind customization   | a change compiles, runs, is audited — and is missing the reason code, threshold, reversal, and period check every competent system has | the §5.15 reference corpus, tiered and pinned |
 | Sealed domain packs with no dials | a legitimate configuration variation arrives as a request for a source change | §10.6's mandatory typed configuration surface on every Tier B capability |
-| Unowned hierarchy            | ancestor and descendant questions are met by ad-hoc traversal or silent descope | §5.14's materialized ancestry, reported as a capability gap until admitted |
+| Unowned hierarchy            | ancestor and descendant questions are met by ad-hoc traversal or silent descope | §5.14's declared tree, reported as a capability gap until admitted            |
 | Customer forks               | short-term delivery destroys composability                        | support-cell/gap process and reusable capability funding             |
 | Unsafe escape hatch          | arbitrary code bypasses tenant/policy/release controls            | constrained signed extensions with explicit grants and revocation    |
 | Workflow-language treadmill  | every new workflow need extends a home-grown node vocabulary; models author it badly (DOSS, 2026-10-19) | TypeScript bodies on a sandbox host against the release SDK (section 12.5); the declarative/code line in section 10.4 |

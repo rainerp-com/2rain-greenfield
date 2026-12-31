@@ -5010,6 +5010,19 @@
       "versions": []
     }
   },
+  "declareRecordTree": {
+    "change": {
+      "kind": "declareRecordTree",
+      "stands": "yes",
+      "name": "Where it is",
+      "links": ["northstar.app:relation.location_parent"]
+    },
+    "writes": {
+      "ids": ["northstar.app:record_tree.custom_where_it_is"],
+      "types": {},
+      "versions": []
+    }
+  },
   "declarePartnerCodes": {
     "change": {
       "kind": "declarePartnerCodes",

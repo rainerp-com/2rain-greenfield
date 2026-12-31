@@ -123,6 +123,7 @@ import {
 } from './file-import.js';
 import { OTHER_NAMES_OPERATION_READER } from './other-names.js';
 import { PARTNER_CODE_OPERATION_READER } from './partner-codes.js';
+import { RECORD_TREE_OPERATION_READER } from './record-tree.js';
 import { RECORD_CODE_OPERATION_READER } from './record-codes.js';
 import { ODD_RULE_OPERATION_READER } from './odd-rules.js';
 import { RECORD_COPY_OPERATION_READER } from './record-copy.js';
@@ -817,6 +818,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   RECORD_COPY_OPERATION_READER,
   PARTNER_CODE_OPERATION_READER,
   OTHER_NAMES_OPERATION_READER,
+  RECORD_TREE_OPERATION_READER,
   READY_BEFORE_OPERATION_READER,
   FILE_IMPORT_DESIGN_OPERATION_READER,
   FILE_IMPORT_LINES_OPERATION_READER,

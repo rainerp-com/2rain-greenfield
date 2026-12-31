@@ -1,6 +1,6 @@
 import {
   FILES_MEMBER,
-  NOTICES_MEMBER,
+  sourcesOf,
   type ArrangedParts,
   type RecordPartEntry,
 } from './record-parts.js';
@@ -17,9 +17,13 @@ import {
  */
 export interface DefaultPart {
   readonly title: string;
-  readonly stands: 'top' | 'body' | 'costs' | 'afterTables';
+  /** `notices`: at the head of the body, above what the engines list. */
+  readonly stands: 'top' | 'notices' | 'body' | 'costs' | 'afterTables';
   /** Shown on a page of fields alone too, one without lists and actions. */
   readonly everyPage: boolean;
+  /** It was drawn by hand, as every one of the notices, when companies arranged
+   * their pages already. */
+  readonly wasByHand?: true;
   readonly entries: readonly RecordPartEntry[];
 }
 type Said = readonly [
@@ -99,6 +103,62 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'sentence',
     ['journal', 'said'],
   ),
+  part(
+    'notices, every page',
+    'Kept and on hold',
+    'numbers/kept_on_hold',
+    'sentence',
+    ['said'],
+  ),
+  part('notices', 'Not marked as usable', 'numbers/marked_place', 'sentence', [
+    'said',
+  ]),
+  part('notices', 'How it is followed', 'numbers/how_followed', 'sentence', [
+    'said',
+  ]),
+  part('notices', 'Where did a number go', 'numbers/moves', 'table', [
+    'day',
+    'company',
+    'what',
+    'quantity',
+    'place',
+    'document',
+    'for',
+    'party',
+  ]),
+  part(
+    'notices, every page',
+    'Reversal of this journal',
+    'journals/reversal',
+    'sentence',
+    ['said'],
+  ),
+  part(
+    'notices',
+    'Choose the account first',
+    'journals/accounts_to_choose',
+    'sentence',
+    ['said'],
+  ),
+  part(
+    'notices',
+    'Credit for what came back',
+    'outstanding/credit_to_give',
+    'sentence',
+    ['said', 'record'],
+  ),
+  part(
+    'notices',
+    'Credit for time not used',
+    'outstanding/unused_time',
+    'sentence',
+    ['said'],
+  ),
+  part('notices', 'Compare saved prices', 'origin/saved_prices', 'table', [
+    'source',
+    'quantity',
+    'price',
+  ]),
   part(
     'body',
     'Due before this booking ends',
@@ -318,6 +378,18 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
       ['who', 'what', 'time', 'by', 'when', 'reason'],
     ],
   ),
+  {
+    ...part('afterTables', 'Pay rates', 'time/pay_rates', 'table', [
+      'person',
+      'for',
+      'starts',
+      'rate',
+      'currency',
+      'added_by',
+      'today',
+    ]),
+    wasByHand: true,
+  },
   part(
     'costs, every page',
     'Brought in from a file',
@@ -356,13 +428,26 @@ export const defaultPartId = (one: DefaultPart) => `default/${sourceIn(one)}`;
 export interface PageKind extends ArrangedParts {
   /** The page has lists or actions, not fields alone. */
   readonly composed: boolean;
+  /** Its company arranged it while some of its parts were still drawn by hand:
+   * the layout says so by the member `page/notices`. */
+  readonly arrangedBefore?: boolean;
 }
-/** The defaults that speak for a page: none once its company arranged it. */
+/** The defaults that speak for a page: none once its company arranged it, but for
+ * what was drawn by hand then and has no place of its own there yet. */
 export function defaultPartsFor(
-  { parts, composed }: PageKind,
+  { parts, composed, arrangedBefore }: PageKind,
   offered?: ReadonlySet<string>,
 ): readonly DefaultPart[] {
-  if (parts) return [];
+  if (parts) {
+    if (!arrangedBefore) return [];
+    const placed = sourcesOf(parts);
+    return DEFAULT_RECORD_PARTS.filter(
+      (one) =>
+        (one.stands === 'notices' || one.wasByHand) &&
+        (composed || one.everyPage) &&
+        !one.entries.some(({ source }) => placed.has(source)),
+    );
+  }
   return DEFAULT_RECORD_PARTS.flatMap((one) => {
     if (!composed && !one.everyPage) return [];
     const entries = one.entries.filter(
@@ -391,7 +476,7 @@ export function pageOrder<Member>(
   return [
     ...standing('top'),
     ...body,
-    of.handMade(NOTICES_MEMBER),
+    ...standing('notices'),
     ...standing('body'),
     of.handMade(FILES_MEMBER),
     ...standing('costs'),

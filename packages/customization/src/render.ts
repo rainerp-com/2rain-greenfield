@@ -304,6 +304,7 @@ import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { pastReadyTextsSentences } from '../../canonical-model/src/searched-texts.js';
 import { otherNamesSentences } from './change-kinds/declare-other-names.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
+import { recordTreeSentences } from './change-kinds/declare-record-tree.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { oddRuleSentences } from './odd-rule-words.js';
 import { recordCopySentences } from './change-kinds/declare-record-copy.js';
@@ -1378,6 +1379,7 @@ export function renderReleaseDiff(input: {
     ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
     ...otherNamesSentences(from as unknown as Json, to as unknown as Json),
     ...pastReadyTextsSentences(from, to),
+    ...recordTreeSentences(from as unknown as Json, to as unknown as Json),
   );
   // EXPLAIN-1: what is worth a look.
   lines.push(

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-937 (estimate 220 s)
+// postgres-suite: postgres-939 (estimate 220 s)
 /**
  * STANDING-YES-1, slice 1, on PostgreSQL: a payment that a workflow prepared, in a
  * company with two cash accounts: whoever says yes says which one it moves. And an

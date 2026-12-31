@@ -397,12 +397,12 @@ export const DRAFTER_KINDS = {
   declareBookableResource: {
     input: BookableResourceDraft,
     guidance:
-      'Make a record type bookable by named record: each record has its own diary and can be held for one job at a time. Declaring a resource on its own changes nothing in the published app; it becomes bookable when the first role that books it is published. Use declareBookingClass instead when units are interchangeable and assigned later. holdSeconds (default 900, at most 86400) is how long a hold lasts before it expires.',
+      'Make a record type bookable: each record has a diary and can be held for one job at a time. Declaring a resource on its own changes nothing in the published app; it becomes bookable when the first role that books it is published. Use declareBookingClass instead when units are interchangeable and assigned later. holdSeconds (default 900, at most 86400) is how long a hold lasts before it expires.',
   },
   declareBookingSlot: {
     input: BookingSlotDraft,
     guidance:
-      "Let one company-owned owner record book one named resource in a role (a rental books one unit; a visit a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice: set it with limitBookingStates. A role name and its fulfilment are permanent.",
+      "Let a company-owned record book one named resource in a role (a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice: set it with limitBookingStates. A role name and its fulfilment are permanent.",
   },
   limitBookingStates: {
     input: BookingStatesDraft,
@@ -613,7 +613,7 @@ export const DRAFTER_KINDS = {
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
     guidance:
-      'A named measure on a listed report source, such as "Invoiced rent": one operator over an offered field, optionally with filters. Draft status trial first; the owner approves the trialled measure later with status approved and the same measureId and no operator. Retire with status retired. Needs its own draft.',
+      'A named measure on a listed report source ("Invoiced rent"): one operator over an offered field, filters if wanted. Draft status trial first; the owner approves the trialled measure later with status approved and the same measureId and no operator. Retire with status retired. Needs its own draft.',
   },
   addPresentationRevision: {
     input: PresentationDraftSchema,
