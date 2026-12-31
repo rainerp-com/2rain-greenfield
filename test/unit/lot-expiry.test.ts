@@ -277,5 +277,5 @@ test('HAND-SCREENS-2 dates of an item: what it is now is known with the company,
   // Before any question, and not after a yes.
   const serial = await read('unit', { company: 'a' }, false);
   assert.ok(serial.kind === 'refused' && serial.reason === 'said');
-  assert.match(serial.sentence, /^Only an item followed by lot/u);
+  assert.match(serial.sentence ?? '', /^Only an item followed by lot/u);
 });

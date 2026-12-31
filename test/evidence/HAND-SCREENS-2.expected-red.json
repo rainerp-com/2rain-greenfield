@@ -33,6 +33,11 @@
           "file": "test/unit/hand-screens-parts.test.ts",
           "name": "one read that fails speaks for its own part alone, and no company is not \"none\"",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "what let an expired lot go is told where it stands alone: hidden, unread, or turned off since",
+          "expected": "strictly deep-equal"
         }
       ]
     },
