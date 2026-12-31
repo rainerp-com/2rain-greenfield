@@ -22100,7 +22100,10 @@ export async function renderTaxReport(
     },
   });
   const statusCode =
-    !answer || answer.kind === 'report' || answer.kind === 'booksNotStarted'
+    !answer ||
+    answer.kind === 'report' ||
+    answer.kind === 'booksNotStarted' ||
+    answer.kind === 'notYet'
       ? 200
       : answer.kind === 'unavailable'
         ? 404
