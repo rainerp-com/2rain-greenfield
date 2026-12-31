@@ -7,9 +7,11 @@
 -- Which parts these acts are of, and how they stand. For several companies (goods that
 -- go from one to another) the part has to be there in each. `companies` NULL: what is
 -- changed belongs to no company, so any one counts in which this person has a role.
+-- `jit` off: the planner guesses thousands of rows of a function where there are one or
+-- two, and compiling the question took 400 ms where asking it takes one.
 CREATE FUNCTION north_star_internal.part_acts(acts text[],companies uuid[])
 RETURNS TABLE(act text,part text,label text,finishes boolean,state text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 1 SET search_path=pg_catalog,pg_temp SET jit=off AS $$
   WITH found AS MATERIALIZED (SELECT p.thing,p.part,p.label,p.finishes FROM platform.parts_of(acts) p WHERE p.sort='act'),
     named AS (SELECT ARRAY(SELECT DISTINCT f.part FROM found f) AS parts),
     places AS (SELECT CASE WHEN companies IS NOT NULL THEN companies ELSE ARRAY(SELECT DISTINCT r.company_id
@@ -33,7 +35,7 @@ $$;
 -- transaction that wrote nothing has nothing to ask.
 CREATE FUNCTION north_star_internal.part_press(acts text[],companies uuid[],at_end boolean)
 RETURNS TABLE(act text,part text,label text,finishes boolean,state text)
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER ROWS 1 SET search_path=pg_catalog,pg_temp SET jit=off AS $$
 #variable_conflict use_column
 DECLARE own boolean:=current_setting('transaction_read_only')='off'; BEGIN
   IF at_end AND pg_current_xact_id_if_assigned() IS NULL THEN RETURN; END IF;

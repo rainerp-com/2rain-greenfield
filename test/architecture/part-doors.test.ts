@@ -148,6 +148,14 @@ test('what asks in SQL asks and shares the row of the live version', () => {
     }
 });
 
+test('the question of a press is asked and never compiled first', () => {
+  // The planner guesses thousands of rows of a function: with `jit` one press
+  // took 400 ms for each time it asked, and everybody else waited for it.
+  for (const name of ['part_acts', 'part_press'])
+    for (const one of named.get(name)!)
+      assert.match(bodies.get(keyOf(one))!, /SET jit TO 'off'/u, name);
+});
+
 const code = (path: string) =>
   readFileSync(path, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//gu, '')

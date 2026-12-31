@@ -101,11 +101,13 @@ test('many people press while one of them ends it', () =>
             const from = performance.now();
             answers.push(await lend());
             took.push(performance.now() - from);
-            const rest = tired ? 3_000 : pause;
-            if (rest && !ended)
+            if (!ended)
               await new Promise((resolve) =>
-                setTimeout(resolve, rest * (0.5 + Math.random())),
+                setTimeout(resolve, pause * (0.5 + Math.random())),
               );
+            // They leave off, or a slow machine would keep the row shared for ever.
+            while (tired && !ended)
+              await new Promise((resolve) => setTimeout(resolve, 50));
           }
         });
         await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -137,7 +139,7 @@ test('many people press while one of them ends it', () =>
         assert.ok(answers.length > saved, 'nobody came too late');
         took.sort((a, b) => a - b);
         console.log(
-          `# 16 people, ${String(pause)} ms between two presses: ${String(saved)} saved, ${String(answers.length - saved)} told; the ending had it at try ${String(tries)}${tired ? ' (the people were slowed down after the third)' : ''}, after ${waited.toFixed(0)} ms; a press took ${took[took.length >> 1]!.toFixed(0)} ms, the slowest ${took.at(-1)!.toFixed(0)} ms`,
+          `# 16 people, ${String(pause)} ms between two presses: ${String(saved)} saved, ${String(answers.length - saved)} told; the ending had it at try ${String(tries)}${tired ? ' (the people left off after the third)' : ''}, after ${waited.toFixed(0)} ms; a press took ${took[took.length >> 1]!.toFixed(0)} ms, the slowest ${took.at(-1)!.toFixed(0)} ms`,
         );
       }
       await other();
