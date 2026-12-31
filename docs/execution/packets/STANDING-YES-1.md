@@ -69,4 +69,4 @@ The ten musts of 7d4379bf7, all taken; none was wrong. The reads are on `claude/
 - The wish of note 2b1cd1f1b, point 5 (ask before a change of roles goes live whether somebody could still answer): not done.
 
 ## Red when slice 2 was pushed, and not of this lane
-`company-rule` (what customer B reads: words of batch 303 that its own last commits changed and did not take anew; the lists and the prompt, which this lane changes, are taken anew) and one test of `g16-linked-reads-s2` (`step-deadline-read.ts`). `ci-checkout`, `dependency-boundaries`, one test of `repository-hygiene` and `test-lock-observability` need a whole clone or a real Docker, which this place has not.
+`company-rule` is taken anew with the cures: the assistant's schemas and the approver's text are those of batch 303 at its tip, the lists and the prompt hold the acts of this lane. One test of `g16-linked-reads-s2` is red (`step-deadline-read.ts`). `ci-checkout`, `dependency-boundaries`, one test of `repository-hygiene` and `test-lock-observability` need a whole clone or a real Docker, which this place has not.

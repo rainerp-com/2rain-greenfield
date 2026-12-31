@@ -238,12 +238,14 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN part ~* 'stock|booking|custody|structure|supply' THEN 'stock or bookings go by it'
     WHEN part='act' THEN 'the act itself' WHEN part='button' THEN 'what the button makes' WHEN part='move' THEN 'a move that names a field of it' WHEN part='stage' THEN 'the stage it leads to'
     ELSE 'another part of the application goes by it' END $$;
+-- What walks through a design is a few thousand small steps: compiling them first (`jit`) takes a hundred times as
+-- long as doing them.
 -- Every part of the design that an act works with or sets off, a row each: whatever names a field that is filled
 -- in or counted by, the act itself, the stage it leads to or takes a record out of, and, of a button, the type it
 -- makes and that one's first stage. The next move out of a stage is no such part. Asked when a yes is written
 -- down, when it is signed, and once for each release.
 CREATE FUNCTION north_star_internal.standing_act_parts(design jsonb, act text, named text[]) RETURNS TABLE (part text, how text, said jsonb)
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   WITH it AS MATERIALIZED (SELECT * FROM north_star_internal.standing_act_of(design,act)),
   ids AS MATERIALIZED (SELECT unnest(named) AS id,'field' AS how UNION SELECT act,'act' UNION SELECT move->>'transitionId','act' FROM it
     UNION SELECT move#>>'{toState,targetId}','into' FROM it UNION SELECT move#>>'{fromState,targetId}','out' FROM it WHERE move#>>'{fromState,targetId}'<>move#>>'{toState,targetId}'
@@ -273,24 +275,24 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 -- The act as it was read when it was signed: a digest for each of its parts, so that whoever is told of a change
 -- is told where it was. Names for people are left out, by their keys; a text that an act writes counts.
 CREATE FUNCTION north_star_internal.standing_act_contract(design jsonb, act text, named text[]) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   SELECT jsonb_object_agg(z.part,z.digest) FROM (SELECT y.part,encode(sha256(convert_to(string_agg(DISTINCT regexp_replace(y.said::text,'"(label|help|title|description)": "([^"\\]|\\.)*"','','g'),E'\n' ORDER BY regexp_replace(y.said::text,'"(label|help|title|description)": "([^"\\]|\\.)*"','','g')),'UTF8')),'hex') AS digest
     FROM north_star_internal.standing_act_parts(design,act,named) y GROUP BY y.part) z $$;
 -- What is different now, in words; null where nothing is.
 CREATE FUNCTION north_star_internal.standing_act_changed(design jsonb, act text, named text[], was jsonb) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   WITH now AS MATERIALIZED (SELECT * FROM north_star_internal.standing_act_parts(design,act,named)), is_now AS (SELECT coalesce(north_star_internal.standing_act_contract(design,act,named),'{}') AS c)
   SELECT CASE WHEN NOT is_now.c ? 'act' THEN 'the act is not there any more' ELSE string_agg(DISTINCT north_star_internal.standing_part_words(k,coalesce((SELECT min(n.how) FROM now n WHERE n.part=k),'into')),'; ') END
     FROM is_now, LATERAL (SELECT jsonb_object_keys(is_now.c||was) AS k) k WHERE is_now.c->k IS DISTINCT FROM was->k GROUP BY is_now.c $$;
 -- What the act sets off, in words.
 CREATE FUNCTION north_star_internal.standing_act_opens(design jsonb, act text) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   SELECT string_agg(DISTINCT CASE p.how WHEN 'out' THEN 'the stage it takes a record out of: ' ELSE '' END||north_star_internal.standing_part_words(p.part,p.how),'; ')
     FROM north_star_internal.standing_act_parts(design,act,'{}') p WHERE p.part NOT IN ('act','button','stage','move') $$;
 
 -- The fields of a type, each with what works with it in words and, where a program never fills it in, why not.
 CREATE FUNCTION north_star_internal.standing_fields_of(design jsonb, type text) RETURNS TABLE (id text, called text, amount boolean, closed text, works_with text)
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   WITH rows AS MATERIALIZED (SELECT s AS part, CASE s WHEN 'workflows' THEN x->'trigger' ELSE x END AS x, x::text AS txt FROM jsonb_object_keys(design) s, LATERAL north_star_internal.standing_rows(design,s) x
       WHERE s NOT IN ('assertions','changeHistories','fileImports','firstPages','mapPlacements','menuCounts','modules','ownPages','permissions','queries','recordCodes','staffRoles','storageMappings','surfaces')),
   f AS MATERIALIZED (SELECT x->>'fieldId' AS id, coalesce(x->>'label',x->>'fieldId') AS called, x#>>'{fieldType,kind}' AS kind, x ? 'numbering' AS numbered FROM rows WHERE part='fields' AND x#>>'{entity,targetId}'=type),
@@ -337,7 +339,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 -- it, null where nothing does. Its operation, its move and its button are held against a list of what is
 -- harmless: anything else closes them, also what is new tomorrow.
 CREATE FUNCTION north_star_internal.standing_act_never(design jsonb, act text, type text) RETURNS text
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 DECLARE o jsonb; move jsonb; makes jsonb; kind text; made text; on_type text; also text; BEGIN
   SELECT x.o,x.move,x.makes,x.on_type,x.makes#>>'{target,entityId}' INTO o,move,makes,on_type,made FROM north_star_internal.standing_act_of(design,act) x;
   IF o IS NULL OR on_type IS DISTINCT FROM type THEN RETURN 'the act is not there any more'; END IF;
@@ -380,7 +382,7 @@ DECLARE o jsonb; move jsonb; makes jsonb; kind text; made text; on_type text; al
 -- The same of a yes with its terms: what it may fill in, its fixed words and what it is counted by. The one
 -- function that says so: it is asked when a yes is written down, when it is signed, and by `take` for each release.
 CREATE FUNCTION north_star_internal.standing_yes_never(design jsonb, act text, type text, y platform.standing_yes_terms) RETURNS text
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 DECLARE o jsonb; move jsonb; makes jsonb; left_on text; no text := north_star_internal.standing_act_never(design,act,type); BEGIN
   IF no IS NOT NULL THEN RETURN no; END IF;
   SELECT x.o,x.move,x.makes INTO o,move,makes FROM north_star_internal.standing_act_of(design,act) x;
@@ -944,7 +946,7 @@ CREATE CONSTRAINT TRIGGER standing_yes_kept AFTER UPDATE ON platform.workflow_pr
 -- owner is told on every page until they look after it.
 CREATE FUNCTION north_star_internal.standing_yes_list(c uuid) RETURNS TABLE (authority_id uuid, asker text, act text, record_type text, program text, may_do text, counts text, holder text, stands text,
   signed_at timestamptz, last_day date, used integer, used_sum text, ordinary integer, waiting integer, needs boolean, prepared_at timestamptz, changed text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   WITH d AS MATERIALIZED (SELECT north_star_internal.standing_yes_day(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AS today),
   -- What was signed is compared once for each release; until somebody did it, here.
   live AS MATERIALIZED (SELECT x.release_id, CASE WHEN EXISTS (SELECT FROM platform.standing_authorities a WHERE (a.tenant_id,a.environment_id,a.company_id,a.state)=(x.tenant_id,x.environment_id,c,'live') AND a.asker IS NOT NULL
@@ -1023,7 +1025,7 @@ $$;
 -- Of each act that a form would offer: what speaks against it, and in the words that will be signed what it is
 -- called, what it sets off and, of a change, each field that a program may fill in.
 CREATE FUNCTION platform.standing_yes_offer(c uuid, asked jsonb) RETURNS TABLE (act text, never text, called text, on_type text, opens text, fields jsonb)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   SELECT x->>'act',n.never,CASE WHEN n.never IS NULL THEN north_star_internal.standing_act_called(d.design,x->>'act') END,CASE WHEN n.never IS NULL THEN north_star_internal.standing_type_called(d.design,x->>'type') END,
       CASE WHEN n.never IS NULL THEN north_star_internal.standing_act_opens(d.design,x->>'act') END,
       CASE WHEN n.never IS NULL AND (x->>'fills')::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id',f.id,'label',f.called,'amount',f.amount,'worksWith',f.works_with) ORDER BY f.called,f.id) FROM north_star_internal.standing_fields_of(d.design,x->>'type') f WHERE f.closed IS NULL) END
