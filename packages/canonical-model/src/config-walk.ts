@@ -143,7 +143,7 @@ export interface WayStep {
   /** What is filled in; `true`: anything of its kind. */
   readonly values: Readonly<Record<string, string | true>>;
   readonly links: Readonly<Record<string, string>>;
-  /** These say yes first, one after another. */
+  /** These say yes first, one after another, as far as each is asked. */
   readonly yes?: readonly string[];
   /** What it makes as well, by type. */
   readonly makes?: Readonly<Record<string, string>>;

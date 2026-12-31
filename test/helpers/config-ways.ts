@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { Finding } from '../../packages/canonical-model/src/config-check.js';
 import type { Act } from '../../packages/canonical-model/src/config-contract.js';
 import type { WayStep } from '../../packages/canonical-model/src/config-walk.js';
@@ -25,8 +26,7 @@ export async function pressWay(
   const known = async (entityId: string) =>
     (
       await at.pool.query<{ id: string }>(
-        'SELECT record_id::text AS id FROM platform.records WHERE entity_id = $1',
-        [entityId],
+        `SELECT record_id::text AS id FROM north_star_module.${physicalNameFor('table', entityId)}`,
       )
     ).rows.map(({ id }) => id);
   for (const [n, step] of way.entries()) {
@@ -90,7 +90,15 @@ export async function pressWay(
           ? { patch: { [change.value]: driver.value(change.value)! } }
           : {};
         const given = { ...(await input()), ...patch };
-        const said = await driver.approve(act, given, by, decide);
+        // Where a yes is asked only in some cases the program says that this is
+        // none of them; then it is done directly.
+        const said = await driver
+          .approve(act, given, by, decide)
+          .catch((error: unknown) => {
+            if (/needs no approval: do it directly/u.test(String(error)))
+              return null;
+            throw error;
+          });
         return (
           said ??
           (change
