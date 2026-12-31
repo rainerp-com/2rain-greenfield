@@ -11,6 +11,7 @@
  */
 import { ACCOUNT_KINDS } from './account-kinds.js';
 import type { ActContract, ActValue, Behavior } from './act-behavior.js';
+import { billGap } from './config-blocks-bills.js';
 import {
   CALENDAR,
   OWN,
@@ -145,7 +146,9 @@ const gapOf = (design: unknown, item: Json): string | null => {
     return 'issued with a payment used on it';
   if (
     live(design, 'documentGenerations').some(
-      ({ target: goal }) => (goal as Json).documentEntityId === item.entityId,
+      (one) =>
+        (one.target as Json).documentEntityId === item.entityId &&
+        billGap(design, one) !== null,
     )
   )
     return 'a button of an engine writes its lines';

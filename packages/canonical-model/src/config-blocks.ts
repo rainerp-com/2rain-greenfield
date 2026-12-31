@@ -9,6 +9,7 @@
  * without a ring (`code-ring.ts`).
  */
 import './config-blocks-shown.js';
+import { billGap, statedBill } from './config-blocks-bills.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import {
   CALENDAR,
@@ -1832,7 +1833,11 @@ registerConfigBlock({
     const merged = mergedSteps(design);
     const made = new Set(
       rows(design, 'documentGenerations')
-        .filter((one) => (one.target as Json).kind === 'create')
+        .filter(
+          (one) =>
+            (one.target as Json).kind === 'create' ||
+            billGap(design, one) === null,
+        )
         .map((one) => String(one.operationId)),
     );
     return {
@@ -2055,7 +2060,7 @@ registerConfigBlock({
   open: {
     ...Object.fromEntries(
       [
-        ...['bill', 'collect', 'correctedTime', 'credit', 'moveLines'],
+        ...['collect', 'correctedTime', 'credit', 'moveLines'],
         ...['takeBack', 'unusedTime'],
       ].map((kind) => [
         `documentGenerations.target:${kind}`,
@@ -2119,6 +2124,7 @@ registerConfigBlock({
           .map((fact) => String(fact.field ?? fact.link)),
       );
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
+      const bill = statedBill(design, one);
       // One record for each that links here: their values are copied then.
       const each = (goal.perLinked ?? goal.perLine) as Json | undefined;
       const eachOf = each && linkFrom(design, String(each.relationId));
@@ -2197,76 +2203,83 @@ registerConfigBlock({
         ...unattended(op),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }
-          : {}),
+          : bill?.from
+            ? { from: bill.from }
+            : {}),
         shows: [],
         fills: [],
-        needs,
-        ...(makes
-          ? {
-              alsoMakes: [
-                {
-                  entityId: makes,
-                  // Only a new record says all it puts in; what an engine puts
-                  // on a bill is its own.
-                  ...(goal.kind === 'create'
-                    ? {
-                        copies: rows(goal, 'header').map(pairOf),
-                        gives: [
-                          ...[
-                            goal.backLinkRelationId,
-                            ...((goal.stampFieldIds as string[] | undefined) ??
-                              []),
-                          ]
-                            .filter((to) => typeof to === 'string')
-                            .map((to) => ({ to })),
-                          ...(goal.mark
-                            ? [
-                                {
-                                  to: String((goal.mark as Json).fieldId),
-                                  answer: String((goal.mark as Json).optionId),
-                                },
-                              ]
-                            : []),
-                        ],
-                        ...(each ? { each: String(each.relationId) } : {}),
-                        ...(typeof goal.backLinkRelationId === 'string' && !each
-                          ? {
-                              back: goal.backLinkRelationId,
-                              ...(goal.repeat === 'once'
-                                ? { once: true as const }
-                                : {}),
-                            }
-                          : {}),
-                      }
-                    : {}),
-                },
-                ...(linesTo
-                  ? [
-                      {
-                        entityId: linesTo,
-                        copies: rows(lined, 'map').map(pairOf),
-                        // The new record, the line it came from, and its number.
-                        gives: [
-                          ...[lined!.toRelationId, lined!.backLinkRelationId]
-                            .filter((to) => typeof to === 'string')
-                            .map((to) => ({ to })),
-                          ...live(design, 'fields')
-                            .filter(
-                              (one) =>
-                                target(one.entity) === linesTo &&
-                                String(one.fieldId).endsWith('_line_number'),
-                            )
-                            .map((one) => ({ to: String(one.fieldId) })),
-                        ],
-                        each: String(lined!.fromRelationId),
-                      },
-                    ]
-                  : []),
-              ],
-            }
-          : {}),
+        needs: [...needs, ...(bill?.needs ?? [])],
+        ...(bill
+          ? { alsoMakes: bill.alsoMakes }
+          : makes
+            ? {
+                alsoMakes: [
+                  {
+                    entityId: makes,
+                    // Only a new record says all it puts in; what an engine puts
+                    // on a bill is its own.
+                    ...(goal.kind === 'create'
+                      ? {
+                          copies: rows(goal, 'header').map(pairOf),
+                          gives: [
+                            ...[
+                              goal.backLinkRelationId,
+                              ...((goal.stampFieldIds as
+                                string[] | undefined) ?? []),
+                            ]
+                              .filter((to) => typeof to === 'string')
+                              .map((to) => ({ to })),
+                            ...(goal.mark
+                              ? [
+                                  {
+                                    to: String((goal.mark as Json).fieldId),
+                                    answer: String(
+                                      (goal.mark as Json).optionId,
+                                    ),
+                                  },
+                                ]
+                              : []),
+                          ],
+                          ...(each ? { each: String(each.relationId) } : {}),
+                          ...(typeof goal.backLinkRelationId === 'string' &&
+                          !each
+                            ? {
+                                back: goal.backLinkRelationId,
+                                ...(goal.repeat === 'once'
+                                  ? { once: true as const }
+                                  : {}),
+                              }
+                            : {}),
+                        }
+                      : {}),
+                  },
+                  ...(linesTo
+                    ? [
+                        {
+                          entityId: linesTo,
+                          copies: rows(lined, 'map').map(pairOf),
+                          // The new record, the line it came from, and its number.
+                          gives: [
+                            ...[lined!.toRelationId, lined!.backLinkRelationId]
+                              .filter((to) => typeof to === 'string')
+                              .map((to) => ({ to })),
+                            ...live(design, 'fields')
+                              .filter(
+                                (one) =>
+                                  target(one.entity) === linesTo &&
+                                  String(one.fieldId).endsWith('_line_number'),
+                              )
+                              .map((one) => ({ to: String(one.fieldId) })),
+                          ],
+                          each: String(lined!.fromRelationId),
+                        },
+                      ]
+                    : []),
+                ],
+              }
+            : {}),
       });
-      if (goal.kind !== 'create')
+      if (goal.kind !== 'create' && !bill)
         open.push({
           block: 'button',
           entityId,

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import {
   applicationDocument,
   openDocument,
@@ -17,8 +18,12 @@ import {
   designOf,
   entity,
   field,
+  id,
+  lines,
+  link,
   operation,
   relation,
+  stages,
   type,
 } from './config-made-up.js';
 import type { ConfigDriver, ConfigWorld } from './config-world.js';
@@ -111,6 +116,111 @@ export const papersDesign = (
   papers: readonly unknown[],
   more: readonly unknown[] = [],
 ): Row => designOf([...papers, ...more]);
+
+/** SAY-1: jobs and calls whose lines are billed, each on papers of its own: a
+ * job by the day its line was done, a call by what the line says it was. */
+const MONEY = {
+  ...{ label: 'Amount', type: 'money' },
+  currency: { kind: 'stored', fieldLabel: 'Currency' },
+};
+const papersFor = (label: string, prefix: string) => {
+  const local = label.toLowerCase().replace(' ', '_');
+  return openDocument(entity(local), label, entity('wick_buyer'), prefix).map(
+    (one) => {
+      const patch = one as Row;
+      return patch.kind === 'addLineTable'
+        ? {
+            ...patch,
+            // What each line is has to be said there.
+            fields: (patch.fields as Row[]).map((field) =>
+              field.label === 'Item' ? { ...field, required: true } : field,
+            ),
+          }
+        : patch;
+    },
+  );
+};
+/** `sure`: whom a job is for, and in which money, has to be said. */
+export const wickJobs = (sure = false): readonly unknown[] => [
+  type('Wick buyer'),
+  ...papersFor('Job bills', 'JB'),
+  ...papersFor('Call bills', 'CB'),
+  type('Wick jobs', [
+    { label: 'Currency', type: 'currency', required: sure },
+    { label: 'Their number', type: 'text' },
+  ]),
+  link('wick_jobs', 'Customer', 'wick_buyer', sure),
+  stages(
+    'wick_jobs',
+    ['Open', 'Done', 'Finish'],
+    ['Done', 'Open', 'Take back'],
+    ['Done', 'Closed', 'Close'],
+  ),
+  lines('wick_jobs', 'Lines', [
+    { label: 'Part', type: 'text' },
+    MONEY,
+    { label: 'Done on', type: 'date' },
+  ]),
+  bills('wick_jobs', 'job_bills', {
+    gate: { states: ['open', 'done'].map((one) => stage('wick_jobs', one)) },
+    lines: {
+      copy: [
+        {
+          from: field('wick_jobs_lines_part'),
+          to: field('job_bills_lines_item'),
+        },
+      ],
+      lock: 'notIssued',
+    },
+    earned: { kind: 'field', fieldId: field('wick_jobs_lines_done_on') },
+    fence: [field('wick_jobs_their_number')],
+    holdStates: ['open', 'done', 'closed'].map((one) =>
+      stage('wick_jobs', one),
+    ),
+  }),
+  type('Wick calls', [{ label: 'Currency', type: 'currency', required: sure }]),
+  link('wick_calls', 'Customer', 'wick_buyer', sure),
+  {
+    ...stages('wick_calls', ['Open', 'Off', 'Call off']),
+    transitions: [
+      { from: 'Open', to: 'Off', label: 'Call off', cancels: true },
+    ],
+  },
+  lines('wick_calls', 'Lines', [{ label: 'Part', type: 'text' }, MONEY]),
+  bills('wick_calls', 'call_bills', {
+    lines: {
+      words: {
+        into: field('call_bills_lines_item'),
+        own: field('wick_calls_lines_part'),
+      },
+      lock: 'notOnInvoice',
+    },
+    earned: { kind: 'pressDay' },
+  }),
+];
+const stage = (owner: string, one: string) =>
+  id(`state.custom_${owner}_${one}`);
+const bills = (
+  source: string,
+  paper: string,
+  { gate, lines: more, ...rest }: Row,
+): Row => ({
+  ...{ kind: 'declareDocumentGeneration', schemaVersion: 'v6' },
+  ...{ label: 'Bill it', source: entity(source), ...(gate ? { gate } : {}) },
+  target: {
+    kind: 'bill',
+    document: entity(paper),
+    counterparty: relation(`${source}_customer`),
+    currency: { fieldId: field(`${source}_currency`) },
+    lines: {
+      kind: 'relation',
+      relation: relation(`${source}_lines_parent`),
+      amount: field(`${source}_lines_amount`),
+      ...(more as Row),
+    },
+    ...rest,
+  },
+});
 
 type Values = Record<string, ImmutableJsonValue>;
 /** The books of the one company, at storage level: which of them are there. */
@@ -227,6 +337,12 @@ export function booksOf({ pool, world }: ConfigWorld) {
   };
 }
 
+const named = (type: string, values: Values): Values =>
+  Object.fromEntries(
+    Object.entries(values)
+      .filter(([, one]) => one !== '')
+      .map(([key, one]) => [field(`${type}_${key}`), one]),
+  );
 /** Makes papers and presses acts on them, by the local names of made-up types. */
 export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
   const create = async (id: string, values: Values, relations: Values = {}) => {
@@ -336,6 +452,59 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
         driver.owner(),
         operation(`${type}_action_${does}`),
         { recordId, expectedRevision: revision, arguments: {} },
+        false,
+      );
+    },
+    /** A record whose lines are billed, with its lines, each value as given. */
+    async job(
+      type: string,
+      {
+        values = {},
+        nobody = false,
+        rows: all = [],
+      }: {
+        values?: Values;
+        nobody?: boolean;
+        rows?: readonly Values[];
+      },
+    ) {
+      const made = await create(
+        operation(`${type}_create`),
+        named(type, { name: 'A job', currency: 'CAD', ...values }),
+        nobody
+          ? {}
+          : { [relation(`${type}_customer`)]: await party('wick_buyer') },
+      );
+      assert.equal(made.said, 'succeeded');
+      const lineIds: string[] = [];
+      for (const [n, row] of all.entries()) {
+        const { recordId, said } = await create(
+          operation(`${type}_lines_create`),
+          named(`${type}_lines`, { line_number: String(n + 1), ...row }),
+          { [relation(`${type}_lines_parent`)]: made.recordId },
+        );
+        assert.equal(said, 'succeeded');
+        lineIds.push(recordId);
+      }
+      return { id: made.recordId, lineIds };
+    },
+    /** The papers of this type that are there. */
+    async madeBy(type: string): Promise<readonly string[]> {
+      const { rows } = await at.pool.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM north_star_module.${physicalNameFor('table', entity(type))}`,
+      );
+      return rows.map(({ id }) => id);
+    },
+    /** Any act on a record as it stands, with values where it takes them. */
+    async act(type: string, does: string, recordId: string, values?: Values) {
+      const { revision } = await at.world.read(`custom_${type}`, recordId);
+      return driver.invoke(
+        driver.owner(),
+        operation(`${type}_${does}`),
+        {
+          ...{ recordId, expectedRevision: revision },
+          ...(values ? { patch: named(type, values) } : {}),
+        },
         false,
       );
     },

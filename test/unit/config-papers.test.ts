@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import {
   checkConfig,
+  together,
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
 import {
@@ -23,6 +24,7 @@ import {
   kindOfAccount,
   oilPapers,
   papersDesign,
+  wickJobs,
 } from '../helpers/config-papers.js';
 
 const plain = papersDesign(oilPapers());
@@ -43,8 +45,8 @@ const ISSUE = operation('oil_bills_action_issue');
 /** What is told of an act that is no “nothing found”. */
 const told = (design: Row, input: CheckInput, subject = ISSUE) =>
   checkConfig(design, input).findings.filter((one) => one.subject === subject);
-const changed = (work: (design: Row) => void): Row => {
-  const design = structuredClone(plain);
+const changed = (work: (design: Row) => void, from = plain): Row => {
+  const design = structuredClone(from);
   work(design);
   return design;
 };
@@ -97,19 +99,20 @@ test('Issue, a planted fault: nobody may add the account that is missing', () =>
   assert.deepEqual([only?.answer, only?.question], ['doesNotHold', 'who']);
 });
 
-test('Issue, a planted fault: no form shows the amount of a line', () => {
-  const amount = field('oil_bills_lines_amount');
-  const design = changed((one) => {
+/** No form of these lines shows this value any more. */
+const boxless = (from: Row, lines: string, value: string) =>
+  changed((one) => {
     const query = (one.queries as Row[]).find(
       ({ sourceEntity, queryType }) =>
-        (sourceEntity as Row).targetId === entity('oil_bills_lines') &&
-        queryType === 'get',
+        (sourceEntity as Row).targetId === entity(lines) && queryType === 'get',
     )!;
     for (const surface of one.surfaces as Row[])
       if ((surface.dataSource as Row | undefined)?.targetId === query.queryId)
-        surface.form = { ...(surface.form as Row), omit: [amount] };
-  });
-  const [only] = told(design, ALL);
+        surface.form = { ...(surface.form as Row), omit: [value] };
+  }, from);
+test('Issue, a planted fault: no form shows the amount of a line', () => {
+  const amount = field('oil_bills_lines_amount');
+  const [only] = told(boxless(plain, 'oil_bills_lines', amount), ALL);
   assert.deepEqual(
     [only?.answer, only?.question, only?.of],
     ['doesNotHold', 'where', amount],
@@ -213,6 +216,66 @@ test('a paper with a part that was never pressed stays “not known”, and says
       checkConfig(design, ALL).findings.some(
         ({ subject }) => subject === `books ${entity('oil_bills')}`,
       ),
+    );
+  }
+});
+
+const billed = papersDesign(wickJobs(true));
+const SOLD = begun('revenue', 'receivable');
+const BILL = operation('wick_jobs_job_bills_generate');
+test('a button that bills lines: with all there, nothing is found', () => {
+  const { types, ways } = checkConfig(billed, SOLD);
+  for (const one of ['wick_jobs', 'wick_calls', 'job_bills', 'call_bills'])
+    for (const type of [one, `${one}_lines`]) {
+      assert.equal(types.get(entity(type)), 'holds', type);
+      assert.ok(ways.get(entity(type))!.length > 0, type);
+    }
+  // One that names no stages bills in all but those where it was called off.
+  const call = together(billed).acts.get(
+    operation('wick_calls_call_bills_generate'),
+  );
+  assert.deepEqual(call?.from, ['northstar.app:state.custom_wick_calls_open']);
+});
+
+test('a button that bills lines, planted faults: whom it bills may stay empty, no box, no right', () => {
+  const [first] = told(papersDesign(wickJobs()), SOLD, BILL);
+  assert.deepEqual(
+    [first?.answer, first?.question, first?.block],
+    ['doesNotHold', 'marked', 'billed lines'],
+  );
+  for (const box of ['amount', 'part', 'done_on']) {
+    const id = field(`wick_jobs_lines_${box}`);
+    const [only] = told(boxless(billed, 'wick_jobs_lines', id), SOLD, BILL);
+    assert.deepEqual(
+      [only?.answer, only?.question, only?.of],
+      ['doesNotHold', 'where', id],
+    );
+  }
+  const [who] = told(
+    billed,
+    { ...SOLD, people: [{ name: 'A clerk', roles: [] }] },
+    BILL,
+  );
+  assert.deepEqual([who?.answer, who?.question], ['doesNotHold', 'who']);
+});
+
+test('a button that bills lines, a part that was never pressed: it and its paper stay “not known”', () => {
+  for (const more of [
+    { share: { describeFieldId: field('job_bills_lines_item') } },
+    { role: { roleId: kindOfAccount('revenue') } },
+    { eachCustomer: true },
+  ]) {
+    const design = changed((one) => {
+      const button = (one.documentGenerations as Row[]).find(
+        ({ operationId }) => operationId === BILL,
+      )!;
+      Object.assign((button.target as Row).lines as Row, more);
+    }, billed);
+    const { types } = checkConfig(design, SOLD);
+    for (const one of ['wick_jobs', 'job_bills'])
+      assert.equal(types.get(entity(one)), 'notKnown', one);
+    assert.ok(
+      told(design, SOLD, BILL).every(({ answer }) => answer === 'notKnown'),
     );
   }
 });

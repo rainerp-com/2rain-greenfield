@@ -321,7 +321,7 @@ function everyKey(): Row {
   put('documentGenerations', {
     ...{ operationId: operation('boat_create'), label: 'Bill it' },
     sourceEntityId: entity('boat'),
-    target: { kind: 'bill', documentEntityId: entity('trip') },
+    target: { kind: 'collect', documentEntityId: entity('trip') },
   });
   put(
     'workflows',
@@ -361,6 +361,7 @@ function everyKey(): Row {
     put('openItems', {
       ...{ ...figures, states, side, direction: 'payable' },
       ...{ entityId: entity(type), currencyFieldId: season },
+      counterpartyRelationId: relation('sighting_season'),
       ...{ documentDateFieldId: season, ...more },
     });
     const kind = `northstar.ledger:role.${side === 'debit' ? 'expense' : 'cash'}`;
@@ -392,6 +393,20 @@ function everyKey(): Row {
     targetRelationId: relation('watch_season'),
     applyOperationId: operation('report_use'),
     unapplyOperationId: operation('report_archive'),
+  });
+  put('documentGenerations', {
+    ...{ operationId: operation('boat_update'), label: 'Bill them' },
+    sourceEntityId: entity('boat'),
+    target: {
+      ...{ kind: 'bill', documentEntityId: entity('season') },
+      ...{ counterpartyRelationId: boat, currency: { fieldId: first } },
+      lines: {
+        ...{ kind: 'relation', relationId: boat, amountFieldId: name },
+        ...{ copy: [{ from: name, to: name }], words: { toFieldId: season } },
+        lock: 'notIssued',
+      },
+      ...{ earned: { kind: 'field', fieldId: name }, draftNameFieldId: season },
+    },
   });
   put('progressLinks', { measureId: id('measure.trip') });
   const [wick] = rows(design, 'logicBlocks');

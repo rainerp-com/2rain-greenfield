@@ -26,6 +26,7 @@ import {
   oilPapers,
   papersDesign,
   papersOf,
+  wickJobs,
   wickPapers,
 } from '../helpers/config-papers.js';
 import { pressWay, sayWay } from '../helpers/config-ways.js';
@@ -118,6 +119,12 @@ interface Desk {
     amount: string,
     code: string | null,
   ) => Promise<string>;
+  readonly met: (
+    what: string,
+    actId: string,
+    said: string,
+    code: string | null,
+  ) => void;
   /** The driver itself, and every way that the check gives. */
   readonly driver: ConfigDriver;
   readonly ways: (begun: string, ...kinds: readonly Kind[]) => Promise<void>;
@@ -161,14 +168,17 @@ const at = (
       code: string | null,
     ) => {
       t.diagnostic(`${actId.split('custom_')[1]!}, ${what}: ${said}`);
+      const [stated, words] = (code ?? '').split('|') as [string, string?];
       const is = (one: string) =>
-        said.includes(`: ${one}`) ||
-        (IN_WORDS[one] !== undefined && said.includes(IN_WORDS[one]));
+        words !== undefined
+          ? said.includes(stated) && said.includes(words)
+          : said.includes(`: ${one}`) ||
+            (IN_WORDS[one] !== undefined && said.includes(IN_WORDS[one]));
       if (code === null ? said !== 'succeeded' : !is(code))
         no.push(`${actId}, ${what}: ${said}`);
       else if (
         code !== null &&
-        !acts.get(actId)!.needs.some(({ refusal }) => refusal === code)
+        !acts.get(actId)!.needs.some(({ refusal }) => refusal === stated)
       )
         no.push(`${actId}, ${what}: ${code} is stated by nobody`);
     };
@@ -183,7 +193,7 @@ const at = (
           code,
         );
       await work({
-        ...{ papers, press, driver, books: booksOf(world) },
+        ...{ papers, press, driver, met, books: booksOf(world) },
         goes: (type, does, begun, ...kinds) =>
           !checkConfig(made, company(begun, kinds)).findings.some(
             ({ subject, answer }) =>
@@ -449,7 +459,143 @@ const saying =
       'openItemPost.lineAccountRetired',
     );
   };
+/** The lines of a record billed by a button, and what is changed after it. */
+const DONE = { part: 'A wick', amount: '5', done_on: DAY };
+const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID|';
+const billed = async ({ papers, books, ways, met, press }: Desk) => {
+  await books.start('2026-01-01');
+  for (const one of ['revenue', 'receivable']) await books.account(one);
+  await ways(BOOKS_BEGUN, 'revenue', 'receivable');
+  const JOB = operation('wick_jobs_job_bills_generate');
+  const CALL = operation('wick_calls_call_bills_generate');
+  const bill = async (
+    what: string,
+    type: 'wick_jobs' | 'wick_calls',
+    given: Parameters<typeof papers.job>[1],
+    code: string | null,
+  ) => {
+    const [act, does] =
+      type === 'wick_jobs'
+        ? [JOB, 'job_bills_generate']
+        : [CALL, 'call_bills_generate'];
+    const made = await papers.job(type, given);
+    const again = async (what: string, code: string | null) =>
+      met(what, act, await papers.act(type, does, made.id), code);
+    await again(what, code && `${SAID}${code}`);
+    return { ...made, again };
+  };
+  const none = 'has no customer or currency to bill';
+  const jobs = 'wick_jobs';
+  const rows = [DONE];
+  await bill('nobody to bill', jobs, { rows, nobody: true }, none);
+  await bill('no currency', jobs, { rows, values: { currency: '' } }, none);
+  await bill('no line', jobs, {}, 'Nothing new to bill');
+  for (const [what, amount, code] of [
+    ['a line without an amount', '', 'is 0.00 or blank'],
+    ['a line of nothing', '0', 'is 0.00 or blank'],
+    ['a line below nothing', '-1', 'has a negative amount'],
+  ] as const)
+    await bill(what, jobs, { rows: [{ ...DONE, amount }] }, code);
+  await bill(
+    'a line of nothing beside another',
+    jobs,
+    { rows: [DONE, { ...DONE, amount: '' }] },
+    null,
+  );
+  await bill(
+    'a line without its day',
+    jobs,
+    { rows: [DONE, { ...DONE, done_on: '' }] },
+    'has no date it was earned',
+  );
+  await bill(
+    'a line without what the paper needs',
+    jobs,
+    { rows: [{ ...DONE, part: '' }] },
+    'which the invoice line requires',
+  );
+  const calls = 'wick_calls';
+  const called = { part: DONE.part, amount: DONE.amount };
+  await bill(
+    'a line without words',
+    calls,
+    { rows: [{ ...called, part: '' }] },
+    'has no words for',
+  );
+
+  // What it made is issued, and what it was made from is held.
+  for (const [type, paper] of [
+    [jobs, 'job_bills'],
+    [calls, 'call_bills'],
+  ] as const) {
+    const before = await papers.madeBy(paper);
+    const all = await bill(
+      'all there',
+      type,
+      { rows: [type === jobs ? DONE : called] },
+      null,
+    );
+    await all.again('billed already', `${SAID}Nothing new to bill`);
+    const line = all.lineIds[0]!;
+    const made = (await papers.madeBy(paper)).find(
+      (one) => !before.includes(one),
+    );
+    assert.ok(made);
+    const update = operation(`${type}_lines_update`);
+    const more = () =>
+      papers.act(`${type}_lines`, 'update', line, { amount: '7' });
+    const issue = (what: string, code: string | null) =>
+      press(what, paper, 'issue', made, code);
+    await issue('made, and no day yet', 'openItemPost.documentDateMissing');
+    assert.equal(
+      await papers.act(paper, 'update', made, { document_date: DAY }),
+      'succeeded',
+    );
+    if (type === jobs) {
+      met('a line on a draft', update, await more(), null);
+      await issue('its line changed since', `${SAID}lineSourceChanged`);
+      await all.again('and pressed once more', null);
+    } else
+      met('a line on a draft', update, await more(), 'DOCGEN_LINE_INVOICED|');
+    if (type === calls) {
+      // It was earned on the day it was pressed.
+      await issue('a day before', 'openItemPost.unearnedSuppliedLine');
+      const document_date = new Date().toISOString().slice(0, 10);
+      assert.equal(
+        await papers.act(paper, 'update', made, { document_date }),
+        'succeeded',
+      );
+    }
+    await issue('all there', null);
+    const held = 'DOCGEN_LINE_INVOICED|';
+    met('a line that is issued', update, await more(), held);
+    met(
+      'put away once it is issued',
+      operation(`${type}_lines_archive`),
+      await papers.act(`${type}_lines`, 'archive', line),
+      held,
+    );
+    if (type === calls)
+      met(
+        'called off once it is issued',
+        operation(`${type}_action_call_off`),
+        await papers.act(type, 'action_call_off', all.id),
+        held,
+      );
+    await press('all there', paper, 'void', made, null);
+    await all.again('billed again once that is void', null);
+  }
+  const off = await papers.job(calls, { rows: [called] });
+  assert.equal(await papers.act(calls, 'action_call_off', off.id), 'succeeded');
+  met(
+    'one that is called off',
+    CALL,
+    await papers.act(calls, 'call_bills_generate', off.id),
+    `${SAID}nothing more is billed`,
+  );
+};
 void describe('papers', { concurrency: 3 }, () => {
+  at('Bills of the lines of a record', () => papersDesign(wickJobs()), billed);
   at(
     'Issue, what the office buys',
     () => papersDesign(oilPapers()),
