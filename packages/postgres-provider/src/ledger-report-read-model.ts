@@ -70,10 +70,16 @@ import {
   budgetBeside,
 } from './ledger-budget-read.js';
 
-/** Compiling a report's one query costs more than it saves: it is run once. */
+/**
+ * After five readings on one connection PostgreSQL would take a plan made for
+ * any company and any days, slow for books of a hundred thousand entries (as in
+ * `books-source-read`); and what it would compile first is read before that.
+ */
 async function openRead(client: PoolClient, remaining: () => number) {
   await setTransactionDeadline(client, remaining);
-  await client.query("SELECT set_config('jit','off',true)");
+  await client.query(
+    "SELECT set_config('plan_cache_mode','force_custom_plan',true),set_config('jit','off',true)",
+  );
 }
 
 const inquiryArgs = z.strictObject({
