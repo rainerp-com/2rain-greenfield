@@ -14,6 +14,8 @@ import {
   applied,
   id,
   local,
+  planInput,
+  stateOf,
   WORKSHOP,
   type Row,
   type Shop,
@@ -61,6 +63,13 @@ export const severalWaits = ({ shop }: SeveralShop): Row => ({
   intoRelationId: link(shop, 'goes_into'),
 });
 
+/** Hours that must pass after it, and within which what follows must start. */
+export const timePasses = ({ shop }: SeveralShop): Row => ({
+  passHoursFieldId: field(shop, 'hours_after_it'),
+  passWithinFieldId: field(shop, 'next_within'),
+  passSinceFieldId: field(shop, 'dry_from'),
+});
+
 /** All but the plan: the shop, its list “Pieces” and its link “Goes into”. */
 export function waitingChain(
   base: Row,
@@ -70,6 +79,15 @@ export function waitingChain(
   return [
     ...severalChain(base, one),
     ...[
+      // A second stage that means done, behind the first.
+      {
+        kind: 'extendLifecycle',
+        entity: work,
+        states: [{ label: 'Invoiced' }],
+        transitions: [
+          { label: 'Invoice', from: one.shop.stages.done, to: 'Invoiced' },
+        ],
+      },
       { kind: 'addLink', label: 'Goes into', entity: work, target: work },
       {
         kind: 'addLineTable',
@@ -77,11 +95,32 @@ export function waitingChain(
         label: 'Pieces',
         fields: [{ label: 'Note', type: 'text' }],
       },
+      // With a list a record is edited in its first stage only; here in others.
+      {
+        kind: 'extendLifecycle',
+        entity: work,
+        states: [],
+        transitions: [],
+        editableIn: [
+          one.shop.stages.agreed,
+          one.shop.stages.started,
+          one.shop.stages.done,
+        ],
+      },
       {
         kind: 'addLink',
         label: 'Piece',
         entity: work + '_lines',
         target: work,
+      },
+      {
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: { kind: 'tenantRecordType', recordTypeId: work },
+        fieldId: field(one.shop, 'dry_from'),
+        label: 'Dry from',
+        required: false,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
       },
     ].map((value) => patch(value)),
   ];
@@ -92,7 +131,14 @@ export function waitingShop(
   choices: Row,
 ): { chain: CustomizationPatch[]; revision: WorkPlanRevision; authored: Row } {
   const chain = waitingChain(base, one);
-  const revision = severalPlan(base, chain, one, choices);
+  const { stages } = planInput(one.shop);
+  const revision = severalPlan(base, chain, one, {
+    stages: {
+      ...stages,
+      done: [...stages.done, stateOf(one.shop, 'Invoiced')],
+    },
+    ...choices,
+  });
   const all = [...chain, revision as unknown as CustomizationPatch];
   return { chain: all, revision, authored: applied(base, all) };
 }

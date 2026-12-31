@@ -2,7 +2,8 @@
 /**
  * SHOP-PLAN-3 on PostgreSQL: a workshop and a bakery, both built of Customize
  * members in one release. The workshop's plan counts in days and its work
- * waits for several others; the plans are read through the real gateway,
+ * waits for several others; in the bakery time must pass too, so its plan
+ * counts in hours. The plans are read through the real gateway,
  * grants and booking engine and compared with dates written by hand. All work
  * is “not before” a Monday two weeks ahead, whatever the time of the run.
  */
@@ -14,6 +15,7 @@ import test from 'node:test';
 import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
+  derivedStateFieldId,
   workDayAfter,
   type WorkPlanLine,
   type WorkPlanPage,
@@ -22,6 +24,7 @@ import { customPermissionBindings } from '../../packages/customization/src/apply
 import type { WorkPlanRevision } from '../../packages/customization/src/index.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { CivilCalendar } from '../../packages/canonical-model/src/civil-calendar.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import {
   headers,
@@ -32,6 +35,7 @@ import {
   BAKED,
   PAINTED,
   severalWaits,
+  timePasses,
   waitingShop,
 } from '../helpers/waiting-shop.js';
 import {
@@ -39,6 +43,7 @@ import {
   id,
   local,
   NS,
+  stateOf,
   type Row,
   type Shop,
 } from '../helpers/work-plan-shop.js';
@@ -47,7 +52,11 @@ const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 ) as Row;
 const workshop = waitingShop(base, PAINTED, severalWaits(PAINTED));
-const bakery = waitingShop(base, BAKED, severalWaits(BAKED));
+const bakery = waitingShop(base, BAKED, {
+  ...severalWaits(BAKED),
+  ...timePasses(BAKED),
+});
+const H = 3600;
 const MONDAY = (() => {
   const today = new Date().toISOString().slice(0, 10);
   const weekday = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7;
@@ -193,6 +202,25 @@ const line = (page: WorkPlanPage, recordId: string): WorkPlanLine => {
   assert.ok(found, 'it has a line');
   return found;
 };
+/** `4 08:00`, by the day after Monday. */
+const start = (page: WorkPlanPage, recordId: string) => {
+  const l = line(page, recordId);
+  assert.ok(l.start, JSON.stringify(l));
+  const days =
+    (Date.parse(l.start + 'T00:00:00Z') - Date.parse(MONDAY + 'T00:00:00Z')) /
+    86_400_000;
+  return `${String(days)} ${l.places!.startsAt}`;
+};
+async function edit(w: TimeWorld, type: string, recordId: string, values: Row) {
+  const done = await w.world.invoke(`custom_${type}_update`, {
+    recordId,
+    expectedRevision: await revisionOf(w, type, recordId),
+    patch: Object.fromEntries(
+      Object.entries(values).map(([k, v]) => [id('field', `${type}_${k}`), v]),
+    ) as never,
+  });
+  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+}
 /** The rights of everybody to one permission, off for as long as `body` runs. */
 async function without<T>(
   w: TimeWorld,
@@ -212,6 +240,48 @@ async function without<T>(
     await right(true);
   }
 }
+/** Where the records of a type are kept. */
+async function stored(w: TimeWorld, type: 'job' | 'batch') {
+  interface Projection {
+    readonly entity: {
+      readonly physicalTableName: string;
+      readonly columns: readonly {
+        readonly canonicalFieldId: string;
+        readonly physicalName: string;
+      }[];
+    };
+    readonly relations: readonly {
+      readonly relationId: string;
+      readonly relationColumn: { readonly physicalName: string };
+    }[];
+  }
+  const release = await w.run('manager', async (v) => v.release.releaseId);
+  const { entity, relations } = (
+    await w.admin.query<Projection>(
+      `SELECT (SELECT x FROM jsonb_array_elements(p->'entities') x WHERE x->>'entityId'=$4) AS entity, p->'relations' AS relations
+         FROM (SELECT north_star_internal.booking_projection($1,$2,$3,'storageTargetPayload') AS p) s`,
+      [w.tenant, w.environment, release, id('entity', type)],
+    )
+  ).rows[0]!;
+  const column = (fieldId: string) =>
+    entity.columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName;
+  const source = (type === 'job' ? workshop : bakery).revision.body.sources[0]!;
+  assert.ok(source.kind === 'plannedWork');
+  return {
+    table: entity.physicalTableName,
+    field: (name: string) => column(id('field', `${type}_${name}`)),
+    link: (name: string) =>
+      relations.find((r) => r.relationId === id('relation', `${type}_${name}`))!
+        .relationColumn.physicalName,
+    state: column(derivedStateFieldId(source.stages.machineId)),
+  };
+}
+const businessZone = async (w: TimeWorld) =>
+  (
+    await w.admin.query<{ zone: string }>(
+      `SELECT DISTINCT time_zone AS zone FROM platform.business_calendar_versions`,
+    )
+  ).rows[0]!.zone;
 /** A frame of three pieces, each on a machine of its own. */
 async function frame(
   w: TimeWorld,
@@ -370,4 +440,91 @@ test('the page of the plan says it in words', async () => {
   )![1]!;
   assert.match(row, /Piece 3<\/a> \(ends /u);
   assert.match(row, /The last of 3 it waits for/u);
+});
+
+test('time that must pass goes on over nights and days off, and after it is done', async () => {
+  const w = await world();
+  const { shop } = BAKED;
+  const oven = await thing(w, 'oven', 'Oven');
+  const other = await thing(w, 'oven', 'Other');
+  // Seven hours from Tuesday: it ends at 15:00.
+  const glaze = await work(w, shop, 'Glaze', {
+    on: oven,
+    hours: '7',
+    more: { not_before: day(1), hours_after_it: '16' },
+  });
+  const next = await work(w, shop, 'Next', { on: other, after: glaze });
+  assert.equal(start(await plan(w, shop), next), '2 08:00');
+  await edit(w, 'batch', glaze, { hours_after_it: '20' });
+  assert.equal(start(await plan(w, shop), next), '2 11:00');
+  await edit(w, 'batch', glaze, {
+    not_before: day(4),
+    hours_after_it: '16',
+    next_within: '48',
+  });
+  const page = await plan(w, shop);
+  assert.equal(start(page, next), '7 08:00');
+  assert.deepEqual(line(page, next).tooLate, [
+    { recordId: glaze, label: 'Glaze', within: 48 * H, after: 65 * H },
+  ]);
+
+  // Done now; its time is made to end on Thursday at 09:30.
+  await press(w, 'batch', 'start', glaze);
+  await press(w, 'batch', 'finish', glaze);
+  const at = async (action: string) =>
+    Number(
+      (
+        await w.admin.query<{ at: string }>(
+          `SELECT extract(epoch FROM recorded_at)::text AS at FROM platform.trust_business_change_documents
+            WHERE record_id=$1 AND action_id LIKE '%' || $2`,
+          [glaze, action],
+        )
+      ).rows[0]!.at,
+    );
+  const zone = await businessZone(w);
+  const target =
+    new CivilCalendar(zone).resolveBoundary(Date.parse(day(3) + 'T09:30:00Z')) /
+    1000;
+  const hours = Math.floor(((target - (await at('_finish'))) / H) * 100) / 100;
+  await edit(w, 'batch', glaze, {
+    hours_after_it: hours.toFixed(2),
+    next_within: null,
+  });
+  // To the hundredth of an hour: within the minute before 09:30, or at it.
+  const held = await plan(w, shop);
+  assert.match(start(held, next), /^3 09:(29|30)$/u);
+  const { after, waits } = line(held, next);
+  assert.equal(after!.label, 'Glaze');
+  assert.ok(after!.passes!.done);
+  assert.equal(after!.passes!.until.day, day(3));
+  assert.deepEqual(waits, { count: 1, other: false });
+  // A date and time of its own says it instead: exactly then.
+  await edit(w, 'batch', glaze, {
+    dry_from: {
+      schemaVersion: 'northstar.date-time-value/v1',
+      civil: day(1) + 'T09:30:00',
+    },
+    hours_after_it: '49.5',
+  });
+  assert.equal(start(await plan(w, shop), next), '3 11:00');
+  // A second stage that means done does not start its time again.
+  await edit(w, 'batch', glaze, {
+    dry_from: null,
+    hours_after_it: hours.toFixed(2),
+  });
+  await press(w, 'batch', 'invoice', glaze);
+  assert.equal(start(await plan(w, shop), next), start(held, next));
+  // Typed or read in as done, without a move: from its first change.
+  const sweet = await work(w, shop, 'Read in', {
+    on: oven,
+    quoted: true,
+    more: { hours_after_it: hours.toFixed(2) },
+  });
+  const fresh = await work(w, shop, 'Fresh', { on: other, after: sweet });
+  const { table, state } = await stored(w, 'batch');
+  await w.admin.query(
+    `UPDATE north_star_module."${table}" SET "${state}"=$1 WHERE record_id=$2`,
+    [stateOf(shop, 'Baked'), sweet],
+  );
+  assert.match(start(await plan(w, shop), fresh), /^3 09:(29|3\d)$/u);
 });

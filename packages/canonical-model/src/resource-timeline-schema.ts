@@ -71,6 +71,16 @@ const planned = resource.extend({
   /** Another single link to the type itself, read from the other side: this
    * work goes into that one, which waits for all that goes into it. */
   intoRelationId: id.optional(),
+  /** SHOP-PLAN-3: hours that must pass after it, in which nobody works; within
+   * how many hours what follows must start; and the moment both count from
+   * once it is done, where that is not its last move to done. */
+  passing: z
+    .strictObject({
+      hoursFieldId: id,
+      withinFieldId: id.optional(),
+      sinceFieldId: id.optional(),
+    })
+    .optional(),
   earliestFieldId: id.optional(),
   fixedFieldId: id.optional(),
   dueFieldId: id.optional(),

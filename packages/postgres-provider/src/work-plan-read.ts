@@ -8,6 +8,7 @@ import {
   type WorkItem,
   type WorkNotPlanned,
   type WorkClockedBy,
+  type WorkDone,
   type WorkPhase,
   type WorkPlanLine,
   type WorkPlanNames,
@@ -30,9 +31,12 @@ export interface WorkRow {
   readonly afterId: string | null;
   /** PLAN-DATES-1: what it starts together with. */
   readonly withId?: string | null;
-  /** SHOP-PLAN-3: what a list on it names and what goes into it; present where
-   * the plan has such links. Only work that is not done stands here. */
+  /** SHOP-PLAN-3: what a list on it names, what goes into it, and what is done
+   * and whose time still counts; present where the plan has any of these. */
   readonly waits?: readonly WorkWaitRow[];
+  /** Hours that must pass after it, and within which what follows must start. */
+  readonly passes?: string | null;
+  readonly within?: string | null;
   readonly earliest: string | null;
   readonly fixed: string | null;
   readonly due: string | null;
@@ -78,6 +82,8 @@ export interface WorkWaitRow {
   readonly told: boolean;
   /** A quote that says itself that it goes into this work. */
   readonly quoteInto?: boolean;
+  /** Only for work that is done. */
+  readonly done?: WorkDone;
 }
 export interface WorkResourceRow {
   readonly recordId: string;
@@ -277,6 +283,8 @@ export interface Diary {
   readonly spans: ReadonlyMap<string, readonly BookedSpan[]>;
   readonly down: ReadonlySet<string>;
 }
+/** Now, in seconds, as today's hours are counted: in whole quarters. */
+const quarterNow = (now: number) => (Math.ceil(now / QUARTER) * QUARTER) / 1000;
 /** Every machine and person this work is done by, or may be. */
 const doneBy = (w: WorkRow): readonly (readonly [string, number])[] => [
   ...[...(w.resourceId ? [w.resourceId] : (w.of ?? []))].map(
@@ -394,10 +402,11 @@ export function placeWork(
         ? null
         : { id: w.withId, finished: facts.finished.has(w.withId) },
     ...(w.waits && {
-      waits: w.waits.map(({ id, quoteInto }) => ({
+      waits: w.waits.map(({ id, quoteInto, done }) => ({
         id,
-        finished: false,
+        finished: done !== undefined,
         ...(quoteInto && { quoteInto }),
+        ...(done && { done }),
       })),
     }),
     earliest: w.earliest,
@@ -408,6 +417,8 @@ export function placeWork(
     name: w.label,
     booked: booked.get(w.recordId) ?? [],
     ...(facts.timed && {
+      ...(w.passes != null && { pass: hoursToSeconds(w.passes) }),
+      ...(w.within != null && { within: hoursToSeconds(w.within) }),
       of: w.of ?? null,
       also: (w.also ?? []).map((p) => ({
         resourceId: p.resourceId,
@@ -428,6 +439,7 @@ export function placeWork(
       today,
       work: items,
       resources,
+      now: quarterNow(facts.now),
       ...(facts.timed && {
         midnights: [...horizon, workDayAfter(horizon.at(-1)!, 1)].map(
           (day) => axis.resolveBoundary(Date.parse(day + 'T00:00:00Z')) / 1000,
@@ -499,6 +511,10 @@ export function workPlanPage(
   const axis = new CivilCalendar(facts.zone);
   const clock = (second: number) =>
     new Date(axis.wallAt(second * 1000)).toISOString().slice(11, 16);
+  const momentOf = (second: number) => ({
+    day: new Date(axis.wallAt(second * 1000)).toISOString().slice(0, 10),
+    at: clock(second),
+  });
   /** How it begins. A cause that lies with work the reader may not read is only
    * "other work": no kind of cause, no day and no hour. */
   const beginning = (
@@ -593,7 +609,13 @@ export function workPlanPage(
             ...new Set([
               ...(waits ? [w.afterId!] : []),
               ...(w.waits ?? []).flatMap((x) =>
-                x.quoteInto && w.phase !== 'quoted' ? [] : [x.id],
+                x.done
+                  ? x.done.since + x.done.pass > facts.now / 1000
+                    ? [x.id]
+                    : []
+                  : x.quoteInto && w.phase !== 'quoted'
+                    ? []
+                    : [x.id],
               ),
             ]),
           ];
@@ -606,7 +628,35 @@ export function workPlanPage(
       : w.afterId!;
     const before =
       held.length && beforeId !== undefined ? rows.get(beforeId) : undefined;
+    const isDone =
+      beforeId !== undefined && held.includes(beforeId)
+        ? w.waits?.find((x) => x.id === beforeId)?.done
+        : undefined;
+    /** Only of work the reader may read, as `after` itself. */
+    const passes = (): Pick<NonNullable<WorkPlanLine['after']>, 'passes'> => {
+      const seconds = isDone?.pass ?? hoursToSeconds(before?.passes ?? null);
+      if (!seconds || (before && !before.visible)) return {};
+      const its = before && planned.get(before.recordId);
+      if (!isDone && !its) return {};
+      const from = isDone?.since ?? its!.places?.ends ?? quarterNow(facts.now);
+      return {
+        passes: {
+          seconds,
+          until: momentOf(from + seconds),
+          ...(isDone && { done: momentOf(isDone.since) }),
+          ...(its?.remaining === 0 && { unsure: true as const }),
+        },
+      };
+    };
     const hours = neededSeconds(w);
+    const tooLate = p?.tooLate
+      ?.filter((x) => toldOf(w, x.id))
+      .map(({ id: one, within, after }) => ({
+        recordId: one,
+        label: rows.get(one)?.label ?? names.get(one)!,
+        within,
+        after,
+      }));
     return {
       recordId: id,
       label: w.label,
@@ -635,14 +685,23 @@ export function workPlanPage(
       notPlanned,
       after: held.length
         ? {
-            recordId: before?.visible ? before.recordId : null,
-            label: before?.visible ? before.label : null,
+            recordId: isDone
+              ? beforeId!
+              : before?.visible
+                ? before.recordId
+                : null,
+            label: isDone
+              ? names.get(beforeId!)!
+              : before?.visible
+                ? before.label
+                : null,
             end: before?.visible
               ? (planned.get(before.recordId)?.end ?? null)
               : null,
             ...(before?.visible &&
               before.phase === 'quoted' &&
               w.phase === 'agreed' && { quoted: true as const }),
+            ...passes(),
           }
         : null,
       ...(w.waits && {
@@ -651,6 +710,7 @@ export function workPlanPage(
           other: held.some((one) => !toldOf(w, one)),
         },
       }),
+      ...(tooLate?.length && { tooLate }),
       ...(quotes.length && {
         quotes: namesOf(quotes.map((x) => x.id)),
       }),
@@ -1000,10 +1060,11 @@ export async function planAroundDiary(
       ),
       // SHOP-PLAN-3: nor is a quote that goes into it, where quotes are left out.
       ...facts.work.flatMap((w) =>
-        (w.waits ?? []).flatMap((x) => (x.quoteInto ? [x.id] : [])),
+        (w.waits ?? []).flatMap((x) => (x.quoteInto || x.done ? [x.id] : [])),
       ),
     ]),
-  ].filter((id) => !placesOf.has(id));
+    // Of another kind of work no name is asked for.
+  ].filter((id) => !placesOf.has(id) && !id.includes(' '));
   return workPlanPage(
     facts,
     frame,

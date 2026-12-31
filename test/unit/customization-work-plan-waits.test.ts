@@ -31,6 +31,7 @@ import {
 import { timelineBindingsProblem } from '../../packages/postgres-provider/src/timeline-admission.js';
 import {
   BAKED,
+  field,
   link,
   PAINTED,
   severalWaits,
@@ -124,11 +125,17 @@ test('each choice is made, read by the approver and taken off in the form', () =
   for (const [name, value, sentence, others] of [
     ['afterRowsRelationId', link(PAINTED.shop, 'lines_piece'), said1, said2],
     ['intoRelationId', link(PAINTED.shop, 'goes_into'), said2, said1],
+    [
+      'passHoursFieldId',
+      field(PAINTED.shop, 'hours_after_it'),
+      /What follows a Job starts only when the hours in “Hours after it” have passed after its end\. They are hours of the clock: nights and days off count.*shares a Station, shows the time of day/su,
+      /waits for every Job|Next within/u,
+    ],
   ] as const) {
     const plain = shop.live();
     assert.doesNotMatch(
       JSON.stringify(plain.revision),
-      /afterRows|intoRelation/u,
+      /afterRows|intoRelation|passing/u,
     );
     const [offer] = workPlanOffers(plain.authored);
     const form = workPlanForm(offer!);
@@ -193,8 +200,27 @@ test('each refusal names what to choose', () => {
     () => shop.draft({ afterRowsRelationId: into }),
     /Choose a listed field for the list of what it waits for/u,
   );
+  const within = { passWithinFieldId: field(PAINTED.shop, 'next_within') };
+  assert.throws(
+    () => shop.draft(within),
+    /Choose the hours that must pass after it first/u,
+  );
+  assert.throws(
+    () => shop.draft({ passHoursFieldId: field(PAINTED.shop, 'due') }),
+    /Choose a listed field for the hours that must pass after it/u,
+  );
+  const both = shop.draft({
+    ...within,
+    passHoursFieldId: field(PAINTED.shop, 'hours_after_it'),
+    passSinceFieldId: field(PAINTED.shop, 'dry_from'),
+  });
+  assert.deepEqual((both.body.sources[0] as { passing?: unknown }).passing, {
+    hoursFieldId: field(PAINTED.shop, 'hours_after_it'),
+    withinFieldId: field(PAINTED.shop, 'next_within'),
+    sinceFieldId: field(PAINTED.shop, 'dry_from'),
+  });
   // A type without a second link and without a list is offered neither.
-  const plain = workPlanOffers(applied(base, shop.chain.slice(0, -3)))[0]!;
+  const plain = workPlanOffers(applied(base, shop.chain.slice(0, -6)))[0]!;
   assert.deepEqual(plain.lists, []);
 });
 
@@ -262,5 +288,39 @@ test('the page names the one that decided, how many, and other work without a nu
       String,
     ),
     /No plan can be shown\. Open work waits for other work in more than 20,000 places/u,
+  );
+});
+
+test('the page says which time must pass, until when, and what starts too late', () => {
+  const passes = {
+    seconds: 57600,
+    until: { day: '2026-06-10', at: '07:00' },
+  };
+  const after = { recordId: 'r', label: 'Coat', end: '2026-06-09', passes };
+  assert.match(
+    shown({ after }),
+    /Coat<\/a> \(ends 2026-06-09\)<p>Then 16 h must pass, until Wed 2026-06-10 07:00<\/p>/u,
+  );
+  assert.match(
+    shown({
+      after: {
+        ...after,
+        end: null,
+        passes: { ...passes, done: { day: '2026-06-09', at: '15:00' } },
+      },
+    }),
+    /<p>Done Tue 2026-06-09 15:00, then 16 h must pass, until Wed 2026-06-10 07:00<\/p>/u,
+  );
+  assert.match(
+    shown({ after: { ...after, passes: { ...passes, unsure: true } } }),
+    /All its hours are used and it is not done, so nobody can tell from when 16 h must pass\. They are counted from now, until Wed/u,
+  );
+  assert.match(
+    shown({
+      tooLate: [
+        { recordId: 'r', label: 'Coat', within: 172800, after: 234000 },
+      ],
+    }),
+    /It must start within 48 h after <a href="\/\?r=r">Coat<\/a>, and starts 65 h after it/u,
   );
 });

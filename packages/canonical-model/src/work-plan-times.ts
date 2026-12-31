@@ -360,6 +360,18 @@ function progress(done: number, lengths: readonly number[]): number {
   return at;
 }
 
+/** The day (0 is today) of a moment; `midnights`: where each day begins, and
+ * where the last one ends. */
+export function dayIn(midnights: readonly number[], t: number): number {
+  let [low, high] = [0, midnights.length - 1];
+  while (low + 1 < high) {
+    const middle = (low + high) >> 1;
+    if (midnights[middle]! <= t) low = middle;
+    else high = middle;
+  }
+  return low;
+}
+
 export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
   let steps = 0;
   const count = () => {
@@ -367,16 +379,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     if (steps > most) throw new WorkPlanTooLarge();
   };
   const { midnights } = host;
-  /** The day (0 is today) of a moment. */
-  const dayAt = (t: number) => {
-    let [low, high] = [0, midnights.length - 1];
-    while (low + 1 < high) {
-      const middle = (low + high) >> 1;
-      if (midnights[middle]! <= t) low = middle;
-      else high = middle;
-    }
-    return low;
-  };
+  const dayAt = (t: number) => dayIn(midnights, t);
   let free = new Map(
     [...host.resources.values()].map((r) => [r.id, freeOf(r, dayAt, count)]),
   );

@@ -38,7 +38,7 @@ export const planPlaces = (source: PlannedWorkSource): readonly PlanPlace[] => [
 ];
 /** Whether the plan has to know the time of day of its work. */
 export const plansByTime = (source: PlannedWorkSource): boolean =>
-  !!(source.also ?? source.anyOf ?? source.whole);
+  !!(source.also ?? source.anyOf ?? source.whole ?? source.passing);
 
 /** Where a design only shows a date, prints it, lets a person type it, or hands
  * it on where a person reads that before the yes; as written and as served. */
@@ -166,6 +166,9 @@ export function workPlanFields(
       [source.startFieldId, day],
       [source.endFieldId, day],
       [whole?.fieldId, SAYS],
+      [source.passing?.hoursFieldId, hours],
+      [source.passing?.withinFieldId, hours],
+      [source.passing?.sinceFieldId, ['dateTimeFieldType']],
       ...(source.also ?? []).map((p) => [p.hoursFieldId, hours] as const),
     ] as const
   ).flatMap(([fieldId, kinds]) => (fieldId ? [{ fieldId, kinds }] : []));

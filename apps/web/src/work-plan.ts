@@ -368,6 +368,22 @@ export function workPlanBody(
     const row = plan.rows.find((r) => r.recordId === id);
     return row ? row.label : '–';
   };
+  /** SHOP-PLAN-3: the time that must pass after it. */
+  const moment = ({ day, at }: { day: string; at: string }) =>
+    h(`${said(day)} ${at}`);
+  const passing = (p: NonNullable<WorkPlanLine['after']>['passes']) =>
+    !p
+      ? ''
+      : p.unsure
+        ? `<p>All its hours are used and it is not done, so nobody can tell from when ${h(planHours(p.seconds))} must pass. They are counted from now, until ${moment(p.until)}</p>`
+        : `<p>${p.done ? `Done ${moment(p.done)}, then` : 'Then'} ${h(planHours(p.seconds))} must pass, until ${moment(p.until)}</p>`;
+  const startsLate = (l: WorkPlanLine) =>
+    (l.tooLate ?? [])
+      .map(
+        (x) =>
+          `<p><strong>It must start within ${h(planHours(x.within))} after <a href="${h(href(x.recordId))}">${h(x.label)}</a>, and starts ${h(planHours(x.after))} after it</strong></p>`,
+      )
+      .join('');
   /** SHOP-PLAN-3: beside the one that decided: how many, and that others are. */
   const others = ({ waits, quotes }: WorkPlanLine) =>
     (waits && waits.count > 1
@@ -387,7 +403,8 @@ export function workPlanBody(
           (line.after.end ? ` (ends ${h(line.after.end)})` : '') +
           (line.after.quoted
             ? '<p><strong>Not agreed yet</strong>: this work waits for a quote</p>'
-            : '')
+            : '') +
+          passing(line.after.passes)
         : 'Other work';
   const cell = (label: string, value: string) =>
     `<td data-label="${h(label)}">${value}</td>`;
@@ -472,6 +489,7 @@ export function workPlanBody(
               .map((s) => `<p>${s}</p>`)
               .join('') +
             held(l) +
+            startsLate(l) +
             wrote(l, 'start'),
         ) +
         cell(

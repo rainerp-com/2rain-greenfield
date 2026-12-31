@@ -505,6 +505,9 @@ const ADMITTED = new Set([
   'surfaces.list.columns.field',
   'surfaces.calendar.body.facts.fieldId',
   'surfaces.calendar.body.title.fieldId',
+  // SHOP-PLAN-3: a work plan reads the stored UTC instant from which the time
+  // after done work is counted; its binder asks for this type of field.
+  'surfaces.calendarResourceRows.body.sources.passing.sinceFieldId',
   'formulaRules.fieldAnchors',
   // G1: an engine role that reads an instant reads the logical value's stored
   // UTC instant (and checks its captured zone) through the engine-role

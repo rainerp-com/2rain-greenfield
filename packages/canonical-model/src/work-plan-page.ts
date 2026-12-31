@@ -13,6 +13,11 @@ export interface WorkPlanNames {
   /** Some may not be read: that there are any is all that is said. */
   readonly other: boolean;
 }
+/** A day and the time of it, such as `12:00`. */
+export interface WorkPlanMoment {
+  readonly day: string;
+  readonly at: string;
+}
 export interface WorkPlanLine {
   readonly recordId: string;
   readonly label: string;
@@ -34,11 +39,26 @@ export interface WorkPlanLine {
     readonly end: string | null;
     /** Only on agreed work that waits for a quote the reader may read. */
     readonly quoted?: true;
+    /** SHOP-PLAN-3: the time that must pass after it, and until when. */
+    readonly passes?: {
+      readonly seconds: number;
+      readonly until: WorkPlanMoment;
+      /** It is done, since then. */
+      readonly done?: WorkPlanMoment;
+      /** Its hours are used and it is not done: counted from now. */
+      readonly unsure?: true;
+    };
   } | null;
   /** SHOP-PLAN-3, only where the plan has such links: `after` is that of all it
    * waits for which lets it go last. How many of them the reader may read, and
    * whether there are others. */
   readonly waits?: { readonly count: number; readonly other: boolean };
+  /** It starts later after this work than that allows, both in seconds; only of
+   * work the reader may read. */
+  readonly tooLate?: readonly (WorkPlanName & {
+    readonly within: number;
+    readonly after: number;
+  })[];
   /** Quotes that go into this agreed work: a quote never holds it. */
   readonly quotes?: WorkPlanNames;
   /** PLAN-DATES-1: which day decided the start; only for work with a typed day

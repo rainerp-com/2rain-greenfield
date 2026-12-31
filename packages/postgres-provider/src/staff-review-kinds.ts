@@ -389,8 +389,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
-    // SHOP-PLAN-3: work that waits for several others.
-    addWorkPlan: ['afterRows', 'intoRelationId'],
+    // SHOP-PLAN-3: work that waits for several others, and for time to pass.
+    addWorkPlan: ['afterRows', 'intoRelationId', 'passing'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
     // EXPLAIN-1: a report over a source may open while “say what changed” waits.
     addReportRevision: [
@@ -754,7 +754,7 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'saveListView' &&
           (carries(one, 'fileLayout') || carries(one, 'fileOnce'))) ||
         (one.kind === 'addDocumentTemplateRevision' && carries(one, 'words')) ||
-        // SHOP-PLAN-3: work that waits for several others.
+        // SHOP-PLAN-3: work that waits for several others, and for time to pass.
         (one.kind === 'addWorkPlan' &&
           STAFF_PARTS_CLOSED.untilOwnReview.addWorkPlan!.some((part) =>
             carries(one, part),

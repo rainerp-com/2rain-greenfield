@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   planWork,
+  workDayAfter,
   type WorkAwaited,
   type WorkItem,
   type WorkResource,
@@ -216,4 +217,171 @@ test('many links on one another are asked once each', () => {
     result.planned.find((p) => p.id === id(59, 0))!.start,
     '2026-06-09',
   );
+});
+
+// Time that must pass: every piece has a time of day.
+const DAY = 24 * H;
+const midnights = Array.from({ length: 367 }, (_, n) => n * DAY);
+const byTheHour = (id: string, from = 8, until = 16): WorkResource => ({
+  id,
+  atOnce: 1,
+  down: false,
+  days: Array.from({ length: 366 }, (_, n) => {
+    const open = n % 7 < 5 ? (until - from) * H : 0;
+    const start = n * DAY + from * H;
+    return {
+      left: open,
+      open,
+      most: open,
+      opens: start,
+      free: open ? [{ from: start, until: start + open, places: 1 }] : [],
+    };
+  }),
+});
+const clocks = ['one', 'two', 'three', 'four'].map((id) => byTheHour(id));
+const timed = (items: readonly WorkItem[], now = 0) =>
+  planWork({
+    today: MONDAY,
+    work: items,
+    resources: clocks,
+    midnights,
+    now,
+  });
+const at = (day: number, hour: number, minute = 0) =>
+  day * DAY + hour * H + minute * 60;
+const clock = (t: number) =>
+  `${workDayAfter(MONDAY, Math.floor(t / DAY))} ${String(Math.floor((t % DAY) / H)).padStart(2, '0')}:${String(Math.floor((t % H) / 60)).padStart(2, '0')}`;
+const one = (result: ReturnType<typeof timed>, id: string) => {
+  const found = result.planned.find((p) => p.id === id);
+  assert.ok(found, id + ' is planned: ' + JSON.stringify(result.notPlanned));
+  return found;
+};
+const begins = (result: ReturnType<typeof timed>, id: string) =>
+  clock(one(result, id).places!.starts);
+
+test('what follows starts when the time has passed, and never before today’s rule', () => {
+  /** A coat that ends at this hour of its day, and the next one after it. */
+  const next = (
+    day: number,
+    end: number,
+    pass: number | null,
+    more: Partial<WorkItem> = {},
+    first: Partial<WorkItem> = {},
+  ) =>
+    timed([
+      work('coat', 'one', end - 8, {
+        earliest: workDayAfter(MONDAY, day),
+        ...(pass !== null && { pass: pass * H }),
+        ...first,
+      }),
+      work('next', 'two', 1, { after: open('coat'), ...more }),
+    ]);
+  // It ends Tuesday 9 at 15:00.
+  assert.equal(begins(next(1, 15, 16), 'next'), '2026-06-10 08:00');
+  assert.equal(begins(next(1, 15, 20), 'next'), '2026-06-10 11:00');
+  // Friday 12 at 15:00: over the days off, 65 hours later.
+  const over = next(4, 15, 16, {}, { within: 48 * H });
+  assert.equal(begins(over, 'next'), '2026-06-15 08:00');
+  assert.deepEqual(one(over, 'next').tooLate, [
+    { id: 'coat', within: 48 * H, after: 65 * H },
+  ]);
+  assert.equal(
+    one(next(4, 15, 16, {}, { within: 65 * H }), 'next').tooLate,
+    undefined,
+  );
+  // Monday 10:00: none, no hours and two hours are the next day elsewhere,
+  // and the very moment on the same machine.
+  for (const pass of [null, 0, 2]) {
+    assert.equal(begins(next(0, 10, pass), 'next'), '2026-06-09 08:00');
+    assert.equal(
+      begins(next(0, 10, pass, { resourceId: 'one' }), 'next'),
+      pass === 2 ? '2026-06-08 12:00' : '2026-06-08 10:00',
+    );
+  }
+});
+
+test('done work holds what follows by the time alone, at every reading', () => {
+  const done = (since: number, pass: number, within: number | null = null) => ({
+    id: 'coat',
+    finished: true,
+    done: {
+      since,
+      pass: pass * H,
+      within: within === null ? null : within * H,
+    },
+  });
+  const next = (after: ReturnType<typeof done>, more: Partial<WorkItem> = {}) =>
+    timed([work('next', 'two', 1, { after, ...more })]);
+  // Done Wednesday 10 at 09:30, 24 hours: Thursday 09:30, not a day later.
+  assert.equal(
+    begins(next(done(at(2, 9, 30), 24)), 'next'),
+    '2026-06-11 09:30',
+  );
+  // The same said in the list; the last of several decides.
+  const several = timed([
+    work('leg', 'one', 1),
+    work('next', 'two', 1, {
+      waits: [open('leg'), done(at(2, 9, 30), 24), done(at(2, 9, 30), 24)],
+    }),
+  ]);
+  assert.equal(begins(several, 'next'), '2026-06-11 09:30');
+  assert.deepEqual(one(several, 'next').last, ['coat']);
+  // Long over: it holds nothing, but what must start within has a mark.
+  const late = next(done(-at(9, 0), 24, 48));
+  assert.equal(begins(late, 'next'), '2026-06-08 08:00');
+  assert.deepEqual(one(late, 'next').tooLate, [
+    { id: 'coat', within: 48 * H, after: at(9, 0) + at(0, 8) },
+  ]);
+  // Started work waits for nobody.
+  assert.equal(
+    begins(next(done(at(2, 9, 30), 24), { phase: 'started' }), 'next'),
+    '2026-06-08 08:00',
+  );
+});
+
+test('with all its hours used and not done, the time counts from now', () => {
+  const used = timed(
+    [
+      work('coat', 'one', 4, { done: 4 * H, pass: 16 * H, within: 1 }),
+      work('next', 'two', 1, { after: open('coat') }),
+    ],
+    at(0, 13, 15),
+  );
+  assert.equal(one(used, 'coat').remaining, 0);
+  assert.equal(begins(used, 'next'), '2026-06-09 08:00');
+  const longer = timed(
+    [
+      work('coat', 'one', 4, { done: 4 * H, pass: 21 * H }),
+      work('next', 'two', 1, { after: open('coat') }),
+    ],
+    at(0, 13, 15),
+  );
+  assert.equal(begins(longer, 'next'), '2026-06-09 10:15');
+  // Nobody knows when it ended, so nothing is called too late.
+  assert.equal(one(used, 'next').tooLate, undefined);
+});
+
+test('a booking stands: booked too early is told by the moment where a time is set', () => {
+  const booked = (from: number, pass: number | null) =>
+    timed([
+      work('coat', 'one', 2, { ...(pass !== null && { pass: pass * H }) }),
+      work('next', 'two', 1, {
+        after: open('coat'),
+        waits: [],
+        booked: [
+          { at: Math.floor(from / DAY), seconds: H, from, resourceId: 'two' },
+        ],
+      }),
+    ]);
+  const marked = (from: number, pass: number | null) =>
+    one(booked(from, pass), 'next').marks.includes('bookedTooEarly');
+  // The coat ends Monday 10:00. With three hours it may begin at 13:00.
+  assert.equal(marked(at(0, 12), 3), true);
+  assert.equal(marked(at(0, 13), 3), false);
+  assert.equal(begins(booked(at(0, 12), 3), 'next'), '2026-06-08 12:00');
+  // Without a time the days are compared, as ever.
+  assert.equal(marked(at(0, 13), null), true);
+  assert.equal(marked(at(1, 8), null), false);
+  // Too early by 20 hours the next day.
+  assert.equal(marked(at(1, 8), 24), true);
 });

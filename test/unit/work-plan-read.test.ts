@@ -759,3 +759,96 @@ test('a hidden piece is only “other work”: no name, no number, no mark; the 
   const plain = await waiting(undefined, {}, { afterId: 'rail' });
   assert.ok(!('waits' in plain));
 });
+
+test('hours that must pass are hours of the clock, over the night it changes', async () => {
+  // New York, a machine that is open all day; the clocks go back on 1 November.
+  const day = { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '24:00' };
+  const page = async (more: Partial<WorkRow>, seen = true) => {
+    const result = await planAroundDiary(
+      facts(
+        [
+          // 22:00 in New York.
+          row('coat', '14', {
+            resourceId: 'one',
+            passes: '12',
+            within: '1',
+            visible: seen,
+          }),
+          row('next', '1', {
+            resourceId: 'two',
+            afterId: 'coat',
+            waits: [],
+            ...more,
+          }),
+        ],
+        {
+          zone: 'America/New_York',
+          now: at('2026-10-31T12:00:00Z'),
+          calendar: day,
+          timed: true,
+          resources: ['one', 'two'].map((recordId) => ({
+            recordId,
+            label: recordId,
+            atOnce: null,
+            hours: null,
+          })),
+        },
+      ),
+      () => Promise.resolve({ spans: [], down: [], cursor: null, named: true }),
+      () => Promise.resolve(new Map([['gone', 'Gone']])),
+    );
+    assert.ok(typeof result !== 'string');
+    return result.lines;
+  };
+  const [coat, next] = await page({});
+  assert.deepEqual([coat!.end, coat!.places!.endsAt], ['2026-10-31', '22:00']);
+  assert.deepEqual(
+    [next!.start, next!.places!.startsAt],
+    ['2026-11-01', '09:00'],
+  );
+  assert.deepEqual(next!.after!.passes, {
+    seconds: 12 * H,
+    until: { day: '2026-11-01', at: '09:00' },
+  });
+  assert.equal(next!.tooLate![0]!.after, 12 * H);
+  const [unseen] = await page({}, false);
+  assert.equal(unseen!.places!.startsAt, '09:00');
+  assert.deepEqual(unseen!.after, { recordId: null, label: null, end: null });
+  assert.equal(unseen!.tooLate, undefined);
+  // Done work is named with the moment, as long as its time runs.
+  const done = (since: string) => ({
+    afterId: null,
+    waits: [
+      {
+        id: 'gone',
+        told: true,
+        done: { since: at(since) / 1000, pass: 12 * H, within: 24 * H },
+      },
+    ],
+  });
+  const [, held] = await page(done('2026-11-01T02:00:00Z'));
+  assert.equal(held!.places!.startsAt, '09:00');
+  assert.deepEqual(held!.after, {
+    recordId: 'gone',
+    label: 'Gone',
+    end: null,
+    passes: {
+      seconds: 12 * H,
+      until: { day: '2026-11-01', at: '09:00' },
+      done: { day: '2026-10-31', at: '22:00' },
+    },
+  });
+  assert.deepEqual(held!.waits, { count: 1, other: false });
+  const [, over] = await page(done('2026-10-29T02:00:00Z'));
+  assert.equal(over!.after, null);
+  assert.deepEqual(over!.tooLate, [
+    { recordId: 'gone', label: 'Gone', within: 24 * H, after: 58 * H },
+  ]);
+  // Of one this reader may not read there is no name, no figure and no mark.
+  const unread = done('2026-10-29T02:00:00Z').waits.map((one) => ({
+    ...one,
+    told: false,
+  }));
+  const [, hidden] = await page({ afterId: null, waits: unread });
+  assert.equal(hidden!.tooLate, undefined);
+});

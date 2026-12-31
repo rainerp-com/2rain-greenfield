@@ -89,6 +89,11 @@ export const WorkPlanDraft = z.strictObject({
    * it waits for; and the link that says what this work goes into. */
   afterRowsRelationId: optional,
   intoRelationId: optional,
+  /** Hours that must pass after it; within how many what follows must start;
+   * and the date and time both count from once it is done. */
+  passHoursFieldId: optional,
+  passWithinFieldId: optional,
+  passSinceFieldId: optional,
   earliestFieldId: optional,
   fixedFieldId: optional,
   dueFieldId: optional,
@@ -134,6 +139,8 @@ export const WORK_PLAN_REFUSALS = {
   field: 'Choose a listed field for {what}.',
   links:
     'Choose two different links: one for what it waits for, one for what it starts together with.',
+  passing:
+    'Choose the hours that must pass after it first: the hours within which what follows must start, and the date and time they count from, belong to it.',
   into: 'Choose another link for what it goes into: this one already says what it waits for or starts together with.',
   stages:
     'Give each stage one meaning at most, with at least one stage that means done and one that means agreed or started.',
@@ -193,6 +200,8 @@ export interface WorkPlanOffer {
   /** Number fields that can say how many hours. */
   readonly hours: readonly Choice[];
   readonly dates: readonly Choice[];
+  /** Dates with a time. */
+  readonly moments: readonly Choice[];
   /** SHOP-PLAN-2: dates the plan may write, for nothing else uses them. */
   readonly written: readonly Choice[];
   /** What a record of it can say: a yes/no, or one option of a choice. */
@@ -409,6 +418,7 @@ export function workPlanOffers(
         })),
         hours,
         dates,
+        moments: fieldsOf(source, entityId, ['dateTimeFieldType'], reads),
         written: dates.filter((d) => !held!.has(d.id)),
         says: saysOf(source, entityId, reads),
         numbers: fieldsOf(source, entityId, ['integerFieldType'], reads),
@@ -453,6 +463,15 @@ export function workPlanChoices(body: TimelineBody) {
       WORK_PLAN_OPTIONS.flatMap((key) => (s[key] ? [[key, s[key]]] : [])),
     ),
     ...(s.afterRows && { afterRowsRelationId: s.afterRows.afterRelationId }),
+    ...(s.passing && {
+      passHoursFieldId: s.passing.hoursFieldId,
+      ...(s.passing.withinFieldId && {
+        passWithinFieldId: s.passing.withinFieldId,
+      }),
+      ...(s.passing.sinceFieldId && {
+        passSinceFieldId: s.passing.sinceFieldId,
+      }),
+    }),
     ...(s.anyOf && { anyOf: saysId(s.anyOf) }),
     ...(s.also && {
       also: s.also.map((p) => ({
@@ -542,6 +561,34 @@ function bodyFor(
       subject: draft.afterRowsRelationId,
       words: { what: 'the list of what it waits for' },
     };
+  const passing: Record<string, string> = {};
+  for (const [key, value, choices, what] of [
+    [
+      'hoursFieldId',
+      draft.passHoursFieldId,
+      offer.hours,
+      'the hours that must pass after it',
+    ],
+    [
+      'withinFieldId',
+      draft.passWithinFieldId,
+      offer.hours,
+      'the hours within which what follows must start',
+    ],
+    [
+      'sinceFieldId',
+      draft.passSinceFieldId,
+      offer.moments,
+      'the date and time its hours count from',
+    ],
+  ] as const) {
+    if (!value) continue;
+    if (!choices.some((c) => c.id === value))
+      return { cause: 'field', subject: value, words: { what } };
+    passing[key] = value;
+  }
+  if (Object.keys(passing).length && !passing.hoursFieldId)
+    return { cause: 'passing', subject: offer.entityId };
   const written = [chosen.startFieldId, chosen.endFieldId].filter(
     (fieldId) => fieldId !== undefined,
   );
@@ -634,6 +681,7 @@ function bodyFor(
         windowQueryId: link.windowQueryId,
         ...chosen,
         ...(list && { afterRows: list.rows }),
+        ...(passing.hoursFieldId && { passing }),
         ...(anyOf && { anyOf }),
         ...(also.length && { also }),
         ...(clockedBy && { clockedBy }),
@@ -868,6 +916,8 @@ export function workPlanSentences(
       active(op) &&
       (op.timeClock as Row | undefined)?.entityId === body.entityId,
   );
+  const byTheHour = (entityId: string) =>
+    `So this plan, and every plan that shares a ${labelOf(source, entityId)}${s.also ? ' or another machine or person of it' : ''}, shows the time of day of each piece of work.`;
   const order = [
     'started work',
     ...(s.stages.quoted.length ? ['agreed before quoted'] : []),
@@ -967,6 +1017,21 @@ export function workPlanSentences(
           `Whatever is named twice counts once; what is done or archived holds nothing; one that is neither done nor in the plan stops the ${Owner}, and the page names it.`,
         ]
       : []),
+    ...(s.passing
+      ? [
+          `What follows a ${Owner} starts only when the hours in ${name(s.passing.hoursFieldId)} have passed after its end. They are hours of the clock: nights and days off count, nobody works in them, and empty means none. They go on once it is done, from ${
+            s.passing.sinceFieldId
+              ? `${name(s.passing.sinceFieldId)}, else, where that is empty, from the moment it was moved to done`
+              : 'the moment it was moved to done'
+          }. Where all its hours are used and it is not done, they count from now, and the page says so.`,
+          ...(s.passing.withinFieldId
+            ? [
+                `Where what follows starts later than the hours in ${name(s.passing.withinFieldId)} after its end, the page marks it; the plan moves nothing to avoid that.`,
+              ]
+            : []),
+        ]
+      : []),
+    ...(s.passing ? [byTheHour(s.resourceEntityId)] : []),
     ...(s.withRelationId
       ? [
           `Work with a ${link(s.withRelationId, Owner)} starts at the same moment as that ${Owner}, each on its own ${Resource}: where one of them has no free hours, both wait, and the page says for which one. They take the turn of whichever comes first. Work that has started or is done holds nobody, a booking is not moved, and a quote never holds agreed work.`,

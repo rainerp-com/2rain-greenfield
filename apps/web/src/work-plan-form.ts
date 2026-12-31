@@ -127,6 +127,31 @@ export function workPlanForm(offer: WorkPlanOffer): string {
         )
       : '',
     optional('intoRelationId', 'What it goes into', offer.waits),
+    offer.hours.length
+      ? select(
+          'passHoursFieldId',
+          'Hours that must pass after it',
+          offer.hours,
+          was?.passHoursFieldId,
+          'None',
+        ) +
+        select(
+          'passWithinFieldId',
+          'Hours within which what follows must start',
+          offer.hours,
+          was?.passWithinFieldId,
+          'None',
+        )
+      : '',
+    offer.moments.length
+      ? select(
+          'passSinceFieldId',
+          'Once it is done, its hours count from',
+          offer.moments,
+          was?.passSinceFieldId,
+          'The moment it was moved to done',
+        )
+      : '',
   ].join('');
   const more = several
     ? `<details><summary>More: waiting and places</summary>${several}</details>`
@@ -262,6 +287,9 @@ export function workPlanSubmission(
     neededFieldId: form.neededFieldId ?? '',
     ...Object.fromEntries(WORK_PLAN_OPTIONS.map((k) => [k, form[k] ?? ''])),
     afterRowsRelationId: form.afterRowsRelationId ?? '',
+    passHoursFieldId: form.passHoursFieldId ?? '',
+    passWithinFieldId: form.passWithinFieldId ?? '',
+    passSinceFieldId: form.passSinceFieldId ?? '',
     anyOf: form.anyOf ?? '',
     whole: form.whole ?? '',
     clockedBy: (form.clockedBy ?? '') as '' | 'also' | 'all',

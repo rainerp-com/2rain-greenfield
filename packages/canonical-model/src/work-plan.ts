@@ -7,6 +7,7 @@
  * arrives in. Hours are whole seconds, so no hour is lost to rounding.
  */
 import {
+  dayIn,
   timedPlacer,
   type TimedHost,
   type WorkClockedBy,
@@ -29,6 +30,15 @@ export interface WorkAwaited {
   /** SHOP-PLAN-3: a quote that says itself that it goes into this work. It
    * never holds agreed work. */
   readonly quoteInto?: boolean;
+  /** Only for work that is done, and still holds others by the time alone. */
+  readonly done?: WorkDone;
+}
+/** SHOP-PLAN-3: since when work is done, on the clock of `WorkDayRoom.free`,
+ * and its two times, in seconds. */
+export interface WorkDone {
+  readonly since: number;
+  readonly pass: number;
+  readonly within: number | null;
 }
 export interface WorkItem {
   readonly id: string;
@@ -63,6 +73,10 @@ export interface WorkItem {
     /** SHOP-PLAN-2: of which machine or person; absent: its first one. */
     readonly resourceId?: string;
   }[];
+  /** SHOP-PLAN-3, only in a plan with times: seconds that must pass after it,
+   * and within which what follows must start. Nobody's hours are used. */
+  readonly pass?: number | null;
+  readonly within?: number | null;
   /** SHOP-PLAN-2: where nobody is chosen, those of whom the plan chooses. */
   readonly of?: readonly string[] | null;
   /** What it needs beside its first machine or person, all at once. */
@@ -224,6 +238,12 @@ export interface PlannedWork {
    * lets it go last, and that which ends only after its own booking. */
   readonly last?: readonly string[];
   readonly tooEarly?: readonly string[];
+  /** And that after which it starts later than it must, both in seconds. */
+  readonly tooLate?: readonly {
+    readonly id: string;
+    readonly within: number;
+    readonly after: number;
+  }[];
 }
 export interface WorkPlan {
   readonly planned: readonly PlannedWork[];
@@ -294,6 +314,18 @@ function workLinks(
     }),
   );
   const awaited = (w: WorkItem) => waits.get(w.id)!;
+  /** SHOP-PLAN-3: done work whose own time still counts for this. */
+  const passed = (w: WorkItem) =>
+    w.phase === 'started'
+      ? []
+      : [
+          ...new Map(
+            [...(w.after ? [w.after] : []), ...(w.waits ?? [])].flatMap(
+              ({ id, finished, done }) =>
+                finished && done ? [[id, done] as const] : [],
+            ),
+          ),
+        ].sort(([a], [b]) => (a < b ? -1 : 1));
   /** Every piece of work to its group; work alone is a group of one. */
   const groupOf = new Map(work.map((w) => [w.id, [w.id]]));
   const begun = new Map<string, string[]>();
@@ -383,7 +415,7 @@ function workLinks(
     }
   }
   for (const id of itself) if (!circles.has(id)) circles.set(id, [id]);
-  return { awaited, groupOf, begun, leads, outside, circles };
+  return { awaited, passed, groupOf, begun, leads, outside, circles };
 }
 
 /** Takes these stretches out of the free ones, one place of each. */
@@ -440,6 +472,9 @@ export function planWork(input: {
   readonly midnights?: readonly number[];
   /** Steps that planner may take before it throws `WorkPlanTooLarge`. */
   readonly most?: number;
+  /** SHOP-PLAN-3: now, as the hours of today are counted. The time after work
+   * with no hours left that is not done begins here. */
+  readonly now?: number;
 }): WorkPlan {
   const { today } = input;
   const resources = new Map(input.resources.map((r) => [r.id, r]));
@@ -465,7 +500,7 @@ export function planWork(input: {
     if (!refused.has(id)) refused.set(id, of ? { reason, of } : { reason });
   };
   const links = workLinks(input.work, items);
-  const { awaited, groupOf } = links;
+  const { awaited, passed, groupOf } = links;
   /** Whether any work needs a time of day; without it no such state is kept. */
   const timed =
     links.leads.size > 0 ||
@@ -504,6 +539,31 @@ export function planWork(input: {
       if (w.phase !== 'quoted' && w.booked?.length && !refused.has(w.id))
         placer.holdBooked(w);
 
+  const moment = (t: number): Moment => ({
+    at: dayIn(input.midnights!, t),
+    second: t,
+  });
+  /** When it ended, as far as the plan knows; with no hours left, now. */
+  const endOf = (w: WorkItem) =>
+    planned.get(w.id)!.remaining === 0
+      ? (input.now ?? input.midnights![0]!)
+      : endsAt.get(w.id)!;
+  /** SHOP-PLAN-3: until when nothing may follow this work; null: no time. */
+  const passes = (w: WorkItem) =>
+    input.midnights && w.pass ? endOf(w) + w.pass : null;
+  /** All this waits for, with the moment `resource` may go on after each. */
+  const viasOf = (w: WorkItem, resource: string) => [
+    ...awaited(w).map((id) => ({
+      id,
+      go: freeAfter(id, resource),
+      until: passes(items.get(id)!),
+    })),
+    ...passed(w).map(([id, done]) => ({
+      id,
+      go: moment(done.since + done.pass),
+      until: done.pass ? done.since + done.pass : null,
+    })),
+  ];
   /** When `resource` may go on after `id`: the first day (0 is today), and the
    * second of it where that is known. */
   const ready = new Map<string, Moment>();
@@ -515,15 +575,18 @@ export function planWork(input: {
     const w = items.get(id)!;
     const same =
       before.resourceId === resource && resources.get(resource)!.atOnce === 1;
-    const result =
+    const rule =
       before.remaining === 0
         ? // Nothing is left to do: it holds others only by what it waits for.
-          awaited(w)
-            .map((via) => freeAfter(via, resource))
+          viasOf(w, resource)
+            .map((via) => via.go)
             .reduce(latest, { at: from(w), second: -Infinity })
         : same
           ? { at: lastDay.get(id)!, second: endsAt.get(id) ?? -Infinity }
           : { at: lastDay.get(id)! + 1, second: -Infinity };
+    // SHOP-PLAN-3: a longer time never gives an earlier start than the rule.
+    const until = passes(w);
+    const result = until === null ? rule : latest(rule, moment(until));
     ready.set(key, result);
     return result;
   };
@@ -548,7 +611,7 @@ export function planWork(input: {
   /** The moment work begins, for the quotes that are to start with it. */
   const beginsAt = new Map<string, Moment>();
   /** What decided each start; the plan says it only where it was asked for. */
-  const starts = new Map<string, WorkStart>();
+  const startsBecause = new Map<string, WorkStart>();
   const dayKey = (resource: string, at: number) => `${resource} ${String(at)}`;
   const gapsOf = (resource: WorkResource, at: number): readonly WorkGap[] => {
     const day = resource.days[at]!;
@@ -571,10 +634,7 @@ export function planWork(input: {
   function beginning(w: WorkItem) {
     const own = from(w);
     // Where the plan chooses, nobody knows yet that it is the same machine.
-    const vias = awaited(w).map((id) => ({
-      id,
-      go: freeAfter(id, w.resourceId ?? ''),
-    }));
+    const vias = viasOf(w, w.resourceId ?? '');
     const top = vias
       .map((v) => v.go)
       .reduce(latest, { at: 0, second: -Infinity });
@@ -647,7 +707,29 @@ export function planWork(input: {
     const tooEarly =
       promised === null
         ? []
-        : b.vias.filter((v) => promised < v.go.at).map((v) => v.id);
+        : b.vias
+            .filter((v) =>
+              // Where a time is set the moments are compared, not the days.
+              v.until === null || !timed?.places
+                ? promised < v.go.at
+                : timed.places.starts < v.until,
+            )
+            .map((v) => v.id);
+    const starts = timed?.places?.starts;
+    const tooLate =
+      starts === undefined
+        ? []
+        : [
+            ...awaited(w).flatMap((id) => {
+              const via = items.get(id)!;
+              return via.within != null && planned.get(id)!.remaining > 0
+                ? [{ id, within: via.within, after: starts - endOf(via) }]
+                : [];
+            }),
+            ...passed(w).flatMap(([id, { since, within }]) =>
+              within === null ? [] : [{ id, within, after: starts - since }],
+            ),
+          ].filter((x) => x.after > x.within);
     if (tooEarly.length) marks.push('bookedTooEarly');
     if (timed?.places?.missing.length || timed?.places?.short)
       marks.push('bookedAlone');
@@ -702,7 +784,7 @@ export function planWork(input: {
           ? behind()
           : [],
     };
-    starts.set(w.id, begins);
+    startsBecause.set(w.id, begins);
     lastDay.set(w.id, last);
     if (timed)
       for (const one of [
@@ -751,6 +833,7 @@ export function planWork(input: {
       }),
       ...(timed?.places && { places: timed.places }),
       ...(w.waits && { last: b.last, tooEarly }),
+      ...(tooLate.length && { tooLate }),
     });
   }
 
@@ -1255,7 +1338,7 @@ export function planWork(input: {
     });
     planned.set(id, {
       ...p,
-      begins: starts.get(id)!,
+      begins: startsBecause.get(id)!,
       together: {
         ...(p.together ?? {
           begun: [],
