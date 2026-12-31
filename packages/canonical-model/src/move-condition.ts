@@ -82,6 +82,11 @@ export const RECORD_FACT_OPERATION_READER = 190;
 /** FORM-GAPS-1: a text one action asks for. Provisional: renumbered at merge. */
 export const GIVEN_TEXT_OPERATION_READER = 202;
 
+/** CHANGE-ACT: a value of any kind, or a link, that an action asks for itself. A
+ * lower runtime would refuse the catalogue as malformed, or drop the link.
+ * Provisional: renumbered at merge. */
+export const ASKED_VALUE_OPERATION_READER = 421;
+
 /** JOB-RIGHT-1: what was taken from stock is back, or billed. */
 export const PARTS_SETTLED_OPERATION_READER = 218;
 /** CREDIT-LIMIT-2: a move stops at the customer's credit limit. Provisional:
@@ -110,6 +115,35 @@ export const NO_OTHER_OPERATION_READER = 289;
 
 /** OUTSIDE-1-A4: words a person agrees to. Provisional: renumbered at merge. */
 export const WORDS_AGREED_OPERATION_READER = 413;
+
+/** CHANGE-ACT: whether the action itself asks for what it wants filled in: then
+ * it comes with the press, and nobody has to write it on the record before. */
+export const asksField = (
+  transition: unknown,
+  condition: MoveConditionDefinition,
+): boolean =>
+  condition.kind === 'textGiven' &&
+  (condition.asks === true ||
+    [transition, (transition as Json).approval].some((holder) =>
+      rows(holder, 'argumentFields').some(
+        (one) => target(one) === condition.fieldId,
+      ),
+    ));
+
+/** CHANGE-ACT: of what a compiled action asks for, what has to be filled in
+ * whatever the record: the fields and links whose box is a must. */
+export const mustFillOf = (effect: unknown): ReadonlySet<string> =>
+  new Set(
+    (rows(effect, 'conditions') as unknown as CompiledMoveCondition[]).flatMap(
+      (one) =>
+        one.kind === 'textGiven' &&
+        one.asked &&
+        one.otherwise === 'refuse' &&
+        !one.askedWhen
+          ? [one.fieldId]
+          : [],
+    ),
+  );
 
 const conditionsOf = (transition: Json) =>
   rows(transition, 'conditions') as unknown as MoveConditionDefinition[];
@@ -198,6 +232,31 @@ export const declaresGivenText = (revision: unknown): boolean =>
         conditionsOf(t).some((c) => c.kind === 'textGiven'),
       ),
   );
+
+/** CHANGE-ACT: does any move ask for what it wants filled in itself, or for
+ * something that is no text and no number? */
+export const declaresAskedValue = (revision: unknown): boolean => {
+  const plain = new Set(
+    rows(revision, 'fields').flatMap((field) =>
+      ['textFieldType', 'integerFieldType', 'exactDecimalFieldType'].includes(
+        String((field.fieldType as Json | undefined)?.kind),
+      )
+        ? [String(field.fieldId)]
+        : [],
+    ),
+  );
+  return rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some(
+          (c) =>
+            c.kind === 'textGiven' &&
+            (asksField(t, c) || !plain.has(c.fieldId)),
+        ),
+      ),
+  );
+};
 
 /** OUTSIDE-1-A4: does any move ask a person to agree to words? */
 export const declaresWordsAgreed = (revision: unknown): boolean =>
@@ -463,6 +522,8 @@ export function compiledMoveConditions(
       c as never,
     );
     if (!compiled) return [];
+    if (compiled.kind === 'textGiven' && asksField(transition, c))
+      Object.assign(compiled, { asked: true });
     if (!c.askedWhen)
       return [
         ('stays' in c && c.stays
@@ -750,6 +811,9 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** FORM-GAPS-1: the text this action asks for is not written yet. */
   textGiven: (subject: string, field: string) =>
     `“${field}” on ${subject} is empty. Write it there first.`,
+  /** CHANGE-ACT: the box of the action itself. */
+  valueAsked: (subject: string, field: string) =>
+    `“${field}” of ${subject} has to be filled in. Fill it in with this action.`,
   /** OUTSIDE-1-A4: nobody agreed to these words yet. It says the same to a
    * person, a workflow, the clock, the assistant and a press on many records:
    * only the page of the record asks. */

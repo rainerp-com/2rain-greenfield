@@ -8,6 +8,7 @@
  * action leaves has to be one in which the record can be edited.
  */
 import { guardRefusesState } from './document-posting.js';
+import { asksField } from './move-condition.js';
 import { active, rows, stateFieldIdOf, target } from './record-fact.js';
 
 const NOT_EDITABLE =
@@ -53,7 +54,9 @@ export function givenTextProblem(
   for (const machine of rows(revision, 'stateMachines').filter(active))
     for (const move of rows(machine, 'transitions'))
       if (
-        rows(move, 'conditions').some((c) => c.kind === 'textGiven') &&
+        rows(move, 'conditions').some(
+          (c) => c.kind === 'textGiven' && !asksField(move, c as never),
+        ) &&
         !writableIn(revision, target(machine.entity), target(move.fromState))
       )
         return { subject: String(move.transitionId), rule: NOT_EDITABLE };

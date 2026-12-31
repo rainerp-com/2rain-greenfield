@@ -147,7 +147,11 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
-import { lifecycleActionSentence } from './lifecycle-action.js';
+import {
+  actionAskingSentence,
+  askingOf,
+  lifecycleActionSentence,
+} from './lifecycle-action.js';
 import {
   slotLossesSentence,
   slotLossesStopped,
@@ -5590,11 +5594,19 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
  * instead of getting its own: who may press it is named authority. An action
  * with neither reads as it always did. */
 function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
-  const known = new Set(
+  const known = new Map(
     (from.stateMachines ?? []).flatMap((machine) =>
-      (machine.transitions as Json[]).map((t) => String(t.transitionId)),
+      (machine.transitions as Json[]).map(
+        (t) => [String(t.transitionId), t] as const,
+      ),
     ),
   );
+  const links = relationLabels(to);
+  const nameOf = (id: string) =>
+    String(
+      [...to.fields, ...from.fields].find((field) => field.fieldId === id)
+        ?.label ?? links(id),
+    );
   return (to.stateMachines ?? []).flatMap((machine) => {
     if (machine.lifecycle === 'retired') return [];
     const entity = String((machine.entity as Json).targetId);
@@ -5606,7 +5618,26 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
       );
     return (machine.transitions as Json[]).flatMap((t) => {
       const id = String(t.transitionId);
-      if (known.has(id) || t.approval) return [];
+      const was = known.get(id);
+      // CHANGE-ACT: an action that is there asks for something else.
+      if (was) {
+        const said = actionAskingSentence(
+          String(
+            to.entities.find((one) => one.entityId === entity)?.label ?? entity,
+          ),
+          String(t.label),
+          nameOf,
+          askingOf(was),
+          askingOf(t),
+          Boolean(was.approval && t.approval),
+        );
+        // An approval that comes, goes or asks for values says it itself.
+        return said && Boolean(was.approval) === Boolean(t.approval)
+          ? [said]
+          : [];
+      }
+      if (t.approval) return [];
+      const asking = askingOf(t);
       const right = String((t.permission as Json | undefined)?.targetId);
       const shares = (to.operations ?? []).some(
         (op) =>
@@ -5616,7 +5647,7 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
             entity &&
           (op.permission as Json | undefined)?.targetId === right,
       );
-      if (!t.argumentFields && !shares) return [];
+      if (!asking.asks.length && !shares) return [];
       return [
         lifecycleActionSentence(
           {
@@ -5624,18 +5655,13 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
               to.entities.find((one) => one.entityId === entity)?.label ??
                 entity,
             ),
-            fields: to.fields.map((field) => ({
-              id: String(field.fieldId),
-              label: String(field.label),
-            })),
+            fields: asking.asks.map((id) => ({ id, label: nameOf(id) })),
           },
           {
             label: String(t.label),
             from: stateLabel(t.fromState),
             to: stateLabel(t.toState),
-            asks: ((t.argumentFields ?? []) as Json[]).map((field) =>
-              String(field.targetId),
-            ),
+            ...asking,
             ...(shares ? { right } : {}),
           },
         ),

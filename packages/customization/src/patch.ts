@@ -386,6 +386,8 @@ const extendLifecycle = z
           cancels: z.literal(true).optional(),
           /** LOST-UNIT-1B: fields of the record the person fills in for it. */
           asks: z.array(canonicalId).min(1).max(8).optional(),
+          /** CHANGE-ACT: of these, what has to be filled in. */
+          mustFill: z.array(canonicalId).min(1).max(8).optional(),
           /** LOST-UNIT-1B: the right it asks, one the record type has already;
            * absent, it gets one of its own, as every action does. */
           right: canonicalId.optional(),
@@ -399,6 +401,23 @@ const extendLifecycle = z
      */
     meanings: z
       .array(z.strictObject({ action: label, cancels: z.boolean() }))
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
+      .optional(),
+    /**
+     * CHANGE-ACT: all that an existing action, by its label, asks for from
+     * today: fields and links of its record, and which of them have to be
+     * filled in. What is not named is asked for no more; what was filled in
+     * stays on the records.
+     */
+    asking: z
+      .array(
+        z.strictObject({
+          action: label,
+          asks: z.array(canonicalId).max(8),
+          mustFill: z.array(canonicalId).min(1).max(8).optional(),
+        }),
+      )
       .min(1)
       .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
       .optional(),
@@ -498,12 +517,13 @@ const extendLifecycle = z
       value.states.length +
         value.transitions.length +
         (value.meanings?.length ?? 0) +
+        (value.asking?.length ?? 0) +
         (value.stock ? 1 : 0) +
         (value.editableIn ? 1 : 0) >
       0,
     {
       message:
-        'an extension adds at least one state or action, says what an action means, says where the record can be edited, or changes how stock is held',
+        'an extension adds at least one state or action, says what an action means or asks for, says where the record can be edited, or changes how stock is held',
     },
   );
 

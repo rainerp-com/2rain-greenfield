@@ -398,6 +398,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'itemLater',
       'asks',
       'right',
+      // CHANGE-ACT: what an action that is there asks for, and has to have.
+      'asking',
+      'mustFill',
     ],
     // ... and what is worked out at the press: a booking, stock and money.
     addLinkedStep: [

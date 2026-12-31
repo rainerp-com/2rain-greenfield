@@ -7,6 +7,7 @@ import {
   askedHere,
   type AskedKind,
 } from '../../canonical-model/src/asked-fields.js';
+import { mustFillOf } from '../../canonical-model/src/move-condition.js';
 import type { StepAsk } from '../../canonical-model/src/step-catalog.js';
 import type {
   ImmutableJsonValue,
@@ -55,6 +56,7 @@ export function actAsks(
   definition: RegisteredOperationDefinition | undefined,
 ): readonly ActAsk[] | null {
   const found: ActAsk[] = [];
+  const must = mustFillOf(definition?.effect);
   for (const field of askedFields(definition)) {
     const { allowedTexts, bounds, enumOptionIds, fieldId, fieldKind } = field;
     if (!askedHere(fieldKind)) return null;
@@ -72,7 +74,7 @@ export function actAsks(
         id: '',
         label: fieldLabel(view, fieldId) ?? words(fieldId),
         type: allowedTexts ? 'choice' : TYPE[fieldKind],
-        required: field.required,
+        required: field.required || must.has(fieldId),
         starts: 'empty',
         ...(bounds.maximumLength !== null && {
           maximumLength: bounds.maximumLength,

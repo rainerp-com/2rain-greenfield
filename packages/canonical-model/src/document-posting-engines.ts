@@ -136,6 +136,8 @@ import {
 import {
   declaresMoveConditions,
   declaresOwnWorkConditions,
+  ASKED_VALUE_OPERATION_READER,
+  declaresAskedValue,
   declaresGivenText,
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
@@ -629,6 +631,8 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_RECORD_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  // CHANGE-ACT: a lower runtime would refuse the catalogue as malformed.
+  if (declaresAskedValue(revision)) declared.push(ASKED_VALUE_OPERATION_READER);
   // OUTSIDE-1-A1: a lower runtime would refuse the catalogue as malformed.
   if (declaresAskedWhen(revision) || declaresManyConditions(revision))
     declared.push(ASKED_WHEN_OPERATION_READER);

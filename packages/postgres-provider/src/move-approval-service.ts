@@ -45,6 +45,7 @@ import type {
   ApprovalDeparture,
   ApprovalStepTold,
   RecordApprovalRequest,
+  AsksChanged,
   RequestTakenBack,
 } from '../../runtime/src/record-approvals.js';
 import {
@@ -109,6 +110,7 @@ import {
   approvalStepsReadable,
   type ApprovalLinkedStep,
 } from '../../runtime/src/approval-linked-step.js';
+import { fieldLabel, linkLabel } from './page-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
@@ -788,8 +790,9 @@ export class PostgresMoveApprovalService {
         operation_id: string;
         at: Date;
         had_yes: boolean;
+        changed: AsksChanged | null;
       }>(
-        `SELECT operation_id, taken_back_at AS at, had_a_yes AS had_yes
+        `SELECT operation_id, taken_back_at AS at, had_a_yes AS had_yes, changed
            FROM north_star_internal.move_approvals_taken_back($1::text, $2::uuid, $3::uuid)`,
         [
           record.entityId,
@@ -797,11 +800,37 @@ export class PostgresMoveApprovalService {
           entity.legalEntity ? (record.companyId ?? null) : null,
         ],
       );
-      return rows.map(({ operation_id, at, had_yes }) => ({
-        operationId: operation_id,
-        at: at.toISOString(),
-        hadYes: had_yes,
-      }));
+      // CHANGE-ACT: a field that a role keeps from anybody is named to nobody here.
+      const kept = roleHiddenFieldIds(view);
+      return rows.map(({ operation_id, at, had_yes, changed }) => {
+        const names = (ids: readonly string[]) =>
+          ids.flatMap((id) =>
+            kept.has(id)
+              ? []
+              : [fieldLabel(view, id) ?? linkLabel(view, record.entityId, id)],
+          );
+        return {
+          operationId: operation_id,
+          at: at.toISOString(),
+          hadYes: had_yes,
+          ...(changed && {
+            changed: {
+              asks: names(changed.asks),
+              asksNoMore: names(changed.asksNoMore),
+              must: names(changed.must),
+              mustNoMore: names(changed.mustNoMore),
+              ended: changed.ended,
+              added: changed.added,
+              ...([
+                ...changed.asks,
+                ...changed.asksNoMore,
+                ...changed.must,
+                ...changed.mustNoMore,
+              ].some((id) => kept.has(id)) && { more: true as const }),
+            },
+          }),
+        };
+      });
     });
   }
 

@@ -1049,7 +1049,8 @@ const countedFact: Answer<'countedInFull'> = async (asked) => {
 };
 
 /** FORM-GAPS-1: a text of this record, read from the row as the move leaves
- * it. Blanks and characters nobody sees are no text. */
+ * it. Blanks and characters nobody sees are no text. CHANGE-ACT: or any other
+ * value, or a link; what the action asked for is on the row by then. */
 const textFact: Answer<'textGiven'> = async ({
   client,
   storage,
@@ -1057,9 +1058,10 @@ const textFact: Answer<'textGiven'> = async ({
   condition,
 }) => {
   const own = storage.entities.find((e) => e.entityId === given.entityId);
-  const column = own?.columns.find(
-    (c) => c.canonicalFieldId === condition.fieldId,
-  );
+  const column = condition.link
+    ? storage.relations.find((one) => one.relationId === condition.fieldId)
+        ?.relationColumn
+    : own?.columns.find((c) => c.canonicalFieldId === condition.fieldId);
   if (!own || !column)
     throw new Error(`move condition ${condition.fieldId} has no storage`);
   const { rows } = await client.query<{ given: string | null }>(
@@ -1070,10 +1072,14 @@ const textFact: Answer<'textGiven'> = async ({
         AND s.${q(own.recordIdentity.column)} = $1`,
     [given.recordId],
   );
-  return showsText(rows[0]?.given)
+  const stands = rows[0]?.given ?? null;
+  return (condition.value ? stands !== null : showsText(stands))
     ? null
     : tells(
-        MOVE_CONDITION_SENTENCES.textGiven(given.subject, condition.fieldLabel),
+        MOVE_CONDITION_SENTENCES[condition.asked ? 'valueAsked' : 'textGiven'](
+          given.subject,
+          condition.fieldLabel,
+        ),
         given.entityId,
       );
 };

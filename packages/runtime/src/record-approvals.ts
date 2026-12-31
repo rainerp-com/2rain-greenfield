@@ -73,6 +73,59 @@ export interface RequestTakenBack {
   readonly at: string;
   /** Somebody had said yes, to it or to another step of it. */
   readonly hadYes: boolean;
+  /** CHANGE-ACT: what the action asks for or looks at otherwise since, by the
+   * names of its fields and links; one that is kept from this reader has none. */
+  readonly changed?: AsksChanged;
+}
+export interface AsksChanged {
+  readonly asks: readonly string[];
+  readonly asksNoMore: readonly string[];
+  readonly must: readonly string[];
+  readonly mustNoMore: readonly string[];
+  /** So many things it looked at and does not, and the other way round. */
+  readonly ended: number;
+  readonly added: number;
+  /** One of them is kept from somebody, so it is not named. */
+  readonly more?: true;
+}
+/** In one breath: "It asks for “Slip” now, which has to be filled in." */
+export function asksChangedWords(changed: AsksChanged): string {
+  const said = (names: readonly string[], word = 'and') => {
+    const all = [...new Set(names)].map((name) => `“${name}”`);
+    return all.length < 2
+      ? all.join('')
+      : `${all.slice(0, -1).join(', ')} ${word} ${all.at(-1)!}`;
+  };
+  const { asks, must } = changed;
+  const free = asks.filter((name) => !must.includes(name));
+  const older = must.filter((name) => !asks.includes(name));
+  const both = asks.filter((name) => must.includes(name));
+  return [
+    ...(both.length
+      ? [
+          `It asks for ${said(both)} now, and ${both.length > 1 ? 'they have' : 'it has'} to be filled in.`,
+        ]
+      : []),
+    ...(free.length ? [`It asks for ${said(free)} now.`] : []),
+    ...(older.length
+      ? [
+          `${said(older)} ${older.length > 1 ? 'have' : 'has'} to be filled in now.`,
+        ]
+      : []),
+    ...(changed.asksNoMore.length
+      ? [`It asks for ${said(changed.asksNoMore, 'or')} no more.`]
+      : []),
+    ...(changed.mustNoMore.length
+      ? [`${said(changed.mustNoMore)} may stay empty now.`]
+      : []),
+    ...(changed.more ? ['What it asks for changed in something else.'] : []),
+    ...(changed.ended
+      ? ['Something that was checked before it is not checked any more.']
+      : []),
+    ...(changed.added
+      ? ['Something is checked before it now that was not checked before.']
+      : []),
+  ].join(' ');
 }
 /** What whoever asked reads of it on the record. `action`: how the action is
  * called now; null: it is not there any more. */
@@ -80,15 +133,17 @@ export function takenBackWords(
   action: { readonly label: string; readonly asks: boolean } | null,
   when: string,
   hadYes = false,
+  changed?: AsksChanged,
 ): string {
   const why = `was taken back on ${when}, when the application was changed. ${
     hadYes ? 'The yes that was given was not used' : 'Nobody decided on it'
   }, and nothing on this record was changed by it.`;
   if (!action)
     return `A request of yours for a yes ${why} The action is not there any more.`;
+  const now = changed ? `${asksChangedWords(changed)} ` : '';
   return `Your request for a yes to “${action.label}” ${why} ${
     action.asks
-      ? 'Ask again if you still want it.'
+      ? `${now}Ask again with “${action.label}” on this record if you still want it.`
       : 'It needs no yes any more: you can do it yourself now, if you may.'
   }`;
 }
