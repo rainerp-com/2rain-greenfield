@@ -7596,7 +7596,7 @@ function renderKnownEntry(
   const lookFor = answer.look
     ? `<form method="get" action="/" role="search" aria-label="${escapeHtml(answer.look.label)}">${answer.look.beside.map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join('')}<label>${escapeHtml(answer.look.label)} <input type="search" name="${escapeHtml(answer.look.name)}" value="${escapeHtml(answer.look.value)}" maxlength="120"></label> <button type="submit" class="secondary-action">Look</button></form>`
     : '';
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && rows ? `<details><summary>${escapeHtml(answer.folded)}</summary>${rows}</details>` : rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,

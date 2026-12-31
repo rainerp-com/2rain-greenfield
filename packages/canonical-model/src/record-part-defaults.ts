@@ -373,6 +373,15 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
       ['who', 'what', 'time', 'by', 'when', 'reason'],
     ],
   ),
+  part('afterTables', 'Pay rates', 'time/pay_rates', 'table', [
+    'person',
+    'for',
+    'starts',
+    'rate',
+    'currency',
+    'added_by',
+    'today',
+  ]),
   part(
     'costs, every page',
     'Brought in from a file',

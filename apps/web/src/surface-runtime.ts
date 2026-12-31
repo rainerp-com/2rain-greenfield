@@ -2382,6 +2382,7 @@ async function readKnownParts(
         beside: {
           timeEntries: composition?.timeEntries,
           timeWithheld: composition?.timeWithheld,
+          payRates: composition?.payRates,
           clocked: composition?.clocked,
           bookings: composition?.bookings,
           returnCredits: composition?.returnCredits,

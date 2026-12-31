@@ -699,7 +699,8 @@ export interface CompositionData {
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
    * viewer the server lets read them; `null` rows when the read failed.
    */
-  payRates?: { readonly rows: readonly PayRateRowView[] | null };
+  /** `withheld`: this person may not read them. */
+  payRates?: { readonly rows: readonly PayRateRowView[] | null } | 'withheld';
   /**
    * WORK-LOG T-viewer: the signed-in person's display name, resolved on the
    * server when a Task reads the viewer value. 'failed' makes it unavailable,
@@ -2858,7 +2859,8 @@ function tiedRate(
 }
 /**
  * LABOUR-COST-2: the Pay rates list of a record page. The server answers null
- * to anyone who may not read rates, and then the page has no section at all.
+ * to anyone who may not read rates, and then the page says nothing of them
+ * unless the company placed the part.
  * A person without a sign-in is named through the Add a pay rate picker, under
  * the viewer's own read permission.
  */
@@ -2880,7 +2882,7 @@ async function loadPayRates(
   } catch {
     return { rows: null };
   }
-  if (rows === null) return undefined;
+  if (rows === null) return 'withheld';
   const { timeClock } = operation as {
     readonly timeClock?: { readonly by?: readonly RateAsk[] };
   };
@@ -3037,9 +3039,6 @@ export function renderCompositionWorkLog(data: CompositionData): string {
   return data.workLog ? renderWorkLog(data.workLog) : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
-export function renderCompositionPayRates(data: CompositionData): string {
-  return data.payRates ? renderPayRates(data.payRates.rows) : '';
-}
 /**
  * BOOKING-SLOT-UI §3.7 (C5): the composition's own resolver for a placed
  * button's declared-read conditions, over the page's one bookings read.
@@ -4580,11 +4579,7 @@ export function renderCompositionChildren(
   // RECORD-PARTS-1: what the engines know that stands after its lists.
   const children =
     datasets +
-    (region === 'rail'
-      ? ''
-      : after +
-        renderCompositionPayRates(data) +
-        renderCompositionWorkLog(data));
+    (region === 'rail' ? '' : after + renderCompositionWorkLog(data));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -10899,32 +10894,6 @@ export function renderWorkLog(section: WorkLogSectionView): string {
   const first = cards.slice(0, WORK_LOG_PAGE_SIZE).join('');
   const older = cards.slice(WORK_LOG_PAGE_SIZE).join('');
   return `<section class="panel work-log" data-work-log><h2>${label}</h2>${hint}${first}${older ? `<details class="work-log-older"><summary>Show older</summary>${older}</details>` : ''}</section>`;
-}
-
-const PAY_RATE_STATES = {
-  inForce: 'In force',
-  later: 'Not yet in force',
-  earlier: 'Earlier rate',
-  corrected: 'Replaced by a correction',
-} as const;
-/** LABOUR-COST-2: the Pay rates list, closed until its holder clicks it. */
-export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
-  const open = '<section class="panel pay-rates" data-pay-rates>';
-  if (rows === null)
-    return `${open}<h2>Pay rates</h2><p>Pay rates could not be read. Try again.</p></section>`;
-  if (rows.length === 0)
-    return `${open}<h2>Pay rates</h2><p>No pay rate has been added in this company yet.</p></section>`;
-  // MADE-COST-1: a column more only where a rate is for work.
-  const forWork = rows.some(
-    ({ matches, workerRecordId }) => matches || workerRecordId === null,
-  );
-  const body = rows
-    .map(
-      (row) =>
-        `<tr data-pay-rate="${h(row.lineId)}"><td>${h(row.personName ?? (row.workerRecordId === null ? 'Whoever does it' : 'Name not shown to you'))}</td>${forWork ? `<td>${h(row.about ?? 'All work')}</td>` : ''}<td>${h(row.effectiveFrom)}</td><td>${h(row.rate)}</td><td>${h(row.currency)}</td><td>${h(row.addedBy)}</td><td>${h(PAY_RATE_STATES[row.state])}</td></tr>`,
-    )
-    .join('');
-  return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th>${forWork ? '<th scope="col">For</th>' : ''}<th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
 }
 
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {

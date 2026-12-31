@@ -10,10 +10,12 @@ import test from 'node:test';
 
 import { renderKnownPart } from '../../apps/web/src/component-registry.js';
 import { numberMovesAnswer } from '../../apps/web/src/engine-answers/numbers.js';
+import { payRatesAnswer } from '../../apps/web/src/engine-answers/time.js';
 import {
   DEFAULT_RECORD_PARTS,
   KEPT_ON_HOLD_SOURCE,
   NUMBER_MOVES_SOURCE,
+  PAY_RATES_SOURCE,
 } from '../../packages/canonical-model/src/index.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import {
@@ -236,4 +238,48 @@ test('on the page of an item a company gives the part its own name and takes it 
     ['Lot history'],
   );
   assert.deepEqual(partsAfter({ action: 'removePart', member }), []);
+});
+
+test('pay rates stay closed until their holder opens them, and nobody else is told of any', () => {
+  const entry = DEFAULT_RECORD_PARTS.flatMap(({ entries }) => entries).find(
+    ({ source }) => source === PAY_RATES_SOURCE,
+  )!;
+  const drawn = (rates: Parameters<typeof payRatesAnswer>[0], placed = false) =>
+    renderKnownPart(
+      {
+        data: { status: 'READY', records: [], known: [payRatesAnswer(rates)] },
+        surfaces: [],
+        view: {},
+      } as unknown as Parameters<typeof renderKnownPart>[0],
+      'Pay rates',
+      [entry],
+      'part',
+      placed,
+    );
+  const rate = {
+    lineId: 'one',
+    workerRecordId: 'ben',
+    personName: 'Ben Okafor',
+    effectiveFrom: '2031-05-13',
+    rate: '42.125',
+    currency: 'CAD',
+    addedBy: 'Ana Ruiz',
+    state: 'inForce' as const,
+  };
+  const html = drawn([rate]);
+  // Every figure stands inside what is closed.
+  assert.match(
+    html,
+    /<details><summary>Show 1 pay rate in this company<\/summary>.*42\.125.*<\/details>/su,
+  );
+  assert.doesNotMatch(html.replace(/<details>.*<\/details>/su, ''), /42|Ben/u);
+  assert.doesNotMatch(html, />For</u);
+  assert.match(
+    drawn([{ ...rate, workerRecordId: null, personName: null }]),
+    /Whoever does it.*All work/su,
+  );
+  assert.equal(drawn('withheld'), '');
+  assert.match(drawn('withheld', true), /Not shown to you\./u);
+  assert.match(drawn([]), /No pay rate has been added/u);
+  assert.match(drawn(null), /could not be read/u);
 });

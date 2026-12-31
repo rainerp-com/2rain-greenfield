@@ -293,11 +293,12 @@ test('the page asks what a rate is for and lists it in words', async () => {
       w.world.runtime as never,
     ),
   );
-  const list = /<section class="panel pay-rates"[\s\S]*?<\/section>/u.exec(
-    html,
-  )![0];
-  assert.match(list, /<th scope="col">For<\/th>/u);
-  assert.match(list, /Whoever does it<\/td><td>[^<]*Work: Firing/u);
+  const list =
+    /data-known="northstar\.time:source\.pay_rates"[\s\S]*?<\/section>/u.exec(
+      html,
+    )![0];
+  assert.match(list, /<th scope="col"[^>]*>For<\/th>/u);
+  assert.match(list, /Whoever does it<\/th><td[^>]*>[^<]*Work: Firing/u);
   assert.match(list, /Kiln: Big kiln/u);
-  assert.match(list, /Whoever does it<\/td><td>All work/u);
+  assert.match(list, /Whoever does it<\/th><td[^>]*>All work/u);
 });

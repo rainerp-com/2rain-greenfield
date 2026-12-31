@@ -1,5 +1,19 @@
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import type { CompositionData } from './surface-composition.js';
+
+/** One table of lines on the page, as far as it says which of them is meant. */
+interface ShownLines {
+  readonly status?: string;
+  readonly namesWithheld?: unknown;
+  readonly definition: {
+    readonly datasetId: string;
+    readonly columns: readonly { readonly reference?: unknown }[];
+    readonly parent?: {
+      readonly ownership?: string;
+      readonly value: { readonly source: string };
+    };
+  };
+  readonly rows: readonly { readonly record: SemanticRecordDto }[];
+}
 
 /** The lines of a record as its page shows them, and the one that is chosen:
  * by the address, or the only one there is. The read that compares prices
@@ -13,9 +27,7 @@ export function chargeLineOf(
   readonly chosen: SemanticRecordDto;
   readonly all: readonly SemanticRecordDto[];
 } | null {
-  const listed = (
-    (children as CompositionData['children'] | undefined) ?? []
-  ).filter(
+  const listed = ((children as readonly ShownLines[] | undefined) ?? []).filter(
     (child) =>
       child.status === 'ready' &&
       !child.namesWithheld &&
@@ -34,9 +46,9 @@ export function chargeLineOf(
   const choices = query.getAll('select:' + lines.definition.datasetId);
   const chosen =
     choices.length === 1
-      ? (selections as CompositionData['selections'] | undefined)?.[
-          lines.definition.datasetId
-        ]
+      ? (
+          selections as Readonly<Record<string, SemanticRecordDto>> | undefined
+        )?.[lines.definition.datasetId]
       : choices.length === 0 && all.length === 1
         ? all[0]
         : undefined;

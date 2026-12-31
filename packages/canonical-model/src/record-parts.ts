@@ -222,6 +222,9 @@ export interface RecordPartAnswer {
   readonly title?: string;
   /** What the rows are, for a table. */
   readonly caption?: string;
+  /** The rows stay closed behind these words until this person opens them: not
+   * everybody who looks at the screen should read them. */
+  readonly folded?: string;
   /** Said whatever columns are shown: what is left out, what is not told. */
   readonly say: readonly string[];
   readonly ways?: readonly PartWay[];
