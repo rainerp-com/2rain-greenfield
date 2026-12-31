@@ -31,6 +31,27 @@ export function lastFunctionText(name: string): string {
   return last.text;
 }
 
+/**
+ * What `DO` blocks put into the last whole text of `name` in place, after it was
+ * stated: a line that goes in so is lost to no later text, but stands in none.
+ * One that a later whole text leaves out is not here either.
+ */
+export function putInPlace(name: string): readonly string[] {
+  const last = functionTexts(name).at(-1);
+  assert.ok(last, `no migration states ${name}`);
+  return migrations().flatMap(({ file, sql }) => {
+    const after =
+      file < last.file
+        ? ''
+        : file === last.file
+          ? sql.slice(sql.lastIndexOf(last.text) + last.text.length)
+          : sql;
+    return [...after.matchAll(/^DO (\$\w*\$)[\s\S]*?\1;/gmu)]
+      .map(([text]) => text)
+      .filter((text) => text.includes(`'${name}(`));
+  });
+}
+
 /** Every migration's text, for what any of them may raise. */
 export const allMigrations = (): string =>
   migrations()
