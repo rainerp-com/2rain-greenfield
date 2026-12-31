@@ -96,8 +96,8 @@
       "name": "b296-match-reads-its-own-lines",
       "claim": "Whether an entry is matched whole reads that entry and its deposit, never every line of the books: 500 lines took 17 s.",
       "file": "db/migrations/0446_books_join_plans.sql",
-      "original": "      AND j.entry_id = ANY (ARRAY(SELECT $2 UNION",
-      "replacement": "      AND j.entry_id::text = ANY (ARRAY(SELECT $2::text UNION",
+      "original": "      AND j.entry_id = ANY (ARRAY(SELECT $2 UNION SELECT d.entry_id FROM",
+      "replacement": "      AND j.entry_id::text = ANY (ARRAY(SELECT $2::text UNION SELECT d.entry_id::text FROM",
       "test": {
         "files": ["test/postgres/card-asked.test.ts"]
       },
