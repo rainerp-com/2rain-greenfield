@@ -1,7 +1,7 @@
 # RECORD-TREE-6: what is a role's own passes down a tree of records
 
 Status: CODE FINAL at 82e6225c68, read ACCEPT there (reviews/RECORD-TREE-6-2.md on claude/review-RECORD-TREE-6-2); the full run rides the batch
-CI tier: pending
+CI tier: pull request
 Branch `packet/RECORD-TREE-6` from `packet/RECORD-TREE-1` b790f19c46, with it merged in again at 0b9f4863c (all but tests and words read ACCEPT at ded98e257a). First read: REVISE at f4cdc9b58e, one must, cured here. Slice 6 of its contract, part "Rights", points 4 to 8. Critical: rights, company separation.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** One more choice in "What a role does not see": a tree of records the company made. Yes: for every role of its own and every record type it built that stands in a tree. No type, role or tree is named in the code; the proof uses made-up types (`role-tree-types.ts`).

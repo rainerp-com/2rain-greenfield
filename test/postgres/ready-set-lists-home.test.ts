@@ -123,7 +123,7 @@ test(
           'behind a real sign-in it waits for its word',
           async () => {
             // BATCH-304: which currency the books have is not told before the yes.
-            const pool = w.world.pool;
+            const { pool } = w;
             await openStockDifferences(pool, false, 'openPapersHome');
             const shut = await at.save(await at.open(), {}, 'review');
             assert.equal(shut.status, 422, shut.text.slice(0, 2500));

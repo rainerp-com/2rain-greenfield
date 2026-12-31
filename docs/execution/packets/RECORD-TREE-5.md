@@ -1,7 +1,7 @@
 # RECORD-TREE-5: figures from below, "with everything under it"
 
-Status: CODE FINAL (read ACCEPT at 0b047ded51; after it only the page of a shared record, rule 3, is new and owes a read)
-CI tier: pending
+Status: CODE FINAL, read ACCEPT at e01c9e2b94
+CI tier: pull request
 Branch `packet/RECORD-TREE-5` from `packet/RECORD-TREE-1`, with 0b9f4863c1 of it. Critical: rights, companies apart, money. Contract: `RECORD-TREE-1.md`, "From below" and "Rights" 2 and 3.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The figure of the shared catalogue (`engine-sources.ts`), offered for every type in whose records something may stand. A company picks it as a column of a list, sorts by it, asks a condition of it, or puts it into a part of a record's page, as any other figure. No type, field or tree is named in the code; the tests use made-up types.

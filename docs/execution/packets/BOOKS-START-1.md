@@ -1,6 +1,6 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is cured after its third read, and that difference waits for its read)
+Status: BUILT, all three slices; the last read is ACCEPT at 237e144c6a
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7 and then at 2022dd7b20 (accepted). What is said of the code was read in it.
 

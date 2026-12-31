@@ -1,7 +1,7 @@
 # RECORD-TREE-3: the tree on a page, slice 3 of trees of records
 
 Status: CODE FINAL (gates below; the full run rides the batch)
-CI tier: pending
+CI tier: pull request
 Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its 0b9f4863c merged in (read ACCEPT at ded98e257; the rest is tests). Contract: `RECORD-TREE-1.md`. Critical: rights, company separation. No migration.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** A new form that the rows of ANY source can have, `tree`, beside talk, standing and ticks; each tree a company declares is a source with that form, and the company places it as a part of a page. Yes: on every type its trees name. No type, page or trade is named in the code, and no page shows a tree by itself. Proven on a made-up shore, and on sites, machines and jobs.

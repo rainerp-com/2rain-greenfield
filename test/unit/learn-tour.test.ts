@@ -239,7 +239,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
-    '<button class="secondary-action" type="submit">': 2,
+    // BATCH-304: that way says of which row it is, to who hears it alone.
+    '<button class="secondary-action" type="submit"${spoken}>': 1,
+    '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.

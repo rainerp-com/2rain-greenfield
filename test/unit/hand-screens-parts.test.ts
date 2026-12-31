@@ -104,7 +104,7 @@ test('the movements of a number, what is on hand, and links only to what may be 
   assert.deepEqual(first!.cells['northstar.numbers:column.document']!.record, {
     entityId: 'reed:entity.arrival',
     recordId: 'a',
-    companyId: HOME,
+    company: HOME,
   });
   assert.equal(
     first!.cells['northstar.numbers:column.party']!.record,

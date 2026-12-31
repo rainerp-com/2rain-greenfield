@@ -1,7 +1,7 @@
 # RECORD-TREE-SMALL-1: what the accepted reads of the trees of records left
 
 Status: CODE FINAL, read ACCEPT at e55ed56421 (after it only this record)
-CI tier: pending
+CI tier: pull request
 Branch `packet/RECORD-TREE-SMALL-1` from `packet/RECORD-TREE-5` e01c9e2b94. Critical: rights (`engine-rests.ts`). No migration, function, login, right, role, tick or clock.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** No new block: the figure of the shared catalogue and the part of a record's page do what they said, for every type.
