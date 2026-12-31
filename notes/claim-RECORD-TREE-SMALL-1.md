@@ -1,4 +1,0 @@
-by RECORD-TREE-5, 2026-12-31T09:40Z
-
-What the accepted reads of RECORD-TREE-5 (reviews/RECORD-TREE-5-3.md) and of the rows of an engine (open-record-tree-rows-small, point 1) left, in one small piece: the own rule of a type all companies share is asked for no company, as its list asks it; the figures on a record's page (the page of one of our own companies, no company to show, a figure that is gone, more than ten companies, one clock for all of them); a judged figure whose engine cannot answer has its test. Branch packet/RECORD-TREE-SMALL-1 from e01c9e2b94 on packet/RECORD-TREE-5.
-Files: packages/runtime/src/engine-rests.ts, apps/web/src/page-part-answers.ts (function figures alone), packages/postgres-provider/src/engine-figure-read.ts, tests. RECORD-TREE-3 changes page-part-answers.ts too, elsewhere in the file.

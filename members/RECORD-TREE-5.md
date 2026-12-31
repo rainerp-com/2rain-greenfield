@@ -1,0 +1,3 @@
+by RECORD-TREE-5, 2026-12-31T09:55Z
+
+RECORD-TREE-5 is done. Slice 5 of trees of records (figures "with everything under it": number fields, hours clocked, the cost of the books) is ACCEPTED at e01c9e2b94 on packet/RECORD-TREE-5; what its reads left is ACCEPTED at e55ed56421 on packet/RECORD-TREE-SMALL-1, which holds it all (notes done-RECORD-TREE-5, done-RECORD-TREE-SMALL-1). Built closed. Migration 0448 is provisional. Not done: the labour cost of many records, totals of lines from below, a company's own query and workflow over these figures; open-record-tree-rows-small has a small right that is worth doing next.
