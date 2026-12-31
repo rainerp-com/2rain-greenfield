@@ -521,23 +521,27 @@ export async function boardTask(
         : 'This card changed or is unavailable. Refresh the Board.',
     );
   if (!current) return changed();
+  const start = stages.find((s) => s.stateId === state)!.label;
+  const title = h(String(current.values[body.title.fieldId] ?? recordId));
+  const task = (html: string) => ({
+    html: `<section class="composition-task-context" data-board-task><h1>Move card</h1><p>${title} · ${h(start)}</p>${html}${back}</section>`,
+    statusCode: 200,
+  });
   /** OUTSIDE-1-A4: words are agreed to on the page of the record alone, so the
    * board asks for no yes to them, and none for the move: it says where. */
   const agreedElsewhere = async (move: Move) => {
     const words = await wordsAsked(move.operationId);
     if (!words.length) return null;
     const label = h(c.moveLabel(move));
-    const name = h(String(current.values[body.title.fieldId] ?? recordId));
     const mayOpen =
       (await c.gateways.queryGateway.previewEligibility(
         c.view,
         body.getQueryId,
         c.company,
       )) === 'eligible';
-    return {
-      html: `<section class="composition-task-context" data-board-task data-words-elsewhere><h1>Move card</h1><p role="alert">${label} asks a person to agree to ${words.map((one) => `“${h(one.title)}”`).join(' and ')} first. That is not done on a board: open the page of ${name} and press ${label} there. Nothing was agreed to and nothing was changed.</p>${mayOpen ? `<a class="primary-action" href="${h(surfaceHref(c.record, recordId, false, { view: c.view, legalEntitySelection: c.company ? [c.company] : [] }))}">Open ${name}</a> ` : ''}${back}</section>`,
-      statusCode: 200,
-    };
+    return task(
+      `<p role="alert" data-words-elsewhere>${label} asks a person to agree to ${words.map((one) => `“${h(one.title)}”`).join(' and ')} first. That is not done on a board: open the page of ${title} and press ${label} there. Nothing was agreed to and nothing was changed.</p>${mayOpen ? `<a class="primary-action" href="${h(surfaceHref(c.record, recordId, false, { view: c.view, legalEntitySelection: c.company ? [c.company] : [] }))}">Open ${title}</a> ` : ''}`,
+    );
   };
   // A signed confirmation uses exactly the reviewed operation and revision. Let
   // the gateway distinguish a replay of its own receipt from a stale new request.
@@ -556,14 +560,8 @@ export async function boardTask(
   if (current.revision !== revision || currentStage?.stateId !== state)
     return changed();
   const moves = recordMoves(c, current, permissions);
-  const start = stages.find((s) => s.stateId === state)!.label;
   const formStart = (action: string, reqKey: string, token: string) =>
     `<form method="post" action="${h(link(c.url, {}))}">${hidden('boardAction', action)}${hidden('recordId', recordId)}${hidden('expectedRevision', revision)}${hidden('sourceState', state)}${hidden('idempotencyKey', reqKey)}${hidden('boardTicket', token)}`;
-  const title = h(String(current.values[body.title.fieldId] ?? recordId));
-  const task = (html: string) => ({
-    html: `<section class="composition-task-context" data-board-task><h1>Move card</h1><p>${title} · ${h(start)}</p>${html}${back}</section>`,
-    statusCode: 200,
-  });
   const review = async (
     move: Move,
     operation: CompiledSurfaceOperationBinding,
