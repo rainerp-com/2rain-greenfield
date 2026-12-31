@@ -2,6 +2,7 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import type { FileLayout } from '../../canonical-model/src/file-layout.js';
 import { placesText } from './file-layout-text.js';
 import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
@@ -3334,7 +3335,7 @@ export function renderReleaseDiff(input: {
     const targetParent = parentByChild.get(targetId);
     const lineLabel = lineReferences.get(relation.relationId);
     if (sourceParent && lineLabel && relation.ownership === 'reference') {
-      const requirement = relation.required ? 'required' : 'optional';
+      const requirement = mustBeGiven(relation) ? 'required' : 'optional';
       const destination = targetParent
         ? `${entityLabel(to, targetParent)} lines`
         : entityLabel(to, targetId);
@@ -3357,7 +3358,7 @@ export function renderReleaseDiff(input: {
         }`
       : '';
     lines.push(
-      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
+      `New ${mustBeGiven(relation) ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
     );
   }
   const originalMachines = new Map(
@@ -3417,6 +3418,7 @@ export function renderReleaseDiff(input: {
     );
   }
 
+  lines.push(...askedOtherwiseSentences(from, to));
   for (const change of changed('fieldDefinition')) {
     const before = from.fields.find(
       (entry) => entry.fieldId === change.subjectId,
@@ -3874,9 +3876,71 @@ const searchedKind = (field: Json, logicalType: string | undefined) =>
     String((field.fieldType as Json).kind),
   );
 
+/** CHANGE-MUST: a box or a link of records in use that is asked for, or not any
+ * more, from this change on: what it means for new records and for those that
+ * are there, for whoever approves it. */
+function askedOtherwiseSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const linkLabel = relationLabels(to);
+  const said = (
+    before: readonly Json[],
+    after: readonly Json[],
+    key: string,
+    owner: string,
+    label: (row: Json) => string,
+  ) => {
+    const was = new Map(before.map((row) => [row[key], row]));
+    const types = new Set(from.entities.map(({ entityId }) => entityId));
+    return after.flatMap((row) => {
+      const type = String((row[owner] as Json).targetId);
+      const old = was.get(row[key]);
+      if (row.lifecycle === 'retired' || !types.has(type)) return [];
+      const state = (one: Json | undefined) =>
+        one?.olderMayLack ?? (mustBeGiven(one) ? 'every' : 'free');
+      if (state(old) === state(row)) return [];
+      const name = `“${label(row)}”`;
+      const of = `“${String(to.entities.find(({ entityId }) => entityId === type)?.label ?? type)}”`;
+      switch (state(row)) {
+        case 'newOnly':
+          return [
+            `${name} has to be filled in on every new ${of}. Records that are there already may have nothing in it and stay as they are.`,
+          ];
+        case 'whenEdited':
+          return [
+            `${name} has to be filled in on every new ${of}. A record that is there already and has nothing in it is asked for it when somebody next edits it; an action or an archive does not wait for it.`,
+          ];
+        case 'every':
+          return old
+            ? [
+                `${name} has to be filled in on every ${of}, and every one has to have it: this is counted when it goes live, and does not go live while one has nothing in it.`,
+              ]
+            : [];
+        default:
+          return old?.olderMayLack !== undefined
+            ? [`${name} of ${of} may be left empty from now on.`]
+            : [];
+      }
+    });
+  };
+  return [
+    ...said(from.fields, to.fields, 'fieldId', 'entity', (row) =>
+      String(row.label),
+    ),
+    ...said(
+      (from.relations ?? []) as readonly Json[],
+      (to.relations ?? []) as readonly Json[],
+      'relationId',
+      'sourceEntity',
+      (row) => linkLabel(String(row.relationId)),
+    ),
+  ];
+}
+
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
-  const required = field.presence === 'required' ? ', required' : '';
+  const required = mustBeGiven(field) ? ', required' : '';
   const scope = (field.businessKey as Json | undefined)?.scope;
   const unique =
     scope === 'everywhere'

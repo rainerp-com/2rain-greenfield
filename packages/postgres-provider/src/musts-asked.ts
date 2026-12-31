@@ -67,5 +67,8 @@ async function labelOf(
     `SELECT north_star_internal.must_label($1) AS label`,
     [id],
   );
-  return rows[0]?.label ?? id;
+  // A link has no name of its own in the design: the words of its ID.
+  return (
+    rows[0]?.label ?? id.slice(id.lastIndexOf('.') + 1).replaceAll('_', ' ')
+  );
 }

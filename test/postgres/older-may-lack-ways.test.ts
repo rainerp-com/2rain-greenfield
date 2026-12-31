@@ -285,9 +285,10 @@ test('a workflow that was written before the must', LONG, () =>
           'visualBuilder',
         );
         assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-        // Whoever approves it reads that the workflow rests, and why.
-        const words = JSON.stringify(drafted);
-        console.log('# read before the yes', words.slice(0, 2500));
+        assert.match(
+          drafted.renderedDiff,
+          /“Colour” has to be filled in on every new “Probe”\. Records that are there already may have nothing in it/u,
+        );
         await desk.service.approve(
           drafted.patchId,
           drafted.workflowReviewDigest,
@@ -295,12 +296,11 @@ test('a workflow that was written before the must', LONG, () =>
         const live = await desk.service.activate(drafted.patchId);
         assert.equal(live.status, 'activated', JSON.stringify(live));
         const after = await asked('After');
-        console.log('# after', JSON.stringify(after).slice(0, 600));
         assert.equal(after.rows.length, 0);
-        const { workflows } = (await desk.service.status()) as unknown as {
-          workflows?: unknown;
-        };
-        console.log('# what Customize says', JSON.stringify(workflows));
+        const card = (await desk.service.workflows()).find(
+          ({ workflowId }) => workflowId === 'probe-after-yes',
+        );
+        assert.match(JSON.stringify(card), /examples no longer pass/u);
         const { rows } = await pool.query(
           `SELECT 1 FROM platform.trust_business_change_documents
             WHERE tenant_id=$1 AND record_type=$2 AND revision=1

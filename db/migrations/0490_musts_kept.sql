@@ -4,7 +4,30 @@
 -- there is one. No login of the switch reads module tables: it is given the table and the columns of the release, and
 -- answers a number for each. A step back, to a release that was live here before the live one ever was, is never refused.
 -- No table, role or permission.
--- `asked`: [{"id": .., "table": .., "column": ..}]
+--
+-- Not counted: the records with which a go-live tries a design, and which it leaves archived. Nobody ever saw one or can
+-- fill it in, and one that was made before a box was there would keep that box from ever being a full must. One is
+-- known by what was written of it, never by a name or an age: it is archived, and everything that was ever written of it
+-- was written under a release that had not been live yet. No person can write under such a release: a write holds the
+-- live pointer, and takes its release from it. What cannot be told apart is counted.
+-- `asked`: [{"id": .., "type": .., "table": .., "column": ..}]
+CREATE FUNCTION north_star_internal.only_tried(t uuid, e uuid, type text, record uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT count(*) > 0 AND NOT coalesce(bool_or(
+      EXISTS (SELECT FROM platform.release_activation_swap_receipts s
+        WHERE (s.tenant_id, s.environment_id, s.activated_release_id) = (t, e, d.release_id) AND s.recorded_at <= d.recorded_at)
+      -- The first design of all was live without a switch.
+      OR NOT EXISTS (SELECT FROM platform.release_activation_swap_receipts s
+        WHERE (s.tenant_id, s.environment_id) = (t, e) AND s.recorded_at <= d.recorded_at)
+      OR (EXISTS (SELECT FROM platform.release_activation_swap_receipts s
+          WHERE (s.tenant_id, s.environment_id, s.previous_release_id) = (t, e, d.release_id))
+        AND NOT EXISTS (SELECT FROM platform.release_activation_swap_receipts s
+          WHERE (s.tenant_id, s.environment_id, s.activated_release_id) = (t, e, d.release_id)))), false)
+    FROM platform.trust_business_change_documents d
+   WHERE (d.tenant_id, d.environment_id, d.record_type, d.record_id) = (t, e, type, record::text)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.only_tried(uuid, uuid, text, uuid) FROM PUBLIC;
+
 CREATE FUNCTION north_star_internal.musts_lacking(live uuid, next uuid, asked jsonb)
 RETURNS TABLE (id text, many bigint) LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 -- An owner that row security would filter errors here rather than answering "no record lacks it".
@@ -23,7 +46,9 @@ DECLARE
   FOR one IN SELECT value FROM jsonb_array_elements(asked) LOOP
     id := one->>'id';
     EXECUTE format('SELECT count(*) FROM north_star_module.%I x WHERE (x.tenant_id, x.environment_id) = ($1, $2)
-        AND (x.%I IS NULL OR x.%2$I::text !~ ''[^[:space:]]'')', one->>'table', one->>'column') INTO many USING t, e;
+        AND (x.%I IS NULL OR x.%2$I::text !~ ''[^[:space:]]'')
+        AND (x.archived_at IS NULL OR NOT north_star_internal.only_tried($1, $2, $3, x.record_id))',
+      one->>'table', one->>'column') INTO many USING t, e, one->>'type';
     IF many > 0 THEN RETURN NEXT; END IF; END LOOP; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.musts_lacking(uuid, uuid, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.musts_lacking(uuid, uuid, jsonb)

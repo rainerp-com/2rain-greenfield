@@ -8,6 +8,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type pg from 'pg';
+
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { entity, id, type Json } from '../helpers/record-follows-fixture.js';
 import {
@@ -41,6 +44,33 @@ const other = (of: string, instead: Json, more: Json = {}): Json => ({
   instead,
   ...more,
 });
+const MUST = { type: 'text', required: true, olderRecords: 'newOnly' };
+const SHELF_LINK: Json = {
+  kind: 'addLink',
+  entity: ZORBLE,
+  label: 'Shelf',
+  target: entity('shelf'),
+  required: true,
+  olderRecords: 'newOnly',
+};
+const SHELF_COLUMN = `"${physicalNameFor(
+  'column',
+  `${id('relation', 'zorble_shelf')}/target-record-id`,
+)}"`;
+/** What each of these records lacks is filled in, past every page. The records
+ * with which a go-live tried a design are left as they are. */
+const fill = async (
+  admin: pg.Pool,
+  company: Company,
+  column: string,
+  value: string,
+) =>
+  admin.query(
+    `UPDATE north_star_module.${await company.table(admin)} SET ${column} = $1
+      WHERE ${column} IS NULL AND legal_entity_id = $2
+        AND (archived_at IS NULL OR ${company.column('name')} = 'Gone')`,
+    [value, COMPANY],
+  );
 const refused = (said: string, label: string) => {
   assert.notEqual(said, 'saved');
   // The form of a new record names it by the box; everybody else in words.
@@ -87,11 +117,7 @@ test(
       // Nothing was changed: the old one is still saved as it is.
       const fresh = await a.add({ name: 'Fresh', tint: BLUE });
       assert.equal(await a.edit(fresh, { name: 'Fresher' }), 'saved');
-      await admin.query(
-        `UPDATE north_star_module.${await a.table(admin)} SET ${a.column('tint')} = $1
-          WHERE ${a.column('tint')} IS NULL`,
-        [BLUE],
-      );
+      await fill(admin, a, a.column('tint'), BLUE);
       const again = await a.service.activate(full).then(
         (live) => live.status,
         (error: Error) => error.message,
@@ -112,7 +138,7 @@ test(
   'when next edited, a new box, and a link: each asked by its name',
   LONG,
   () =>
-    oneCompany('older-edited', async (a) => {
+    oneCompany('older-edited', async (a, admin) => {
       await a.makeZorbles();
       await a.ship(
         {
@@ -141,17 +167,7 @@ test(
       assert.equal(await a.edit(old, { name: 'y' }), 'saved');
       refused(await a.tryAdd({ name: 'New' }), 'Weight');
 
-      await a.ship(
-        {
-          kind: 'addLink',
-          entity: ZORBLE,
-          label: 'Shelf',
-          target: entity('shelf'),
-          required: true,
-          olderRecords: 'newOnly',
-        },
-        'a link that is a must',
-      );
+      await a.ship(SHELF_LINK, 'a link that is a must');
       const create = (relations: Json) =>
         a.invoke('custom_zorble_create', {
           recordId: randomUUID(),
@@ -170,5 +186,51 @@ test(
         'saved',
       );
       assert.equal(await a.edit(old, { name: 'z' }), 'saved');
+
+      // Both become full musts once every record has them: a text and a link,
+      // whose columns stay as they are.
+      await a.ship(field('Note', MUST), 'a text');
+      const asFull = async (what: string, instead: Json) => {
+        const { activeChain } = await a.service.status();
+        const { patchId } = activeChain.findLast(({ displayLabel }) =>
+          String(displayLabel).includes(what),
+        )!;
+        const full = await a.draft(other(patchId, instead, { old: 'newOnly' }));
+        assert.match(full, /^[0-9a-f-]{36}$/u, full);
+        await a.service.approve(full);
+        return () =>
+          a.service.activate(full).then(
+            (live) => live.status,
+            (error: Error) => error.message,
+          );
+      };
+      const { olderRecords: _older, ...full } = MUST;
+      void _older;
+      const text = await asFull('Note', field('Note', full));
+      assert.match(
+        await text(),
+        / 3 records of “Zorble” have nothing in “Note”/u,
+      );
+      await fill(admin, a, a.column('note'), 'said');
+      assert.equal(await text(), 'activated');
+      const { olderRecords: _link, ...linked } = SHELF_LINK;
+      void _link;
+      const place = await asFull('Shelf', linked);
+      const told = await place();
+      assert.match(
+        told,
+        / 2 records of “Zorble” have nothing in “Shelf”/u,
+        told,
+      );
+      await fill(admin, a, SHELF_COLUMN, shelf);
+      assert.equal(await place(), 'activated');
+      // What a go-live only tried is still there without it, and was not
+      // counted; nor is it said to anybody.
+      const { rows } = await admin.query(
+        `SELECT 1 FROM north_star_module.${await a.table(admin)} WHERE ${SHELF_COLUMN} IS NULL`,
+      );
+      assert.ok(rows.length > 0, 'no go-live left a record it tried');
+      assert.notEqual(await create({}), 'saved');
+      assert.equal(await a.edit(old, { name: 'last' }), 'saved');
     }),
 );

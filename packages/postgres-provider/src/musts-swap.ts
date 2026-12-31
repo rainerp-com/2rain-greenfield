@@ -10,6 +10,7 @@ import type { PoolClient } from 'pg';
 
 import type { Asked } from '../../canonical-model/src/older-may-lack.js';
 import { addressColumnId } from '../../canonical-model/src/address.js';
+import { relationLabels } from '../../customization/src/relation-labels.js';
 import {
   RecordTreeStoredRefusal,
   storageOf,
@@ -106,6 +107,7 @@ export async function assertMustsFilled(
       ? [
           {
             id,
+            type: entityId,
             table: entity.physicalTableName,
             column: column.physicalName,
           },
@@ -118,18 +120,15 @@ export async function assertMustsFilled(
     [liveReleaseId, targetReleaseId, JSON.stringify(asked)],
   );
   if (!lacking.length) return;
+  const links = relationLabels(next);
   const said = lacking.map(({ id, many }) => {
     const one = come.find((of) => (of.fieldId ?? of.relationId) === id)!;
     const entityId = (one.entity ?? one.sourceEntity)!.targetId;
     const type =
       next.entities?.find((of) => of.entityId === entityId)?.label ?? entityId;
-    return `${many} ${many === '1' ? 'record' : 'records'} of “${type}” ${many === '1' ? 'has' : 'have'} nothing in “${one.label ?? wordsOf(id)}”.`;
+    return `${many} ${many === '1' ? 'record' : 'records'} of “${type}” ${many === '1' ? 'has' : 'have'} nothing in “${one.label ?? links(id)}”.`;
   });
   throw new MustsLackingRefusal(
     `Not every record has it yet. ${said.join(' ')} Fill it in on them, or say that older records may lack it, then try again. Nothing was changed.`,
   );
 }
-
-/** A link has no name of its own in the design: the words of its ID. */
-const wordsOf = (id: string) =>
-  id.slice(id.lastIndexOf('_') + 1).replaceAll('_', ' ');
