@@ -149,7 +149,8 @@ import { documentSendReader } from './document-send.js';
 import { clockInNamedEngine } from './clock-named-action.js';
 import { lotEngine, lotSetupEngines } from './lot-expiry-action.js';
 import { stockHoldEngines } from './stock-hold-action.js';
-import { lotExpiryScreens } from './lot-expiry-screens.js';
+import { dailyStockScreens } from './daily-stock-screens.js';
+import { pickSourceEngine } from './pick-source-action.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
@@ -1335,7 +1336,7 @@ export function composeServingGateways(
     : null;
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
-  const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
+  const expiringLots = dailyStockScreens(runtimePool, queryGateway);
   const marking = {
     ...acting,
     companyCivilDays,
@@ -1398,6 +1399,7 @@ export function composeServingGateways(
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
     lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
     ...lotSetupEngines({ lots: expiringLots, queryGateway }),
+    pickSourceEngine({ stock: expiringLots }),
     ...stockHoldEngines({ pool: runtimePool, queryGateway }),
     customerAccessEngine(documents),
     documentMarkEngine('markSent', marking),

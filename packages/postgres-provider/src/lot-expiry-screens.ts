@@ -329,11 +329,14 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       );
     },
     /** Whether this person's own hand may say what counts: an owner's alone, and
-     * only where the dates of lots are open. */
-    of: (view: RequestRuntimeView) => ({
+     * only where that part of daily stock is open. */
+    of: (
+      view: RequestRuntimeView,
+      part: 'lotExpiry' | 'pickList' = 'lotExpiry',
+    ) => ({
       mayChange: async () => {
-        const { lotExpiry, owner } = await screens.shown(view);
-        return lotExpiry && owner;
+        const { [part]: open, owner } = await screens.shown(view);
+        return open && owner;
       },
     }),
     /** The companies this person sees, by name. */

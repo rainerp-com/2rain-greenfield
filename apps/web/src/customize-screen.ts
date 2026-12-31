@@ -4054,21 +4054,6 @@ async function signedInOverview(
 }
 
 /** SIGNIN-PAGE-1: a signed-in person who may not author changes. */
-/** PICK-LIST-1: one line at the end of the Customize page. */
-export const withPickChoice = (
-  href: string | null,
-  response: CustomizeScreenResponse,
-): CustomizeScreenResponse =>
-  href === null
-    ? response
-    : {
-        ...response,
-        html: response.html.replace(
-          '</main>',
-          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What is to be taken from stock</a></p></main>`,
-        ),
-      };
-
 export function renderCustomizeUnavailable(
   stylesheetHref: string,
 ): CustomizeScreenResponse {

@@ -6,9 +6,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pickChoiceFor } from '../../apps/web/src/daily-stock.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { SharedLots } from '../../apps/web/src/stock-numbers.js';
+import { pickSourceEngine } from '../../packages/postgres-provider/src/pick-source-action.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
 import type {
   PickSheet,
@@ -162,10 +162,123 @@ test('SHOP-STOCK-1 to take: it says nothing is short, or to take, only when it k
   ]);
 });
 
-test('SHOP-STOCK-1 menu: a page is named only where it leads somewhere', () => {
-  const shown = { lotExpiry: true, pickList: true, owner: false, added: [] };
-  // Which records take from stock: for the owner alone.
-  assert.equal(pickChoiceFor(shown), null);
-  assert.equal(pickChoiceFor({ ...shown, owner: true }), '/?pickList=');
-  assert.equal(pickChoiceFor({ ...shown, owner: true, pickList: false }), null);
+test('HAND-SCREENS-3 what takes from stock: an owner alone, one place for each unit, and what is gone can only go', async () => {
+  const JOB = 'reed:entity.custom_job';
+  const VAN = 'reed:entity.custom_van';
+  const OPEN = 'reed:state.custom_job_open';
+  const written: unknown[] = [];
+  const chosen = [
+    {
+      entityId: 'reed:entity.custom_old',
+      stages: [],
+      dayField: null,
+      unitPlaces: {},
+    },
+  ];
+  const engine = (owner: boolean) =>
+    pickSourceEngine({
+      stock: {
+        shown: () => Promise.resolve({ pickList: true }),
+        of: () => ({ mayChange: () => Promise.resolve(owner) }),
+        parts: () => Promise.resolve({ pickList: false }),
+        setPart: (_view: unknown, change: unknown) => {
+          written.push(change);
+          return Promise.resolve(null);
+        },
+        sheet: {
+          sources: () => Promise.resolve(chosen),
+          offers: () =>
+            Promise.resolve([
+              {
+                entityId: JOB,
+                label: 'Jobs',
+                days: [{ fieldId: 'reed:field.day', label: 'Goes out' }],
+                stages: [{ id: OPEN, takes: false }],
+                units: [
+                  {
+                    entityId: VAN,
+                    label: 'Vans',
+                    links: [{ id: 'reed:relation.yard', label: 'Kept at' }],
+                  },
+                ],
+              },
+            ]),
+          setSource: (
+            _view: unknown,
+            _company: string,
+            ...change: unknown[]
+          ) => {
+            written.push(change);
+            return Promise.resolve(null);
+          },
+        },
+      } as never,
+    });
+  const view = { projections: { surface: { payload: {} } } } as never;
+  const read = (answers: Record<string, string>, owner = true, filled = true) =>
+    engine(owner).read(
+      view,
+      { recordId: 'c', company: 'c' } as never,
+      answers,
+      { filled } as never,
+    );
+  assert.deepEqual(await read({}, false), {
+    kind: 'refused',
+    reason: 'notAllowed',
+  });
+  // Before a kind is chosen nothing else is asked.
+  const first = await read({}, true, false);
+  assert.ok(first.kind === 'ask');
+  assert.deepEqual(first.later, ['on', 'stages', 'by', 'places']);
+  assert.match(first.choices!.type![1]!.label, /^Old \(not there any more/u);
+  const jobs = await read({ type: JOB }, true, false);
+  assert.ok(jobs.kind === 'ask');
+  assert.deepEqual(jobs.later, []);
+  // Its one link to a place counts already.
+  assert.equal(jobs.starts.places, `${VAN}~reed:relation.yard`);
+  assert.deepEqual(
+    jobs.choices!.stages!.map(({ label }) => label),
+    ['Open (Take is not offered in this stage)'],
+  );
+  const problem = async (answers: Record<string, string>) => {
+    const said = await read({ type: JOB, on: 'yes', ...answers });
+    return said.kind === 'ask' ? said.problem : said.kind;
+  };
+  assert.match((await problem({}))!, /Tick at least one stage/u);
+  assert.match(
+    (await problem({
+      stages: OPEN,
+      places: `${VAN}~reed:relation.yard,${VAN}~off`,
+    }))!,
+    /Tick one place for each kind of unit/u,
+  );
+  const good = await read({
+    type: JOB,
+    on: 'yes',
+    stages: OPEN,
+    by: 'reed:field.day',
+    places: `${VAN}~off`,
+  });
+  assert.ok(good.kind === 'review');
+  assert.match(JSON.stringify(good.parts), /Goes out.*Vans: left off/u);
+  assert.deepEqual(written, []);
+  assert.ok(good.kind === 'review' && 'run' in good);
+  assert.equal((await good.run(null as never)).kind, 'done');
+  assert.deepEqual(written, [
+    { company: 'c', part: 'pickList', itemId: null, on: true },
+    [
+      {
+        entityId: JOB,
+        stages: [OPEN],
+        dayField: 'reed:field.day',
+        unitPlaces: { [VAN]: 'off' },
+      },
+      true,
+    ],
+  ]);
+  assert.equal((await read({ type: JOB, on: 'no' })).kind, 'nothing');
+  assert.equal(
+    (await read({ type: 'reed:entity.custom_old', on: 'no' })).kind,
+    'review',
+  );
 });

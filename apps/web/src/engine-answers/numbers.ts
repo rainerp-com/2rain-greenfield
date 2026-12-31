@@ -11,17 +11,21 @@ import {
   NUMBER_MOVES_COLUMNS,
   NUMBER_MOVES_SOURCE,
   NUMBER_SAID_COLUMNS,
+  TAKES_FROM_STOCK_COLUMNS,
+  TAKES_FROM_STOCK_SOURCE,
 } from '../../../../packages/canonical-model/src/numbers-source.js';
 import {
   partLook,
   type PartCell,
   type RecordPartAnswer,
 } from '../../../../packages/canonical-model/src/record-parts.js';
+import { isCompanyEntity } from '../../../../packages/canonical-model/src/role-choices.js';
 import { STOCK_PART } from '../../../../packages/canonical-model/src/stock-part-ids.js';
 import {
   type EngineRecordAt,
   registerEngineSourceReader,
 } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+import { pickSourceWords } from '../../../../packages/postgres-provider/src/pick-source-action.js';
 import type {
   StockNumberTrace,
   TracedRecord,
@@ -360,6 +364,40 @@ async function notesOf(
 
 const LOT_SOURCES = [LOTS_SOURCE, EXPIRED_ALLOWED_SOURCE, LOT_DAYS_SOURCE];
 
+/** For an owner alone, as the button that changes it. */
+async function takesFromStock(
+  at: EngineRecordAt,
+): Promise<RecordPartAnswer | null> {
+  const { dailyStock } = composed(at);
+  const view = at.view as never;
+  const shown = await dailyStock?.shown(view);
+  if (!dailyStock || !shown?.pickList || !shown.owner) return null;
+  const [chosen, offers] = await Promise.all([
+    dailyStock.sheet.sources(view, at.record.recordId),
+    dailyStock.sheet.offers(view, at.record.recordId),
+  ]);
+  return {
+    source: TAKES_FROM_STOCK_SOURCE,
+    columns: named(TAKES_FROM_STOCK_COLUMNS),
+    rows: chosen.map((one) => {
+      const words = pickSourceWords(
+        at.view,
+        one,
+        offers.find(({ entityId }) => entityId === one.entityId),
+      );
+      return row(TAKES_FROM_STOCK_COLUMNS, one.entityId, [
+        words.kind,
+        words.stages,
+        words.by,
+        words.units,
+      ]);
+    }),
+    say: chosen.length
+      ? []
+      : ['No kind of record takes goods from the stock of this company yet.'],
+  };
+}
+
 registerEngineSourceReader({
   provider: 'northstar.numbers',
   recordSources: [
@@ -368,9 +406,16 @@ registerEngineSourceReader({
     MARKED_PLACE_SOURCE,
     KEPT_ON_HOLD_SOURCE,
     ...LOT_SOURCES,
+    TAKES_FROM_STOCK_SOURCE,
   ],
-  record: async (at, wants) =>
-    (
+  record: async (at, wants) => {
+    if (isCompanyEntity(at.record.entityId)) {
+      const told = wants(TAKES_FROM_STOCK_SOURCE)
+        ? await toldOr(TAKES_FROM_STOCK_SOURCE, () => takesFromStock(at))
+        : null;
+      return told ? [told] : [];
+    }
+    return (
       await Promise.all([
         notesOf(at, wants),
         // A serial number has no date; an item off the shelf still has its history.
@@ -378,5 +423,6 @@ registerEngineSourceReader({
           ? lotsOf(at).catch(() => [notTold(LOTS_SOURCE, 'unread')])
           : [],
       ])
-    ).flat(),
+    ).flat();
+  },
 });

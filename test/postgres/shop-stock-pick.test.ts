@@ -24,6 +24,7 @@ import {
   pickListUrl,
   PICKS,
   sheetRows,
+  TAKES_BUTTON,
   toTakeUrl,
 } from '../helpers/daily-stock-world.js';
 import {
@@ -49,7 +50,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
     async ({ connection, pool }) => {
       const line = await prepareLineStockWorld(connection, pool, 'shop-pick', {
         lineStock: false,
-        before: [PICKS, lotButtons()],
+        before: [PICKS, lotButtons(), TAKES_BUTTON()],
       });
       try {
         const { world } = line;
@@ -92,8 +93,11 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
           });
           return { status: response.status, html: await response.text() };
         };
+        /** Whether the owner finds it on the page of the company. */
         const settings = async () =>
-          (await fetch(toTakeUrl(line.app.baseUrl), MANAGER)).status;
+          /What is to be taken from stock/u.test(
+            await (await fetch(toTakeUrl(line.app.baseUrl), MANAGER)).text(),
+          );
         const STAGES = {
           stages: [
             `${NS}state.custom_repair_order_open`,
@@ -138,17 +142,17 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
         await t.test(
           'nothing is there until it is opened and the owner says what counts',
           async () => {
-            assert.equal(await settings(), 403);
+            assert.equal(await settings(), false);
             assert.match(words((await page()).html), NOBODY);
             await openDailyStock(pool, scope, ['pickList']);
-            assert.equal(await settings(), 403, 'opened, and not the owner');
+            assert.equal(await settings(), false, 'opened, and not the owner');
             const owner = await managerIsOwner(line, pool, scope);
             await switchStockTracking(pool, scope, owner, COMPANY);
-            assert.equal(await settings(), 200);
+            assert.equal(await settings(), true);
             assert.match(words((await page()).html), NOBODY);
             assert.equal(
-              (await choosePicks(line.app.baseUrl, ORDERS, STAGES)).status,
-              303,
+              (await choosePicks(line.app.baseUrl, ORDERS, STAGES)).given,
+              true,
             );
             assert.equal((await page()).status, 200);
             // A colleague in the same company, once it is chosen there.
@@ -163,7 +167,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
             const seen = await settings();
             await ownerIs(true);
             assert.equal(seen, 403, 'a colleague opened the owner’s page');
-            assert.equal(await settings(), 200);
+            assert.equal(await settings(), true);
           },
         );
 
@@ -446,12 +450,12 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
         );
         await t.test('taken off again: nobody has said', async () => {
           assert.equal(
-            (await choosePicks(line.app.baseUrl, ORDERS, null)).status,
-            303,
+            (await choosePicks(line.app.baseUrl, ORDERS, null)).given,
+            true,
           );
           assert.match(words((await page(day)).html), NOBODY);
           await openDailyStock(pool, scope, ['pickList'], false);
-          assert.equal(await settings(), 403);
+          assert.equal(await settings(), false);
         });
       } finally {
         await line.close();

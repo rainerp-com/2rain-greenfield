@@ -637,7 +637,6 @@ import {
   valueInFile,
   renderCompositionPrintDocument,
   renderArrivingLots,
-  renderPickChoice,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -983,9 +982,7 @@ import {
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import {
   ARRIVAL_DAY,
-  dailyStockPage,
   typedLotDays,
-  pickChoiceFor,
   type DailyStockGateway,
 } from './daily-stock.js';
 import type {
@@ -5538,11 +5535,6 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               ...(gateways.customizePage && { page: true as const }),
-              ...(gateways.customizePage && {
-                pickChoice: pickChoiceFor(
-                  (await gateways.dailyStock?.shown(view as never)) ?? null,
-                ),
-              }),
               entityLabel: result.entityLabel,
               ...((proposed || asked?.assisted) && {
                 assisted: true as const,
@@ -24273,60 +24265,6 @@ async function raisedWords(
       };
     }),
   );
-}
-
-/** PICK-LIST-1: which records take from stock. */
-export async function renderDailyStock(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: SurfaceRuntimeGateways,
-  form: Readonly<Record<string, string>> | null,
-): Promise<SurfaceRuntimeResponse> {
-  const denied = () =>
-    renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' });
-  await loadShellMenu(view, gateways);
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection || !gateways.dailyStock) return denied();
-  const page = await dailyStockPage(
-    view as never,
-    url,
-    {
-      gateway: gateways.dailyStock,
-      zoneOf: async (company) =>
-        (await gateways.pressTold?.zoneOf(view, company)) ?? null,
-      companies: (await openAccountsCompanies(view, gateways.queryGateway)).map(
-        ({ recordId, label }) => ({ id: recordId, name: label }),
-      ),
-      hrefOf: (record, company) =>
-        recordPageHref(view, selection.surfaces, record, company),
-      stageLabel: (stage, entityId) => {
-        const said = stepFieldLabels(view)(stage);
-        // Without words of its own, the type's name is left off.
-        return said === stateLabelFromId(stage)
-          ? stateLabelFromId(stage, entityId)
-          : said;
-      },
-    },
-    form,
-  );
-  if (page.kind === 'absent') return denied();
-  if (page.kind === 'go')
-    return { html: '', statusCode: 303, location: page.to };
-  const body = renderPickChoice(page);
-  return {
-    statusCode: page.status,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      body,
-      null,
-      false,
-      null,
-      page.title,
-    ),
-  };
 }
 
 /**

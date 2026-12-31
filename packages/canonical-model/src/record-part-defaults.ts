@@ -141,6 +141,13 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'table',
     ['company', 'lot', 'expired', 'allowed', 'by', 'when', 'why', 'taken'],
   ),
+  part(
+    'notices',
+    'What is to be taken from stock',
+    'numbers/takes_from_stock',
+    'table',
+    ['kind', 'stages', 'by', 'units'],
+  ),
   part('notices', 'Who entered the expiry dates', 'numbers/lot_days', 'table', [
     'company',
     'lot',

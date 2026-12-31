@@ -9,7 +9,7 @@ import pg from 'pg';
 
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { pickListUrl, PICKS } from './daily-stock-world.js';
+import { pickListUrl, PICKS, TAKES_BUTTON } from './daily-stock-world.js';
 import {
   ent,
   fld,
@@ -37,6 +37,7 @@ const design = () => ({
   kind: 'changeSet',
   patches: [
     PICKS,
+    TAKES_BUTTON(),
     ...lotButtons().patches,
     ...hostChange(KIT).patches,
     dated('repair_order'),

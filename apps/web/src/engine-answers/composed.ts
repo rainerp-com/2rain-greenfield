@@ -83,7 +83,7 @@ interface EngineReads {
       recordIds: readonly string[],
     ) => Promise<ReadonlyMap<string, { readonly long: string }>>;
   };
-  readonly dailyStock: Pick<DailyStockGateway, 'page' | 'shown'>;
+  readonly dailyStock: Pick<DailyStockGateway, 'page' | 'sheet' | 'shown'>;
   readonly dueAgain: DuePageGateway;
   readonly recordChanges: RecordChangesGateway;
   readonly recordCodes: Pick<RecordCodesGateway, 'codesOf'>;

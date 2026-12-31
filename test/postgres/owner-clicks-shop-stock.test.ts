@@ -19,6 +19,7 @@ import {
   openDailyStock,
   pickListUrl,
   PICKS,
+  TAKES_BUTTON,
   sheetRows,
 } from '../helpers/daily-stock-world.js';
 import {
@@ -47,7 +48,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {
       const w = await prepareLineStockWorld(connection, pool, 'shop-clicks', {
-        before: [LOTS, PICKS, lotButtons()],
+        before: [LOTS, PICKS, lotButtons(), TAKES_BUTTON()],
       });
       const browser = await chromium.launch({
         ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
@@ -145,8 +146,8 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
                     by: `${NS}field.custom_repair_order_needed_by`,
                   },
                 )
-              ).status,
-              303,
+              ).given,
+              true,
             );
             await page.goto(pickListUrl(w.app.baseUrl));
             await page.getByLabel('From').fill('2027-05-04');

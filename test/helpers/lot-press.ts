@@ -27,6 +27,9 @@ export const lotButtons = () => ({
 export const itemPage = (item: string) =>
   `/?${new URLSearchParams({ surface: `${N}surface.item_detail`, record: item }).toString()}`;
 
+export const companyPage = (company: string) =>
+  `/?${new URLSearchParams({ surface: `${N}surface.legal_entity_detail`, record: company }).toString()}`;
+
 /** Presses one of the two as a person does: filled in, read, and the yes. */
 export function lotPress(
   baseUrl: string,
@@ -57,7 +60,7 @@ export function lotSetup(
   company: string = COMPANY,
 ) {
   const http = engineHttp(baseUrl, { cookie });
-  const companyPage = `/?${new URLSearchParams({ surface: `${N}surface.legal_entity_detail`, record: company }).toString()}`;
+  const ofCompany = companyPage(company);
   const press = async (
     page: string,
     type: 'item' | 'legal_entity',
@@ -78,8 +81,8 @@ export function lotSetup(
         on: on ? 'yes' : 'no',
       }),
     rule: (expired: 'ask' | 'refuse') =>
-      press(companyPage, 'legal_entity', 'expiredLotRule', { expired }),
+      press(ofCompany, 'legal_entity', 'expiredLotRule', { expired }),
     list: (rows: string) =>
-      press(companyPage, 'legal_entity', 'dateLotsFromList', { rows }),
+      press(ofCompany, 'legal_entity', 'dateLotsFromList', { rows }),
   };
 }

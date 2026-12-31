@@ -59,8 +59,8 @@ test(
           ['kit_build', KITS],
         ] as const)
           assert.equal(
-            (await choosePicks(base, ent(type), choice)).status,
-            303,
+            (await choosePicks(base, ent(type), choice)).given,
+            true,
           );
         // Something is needed on Monday and on Tuesday, by an order and a kit.
         const filter = await goods('FILTER', '5');
@@ -310,8 +310,8 @@ test(
                   { stages: STAGES.stages },
                   { company: beside },
                 )
-              ).status,
-              303,
+              ).given,
+              true,
             );
             assert.equal((await sources(COMPANY)).length, 2);
             assert.deepEqual(
@@ -348,8 +348,8 @@ test(
         await t.test('taken off again: nobody has said', async () => {
           for (const type of ['repair_order', 'kit_build'])
             assert.equal(
-              (await choosePicks(base, ent(type), null)).status,
-              303,
+              (await choosePicks(base, ent(type), null)).given,
+              true,
             );
           assert.match(
             words((await page()).html),

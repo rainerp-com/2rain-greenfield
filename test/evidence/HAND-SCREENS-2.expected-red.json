@@ -40,8 +40,8 @@
       "name": "hs-lots-anybody-sets-them",
       "claim": "Whether the lots of an item have a date is offered to an owner alone.",
       "file": "packages/postgres-provider/src/lot-expiry-screens.ts",
-      "original": "        return lotExpiry && owner;\n",
-      "replacement": "        return lotExpiry || owner;\n",
+      "original": "        return open && owner;\n",
+      "replacement": "        return open || owner;\n",
       "test": {
         "files": ["test/postgres/shop-stock-expiry.test.ts"]
       },

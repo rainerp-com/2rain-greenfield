@@ -124,6 +124,7 @@ export type StepEngineKind =
   | 'datesForLots'
   | 'expiredLotRule'
   | 'dateLotsFromList'
+  | 'takesFromStock'
   | 'holdStock'
   | 'holdTraced'
   | 'releaseStock'
@@ -3106,6 +3107,76 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again: 'A second press finds the days there already and changes nothing.',
       undo: { entry: 'dateLot' },
       compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  takesFromStock: engine('takesFromStock', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'What is to be taken from stock',
+      does: 'It says for this company which kinds of record take goods from stock, in which stages, by which of their dates, and where the units they book are kept. The reports on what is still to be taken from stock read it.',
+      asks: [
+        {
+          id: 'type',
+          label: 'Kind of record',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'on',
+          label: 'What it needs is taken from stock',
+          type: 'yesNo',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'stages',
+          label: 'Its open lines are picked in these stages',
+          type: 'several',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'by',
+          label: 'By this date (empty: every open one, on any day)',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'places',
+          label:
+            'Where the units it books are kept (none: they stand under “No place known”)',
+          type: 'several',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+      ],
+      ownerOnly: true,
+      offered: {
+        byDesign: (index) =>
+          itemsInStock(index).length ? onCompany(index) : [],
+      },
+      reads: ['what counts for that kind of record now, and after'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner says what is to be taken from stock. Nothing was changed.',
+        notOpen: 'This is not open here yet. Nothing was changed.',
+      },
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'takesFromStock' },
+      compared: {
+        before:
+          'What counts now and what will count are compared before the run. Another change at that very moment is an ordinary later one.',
+      },
       keys: 'form',
     },
   }),

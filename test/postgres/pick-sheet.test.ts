@@ -17,7 +17,6 @@ import {
   managerIsOwner,
   openDailyStock,
   sheetRows,
-  toTakeUrl,
 } from '../helpers/daily-stock-world.js';
 import { ent } from '../helpers/line-stock-fixture.js';
 import { MANAGER, NS } from '../helpers/line-stock-world.js';
@@ -87,28 +86,31 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
         'nobody but the owner chooses; nobody else opens the page',
         async () => {
           const open = await choosePicks(base, ent('repair_order'), STAGES);
-          assert.equal(open.status, 403, 'not the owner yet');
+          assert.equal(open.given, false, 'not the owner yet');
           assert.match(
             words((await page(day)).html),
             /Nobody has said yet which records take something from stock/u,
           );
           const owner = await managerIsOwner(w, pool, scope);
           await switchStockTracking(pool, scope, owner, COMPANY);
-          const html = await (await fetch(toTakeUrl(base), MANAGER)).text();
-          const form = html
-            .split('data-pick-source="')
-            .find((part) => part.startsWith(ent('repair_order')))!;
-          assert.match(words(form), /Open.*Parts used.*Done/u);
+          // Asked for one kind of record: its own stages, dates and no more.
+          const { said, html: form } = await choosePicks(
+            base,
+            ent('repair_order'),
+            { stages: [] },
+          );
+          assert.match(said, /Tick at least one stage/u);
+          assert.match(said, /Open.*Parts used.*Done/u);
           // Marked as cancelled by the design: never offered.
-          assert.doesNotMatch(form.split('</form>')[0]!, /_cancelled/u);
+          assert.doesNotMatch(form, /_cancelled/u);
           const cancelled = await choosePicks(base, ent('repair_order'), {
             ...STAGES,
             stages: [`${NS}state.custom_repair_order_cancelled`],
           });
-          assert.equal(cancelled.status, 422);
+          assert.equal(cancelled.given, false);
           assert.equal(
-            (await choosePicks(base, ent('repair_order'), STAGES)).status,
-            303,
+            (await choosePicks(base, ent('repair_order'), STAGES)).given,
+            true,
           );
         },
       );
@@ -211,8 +213,8 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             ],
           );
           assert.equal(
-            (await choosePicks(base, ent('kit_build'), KITS)).status,
-            303,
+            (await choosePicks(base, ent('kit_build'), KITS)).given,
+            true,
           );
           assert.deepEqual(
             sheetRows((await page({ ...day, place: 'North' })).html).map(

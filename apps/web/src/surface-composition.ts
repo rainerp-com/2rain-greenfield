@@ -376,10 +376,6 @@ import {
   arrivalDayName,
   type ArrivingLotView,
   type DailyStockGateway,
-  PICK_LIST_PARAMETER,
-  type PickChoiceShown,
-  PICK_STAGE,
-  PICK_UNIT,
   typedLotDays,
 } from './daily-stock.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
@@ -10974,28 +10970,6 @@ export function renderNumbers(options: {
     )}${more || typed.length ? `<label class="stock-number"><small data-stock-numbers-more>${h(more ?? 'Any other number')}</small> <textarea name="${h(key)}" rows="2" placeholder="${example}" aria-label="${h(`${label}, any other number`)}">${h(typed.join('\n'))}</textarea></label>` : ''}${uncheckedNote(onHand)}</div>`;
 }
 
-/* SHOP-STOCK-1: the pages of daily stock (`daily-stock.ts` decides them). */
-const stockHidden = (values: Readonly<Record<string, string>>) =>
-  Object.entries(values)
-    .map(
-      ([name, value]) =>
-        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
-    )
-    .join('');
-const stockAlert = (problem: string | null) =>
-  problem
-    ? `<p class="panel" role="alert" data-daily-stock-refused>${h(problem)}</p>`
-    : '';
-function stockCompanyForm(
-  page: Pick<PickChoiceShown, 'companies' | 'company'>,
-  parameter: string,
-  rest: Readonly<Record<string, string>> = {},
-): string {
-  return page.companies.length < 2
-    ? ''
-    : `<form class="panel" method="get">${stockHidden({ [parameter]: '', ...rest })}<label>Company <select name="company">${page.companies.map((c) => `<option value="${h(c.id)}"${c.id === page.company ? ' selected' : ''}>${h(c.name)}</option>`).join('')}</select></label> <button type="submit">Show</button></form>`;
-}
-
 /** LOT-EXPIRY-1: a day for each lot that comes in without one. */
 export function renderArrivingLots(
   lots: readonly ArrivingLotView[],
@@ -11011,26 +10985,6 @@ export function renderArrivingLots(
         })
         .join('')}</fieldset>`
     : '';
-}
-
-/** PICK-LIST-1: which records the list is made of, said once by the owner. */
-export function renderPickChoice(page: PickChoiceShown): string {
-  const { types, problem, gone } = page;
-  const off = (type: string) =>
-    `<form method="post">${stockHidden({ act: 'sourceOff', type })}<button type="submit" class="secondary-action">Take them off the list</button></form>`;
-  const forms = types
-    .map(
-      (type) =>
-        `<section class="panel" data-pick-source="${h(type.entityId)}"><h2>${h(type.label)}</h2><p>${type.picked ? 'On the list.' : 'Not on the list.'}</p><form method="post">${stockHidden({ act: 'source', type: type.entityId })}${type.stages.length ? `<fieldset><legend>Their open lines are picked in these stages</legend>${type.stages.map((stage) => `<label class="stock-number"><input type="checkbox" name="${h(PICK_STAGE + stage.id)}"${stage.on ? ' checked' : ''}> ${h(stage.label)}${stage.takes ? '' : ' <small>(Take is not offered in this stage)</small>'}</label>`).join('')}</fieldset>` : ''}${type.units.map((unit) => `<label>Where the booked ${h(unit.label)} are kept <select name="${h(PICK_UNIT + unit.entityId)}">${unit.links.length === 1 ? '' : `<option value="">${unit.links.length ? 'Not chosen yet: they stand under “No place known”' : 'Nowhere: they stand under “No place known”'}</option>`}${unit.links.map((link) => `<option value="${h(link.id)}"${link.id === unit.chosen ? ' selected' : ''}>${h(link.label)}</option>`).join('')}<option value="off"${unit.chosen === 'off' ? ' selected' : ''}>Leave them off this list</option></select></label> `).join('')}<label>By this date <select name="by"><option value="">No date: every open one, on any day</option>${type.days.map((day) => `<option value="${h(day.fieldId)}"${day.on ? ' selected' : ''}>${h(day.label)}</option>`).join('')}</select></label> <button type="submit" class="primary-action">${type.picked ? 'Save' : 'Put them on the list'}</button></form>${type.picked ? off(type.entityId) : ''}</section>`,
-    )
-    .join('');
-  const missing = gone
-    .map(
-      (type) =>
-        `<section class="panel" data-pick-gone="${h(type)}"><p>One kind of record that was chosen is not in the design any more, or you may not read it: ${h(type.replace(/^.*:entity\.(?:custom_)?/u, '').replaceAll('_', ' '))}.</p>${off(type)}</section>`,
-    )
-    .join('');
-  return `<h1>${h(page.title)}</h1>${stockAlert(problem)}${stockCompanyForm(page, PICK_LIST_PARAMETER)}<p class="panel">Choose the kinds of record whose open lines take goods from stock, in which stages, and by which of their dates. It counts at once, for this company only. The report “Pick list” reads it, and any other you make on “What is still to be taken from stock”: Customize, Reports.</p>${missing}${forms || '<p class="panel">No record you may read takes something from stock.</p>'}`;
 }
 
 /**

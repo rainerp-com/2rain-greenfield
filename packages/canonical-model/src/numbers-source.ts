@@ -1,6 +1,7 @@
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import { registerEngineSourceProvider } from './engine-sources.js';
 import { active, rows, target, type Json } from './record-fact.js';
+import { isCompanyEntity } from './role-choices.js';
 import { STOCK_PART } from './stock-part-ids.js';
 import { heldTypes } from './stock-sources.js';
 
@@ -52,6 +53,14 @@ export const LOT_DAYS_COLUMNS = toldColumns(N, [
   ['by', 'By'],
   ['when', 'When', 'instant'],
   ['why', 'Why'],
+]);
+/** PICK-LIST-1: which records of a company take goods from stock. */
+export const TAKES_FROM_STOCK_SOURCE = `${N}:source.takes_from_stock`;
+export const TAKES_FROM_STOCK_COLUMNS = toldColumns(N, [
+  ['kind', 'Kind of record'],
+  ['stages', 'Picked in these stages'],
+  ['by', 'By this date'],
+  ['units', 'Where booked units are kept'],
 ]);
 
 /** The record types stock can be kept for: those whose lines hold it, and those
@@ -134,6 +143,13 @@ registerEngineSourceProvider({
         row: 'How much of the stock that is kept for this record is on hold.',
         columns: NUMBER_SAID_COLUMNS,
         typeIds: keptFor(revision),
+      }),
+      ...sourceOfOneRecord(revision, {
+        sourceId: TAKES_FROM_STOCK_SOURCE,
+        label: 'What is to be taken from stock',
+        row: 'One kind of record whose open lines take goods from the stock of this company.',
+        columns: TAKES_FROM_STOCK_COLUMNS,
+        typeIds: things.length ? entities.filter(isCompanyEntity) : [],
       }),
     ];
   },
