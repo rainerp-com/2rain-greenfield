@@ -39,7 +39,12 @@ export interface TreeType {
 /** The types of a tree with their names in the database, in a fixed order. */
 export function treeTypes(
   storage: StorageTargetPayloadV1,
-  tree: BoundRecordTree,
+  tree: {
+    readonly links: readonly Pick<
+      BoundRecordTree['links'][number],
+      'relationId' | 'from' | 'to'
+    >[];
+  },
 ): readonly TreeType[] {
   const ids = [
     ...new Set(tree.links.flatMap(({ from, to }) => [from, to])),
@@ -227,6 +232,70 @@ export async function walkBelow(
   }
   return met;
 }
+
+/**
+ * RECORD-TREE-6: what stands below every record whose `column` names `person`,
+ * for each of `named`, those records themselves among them, as one condition of
+ * a statement needs it: (t, company, ids, d), one row for all records of a type
+ * and a company that one step met. As `walkBelow` it goes level by level: where a
+ * table was filled a moment ago and PostgreSQL knows nothing of it, a step from
+ * record to record read all of it for each. A record under two of them comes
+ * twice. `person` is an expression of the database.
+ */
+export const belowNamedSql = (
+  name: string,
+  types: readonly TreeType[],
+  named: readonly { readonly at: number; readonly column: string }[],
+  person: string,
+) => {
+  const met = (at: number, where: string) => {
+    const type = types[at]!;
+    return `SELECT ${String(at)} AS t, ${companyOf(type)} AS company, array_agg(c.${q(type.id)}) AS ids
+        FROM ${table(type)} WHERE ${HERE} AND ${where}
+       GROUP BY 1, 2`;
+  };
+  return `${name}(t, company, ids, d) AS (
+   SELECT s.t, s.company, s.ids, 0 FROM (${every(
+     named.map(({ at, column }) => met(at, `c.${q(column)} = ${person}`)),
+   )}) s
+   UNION ALL
+   SELECT n.t, n.company, n.ids, w.d + 1 FROM ${name} w CROSS JOIN LATERAL (${every(
+     types.flatMap((type, k) =>
+       type.links.map(({ column, to, within }) =>
+         met(
+           k,
+           `w.t = ${String(to)} AND c.${q(column)} = ANY(w.ids)${
+             within ? ` AND ${companyOf(type)} = w.company` : ''
+           }`,
+         ),
+       ),
+     ),
+   )}) n
+    WHERE w.d < ${String(RECORD_TREE_LEVELS)})`;
+};
+
+/** RECORD-TREE-6: whether one record is among `belowNamedSql`: it, or one it stands
+ * under, names `person` by one of `named`. `record` and `company` are columns of
+ * the row that is asked, or parameters. */
+export const namedAboveSql = (
+  types: readonly TreeType[],
+  at: number,
+  named: readonly { readonly at: number; readonly column: string }[],
+  record: string,
+  company: string,
+  person: string,
+) => `EXISTS (WITH RECURSIVE ${aboveSql('own_tree', types, at, record, company)}
+        SELECT FROM own_tree WHERE ${named
+          .map(({ at: k, column }) => {
+            const type = types[k]!;
+            return `(own_tree.t = ${String(k)} AND EXISTS (SELECT FROM ${table(type)}
+          WHERE ${HERE} AND c.${q(type.id)} = own_tree.id${
+            type.company === null
+              ? ''
+              : ` AND ${companyOf(type)} = own_tree.company`
+          } AND c.${q(column)} = ${person}))`;
+          })
+          .join(' OR ')})`;
 
 /** The links of one record that are filled in, by their place in its type.
  * `company`: a parameter with its cast, NULL where the writer does not say it. */

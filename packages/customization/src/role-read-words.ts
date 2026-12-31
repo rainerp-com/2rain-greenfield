@@ -1,12 +1,17 @@
 import {
   fieldLabels,
   hiddenWith,
+  ownTreeOf,
   printedOwn,
   restrictableRoles,
   roleReadsOf,
   roleSees,
   startsOf,
 } from '../../canonical-model/src/role-reads.js';
+import {
+  RECORD_TREE_LEVELS,
+  recordTreesOf,
+} from '../../canonical-model/src/record-tree.js';
 import { startingValueFields } from '../../canonical-model/src/starting-value-schema.js';
 import { relationLabels } from './relation-labels.js';
 
@@ -22,6 +27,9 @@ const namesOf = (definition: unknown) => {
   const names = fieldLabels(definition);
   return (id: string) => names.get(id) ?? id;
 };
+const treeName = (definition: unknown, treeId: string) =>
+  recordTreesOf(definition).find((one) => one.treeId === treeId)?.label ??
+  treeId;
 const quoted = (names: readonly string[]) =>
   names.map((name) => `“${name}”`).join(', ');
 
@@ -53,6 +61,8 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
         chosen: new Set(chosen),
         follows: new Set([...all].filter((id) => !chosen.includes(id))),
         own: entry?.ownRelationId,
+        treeId: entry?.ownTreeId,
+        tree: entry ? ownTreeOf(definition, entry) : null,
         shown: new Set(shown),
         with: new Set(
           [...hiddenWith(definition, shown)].filter((id) => !all.has(id)),
@@ -122,11 +132,36 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
       lines.push(
         `Access change: ${role} sees ${quoted(taken.map(fieldBefore))} of ${type} only with the right to see what it is made of again.`,
       );
-    if (now.own !== was.own)
+    // RECORD-TREE-6: what stands under an own record, and by which links the
+    // records above are the role's own.
+    const passed = now.tree
+      ? `stand, up to ${String(RECORD_TREE_LEVELS)} levels down, under a record that is its own in the tree “${treeName(to, now.tree.treeId)}” (${now.tree.own
+          .map(
+            (one) =>
+              `${labelOf(to, 'entities', 'entityId')(one.entityId)} by “${relationLabels(to as Record<string, unknown>)(one.relationId)}”`,
+          )
+          .join(', ')})`
+      : '';
+    const acts = `It passes down only: never up, sideways or to another company, and what stands on the way without being its own stays unseen. What this role may do with its own records of ${type}, it may then do with all of these too: change them, archive them and whatever else its permissions let it do. What is hidden from it stays hidden. Whoever moves a record in the tree can change who sees it and all that stands under it.`;
+    const changed = now.own !== was.own || now.treeId !== was.treeId;
+    if (!changed && JSON.stringify(now.tree) !== JSON.stringify(was.tree))
       lines.push(
-        now.own === undefined
+        `Access change: ${role} sees other records of ${type} than before, because the tree or a link above it changes: now those that ${passed}${now.own === undefined ? '' : ', and as before those that name the person'}. ${acts}`,
+      );
+    if (changed)
+      lines.push(
+        now.own === undefined && now.treeId === undefined
           ? `Access change: ${role} sees all records of ${type} again that its permissions let it read, not only its own.`
-          : `Access change: ${role} sees only those records of ${type}, with their lines, that name the signed-in person as “${relationLabels(to as Record<string, unknown>)(now.own)}”. Lists, counts and sums cover only these; a total that another record adds up over them is not shown at all; a link to another one says that it is not visible, without its name; and nothing can be done with another one. Requests for approval on the records of others do not reach this role either: somebody else must be able to decide them. A person whose sign-in is linked to nobody sees none. ${everyone}`,
+          : `Access change: ${role} sees only those records of ${type}, with their lines, that ${[
+              ...(now.own === undefined
+                ? []
+                : [
+                    `name the signed-in person as “${relationLabels(to as Record<string, unknown>)(now.own)}”`,
+                  ]),
+              ...(passed ? [passed] : []),
+            ].join(
+              ', or that ',
+            )}.${passed ? ` ${acts}` : ''} Lists, counts and sums cover only these; a total that another record adds up over them is not shown at all; a link to another one says that it is not visible, without its name; and nothing can be done with another one. Requests for approval on the records of others do not reach this role either: somebody else must be able to decide them. A person whose sign-in is linked to nobody sees none. ${everyone}`,
       );
     return lines;
   });

@@ -38,6 +38,13 @@ import {
   LINK_SET_REFUSALS,
   ModuleRuntimeInterpreterError,
 } from './module-runtime-interpreter.js';
+import {
+  linkOpens,
+  namesOthers,
+  opensSentences,
+  passesDownBy,
+  STANDS_IN_HIDDEN,
+} from './link-change-rights.js';
 import { partnersOf } from '../../runtime/src/partner-codes.js';
 import { recordChoices } from './record-choices.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
@@ -195,10 +202,7 @@ function notesOf(
     ...seen.trees.map(
       (tree) => `Whatever stands under it in “${tree}” goes with it.`,
     ),
-    ...seen.opensFor.map(
-      (relationId) =>
-        `Who may open this ${own} goes by ${lower(label(relationId))}: whoever sees only their own records may lose it or get it with this change.`,
-    ),
+    ...opensSentences(seen, own, (id) => lower(label(id))),
     ...(seen.stops ? [stopping(seen.stops)] : []),
     ...(seen.papers
       ? [
@@ -326,6 +330,8 @@ export function changeLinkEngine(options: {
       ? {
           revision: record.revision,
           now: record.relationLabels?.[relationId]?.recordId ?? null,
+          // It reads as empty and is not.
+          hidden: namesOthers(record, relationId),
         }
       : null;
   };
@@ -343,6 +349,7 @@ export function changeLinkEngine(options: {
     const place = placeOf(view, thing.entityId!);
     if (!place || !(await mayPlace(view, place, thing.company))) return found;
     const at = await placed(view, place, thing);
+    if (at?.hidden) return found;
     return at
       ? [...found, { relationId: place.relationId, now: at.now, place }]
       : null;
@@ -532,6 +539,8 @@ export function changeLinkEngine(options: {
   ): Promise<Awaited<ReturnType<StepEngine['read']>>> => {
     const at = await placed(view, place, thing);
     if (!at) return { kind: 'refused', reason: 'notFound' };
+    if (at.hidden)
+      return { kind: 'refused', reason: 'said', sentence: STANDS_IN_HIDDEN };
     if (at.now === to) return { kind: 'refused', reason: 'already' };
     const goes = await named(view, targetEntityId, to, thing.company);
     if (goes.label === UNOPENABLE_RECORD)
@@ -543,6 +552,14 @@ export function changeLinkEngine(options: {
     const from = at.now
       ? await named(view, targetEntityId, at.now, thing.company)
       : EMPTY;
+    // RECORD-TREE-6: what a role sees as its own may pass down by a place too.
+    if (
+      from !== EMPTY &&
+      from.label === UNOPENABLE_RECORD &&
+      passesDownBy(view, place.relationId)
+    )
+      return { kind: 'refused', reason: 'said', sentence: STANDS_IN_HIDDEN };
+    const opens = linkOpens(view, [place.relationId]);
     const record = await named(
       view,
       thing.entityId!,
@@ -598,11 +615,12 @@ export function changeLinkEngine(options: {
           kind: 'follows',
           sentences: [
             'No stock moves: its stock has to be there already. Move it with a stock transfer first.',
+            ...opensSentences(opens, lower(words.own), () => lower(link)),
             ...(stops ? [stopping(stops)] : []),
           ],
         },
       ],
-      agreed: { ...input, from: at.now, stops },
+      agreed: { ...input, from: at.now, stops, ...opens },
       locks: [
         {
           kind: 'record',

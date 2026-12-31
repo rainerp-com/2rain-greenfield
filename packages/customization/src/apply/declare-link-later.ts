@@ -15,6 +15,7 @@ import {
 import { recordTreeLinks } from '../../../canonical-model/src/record-tree.js';
 import { linkReferencePaths } from '../../../canonical-model/src/link-set-dependents.js';
 import {
+  ownTreeOf,
   roleReadsOf,
   restrictableRoles,
 } from '../../../canonical-model/src/role-reads.js';
@@ -346,6 +347,11 @@ export function linkLaterSentences(from: Row, to: Row): string[] {
   );
   return linkLaterHosts(to, told).flatMap((host) => {
     const own = roleReadsOf(to).filter((one) => one.entityId === host.entityId);
+    const passing = new Set(
+      roleReadsOf(to).flatMap((one) =>
+        (ownTreeOf(to, one)?.links ?? []).map(({ relationId }) => relationId),
+      ),
+    );
     return host.links.flatMap(({ value, label, now }) => {
       const was = before.get(value) ?? null;
       if (JSON.stringify(was) === JSON.stringify(now)) return [];
@@ -373,6 +379,13 @@ export function linkLaterSentences(from: Row, to: Row): string[] {
               'or',
             )}, for as long as that stands.`
           : 'Nothing that is billed, booked or taken from stock goes by this link, so it may also change after that.',
+        // RECORD-TREE-6: a link of a tree in which it passes down moves all of
+        // what stands under the record as well.
+        ...(passing.has(value)
+          ? [
+              `Access change: what a role sees as its own passes down by this link. Whoever changes it may take the record, with everything that stands under it, out of one person’s sight and put it into another’s.`,
+            ]
+          : []),
         ...own
           .filter((one) => one.ownRelationId === value)
           .map(

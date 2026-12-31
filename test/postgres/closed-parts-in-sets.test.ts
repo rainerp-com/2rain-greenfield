@@ -79,6 +79,30 @@ test('the database closes inside a set what it closes alone', async (t) => {
         );
       });
 
+      await t.test('what passes down a tree, alone and in a set', async () => {
+        // RECORD-TREE-6: also where the kind it is a part of is open.
+        const reads = {
+          kind: 'declareRoleReads',
+          roleKey: 'warden',
+          entity: 'x',
+          hiddenFields: [],
+          ownBy: 'y',
+        };
+        const passing = { ...reads, ownUnder: 'z' };
+        for (const [change, said] of [
+          [reads, true],
+          [passing, false],
+          [{ kind: 'changeSet', patches: [reads] }, true],
+          [{ kind: 'changeSet', patches: [reads, passing] }, false],
+        ] as const)
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            assert.equal(
+              await admitted(change, channel),
+              said,
+              `${channel} ${JSON.stringify(change)}`,
+            );
+      });
+
       await t.test(
         'each new part of a button, beside a new field',
         async () => {

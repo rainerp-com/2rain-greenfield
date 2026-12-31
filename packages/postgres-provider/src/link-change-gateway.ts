@@ -58,6 +58,13 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import {
+  CHOSE_HIDDEN,
+  linkOpens,
+  namesOthers,
+  passesDownBy,
+  STANDS_IN_HIDDEN,
+} from './link-change-rights.js';
 import { proposedChangesRead } from './record-changes-read.js';
 import {
   commitConfirmedSteps,
@@ -161,8 +168,10 @@ export type LinkChangeAnswer =
         readonly relationId: string;
         readonly now: Side;
       }[];
-      /** The links that change and say who may open this record. */
+      /** The links that change and say who may open this record; and those of
+       * them that also say it of what stands under it (`linkOpens`). */
       readonly opensFor: readonly string[];
+      readonly opensUnder: readonly string[];
       /** What is done to the records that follow this one. */
       readonly followers: readonly string[];
       /** Bills go by this link: what they are worked out with follows then. */
@@ -450,6 +459,32 @@ export function createLinkChangeGateway(options: {
           ? null
           : await label(view, relation.targetEntityId, now, ask.company),
     };
+    // RECORD-TREE-6: where a role sees only its own of what this link names, a
+    // place it may not open is none it can choose; and where what is own passes
+    // down by the link, nobody takes a record out of one they may not open.
+    const roles = roleReadsOfView(view);
+    const passes = passesDownBy(view, ask.relationId);
+    const hidden = (side: Side | null) => side?.label === UNOPENABLE_RECORD;
+    const said = (sentence: string) => ({
+      answer: {
+        kind: 'refused',
+        reason: 'said',
+        about,
+        sentence,
+      } as LinkChangeAnswer,
+    });
+    // A record that is not theirs reads as an empty link, so that is asked first.
+    if (namesOthers(record, ask.relationId) || (passes && hidden(about.from)))
+      return said(STANDS_IN_HIDDEN);
+    if (
+      typeof ask.to === 'string' &&
+      (passes ||
+        roles.some(
+          ({ entityId, own }) => own && entityId === relation.targetEntityId,
+        )) &&
+      hidden(await label(view, relation.targetEntityId, ask.to, ask.company))
+    )
+      return said(CHOSE_HIDDEN);
     if (!open(view, action, record))
       return {
         answer: { kind: 'refused', reason: 'stage', about } as LinkChangeAnswer,
@@ -750,9 +785,10 @@ export function createLinkChangeGateway(options: {
     for (const rule of rules) {
       const one = found.find(({ relationId }) => relationId === rule.fieldId);
       if (!one) continue;
-      const from =
-        (await seen.naming([one.relationId]))?.relationLabels?.[one.relationId]
-          ?.recordId ?? null;
+      const record = await seen.naming([one.relationId]);
+      // A record that is not theirs is not empty: nothing is suggested there.
+      if (!record || namesOthers(record, one.relationId)) continue;
+      const from = record.relationLabels?.[one.relationId]?.recordId ?? null;
       if (from !== one.recordId)
         out.push({ relationId: one.relationId, from, to: one.recordId });
     }
@@ -955,11 +991,7 @@ export function createLinkChangeGateway(options: {
         ...takes.keys(),
         ...changed.map(({ fieldId }) => fieldId),
       ]),
-      opensFor: [...takes.keys()].filter((relationId) =>
-        roleReadsOfView(view).some((one) =>
-          JSON.stringify(one.own ?? null).includes(`"${relationId}"`),
-        ),
-      ),
+      ...linkOpens(view, [...takes.keys()]),
       followers: followers.flatMap((one) => one?.sentences ?? []),
       billed: moves.some(({ action: { effect } }) =>
         effect.asks?.includes('billed'),
@@ -1107,6 +1139,7 @@ export function createLinkChangeGateway(options: {
         if (!record) return null;
         for (const action of some)
           if (
+            !namesOthers(record, action.effect.relationId!) &&
             open(view, action, record) &&
             (await mayPress(view, action.operationId, ask.company))
           )

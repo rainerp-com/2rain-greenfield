@@ -1,0 +1,7 @@
+{
+  "packet": "RECORD-TREE-6",
+  "rationale": {
+    "unobserved": "RECORD-TREE-6: a tree of records in which what is a role's own passes down (`roleReads[].ownTreeId`) is chosen only by a company in Customize, for a role and a tree of its own; the first-party release keeps nothing from any role and declares no tree. test/unit/role-tree-customize.test.ts takes it through Customize apply, normalization, compilation, the refusals and the words, and test/postgres/role-tree.test.ts through publication and every statement of the rule on PostgreSQL."
+  },
+  "obligationKinds": ["authoredLanguage:$.roleReads[].ownTreeId.$presence"]
+}

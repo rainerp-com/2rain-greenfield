@@ -249,7 +249,10 @@ import {
   LINKED_STEP_GOODS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
 } from '../../packages/canonical-model/src/linked-step.js';
-import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
+import {
+  ROLE_READS_QUERY_READER,
+  ROLE_TREE_OPERATION_READER,
+} from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   CHOICE_MEMORY_OPERATION_READER,
   FIRST_GUESS_OPERATION_READER,
@@ -692,6 +695,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     RECORD_TREE_OPERATION_READER,
     // RECORD-TREE-3, in the family of pages.
     TREE_PART_SURFACE_READER,
+    // RECORD-TREE-6, in the family of operations.
+    ROLE_TREE_OPERATION_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
     // YEAR-SLIPS-1, in the family of pages.

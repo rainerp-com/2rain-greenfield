@@ -18,12 +18,25 @@ export interface RoleReadDeclaration {
   /** The link to a person that must name the signed-in one: own records. */
   readonly ownRelationId?: string | undefined;
   /**
+   * RECORD-TREE-6: a tree of records in which what is the role's own passes
+   * down: a record under one of its own, by that role's own links on the types
+   * above, is its own too. Beside `ownRelationId`, or alone where the type has
+   * no link to a person.
+   */
+  readonly ownTreeId?: string | undefined;
+  /**
    * Prices that start from a cost with a mark-up (`resolvedValues`), which the
    * role sees without the right to see the cost. The cost, the mark-up and the
    * note of where the price came from stay withheld.
    */
   readonly shownFieldIds?: readonly string[] | undefined;
 }
+
+/** Whether the role sees only its own records of the type, whatever says which
+ * those are. A choice without a link is never "all of them". */
+export const keptToOwn = (
+  one: Pick<RoleReadDeclaration, 'ownRelationId' | 'ownTreeId'>,
+): boolean => one.ownRelationId !== undefined || one.ownTreeId !== undefined;
 
 const fieldIds = (id: z.ZodType<string>) =>
   z
@@ -43,12 +56,13 @@ export const roleReadsSchema = (id: z.ZodType<string>) =>
           entityId: id,
           hiddenFieldIds: fieldIds(id),
           ownRelationId: id.optional(),
+          ownTreeId: id.optional(),
           shownFieldIds: fieldIds(id),
         })
         .refine(
           (one) =>
             one.hiddenFieldIds !== undefined ||
-            one.ownRelationId !== undefined ||
+            keptToOwn(one) ||
             one.shownFieldIds !== undefined,
           'It hides a field, keeps the role to its own records, or shows a price',
         ),
@@ -68,3 +82,6 @@ export const roleReadsSchema = (id: z.ZodType<string>) =>
  * with it asks for this query-catalog reader.
  */
 export const ROLE_READS_QUERY_READER = 223;
+/** RECORD-TREE-6: a runtime below this rung would not know which records of a
+ * type are a person's own by a tree. */
+export const ROLE_TREE_OPERATION_READER = 325;
