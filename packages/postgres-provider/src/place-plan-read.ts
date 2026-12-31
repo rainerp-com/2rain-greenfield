@@ -35,6 +35,7 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { addressColumns } from './address-storage.js';
 import type { CompanyDay } from './condition-sql.js';
+import { calendarOfMoment } from './day-spans.js';
 import { NAME_KEPT } from './engine-read-common.js';
 import {
   registerEngineSourceReader,
@@ -264,7 +265,7 @@ export async function readTripRows(
   storage: StorageTargetPayloadV1,
   plan: BoundPlacePlan,
   {
-    company: { company, zone, boundary },
+    company: { company, zone, boundary, spans },
     since,
     tripIds,
     hidden = new Set<string>(),
@@ -297,10 +298,18 @@ export async function readTripRows(
   const leaves = `r.${trips.own.column(plan.leavesFieldId)}`;
   const where = [trips.own.live('r')];
   if (tripIds) where.push(`r.${trips.own.id} = ANY(${bind(tripIds)}::uuid[])`);
-  if (since !== null)
-    where.push(
-      `(${leaves} IS NULL OR (${leaves} AT TIME ZONE ${bind(zone)} - ${bind(boundary)}::time)::date >= ${bind(since)}::date)`,
+  if (since !== null) {
+    // CALENDAR-SET-1: by the calendar of the moment it leaves.
+    const its = calendarOfMoment(
+      leaves,
+      spans,
+      `${bind(zone)}::text`,
+      `${bind(boundary)}::time`,
     );
+    where.push(
+      `(${leaves} IS NULL OR (${leaves} AT TIME ZONE ${its.zone} - ${its.boundary})::date >= ${bind(since)}::date)`,
+    );
+  }
   const tripRows = await client.query<Row & { readonly id: string }>(
     `SELECT r.${trips.own.id}::text AS id, ${trips.columns.join(', ')}
        FROM ${trips.own.table} r ${trips.joins.join(' ')}

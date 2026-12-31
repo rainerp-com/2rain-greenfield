@@ -23,6 +23,7 @@ import {
   type CompiledMoveCondition,
 } from '../../canonical-model/src/move-condition.js';
 import { companyDays, type CompanyDay } from './condition-sql.js';
+import { calendarOfMoment } from './day-spans.js';
 import { storedConditionColumn } from './list-condition-sql.js';
 import {
   busy,
@@ -108,7 +109,14 @@ function dayOf(
   if (as === 'day') return sql;
   if (as !== 'moment' || !day)
     throw new Error(`${fieldId}, which a rule asks by, is no day`);
-  return `(${sql} AT TIME ZONE ${bind(day.zone)}::text - ${bind(day.boundary)}::time)::date`;
+  // CALENDAR-SET-1: by the calendar of that moment.
+  const its = calendarOfMoment(
+    sql,
+    day.spans,
+    `${bind(day.zone)}::text`,
+    `${bind(day.boundary)}::time`,
+  );
+  return `(${sql} AT TIME ZONE ${its.zone} - ${its.boundary})::date`;
 }
 const binder = (values: unknown[]) => (value: unknown) =>
   `$${String(values.push(value))}`;

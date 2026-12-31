@@ -19,6 +19,7 @@ import type {
   RowNow,
 } from '../../canonical-model/src/record-known.js';
 import type { CompanyDay } from './condition-sql.js';
+import { calendarOfMoment } from './day-spans.js';
 import { storedConditionColumn } from './list-condition-sql.js';
 import { approvalCompanyPredicate } from './move-approval.js';
 
@@ -124,6 +125,16 @@ export async function readKnownRows(
     }
     return alias;
   };
+  /** The day it was by the calendar of that moment (CALENDAR-SET-1). */
+  const momentDay = (moment: string, of: CompanyDay) => {
+    const its = calendarOfMoment(
+      moment,
+      of.spans,
+      `${bind(of.zone)}::text`,
+      `${bind(of.boundary)}::time`,
+    );
+    return `to_char((${moment} AT TIME ZONE ${its.zone} - ${its.boundary})::date, 'YYYY-MM-DD')`;
+  };
   const text = (
     of: StorageEntity,
     alias: string,
@@ -137,12 +148,7 @@ export async function readKnownRows(
       (name) => `${alias}.${quoted(name)}`,
     );
     if (as === 'day') return `to_char(${sql}, 'YYYY-MM-DD')`;
-    if (as === 'moment')
-      return (
-        (day &&
-          `to_char((${sql} AT TIME ZONE ${bind(day.zone)}::text - ${bind(day.boundary)}::time)::date, 'YYYY-MM-DD')`) ??
-        null
-      );
+    if (as === 'moment') return (day && momentDay(sql, day)) ?? null;
     return `(${sql})::text`;
   };
   const above = parent === undefined ? undefined : relationOf(parent);
