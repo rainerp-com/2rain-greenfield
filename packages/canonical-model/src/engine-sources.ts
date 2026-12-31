@@ -230,6 +230,12 @@ export interface EngineFigureDeclaration {
    * page only; it can be shown and nothing else, and a reader refuses the rest.
    */
   readonly known: 'every' | 'shown';
+  /** RECORD-TREE-5: the same thing counts in the figures of several records (what
+   * is in an engine is in its machine too), or one of them is not told and says
+   * why. So nobody adds this figure up over records; it is compared and sorted. */
+  readonly overlaps?: true;
+  /** What only the provider's own reader needs again. No block looks into it. */
+  readonly detail?: unknown;
   /** `now`, or as it stood at the end of a day that is asked for. */
   readonly speaksOf: 'now' | 'day';
   readonly limits: EngineLimits;

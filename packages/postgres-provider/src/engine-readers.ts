@@ -12,6 +12,7 @@ import './open-documents-read.js';
 import './outside-rows-read.js';
 import './paper-read.js';
 import './ready-before-read.js';
+import './record-under-read.js';
 import './reminders-read.js';
 import './row-make-read.js';
 import './standing-open-read.js';

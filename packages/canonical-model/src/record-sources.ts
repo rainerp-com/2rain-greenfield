@@ -129,7 +129,10 @@ function columnOf(
   };
 }
 /** A unit as the company wrote it, and one of ours by the end of its ID. */
-const unitWord = (definition: unknown, unitId: string | undefined): string => {
+export const unitWord = (
+  definition: unknown,
+  unitId: string | undefined,
+): string => {
   if (unitId === undefined) return '';
   const written = rows(definition, 'logicalFields').find(
     ({ logicalType, unitLabel }) =>

@@ -312,8 +312,11 @@ async function figures(
           {
             rowId: record.recordId,
             cells: Object.fromEntries(
-              found.map(({ figure: { figureId, value }, state, values }) => {
+              found.map(({ figure, state, values }) => {
+                const { figureId, value, note } = figure;
                 const raw = values[figureId];
+                // As in a list: the note stands under a value, or in its place.
+                const said = note && values[note.columnId];
                 return [
                   figureId,
                   state === 'withheld'
@@ -321,8 +324,13 @@ async function figures(
                     : state === 'unread'
                       ? { text: 'Could not be read just now' }
                       : raw
-                        ? { text: valueText(value, raw, values), value: raw }
-                        : { text: '—' },
+                        ? {
+                            text: [valueText(value, raw, values), said]
+                              .filter(Boolean)
+                              .join(' · '),
+                            value: raw,
+                          }
+                        : { text: said || '—' },
                 ];
               }),
             ),

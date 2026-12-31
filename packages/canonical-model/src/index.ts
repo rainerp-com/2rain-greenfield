@@ -420,6 +420,7 @@ export * from './find-source.js';
 export * from './notice-source.js';
 export * from './ready-source.js';
 export * from './time-source.js';
+export * from './record-under-source.js';
 export * from './paper-source.js';
 export * from './approval-source.js';
 export * from './open-document-source.js';

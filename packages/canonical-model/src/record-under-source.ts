@@ -1,0 +1,305 @@
+/**
+ * RECORD-TREE-5: figures from below, "with everything under it". For every type
+ * in whose records something may stand (`record-tree.ts`): each number field of
+ * the types under it, and the hours people clocked there. A company picks one
+ * like any other figure of the catalogue. No type, field or tree is named here,
+ * and a design without a tree declares nothing.
+ *
+ * A sum tells of every record in it. So it rests on the whole list of each type
+ * it goes through, and on the field itself: whoever is kept to their own of one
+ * of them is told that it is not shown, never a smaller figure.
+ */
+import { companyListOf } from './company-lists.js';
+import { localType } from './engine-listed-types.js';
+import {
+  registerEngineSourceProvider,
+  type EngineColumnDeclaration,
+  type EngineFigureDeclaration,
+  type EngineRests,
+} from './engine-sources.js';
+import { listConditionValues } from './list-conditions.js';
+import { active, rows, target, type Json } from './record-fact.js';
+import { unitWord } from './record-sources.js';
+import { bindRecordTrees, type BoundRecordTree } from './record-tree.js';
+import { dayClockEntities, isTimeEntriesRead } from './time-clock.js';
+
+const P = 'northstar.under';
+export const UNDER_PROVIDER = P;
+/** Records one read goes through; beyond it nothing is told. */
+export const UNDER_LIMIT = 200_000;
+
+const local = (id: string) => id.slice(id.search(/[:.][^:.]*$/u) + 1);
+/** `fieldId`: null for the hours. */
+export const underFigureId = (
+  treeId: string,
+  entityId: string,
+  fieldId: string | null,
+): string =>
+  `${P}:figure.${local(treeId)}.${localType(entityId)}.${fieldId === null ? 'hours' : `of.${local(fieldId)}`}`;
+/** What stands beside one of them: each has its own, for a list may show two. */
+export const underBeside = (figureId: string) => ({
+  currency: `${figureId}.currency`,
+  note: `${figureId}.note`,
+});
+
+/** What the reader of a figure needs of its design. */
+export interface UnderDetail {
+  /** The part of the tree the sum goes through, its links alone. */
+  readonly tree: BoundRecordTree;
+  /** The one field that is added up, or the clocks. */
+  readonly field?: {
+    readonly entityId: string;
+    readonly fieldId: string;
+    readonly currencyFieldId?: string;
+  };
+  readonly clocks?: readonly {
+    readonly entityId: string;
+    readonly queryId: string;
+  }[];
+}
+
+/** The types that can stand under one, at any depth; itself where it can. */
+function typesUnder(tree: BoundRecordTree, top: string): ReadonlySet<string> {
+  const under = new Set<string>();
+  const open = [top];
+  for (let at = open.pop(); at !== undefined; at = open.pop())
+    for (const { from, to } of tree.links)
+      if (to === at && !under.has(from)) {
+        under.add(from);
+        open.push(from);
+      }
+  return under;
+}
+/** The tree between a type and those below it that are counted: another branch
+ * says nothing of the sum, so no right to it is asked. */
+function between(
+  tree: BoundRecordTree,
+  top: string,
+  counted: ReadonlySet<string>,
+): BoundRecordTree {
+  const under = typesUnder(tree, top);
+  const leads = (entityId: string) =>
+    counted.has(entityId) ||
+    [...typesUnder(tree, entityId)].some((id) => counted.has(id));
+  return {
+    ...tree,
+    links: tree.links.filter(
+      ({ from, to }) =>
+        under.has(from) && leads(from) && (to === top || under.has(to)),
+    ),
+  };
+}
+
+/** The list by which the records of a type are read: the company's own, or that
+ * of a type which all companies share. */
+function listOf(def: unknown, entityId: string): string | undefined {
+  const own = companyListOf(def, entityId, true);
+  if (own !== undefined) return own;
+  const lists = rows(def, 'queries').filter(
+    (query) =>
+      active(query) &&
+      query.queryType === 'list' &&
+      query.tier === 'q0' &&
+      !query.readModel &&
+      !query.legalEntityScope &&
+      target(query.sourceEntity) === entityId,
+  );
+  const named = entityId.replace(':entity.', ':query.') + '_list';
+  const found = lists.find(({ queryId }) => queryId === named) ?? lists[0];
+  return found && String(found.queryId);
+}
+
+/** The number fields of a type that a sum can be made of. An amount whose
+ * currency another record says is none: two currencies could not be told apart. */
+function numbersOf(def: unknown, entityId: string) {
+  const known = new Map(
+    rows(def, 'fields').map((field) => [String(field.fieldId), field]),
+  );
+  return listConditionValues(
+    def as Parameters<typeof listConditionValues>[0],
+    entityId,
+    [],
+  ).flatMap(({ operand, label, kind, currency }) => {
+    const field =
+      operand.kind === 'field' ? known.get(operand.fieldId) : undefined;
+    if (!field || !(kind === 'number' || (kind === 'money' && currency)))
+      return [];
+    const { baseUnit } = field.fieldType as Json;
+    return [
+      {
+        fieldId: String(field.fieldId),
+        label,
+        currency: kind === 'money' ? currency : undefined,
+        unit: unitWord(def, baseUnit ? target(baseUnit) : undefined),
+      },
+    ];
+  });
+}
+
+const EACH = 'the record itself and all that stands under it, at any depth';
+const ARCHIVED =
+  'Archived records count as well, and how much is on them is said beside it. Whoever may not see every record in it is told nothing';
+
+function figuresOf(revision: unknown): EngineFigureDeclaration[] {
+  const trees = bindRecordTrees(revision);
+  if (!trees.length) return [];
+  const labels = new Map(
+    rows(revision, 'entities').map((one) => [
+      String(one.entityId),
+      String(one.label),
+    ]),
+  );
+  const days = dayClockEntities(revision);
+  const clocks = new Map(
+    rows(revision, 'queries').flatMap((query) =>
+      active(query) &&
+      isTimeEntriesRead(query) &&
+      // The day's own clock is never the time on a job: it would count twice.
+      !days.has(target(query.sourceEntity))
+        ? [[target(query.sourceEntity), String(query.queryId)] as const]
+        : [],
+    ),
+  );
+  const lists = new Map<string, string | undefined>();
+  const list = (entityId: string) => {
+    if (!lists.has(entityId)) lists.set(entityId, listOf(revision, entityId));
+    return lists.get(entityId);
+  };
+  return trees.flatMap((tree) => {
+    const where = trees.length > 1 ? ` (${tree.label})` : '';
+    const tops = [...new Set(tree.links.map(({ to }) => to))].sort();
+    return tops.flatMap((top) => {
+      const under = typesUnder(tree, top);
+      const figure = (
+        fieldId: string | null,
+        counted: ReadonlySet<string>,
+        more: Pick<EngineFigureDeclaration, 'label' | 'value' | 'about'> & {
+          readonly currency?: EngineColumnDeclaration;
+          readonly rests: Partial<EngineRests>;
+          readonly detail: Omit<UnderDetail, 'tree'>;
+        },
+      ): EngineFigureDeclaration[] => {
+        const part = between(tree, top, counted);
+        const types = [
+          ...new Set([top, ...part.links.map(({ from }) => from)]),
+        ].sort();
+        const queryIds = types.flatMap((one) => list(one) ?? []);
+        // A type nobody can list is no right that could be asked.
+        if (queryIds.length < types.length) return [];
+        const figureId = underFigureId(tree.treeId, top, fieldId);
+        const { note } = underBeside(figureId);
+        // No longer ID than the catalogue takes; it is then not offered.
+        if (
+          Math.max(
+            ...Object.values(underBeside(figureId)).map((id) => id.length),
+          ) > 180
+        )
+          return [];
+        return [
+          {
+            figureId,
+            ofTypeId: top,
+            label: `${more.label}, with everything under it${where}`,
+            about: `${more.about!}. ${ARCHIVED}`,
+            value: more.value,
+            beside: [
+              ...(more.currency ? [more.currency] : []),
+              {
+                columnId: note,
+                label: 'What to know of it',
+                value: { kind: 'text' },
+                empty: true,
+              },
+            ],
+            note: { columnId: note },
+            rests: {
+              queryIds,
+              // A person sees the rows of their own list alone; of what is added
+              // up they have to see every record.
+              wholeQueryIds: types.flatMap((one) =>
+                one === top && !under.has(top) ? [] : list(one)!,
+              ),
+              fieldIds: more.rests.fieldIds ?? [],
+              ...(more.rests.readQueryIds && {
+                readQueryIds: more.rests.readQueryIds,
+              }),
+              links: part.links.map(({ relationId, from }) => ({
+                queryId: list(from)!,
+                relationId,
+              })),
+            },
+            known: 'every',
+            overlaps: true,
+            speaksOf: 'now',
+            limits: { rows: UNDER_LIMIT },
+            detail: { ...more.detail, tree: part } satisfies UnderDetail,
+          },
+        ];
+      };
+      const types = [...new Set([top, ...under])].sort();
+      const clocked = types.filter((one) => clocks.has(one));
+      return [
+        // Of a type under which nobody clocks in, its own hours are the figure
+        // of the time engine already.
+        ...(clocked.some((one) => under.has(one))
+          ? figure(null, new Set(clocked), {
+              label: 'Hours clocked',
+              about: `the hours people were clocked in on ${EACH}, without a clock that still runs and without the clock of a whole day. No wage or cost is shown`,
+              value: { kind: 'quantity', unit: 'h' },
+              rests: { readQueryIds: clocked.map((one) => clocks.get(one)!) },
+              detail: {
+                clocks: clocked.map((entityId) => ({
+                  entityId,
+                  queryId: clocks.get(entityId)!,
+                })),
+              },
+            })
+          : []),
+        ...[...under].sort().flatMap((entityId) =>
+          numbersOf(revision, entityId).flatMap(
+            ({ fieldId, label, currency, unit }) => {
+              const beside = underBeside(
+                underFigureId(tree.treeId, top, fieldId),
+              ).currency;
+              const by = currency?.kind === 'stored' ? currency.by : undefined;
+              const of = labels.get(entityId) ?? entityId;
+              return figure(fieldId, new Set([entityId]), {
+                label: entityId === top ? label : `${of}: ${label}`,
+                about: `“${label}” of all “${of}” added up, over ${EACH}`,
+                value: !currency
+                  ? { kind: 'quantity', unit }
+                  : {
+                      kind: 'money',
+                      currency:
+                        currency.kind === 'fixed'
+                          ? currency.code
+                          : { columnId: beside },
+                    },
+                ...(by !== undefined && {
+                  currency: {
+                    columnId: beside,
+                    label: 'Currency',
+                    value: { kind: 'text' as const },
+                    empty: true as const,
+                  },
+                }),
+                rests: {
+                  fieldIds: [fieldId, ...(by === undefined ? [] : [by])],
+                },
+                detail: {
+                  field: {
+                    entityId,
+                    fieldId,
+                    ...(by !== undefined && { currencyFieldId: by }),
+                  },
+                },
+              });
+            },
+          ),
+        ),
+      ];
+    });
+  });
+}
+
+registerEngineSourceProvider({ provider: P, figures: figuresOf });

@@ -38,7 +38,7 @@ import {
 
 /** Hours from whole seconds, rounded once to two decimals, half to even, as the
  * Time list of a record writes them. */
-const hoursOf = (seconds: string) =>
+export const hoursOf = (seconds: string) =>
   `(CASE WHEN (${seconds}) % 36 = 18 AND ((${seconds}) / 36) % 2 = 0
          THEN ((${seconds}) / 36)::numeric
          ELSE round((${seconds}) / 36.0) END / 100)`;
