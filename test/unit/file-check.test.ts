@@ -6,6 +6,7 @@ import test from 'node:test';
 import { deflateSync } from 'node:zlib';
 
 import {
+  checkFileName,
   FileCheckRefusal,
   validateOfficeOrText,
   validatePdf,
@@ -388,7 +389,7 @@ const office = (bytes: Buffer, fileName = 'file') =>
 const refusesOffice = (bytes: Buffer, code: FileCheckCode, why?: string) =>
   assert.rejects(office(bytes), refusedAs(code), why);
 
-test('Word and Excel files are taken for what they hold, not for their name', async () => {
+test('Word and Excel files are taken for what they hold', async () => {
   assert.equal(
     await office(
       word({
@@ -402,11 +403,11 @@ test('Word and Excel files are taken for what they hold, not for their name', as
           { name: 'word/media/a.png', data: randomBytes(99), stored: true },
         ],
       }),
-      'wrong.xlsx',
+      'manual.docx',
     ),
     DOCX,
   );
-  assert.equal(await office(book(), 'wrong.docx'), SHEET);
+  assert.equal(await office(book(), 'parts.xlsx'), SHEET);
   // Figures of another workbook: Excel asks before it reads them.
   assert.equal(
     await office(
@@ -550,7 +551,7 @@ test('Word and Excel with a program in them, or that fetch one, are refused', as
     ],
     [
       'a template from outside',
-      'outside',
+      'outsideTemplate',
       word({
         links: outside('attachedTemplate', 'https://example.com/a.dotm'),
       }),
@@ -675,4 +676,234 @@ test('text and CSV are taken in UTF-8, and nothing a browser takes for a page', 
     no('<svg onload=1>', 'webPage'),
     no('', 'empty'),
   ]);
+});
+
+test('the ending of a name must fit what the file holds', async () => {
+  const text = (fileName: string) =>
+    validateOfficeOrText(Buffer.from('hello'), { contentType: '', fileName });
+  for (const name of [
+    ...['order.hta', 'run.bat', 'x.vbs', 'x.js', 'x.ps1', 'x.reg', 'x.url'],
+    ...[
+      'x.html',
+      'X.HTA',
+      'x.txt.hta',
+      'x.hta.',
+      'x.hta ',
+      'x.hta. .',
+      'x.docx',
+    ],
+    ...['x.hta\u200b', 'x.\u202ehta'],
+  ])
+    await assert.rejects(text(name), refusedAs('wrongName'), name);
+  for (const name of ['notes', 'Rev 2.3', 'a.TXT', 'a.b.log', 'read.md'])
+    assert.equal(await text(name), 'text/plain', name);
+  await assert.rejects(office(word(), 'a.docm'), refusedAs('wrongName'));
+  checkFileName('scan.PDF', 'application/pdf');
+  checkFileName('photo.jpeg', 'image/jpeg');
+  for (const name of ['scan.exe', 'scan.pdf.lnk'])
+    assert.throws(() => {
+      checkFileName(name, 'application/pdf');
+    }, refusedAs('wrongName'));
+});
+
+test('a Word or Excel file that reads in two ways is refused', async () => {
+  const template = (more: string) =>
+    word({
+      links: `<Relationship Id="x" Type="${OFFICE}/attachedTemplate" Target="https://example.com/a.dotm" TargetMode="External" ${more}/>`,
+    });
+  const wide = Buffer.from('\ufeff<w:document/>', 'utf16le');
+  const w = (xmlns: string, body: string) =>
+    word({ body: `<w:r ${xmlns}>${body}</w:r>` });
+  const begin = '<w:fldChar w:fldCharType="begin"/>';
+  const end = '<w:fldChar w:fldCharType="end"/>';
+  const bang = '<w:instrText>DDEAUTO c:</w:instrText>';
+  const chunk = (type: string, data: string) =>
+    word({
+      types: `<Override PartName="/word/a.htm" ContentType="${type}"/>`,
+      extra: [{ name: 'word/a.htm', data }],
+    });
+  const listed = word();
+  // One entry less than there are.
+  for (const at of [8, 10]) listed.writeUInt16LE(3, listed.length - 22 + at);
+  const cases: readonly (readonly [string, FileCheckCode, Buffer])[] = [
+    [
+      'a namespace called TargetMode',
+      'outsideTemplate',
+      template('xmlns:TargetMode="Internal"'),
+    ],
+    [
+      'a namespace called Type',
+      'outsideTemplate',
+      template(`xmlns:Type="${OFFICE}/hyperlink"`),
+    ],
+    ['a second TargetMode', 'hidden', template('x:TargetMode="Internal"')],
+    [
+      'a second type',
+      'hidden',
+      word({
+        types: `<Override PartName="/word/a.xml" ContentType="application/xml" x:ContentType="b"/>`,
+      }),
+    ],
+    [
+      'a macro sheet behind a namespace',
+      'macros',
+      word({
+        types:
+          '<Override PartName="/word/a.xml" ContentType="application/vnd.ms-excel.macrosheet+xml" xmlns:ContentType="a"/>',
+      }),
+    ],
+    [
+      'a part in UTF-16',
+      'hidden',
+      word({ extra: [{ name: 'word/header1.xml', data: wide }] }),
+    ],
+    [
+      'field words of another namespace',
+      'hidden',
+      w('', `${begin}<x:instrText>q</x:instrText>${bang}${end}`),
+    ],
+    [
+      'field words inside what Word leaves out',
+      'hidden',
+      w(
+        '',
+        `${begin}<x:skip><w:instrText>q</w:instrText></x:skip>${bang}${end}`,
+      ),
+    ],
+    [
+      'one prefix for two namespaces',
+      'hidden',
+      w(
+        'xmlns:w="a"',
+        `${begin}<w:p xmlns:w="b"><w:instrText>q</w:instrText></w:p>${bang}${end}`,
+      ),
+    ],
+    [
+      'a field that fetches a picture',
+      'outside',
+      word({ body: field(' INCLUDEPICTURE "https://example.com/a.png"') }),
+    ],
+    [
+      'a field that fetches a text',
+      'outside',
+      word({ body: field(' includetext "https://example.com/a"') }),
+    ],
+    [
+      'a field that leads to a network',
+      'link',
+      word({ body: field(' HYPERLINK "\\\\\\\\server\\\\x"') }),
+    ],
+    [
+      'a field that leads to a program',
+      'link',
+      word({ body: field(' HYPERLINK \\o "words" "ms-msdt:/id"') }),
+    ],
+    ['a page inside', 'programInside', chunk('text/html', '<p>x</p>')],
+    ['a saved page inside', 'programInside', chunk('message/rfc822', 'x')],
+    ['an RTF inside', 'programInside', chunk('application/rtf', '\n{\\rtf1}')],
+    [
+      'a page inside by its link',
+      'programInside',
+      word({
+        links: `<Relationship Id="x" Type="${OFFICE}/aFChunk" Target="a.xml"/>`,
+      }),
+    ],
+    ['a part that the list leaves out', 'damaged', listed],
+    [
+      'a part of nothing that holds something',
+      'damaged',
+      word({
+        extra: [{ name: 'word/a.xml', data: randomBytes(99), declaredSize: 0 }],
+      }),
+    ],
+    [
+      'a link that starts an app',
+      'link',
+      word({ links: outside('hyperlink', 'com.maker.launcher://x') }),
+    ],
+  ];
+  await Promise.all(
+    cases.map(([name, code, bytes]) => refusesOffice(bytes, code, name)),
+  );
+  assert.equal(
+    await office(
+      word({
+        links: outside('hyperlink', 'shop.example:8080/a'),
+        // Word writes a box twice, once for older programs: whole fields.
+        body:
+          `<mc:AlternateContent><mc:Choice>${field(' PAGE ')}</mc:Choice><mc:Fallback>${field(' PAGE ')}</mc:Fallback></mc:AlternateContent>` +
+          field(
+            ' HYPERLINK "https://example.com" \\o "Note: see hidden part"',
+          ) +
+          field(' HYPERLINK \\l "part: one"'),
+        extra: [{ name: 'customXml/item1.xml', data: wide }],
+      }),
+    ),
+    DOCX,
+  );
+});
+
+test('a PDF whose trailer or start stands where only some programs look is refused', async () => {
+  const locked = (room: string) => {
+    const table = `\nxref\n0 0\ntrailer${room}<</Root 1 0 R/Encrypt 9 0 R>>\n`;
+    const file = pdf({ ...PLAIN, 4: stream('', table) });
+    const at = file.indexOf(table) + 1;
+    return Buffer.from(
+      file
+        .toString('latin1')
+        .replace(
+          /startxref\n\d+\n%%EOF\n$/u,
+          `startxref\n${String(at)}\n%%EOF\n`,
+        ),
+      'latin1',
+    );
+  };
+  const inPicture = pdf({ ...PLAIN, 4: stream('', '\nxref\n0 0\n') });
+  const start = inPicture.indexOf('xref\n0 0');
+  await Promise.all([
+    refuses(locked(' '.repeat(1_100)), 'hidden', 'far away'),
+    refuses(locked(`%${'x'.repeat(5_000)}\n`), 'hidden', 'behind a comment'),
+    refuses(
+      Buffer.from(
+        inPicture
+          .toString('latin1')
+          .replace(/startxref\n\d+/u, `startxref\n${String(start)}`),
+        'latin1',
+      ),
+      'hidden',
+      'a start in a picture',
+    ),
+    refuses(
+      pdf({
+        ...PLAIN,
+        1: '<</Type/Catalog/Pages 2 0 R/OpenAction<</S/URI/S/GoTo/URI(https://example.com)>>>>',
+      }),
+      'damaged',
+      'two kinds of one action',
+    ),
+    refuses(
+      pdf({ ...PLAIN, 4: Buffer.from('<</S/JavaScript\x80/X(1)>>', 'latin1') }),
+      'hidden',
+      'a name that ends early in Chrome',
+    ),
+    refuses(
+      pdf({
+        ...PLAIN,
+        4: stream('', Buffer.from('8\x800\xffobj<</JS(1)>>', 'latin1')),
+      }),
+      'hidden',
+      'an object with such room',
+    ),
+  ]);
+  assert.equal(
+    await validatePdf(
+      pdf({
+        ...PLAIN,
+        3: page('/Resources<</Font<</AA 4 0 R>>>>'),
+        4: '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+      }),
+    ),
+    1,
+    'a font called AA',
+  );
 });

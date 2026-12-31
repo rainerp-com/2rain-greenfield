@@ -106,7 +106,20 @@ const NEVER_HOLDS = new Map([
 ]);
 const TURN_PAGE = new Set(['NextPage', 'PrevPage', 'FirstPage', 'LastPage']);
 /** Said twice, one reader takes the first and another the last. */
-const ONCE = new Set(['Type', 'Filter', 'DecodeParms', 'First', 'N', 'Length']);
+const ONCE = new Set([
+  'Type',
+  'Subtype',
+  'Filter',
+  'DecodeParms',
+  'First',
+  'N',
+  'Length',
+  'S',
+  'D',
+  'URI',
+  'Next',
+  'OpenAction',
+]);
 
 const codes = (word) => Array.from(word, (c) => c.charCodeAt(0));
 const ENDOBJ = codes('endobj');
@@ -119,6 +132,7 @@ const ROOT = ['Root', 'Info', 'ID'].map((name) => [name, PDFName.of(name)]);
 
 const isSpace = (byte) =>
   byte === 32 || (byte >= 9 && byte <= 13 && byte !== 11) || byte === 0;
+const isRoom = (byte) => isSpace(byte) || byte === 0x80 || byte === 0xff;
 const isLineEnd = (byte) => byte === 10 || byte === 13;
 const ENDS_NAME = Uint8Array.from({ length: 256 }, (_, byte) =>
   isSpace(byte) || '()<>[]{}/%'.includes(String.fromCharCode(byte)) ? 1 : 0,
@@ -133,6 +147,22 @@ const nameOf = (word) =>
       )
       .replaceAll('#', '#23'),
   );
+
+/** Chrome's reader takes these two bytes for room, so a name ends there. */
+const ROOM = /[\x80\xff]/u;
+const nameEndsEarly = (word) => {
+  const at = word.search(ROOM);
+  if (at < 0) return false;
+  const name = textOf(nameOf(word.slice(0, at)));
+  return (
+    NEVER.has(name) ||
+    NEVER_HOLDS.has(name) ||
+    ONCE.has(name) ||
+    NEVER_KIND.S.has(name) ||
+    NEVER_KIND.Subtype.has(name) ||
+    ['F', 'Base', 'Named', 'ObjStm', 'XRef'].includes(name)
+  );
+};
 
 /** Names that were looked at and may stand. */
 const names = new Map();
@@ -152,6 +182,11 @@ const isDrawing = (dict) =>
   dict
     .keys()
     .every((key) => !/^(?!OC$|DL$)(?:..?|DOS|Mac|Unix)$/u.test(textOf(key)));
+
+const isFont = (dict) => {
+  const type = dict.get(NAME.Type);
+  return type instanceof PDFName && textOf(type) === 'Font' && isDrawing(dict);
+};
 
 /** What all parsers of one file share. */
 class Seen {
@@ -222,7 +257,7 @@ class Seen {
         else if (name === 'OpenAction') this.startPlace(found);
         else if (NEVER_HOLDS.has(name)) {
           if (
-            found instanceof PDFDict ||
+            (found instanceof PDFDict && !isFont(found)) ||
             found instanceof PDFArray ||
             (found instanceof PDFRawStream && !isDrawing(found.dict))
           )
@@ -277,6 +312,7 @@ const Checked = (Parser) =>
       // Many files say the same few hundred names a million times.
       let name = names.get(word);
       if (name === undefined) {
+        if (nameEndsEarly(word)) refuse('hidden');
         name = nameOf(word);
         const why = NEVER.get(textOf(name));
         if (why) refuse(why);
@@ -378,7 +414,7 @@ class PackedParser extends Checked(PDFObjectParser) {
 
 class FileParser extends Checked(PDFParser) {
   seen = new Seen();
-  /** Where the word "obj" of each object, and each "trailer", was read. */
+  /** Where each "xref", "trailer" and the "obj" of each object was read. */
   read = new Set();
   why = null;
 
@@ -454,6 +490,13 @@ class FileParser extends Checked(PDFParser) {
     return bytes;
   }
 
+  maybeParseCrossRefSection() {
+    this.skipWhitespaceAndComments();
+    const at = this.bytes.offset();
+    if (this.all.toString('latin1', at, at + 4) === 'xref') this.read.add(at);
+    return super.maybeParseCrossRefSection();
+  }
+
   maybeParseTrailerDict() {
     this.skipWhitespaceAndComments();
     const at = this.bytes.offset();
@@ -487,18 +530,33 @@ class FileParser extends Checked(PDFParser) {
       at >= 0;
       at = all.indexOf('trailer', at + 7)
     )
-      if (
-        !read.has(at) &&
-        /^(?:[\0\t\n\f\r ]|%[^\r\n]*[\r\n])*<</u.test(
-          all.toString('latin1', at + 7, at + 1024),
-        )
-      )
-        refuse('hidden');
+      if (!read.has(at) && dictionaryFollows(all, at + 7)) refuse('hidden');
   }
 }
 
 const isNumeric = (byte) =>
   (byte >= 48 && byte <= 57) || byte === 43 || byte === 45 || byte === 46;
+
+/** Room and comments may stand between, however long. */
+function dictionaryFollows(all, from) {
+  let at = from;
+  for (;;) {
+    while (isRoom(all[at])) at++;
+    if (all[at] !== 0x25) break;
+    while (at < all.length && !isLineEnd(all[at])) at++;
+  }
+  return all[at] === 0x3c && all[at + 1] === 0x3c;
+}
+
+/** The table a reader starts from is one that was read here. */
+function startsAt(parser, place) {
+  const { all, read } = parser;
+  let at = place;
+  while (isSpace(all[at])) at++;
+  const words = all.toString('latin1', at, at + 64);
+  const object = /^\d+[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+(?=obj)/u.exec(words);
+  return read.has(at + (object ? object[0].length : 0));
+}
 
 /**
  * Do two numbers stand before this "obj"? A comment may stand between them; a
@@ -508,7 +566,7 @@ function looksLikeObject(all, at) {
   let i = at;
   for (let numbers = 0; numbers < 2; numbers++) {
     let lines = false;
-    while (i > 0 && isSpace(all[i - 1])) if (isLineEnd(all[--i])) lines = true;
+    while (i > 0 && isRoom(all[i - 1])) if (isLineEnd(all[--i])) lines = true;
     if (lines) {
       let line = i;
       while (line > 0 && !isLineEnd(all[line - 1])) line--;
@@ -562,6 +620,7 @@ async function checkPdf(bytes) {
   const parser = new FileParser(bytes);
   const context = await parser.parseDocument();
   parser.everyObjectSeen();
+  if (!startsAt(parser, Number(end[1]))) refuse('hidden');
   parser.seen.settle();
   return countPages(context);
 }

@@ -547,8 +547,9 @@ const localName = (name) => {
 };
 
 /**
- * Calls `onOpen(name, attrs, selfClosing)`, `onClose(name)` and
- * `onText(text)` for one XML part.
+ * Calls `onOpen(name, attrs, selfClosing, raw)`, `onClose(name)` and
+ * `onText(text)` for one XML part. Names come without their prefix; `raw` has
+ * the tag and each attribute as written, for who must tell two apart.
  */
 export function walkXml(xml, onOpen, onClose, onText) {
   let i = 0;
@@ -594,16 +595,22 @@ export function walkXml(xml, onOpen, onClose, onText) {
       const selfClosing = xml[end - 1] === '/';
       const body = xml.slice(lt + 1, selfClosing ? end - 1 : end);
       const space = body.search(/\s/u);
-      const name = localName(space < 0 ? body : body.slice(0, space));
+      const tag = space < 0 ? body : body.slice(0, space);
+      const name = localName(tag);
       const attrs = {};
+      const written = [];
       if (space >= 0) {
         const pattern = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu;
         const rest = body.slice(space);
         let m;
-        while ((m = pattern.exec(rest)) !== null)
-          attrs[localName(m[1])] = decodeEntities(m[2] ?? m[3] ?? '');
+        while ((m = pattern.exec(rest)) !== null) {
+          const value = decodeEntities(m[2] ?? m[3] ?? '');
+          written.push([m[1], value]);
+          // A name for a namespace is no attribute: xmlns:Type is not Type.
+          if (!m[1].startsWith('xmlns:')) attrs[localName(m[1])] = value;
+        }
       }
-      onOpen(name, attrs, selfClosing);
+      onOpen(name, attrs, selfClosing, { tag, attributes: written });
       if (selfClosing) onClose(name);
       i = end + 1;
     }
