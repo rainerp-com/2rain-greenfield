@@ -95,7 +95,7 @@ export const RULES = [
 
 export function worksWorld(
   w: MarksWorld,
-  x: ReturnType<typeof noBillYetWorld>,
+  x: Awaited<ReturnType<typeof noBillYetWorld>>,
 ) {
   const open = async (since = -1) => {
     const company = await w.company();

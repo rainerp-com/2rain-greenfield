@@ -64,7 +64,7 @@ test(
       'no-bill-yet-lists',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const { open } = worksWorld(w, x);
         const key = (n: number) => firstOf(n).slice(0, 7);
         /** What one costs, said on the row of a list at a month-end. */

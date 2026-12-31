@@ -41,7 +41,7 @@ test(
       'no-bill-yet-taken-back',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const { open, work, paper, stated } = worksWorld(w, x);
         const key = (n: number) => firstOf(n).slice(0, 7);
