@@ -21230,7 +21230,6 @@ async function updateRecord(
   );
   await withinTaken();
   requireMutation(result.rowCount);
-  await recordWritten(client, input.recordId);
   await amountKept();
   await requireOwnCode(client, scope, entity, input.recordId);
   // RECORD-TREE-1: a link that starts by itself moves a record as a chosen one.
@@ -21239,6 +21238,7 @@ async function updateRecord(
     await requireTreePlace(client, scope, entity, input, {
       written: started,
     });
+  await recordWritten(client, input.recordId);
 }
 
 /**
