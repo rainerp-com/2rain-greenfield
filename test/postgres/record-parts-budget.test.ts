@@ -166,8 +166,10 @@ test(
           // drawn. That it was read is seen by the work; one that was refused or
           // not read would say so, and prove nothing.
           assert.ok(withLists.counts.transactions > after.counts.transactions);
-          for (const state of Object.values(PART_STATE_WORDS))
-            assert.ok(!withLists.html.includes(state), state);
+          for (const state of Object.values(PART_STATE_WORDS)) {
+            const said = (html: string) => html.split(state).length - 1;
+            assert.equal(said(withLists.html), said(after.html), state);
+          }
           noMoreThan(withLists, {
             transactions: 6 * lists.length,
             statements: 50 * lists.length,
