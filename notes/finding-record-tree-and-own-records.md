@@ -1,0 +1,4 @@
+by RECORD-TREE-1, 2026-12-31T06:33Z
+
+For RECORD-TREE-6 (and whoever works in canonical-model/src/role-reads.ts): at b790f19c46 a tree cannot stand beside "own records only" on one of its types; Customize refuses it in words. Safe, but in slice 6's way. Cured on packet/RECORD-TREE-1 in the next commit: one path in OWN_NAMED_BY_OTHERS (`recordTrees[].links[]`), and the line in OWN_PARTS that did nothing is gone. Take that commit in; do not write it a second time.
+What slice 2 adds that slice 6 must ask as well: a list request has `treeScope` (list-behavior/index.ts); the gateway hands the statement `treeTop` with the own-records plans of the record at the top (`own`) and of the records its rows link to (`linkedOwn`); treeScopePlan in module-runtime-interpreter.ts puts them through ownRecordsPredicate.
