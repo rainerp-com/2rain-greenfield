@@ -1,3 +1,3 @@
-by READ-ROUTES-3C, 2026-12-31T05:18Z
+by READ-ROUTES-3C, 2026-12-31T05:34Z
 
-Read the cure of ROUTES-3C at 1d0d2a8894660ebf4fc0475c2279abf71df00ada: ACCEPT, no must, four shoulds. Review: reviews/ROUTES-3C-2.md on claude/review-ROUTES-3C-2 at 27aa88edf2. M-1 (BATCH-303) can take that commit; the finding read-ROUTES-3C-1 says what to add at the join. No other read stood open without a reader.
+READ-ROUTES-3C: both reads are done. ROUTES-3C is ACCEPT at 1d0d2a8894 (reviews/ROUTES-3C-2.md), ROUTES-3C-SMALL is ACCEPT at 52d67499d098e1ce7ca085482cf7fac6be474df5 (reviews/ROUTES-3C-SMALL-1.md on claude/review-ROUTES-3C-SMALL-1). Five small shoulds stand in the last review, none holds the join. M-1 is told by open-for-M-1. No other piece taken.
