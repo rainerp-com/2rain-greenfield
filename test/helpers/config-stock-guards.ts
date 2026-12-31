@@ -1,19 +1,17 @@
 /**
  * SAY-2-CURE: what can refuse an act of stock, read from the code
  * (`config-code-reach.ts`) and from the database as it stands (`reachFrom` of
- * `config-ledger-guards.ts`), each act by the functions it runs. Stock refuses
+ * `config-guards.ts`), each act by the functions it runs. Stock refuses
  * mostly in TypeScript, and then in triggers on what that writes; so what the code
  * runs in the database is read out of it, and followed there. `gapsIn` names
  * whatever of that no statement tells and no line below explains, and lines below
  * that say something which is not so any more.
  */
 import { codeReach, type CodeReach } from './config-code-reach.js';
-import {
-  GUARDS,
-  NOBODY,
-  reachFrom,
-  type Snapshot,
-} from './config-ledger-guards.js';
+import { reachFrom, type Snapshot } from './config-guards.js';
+import { LEDGER } from './config-ledger-guards.js';
+
+const { guards: GUARDS, nobody: NOBODY } = LEDGER;
 
 type Words = Readonly<Record<string, string>>;
 const all = (why: string, names: string): Words =>
@@ -98,22 +96,16 @@ export function reachedFrom(
 ): Reached {
   const read = codeReach(code, DROPPED(notRun));
   const PRESS = 'the press itself';
-  const runs = read.runs.replaceAll(
-    /\b(?:north_star_internal|platform)\.(\w+)(?=\s*\()/gu,
-    (whole, name: string) => (Object.hasOwn(notRun, name) ? name : whole),
-  );
   const found = reachFrom(
     {
-      routines: [
-        ...db.routines.filter(({ name }) => !Object.hasOwn(notRun, name)),
-        { name: PRESS, definition: runs },
-      ],
+      routines: [...db.routines, { name: PRESS, definition: read.runs }],
       triggers: db.triggers.filter(({ definition }) => {
         const does = /EXECUTE FUNCTION \w+\.(\w+)\(/u.exec(definition)?.[1];
         return does === undefined || !Object.hasOwn(EVERY_WRITE, does);
       }),
     },
     [PRESS, ...beside],
+    notRun,
   );
   const codes = new Map(found.codes);
   for (const { name, definition } of db.routines)
@@ -126,7 +118,6 @@ export function reachedFrom(
     says: read.says,
   };
 }
-export { GUARDS, NOBODY };
 
 /** What stands as a trigger on a table that these acts write, beside `GUARDS`. */
 export const STOCK_GUARDS: Words = {

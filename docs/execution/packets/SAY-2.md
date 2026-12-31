@@ -1,6 +1,6 @@
 # SAY-2: order lines that hold and take stock say what they need
 
-Status: BUILDING (SAY-2-CURE: its last gates run)
+Status: CODE FINAL (the cure of its read; closed: no page, right, migration or company meets it yet)
 CI tier: pull request
 **For the owner.** A check tells before anybody works with a set-up what in it will not fit. Of an order whose lines take goods from stock it could only say "not known". Now it can tell.
 - **An example.** Your stock is kept in the books, and nobody switched on "Take from stock" for them. The check now says: *"Take from stock", switched on where stock is kept in the books, is needed. It stands on another page, "Choose the accounts of stock".* Before, the person at the shelf was the first to be refused.
@@ -19,12 +19,12 @@ Branch `packet/SAY-2`, cut from b4d65b8848. For the cure I merged `packet/SAY-LE
 | Draft a credit for what came back (`target:credit`) | 8 | `config-blocks-back.ts` |
 | Draft orders from a list (`ordersInto`) | 12 | `config-blocks-list.ts` |
 | Goods in, back, in again (`takeBack`), out and put back, with the stock in the books | 22 | `config-blocks-stock-books.ts` |
-| **The cure:** the list, B1, B2, B3, S1 and what the list found | @MIN@ | the same four |
+| **The cure:** the list, B1, B2, B3, S1 and what the list found | 90, with the reading of the engine | the same four |
 
 ## The cure: a class, not four places
-- **The list** (`config-code-reach.ts`, `config-stock-guards.ts`, `config-stock-guards.test.ts`). Stock refuses mostly in TypeScript, so it reads that code from the functions an act runs, by name: every code, every sentence of a refusal, and all that it runs and writes in the database. From there `reachFrom` of SAY-LEDGER goes on, over every trigger. Five acts that move goods are held against 200 codes or so; the two buttons that write a slip or a return, holds, the credit and the list against their sentences. Each is stated, "not known" by name, or explained in one line. Planted: a trigger, a code, and eight sentences taken out, each red.
-- **What it does not see:** a branch (so it finds more than an act meets, and 50 or so lines explain that), a refusal of the database without a code, checks of a table, and why a credit drafts nothing (`planReturnCredit`: I went through its sentences by hand).
-- **For the join:** `reachFrom` gives one thing more, `runs`. When SAY-BOOK-CURE moves it, take that along.
+- **The list** (`config-code-reach.ts`, `config-stock-guards.ts`, `config-stock-guards.test.ts`). Stock refuses mostly in TypeScript, so it reads that code from the functions an act runs, by name: every code, every sentence of a refusal, and all that it runs and writes in the database. From there `reachFrom` of SAY-LEDGER goes on, over every trigger. Five acts that move goods are held against 284 codes and 79 triggers; the two buttons that write a slip or a return, holds, the credit and the list against their sentences. Each is stated, "not known" by name, or explained in one line. Planted: a trigger, a code, and eight sentences taken out, each red.
+- **What it does not see:** a branch (so it finds more than an act meets, and lines of the list explain that), a refusal of the database without a code, checks of a table, and why a credit drafts nothing (`planReturnCredit`: I went through its sentences by hand).
+- **For the join:** `config-guards.ts`, `config-ledger-guards.ts` and its test are those of `packet/SAY-BOOK` at 5162f92f4, unchanged; nothing else of that branch is here.
 - **B1:** `costsOf` on a slip and its return, with the tick; on `statedTakeBack` without it. Where a role has the tick, the roles that have neither are named (`takenFrom`). Somebody with two roles, one of each, is told "cannot" and can: a right that another one stands in for cannot be said. Smallest change: `ActRight` gets `or`.
 - **B2:** `keptTo` on every limit that names a box. The price is SAY-1's: beside "above nothing", too, it is "not known".
 - **B3:** held for another record, booked, a place or lot held back, a lot past its day; the last only where slips have a box for a lot.
@@ -33,21 +33,23 @@ Branch `packet/SAY-2`, cut from b4d65b8848. For the cure I merged `packet/SAY-LE
 - **S2** is cured in `packet/CHECK-JOIN-1`. When that is merged, `config-papers.test.ts` ("goods that come in") goes back to what it was in SAY-1. It now also takes either of two sentences, for `keptTo` stands beside the check of the line.
 
 ## Pressed, on PostgreSQL at the gateway (by hand)
-- **The designs of the read** (`config-taken-reader.proof.ts`, 6 tests, 32 presses, all green): R1, R2, W1 and W2 are refused by a code that is stated now; each has its right twin, which goes: the repair lets go, the place is released, another lot, the tick, the rights, a check for above nothing.
+- **The designs of the read** (`config-taken-reader.proof.ts`, 7 tests, 34 presses and 6 by the bench, all green): R1, R2, W1 and W2 are refused by a code that is stated now; each has its right twin, which goes: the repair lets go, the place is released, another lot, the tick, the rights, a check for above nothing.
 - **Booked goods** are pressed by `booked-stock.test.ts` (5 green), by a slip too; no design here has things that are booked.
-- **The older proofs again:** @OLD@.
-- **Opened and not pressed:** a merged ware, a serial number twice, a cost or a bill that counts from a later day, two bills with tax, an average that leaves a wrong worth, goods that left before the books, a stock below nothing; and for goods that come in again: closed books and a switched-off account.
+- **The older proofs again:** 171 presses in 9 tests, all green (`config-taken.proof.ts` 140, `config-stock-books.proof.ts` 31).
+- **Opened and not pressed:** a merged ware, a serial number twice, a cost or a bill that counts from a later day, two bills with tax, an average that leaves a wrong worth, goods that left before the books, a stock below nothing; an arrival received with others in one press; and for goods that come in again: closed books and a switched-off account.
 - **The machine** makes no engines ("It also cannot make"), so it can find nothing here and was not run again.
 
 ## Gates, on the last code
-@GATES@
+- **Green:** both type checks, eslint and prettier on what I touched, `regen-shared --check`, `check-expected-red.sh`, and 314 tests: all `config-*.test.ts`. After the last commit of code, which only takes the shared helper, the type checks and the tests that use it ran again (21, of the books, of stock and of taking), and the proofs did not.
+- **`test/architecture`, file by file:** 576 green, 16 red, each for want of Docker or of older commits in this clone, or red on 89499fa120 as well (`preflight` 8; `test-lock-observability` 8, 16, 17, 20; `ci-checkout`). Nos. 16 and 17 are no matter of the sandbox: `code-ring.test.ts` starts PostgreSQL and stands in a part of the unit tests that takes a shared lock. That is of `packet/SETUP-CHECK-1`, for the join.
+- **Not run:** `check-records.sh` (it reads commits this clone lacks), the full suite, the proofs of SAY-1 and SAY-LEDGER.
 
 ## Before and after, over the 108 types a company built
 | | Before SAY-2 | SAY-2 | With the cure |
 |---|---|---|---|
 | nothing found / wrong / not known (`config-causes.mts`) | 26 / 3 / 79 | 26 / 3 / 79 | 26 / 3 / 79 |
 
-Our own 264: none known, before and after. @SPEED@
+Our own 264: none known, before and after. The largest design takes 1.5 s, before 1.0 to 1.7.
 
 ## What stayed "not known", and why
 - **Slips and returns:** "a record that begins in a later stage than its first" cannot be said. `packet/CHECK-JOIN-1`, part 2c.

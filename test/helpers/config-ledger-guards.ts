@@ -1,99 +1,14 @@
 /**
- * SAY-LEDGER-CURE: what can refuse an act of the books, read from the database
- * as it stands (`db/schema.snapshot.json`, which CI holds to the migrations): the
- * functions the act runs, the tables they write, every trigger that stands on
- * one of those, and the accounts it books on. `gapsOf` names whatever of that no
- * statement tells and no line below explains.
+ * SAY-LEDGER-CURE: what can refuse an act of the books (`config-guards.ts` reads
+ * it from the database), and the accounts it books on. `LEDGER` and `LOOKS` say
+ * of each what no statement tells, and why.
  */
-import { readFileSync } from 'node:fs';
-
-export interface Snapshot {
-  readonly routines: readonly { name: string; definition: string }[];
-  readonly triggers: readonly {
-    schema: string;
-    relation: string;
-    name: string;
-    definition: string;
-  }[];
-}
-export const theDatabase = (): Snapshot =>
-  JSON.parse(readFileSync('db/schema.snapshot.json', 'utf8')) as Snapshot;
-
-export interface Reach {
-  /** Each refusal by its code, and the function that gives it. */
-  readonly codes: ReadonlyMap<string, string>;
-  /** Triggers it can set off: `table trigger`, and the function of each. */
-  readonly guards: ReadonlyMap<string, string>;
-  /** It writes into the journal. */
-  readonly books: boolean;
-  /** Every function that it runs, or sets off. */
-  readonly runs: ReadonlySet<string>;
-}
-const CODE = /'([a-z][A-Za-z]+\.[a-z][A-Za-z]+)[':]/gu;
-/** All that an act can meet, from the functions it runs. */
-export function reachFrom(
-  { routines, triggers }: Snapshot,
-  roots: readonly string[],
-): Reach {
-  const bodies = new Map<string, string>();
-  for (const { name, definition } of routines)
-    bodies.set(
-      name,
-      `${bodies.get(name) ?? ''}\n${definition.replaceAll(/--[^\n]*/gu, '')}`,
-    );
-  const codes = new Map<string, string>();
-  const guards = new Map<string, string>();
-  const seen = new Set<string>();
-  const run = (root: string) => {
-    const todo = [root];
-    for (let one = todo.pop(); one !== undefined; one = todo.pop()) {
-      const body = bodies.get(one);
-      if (seen.has(one) || body === undefined) continue;
-      seen.add(one);
-      for (const [raised] of body.matchAll(/RAISE\s+EXCEPTION[^;]*;/giu))
-        for (const [, code] of raised.matchAll(CODE)) codes.set(code!, one);
-      for (const [, called] of body.matchAll(
-        /(?:north_star_internal|platform)\.(\w+)\s*\(/gu,
-      ))
-        todo.push(called!);
-      for (const [, does, table, rest] of body.matchAll(
-        /(INSERT INTO|UPDATE|DELETE FROM)\s+platform\.(\w+)([^;]*)/gu,
-      ))
-        for (const { schema, relation, name, definition } of triggers) {
-          if (schema !== 'platform' || relation !== table) continue;
-          const [, events] = / (?:BEFORE|AFTER) (.*?) ON /u.exec(definition)!;
-          // An insert that meets a row that is there changes it.
-          const updates =
-            does === 'UPDATE' || /ON CONFLICT.*DO UPDATE/su.test(rest!);
-          const columns = /UPDATE OF ([^)]*?)(?= OR |$)/u.exec(events!)?.[1];
-          const sets = (updates ? rest!.split(/\bWHERE\b/u)[0] : '')!;
-          const fires =
-            (does === 'INSERT INTO' && /INSERT/u.test(events!)) ||
-            (does === 'DELETE FROM' && /DELETE/u.test(events!)) ||
-            (updates &&
-              /UPDATE/u.test(events!) &&
-              (columns === undefined ||
-                columns.split(', ').some((one) => sets.includes(one))));
-          if (!fires) continue;
-          const guard = /EXECUTE FUNCTION \w+\.(\w+)\(/u.exec(definition)![1]!;
-          guards.set(`${relation} ${name}`, guard);
-          todo.push(guard);
-        }
-    }
-  };
-  roots.forEach(run);
-  for (const root of roots)
-    if (!bodies.has(root)) throw new Error(`The database has no ${root}`);
-  return { codes, guards, books: seen.has('ledger_write_entry'), runs: seen };
-}
-
-const all = (why: string, codes: string): Readonly<Record<string, string>> =>
-  Object.fromEntries(codes.split(/\s+/u).map((code) => [code, why]));
+import { all, but, type List, type Look } from './config-guards.js';
 
 /** Every function that stands as a trigger on a table these acts write, and what
  * it is for. One that is not here is new: open it, state what it refuses, and
  * then add it. */
-export const GUARDS: Readonly<Record<string, string>> = {
+const GUARDS: Readonly<Record<string, string>> = {
   ...all(
     'refuses a person: each of its codes is stated, not known, or explained below',
     `bank_receipt_void_guard fixed_asset_source_guard tax_return_entry_stands
@@ -123,7 +38,7 @@ export const GUARDS: Readonly<Record<string, string>> = {
 };
 
 /** Refusals that nobody meets who presses a button on a page, in any act. */
-export const NOBODY: Readonly<Record<string, string>> = {
+const NOBODY: Readonly<Record<string, string>> = {
   ...all(
     'what was read is not so any more, or was read by nobody: the page reads it again',
     `ledger.stalePolicy ledger.staleRelease ledger.staleRevision ledger.previewChanged
@@ -168,14 +83,6 @@ export const NOBODY: Readonly<Record<string, string>> = {
   ),
 };
 
-/** All but these, which this act does meet. */
-const but = (
-  lines: Readonly<Record<string, string>>,
-  ...codes: readonly string[]
-) =>
-  Object.fromEntries(
-    Object.entries(lines).filter(([code]) => !codes.includes(code)),
-  );
 /** What the writer asks of every entry, and one of an act of the company has. */
 const PLAIN = all(
   'the engine puts the entry together: two sides, of accounts and amounts that are there, in books that have begun',
@@ -233,22 +140,9 @@ const BANK_ENTRY = {
   ...{ ...PLAIN, ...NO_MARK, ...NO_RECORD, ...KINDS },
   ...{ ...TAKES_NOTHING_BACK, ...LATER, ...NO_CLOCK },
 };
-/** Told as “not known”: by the subject of what the check says so of. */
-type Unknown = Readonly<Record<string, string>>;
 const DOLLARS =
   'ledger.currencyTax ledger.currencyKept ledger.currencyNotSetUp ledger.rateMissing ledger.rateStale ledger.homeAmountZero ledger.accountCurrency';
 
-export interface Look {
-  /** The functions of the database that it runs. */
-  readonly runs: readonly string[];
-  /** Codes that it does not meet, and why. */
-  readonly not?: Readonly<Record<string, string>>;
-  /** Codes that are “not known”, by the subject the check gives them. */
-  readonly unknown?: Unknown;
-  /** Each account it books on, and by which code it stops where that one was
-   * switched off since; null: it takes the account as it is. */
-  readonly accounts?: Readonly<Record<string, string | null>>;
-}
 const OP = 'northstar.app:operation.bookkeeping_';
 const JOURNAL = 'northstar.app:entity.bookkeeping_draft';
 const open = (act: string) => `${act}: not pressed`;
@@ -358,7 +252,12 @@ export const LOOKS: Readonly<Record<string, Look>> = {
         'bank.depositUnavailable bank.reconciliationAmbiguous bank.reconciliationUnavailable',
       ),
     },
-    unknown: { payouts: 'pay.unavailable', [open('bank_deposit')]: DOLLARS },
+    unknown: {
+      payouts: `pay.unavailable pay.payoutBefore pay.payoutDiffers pay.payoutNotSent
+        pay.trial pay.broughtAlready pay.partNotTakenBack pay.partNotBooked
+        pay.payoutOnlyCosts`,
+      [open('bank_deposit')]: DOLLARS,
+    },
     accounts: {
       'the bank account': 'bank.accountNotBank',
       'the account where the money waits': 'ledger.accountInactive',
@@ -599,50 +498,4 @@ export const RULE_LOOKS: Readonly<Record<'post' | 'reverse', Look>> = {
     accounts: { 'the account named for each kind': null },
   },
 };
-
-/** What the check says of an act: its codes by the needs of the act and what it
- * asks inside, and what stands under “not known”, by its subject. */
-export interface Said {
-  readonly stated: string;
-  readonly open: ReadonlyMap<string, string>;
-}
-/** All that refuses this act and is told by nobody; and lines of the list that
- * say something that is not so any more. */
-export function gapsOf(db: Snapshot, look: Look, said: Said): string[] {
-  const { codes, guards, books } = reachFrom(db, look.runs);
-  const named = (code: string, words: string) =>
-    words.includes(`"${code}"`) ||
-    new RegExp(`[ (](?:\\w+\\.)?${code.split('.')[1]!}[,);]`, 'u').test(words);
-  const unknown = new Map(
-    Object.entries(look.unknown ?? {}).flatMap(([subject, all]) =>
-      all.split(/\s+/u).map((code) => [code, subject] as const),
-    ),
-  );
-  const stated = (code: string) => said.stated.includes(`"${code}"`);
-  const out: string[] = [];
-  for (const [guard, does] of guards)
-    if (!(does in GUARDS)) out.push(`a new guard: ${guard} (${does})`);
-  for (const [code, by] of codes) {
-    if (stated(code) || code in NOBODY || look.not?.[code]) continue;
-    const subject = unknown.get(code);
-    if (subject !== undefined) {
-      // Of a section or a key that no design here has, it is asked by itself.
-      if (
-        !/^(?:operations\.|readyBefore|rule )/u.test(subject) &&
-        !said.open.has(subject)
-      )
-        out.push(
-          `${code} is said to be “${subject}”, which the check does not say`,
-        );
-      continue;
-    }
-    if (![...said.open.values()].some((why) => named(code, why)))
-      out.push(`${code} (${by}) is told by nobody`);
-  }
-  if (books !== (look.accounts !== undefined))
-    out.push(books ? 'it books, and names no account' : 'it books nothing');
-  for (const [account, code] of Object.entries(look.accounts ?? {}))
-    if (code !== null && !stated(code))
-      out.push(`${account}, switched off since: ${code} is not stated`);
-  return out;
-}
+export const LEDGER: List = { guards: GUARDS, nobody: NOBODY };

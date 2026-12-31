@@ -14,7 +14,7 @@ import {
 } from '../../packages/canonical-model/src/config-check.js';
 import { configBlocks } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
-import { theDatabase } from '../helpers/config-ledger-guards.js';
+import { theDatabase } from '../helpers/config-guards.js';
 import { operation } from '../helpers/config-made-up.js';
 import {
   CONFIRMS,
