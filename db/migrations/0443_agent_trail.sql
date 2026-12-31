@@ -209,3 +209,6 @@ REVOKE ALL ON FUNCTION platform.agent_trail_write(uuid,uuid,jsonb,jsonb,boolean)
   platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,uuid[],integer),platform.agent_trail_contents_of(uuid,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.agent_trail_write(uuid,uuid,jsonb,jsonb,boolean),
   platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,uuid[],integer),platform.agent_trail_contents_of(uuid,uuid[]) TO north_star_runtime;
+
+-- DOOR-1 (0441): a company's own app never writes in these tables either.
+SELECT north_star_internal.program_guard_tables();

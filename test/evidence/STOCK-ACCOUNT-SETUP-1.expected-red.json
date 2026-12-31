@@ -133,7 +133,7 @@
       "claim": "Only a person confirms the permanent choice: an AI employee with a live issuance in the company, opened by the person who holds stock setup and confirming as that person, passes ledger_may, and only the outright refusal stops it from storing the setup (harm control, review round 2).",
       "file": "db/migrations/0414_first_stock.sql",
       "original": "  IF platform.is_ai_employee(tenant, environment, nullif(current_setting('north_star.principal_id', true), '')::uuid) THEN",
-      "replacement": "  IF false THEN",
+      "replacement": "  IF false AND platform.is_ai_employee(tenant, environment, nullif(current_setting('north_star.principal_id', true), '')::uuid) THEN",
       "test": {
         "files": ["test/postgres/stock-account-setup.test.ts"],
         "namePattern": "the stock setup permission holder chooses the stock accounts and enables the receipt without an operator"

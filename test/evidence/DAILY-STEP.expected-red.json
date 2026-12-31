@@ -312,7 +312,7 @@
       "name": "daily-step-audited-writes-only",
       "claim": "A run commits no write that inserts no audit row.",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "  if (written.length > 0)\n    throw new UnauditedRunWriteError(",
+      "original": "  if (written.some((name) => !ownEvidence.has(name)))\n    throw new UnauditedRunWriteError(",
       "replacement": "  if (written.length < 0)\n    throw new UnauditedRunWriteError(",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],
@@ -330,8 +330,8 @@
       "name": "daily-step-no-definer-call",
       "claim": "A run makes no call that cannot name its authority.",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "  if (standingAuthorityOf(context))\n    throw new UnsafeDatabaseRoleError(",
-      "replacement": "  if (false as boolean)\n    throw new UnsafeDatabaseRoleError(",
+      "original": "    scheduledRun: () => 'standing authority',",
+      "replacement": "    scheduledRun: () => null,",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],
         "namePattern": "^(?:a run commits no write without its audit row, and no call that cannot name it)$"

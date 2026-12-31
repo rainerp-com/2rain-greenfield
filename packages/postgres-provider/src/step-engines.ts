@@ -325,6 +325,16 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** DOOR-1: something the person must take along now, for example a key: it is
+   * drawn on this one answer, kept nowhere, and never told again by a second
+   * press of the same form. */
+  readonly once?: {
+    readonly shown: readonly {
+      readonly label: string;
+      readonly value: string;
+    }[];
+    readonly says: string;
+  };
   /** The act answers with a file, which the browser saves: a sheet, row by row.
    * It is whole, or the act was refused. */
   readonly file?: {
@@ -1248,8 +1258,9 @@ export function createStepButtonGateway(options: {
     if (!did && (await options.receipts(view, operationIds, requestKey)))
       did = { kind: 'done', says: [] };
     if (!did) return null;
-    const { carry: _carry, ...told } = did;
+    const { carry: _carry, once: _once, ...told } = did;
     void _carry;
+    void _once;
     return {
       ...told,
       button: shownAs(revision),

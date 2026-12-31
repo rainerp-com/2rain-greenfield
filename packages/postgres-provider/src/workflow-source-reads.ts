@@ -29,7 +29,7 @@ import {
   type EngineRow,
 } from './engine-source-reads.js';
 import { personAsks } from './person-asks.js';
-import { actLabel, stepWords, stopWords } from './workflow-acts.js';
+import { actLabel, stepWords, stopWords, typeWords } from './workflow-acts.js';
 import {
   workflowAnswersOf,
   type FlowRecordNamed,
@@ -138,16 +138,20 @@ async function openRows(
         // An open proposal never changes: it is answered, and then it is gone.
         version: 'open',
         values: {
-          [WORKFLOW_COLUMN.record]: namedAs(one.record),
-          [WORKFLOW_COLUMN.title]: one.record
-            ? await title(one.record)
-            : BY_THE_CLOCK,
+          [WORKFLOW_COLUMN.record]: one.isNew ? null : namedAs(one.record),
+          [WORKFLOW_COLUMN.title]: !one.record
+            ? BY_THE_CLOCK
+            : one.isNew
+              ? `A new record: ${typeWords(view, one.record.recordTypeId)}`
+              : await title(one.record),
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
           [WORKFLOW_COLUMN.sort]: WORKFLOW_SORTS.act,
           [WORKFLOW_COLUMN.says]: one.nobody
             ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
-            : one.says,
-          [WORKFLOW_COLUMN.asker]: one.workflowId,
+            : one.app
+              ? one.says && `${one.app.name} writes: ${one.says}`
+              : one.says,
+          [WORKFLOW_COLUMN.asker]: one.app?.name ?? one.workflowId,
           [WORKFLOW_COLUMN.workflow]: one.workflowId,
           [WORKFLOW_COLUMN.since]: one.proposedAt,
         },

@@ -1,3 +1,4 @@
+import { engineQuestions } from '../../canonical-model/src/engine-sources.js';
 import {
   firstPageChoices,
   firstPagePartKey,
@@ -8,7 +9,10 @@ import {
   ownPagesOf,
   type OwnPage,
 } from '../../canonical-model/src/own-page.js';
-import { pagePartKey } from '../../canonical-model/src/page-parts.js';
+import {
+  pagePartKey,
+  type TryPart,
+} from '../../canonical-model/src/page-parts.js';
 import { clockStageOwners } from '../../canonical-model/src/clock-stages.js';
 import {
   stepDeadlinesOf,
@@ -116,15 +120,20 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
     const names = new Map(
       ownPageChoices(def).map((one) => [one.value, one.label]),
     );
+    let questions: ReturnType<typeof engineQuestions> | undefined;
     const role = (key: string) =>
       `“${labelOf(def, 'staffRoles', 'roleKey', key)}”`;
+    const tried = (part: TryPart) =>
+      `Try it${part.title ? ` (“${part.title}”)` : ''}: ${(questions ??= engineQuestions(def)).get(part.question)?.label ?? part.question}. It answers “${part.says.yes}”, “${part.says.no}” or “${part.says.unsure}”, never how many, and asked for more than ${String(part.most)} of one thing always “${part.says.unsure}”.${part.most > 1 ? ` Up to ${String(part.most)}, asking for 1, 2, 3 and so on finds how many there are.` : ''} Nothing is saved or held`;
     const inOrder = (page: OwnPage) =>
       page.parts
         .map((part, at) => {
           const what =
             part.kind === 'words'
               ? `Text: “${part.text}”`
-              : (names.get(pagePartKey(part)) ?? pagePartKey(part));
+              : part.kind === 'try'
+                ? tried(part)
+                : (names.get(pagePartKey(part)) ?? pagePartKey(part));
           return `${String(at + 1)}. ${what}`;
         })
         .join('; ');

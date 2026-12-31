@@ -734,6 +734,7 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .composition-progression .eyebrow{margin:0}
 .composition-progression-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:4px;margin:0;padding:14px 16px 12px;list-style:none}
 .composition-progression-steps>li{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-content:start;min-width:0;padding:10px 0 0;border-top:2px solid var(--rule)}
+[data-step-once] code{user-select:all;overflow-wrap:anywhere}
 .composition-progression-steps>li[data-step-state=complete]{border-top-color:var(--ink-2)}
 .composition-progression-steps>li[data-step-state=current]{border-top-color:var(--accent)}
 .composition-progression-steps>li[data-step-state=attention]{border-top-color:var(--attention)}

@@ -10,6 +10,7 @@ import './due-again-read.js';
 import './open-documents-read.js';
 import './outside-rows-read.js';
 import './paper-read.js';
+import './program-app-read.js';
 import './ready-before-read.js';
 import './reminders-read.js';
 import './standing-open-read.js';

@@ -13,8 +13,10 @@ import {
   costsAndWhatTellsThem,
   fillsOf,
   NO_FORMER_COSTS,
+  priceProposalsOf,
   type FormerCosts,
 } from './outside-costs.js';
+import { outsideComparing, outsideSeekProblem } from './outside-seek.js';
 import {
   outsideLinesPart,
   outsideRecordParts,
@@ -381,6 +383,7 @@ export function outsideTypes(
   const kept = new Set([
     ...costs,
     ...evidenceOf(def),
+    ...priceProposalsOf(def),
     ...recordNumberFieldIds(released),
     ...rows(def, 'documentFields').map((f) => String(f.fieldId)),
   ]);
@@ -643,6 +646,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
   if (views.length === 0) return null;
   const types = new Map(outsideTypes(def).map((t) => [t.entityId, t]));
   const names = fieldLabels(def);
+  const comparing = outsideComparing(def);
   const entities = new Map(
     rows(def, 'entities').map((e) => [String(e.entityId), String(e.label)]),
   );
@@ -668,7 +672,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
           : [
               {
                 subject: part.fieldId,
-                rule: `${said} shows “${names.get(part.fieldId) ?? part.fieldId}” of the record that the link “${relationLinkLabel(def as Row, part.relationId)}” of ${of} names. The link, that field or its record type would not be there any more, or the field is an amount, tells what an item costs or holds the number of another record. Take it off there first.`,
+                rule: `${said} shows “${names.get(part.fieldId) ?? part.fieldId}” of the record that the link “${relationLinkLabel(def as Row, part.relationId)}” of ${of} names. The link, that field or its record type would not be there any more, or the field is an amount, tells what an item costs, holds the number of another record or is where a price rule keeps its prices. Take it off there first.`,
               },
             ],
       )[0];
@@ -685,7 +689,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
     if (lost !== undefined)
       return {
         subject: lost,
-        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file and no field for one picture, tells what an item costs, holds the number of another record, or is not on the record any more. Take it off there first.`,
+        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file and no field for one picture, tells what an item costs, holds the number of another record, is where a price rule keeps its prices, or is not on the record any more. Take it off there first.`,
       };
     if (!one.parts.some(({ kind }) => kind === 'field'))
       return {
@@ -713,7 +717,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
       if (gone !== undefined)
         return {
           subject: gone,
-          rule: `${said} shows “${names.get(gone) ?? gone}” of the lines “${table.label}”. That is a file, tells what an item costs, holds the number of another record, or is not on the lines any more. Take it off there first.`,
+          rule: `${said} shows “${names.get(gone) ?? gone}” of the lines “${table.label}”. That is a file, tells what an item costs, holds the number of another record, is where a price rule keeps its prices, or is not on the lines any more. Take it off there first.`,
         };
     }
     const { audience } = one;
@@ -757,6 +761,12 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
         subject: one.entityId,
         rule: `${said} would show every “${label}” there is, to everyone. Choose the yes-or-no field that says which ones; add one to “${label}” if there is none.`,
       };
+    const seek = outsideSeekProblem(
+      comparing,
+      one,
+      (id) => names.get(id) ?? id,
+    );
+    if (seek) return seek;
   }
   return null;
 }

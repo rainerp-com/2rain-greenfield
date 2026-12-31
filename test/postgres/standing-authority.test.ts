@@ -1175,9 +1175,20 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'platform.workflow_try_again($1)',
         [some],
       ],
+      // DOOR-1: who says the yes that turns a connection of any kind on, who makes and
+      // ends the key of a program, and sees what it was refused.
+      'north_star_internal.connection_owner': [
+        'north_star_internal.connection_owner($1)',
+        [w.west],
+      ],
       'north_star_internal.workflow_somebody_may': [
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
+      ],
+      // DOOR-1: who reads what an app asked.
+      'platform.program_ask_rows': [
+        'EXISTS (SELECT FROM platform.program_ask_rows(NULL,$1,NULL,10))',
+        [w.west],
       ],
       // ASK-PERSON-1, AI-SEND-1: who is asked or told something, and who tells it.
       'north_star_internal.person_works_in': [

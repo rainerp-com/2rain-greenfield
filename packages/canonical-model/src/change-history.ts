@@ -320,7 +320,11 @@ export type ChangeAuthor =
       /** Somebody the reader shares no company with: where they work. */
       readonly worksFor?: string;
       readonly assistant?: true;
+      /** DOOR-2: the app that asked for it. */
+      readonly askedBy?: string;
     }
+  /** An app of the company did it by itself. */
+  | { readonly kind: 'app'; readonly name: string }
   | { readonly kind: 'automatic' | 'assistant' | 'unrecorded' };
 
 export interface RecordChanges {

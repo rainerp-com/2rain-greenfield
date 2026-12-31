@@ -1,6 +1,7 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { ListFilesGateway } from './list-files.js';
+import type { EngineQuestionsGateway } from './engine-questions.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { AgentTrail } from './agent-trail.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
@@ -11,6 +12,7 @@ import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
+import { appUncheckedRead } from './program-app-did.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
@@ -436,6 +438,8 @@ export interface ComposedApplicationRuntime {
   readonly matchItself: MatchItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
+  /** OUTSIDE-1-B1: “Try it”: one question of an engine, for this person. */
+  readonly engineQuestions: EngineQuestionsGateway;
   readonly rowsOfRecord: SourceRowsOfRecord;
   /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
    * provider. */
@@ -483,6 +487,7 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
+  readonly appUnchecked: ReturnType<typeof appUncheckedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
@@ -812,6 +817,7 @@ export async function createComposedApplicationRuntime(
       stepButtons,
       matchItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
     } = composeServingGateways(
       runtimePool,
@@ -941,6 +947,7 @@ export async function createComposedApplicationRuntime(
       stepButtons,
       matchItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
       taskInputReview: composedTaskInputReview(
@@ -998,6 +1005,7 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       recordOrdered: recordOrderedRead(queryGateway),
+      appUnchecked: appUncheckedRead(runtimePool),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       lineStockPosition: lineStockPositionRead(

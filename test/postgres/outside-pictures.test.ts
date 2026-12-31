@@ -559,7 +559,7 @@ pictureTest(
     );
     assert.equal(
       said!.whatTheYesDoesNotCover,
-      'what people and the company’s own code write, which picture stands on a record, the order of parts, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
+      'what people and the company’s own code write, which picture stands on a record, the order of parts, the look, by which of the shown fields people order, narrow or search them, whether people may keep them in a basket, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
     );
     await w.apply(await w.issue(w.ana, door));
     assert.ok(await w.small(door, id));

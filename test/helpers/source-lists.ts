@@ -104,6 +104,8 @@ export async function readSourceView(
     unread: listCoverage!.unread ?? [],
     reaches: listCoverage!.reaches,
     untold: listCoverage!.untold,
+    /** What is no row here, as a sentence. */
+    leftOut: listCoverage!.untold,
     totals: listCoverage!.totals ?? [],
     rows: engineRowsWritten(source.columns, records, listCoverage!.on).map(
       (record): ReadRow => {

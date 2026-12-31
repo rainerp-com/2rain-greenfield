@@ -454,6 +454,12 @@ function scanPlainAuthorityViolations(
   const copyRetention =
     /^db\/migrations\/\d{4}_outside_pictures\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // OUTSIDE-1: what somebody without a sign-in kept on a public site is no record
+  // of the company. "Empty and forget me", the worker's look after thirty days,
+  // and its look for bare rows of ninety, may delete by their own statements.
+  const guestRetention =
+    /^db\/migrations\/\d{4}_outside_guest\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -495,6 +501,15 @@ function scanPlainAuthorityViolations(
         'DELETE FROM platform.outside_pictures p WHERE p.record_id = ANY(taken) AND (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)',
         match.index,
       )
+    )
+      continue;
+    if (
+      guestRetention &&
+      [
+        'DELETE FROM platform.outside_begun b WHERE (b.tenant_id, b.environment_id, b.guest_id) = (g.tenant_id, g.environment_id, g.guest_id);',
+        'DELETE FROM platform.outside_begun b WHERE b.guest_id = ANY(due);',
+        "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED);",
+      ].some((statement) => source.startsWith(statement, match.index))
     )
       continue;
     addViolation(

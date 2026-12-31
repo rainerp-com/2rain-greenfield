@@ -70,6 +70,9 @@ const SET_UP = {
 const CLOSE = {
   person: 'A person reads what is still open before the books close or open',
 };
+const APP = {
+  person: 'The owner says what an app may do, and takes back what it did',
+};
 const DOOR = { person: 'It lets rows from outside in, by a key they hold' };
 const THEIR_ANSWER = { person: 'It is the answer that a person is asked for' };
 
@@ -134,6 +137,15 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   closeBooks: CLOSE,
   closeYear: CLOSE,
   reopenBooks: CLOSE,
+  connectApp: APP,
+  chooseAppRole: APP,
+  newAppKey: APP,
+  endAppKeys: APP,
+  turnAppOff: APP,
+  turnAppOn: APP,
+  pauseApp: APP,
+  undoAppAct: APP,
+  endApp: APP,
   connectRows: DOOR,
   askRowsNow: DOOR,
   renewRowsKey: DOOR,

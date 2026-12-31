@@ -11,6 +11,7 @@
  * when it goes live, the holders of an older version lose what it removes
  * (narrowing ruling, migration 0195).
  */
+import { askableActs } from '../../../canonical-model/src/app-alone.js';
 import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
@@ -166,6 +167,32 @@ export function saveStaffRole(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `Choose permissions this application declares; ${undeclared} is not one of them.`,
     );
+  // DOOR-2: a role for an app reads, and names acts that one yes of a person
+  // does whole.
+  if (role.choices?.includes('app')) {
+    if (role.sharedNames)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        '“Names only” is for people, not for an app.',
+      );
+    const permissions = list(authored, 'permissions');
+    const reads = new Set(
+      permissions.flatMap((permission) =>
+        permission.action === 'read' ? [String(permission.permissionId)] : [],
+      ),
+    );
+    const acts = role.applicationPermissions.filter((id) => !reads.has(id));
+    const askable = acts.length ? askableActs(authored) : new Set<string>();
+    const other = acts.find((id) => !askable.has(id));
+    if (other !== undefined) {
+      const { label = other } =
+        permissions.find(({ permissionId }) => permissionId === other) ?? {};
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `An app cannot be given “${String(label)}”. It can make a record, change its fields or move it to another stage; everything else a person does in 2rain.`,
+      );
+    }
+  }
   const existing = roles.find((entry) => entry.roleKey === role.roleKey);
   if (
     existing &&

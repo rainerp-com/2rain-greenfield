@@ -1,10 +1,7 @@
 import { askAhead } from './ready-before.js';
 import { goodsMarkColumns } from './result-marks.js';
 import { deadlockRetryNotice, withManyReads } from './request-context.js';
-import {
-  agentDelegationOf,
-  standingAuthorityOf,
-} from '../../runtime/src/request-context.js';
+import { whoActs } from '../../runtime/src/request-context.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { createHash } from 'node:crypto';
@@ -288,10 +285,10 @@ export class DocumentStockExecutor {
       visible = await get(header, record);
       if (visible.revision !== image.revision) return stale();
     }
-    // An AI employee and scheduled work are asked live at every single read.
+    // Whoever is no person is asked live at every single read.
     const { context } = request;
     const together =
-      agentDelegationOf(context) || standingAuthorityOf(context)
+      whoActs(context).kind !== 'person'
         ? (reads: () => Promise<void>) => reads()
         : (reads: () => Promise<void>) =>
             withManyReads(this.service.pool, reads);

@@ -33,6 +33,12 @@ import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { personContext } from '../helpers/standing-authority.js';
 import { anyoneWaits, untilItWaits } from '../helpers/two-connections.js';
+import {
+  DOOR_PEOPLE,
+  DOOR_STATES,
+  DOORS,
+} from '../../packages/canonical-model/src/outside-doors-source.js';
+import { doorRows } from '../../packages/postgres-provider/src/outside-doors-read.js';
 import { outsideTypes } from '../../packages/canonical-model/src/outside-view.js';
 import {
   type EphemeralPostgres,
@@ -149,7 +155,7 @@ shopTest('one yes opens what was read, item by item', async (w) => {
   assert.equal(said!.amountsThatGoOut, 'Sell price in “What we rent”');
   assert.equal(
     said!.whatTheYesDoesNotCover,
-    'what people and the company’s own code write, the order of parts, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
+    'what people and the company’s own code write, the order of parts, the look, by which of the shown fields people order, narrow or search them, whether people may keep them in a basket, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
   );
   assert.doesNotMatch(JSON.stringify(said), /Worth of jobs|Purchase/u);
   await w.apply(await w.issue(w.ana, door));
@@ -1077,6 +1083,8 @@ shopTest(
   },
 );
 
+// The functions `outside_source_*`, `outside_put` and the like are those of the
+// lists read from another system (0433): the same first word, another thing.
 test('each login may run its own few functions of the door, and touch no table', async () => {
   const { pool } = await database;
   const { rows } = await pool.query<{ may: string }>(
@@ -1122,14 +1130,19 @@ test('each login may run its own few functions of the door, and touch no table',
       'north_star_runtime outside_picture_preview',
       'north_star_runtime outside_put',
       'north_star_runtime outside_review',
+      'north_star_visitor outside_page',
       'north_star_visitor outside_picture',
       'north_star_visitor outside_record',
       'north_star_visitor outside_records',
+      'north_star_visitor outside_site',
       // Its owner may end that login's sessions, so it has that login's rights.
+      'north_star_visitor_sessions outside_page',
       'north_star_visitor_sessions outside_picture',
       'north_star_visitor_sessions outside_record',
       'north_star_visitor_sessions outside_records',
       'north_star_visitor_sessions outside_sessions_end',
+      'north_star_visitor_sessions outside_site',
+      'north_star_workflow_worker outside_guests_empty',
       'north_star_workflow_worker outside_picture_due',
       'north_star_workflow_worker outside_picture_gone',
       'north_star_workflow_worker outside_picture_keep',
@@ -1140,4 +1153,44 @@ test('each login may run its own few functions of the door, and touch no table',
     "SELECT count(*)::int AS n FROM pg_proc WHERE proname LIKE 'outside\\_%'",
   );
   assert.ok(functions[0]!.n > 20, 'the names are not matched any more');
+});
+
+shopTest('the doors as a list say what the preview says', async (w) => {
+  const rows = async (who = w.ana, company = w.west) =>
+    (
+      await doorRows((audience) => w.shown(who, company, audience) as never)
+    ).map(({ values }) => [
+      values[DOORS.people],
+      values[DOORS.state],
+      values[DOORS.why],
+      values[DOORS.since] !== null,
+    ]);
+  const never = [
+    [DOOR_PEOPLE.everyone, DOOR_STATES.never, null, false],
+    [DOOR_PEOPLE.customer, DOOR_STATES.never, null, false],
+  ];
+  assert.deepEqual(await rows(), never);
+  await w.open();
+  const [, customers] = never;
+  assert.deepEqual(await rows(), [
+    [DOOR_PEOPLE.everyone, DOOR_STATES.open, null, true],
+    customers,
+  ]);
+  // The other company has a door of its own, and who works only in the first
+  // one is told nothing of it.
+  assert.deepEqual(await rows(w.ana, w.east), never);
+  assert.deepEqual(await rows(w.staff, w.east), []);
+  // A design that nobody checked yet darkens it for a minute.
+  await w.live(design());
+  assert.deepEqual((await rows())[0]!.slice(0, 3), [
+    DOOR_PEOPLE.everyone,
+    DOOR_STATES.dark,
+    'The design that is live now is being checked',
+  ]);
+  await w.close();
+  assert.deepEqual((await rows())[0]!.slice(0, 3), [
+    DOOR_PEOPLE.everyone,
+    DOOR_STATES.closed,
+    'An owner closed them',
+  ]);
 });

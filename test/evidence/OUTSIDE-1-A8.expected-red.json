@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A8",
+  "entries": [
+    {
+      "name": "a8-charged-before-without-the-right",
+      "claim": "Who may not read the invoices, or not their lines, reads no amount when a record was billed before its price rules were changed.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  if (!o.invoicesSeen)\n",
+      "replacement": "  if (!o.invoicesSeen && found.charges.length === 0)\n",
+      "test": {
+        "files": ["test/postgres/billing-price-kind-replaced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-price-kind-replaced.test.ts",
+          "name": "a week billed by the day, then a flat weekly price: refused in words, naming the charge; voided, the week is billed once",
+          "expected": "already billed CAD 210\\.00"
+        }
+      ]
+    },
+    {
+      "name": "a8-unknown-choice-prints-its-id",
+      "claim": "A choice or a stage that this release does not know never shows its ID on a page for people outside.",
+      "file": "apps/web/src/field-value-format.ts",
+      "original": "optionId === value)?.label,",
+      "replacement": "optionId === value)?.label ?? value,",
+      "test": {
+        "files": ["test/unit/outside-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-page.test.ts",
+          "name": "a choice, a stage and a unit that are not known are left out with their label wherever records stand",
+          "expected": "an ID or a code is shown in cards"
+        }
+      ]
+    },
+    {
+      "name": "a8-midnight-is-a-day-alone",
+      "claim": "A date with a time never loses its time on a page for people outside, also when it falls on midnight UTC: that is another day where it was typed.",
+      "file": "apps/web/src/outside-parts.ts",
+      "original": "      return `${new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(at)} UTC`;",
+      "replacement": "      return at.getTime() % 86_400_000 === 0 ? day(at) : `${new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(at)} UTC`;",
+      "test": {
+        "files": ["test/unit/outside-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-page.test.ts",
+          "name": "every answer of the readers has its words, and what is not known has none",
+          "expected": "2026-12-11T00:00:00\\+00:00"
+        }
+      ]
+    },
+    {
+      "name": "a8-unknown-unit-prints-its-code",
+      "claim": "An amount in a unit that this release does not know never shows that code on a page for people outside, and no number without it.",
+      "file": "apps/web/src/outside-parts.ts",
+      "original": "      ? `${moneyText(value)} ${unit}`\n      : undefined;",
+      "replacement": "      ? `${moneyText(value)} ${unit}`\n      : `${value} ${String(unit)}`;",
+      "test": {
+        "files": ["test/unit/outside-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-page.test.ts",
+          "name": "every answer of the readers has its words, and what is not known has none",
+          "expected": "\\{\"kind\":\"money\",\"value\":\"9\"\\}"
+        },
+        {
+          "file": "test/unit/outside-page.test.ts",
+          "name": "a choice, a stage and a unit that are not known are left out with their label wherever records stand",
+          "expected": "an ID or a code is shown in cards"
+        }
+      ]
+    }
+  ]
+}

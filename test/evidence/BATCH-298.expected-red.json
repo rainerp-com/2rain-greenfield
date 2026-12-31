@@ -39,7 +39,7 @@
     {
       "name": "b298-file-without-proof",
       "claim": "A file that the assistant brings in, and its way back, are acts with their proof though they are written as a file is. The mutant ties only what is written as the assistant.",
-      "file": "db/migrations/0438_agent_trail.sql",
+      "file": "db/migrations/0443_agent_trail.sql",
       "original": "coalesce(did,'') NOT IN ('IMPORT','UI')",
       "replacement": "coalesce(did,'') NOT IN ('nothing')",
       "test": {
@@ -241,7 +241,7 @@
         {
           "file": "test/postgres/person-tell.test.ts",
           "name": "BATCH-298: an AI employee, or a chat that is not kept, plans no act that is done alone",
-          "expected": "Expected values to be strictly equal"
+          "expected": "\"waits\":false"
         }
       ]
     },
@@ -276,6 +276,40 @@
           "file": "test/postgres/staff-chat.test.ts",
           "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, and its bank account",
           "expected": "an answer from the books left no proof"
+        }
+      ]
+    },
+    {
+      "name": "b298-message-is-no-app",
+      "claim": "A message is of a colleague and carries nothing of an app: the rule of all four kinds forbids each the columns of the others. The mutant lets a connection and its input stand on a message.",
+      "file": "db/migrations/0444_person_tells.sql",
+      "original": "      AND num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0\n      AND status IN ('open','answered')",
+      "replacement": "      AND status IN ('open','answered')",
+      "test": {
+        "files": ["test/postgres/batch-297-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-297-closed.test.ts",
+          "name": "what stands in a person’s list is a workflow’s, an AI run’s, an app’s or a message, and has nothing of the other three",
+          "expected": "tells with connection_id of app"
+        }
+      ]
+    },
+    {
+      "name": "b298-app-is-no-colleague",
+      "claim": "What an app asks is told in nobody's name: the mutant lets a sender stand on it.",
+      "file": "db/migrations/0444_person_tells.sql",
+      "original": "AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer, told_by) = 0",
+      "replacement": "AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer) = 0",
+      "test": {
+        "files": ["test/postgres/batch-297-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-297-closed.test.ts",
+          "name": "what stands in a person’s list is a workflow’s, an AI run’s, an app’s or a message, and has nothing of the other three",
+          "expected": "app with told_by of tells"
         }
       ]
     }

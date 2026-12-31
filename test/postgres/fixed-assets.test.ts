@@ -316,6 +316,81 @@ test('fixed assets and depreciation', async (t) => {
           )
         ).rows.map((l) => [l.account_id, l.side, Number(l.amount)]);
 
+      // DOOR-1: the login that answers a company's programs may run none of these
+      // functions. Let it run them all, for a person who holds the right, and it is
+      // refused at the books; the pages' login does the same and is not.
+      await t.test(
+        'the answering login of a program books nothing for a person who may',
+        async () => {
+          const c = await company();
+          // One connection: what it names is set once, for all of them.
+          const program = new pg.Client({
+            ...connection,
+            user: 'north_star_program',
+          });
+          await program.connect();
+          const forklift = randomUUID();
+          const body = terms(c, await newPurchase(c, '2026-03-10', 90_000));
+          const steps: readonly (readonly [string, unknown[]])[] = [
+            [
+              'platform.fixed_asset_register($1,$2,$3)',
+              [c.id, forklift, JSON.stringify(body)],
+            ],
+            [
+              'platform.fixed_asset_depreciate($1,$2,$3,$4)',
+              [c.id, forklift, '2026-03', 30_000],
+            ],
+            [
+              'platform.fixed_asset_reverse_depreciation($1,$2,$3)',
+              [c.id, forklift, '2026-03'],
+            ],
+            [
+              'platform.fixed_asset_dispose($1,$2,$3)',
+              [
+                c.id,
+                forklift,
+                JSON.stringify({
+                  date: '2026-03-20',
+                  proceeds: '0',
+                  proceedsAccountId: null,
+                  expectedGain: '-90000',
+                }),
+              ],
+            ],
+          ];
+          try {
+            await program.query(
+              "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+              [tenant, environment, owner],
+            );
+            for (const [sql, values] of steps)
+              await assert.rejects(
+                program.query(`SELECT ${sql} AS r`, values),
+                /permission denied/u,
+                sql,
+              );
+            await admin.query(
+              'GRANT north_star_runtime TO north_star_program WITH INHERIT TRUE',
+            );
+            for (const [sql, values] of steps) {
+              const before = await entryCount(c);
+              await assert.rejects(
+                program.query(`SELECT ${sql} AS r`, values),
+                /program\.needsAPerson/u,
+                `the answering login ran ${sql}`,
+              );
+              assert.equal(await entryCount(c), before);
+              await call(owner, sql, values);
+            }
+          } finally {
+            await program.end();
+            await admin.query(
+              'REVOKE north_star_runtime FROM north_star_program',
+            );
+          }
+        },
+      );
+
       const costA = await newPurchase(a, '2026-03-10', 100_000);
       const assetA = randomUUID();
 

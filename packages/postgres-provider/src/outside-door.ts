@@ -214,6 +214,19 @@ export async function endOutsideSessions(
   return rows[0]!.ended;
 }
 
+/** Workflow worker: empties the baskets of people outside that nobody used for
+ * thirty days, at most so many at a time; how many went. */
+export async function emptyOutsideGuests(
+  workflowWorker: Pick<Pool, 'query'>,
+  atMost = 500,
+): Promise<number> {
+  const { rows } = await workflowWorker.query<{ emptied: number }>(
+    'SELECT platform.outside_guests_empty($1) AS emptied',
+    [atMost],
+  );
+  return rows[0]!.emptied;
+}
+
 /** Whole releases are read, so a pass that has many to catch up on goes on in
  * the next one; the site stays dark until the last. */
 const NOTES_PER_PASS = 20;

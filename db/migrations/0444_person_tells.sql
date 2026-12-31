@@ -12,24 +12,30 @@ ALTER TABLE platform.workflow_proposals
   -- Who sent a message: always the signed-in person, also where their AI wrote it.
   ADD COLUMN told_by uuid,
   DROP CONSTRAINT workflow_proposals_asker_check,
+  -- The one text of all four kinds (0423, 0441 and this): nothing that only another kind has may stand in any of them.
   ADD CONSTRAINT workflow_proposals_asker_check CHECK (CASE asked_by
     WHEN 'workflow' THEN run_id IS NOT NULL AND cursor IS NOT NULL AND workflow_id IS NOT NULL AND act IS NOT NULL
       AND record_type IS NOT NULL AND record_id IS NOT NULL AND plan IS NOT NULL AND plan_digest IS NOT NULL AND fence IS NOT NULL
-      AND agent_run_id IS NULL AND asked_of IS NULL AND ask_body IS NULL AND until_at IS NULL AND answer IS NULL AND told_by IS NULL
-      AND status IS DISTINCT FROM 'answered'
+      AND num_nonnulls(agent_run_id, asked_of, ask_body, until_at, answer, told_by) = 0
+      AND num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0
+      AND status IS DISTINCT FROM 'answered' AND (reason IS NULL OR reason LIKE 'run-%')
     WHEN 'agent' THEN agent_run_id IS NOT NULL AND asked_of IS NOT NULL AND ask_body IS NOT NULL AND until_at IS NOT NULL
-      AND run_id IS NULL AND cursor IS NULL AND workflow_id IS NULL AND act IS NULL AND plan IS NULL AND plan_digest IS NULL
-      AND fence IS NULL AND note IS NULL AND made_type IS NULL AND made_id IS NULL AND change_document_id IS NULL
-      AND taken_xid IS NULL AND taken_seen IS NULL AND told_by IS NULL AND status IN ('open','withdrawn','lapsed','answered')
+      AND num_nonnulls(run_id, cursor, workflow_id, act, plan, plan_digest, fence, note, made_type, made_id, change_document_id, taken_xid, taken_seen, told_by) = 0
+      AND num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0
+      AND status IN ('open', 'withdrawn', 'lapsed', 'answered') AND (reason IS NULL OR reason LIKE 'run-%' OR reason IN ('no-reply', 'left'))
       -- Only the one who was asked ever answered it.
-      AND (status='answered')=(answer IS NOT NULL)
-      AND (answer IS NULL OR (answered_at IS NOT NULL AND answered_by IS NOT NULL AND answered_by=asked_of))
+      AND (status = 'answered') = (answer IS NOT NULL)
+      AND (answer IS NULL OR (answered_at IS NOT NULL AND answered_by IS NOT NULL AND answered_by = asked_of))
+    WHEN 'app' THEN num_nonnulls(connection_id, asked_with, ask_key, app_input, app_seen, contract_digest, until_at, act, record_type) = 9
+      AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer, told_by) = 0
+      AND status IS DISTINCT FROM 'answered'
+      AND (record_id IS NULL OR jsonb_array_length(app_seen) > 0)
+      AND (reason IS NULL OR reason IN ('app-off', 'key-ended', 'right-lost', 'contract-changed', 'too-old'))
     WHEN 'tells' THEN told_by IS NOT NULL AND asked_of IS NOT NULL AND told_by<>asked_of AND ask_body IS NOT NULL
-      AND coalesce(length(ask_body->>'words') BETWEEN 1 AND 4000,false) AND (record_type IS NULL)=(record_id IS NULL)
-      AND agent_run_id IS NULL AND until_at IS NULL AND heard
-      AND run_id IS NULL AND cursor IS NULL AND workflow_id IS NULL AND act IS NULL AND plan IS NULL AND plan_digest IS NULL
-      AND fence IS NULL AND note IS NULL AND made_type IS NULL AND made_id IS NULL AND change_document_id IS NULL
-      AND taken_xid IS NULL AND taken_seen IS NULL AND reason IS NULL AND status IN ('open','answered')
+      AND coalesce(length(ask_body->>'words') BETWEEN 1 AND 4000,false) AND (record_type IS NULL)=(record_id IS NULL) AND heard
+      AND num_nonnulls(agent_run_id, until_at, run_id, cursor, workflow_id, act, plan, plan_digest, fence, note, made_type, made_id, change_document_id, taken_xid, taken_seen, reason) = 0
+      AND num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0
+      AND status IN ('open','answered')
       -- Read by the one it was sent to, and that is all that can become of it.
       AND (status='answered')=(answer IS NOT NULL) AND (answer IS NULL OR answer='{"how":"read"}')
       AND (answer IS NULL OR (answered_at IS NOT NULL AND answered_by IS NOT NULL AND answered_by=asked_of))
@@ -182,7 +188,7 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
     THEN RAISE EXCEPTION 'agent.limitOther' USING ERRCODE='23505'; END IF;
   RETURN which; END $$;
 
--- The function of 0438 as it stands there, but for one thing: an act of the AI that is about no record, as a message may be,
+-- The function of 0443 as it stands there, but for one thing: an act of the AI that is about no record, as a message may be,
 -- is there too, for the person it was done for and nobody else.
 CREATE OR REPLACE FUNCTION platform.agent_trail_rows(c uuid,released uuid,types text[],since timestamptz,record uuid,proofs uuid[],most integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

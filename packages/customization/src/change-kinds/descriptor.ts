@@ -90,7 +90,9 @@ export interface ChangeKindBuilderField {
   readonly name: string;
   readonly label: string;
   /** `ordered`: so many choices, one under the other, kept in that order.
-   * `texts`: so many text boxes; one that is empty keeps its place. */
+   * `texts`: so many text boxes; one that is empty keeps its place.
+   * `groups`: so many times the same few boxes (`of`), one thing each;
+   * one that is empty keeps its place, as null. */
   readonly control:
     | 'text'
     | 'textarea'
@@ -98,6 +100,7 @@ export interface ChangeKindBuilderField {
     | 'checkboxes'
     | 'ordered'
     | 'texts'
+    | 'groups'
     | 'colour';
   /** Asked, and handed on, only while another choice has this value. */
   readonly when?: { readonly field: string; readonly value: string };
@@ -109,10 +112,25 @@ export interface ChangeKindBuilderField {
   readonly options?: (
     offer: unknown,
   ) => readonly { readonly value: string; readonly label: string }[];
-  /** For ordered and texts: how many places. */
+  /** For ordered, texts and groups: how many places. */
   readonly places?: number;
   /** For ordered, texts and checkboxes: what stands in them, or is ticked, now. */
   readonly chosen?: (offer: unknown) => readonly string[];
+  /** For groups: the boxes of each. A group counts once its first box says
+   * something; `number` is handed on as one. */
+  readonly of?: readonly {
+    readonly name: string;
+    readonly label: string;
+    readonly control: 'text' | 'select' | 'number';
+    readonly maxLength?: number;
+    readonly options?: ChangeKindBuilderField['options'];
+    /** What a box holds that nobody filled in yet. */
+    readonly starts?: string;
+  }[];
+  /** For groups: what stands in them now. */
+  readonly groups?: (
+    offer: unknown,
+  ) => readonly Readonly<Record<string, string>>[];
   /** For the others: what stands there now. */
   readonly now?: (offer: unknown) => string;
   /** False: this offer does not ask it. */
