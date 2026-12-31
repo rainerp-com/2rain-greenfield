@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "OPEN-FOUR-1",
+  "entries": [
+    {
+      "name": "of1-each-act-by-its-own-name",
+      "claim": "In the real sign-in the name of one act on trips opens that act alone, in the database.",
+      "file": "db/migrations/0498_trip_acts_openable.sql",
+      "original": " AND member#>>'{target,action}'=ANY(opened)",
+      "replacement": " AND opened && ARRAY['setCalendar','fitIn','bookNewTimes','planDay']",
+      "test": {
+        "files": ["test/postgres/staff-trip-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-trip-buttons.test.ts",
+          "name": "the three trip buttons, each opened by its own name, work in the real sign-in for who may, and for nobody else",
+          "expected": "more was opened than the one act"
+        }
+      ]
+    },
+    {
+      "name": "of1-a-new-button-of-a-part-stays-shut",
+      "claim": "A button that came into one of the six ready parts after the yes closes that part in the real sign-in until it was read.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    acts.every((act) => known.acts.includes(act)) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every part of an engine was reviewed for the real sign-in, act by act, or waits",
+          "expected": "a new button of a part is open"
+        }
+      ]
+    },
+    {
+      "name": "of1-a-press-reads-on-its-own-connection",
+      "claim": "A signed-in person's press on a trip reads its bookings on the connection it writes on, and is not refused for waiting for itself.",
+      "file": "packages/postgres-provider/src/booking-owner-usage.ts",
+      "original": "    const alone = () =>\n      withRecordRead(",
+      "replacement": "    const alone = () =>\n      withTrustedRequestRead(",
+      "test": {
+        "files": ["test/postgres/staff-trip-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-trip-buttons.test.ts",
+          "name": "the three trip buttons, each opened by its own name, work in the real sign-in for who may, and for nobody else",
+          "expected": "Your app is not available"
+        }
+      ]
+    },
+    {
+      "name": "of1-the-reader-signs-in-as-itself",
+      "claim": "The reader of files in the real sign-in starts on its own narrow login and on no other.",
+      "file": "packages/postgres-provider/src/file-text-work.ts",
+      "original": " ||\n    new URL(databaseUrl).username !== FILE_READER_LOGIN",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-file-reader.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-reader.test.ts",
+          "name": "in the real sign-in the words of files are read by a process of its own, once the installer set both settings, for who may open the file",
+          "expected": "it started"
+        }
+      ]
+    }
+  ]
+}

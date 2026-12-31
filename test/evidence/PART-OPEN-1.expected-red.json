@@ -23,8 +23,8 @@
       "name": "part-open-set-of-parts-alone",
       "claim": "A set is open on the signed-in page only once the kind of its parts is opened.",
       "file": "apps/api/src/staff-customize.ts",
-      "original": "['declareEnginePart'].filter((kind) => opened.has(kind))",
-      "replacement": "['declareEnginePart']",
+      "original": "['declareEnginePart', ...STAFF_ACTS_OPENABLE].filter((kind) =>\n      opened.has(kind),\n    )",
+      "replacement": "['declareEnginePart', ...STAFF_ACTS_OPENABLE]",
       "test": {
         "files": ["test/unit/staff-customize.test.ts"]
       },

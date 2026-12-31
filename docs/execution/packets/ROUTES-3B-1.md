@@ -2,6 +2,7 @@
 
 Status: BUILT (read: REVISE at 544525f117, three musts, cured here; the same reader reads the difference)
 CI tier: pull request
+**Since then:** the right “Change times of (a set)” may be given to a role, by the owner's yes of 31 December 2026; `times` and `links` stay closed. See [OPEN-FOUR-1](OPEN-FOUR-1.md).
 
 **Which blocks make this, and can a company build the same without us?** Bookable things, roles of a record, a calendar and a booking set: all there. Widened: the set (`declareBookingSet`), in Customize by the form or the assistant, changed and taken off there. No new block, page or change kind.
 Part of slice 2 of [ROUTES-3](ROUTES-3.md), whose page holds the reasons. It knows no trip and no route: any set of any company has it.

@@ -163,8 +163,8 @@
     {
       "name": "calendar-set-opens-no-other-act",
       "claim": "In the real sign-in the name setCalendar opens that one act of an engine and no other, in the database.",
-      "file": "db/migrations/0479_calendar_set.sql",
-      "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar']) AND member#>>'{target,action}'=ANY(opened)",
+      "file": "db/migrations/0498_trip_acts_openable.sql",
+      "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar','fitIn','bookNewTimes','planDay']) AND member#>>'{target,action}'=ANY(opened)",
       "replacement": "    AND 'setCalendar'=ANY(opened)",
       "test": {
         "files": ["test/postgres/staff-calendar-set.test.ts"]

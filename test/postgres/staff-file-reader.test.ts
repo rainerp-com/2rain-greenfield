@@ -1,4 +1,4 @@
-// postgres-suite: postgres-410 (estimate 90 s)
+// postgres-suite: postgres-410 (estimate 75 s)
 /**
  * OPEN-FOUR-1: the words of files behind the real sign-in, by the owner's yes of
  * 31 December 2026. `staff files` is a process of its own on its own login, and
