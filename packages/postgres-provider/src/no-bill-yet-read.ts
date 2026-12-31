@@ -198,7 +198,7 @@ export interface NoBillYetThing {
   readonly key: string;
   readonly rule: BoundNoBillYet;
   readonly party: { readonly typeId: string; readonly id: string } | null;
-  readonly partyName: string | null;
+  readonly partyCalled: string | null;
   readonly account: NoBillYetAccount | null;
   readonly currency: string | null;
   readonly income: boolean;
@@ -383,7 +383,7 @@ function tableOf(
       `x.${q(entity.archive.archivedAtColumn)} IS NULL`,
       ...(parent ? [`h.${q(parent.archive.archivedAtColumn)} IS NULL`] : []),
     ].join(' AND '),
-    selected: `${id}::text AS id,${partyId}::text AS party,${party?.sql ?? 'NULL::text'} AS party_name,${own?.sql ?? 'NULL::text'} AS name`,
+    selected: `${id}::text AS id,${partyId}::text AS party,${party?.sql ?? 'NULL::text'} AS party_called,${own?.sql ?? 'NULL::text'} AS name`,
     from: `north_star_module.${q(entity.physicalTableName)} x
       ${
         parent
@@ -399,7 +399,7 @@ function tableOf(
 interface Line {
   readonly id: string;
   readonly party: string | null;
-  readonly party_name: string | null;
+  readonly party_called: string | null;
   readonly name: string | null;
   readonly day: string;
   readonly code: string | null;
@@ -549,7 +549,7 @@ async function papersOf(
   );
   if (!table || !lines.length) return [];
   const { rows } = await client.query<
-    Pick<Line, 'id' | 'party' | 'party_name' | 'name'>
+    Pick<Line, 'id' | 'party' | 'party_called' | 'name'>
   >(
     `SELECT ${table.selected} FROM ${table.from} WHERE ${table.where} AND ${table.id}=ANY($2::uuid[])`,
     [company, [...new Set(lines.map(({ record }) => record))]],
@@ -782,7 +782,7 @@ async function namelessOf(
   const named = recordNameSql(view, storage, paperId, 'w');
   const id = `${bill.parent ? 'h' : 'x'}.${q(paper.recordIdentity.column)}`;
   const { rows } = await client.query<Omit<Line, 'code'> & { net: string }>(
-    `SELECT ${id}::text AS id,${whose}::text AS party,NULL AS party_name,${named?.sql ?? 'NULL::text'} AS name,to_char(${table.day},'YYYY-MM-DD') AS day,
+    `SELECT ${id}::text AS id,${whose}::text AS party,NULL AS party_called,${named?.sql ?? 'NULL::text'} AS name,to_char(${table.day},'YYYY-MM-DD') AS day,
         ${table.column(bill.currencyFieldId) ?? 'NULL'}::text AS currency,sum(${amount})::text AS net
        FROM ${table.from} ${named ? named.on(id, '$1') : ''}
       WHERE ${table.where} AND ${table.live} AND ${whose}=ANY($2::uuid[]) AND ${table.day}>=$3::date
@@ -1278,7 +1278,7 @@ async function rowsOf(
         key,
         rule,
         party,
-        partyName: party ? (names.get(party.id) ?? null) : null,
+        partyCalled: party ? (names.get(party.id) ?? null) : null,
         account: byId.get(what) ?? null,
         currency: currency === NO_MONEY ? null : currency,
         income,
@@ -1290,13 +1290,13 @@ async function rowsOf(
   };
   const partyOf = (
     one: NoBillYetPapers,
-    line: Pick<Line, 'party' | 'party_name'>,
+    line: Pick<Line, 'party' | 'party_called'>,
   ) => {
     if (!one.party || line.party === null) return null;
     const typeId = one.party.entityId;
     const into = merged.get(`${typeId} ${line.party}`);
     if (into) return { typeId, id: into };
-    if (line.party_name !== null) names.set(line.party, line.party_name);
+    if (line.party_called !== null) names.set(line.party, line.party_called);
     return { typeId, id: line.party };
   };
   const paperOf = (
@@ -1463,7 +1463,7 @@ async function rowsOf(
             key: key(line.id),
             rule,
             party,
-            partyName: names.get(party.id) ?? null,
+            partyCalled: names.get(party.id) ?? null,
             account,
             currency: line.currency,
             income: false,
@@ -1623,7 +1623,7 @@ async function rowsOf(
           key,
           rule,
           party: null,
-          partyName: null,
+          partyCalled: null,
           account: null,
           currency: null,
           income: false,
@@ -1933,7 +1933,7 @@ async function rowsOf(
             key: knownKey(`done:${line.id}`),
             rule,
             party,
-            partyName: party ? (names.get(party.id) ?? null) : null,
+            partyCalled: party ? (names.get(party.id) ?? null) : null,
             account: null,
             currency,
             income: false,
@@ -2149,7 +2149,7 @@ async function rowsOf(
         key,
         rule,
         party: null,
-        partyName: null,
+        partyCalled: null,
         account: null,
         currency,
         income: false,
@@ -2783,7 +2783,7 @@ function valuesOf(
       .at(-1);
   return {
     [NO_BILL_YET.rule]: noBillYetRuleOption(thing.rule.id),
-    [NO_BILL_YET.with]: thing.partyName,
+    [NO_BILL_YET.with]: thing.partyCalled,
     [NO_BILL_YET.withRecord]: thing.party
       ? `${thing.party.typeId} ${thing.party.id}`
       : null,

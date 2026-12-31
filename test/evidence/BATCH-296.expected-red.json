@@ -16,6 +16,11 @@
           "file": "test/postgres/batch-296-warned.test.ts",
           "name": "of many rows it is left out, with the words, and nothing of it stays",
           "expected": "One row is booked"
+        },
+        {
+          "file": "test/postgres/batch-296-warned.test.ts",
+          "name": "at the row itself the words stand before the yes, and the yes is to them",
+          "expected": "1 !== 0"
         }
       ]
     },
@@ -106,10 +111,10 @@
     },
     {
       "name": "b296-equal-payments-of-a-connection",
-      "claim": "Two equal payments of one day that a connection brings stay two when the first is booked: each is the line it was tied to.",
+      "claim": "Two equal payments of one day that a connection brings stay two when the first is booked: each has the number the connection gave it.",
       "file": "db/migrations/0439_row_makes.sql",
-      "original": "(l->>'lineId')::uuid AS tied",
-      "replacement": "NULL::uuid AS tied",
+      "original": "nullif(l->>'number', '') AS num, (l->>'lineId')::uuid AS tied",
+      "replacement": "NULL::text AS num, NULL::uuid AS tied",
       "test": {
         "files": ["test/postgres/batch-296-joined.test.ts"]
       },
@@ -169,6 +174,11 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "BATCH-296: a press that only refuses still says how many there are",
           "expected": "more records"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: nothing of another company is told, with a customer or without",
+          "expected": "\\+ .*"
         }
       ]
     },
@@ -186,6 +196,11 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "BATCH-296: nothing of another company is told, with a customer or without",
           "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+ .*"
         }
       ]
     },
@@ -202,6 +217,11 @@
         {
           "file": "test/postgres/closed-parts-in-sets.test.ts",
           "name": "each new part of a button, beside a new field",
+          "expected": "eachCustomer"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with everything opened",
           "expected": "eachCustomer"
         }
       ]

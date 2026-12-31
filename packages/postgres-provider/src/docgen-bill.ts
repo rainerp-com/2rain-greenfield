@@ -110,7 +110,7 @@ import {
   type ClaimCredit,
 } from './docgen-open-drafts.js';
 import {
-  fulfillmentTable,
+  fulfillmentTable as tableOf,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import {
@@ -837,7 +837,7 @@ export async function executeBill(
           cells: Record<string, string | null>;
         }>(
           `SELECT revision::text AS revision, ${json(headerCells)} AS cells
-             FROM ${fulfillmentTable(source)}
+             FROM ${tableOf(source)}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
               AND ${identifier(source.legalEntity!.column)}=$4 AND archived_at IS NULL`,
           [...scope, sourceId, company],
@@ -853,7 +853,7 @@ export async function executeBill(
                   ${lineName ? `${identifier(lineName)}::text` : 'NULL::text'} AS name,
                   ${lineNumber ? `${identifier(lineNumber)}::text` : 'NULL::text'} AS number,
                   ${json(lineCells)} AS cells
-             FROM ${fulfillmentTable(lineEntity)}
+             FROM ${tableOf(lineEntity)}
             WHERE tenant_id=$1 AND environment_id=$2
               AND ${identifier(lineRelation.relationColumn.physicalName)}=$3
               AND archived_at IS NULL
@@ -1040,7 +1040,7 @@ export async function executeBill(
         const found = await withModuleRuntimeRole(client, () =>
           client.query<{ number: string | null }>(
             `SELECT ${column(document, item.numberFieldId)}::text AS number
-               FROM ${fulfillmentTable(document)}
+               FROM ${tableOf(document)}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
             [...scope, documentId],
           ),
@@ -2866,7 +2866,7 @@ export async function executeBill(
           record_id: string;
           revision: string;
         }>(
-          `SELECT record_id::text, revision::text FROM ${fulfillmentTable(lineEntity)}
+          `SELECT record_id::text, revision::text FROM ${tableOf(lineEntity)}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
               AND archived_at IS NULL ORDER BY record_id FOR SHARE`,
           [...scope, ids],
@@ -2879,7 +2879,7 @@ export async function executeBill(
         )
           refused(STALE);
         const header = await client.query(
-          `SELECT 1 FROM ${fulfillmentTable(source)}
+          `SELECT 1 FROM ${tableOf(source)}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
               AND ${identifier(source.legalEntity!.column)}=$4 AND revision=$5
               AND archived_at IS NULL FOR SHARE`,
@@ -3014,7 +3014,7 @@ export async function executeBill(
         await client.query<{ id: string; party: string | null; name: string }>(
           `SELECT record_id::text AS id,${column(lineEntity, bill.counterpartyRelationId)}::text AS party,
                   coalesce(${lineName ? `${identifier(lineName)}::text` : 'NULL::text'},'') AS name
-             FROM ${fulfillmentTable(lineEntity)}
+             FROM ${tableOf(lineEntity)}
             WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(lineRelation.relationColumn.physicalName)}=$3
               AND ${identifier(lineEntity.legalEntity!.column)}=$4 AND archived_at IS NULL
             ORDER BY record_id`,

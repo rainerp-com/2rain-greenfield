@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 150 s)
+// postgres-suite: postgres-874 (estimate 150 s)
 /**
  * TOGETHER-1, slice 2, on PostgreSQL: what one company credits another, and
  * goods it takes back, through the app's own actions. Sales to outsiders of

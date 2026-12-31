@@ -179,7 +179,7 @@ export const rowRuleKind = defineChangeKind({
         kind: 'declareRowRule',
         label: 'Rent',
         source: 'northstar.bank:source.lines',
-        make: 'northstar.app:entity.bookkeeping_draft',
+        make: 'northstar.app:entity.custom_entry_draft',
         direction: 'out',
         words: 'RENT',
         exactly: '850.00',

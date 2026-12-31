@@ -271,14 +271,14 @@ export function noBillYetEngines({
     kind: 'facts',
     rows: [
       { label: 'What', value: thing.rule.label },
-      ...(thing.party && thing.partyName !== null
+      ...(thing.party && thing.partyCalled !== null
         ? [
             {
               label: 'With whom',
               value: {
                 entityId: thing.party.typeId,
                 recordId: thing.party.id,
-                label: thing.partyName,
+                label: thing.partyCalled,
               },
             },
           ]
@@ -1302,7 +1302,7 @@ const scopesChoices = (thing: NoBillYetThing): readonly StepChoice[] =>
         : scope.startsWith('party')
           ? {
               id: scope,
-              label: `Everything with ${thing.partyName ?? 'the same one'}`,
+              label: `Everything with ${thing.partyCalled ?? 'the same one'}`,
             }
           : {
               id: scope,
