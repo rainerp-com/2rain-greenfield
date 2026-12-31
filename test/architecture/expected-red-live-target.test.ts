@@ -834,6 +834,7 @@ const PINNED_UNCLASSIFIED = [
   'b296-closed-part-inside-a-set', // DO-block clause (0444 staff_part_waits; the text that stands, nothing later restates it)
   'b302-files-row-read-in-place', // DO block (0448, the row of a6-files-closed, read by the tests' own reader)
   'b303-plan-closed-in-sets', // DO block (0452, the row it puts into staff_part_waits; nothing later restates it)
+  'b303-set-parts-closed-in-sets', // DO block (0453, the row it puts into staff_part_waits; nothing later restates it)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)

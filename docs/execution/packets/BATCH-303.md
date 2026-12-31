@@ -36,7 +36,13 @@ Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: 
 - **Warnings** (AI-WARNS-1): the two buttons change bookings, a link and a number. None of these carries a warning of the company, so there is none to pass by; `ai-warns` walks every file that reads a review.
 
 ## Checked in the lane (no run on GitHub)
-@@CHECKS@@
+- **On the tree with all pieces:** both type checks, eslint and prettier on what changed, `check-expected-red.sh` (9,496 entries before the last one), `regen-shared --check`, shards packed (922), the database picture made anew without a difference.
+- **PostgreSQL, green, each on the tree of its time:** `place-plan` 12 (with `needsBeside`), `place-plan-fit` 16, `booking-set-times` 9 and `-page` 2, `booking-set-blocks` 1, `booking-set-customize` 2, `booking-commitments` 44, `dispatch-exact-set` 14, `guard-move` 7, `hire-right` 8, `link-later` 12, `change-link-button` 10, `record-facts-linked` 6, `step-needs-random` 4, `asked-when` 13, `batch-302-some-warned` 4, `closed-parts-in-sets` 5, `staff-open-kinds` 1, `migrations` 10, `part-pairs` 117, `workflow-asked-values` 3. For the bills, on their own branch: `fee-with-time-prices` 3, `price-kind-agreed` 9, `several-units-bills` 17.
+- **Unit:** the files both sides changed, `customization-upgrade` 167, `step-buttons` 146, `design-writes` 16, `change-kind-descriptors` 370, `ai-builder-parity` 53, `ai-warns` 8, those of the assistant's first call and of the closed parts.
+- **What goes together** (`part-pairs.json`) answered by its script: 776 sets, none open, the 503 refusals as they were.
+- **Architecture:** twelve files. Red for this machine alone, which has no Docker: `dependency-boundaries` 17 to 19, `repository-hygiene` 10; and `ci-checkout` 2, for want of older history.
+- **Controls run red and restored:** @@RED@@
+- **Not run here; GitHub answers them:** the whole suites, a real browser on “Fit in”, a real model call, the pieces' own controls whose lines did not move.
 
 ## Open, none a must of its read
 ROUTES-3B-2: “Book the new times” is refused where a role that the plan does not name follows the same dates of the trip; the cure is ordered in ROUTES-3C.

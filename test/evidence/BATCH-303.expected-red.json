@@ -31,13 +31,25 @@
       "kills": [
         {
           "file": "test/postgres/closed-parts-in-sets.test.ts",
-          "name": "with nothing opened",
-          "expected": "planHolds"
-        },
+          "name": "the parts of a work plan at a place",
+          "expected": "BATCH-303 a plan that has to hold is open in a set"
+        }
+      ]
+    },
+    {
+      "name": "b303-set-parts-closed-in-sets",
+      "claim": "Permissions: a set whose times change, and roles that book what a link names, stay closed inside a set of changes too.",
+      "file": "db/migrations/0453_booking_set_times.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareBookingSet\").** ? (exists(@.times) || exists(@.links))')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
         {
           "file": "test/postgres/closed-parts-in-sets.test.ts",
-          "name": "with everything opened",
-          "expected": "planHolds"
+          "name": "the parts of a work plan at a place",
+          "expected": "BATCH-303 a part of a booking set is open in a set"
         }
       ]
     }
