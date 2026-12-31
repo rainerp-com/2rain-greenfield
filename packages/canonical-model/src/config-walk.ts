@@ -723,8 +723,13 @@ export class World {
   #stage(slot: Slot, state: State = this.#now): string {
     return slot.stages[state[slot.at]! - 1] ?? '';
   }
+  /** Something was read that is chosen for this one try. */
+  #chosen = false;
   #read({ at }: Place): number {
-    const known = this.#now[at]! || this.#picks.get(at);
+    const stands = this.#now[at]!;
+    if (stands) return stands;
+    this.#chosen = true;
+    const known = this.#picks.get(at);
     if (known === undefined && this.#missing < 0) this.#missing = at;
     return known ?? EMPTY;
   }
@@ -1430,16 +1435,17 @@ export class World {
     if (button && slot.vals.has(MAKER))
       this.#why ??= `Who may change what “${by.label}” makes is not followed.`;
   }
+  /** A plain no, with nothing left to choose; why it is a “perhaps” is kept. */
+  #isNo(said: Answer): boolean {
+    if (said.is === 'perhaps') this.#why ??= said.why;
+    return said.is === 'no' && this.#missing < 0;
+  }
   #blocked(
     slot: Slot,
     act: Act,
     counts: (need: Need) => boolean = () => true,
   ): Block | undefined {
     const stage = act.makes ? undefined : this.#stage(slot);
-    const no = (said: Answer) => {
-      if (said.is === 'perhaps') this.#why ??= said.why;
-      return said.is === 'no' && this.#missing < 0;
-    };
     if (act.by.kind === 'step')
       this.#why ??= `“${act.label}” is done by an engine, and by nobody here.`;
     for (const [near, need] of act.needs.entries()) {
@@ -1451,7 +1457,7 @@ export class World {
         (whileIn && !whileIn.includes(stage ?? ''))
       )
         continue;
-      if (no(this.#holds(slot, act, need)))
+      if (this.#isNo(this.#holds(slot, act, need)))
         return stop(act, need, { near, waitsFor: this.#wrong(slot, need) });
       if (this.#missing >= 0) return undefined;
     }
@@ -1459,15 +1465,12 @@ export class World {
   }
   /** Which of its checks does not pass. */
   #ruled(slot: Slot, act: Act): Block | undefined {
-    const no = (said: Answer) => {
-      if (said.is === 'perhaps') this.#why ??= said.why;
-      return said.is === 'no' && this.#missing < 0;
-    };
     const rules = this.ground.rules(act);
-    if (!no(this.#conditions(slot, act, this.ground.tied(act))))
+    if (!this.#isNo(this.#conditions(slot, act, this.ground.tied(act))))
       return undefined;
     const need =
-      rules.find((one) => no(this.#conditions(slot, act, [one]))) ?? rules[0]!;
+      rules.find((one) => this.#isNo(this.#conditions(slot, act, [one]))) ??
+      rules[0]!;
     return stop(act, need, { waitsFor: this.#wrong(slot, need) });
   }
   /** The other records a need looks at. */
@@ -1698,10 +1701,26 @@ export class World {
     }
     return undefined;
   }
+  /** Whether a box is open hangs on how all stands, and many tries lead there:
+   * it is worked out once, where nothing of one try alone decides it. */
+  readonly #opens = new Map<Place, Map<string, Answer>>();
+  #openAt(val: Place, state: string): Answer {
+    const all = this.#opens.get(val) ?? new Map<string, Answer>();
+    this.#opens.set(val, all);
+    const known = all.get(state);
+    if (known) return known;
+    const chosen = this.#chosen;
+    this.#chosen = false;
+    const said = this.#open(val);
+    if (!this.#chosen) all.set(state, said);
+    this.#chosen ||= chosen;
+    return said;
+  }
   /** Which boxes are open now, and what stands in those that are not. */
   #settle(before: State): Block | undefined {
     const next = this.#now;
     const again: number[] = [];
+    let stands = String.fromCharCode(...next);
     for (const slot of this.slots) {
       if (!next[slot.at]) continue;
       const fresh = !before[slot.at] || this.#new?.slot === slot;
@@ -1712,10 +1731,13 @@ export class World {
       ]) {
         if (place.pressed || place.row) continue;
         const was = next[place.at];
-        const open = place.to ? NO : this.#open(place);
+        const open = place.to ? NO : this.#openAt(place, stands);
         // It is looked at as it was chosen, and is open again after that.
         if (open.is !== 'no') again.push(place.at);
-        else if (was === OPEN) next[place.at] = this.#read(place);
+        else if (was === OPEN) {
+          next[place.at] = this.#read(place);
+          stands = String.fromCharCode(...next);
+        }
         if (this.#missing >= 0) return undefined;
         // What stood there before the press was saved long ago.
         const chosen =
@@ -1787,6 +1809,23 @@ export class World {
             },
           ];
     });
+  }
+  /** All that a walk of it goes by, in words: the records, what is followed of
+   * each, and what is done there. */
+  get look(): string {
+    return JSON.stringify([
+      this.slots.map(({ entityId, twin, over, staged, acts, links, vals }) => [
+        ...[entityId, twin, over, staged, acts.map(({ actId }) => actId)],
+        [...links.values()].map(({ id, to }) => [id, to]),
+        [...vals.keys()],
+      ]),
+      [...this.#buttons].map(([slot, all]) => [
+        slot.n,
+        all.map(({ act, on, of }) => [act.actId, on.n, of?.n]),
+      ]),
+      [...this.#few],
+      this.short,
+    ]);
   }
   run(): this {
     const known = new Map<string, number>();
@@ -2371,14 +2410,16 @@ export class World {
   }
 }
 /** The world of a record type, as large as its answer needs, and no larger. */
-export function worldOf(ground: Ground, entityId: string, far = 1): World {
-  const world = new World(ground, entityId, far).run();
-  if (
-    far === MAX_WALK_FAR ||
-    world.cut ||
-    (!world.short && (!world.hangs || world.settled()))
-  )
-    return world;
-  const larger = worldOf(ground, entityId, far + 1);
-  return larger.cut ? world : larger;
+export function worldOf(ground: Ground, entityId: string): World {
+  let world = new World(ground, entityId, 1).run();
+  for (let far = 2; far <= MAX_WALK_FAR; far += 1) {
+    if (world.cut || (!world.short && (!world.hangs || world.settled()))) break;
+    const larger = new World(ground, entityId, far);
+    // Nothing stands farther away: it would be the very same walk.
+    if (larger.look === world.look) continue;
+    larger.run();
+    if (larger.cut) break;
+    world = larger;
+  }
+  return world;
 }
