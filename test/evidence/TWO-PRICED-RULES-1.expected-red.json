@@ -28,7 +28,7 @@
         {
           "file": "test/unit/several-units-twice.test.ts",
           "name": "one call for each provider, the price locks last",
-          "expected": "null"
+          "expected": "one record at two cursors has moved"
         }
       ]
     }

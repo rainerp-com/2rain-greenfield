@@ -443,6 +443,7 @@ test('one call for each provider, the price locks last', () => {
   assert.equal(
     useFencesTogether([use('booking', 'a'), use('booking', 'a', '2')]),
     null,
+    'one record at two cursors has moved',
   );
   // TWO-PRICED-RULES-1: two rules of one record have a price each; of one rule
   // there is still only one last price.

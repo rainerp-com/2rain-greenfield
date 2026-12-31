@@ -1,6 +1,6 @@
 # TWO-PRICED-RULES-1 — a bill with lines of two priced rules can be issued
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/TWO-PRICED-RULES-1` from `check/BATCH-296-cure` at 2a3b66cb2a. Critical: money. **RULE ZERO. Which blocks make this, and can a company build the same without us?** Two price rules on a record type, both priced by the thing or its kind; yes, in Customize. No page, block, table, function, right or migration.
 
@@ -12,7 +12,10 @@ Whoever registers a check of what a line was worked out from may say which part 
 A draft line of an older version of a rule and one of a newer version on one bill are each held to the last price of their own version, as they were on two bills.
 
 ## Checked
-@@CHECKS@@
+- PostgreSQL: `fee-with-time-prices` 3 of 3. New: a bill with a line of each is issued; with either of the two agreed anew it is refused, made again at the new price and issued.
+- Unit: `several-units-twice` 11, with two rules of one record, and one rule at two prices.
+- Controls: `tpr-each-rule-by-itself`, `tpr-one-rule-one-price`, both run red and restored.
+- Not run here: the other files on issue and agreed prices, and both type checks as a whole; the join does the second.
 
 ## Test it yourself
 A hire priced by its kind, with a set-up fee priced by its kind too: hand it out, a month goes by, Generate, Issue. Then agree another price while a draft lies there: Issue refuses, Generate makes it anew, Issue goes.
