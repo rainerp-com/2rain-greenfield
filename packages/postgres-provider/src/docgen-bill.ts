@@ -29,7 +29,7 @@ import {
 } from '../../canonical-model/src/priced-supply.js';
 import {
   inTaxCatalog,
-  taxedBy,
+  taxOfLine,
 } from '../../canonical-model/src/document-tax.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -2468,7 +2468,7 @@ export async function executeBill(
             lineId: randomUUID(),
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
-            ...taxedBy(taxCode),
+            ...taxOfLine(taxCode),
             ...(code && 'kind' in code && { taxKind: code.kind }),
             ...(copied.length && { cells: copied }),
             replaces: more === undefined ? replaced(line, unit) : undefined,

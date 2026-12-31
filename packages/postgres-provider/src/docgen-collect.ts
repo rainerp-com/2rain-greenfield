@@ -39,7 +39,7 @@ import {
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import {
   inTaxCatalog,
-  taxedBy,
+  taxOfLine,
 } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -1261,7 +1261,7 @@ export async function executeCollect(
           lineId: randomUUID(),
           cents: amount.toString(),
           ...(c.src.role && { roleId: c.src.role.roleId }),
-          ...taxedBy(taxCode),
+          ...taxOfLine(taxCode),
           ...((c.src.copy?.length || c.src.words) && {
             cells: [
               ...(c.src.copy ?? []).map((m, k) => ({

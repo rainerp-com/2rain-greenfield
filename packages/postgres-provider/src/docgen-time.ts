@@ -21,7 +21,7 @@ import { COVERED_SENTENCE } from '../../canonical-model/src/bill-rules.js';
 import { approvableAgain } from '../../canonical-model/src/clock-stages.js';
 import {
   inTaxCatalog,
-  taxedBy,
+  taxOfLine,
 } from '../../canonical-model/src/document-tax.js';
 import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
@@ -1334,7 +1334,7 @@ export async function executeBillTime(
           lineId: line.lineId,
           cents: line.cents.toString(),
           ...(time.role && { roleId: time.role.roleId }),
-          ...taxedBy(taxCode),
+          ...taxOfLine(taxCode),
           cells: [{ fieldId: time.describeFieldId, value: line.text }],
           replaces: replacedBy(line),
         })),

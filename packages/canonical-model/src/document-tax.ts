@@ -61,7 +61,7 @@ export const TAX_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{0,31}$/u;
 export const inTaxCatalog = (code: string): boolean =>
   TAX_CODE_PATTERN.test(code);
 /** What a drafted line says of its tax; nothing where no code is known. */
-export const taxedBy = (code: string | null | undefined) =>
+export const taxOfLine = (code: string | null | undefined) =>
   code == null ? {} : { taxCode: code };
 /** SALES-TAX-T4A: a kind of line as a charge or button writes it (0321). */
 export const TAX_KIND_LIMIT = 120;

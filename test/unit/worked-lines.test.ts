@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { allSettableFields } from '../../packages/canonical-model/src/linked-step.js';
 import { billRulesSubmission } from '../../apps/web/src/customize-screen.js';
 import {
   workedCents,
@@ -291,4 +292,19 @@ test('the approver reads what is counted, and the form for marks keeps it', () =
   const now = buttons.find((one) => one.label === 'Bill costs')!;
   const kept = billRulesSubmission(buttons, { billRules: now.button });
   assert.deepEqual(kept.rules, { workedOut: now.now!.workedOut });
+});
+
+test('no step writes the text that a worked-out line takes its tax code from', () => {
+  const text = (fieldId: string) => ({
+    fieldId,
+    entity: { targetId: 'kiln' },
+    fieldType: { kind: 'textFieldType', maximumLength: 40 },
+  });
+  const settable = (tax?: object) =>
+    allSettableFields({
+      fields: [text('code'), text('note')],
+      documentGenerations: [{ rules: { workedOut: [{ tax }] } }],
+    }).map(({ field }) => field.fieldId);
+  assert.deepEqual(settable({ fieldId: 'code' }), ['note']);
+  assert.deepEqual(settable(), ['code', 'note']);
 });

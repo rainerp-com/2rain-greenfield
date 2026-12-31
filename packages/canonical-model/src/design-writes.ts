@@ -224,6 +224,20 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
     to.copy(role, kind.fieldId);
     to.value(role, kind.roleId);
   }
+  // TIME-PRICE-1: a line worked out from the others says how much of what.
+  for (const line of rows(part(one, 'rules'), 'workedOut')) {
+    const from = [
+      part(part(line, 'amount'), 'value').fieldId,
+      ...rows(line, 'of').map(({ hoursFieldId }) => hoursFieldId),
+    ];
+    to.copy(amount, ...from);
+    to.copy(line.describeFieldId, amount, ...from);
+    to.value(line.describeFieldId, line.name);
+    const code = part(line, 'tax');
+    to.copy(taxed, code.fieldId);
+    to.value(taxed, code.code);
+    to.value(role, part(line, 'role').roleId);
+  }
 }
 
 /** The type the records of an operation have. */

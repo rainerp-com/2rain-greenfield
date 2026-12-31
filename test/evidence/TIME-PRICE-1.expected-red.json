@@ -143,8 +143,8 @@
       "name": "tp1-tax-code-of-its-own",
       "claim": "The line is taxed by the code its rule names (silent harm: 30.00 billed without its tax).",
       "file": "packages/postgres-provider/src/worked-lines.ts",
-      "original": "                ...taxedBy(make.tax),\n",
-      "replacement": "                ...taxedBy(make.tax && 'ZERO'),\n",
+      "original": "                ...taxOfLine(make.tax),\n",
+      "replacement": "                ...taxOfLine(make.tax && 'ZERO'),\n",
       "test": {
         "files": ["test/postgres/time-price-taxed.test.ts"]
       },

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 220 s)
+// postgres-suite: postgres-931 (estimate 220 s)
 /**
  * TIME-PRICE-1 on PostgreSQL, through the record's own page. A studio at 30.00
  * an hour, 80.00 for 4 hours and 140.00 a day: 3 hours are 80.00, 5 are

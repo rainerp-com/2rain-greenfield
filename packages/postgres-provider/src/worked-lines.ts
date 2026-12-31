@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   inTaxCatalog,
-  taxedBy,
+  taxOfLine,
 } from '../../canonical-model/src/document-tax.js';
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import {
@@ -533,7 +533,7 @@ export async function writeWorked(
                 lineId,
                 cents: make.made.cents,
                 ...(line.role && { roleId: line.role.roleId }),
-                ...taxedBy(make.tax),
+                ...taxOfLine(make.tax),
                 ...(line.tax &&
                   'kind' in line.tax && { taxKind: line.tax.kind }),
                 cells: [{ fieldId: line.describeFieldId, value: make.text }],

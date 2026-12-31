@@ -1,4 +1,4 @@
-// postgres-suite: postgres-913 (estimate 220 s)
+// postgres-suite: postgres-931 (estimate 220 s)
 /**
  * TIME-PRICE-1 on PostgreSQL: a line that is worked out from the others is
  * taxed by a code of its own, on the bill and on the credit that takes it back.
