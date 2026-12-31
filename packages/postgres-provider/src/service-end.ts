@@ -155,17 +155,25 @@ export async function serviceEndOf(
           ),
       ),
   );
-  const things = found.get(row.recordId) ?? NOTHING;
-  const at = endOf(ends.kind, things);
-  const lost = ends.kind === 'firstBack' ? things.firstLost : things.lastLost;
+  return backIn(ends.kind, found.get(row.recordId) ?? NOTHING);
+}
+const backIn = (kind: BackKind, things: ThingsBack): EndedBy => {
+  const at = endOf(kind, things);
+  const lost = kind === 'firstBack' ? things.firstLost : things.lastLost;
   return {
-    kind: ends.kind,
+    kind,
     at,
     ...(at !== null && lost && { lost: true as const }),
     out: things.out,
     back: things.back,
   };
-}
+};
+/** The same of what nobody saved: no day is written and nothing was handed
+ * over, so `asAgreed` holds of it. */
+export const notEndedYet = (ends: ServiceEnds): EndedBy =>
+  ends.kind === 'onDay'
+    ? { kind: 'onDay', at: null }
+    : backIn(ends.kind, NOTHING);
 
 /** Whether the agreed end stands instead: no day is written down, or nothing
  * was handed over at all. */

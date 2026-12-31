@@ -118,7 +118,7 @@ import {
   readingPage,
   rowRead,
 } from './charge-page.js';
-import { asAgreed, serviceEndOf } from './service-end.js';
+import { asAgreed, notEndedYet, serviceEndOf } from './service-end.js';
 import { planByRhythm, type RhythmSaid } from './billing-rhythm.js';
 import { calledOffOf } from './called-off-times.js';
 import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
@@ -476,15 +476,24 @@ export const billingPlannedPrice = (
 export const billingUnsavedPrice = (
   pool: Pool,
   view: ReadModelRequest['view'],
-  read: Omit<ServiceRead, 'saved'>,
+  read: Omit<ServiceRead, 'saved' | 'endedBy'>,
   planned: Pick<PlannedDates, 'booked' | 'beforeWork' | 'asksLeast'> & {
     /** For a rule that bills by use. */
     readonly neverOut?: NeverOut;
   },
 ): Promise<PlannedPrice> =>
-  answered({ ...planned, record: {} }, (planned) =>
-    workedOut(pool, view, read, undefined, undefined, planned),
-  );
+  answered({ ...planned, record: {} }, (planned) => {
+    const ends = read.plan.bindings?.serviceEnds;
+    const endedBy = ends && notEndedYet(ends);
+    return workedOut(
+      pool,
+      view,
+      { ...read, ...(endedBy && { endedBy }) },
+      undefined,
+      undefined,
+      planned,
+    );
+  });
 
 async function answered(
   planned: PlannedDates,
@@ -545,8 +554,8 @@ export interface ServiceRead {
   readonly end: string | null;
   /** LOST-UNIT-1B: its end is that of a loss, so no minimum binds. */
   readonly cutShort?: boolean;
-  /** TIME-PRICE-1: what ends it, where its rule says so. Absent of what nobody
-   * saved: nothing was handed over and no day is written, so it ends as agreed. */
+  /** TIME-PRICE-1: what ends it, where its rule says so. Of what nobody saved
+   * `billingUnsavedPrice` says it: nothing yet, so it ends as agreed. */
   readonly endedBy?: Awaited<ReturnType<typeof serviceEndOf>>;
   /** Exactly as many as the rule counts. */
   readonly quantity: string;

@@ -52,6 +52,33 @@
           "expected": "BATCH-304 the currency of the books was told before the yes"
         }
       ]
+    },
+    {
+      "name": "b304-nothing-ended-it-yet",
+      "claim": "Where a rule says what ends an amount that repeats, a price of what nobody saved says that nothing ended it yet, and is told by the agreed end.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "      { ...read, ...(endedBy && { endedBy }) },",
+      "replacement": "      read,",
+      "test": {
+        "files": ["test/postgres/try-it-price-ends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price-ends.test.ts",
+          "name": "Lockers weekly",
+          "expected": "BATCH-304 no price where the rule says what ends it"
+        },
+        {
+          "file": "test/postgres/try-it-price-ends.test.ts",
+          "name": "Kites weekly",
+          "expected": "BATCH-304 no price where the rule says what ends it"
+        },
+        {
+          "file": "test/postgres/try-it-price-ends.test.ts",
+          "name": "Tents weekly",
+          "expected": "BATCH-304 no price where the rule says what ends it"
+        }
+      ]
     }
   ]
 }
