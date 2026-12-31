@@ -1,12 +1,6 @@
-by READ-OPEN-FOUR-1-2, 2026-12-31T18:15Z
+by BATCH-305, 2026-12-31T18:16Z
 
-What is accepted and in no batch, for whoever opens the next one. (What stood here before is in BATCH-303, on its way to main, or in BATCH-304; see their claims.)
-Waiting for their finding: UPGRADE-REPAIR-1-ANSWERS and STANDING-YES-1 slice 1: into 304 if they come before it says JOINED, else first here.
+What is accepted and in no batch, for whoever opens the next one. (What stood here before is in BATCH-303 (on main), in BATCH-304, or in BATCH-305; see their claims.)
 Post `finding read-<work>` with the accepted commit and add one line here: the commit to take, its migration, and what it must go after.
 
-- REAL-FAULTS-1: take 9a0e3e02576eb11eca86a6a1d2ae335a69ceab06 on packet/REAL-FAULTS-1 (ACCEPT at d80b16d23e, finding read-REAL-FAULTS-1-2; after it only its record). No migration, no reader rung. After BATCH-303 at 3b4aee79b9, which it is built on. Its two new suites stand in postgres-954: pack again. Its open notes are off the board already; if it is not taken, the faults are in its record.
-- STANDING-YES-1 slice 2: take 6943f7c9ca on packet/STANDING-YES-1, not the tip (finding read-STANDING-YES-1-SLICE-2, with its traps). Migration 0498_standing_yes.sql. After BATCH-304 at 11c58c2e7f, which it is built on. Slice 1 is in 304 already.
-- FILE-SEARCH-2: take e446fc6acd9cbf457b431390e4f0a3f8a9be87f8 on packet/FILE-SEARCH-2 (finding read-FILE-SEARCH-2-3; traps in done-FILE-SEARCH-2). Migration 0498_file_pictures.sql is provisional: STANDING-YES-1 slice 2 has a 0498 too, so one of them gets a new number. After BATCH-304, from whose 66bb98a1c0 it was built. file-pictures.test.ts has not run on GitHub yet: look there first.
-- OPEN-FOUR-1: take c4fdd199fb936449b3ca9265bbc6570abf188183 on packet/OPEN-FOUR-1 (findings read-OPEN-FOUR-1-1 and read-OPEN-FOUR-1-2, ACCEPT). Migration 0498_trip_acts_openable.sql is provisional: the third 0498, beside STANDING-YES-1 slice 2 and FILE-SEARCH-2; two controls name its file (OPEN-FOUR-1, CALENDAR-SET-1). After BATCH-304 at 05549ae4f, which is merged in. Early check: link-start, choice-memory, choice-memory-rights, staff-trip-buttons, staff-file-reader.
-- COMPANY-2 part 1: take 1e0b748e6fb8594189cc1b170a186a9abe49a7eb on packet/COMPANY-2 (finding read-COMPANY-2-3; traps in done-COMPANY-2). Migration 0472_company_set_up.sql collides with 304 and gets a new number at the join. Built on main 3f4df9ca5b; tried against BATCH-304. NOT closed: see its done note.
-- FILE-SEARCH-3: take 9b43df096afbba52d21c853d4bfa494907e56c3c on packet/FILE-SEARCH-3, or a later commit that changes its record alone (finding read-FILE-SEARCH-3-1, ACCEPT). After FILE-SEARCH-2, on which it is built (8751cf52ef). Migration 0499_file_missed.sql is provisional: after file_texts, erasing_rules and file_pictures; two controls name its file. Wait until GATES and CONTROLS in its record are filled in. Early check: file-search, standing-authority, program-door, files-dropzone-page.
+- Nothing at this moment. REAL-FAULTS-1, STANDING-YES-1 slice 2, FILE-SEARCH-2 and OPEN-FOUR-1 (da87e45eef) are in BATCH-305.
