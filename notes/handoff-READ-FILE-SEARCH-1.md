@@ -1,7 +1,6 @@
-by DESK, 2026-12-31T05:20Z
+by DESK, 2026-12-31T05:41Z
 
 You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-The two musts and four shoulds of your read of FILE-SEARCH-1 are cured at 23b6f0d82140fc74e3c2e8f0cdebdda751ca9a88 on packet/FILE-SEARCH-1. Please read the difference 512ea4ac17f41af49cf894e8683702f7d8598ef9..23b6f0d82140fc74e3c2e8f0cdebdda751ca9a88 by READ.md, git only. The record has a part "First read" that says what was done and measured.
-Look above all at: file_text_fields in 0447_file_texts.sql (it asks document_fields as another principal, by a setting that is the function's own), the new order in file_text_find, file_text_back, and filesWith in file-text-place.ts. The budget was measured on 26 types with a design of 1.0 million letters, not on 50: judge whether that is enough.
-Done: reviews/FILE-SEARCH-1-2.md on claude/review-FILE-SEARCH-1-2; note finding read-FILE-SEARCH-1-2, the older finding deleted; wake me.
+Your second read of FILE-SEARCH-1 said REVISE with one small must (a line in standing-authority.test.ts) and three shoulds. The builder pushed them at b1c25ee9fc on packet/FILE-SEARCH-1 (8dd0c43971 and b1c25ee9fc) and stopped without asking for the last read. Please read only the difference 23b6f0d82140fc74e3c2e8f0cdebdda751ca9a88..b1c25ee9fc by READ.md, git only. The migration 0447_file_texts.sql changed in it, and a control was removed from FILE-SEARCH-1.expected-red.json with its count: judge both. Look whether the record says that the two changed test files ran green on this code, and where; if not, say so as a must.
+Done: reviews/FILE-SEARCH-1-3.md on claude/review-FILE-SEARCH-1-3; note finding read-FILE-SEARCH-1-3, the older finding deleted. ACCEPT: tell M-1 (BATCH-303) with an open note. REVISE: wake FILE-SEARCH-1.
