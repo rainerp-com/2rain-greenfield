@@ -1948,6 +1948,15 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This task was begun already. Open the record to see what is done, then start a new one if something is missing.',
   'taskJournal.tooLarge':
     'This task holds more than can be kept. Do it in smaller parts.',
+  STAFF_ANSWERS_ASKED:
+    'Somebody else answered this meanwhile. Open Customize again to read who.',
+  STAFF_ANSWERS_INVALID:
+    'These answers cannot be read, or are more than one new version can hold. Open Customize again and answer there.',
+  STAFF_ANSWERS_SHUT: 'Answering a new version is not open here yet.',
+  STAFF_ANSWERS_STALE:
+    'The application changed meanwhile. Open Customize again and answer what is asked there now.',
+  STAFF_ANSWERS_YOURS_WAIT:
+    'You answered this already, otherwise than now. Open Customize again and withdraw those answers first.',
   STAFF_KIND_STAYS_CLOSED:
     'This kind of change cannot be made here. Ask whoever looks after the application.',
   STAFF_REVIEW_ALREADY_SUBMITTED: 'This change waits for its approval already.',

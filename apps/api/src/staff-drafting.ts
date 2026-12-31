@@ -34,6 +34,12 @@ export interface StaffDrafting {
   /** ROAD-SIGNED-1: one step back, asked for as a review is. */
   readonly requestStepBack: PostgresCustomizationService['requestStepBack'];
   readonly staffStepBack: PostgresCustomizationService['staffStepBack'];
+  /** ROAD-SIGNED-2: a new version of ours, answered as a review is asked for. */
+  readonly upgradeQuestions: (
+    actor: Parameters<PostgresCustomizationService['staffUpgradeAnswers']>[0],
+  ) => ReturnType<PostgresCustomizationService['upgradeQuestions']>;
+  readonly staffUpgradeAnswers: PostgresCustomizationService['staffUpgradeAnswers'];
+  readonly sendUpgradeAnswers: PostgresCustomizationService['sendUpgradeAnswers'];
   /** SIGNIN-KINDS-1: what was opened for this customer. */
   readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
   /** BOOKED-STAGES-1: the next consent revision of a contract to sign. */
@@ -171,6 +177,14 @@ export async function openStaffDraftingService(
       withdrawStaffReview: (...args) => service.withdrawStaffReview(...args),
       requestStepBack: (...args) => service.requestStepBack(...args),
       staffStepBack: (...args) => service.staffStepBack(...args),
+      upgradeQuestions: (actor) => service.upgradeQuestions(actor),
+      staffUpgradeAnswers: (...args) => service.staffUpgradeAnswers(...args),
+      // It checks what is put in a place as a draft is checked.
+      sendUpgradeAnswers: (...args) =>
+        compile<Awaited<ReturnType<StaffDrafting['sendUpgradeAnswers']>>>(
+          () => service.sendUpgradeAnswers(...args),
+          () => BUSY,
+        ),
       staffOpenedKinds: (...args) => service.staffOpenedKinds(...args),
       nextConsentRevision: (...args) => service.nextConsentRevision(...args),
       staffRoleHolderLosses: (...args) =>

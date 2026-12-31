@@ -6,6 +6,7 @@ import {
   changeIsOpen,
   namesUnavailable,
   openReviewKinds,
+  questionsFor,
   refusedWithoutNames,
   speakingPlainly,
   staffAssistantSetting,
@@ -246,6 +247,20 @@ test('a refusal in words never names a record type the person may not read', () 
     'a:entity.pay_day is used',
   ])
     assert.deepEqual(answer(said), { status: 'rejected', message: said });
+});
+
+test('nobody is asked about a record type that they may not read', () => {
+  const read = {
+    hidden: new Set(['northstar.app:entity.custom_oven']),
+    hiddenLabels: ['Oven'],
+  };
+  const about = (title: string) => ({ asks: [{ title }] });
+  const seen = about('Adds the field “Crate count” (Item)');
+  assert.equal(questionsFor(seen, read), seen);
+  assert.equal(questionsFor(null, read), null);
+  const kept = questionsFor(about('Adds the field “Heat” (Oven)'), read);
+  assert.ok(kept && 'withheld' in kept, 'the question names it all the same');
+  assert.doesNotMatch(kept.withheld, /Oven|Heat/u);
 });
 
 test('only a refusal written for the person reaches the page', async () => {

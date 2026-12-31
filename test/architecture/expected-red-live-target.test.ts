@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3337;
+const CLASSIFIED = 3344;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -826,6 +826,8 @@ const PINNED_UNCLASSIFIED = [
   'a6-files-closed-in-sets', // DO block (0473, the same for staff_part_waits)
   'a6-store-not-counted', // DO block (0484, what carry_record_files asks of the room; nothing later restates it)
   'a6-undo-over-added-file', // DO block (0473 changes press_touched in place; nothing later restates it)
+  'answers-row-asks-again', // DO block (0511 changes staff_upgrade_maker in place; run red, nothing later restates it)
+  'answers-sender-approves', // DO block (0511, the same for staff_release_target)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
   'aw-row-in-the-database', // DO block (0472, the row it puts into staff_member_closed_part; nothing later restates it)

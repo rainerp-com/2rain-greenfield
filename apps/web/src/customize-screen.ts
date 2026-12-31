@@ -3,8 +3,9 @@ import {
   answerUpgradePage,
   proposedAnswersPage,
   questionsPage,
-  upgradeNotice,
+  signedUpgradePanel,
   upgradePanel,
+  type SignedUpgradeAnswers,
   type UpgradeAnswering,
 } from './customize-upgrade-answers.js';
 import type { UpgradeAnswer } from '../../../packages/customization/src/upgrade-answers.js';
@@ -1009,6 +1010,8 @@ export interface CustomizeScreenService extends UpgradeAnswering {
   activate?(patchId: string): Promise<ActivationOutcome>;
   /** SIGNIN-PAGE-1: the signed-in server sends a change for review instead. */
   readonly review?: CustomizeReview;
+  /** ROAD-SIGNED-2: a new version, answered and approved like a change. */
+  readonly upgradeAnswers?: SignedUpgradeAnswers;
   /** ROAD-SIGNED-1: one step back, asked for and approved like a change. */
   readonly stepBack?: {
     /** Null: it could not be read just now. */
@@ -3584,12 +3587,32 @@ export async function renderCustomizeScreen(
           actor,
         );
         if (!answer) return failure(NOT_AN_ACTION);
+        const heading = answer.sent
+          ? 'Answers sent'
+          : answer.done
+            ? 'The new version is ready'
+            : 'Answer the new version';
         return page(
-          answer.done ? 'The new version is ready' : 'Answer the new version',
-          `${pageHeading(answer.done ? 'The new version is ready' : 'Answer the new version', 'Nothing is live yet')}${answer.body}${backLink()}`,
-          `data-customize-result="${answer.done ? 'drafted' : 'refused'}"`,
+          heading,
+          `${pageHeading(heading, 'Nothing is live yet')}${answer.body}${backLink()}`,
+          `data-customize-result="${answer.sent ? 'sent' : answer.done ? 'drafted' : 'refused'}"`,
           answer.done ? 200 : 422,
         );
+      }
+      case 'withdrawUpgradeAnswers': {
+        if (!service.upgradeAnswers) return failure(NOT_AN_ACTION);
+        const gone = await service.upgradeAnswers.withdraw(
+          String(submission.requestId ?? ''),
+        );
+        return gone
+          ? page(
+              'Withdrawn',
+              `${pageHeading('Withdrawn', 'Nothing changed')}<p role="status">Nobody can approve the new version with these answers any more. It is asked again in a few minutes.</p>${backLink()}`,
+              'data-customize-result="withdrawn"',
+            )
+          : failure(
+              'It was decided or ended meanwhile, so it could not be withdrawn.',
+            );
       }
       case 'answerUpgradeAgain': {
         const again = await answerAgainPage(
@@ -4307,7 +4330,12 @@ async function signedInOverview(
           ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
           : 'The standard application, with no customizations.'
     }</p></section>`,
-    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),
+    await signedUpgradePanel(
+      service.upgradeAnswers,
+      status.upgradeStands,
+      forms.includes('data-keep-buttons'),
+      button,
+    ),
     service.stepBack
       ? stepBackPanel(await service.stepBack.state(), status)
       : '',
