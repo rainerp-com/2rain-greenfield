@@ -49,6 +49,10 @@ const SITES: Readonly<Record<string, readonly [number, string]>> = {
     1,
     'the door for programs hands a call on, over a socket of this machine',
   ],
+  'apps/api/src/answer-main.ts': [
+    1,
+    'the same socket, from the side that answers: is another one there already',
+  ],
   'apps/api/src/staged-scanner-client.ts': [
     1,
     'staged scanner worker on the host',
