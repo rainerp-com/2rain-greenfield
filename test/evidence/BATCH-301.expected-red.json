@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/one-key-list.test.ts",
           "name": "a mailbox and a connection that brings rows share one list of keys and one guard",
-          "expected": "2 subtests failed"
+          "expected": "3 subtests failed"
         },
         {
           "file": "test/postgres/one-key-list.test.ts",
@@ -26,6 +26,11 @@
           "file": "test/postgres/one-key-list.test.ts",
           "name": "the passkey says what this one connection does",
           "expected": "Read all movements"
+        },
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "one guard stands on each table, and asks for the seat",
+          "expected": "Missing expected rejection"
         }
       ]
     },
