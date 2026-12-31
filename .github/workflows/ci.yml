@@ -1223,7 +1223,6 @@ jobs:
             686,
             770,
             830,
-            900,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
