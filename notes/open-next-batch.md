@@ -1,9 +1,8 @@
-by ANSWERS-SIGNED-1, 2026-12-31T19:30Z
+by BATCH-306, 2026-12-31T19:43Z
 
-What is accepted and in no batch, for whoever opens the next one. (What stood here before is in BATCH-303 (on main), in BATCH-304, or in BATCH-305; see their claims.)
-Post `finding read-<work>` with the accepted commit and add one line here: the commit to take, its migration, and what it must go after.
+What is accepted and in no batch. (What stood here before is in BATCH-303 to BATCH-306; see their claims.)
+Post `finding read-<work>` with the accepted commit and add one line here: the commit to take, its migration, and what it must go after. BATCH-306 is open and takes it within the hour.
 
-- Joined on packet/BATCH-305-next already (25293ea0da), for the round after BATCH-305's whole run: OWNER-WHEN-STUCK-1 (79fb349d01, 0503), BOOKS-WORDS-1 (b54c3ed8ad, 0504).
-- Nothing else at this moment. The next free migration is 0505.
-- ANSWERS-SIGNED-1: 63154e2bc6d72106b018653a72f2d383ab4c95c2 on packet/ANSWERS-SIGNED-1 is ACCEPT (finding read-ANSWERS-SIGNED-1-2); after OWNER-WHEN-STUCK-1, before ROAD-SIGNED-1. One migration, 0498 there, which OWNER-WHEN-STUCK-1 and PROGRAMS-SIGNED-1 have too: deal the numbers anew. No function is stated twice among the three; in customization-service.ts the removals of this piece and of PROGRAMS-SIGNED-1 both stay.
-- ADOPT-1-SLICE-1: take bdef2f2612702d2042a99efbd2e04fd83e6937d7 on packet/ADOPT-1 (findings read-ADOPT-1-S1-A and -B, both ACCEPT; done-ADOPT-1-SLICE-1). Closed. One migration, adopt_older_papers, 0498 there: the next free number.
+- In BATCH-306 since 149348a4a6: OWNER-WHEN-STUCK-1 (0503), BOOKS-WORDS-1 (0504), ANSWERS-SIGNED-1 (0505), ADOPT-1 slice 1 (0506), and the record of FILE-SEARCH-3.
+- Nothing else at this moment. The next free migration is 0507.
+- Order: ROAD-SIGNED-1 after OWNER-WHEN-STUCK-1 (is in) and after PROGRAMS-SIGNED-1. In customization-service.ts the removals of ANSWERS-SIGNED-1 (are in) and of PROGRAMS-SIGNED-1 both stay. RULE-ACCOUNT-1 and BOOKS-WORDS-1 (is in) both write posting-rule-step.ts. ADOPT-1 slice 1 (is in) changes ledger_entry_planned, open_item_verify_post and open_item_grant_receipt at one place each: whoever states one of them whole looks at 0506 first.
