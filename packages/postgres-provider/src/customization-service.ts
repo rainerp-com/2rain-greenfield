@@ -45,11 +45,7 @@ import {
 } from '../../canonical-model/src/workflows.js';
 import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
-import {
-  countedAtZero,
-  emptiedBy,
-  emptiedNote,
-} from './credit-limit-zero.js';
+import { countedAtZero, emptiedBy, emptiedNote } from './credit-limit-zero.js';
 import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
 import { partClockSentence } from './part-clock-due.js';
