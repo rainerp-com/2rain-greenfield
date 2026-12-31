@@ -512,6 +512,73 @@ function refuseAsking(request: Execution, storage: StorageTargetPayloadV1) {
 }
 
 /**
+ * SMALL-FIXES-1: a record that is no line keeps one of a role, so it is booked
+ * by its name or asked for by kind, never both: the pick would find the role
+ * taken, and the one asked for would be kept from everybody until a booking is
+ * cancelled. The two slots of the role this Hold is of; undefined where a
+ * record may have both.
+ */
+function eitherSlot(
+  { definition: { booking }, view }: Execution,
+  storage: StorageTargetPayloadV1,
+): readonly string[] | undefined {
+  if (
+    booking?.operation !== 'hold' ||
+    isLineType(storage.relations, booking.ownerEntity)
+  )
+    return undefined;
+  return parsePinnedOperationCatalog(view.projections.operation.payload)
+    .flatMap((op) =>
+      op.lifecycle === 'active' &&
+      'booking' in op &&
+      op.booking?.operation === 'chooseUnit' &&
+      op.booking.ownerEntity === booking.ownerEntity &&
+      op.booking.names
+        ? [[op.booking.slotId, op.booking.names.slotId]]
+        : [],
+    )
+    .find((slots) => slots.includes(booking.slotId));
+}
+
+/** Asked once the booking is written, in its transaction: that holds the
+ * record's bookings, so of two people at the same moment the second one sees
+ * what the first one did. Refused, it takes the booking back with it. */
+async function refuseBoth(
+  client: PoolClient,
+  request: Execution,
+  slots: readonly string[],
+): Promise<void> {
+  const { view, definition, input } = request;
+  const queryId = ownerBookingsQuery(view, definition.booking!.ownerEntity);
+  if (!queryId) return;
+  await client.query('SAVEPOINT either_slot');
+  let answer: unknown;
+  try {
+    const { rows } = await client.query<{ usage: unknown }>(
+      'SELECT platform.booking_owner_live($1,$2,$3,$4) AS usage',
+      [
+        view.release.releaseId,
+        view.pointer.fence,
+        queryId,
+        (input as { readonly recordId: string }).recordId,
+      ],
+    );
+    answer = rows[0]!.usage;
+  } catch (error) {
+    // Who may not read the bookings of the record is told nothing of them.
+    if ((error as { code?: unknown }).code !== 'P0001') throw error;
+    await client.query('ROLLBACK TO SAVEPOINT either_slot');
+  }
+  await client.query('RELEASE SAVEPOINT either_slot');
+  if (answer === undefined) return;
+  const live = new Set(
+    BookingOwnerLiveSchema.parse(answer).bookings.map(({ slotId }) => slotId),
+  );
+  if (slots.every((slotId) => live.has(slotId)))
+    refused('booking.kindBesideName');
+}
+
+/**
  * CANCEL-EFFECTS-1 review fix (ruling 6). A record in a state that only
  * cancelling moves reach (every active generic move into it is marked
  * `cancels`) belongs to a cancelled record: no role is held, confirmed or
@@ -915,11 +982,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
-    refuseAsking(
-      request,
-      this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
-        .payload as StorageTargetPayloadV1,
-    );
+    const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1;
+    refuseAsking(request, storage);
+    const either = eitherSlot(request, storage);
     // BOOKING-EDGES-1: the record that booked has the other one from now on.
     const goesOut = await this.#settleGoingOut(request);
     const settle = allOf([
@@ -927,6 +993,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         (await this.#settleCorrection(request, command)) ??
         (await this.#settleDates(request, command, given[datesArg])),
       goesOut?.ask,
+      either && ((client) => refuseBoth(client, request, either)),
     ]);
     const unitStock = await this.#unitStock(request, command, reviewed);
     const { effectiveAt } = command;

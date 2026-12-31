@@ -281,6 +281,7 @@ import {
   recordPeriod,
   bookingValue,
   exchangedFor,
+  needlessInputs,
   exchangeReview,
   firstStepBooking,
   intervalEntry,
@@ -6905,7 +6906,12 @@ async function submitTaskStage(
     rowsDataset?.rows.find(
       (row) => row.record.recordId === rowId.split('#', 1)[0],
     );
+  const needless = needlessInputs(view, current.action);
   const headerInputs = current.action.inputs.filter((input) => !input.perRow);
+  // One that is not asked is still sent, as left empty.
+  const askedInputs = headerInputs.filter(
+    ({ inputId }) => inputId !== needless.into,
+  );
   const perRowInputs = ordered(current.action.inputs).filter(
     (input) => input.perRow,
   );
@@ -7143,7 +7149,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${askedInputs
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
@@ -9904,8 +9910,10 @@ async function submitTaskStage(
       return takes;
     };
     const controls = ordered(
-      headerInputs.filter((input) => input.inputId !== move?.inputId),
+      askedInputs.filter((input) => input.inputId !== move?.inputId),
     ).map((input) => {
+      if (input.inputId === needless.count)
+        return `<input type="hidden" name="${h(input.inputId)}" value="1">`;
       const presentation = input.presentation;
       const problem = fieldErrors.get(input.inputId);
       const takesFocus = presentation?.kind !== 'derived' && focus(problem);
