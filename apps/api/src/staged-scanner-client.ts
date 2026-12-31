@@ -1,6 +1,10 @@
 import { request } from 'node:http';
 import { isAbsolute } from 'node:path';
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  transferMilliseconds,
+} from '../../../packages/canonical-model/src/documents.js';
 import { DocumentRequestError } from '../../../packages/runtime/src/document-gateway.js';
 
 export function stagedScannerClient(
@@ -23,7 +27,12 @@ export function stagedScannerClient(
             socketPath,
             path: '/scan',
             method: 'POST',
-            signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+            signal: AbortSignal.any([
+              signal,
+              AbortSignal.timeout(
+                30000 + transferMilliseconds(DOCUMENT_BLOB_MAX_BYTES),
+              ),
+            ]),
           },
           (res) => {
             res.resume();

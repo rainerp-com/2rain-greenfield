@@ -1,6 +1,9 @@
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
-import { DOCUMENT_BLOB_MAX_BYTES } from '../../../packages/canonical-model/src/documents.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
+} from '../../../packages/canonical-model/src/documents.js';
 import { escapeHtml } from './html.js';
 
 /**
@@ -40,6 +43,12 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
   'application/pdf': 'PDF',
   'image/jpeg': 'JPG',
   'image/png': 'PNG',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    'Word (.docx)',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
+    'Excel (.xlsx)',
+  'text/plain': 'text',
+  'text/csv': 'CSV',
 };
 
 /** Plain words for accepted types: 'PDF', 'JPG or PNG', 'PDF, JPG or PNG'. */
@@ -88,7 +97,7 @@ export function renderFilesFields(
     );
     const types = categories.length
       ? new Set(categories.flatMap((category) => category.contentTypes))
-      : new Set(['application/pdf', ...IMAGE_TYPES]);
+      : new Set<string>(DOCUMENT_CONTENT_TYPES);
     const image = [...types].every((type) => IMAGE_TYPES.includes(type));
     const accept = [...types].join(',');
     const limit = categories.length
@@ -145,5 +154,5 @@ export function renderFilesFields(
             }).toString(),
         )}"`
       : '';
-  return `<div class="files-fields"${root}>${blocks.join('')}</div>`;
+  return `<div class="files-fields"${root}>${root ? '<p class="files-field__note" role="status" data-files-room hidden></p>' : ''}${blocks.join('')}</div>`;
 }

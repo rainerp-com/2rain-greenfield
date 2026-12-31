@@ -10,7 +10,29 @@ import { SCAN_CLIENT_SCRIPT } from './scan-client.js';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT =
-  String.raw`(() => {
+  String.raw`// FILE-ROOM-1: a photo is made smaller before it is sent: less to send, and a
+// browser reads kinds the server does not. What cannot be read goes as it is.
+const smallerPhoto = async (file, large, drawings) => {
+  const drawing = file.type === 'image/png';
+  if (file.type.indexOf('image/') !== 0 || file.type === 'image/svg+xml' || (drawing && !drawings) || typeof createImageBitmap !== 'function') return file;
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.type === 'image/jpeg' && file.size < large) { bitmap.close(); return file; }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const drawn = canvas.getContext('2d');
+    drawn.fillStyle = '#fff';
+    drawn.fillRect(0, 0, canvas.width, canvas.height);
+    drawn.imageSmoothingQuality = 'high';
+    drawn.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+    return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+};
+(() => {
   // SCREENS-UPGRADE-1: light or dark, as this person chose it in this browser;
   // without a choice, or a script, the company's look and the device decide.
   const root = document.documentElement;
@@ -1028,6 +1050,16 @@ export const SURFACE_CLIENT_SCRIPT =
     input.addEventListener('input', update);
     installation.addEventListener('change', update);
   }
+  // FILE-ROOM-1: people are told before the room for files is full.
+  document.addEventListener('files-room', (event) => {
+    const used = Number(event.detail);
+    for (const place of document.querySelectorAll('[data-files-room]')) {
+      place.hidden = !used;
+      place.textContent = !used ? '' : used >= 100
+        ? 'The room for files is full. New files cannot be added until whoever runs this system gives your business more.'
+        : 'The room for files is ' + used + ' % full. Ask whoever runs this system for more before it is full.';
+    }
+  });
   for (const panel of document.querySelectorAll('[data-documents]')) {
     const status = panel.querySelector('[data-documents-status]');
     const requestURL = (mode) => {
@@ -1045,6 +1077,7 @@ export const SURFACE_CLIENT_SCRIPT =
       const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) throw new Error('Files are unavailable for this record.');
       if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
+      if (!after) document.dispatchEvent(new CustomEvent('files-room', { detail: response.headers.get('x-file-room') }));
       const records = await response.json();
       if (request !== generation) return;
       next = response.headers.get('x-next-document-link');
@@ -1267,6 +1300,17 @@ export const SURFACE_CLIENT_SCRIPT =
     node.innerHTML = ICONS[kind];
     return node;
   };
+  // Some computers say nothing, or the wrong thing, of a file they know by its
+  // name; the server looks at what is in it.
+  const BY_NAME = {
+    txt: 'text/plain', csv: 'text/csv',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  };
+  const kindOf = (file, allowed) => {
+    const named = BY_NAME[(file.name.split('.').pop() || '').toLowerCase()];
+    return allowed.indexOf(file.type) < 0 && named ? named : file.type;
+  };
   const dataUrl = (blob) => new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
@@ -1288,6 +1332,7 @@ export const SURFACE_CLIENT_SCRIPT =
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) throw new Error('unavailable');
         if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
+        if (!after) document.dispatchEvent(new CustomEvent('files-room', { detail: response.headers.get('x-file-room') }));
         records.push(...(await response.json()));
         after = response.headers.get('x-next-document-link');
         if (!after) break;
@@ -1353,8 +1398,11 @@ export const SURFACE_CLIENT_SCRIPT =
         const isImage = record.contentType.indexOf('image/') === 0;
         link.append(icon(isImage ? 'image' : 'file'));
         if (isImage) {
+          // FILE-ROOM-1: the small copy; a picture that has none is shown itself.
+          const small = endpoint('small', { link: record.linkId, version: record.versionId });
           reads(() => retrying(async () => {
-            const response = await fetch(url);
+            let response = await fetch(small);
+            if (response.status === 404) response = await fetch(url);
             return { status: response.status, blob: response.ok ? await response.blob() : null };
           })).then(async (result) => {
             const source = result.blob ? await dataUrl(result.blob) : null;
@@ -1407,6 +1455,7 @@ export const SURFACE_CLIENT_SCRIPT =
         request.open('POST', endpoint('upload', uploadParams(item, fieldId)));
         const token = csrf();
         if (token) request.setRequestHeader(CSRF_HEADER, token);
+        if (item.kind) request.setRequestHeader('content-type', item.kind);
         request.upload.onprogress = (event) => {
           if (!event.lengthComputable) return;
           item.percent = Math.round((event.loaded / event.total) * 100);
@@ -1424,6 +1473,12 @@ export const SURFACE_CLIENT_SCRIPT =
         item.percent = 0;
         paint(item);
         say('Uploading ' + item.file.name);
+        if (item.photo) {
+          item.file = await uploads(() => smallerPhoto(item.file, 1048576, false));
+          item.photo = false;
+          item.kind = item.file.type;
+          if (item.rules.allowed.indexOf(item.kind) < 0) { fail(item, 'Only ' + item.rules.words, false); return; }
+        }
         const result = await uploads(() => send(item));
         if (result.status === 201) {
           const listed = await finishStored(item, refresh);
@@ -1498,8 +1553,10 @@ export const SURFACE_CLIENT_SCRIPT =
           const item = makeItem(file);
           local.push(item);
           paint(item);
-          if (item.rules.allowed.indexOf(file.type) < 0) fail(item, 'Only ' + item.rules.words, false);
-          else if (file.size > item.rules.limit) fail(item, 'Too large: limit is ' + item.rules.limitLabel, false);
+          item.photo = file.type.indexOf('image/') === 0 && file.type !== 'image/png' && item.rules.allowed.indexOf('image/jpeg') >= 0;
+          item.kind = kindOf(file, item.rules.allowed);
+          if (!item.photo && item.rules.allowed.indexOf(item.kind) < 0) fail(item, 'Only ' + item.rules.words, false);
+          else if (!item.photo && file.size > item.rules.limit) fail(item, 'Too large: limit is ' + item.rules.limitLabel, false);
           else if (room <= 0) fail(item, 'Up to ' + max + ' ' + noun + (max === 1 ? '' : 's') + ' can be added', false);
           else { room--; void start(item); }
         }
@@ -2246,20 +2303,7 @@ export const SURFACE_CLIENT_SCRIPT =
       button.addEventListener('click', () => { source.hidden = !source.hidden; button.setAttribute('aria-expanded', String(!source.hidden)); });
       return 'filled';
     };
-    const shrink = async (file) => {
-      if ((file.type !== 'image/jpeg' && file.type !== 'image/png') || typeof createImageBitmap !== 'function') return file;
-      try {
-        const bitmap = await createImageBitmap(file);
-        const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
-        if (scale === 1 && file.type === 'image/jpeg' && file.size < 4000000) return file;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-        return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
-      } catch { return file; }
-    };
+    const shrink = (file) => smallerPhoto(file, 4000000, true);
     const encode = (file) => new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('The file could not be read. Try again.'));

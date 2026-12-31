@@ -3,6 +3,7 @@ import { chmod } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import pg from 'pg';
 import { z } from 'zod';
+import { transferMilliseconds } from '../../../packages/canonical-model/src/documents.js';
 import { pilotDocumentScanner } from './contact-document-scanner.js';
 
 const binding = z.strictObject({
@@ -73,7 +74,9 @@ export async function startDocumentScanner(
             bytes: stage.bytes,
             contentType: stage.content_type,
             digest: b.digest,
-            signal: AbortSignal.timeout(25000),
+            signal: AbortSignal.timeout(
+              25000 + transferMilliseconds(stage.bytes.length),
+            ),
           });
           if (verdict.digest !== b.digest)
             throw new Error('Staged content changed.');

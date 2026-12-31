@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 437,
+  "expectedTableCount": 438,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -16,6 +16,13 @@
       "classification": "tenant-independent",
       "reasonCode": "kernel-integrity-witness",
       "reason": "Pins the physical tables whose funded receipt guard must remain installed across release rollback. Each row contains only a physical table name."
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "file_room_server",
+      "classification": "tenant-independent",
+      "reasonCode": "kernel-integrity-witness",
+      "reason": "Holds one database-wide operator policy for workflow admission. The singleton contains only numerical limits."
     },
     {
       "schema": "north_star_internal",

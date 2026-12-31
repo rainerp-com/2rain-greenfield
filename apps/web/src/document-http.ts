@@ -9,7 +9,12 @@ import {
 } from '../../../packages/runtime/src/document-gateway.js';
 import { labelledThing } from '../../../packages/runtime/src/label-address.js';
 import { displayInstant } from './date-time-field.js';
-import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_LARGE_BYTES,
+  DOCUMENT_RESPONSE_MILLISECONDS,
+  transferMilliseconds,
+} from '../../../packages/canonical-model/src/documents.js';
 
 /** The header the page's script sends its form token in. */
 export const CSRF_REQUEST_HEADER = 'x-erp-csrf';
@@ -37,6 +42,9 @@ function ownAddress({ headers }: IncomingMessage): string {
   return `${local ? 'http' : 'https'}://${host.toLowerCase()}`;
 }
 
+/** FILE-ROOM-1: what a browser shows in the page; all else is only saved. */
+const SHOWN = /^(?:application\/pdf|image\/(?:jpeg|png))$/u;
+
 /** More than two pages of them; whoever comes after is told that it is busy. */
 const PICTURES_WAITING = 64;
 
@@ -48,6 +56,8 @@ export function mountDocumentHttp(
 ) {
   let reads = 0;
   let writes = 0;
+  // FILE-ROOM-1: a place of its own for a large file, for minutes at a time.
+  let large = false;
   // OUTSIDE-1: a page of pictures asks for all of them at once. They have one
   // place of their own and wait for it, so none is refused as busy and nobody's
   // download waits behind them.
@@ -110,7 +120,10 @@ export function mountDocumentHttp(
       request.method === 'GET' && (mode === 'download' || mode === 'preview');
     /** OUTSIDE-1: one picture on a page for people outside: the small copy they
      * get of it, never the file itself. */
-    const picture = request.method === 'GET' && mode === 'picture';
+    const outsidePicture = request.method === 'GET' && mode === 'picture';
+    /** FILE-ROOM-1: a stored picture as a list shows it. */
+    const listPicture = request.method === 'GET' && mode === 'small';
+    const picture = outsidePicture || listPicture;
     const list = request.method === 'GET' && mode === 'list';
     // FILE-OFF-1: what was taken off, and the two presses.
     const changes =
@@ -151,8 +164,11 @@ export function mountDocumentHttp(
       );
       return;
     }
+    const length = request.headers['content-length'];
+    const sent = length ? Number(length) : DOCUMENT_BLOB_MAX_BYTES;
+    const isLarge = upload && !(sent <= DOCUMENT_LARGE_BYTES);
     if (
-      (write && writes >= 2) ||
+      (write && (isLarge ? large : writes >= 2)) ||
       (read && reads >= 2) ||
       (picture && !(await turnOf(response, responseMilliseconds)))
     ) {
@@ -161,17 +177,22 @@ export function mountDocumentHttp(
       documentError(response, 429, 'File transfers are busy. Try again.');
       return;
     }
-    if (write) writes++;
+    if (isLarge) large = true;
+    else if (write) writes++;
     if (read) reads++;
     const controller = new AbortController();
     let publicationCommitting = false;
+    // FILE-ROOM-1: a large file is longer under way.
+    const allowed =
+      responseMilliseconds +
+      (upload ? transferMilliseconds(sent || DOCUMENT_BLOB_MAX_BYTES) : 0);
     const deadline = documentDeadline(
       controller.signal,
       undefined,
       () => {
         publicationCommitting = true;
       },
-      responseMilliseconds,
+      allowed,
     );
     let settle: () => void;
     const responseDone = new Promise<void>((resolve) => {
@@ -185,7 +206,7 @@ export function mountDocumentHttp(
     };
     response.once('close', close);
     response.once('finish', () => settle());
-    const timer = setTimeout(() => {
+    const expire = () => {
       if (publicationCommitting) return;
       controller.abort(
         new DocumentRequestError(408, 'The file response expired.'),
@@ -194,7 +215,8 @@ export function mountDocumentHttp(
       else documentError(response, 408, 'The file response expired.');
       // One that never got a connection neither finishes nor closes.
       settle();
-    }, responseMilliseconds);
+    };
+    let timer = setTimeout(expire, allowed);
     const { remainingMilliseconds } = deadline;
 
     try {
@@ -455,6 +477,11 @@ export function mountDocumentHttp(
                 'x-next-document-link',
                 rows[limit - 1]!.linkId,
               );
+            // FILE-ROOM-1: people are told before the room is full.
+            const used =
+              after === null ? await gateway.roomUsed?.(view, target) : null;
+            if (typeof used === 'number')
+              response.setHeader('x-file-room', String(used));
             // FILE-OFF-1: said with the list, so that no page asks for it.
             if (after === null && (await gateway.takesFilesOff?.(view)))
               response.setHeader('x-files-off', '1');
@@ -462,15 +489,25 @@ export function mountDocumentHttp(
             return json(response, 200, rows.slice(0, limit));
           }
           if (picture) {
-            const small = await gateway.smallPicture?.(
-              view,
-              target,
-              url.searchParams.get('outside') ?? '',
-              url.searchParams.get('link') ?? '',
-              url.searchParams.get('version') ?? '',
-              false,
-              deadline,
-            );
+            const link = url.searchParams.get('link') ?? '';
+            const version = url.searchParams.get('version') ?? '';
+            const small = listPicture
+              ? await gateway.listPicture?.(
+                  view,
+                  target,
+                  link,
+                  version,
+                  deadline,
+                )
+              : await gateway.smallPicture?.(
+                  view,
+                  target,
+                  url.searchParams.get('outside') ?? '',
+                  link,
+                  version,
+                  false,
+                  deadline,
+                );
             if (!small || 'why' in small)
               throw new DocumentRequestError(
                 404,
@@ -488,6 +525,11 @@ export function mountDocumentHttp(
             url.searchParams.get('version') ?? '',
             (metadata, bytes) => {
               remainingMilliseconds();
+              clearTimeout(timer);
+              timer = setTimeout(
+                expire,
+                responseMilliseconds + transferMilliseconds(bytes.length),
+              );
               const filename = encodeURIComponent(metadata.fileName).replaceAll(
                 "'",
                 '%27',
@@ -496,7 +538,7 @@ export function mountDocumentHttp(
               response.setHeader('content-length', metadata.byteLength);
               response.setHeader(
                 'content-disposition',
-                `${mode === 'preview' ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
+                `${mode === 'preview' && SHOWN.test(metadata.contentType) ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
               );
               response.end(bytes);
             },
@@ -519,7 +561,8 @@ export function mountDocumentHttp(
       await responseDone;
       clearTimeout(timer);
       response.off('close', close);
-      if (write) writes--;
+      if (isLarge) large = false;
+      else if (write) writes--;
       if (read) reads--;
       if (picture) passOn();
     }

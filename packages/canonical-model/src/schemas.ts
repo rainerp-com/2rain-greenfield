@@ -49,7 +49,11 @@ import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
 import { KeptRecordsDefinition } from './kept-records.js';
-import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENTS_PAYLOAD_VERSION,
+} from './documents.js';
 import {
   DocumentTemplatePointerSchema,
   DocumentTemplateRevisionSchema,
@@ -4042,11 +4046,7 @@ const formulaRules = z
   .max(128)
   .optional();
 
-export const DocumentContentTypeV1Schema = z.enum([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-]);
+export const DocumentContentTypeV1Schema = z.enum(DOCUMENT_CONTENT_TYPES);
 
 export const DocumentFilesFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -4146,12 +4146,8 @@ export const DocumentCategoryDefinitionSchema = z.strictObject({
   entityId: CanonicalIdSchema,
   fieldId: CanonicalIdSchema,
   label: z.string().trim().min(1).max(80),
-  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(3),
-  maxBytes: z
-    .number()
-    .int()
-    .min(1)
-    .max(20 * 1024 * 1024),
+  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(7),
+  maxBytes: z.number().int().min(1).max(DOCUMENT_BLOB_MAX_BYTES),
   maxCount: z.number().int().min(1).max(20),
   required: z.boolean(),
   retentionClass: CanonicalIdSchema,

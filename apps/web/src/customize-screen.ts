@@ -425,7 +425,10 @@ import {
   type Condition,
   type ConditionValue,
 } from '../../../packages/canonical-model/src/condition.js';
-import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
+import {
+  acceptedContentTypes,
+  acceptedMostBytes,
+} from '../../../packages/customization/src/field-member-draft.js';
 
 /*
  * The shapes this screen reads from the customization service, declared here:
@@ -5603,7 +5606,7 @@ export function patchFromForm(
           visibility: 'internal',
           retentionClass: 'northstar.documents:retention.manual',
           documentExpiryDate: null,
-          maxBytes: 20 * 1024 * 1024,
+          maxBytes: acceptedMostBytes(images ? 'images' : 'files'),
           contentTypes: acceptedContentTypes(images ? 'images' : 'files'),
         }))
         .concat(customer);

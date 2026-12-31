@@ -1,17 +1,20 @@
 -- FILE-ROOM-1: room for files (docs/execution/packets/FILE-ROOM-1.md).
 --
 -- 1. file_room: for each tenant and environment how many bytes of files it may keep, and how many it
---    keeps. No login reads or writes it. Without a line, or without a number of its own, a company has
---    100 GiB. `staff file-room` (the installer's login) writes the number and says whose word it was.
+--    keeps. No login reads or writes it. `staff file-room` (the installer's login) writes the numbers and
+--    says whose word they are. file_room_server holds one line more: how much all companies of this server
+--    may keep together, so that none of them fills the disk for the others. While that is not said, a
+--    company without a number of its own has 2 GiB; once it is, 100 GiB.
 -- 2. Two triggers count what comes in, whichever way it comes: each version counts whole, also over bytes
 --    that are there already, as the sum did that stood in the functions before.
 -- 3. The four functions that held the number 104857600 ask file_room_left. Changed in place, so what
 --    another change put into them stays; a text this was not written for stops here, and so does any
 --    function that still holds the old number.
 -- 4. A file may have 100 MiB, and what waits for its check 400 MiB for each company.
--- 5. file_small_pictures: the small copy of a stored picture that lists show, made at the first look.
+-- 5. A file the check refused gives its bytes back at once, and its line stays to say so.
+-- 6. file_small_pictures: the small copy of a stored picture that lists show, made at the first look.
 --    keep and show ask what opening the file asks (read_document_version).
--- 6. file_piece: a part of the bytes, for work in the background. No login may run it.
+-- 7. file_piece: a part of the bytes, for work in the background. No login may run it.
 -- No role, no permission, no right of a person. The application's login may run three functions more:
 -- file_room_told, file_small_picture and file_small_picture_keep.
 CREATE TABLE platform.file_room (
@@ -37,15 +40,35 @@ SELECT tenant_id, environment_id, sum(byte_length) FROM (
   SELECT tenant_id, environment_id, byte_length FROM platform.document_blobs WHERE unversioned_reserve) kept
 GROUP BY tenant_id, environment_id;
 
-CREATE FUNCTION north_star_internal.file_room_usual() RETURNS bigint
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT 107374182400 $$;
+CREATE TABLE north_star_internal.file_room_server (
+  one boolean PRIMARY KEY DEFAULT true CHECK (one),
+  most_bytes bigint NOT NULL CHECK (most_bytes BETWEEN 1 AND 1125899906842624),
+  most_by text NOT NULL CHECK (char_length(most_by) BETWEEN 1 AND 500),
+  most_since timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE north_star_internal.file_room_server ENABLE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.file_room_server FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON north_star_internal.file_room_server FROM PUBLIC;
 
--- What still goes in; less than nothing when the number was made smaller than what is kept.
+CREATE FUNCTION north_star_internal.file_room_usual() RETURNS bigint
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN EXISTS (SELECT FROM north_star_internal.file_room_server) THEN 107374182400 ELSE 2147483648 END
+$$;
+
+-- What a company may keep and keeps, and the same of the whole server where its number is said.
+CREATE FUNCTION north_star_internal.file_rooms(t uuid, e uuid) RETURNS TABLE (most bigint, kept bigint)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(r.most_bytes, north_star_internal.file_room_usual()), coalesce(r.kept_bytes, 0)
+    FROM (SELECT) alone LEFT JOIN platform.file_room r ON (r.tenant_id, r.environment_id) = (t, e)
+  UNION ALL
+  SELECT s.most_bytes, (SELECT coalesce(sum(r.kept_bytes), 0)::bigint FROM platform.file_room r)
+    FROM north_star_internal.file_room_server s
+$$;
+
+-- What still goes in; less than nothing when a number was made smaller than what is kept.
 CREATE FUNCTION north_star_internal.file_room_left(t uuid, e uuid) RETURNS bigint
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce((SELECT coalesce(r.most_bytes, north_star_internal.file_room_usual()) - r.kept_bytes
-      FROM platform.file_room r WHERE (r.tenant_id, r.environment_id) = (t, e)),
-    north_star_internal.file_room_usual())
+  SELECT min(most - kept) FROM north_star_internal.file_rooms(t, e)
 $$;
 
 CREATE FUNCTION north_star_internal.file_room_count() RETURNS trigger
@@ -62,14 +85,31 @@ CREATE TRIGGER document_versions_counted AFTER INSERT ON platform.document_versi
 CREATE TRIGGER document_blobs_counted AFTER INSERT ON platform.document_blobs
   FOR EACH ROW WHEN (NEW.unversioned_reserve) EXECUTE FUNCTION north_star_internal.file_room_count();
 
--- How full it is, for who may add files to this type; nothing below four fifths. A company of the tenant
--- learns only what a refusal would tell it too: how much all of them keep together.
+-- When the bytes of a file go, by emptying them or with their row, what was made of them goes and the
+-- count falls. The row, its versions and their digest may stay (ADR-0078), so ON DELETE CASCADE alone is
+-- not enough. Whoever keeps something else made of a file puts a trigger with the same WHEN beside this
+-- one. Nothing takes bytes away today; this stands ready for who does.
+CREATE FUNCTION north_star_internal.file_bytes_gone() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  DELETE FROM platform.file_small_pictures p WHERE (p.tenant_id, p.environment_id, p.owner_scope, p.digest)
+    = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);
+  UPDATE platform.file_room r SET kept_bytes = greatest(0, r.kept_bytes - OLD.byte_length
+      * ((SELECT count(*) FROM platform.document_versions v WHERE (v.tenant_id, v.environment_id, v.owner_scope, v.digest)
+          = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest)) + OLD.unversioned_reserve::integer))
+    WHERE (r.tenant_id, r.environment_id) = (OLD.tenant_id, OLD.environment_id);
+  RETURN NULL; END $$;
+CREATE TRIGGER document_blobs_emptied AFTER UPDATE OF bytes ON platform.document_blobs
+  FOR EACH ROW WHEN (OLD.bytes IS NOT NULL AND NEW.bytes IS NULL) EXECUTE FUNCTION north_star_internal.file_bytes_gone();
+CREATE TRIGGER document_blobs_deleted AFTER DELETE ON platform.document_blobs
+  FOR EACH ROW WHEN (OLD.bytes IS NOT NULL) EXECUTE FUNCTION north_star_internal.file_bytes_gone();
+
+-- How full it is in percent, of the company or of the server, whichever is fuller; for who may add files to
+-- this type, and nothing below four fifths. Never how many bytes: those are of others too.
 CREATE FUNCTION platform.file_room_told(scope text, entity text)
-RETURNS TABLE (kept bigint, most bigint) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT r.kept_bytes, coalesce(r.most_bytes, north_star_internal.file_room_usual())
-    FROM platform.document_identity() i JOIN platform.file_room r USING (tenant_id, environment_id)
-   WHERE r.kept_bytes >= coalesce(r.most_bytes, north_star_internal.file_room_usual()) / 5 * 4
-     AND platform.document_fields(scope, entity, 'upload') IS NOT NULL
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT max(floor(r.kept * 100.0 / r.most))::integer
+    FROM platform.document_identity() i CROSS JOIN LATERAL north_star_internal.file_rooms(i.tenant_id, i.environment_id) r
+   WHERE r.kept * 5.0 >= r.most * 4.0 AND platform.document_fields(scope, entity, 'upload') IS NOT NULL
 $$;
 
 -- 4. Sizes and kinds. The bytes are stored as they come: what arrives is packed already, and a part of
@@ -115,11 +155,19 @@ $b$least(north_star_internal.file_room_left(t,e),
     419430400-($b$),
     ('platform.contact_upload_stage(uuid,uuid,bytea,uuid,uuid,uuid,text,text,text,bytea)',
 $a$  -- The tenant's 40 MB staging pool is shared with staff uploads and document
-  -- issue: outside contacts never take its last 20 MB (one largest staff file).$a$,
-$b$  -- The tenant's 400 MB staging pool is shared with staff uploads and document
-  -- issue: outside contacts never take its last 100 MB (one largest staff file).$b$),
-    ('platform.contact_upload_stage(uuid,uuid,bytea,uuid,uuid,uuid,text,text,text,bytea)',
-     '>41943040-20971520 THEN', '>419430400-104857600 THEN'),
+  -- issue: outside contacts never take its last 20 MB (one largest staff file).
+  IF (SELECT coalesce(sum(x.byte_length),0) FROM platform.document_upload_staging x WHERE (x.tenant_id,x.environment_id)=(t,e))
+    +octet_length(payload)>41943040-20971520 THEN RETURN; END IF;$a$,
+$b$  -- Outside contacts have 120 MiB of their own for what waits: a waiting file of
+  -- staff never stops them, and they leave staff at least 280 of its 400.
+  IF (SELECT coalesce(sum(x.byte_length),0) FROM platform.document_upload_staging x
+      WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.retired_at IS NULL AND EXISTS (SELECT FROM platform.contact_upload_stages y
+        WHERE (y.tenant_id,y.environment_id,y.upload_id)=(x.tenant_id,x.environment_id,x.upload_id)))
+    +octet_length(payload)>125829120 THEN RETURN; END IF;$b$),
+    ('platform.record_document_scan(uuid,uuid,uuid,uuid,text,text,boolean)',
+     'SET scan_clean = clean, scan_digest = hash, scan_policy = policy',
+$b$SET scan_clean = clean, scan_digest = hash, scan_policy = policy,
+      bytes = CASE WHEN clean THEN s.bytes END, retired_at = CASE WHEN clean THEN s.retired_at ELSE clock_timestamp() END$b$),
     ('platform.stage_document_upload(text,text,uuid,uuid,text,text,text,text,bytea,jsonb,text)',
 $a$  tenant_cap CONSTANT bigint := 41943040;    -- 40 MiB: every stage of every kind
   shared_cap CONSTANT bigint := 20971520;    -- 20 MiB: every kind, checked for form stages only
@@ -138,11 +186,11 @@ $b$  tenant_cap CONSTANT bigint := 419430400;   -- 400 MiB: every stage of every
     EXECUTE replace(said, one.was, one.becomes); END LOOP;
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO said FROM pg_catalog.pg_proc p
    WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
-     AND p.prosrc ~ '104857600' AND p.proname <> 'contact_upload_stage';
+     AND p.prosrc ~ '104857600';
   IF said IS NOT NULL THEN
     RAISE EXCEPTION 'FILE-ROOM-1: ask north_star_internal.file_room_left instead of the old number in %', said; END IF; END $$;
 
--- 5. What is made of a file hangs on its bytes: when they go, it goes. Of a picture that cannot be made
+-- 6. What is made of a file hangs on its bytes: when they go, it goes. Of a picture that cannot be made
 -- small it says why, so that it is not tried at every look.
 CREATE TABLE platform.file_small_pictures (
   tenant_id uuid NOT NULL,
@@ -191,14 +239,15 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   ON CONFLICT DO NOTHING
 $$;
 
--- 6. `at` counts from 0. Nothing for a file that is not there or a place past its end.
+-- 7. `at` counts from 0. Nothing for a file that is not there or a place past its end.
 CREATE FUNCTION north_star_internal.file_piece(t uuid, e uuid, scope text, hash text, at integer, size integer)
 RETURNS bytea LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT nullif(substring(b.bytes FROM at + 1 FOR size), '\x') FROM platform.document_blobs b
    WHERE (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (t, e, scope, hash) AND at >= 0 AND size > 0
 $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.file_room_usual(), north_star_internal.file_room_left(uuid,uuid),
+REVOKE ALL ON FUNCTION north_star_internal.file_room_usual(), north_star_internal.file_rooms(uuid,uuid),
+  north_star_internal.file_bytes_gone(), north_star_internal.file_room_left(uuid,uuid),
   north_star_internal.file_room_count(), platform.file_room_told(text,text),
   north_star_internal.file_open(text,text,uuid,uuid,uuid),
   platform.file_small_picture(text,text,uuid,uuid,uuid),
