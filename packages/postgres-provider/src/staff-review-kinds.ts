@@ -419,6 +419,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareStockCosts: ['billPrice', 'refused'],
     // BILL-FIRST-1: how many days back stock may be dated.
     declareFarDates: ['of=stockBack'],
+    // ASKED-SHORT-1: what was asked for and not to be had, kept.
+    declareChangeHistory: ['of=askedShort'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
       'perLinked',
@@ -923,6 +925,9 @@ const onNoForm = (change: unknown): boolean => {
             'documentKind=label',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
+        // ASKED-SHORT-1: what was asked for and not to be had, kept.
+        (one.kind === 'declareChangeHistory' &&
+          carries(one, 'of=askedShort')) ||
         (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
         (one.kind === 'addRatePlanVersion' &&
           (carries(one, 'closingDay') ||

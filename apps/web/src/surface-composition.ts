@@ -1,4 +1,5 @@
 import type { GonePast } from '../../../packages/canonical-model/src/ready-before.js';
+import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
 import {
   duringPress,
   holdingBack,
@@ -8026,6 +8027,29 @@ async function submitTaskStage(
               )?.get(choice.recordId)
             : undefined;
         const free = choice && counted.free.get(choice.recordId);
+        // ASKED-SHORT-1: most people read this and do not press any more, so what
+        // the review finds is an ask as well. The same one counts once.
+        if (choice && taken && !counted.told.has(choice.recordId)) {
+          const hours = intervalInstants(
+            inputs[hold!.intervalInputId]!,
+            bookingZone(current.data),
+          );
+          const { entityId, recordId } = current.data.record;
+          if (hours)
+            gateways.askedShort?.keep(view, [
+              {
+                asking: { entityId, recordId },
+                thing: {
+                  entityId: choice.entityId,
+                  recordId: choice.recordId,
+                },
+                hours: { from: hours.start, until: hours.end },
+                asked: counted.wanted,
+                // One thing by its name is there or it is not.
+                ...(hold!.quantityInputId ? {} : { short: '1' }),
+              },
+            ]);
+        }
         if (taken) {
           shortOfKind =
             free !== undefined || counted.told.has(choice!.recordId);
@@ -10979,6 +11003,8 @@ export interface CompositionGateways {
   readonly taskJournal?: TaskJournalGateway;
   readonly recordApprovals?: RecordApprovalGateway;
   readonly pressTold?: Pick<PressToldGateway, 'zoneOf'>;
+  /** ASKED-SHORT-1: keeps what a review found not to be had. */
+  readonly askedShort?: AskedShortGateway;
   readonly timeClock?: TimeClockPageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons?: Pick<StepButtonGateway, 'offered'>;

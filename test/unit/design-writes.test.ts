@@ -248,6 +248,8 @@ const SECTION_EXEMPT: Exempt = {
   'what a ready-made set asks and which acts it does; the acts write, not it':
     'readySets',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
+  'of which types an ask that was not to be had is kept: it reads an amount and a link, and writes no field':
+    'askedShort',
   'what a match with the bank may miss: days, an amount and an account':
     'amountMatching',
   'what a rule writes into the fields of what it makes stands in it, field by field, and is read before the yes':

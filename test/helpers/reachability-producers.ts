@@ -190,6 +190,7 @@ export const reachabilityProducers = [
     'test/unit/declare-record-tree-customize.test.ts',
     'test/unit/workflow-papers.test.ts',
     'test/unit/payment-service.test.ts',
+    'test/unit/asked-short.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

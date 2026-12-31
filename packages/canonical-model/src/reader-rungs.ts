@@ -134,6 +134,7 @@ import { RECORD_COPY_OPERATION_READER } from './record-copy.js';
 import { NEW_BESIDE_SURFACE_READER } from './new-beside.js';
 import { READY_BEFORE_OPERATION_READER } from './ready-before.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
+import { ASKED_SHORT_OPERATION_READER } from './asked-short.js';
 import { NO_BILL_YET_OPERATION_READER } from './no-bill-yet.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
 import { PLACED_THINGS_AGENT_READER } from './placed-things.js';
@@ -855,6 +856,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   COMPANY_BUDGET_OPERATION_READER,
   MONTHLY_BOOKS_OPERATION_READER,
   NO_BILL_YET_OPERATION_READER,
+  ASKED_SHORT_OPERATION_READER,
   OWN_COMPANY_BILLS_OPERATION_READER,
   TICK_ACTIONS_OPERATION_READER,
   DUE_AGAIN_OPERATION_READER,

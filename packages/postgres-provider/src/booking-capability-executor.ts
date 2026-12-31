@@ -1,3 +1,4 @@
+import { toldShort } from '../../runtime/src/asked-short.js';
 import { askAhead, settlePress } from './ready-before.js';
 import {
   BookingIntervalValue,
@@ -195,13 +196,75 @@ const callKeys = {
 } as const;
 const records = (booking: object | undefined): unknown =>
   booking && 'records' in booking ? booking.records : undefined;
+const refusal = (
+  reason: string,
+  detail: Readonly<Record<string, string>> = {},
+) =>
+  Object.assign(new Error(reason), {
+    ...detail,
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
 function refused(
   reason = 'booking.endpointUnavailable',
   detail: Readonly<Record<string, string>> = {},
 ): never {
-  throw Object.assign(new Error(reason), {
-    ...detail,
-    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  throw refusal(reason, detail);
+}
+
+/** ASKED-SHORT-1: the refusals that say: not to be had for these hours. */
+const NOT_TO_BE_HAD: ReadonlySet<string> = new Set([
+  'booking.noLongerAvailable',
+  'booking.capacityTaken',
+  'booking.classCapacityTaken',
+  'booking.resourceBlocked',
+  'booking.unitOutage',
+]);
+/** Somebody asked for a thing, for some of a kind, or for other hours or more of
+ * what they have. The hand-over of what is promised already asks for nothing. */
+function saidShort(
+  { definition: { booking } }: Execution,
+  command: Readonly<Record<string, ImmutableJsonValue>>,
+  error: unknown,
+): unknown {
+  if (
+    !(error instanceof Error) ||
+    !NOT_TO_BE_HAD.has(error.message) ||
+    !booking ||
+    ![
+      'hold',
+      'confirm',
+      'changeInterval',
+      'changeQuantity',
+      'changeCount',
+    ].includes(booking.operation)
+  )
+    return error;
+  const { interval, resourceId, bookingId, quantity } = command;
+  const hours = BookingIntervalValue.safeParse(interval).data;
+  if (typeof resourceId !== 'string' && typeof bookingId !== 'string')
+    return error;
+  return toldShort(error, {
+    asking: {
+      entityId: booking.ownerEntity,
+      recordId: String(command.recordId),
+    },
+    ...(typeof resourceId === 'string'
+      ? { thing: { entityId: booking.resourceEntity, recordId: resourceId } }
+      : { booking: String(bookingId) }),
+    ...(hours && {
+      hours: {
+        from: hours.start,
+        until: hours.end,
+        ...(hours.startOffsetSeconds !== undefined && {
+          fromOffset: hours.startOffsetSeconds,
+        }),
+        ...(hours.endOffsetSeconds !== undefined && {
+          untilOffset: hours.endOffsetSeconds,
+        }),
+      },
+    }),
+    ...(quantity !== undefined && { asked: String(quantity) }),
+    ...(booking.kind === 'unit' && { asked: '1', short: '1' }),
   });
 }
 
@@ -1102,15 +1165,21 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           ).catch((error: unknown) => {
             throw error instanceof ExchangeMoveRefused ? error.cause : error;
           });
-    const result = await press().catch(async (error: unknown) => {
-      // GOING-OUT-1: the same press again after it was done. It hands nothing
-      // over a second time, so nothing is asked: the first one answers.
-      if (!goesOut?.refused(error) || !(await this.#pressedBefore(request)))
-        throw error;
-      goesOut.done();
-      return press();
-    });
-    if (result.refused) return refused(result.refused);
+    // ASKED-SHORT-1: what it asked for, where that is why it is refused.
+    const short = (error: unknown) => saidShort(request, command, error);
+    const result = await press()
+      .catch(async (error: unknown) => {
+        // GOING-OUT-1: the same press again after it was done. It hands nothing
+        // over a second time, so nothing is asked: the first one answers.
+        if (!goesOut?.refused(error) || !(await this.#pressedBefore(request)))
+          throw error;
+        goesOut.done();
+        return press();
+      })
+      .catch((error: unknown) => {
+        throw short(error);
+      });
+    if (result.refused) throw short(refusal(result.refused));
     const missing = await this.#missingNow(request, command);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {

@@ -491,6 +491,7 @@ export async function startComposedApplication(
         listFiles: runtime.listFiles,
         fileImport: runtime.fileImport,
         pressTold: runtime.pressTold,
+        askedShort: runtime.askedShort,
         recordMerges: runtime.recordMerges as never,
         stepButtons: runtime.stepButtons,
         ruleTrial: runtime.ruleTrial,

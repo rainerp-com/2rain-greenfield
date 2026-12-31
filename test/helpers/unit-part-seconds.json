@@ -797,6 +797,7 @@
     "test/unit/zone-data-guard.test.ts": 7,
     "test/unit/time-price.test.ts": 8,
     "test/unit/worked-lines.test.ts": 30,
-    "test/unit/refused-goods.test.ts": 44
+    "test/unit/refused-goods.test.ts": 44,
+    "test/unit/asked-short.test.ts": 6
   }
 }

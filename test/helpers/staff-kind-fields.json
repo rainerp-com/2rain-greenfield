@@ -39,7 +39,7 @@
   "declareBookingSet": "cancel changeInterval choices confirm hold mayBeEmpty operationIds ownerEntity permissionId permissions predecessor queryId relationId setId setKey setLabel setRevision slotId slotRevision slots usage",
   "declareBookingSlot": "book bookings cancel changeInterval choices confirm declarationRevision entityId fulfilment fulfilment=scheduled fulfilment=tracked hold maxBackdateDays maxCorrectionAgeDays operationIds operationIds{} owner permissionId queryId readPermission resource return role roleLabel slotId slotRevision start steward taskIds writePermission",
   "declareBudget": "account across amount amountField button column columns entity entityId fixed label lines links missing missing=make month must operationId remove remove=yes same side sides then then=refuse then=replace title totals value writes",
-  "declareChangeHistory": "entity show",
+  "declareChangeHistory": "entity forWhom of show worth",
   "declareErasing": "after atLeast days entity noProof parts rule stages title",
   "declareFarDates": "days entity of",
   "declareMatching": "account byItself=exact byItself=exactOrDifference days daysBefore differenceAccount most paperDaysAfter paperDaysBefore upTo",

@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "packet": "ASKED-SHORT-1",
+  "entries": [
+    {
+      "name": "as1-worth-told",
+      "claim": "What an ask would have been worth is told only to who may see that amount. Without its own right the column tells it to everybody who opens the list.",
+      "file": "packages/canonical-model/src/asked-short-source.ts",
+      "original": "fieldIds: worths.flatMap(({ worth: { id, currency } }) => [",
+      "replacement": "fieldIds: worths.slice(0, 0).flatMap(({ worth: { id, currency } }) => [",
+      "test": {
+        "files": ["test/postgres/asked-short-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short-rights.test.ts",
+          "name": "Ana reads the worth; Ben reads the rest and no amount",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "as1-counted-twice",
+      "claim": "The same ask by the same person for the same customer within a day is one. Without it every press is another ask.",
+      "file": "db/migrations/0466_asked_short.sql",
+      "original": "AND a.asked_at > now_at - interval '1 day' AND (a.asking_type, a.thing_type, a.thing_id) =",
+      "replacement": "AND a.asked_at > now_at AND (a.asking_type, a.thing_type, a.thing_id) =",
+      "test": {
+        "files": ["test/postgres/asked-short.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "fourteen groups, four Tuesdays: 1,120.00",
+          "expected": "15 !== 14"
+        },
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "the same ask within a day counts once",
+          "expected": "the same ask of one customer counted twice"
+        }
+      ]
+    },
+    {
+      "name": "as1-filled-by-pressing",
+      "claim": "A person cannot fill the table by pressing often: after sixty asks in a day nothing more is written, and the last one says so.",
+      "file": "db/migrations/0466_asked_short.sql",
+      "original": "SELECT count(*) >= 60 FROM",
+      "replacement": "SELECT count(*) >= 60000 FROM",
+      "test": {
+        "files": ["test/postgres/asked-short.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "nobody fills the table by pressing often",
+          "expected": "pressing often filled the table"
+        }
+      ]
+    },
+    {
+      "name": "as1-another-reason",
+      "claim": "A press that ended for another reason than a shortage is no ask, and what a press got over is none.",
+      "file": "packages/runtime/src/asked-short.ts",
+      "original": "const asks = heard.said.filter(({ words }) => why.includes(words));",
+      "replacement": "const asks = heard.said.filter(({ words }) => why !== words);",
+      "test": {
+        "files": ["test/unit/asked-short.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "a refused press is heard, and the refusal passes as it is",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "what a press got over, or did not end for, is no ask",
+          "expected": "a press that ended for something else was kept"
+        },
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "a press inside another one is told once, by the outer one",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "as1-breaks-the-refusal",
+      "claim": "Keeping an ask never changes what the person is told of their press, whatever goes wrong with it.",
+      "file": "packages/runtime/src/asked-short.ts",
+      "original": "      // What was asked for is a help; the refusal is what the person needs.",
+      "replacement": "      throw new Error('the ask could not be kept');",
+      "test": {
+        "files": ["test/unit/asked-short.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "a refused press is heard, and the refusal passes as it is",
+          "expected": "the person read another refusal"
+        }
+      ]
+    },
+    {
+      "name": "as1-open-in-a-set",
+      "claim": "The choice is closed in the real sign-in inside a set of changes as well as alone.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'of=askedShort')",
+      "replacement": "carries(one, 'of=nothingOfTheKind')",
+      "test": {
+        "files": ["test/unit/asked-short.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "it is closed in the real sign-in, alone and inside a set",
+          "expected": "open inside a set"
+        }
+      ]
+    },
+    {
+      "name": "as1-one-amount",
+      "claim": "The amount of one record stands on one row, whatever else is asked on it. Without it each other thing and hour that was tried is the same fee again, and the database, which holds it too, keeps none of those asks.",
+      "file": "db/migrations/0466_asked_short.sql",
+      "original": "AND a.worth IS NOT NULL AND a.ask_id IS DISTINCT FROM was.ask_id",
+      "replacement": "AND a.worth IS NULL AND a.ask_id IS DISTINCT FROM was.ask_id",
+      "test": {
+        "files": ["test/postgres/asked-short.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "one evening that tries two rooms and other hours is worth its fee once",
+          "expected": "the fee of one evening was counted more than once"
+        },
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "nobody fills the table by pressing often",
+          "expected": "pressing often filled the table"
+        },
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "the same ask within a day counts once",
+          "expected": "an ask of the next day is lost"
+        },
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "whatever keeps the asks from being kept, a booking goes on",
+          "expected": "20 !== 21"
+        }
+      ]
+    },
+    {
+      "name": "as1-count-told",
+      "claim": "How many were asked for and were short is told only to who may open the list of the things and of the places, not to everybody who sees the record.",
+      "file": "packages/canonical-model/src/asked-short-source.ts",
+      "original": "...wholeLists(lists.flatMap(({ list }) => list ?? [])),",
+      "replacement": "...wholeLists(lists.flatMap(({ list }) => list ?? []).slice(0, 0)),",
+      "test": {
+        "files": ["test/postgres/asked-short-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short-rights.test.ts",
+          "name": "who may not open the rooms is not told how many were short",
+          "expected": "how many were short was told without the list of the rooms"
+        }
+      ]
+    },
+    {
+      "name": "as1-unit-of-a-slip",
+      "claim": "What a slip could not take is told in the unit its item is counted in. Without it five metres read five pieces.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "              // Checked before: it is the unit the item is counted in.\n              unit: identity.unitId,",
+      "replacement": "              // Nothing says what it is counted in.",
+      "test": {
+        "files": ["test/postgres/asked-short-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short-stock.test.ts",
+          "name": "metres that a slip cannot take are told in metres",
+          "expected": "what a slip could not take has another unit than its item"
+        }
+      ]
+    },
+    {
+      "name": "as1-amount-of-a-line",
+      "claim": "Where lines take stock, what an ask was worth is never the amount of the whole record: that would be counted for each line that is short.",
+      "file": "packages/canonical-model/src/asked-short.ts",
+      "original": "  if (taking.length) {",
+      "replacement": "  if (taking.length > 1_000) {",
+      "test": {
+        "files": ["test/unit/asked-short.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "lines that take stock offer an amount of a line, never one of the record",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

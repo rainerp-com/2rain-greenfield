@@ -219,6 +219,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import type { AskedShortKeeper } from './asked-short.js';
 import { priceOfTime } from './price-of-time.js';
 import { drawingGateway } from './drawings.js';
 import type { DrawingGateway } from '../../runtime/src/drawings.js';
@@ -448,6 +449,8 @@ export interface ComposedApplicationRuntime {
   readonly papers: PaperService;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
+  /** ASKED-SHORT-1: keeps what was asked for and was not to be had. */
+  readonly askedShort: AskedShortKeeper;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
   readonly companyMoves: CompanyMoveGateway;
@@ -843,6 +846,7 @@ export async function createComposedApplicationRuntime(
       listFiles,
       fileImports,
       recordWithLines,
+      askedShort,
       papers,
       pressTold,
       recordMerges,
@@ -930,6 +934,7 @@ export async function createComposedApplicationRuntime(
       async close() {
         if (closed) return;
         closed = true;
+        await askedShort.settled();
         await Promise.all(pools.map((pool) => pool.end()));
       },
       entry,
@@ -981,6 +986,7 @@ export async function createComposedApplicationRuntime(
       listFiles,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
+      askedShort,
       papers,
       pressTold,
       recordMerges,

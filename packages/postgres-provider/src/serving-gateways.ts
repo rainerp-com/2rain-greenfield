@@ -125,6 +125,10 @@ import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './work-log-source-read.js';
+import './asked-short-read.js';
+import { askedShortKeeper, type AskedShortKeeper } from './asked-short.js';
+import { hearingShort } from '../../runtime/src/asked-short.js';
+import { insideRecordWrite } from './record-writer-transaction.js';
 import { noBillYetEngines } from './no-bill-yet-action.js';
 import './no-bill-yet-read.js';
 import './repeat-months-read.js';
@@ -768,10 +772,13 @@ export function composeServingGateways(
   const queryGateway = new ReleaseRoutingQueryGateway(servingFor, policy);
   routed.queryGateway = queryGateway;
   servingFor.publish(serving.releaseId, buildServing(serving, bootPolicy));
+  // ASKED-SHORT-1: what a press asked for and was not to be had.
+  const askedShort = askedShortKeeper(runtimePool, () => queryGateway);
   const operationGateway = new ReleaseRoutingOperationGateway(
     servingFor,
     policy,
     operationMediation,
+    askedShort,
   );
   operationGateway.guessesFrom(firstGuess({ operationGateway, queryGateway }));
   const approvals = new PostgresMoveApprovalService(
@@ -1821,6 +1828,7 @@ export function composeServingGateways(
       policy,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
+    askedShort,
     papers,
     pressTold,
     recordMerges,
@@ -2284,6 +2292,7 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     route: RouteServing,
     policy: PostgresCurrentPolicyGateway,
     mediation: SemanticOperationMediationAuthority,
+    private readonly askedShort?: AskedShortKeeper,
   ) {
     super(policy, undefined, mediation);
     this.#route = route;
@@ -2593,7 +2602,7 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     // read may be loading it, and the turn must not wait on that load.
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() =>
-      this.#naming(args[0], gateway.invoke(...args)),
+      this.#naming(args[0], () => gateway.invoke(...args), args[1]),
     );
   }
 
@@ -2603,14 +2612,29 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['invokeTogether']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() =>
-      this.#naming(args[0], gateway.invokeTogether(...args)),
+      this.#naming(args[0], () => gateway.invokeTogether(...args)),
     );
   }
 
   /** BOOKED-NUMBER-1: a booked number's refusal says which booking keeps it. */
-  async #naming<T>(view: unknown, pressed: Promise<T>): Promise<T> {
+  async #naming<T>(
+    view: unknown,
+    press: () => Promise<T>,
+    asked?: unknown,
+  ): Promise<T> {
+    const input = isRecord(asked) && isRecord(asked.input) ? asked.input : {};
     try {
-      return await pressed;
+      // ASKED-SHORT-1: kept once the press is undone, and never waited for. A
+      // step of a larger press is that press's to tell; a trial asks nothing.
+      return await (this.askedShort && !insideRecordWrite()
+        ? hearingShort(press, (asks) => {
+            this.askedShort!.keep(
+              view as RequestRuntimeView,
+              asks,
+              typeof input.recordId === 'string' ? input.recordId : undefined,
+            );
+          })
+        : press());
     } catch (error) {
       const releaseId = viewReleaseId(view);
       if (!releaseId) throw error;

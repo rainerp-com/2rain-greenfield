@@ -89,6 +89,10 @@ import {
   declaresRecordCodes,
 } from './record-codes.js';
 import {
+  ASKED_SHORT_OPERATION_READER,
+  declaresAskedShort,
+} from './asked-short.js';
+import {
   declaresRecordCopy,
   RECORD_COPY_OPERATION_READER,
 } from './record-copy.js';
@@ -1026,6 +1030,8 @@ export function postingOperationReaderFloors(
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
   // ACCRUE-1: nor what is expected and not here.
   if (declaresNoBillYet(revision)) declared.push(NO_BILL_YET_OPERATION_READER);
+  // ASKED-SHORT-1: a runtime below this rung would keep nothing and not say so.
+  if (declaresAskedShort(revision)) declared.push(ASKED_SHORT_OPERATION_READER);
   // INTERCO-BILL-1: nor the bills between our own companies.
   if (declaresOwnCompanyBills(revision))
     declared.push(OWN_COMPANY_BILLS_OPERATION_READER);

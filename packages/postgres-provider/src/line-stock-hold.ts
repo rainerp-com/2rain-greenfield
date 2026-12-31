@@ -35,6 +35,7 @@
  * `lineStockHoldIdentities` on the common path, and again here, re-entrant,
  * for a line that changed in between).
  */
+import { toldShort } from '../../runtime/src/asked-short.js';
 import { columnOf, ownColumn, recordTable } from './record-table.js';
 import type { PoolClient } from 'pg';
 
@@ -1884,9 +1885,26 @@ export async function applyLineStockHold(
       if (binding.host.orderedOn !== undefined && free < need) need = free;
       if (need <= 0n) continue;
       if (free < need)
-        throw refuse(
-          LINE_STOCK_HOLD_REFUSED,
-          `Only ${fulfillmentDecimal(free > 0n ? free : 0n)} of ${what} is free at this location; line ${line.number} needs ${fulfillmentDecimal(need)}. Nothing was held.${reholding ? ' This move holds the stock again, so it waits until that much is free.' : ''}`,
+        throw toldShort(
+          refuse(
+            LINE_STOCK_HOLD_REFUSED,
+            `Only ${fulfillmentDecimal(free > 0n ? free : 0n)} of ${what} is free at this location; line ${line.number} needs ${fulfillmentDecimal(need)}. Nothing was held.${reholding ? ' This move holds the stock again, so it waits until that much is free.' : ''}`,
+          ),
+          {
+            asking: { entityId: binding.host.entity, recordId: hostId },
+            thing: {
+              entityId: cols.binding.item.entityId,
+              recordId: line.item!,
+            },
+            place: {
+              entityId: cols.binding.location.entityId,
+              recordId: line.location,
+            },
+            asked: fulfillmentDecimal(need),
+            short: fulfillmentDecimal(need - (free > 0n ? free : 0n)),
+            unit: line.baseUnit,
+            line: { entityId: binding.host.lineEntity, recordId: line.id },
+          },
         );
       await insertHold(client, cols, scope, company, hostId, {
         label,

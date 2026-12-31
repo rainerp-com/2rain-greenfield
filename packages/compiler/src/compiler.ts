@@ -160,6 +160,7 @@ import {
   rowRulesIn,
 } from '../../canonical-model/src/row-rule.js';
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
+import { askedShortProblem } from '../../canonical-model/src/asked-short.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
@@ -883,6 +884,23 @@ function compileApplicationInternal(
             historyProblem.entityId,
           ),
           rule: historyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ASKED-SHORT-1: the same.
+  const askedProblem = askedShortProblem(packageRevision);
+  if (askedProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.askedShort',
+            askedProblem.entityId,
+          ),
+          rule: askedProblem.message,
         },
       ],
       maximumDiagnostics,

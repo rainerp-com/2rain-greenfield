@@ -2675,6 +2675,12 @@
     },
     {
       "schema": "platform",
+      "table": "asked_short",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ready_before_answers",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

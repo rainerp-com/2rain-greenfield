@@ -76,6 +76,7 @@ const suiteDefinitions = [
       'test/unit/approved-linked-step.test.ts',
       'test/unit/ask-figures.test.ts',
       'test/unit/ask-from-list.test.ts',
+      'test/unit/asked-short.test.ts',
       'test/unit/asked-when.test.ts',
       'test/unit/assistant-acts.test.ts',
       'test/unit/bank-completion-review.test.ts',

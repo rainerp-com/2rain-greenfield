@@ -1,5 +1,6 @@
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
+import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
 import { loadFieldPicks, pickedValue, picksOfForm } from './field-picks.js';
 import {
   duringPress,
@@ -2094,6 +2095,8 @@ export interface SurfaceRuntimeGateways {
   readonly readyBefore?: ReadyBeforeGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
+  /** ASKED-SHORT-1: keeps what a review found not to be had. */
+  readonly askedShort?: AskedShortGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
