@@ -144,8 +144,8 @@ import {
   stepParts,
   type StepCameBack,
   type StepButtonGateway,
+  type StepOrdinary,
 } from './step-button.js';
-import type { StepOrdinary } from '../../../packages/postgres-provider/src/step-engines.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
 import { readLinkedStart } from './linked-start.js';
 import { pinnedRecordTrees } from '../../../packages/canonical-model/src/record-tree.js';
