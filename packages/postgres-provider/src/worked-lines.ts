@@ -55,7 +55,7 @@ import { fieldLabel, textLength } from './supplied-line-words.js';
 interface WorkedScope extends StandsScope {
   readonly view: Pick<
     RequestRuntimeView,
-    'projections' | 'tenantId' | 'environmentId'
+    'projections' | 'release' | 'tenantId' | 'environmentId'
   >;
 }
 interface RecordKey {

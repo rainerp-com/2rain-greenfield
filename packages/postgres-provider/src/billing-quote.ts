@@ -610,7 +610,7 @@ async function reviewService(
   const reviewed = await workedOut(
     pool,
     request.view,
-    await readService(request, planned),
+    await readService(pool, request, planned),
     prior,
     issuedFrom,
     planned,
@@ -621,6 +621,7 @@ async function reviewService(
 
 /** The first half for a saved record: what the rule reads of it. */
 async function readService(
+  pool: Pool,
   request: ReadModelRequest,
   planned: PlannedDates | undefined,
 ): Promise<ServiceRead & Required<Pick<ServiceRead, 'saved'>>> {
