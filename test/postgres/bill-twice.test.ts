@@ -5,10 +5,12 @@
  * read, confirmed. A price that differs is no fault and is told before the yes.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { BILLED_BEYOND_SOURCE } from '../../packages/canonical-model/src/stock-facts-source.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { placedWords } from '../helpers/record-part-pages.js';
 import {
@@ -251,6 +253,40 @@ test('BILL-TWICE-1: a company that keeps no stock in its books', async (t) => {
           // It is still made void as before, and the rest is billed anew.
           await w.voidIt(T.bill, bill);
           await issue(await w.draftBill(lot, [of('5')]));
+        },
+      );
+
+      await t.test(
+        'a bill that an ordinary credit took off whole: the credit names no goods, and the way on is walked',
+        async () => {
+          const lot = await came();
+          const wrong = await w.draftBill(lot, [TEN]);
+          await issue(wrong);
+          const credit = await w.plainCredit(supplier, '50');
+          await w.confirm(credit, op.issuePlain);
+          const use = randomUUID();
+          const press = async (does: string, more: ImmutableJsonValue) => {
+            const { outcome } = await w.world.invoke(
+              `custom_use_agreed_credit_${does}`,
+              {
+                recordId: credit,
+                expectedRevision: await w.revision(T.plain, credit),
+                arguments: more,
+              } as never,
+            );
+            assert.equal(outcome, 'succeeded', does);
+          };
+          await press('create', {
+            lines: [{ applicationId: use, target: wrong, amount: '50.00' }],
+          });
+          assert.equal(await stateOf(wrong), 'settled');
+          const right = await w.draftBill(lot, [TEN]);
+          await refusedWith(right, /for 10 EA has it already/u);
+          await assert.rejects(w.voidIt(T.bill, wrong), /openItem\.notOpen/u);
+          await press('archive', { applicationIds: [use] });
+          await w.voidIt(T.plain, credit);
+          await w.voidIt(T.bill, wrong);
+          await issue(right);
         },
       );
 

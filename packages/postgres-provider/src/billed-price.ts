@@ -15,7 +15,7 @@ import type {
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { bankDecimal } from './bank-completion-review.js';
-import { arrivalOf, readOne } from './billed-arrivals.js';
+import { arrivalOf, ofTenant, readOne } from './billed-arrivals.js';
 import { priceText } from './bill-price-words.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -78,9 +78,9 @@ export async function pricedLines(
   const link = s.relation(lines, stock.receiptLink);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ line: string; arrival: string }>(
-      `SELECT ${s.id(lines)}::text AS line, ${link}::text AS arrival FROM ${s.table(lines)}
-        WHERE ${s.relation(lines, item.lines!.relationId)} = $1::uuid AND ${s.company(lines)} = $2::uuid
-          AND ${s.archived(lines)} IS NULL AND ${link} IS NOT NULL ORDER BY 1`,
+      `SELECT l.${s.id(lines)}::text AS line, l.${link}::text AS arrival FROM ${s.table(lines)} l
+        WHERE ${ofTenant('l')} AND l.${s.relation(lines, item.lines!.relationId)} = $1::uuid AND l.${s.company(lines)} = $2::uuid
+          AND l.${s.archived(lines)} IS NULL AND l.${link} IS NOT NULL ORDER BY 1`,
       [recordId, company],
     ),
   );

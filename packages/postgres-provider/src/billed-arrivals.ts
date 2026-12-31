@@ -150,6 +150,11 @@ const sameUnit = (left: string | null, right: string | null) =>
 const sum = (lines: readonly BilledLine[]) =>
   lines.reduce((all, one) => all + decimalUnits(one.quantity), 0n);
 
+/** Rows of this tenant alone, said beside the row security: it is also what the
+ * indexes of the links begin with. */
+export const ofTenant = (alias: string) =>
+  `${alias}.tenant_id = north_star_internal.trusted_tenant_id() AND ${alias}.environment_id = north_star_internal.trusted_environment_id()`;
+
 /** Stored rows, in the caller's transaction, as the serving login. */
 class Arrivals {
   readonly #storage: LineStockStorage;
@@ -181,7 +186,7 @@ class Arrivals {
       place: (of: string) =>
         `(SELECT p.at FROM (SELECT l.${s.id(entity)} AS id, row_number() OVER (ORDER BY ${by}l.${s.id(entity)}) AS at
              FROM ${s.table(entity)} l
-            WHERE l.${parent} = ${of}.${parent} AND l.${s.company(entity)} = ${of}.${s.company(entity)}
+            WHERE ${ofTenant('l')} AND l.${parent} = ${of}.${parent} AND l.${s.company(entity)} = ${of}.${s.company(entity)}
               AND l.${s.archived(entity)} IS NULL) p WHERE p.id = ${of}.${s.id(entity)})::int`,
     };
   }
@@ -210,7 +215,8 @@ class Arrivals {
               ${this.#unit(entity, `${lines.entityId.replace(':entity.', ':field.')}_unit`)} AS unit
          FROM ${s.table(entity)} b JOIN ${s.table(head)} h
            ON h.${s.id(head)} = b.${parent} AND h.${s.company(head)} = b.${s.company(entity)}
-        WHERE b.${s.company(entity)} = $1::uuid AND b.${s.archived(entity)} IS NULL
+        WHERE ${ofTenant('b')} AND ${ofTenant('h')}
+          AND b.${s.company(entity)} = $1::uuid AND b.${s.archived(entity)} IS NULL
           AND ${link} IS NOT NULL
           AND (h.${s.column(head, item.stateFieldId)}::text = ANY($2::text[]) OR h.${s.id(head)} = $3::uuid)
           AND ${'bill' in where ? `h.${s.id(head)} = $4::uuid` : `${link} = ANY($4::uuid[])`}
@@ -252,7 +258,8 @@ class Arrivals {
             AND c.${s.company(credit)} = r.${s.company(sent)} AND c.${s.archived(credit)} IS NULL
            JOIN ${s.table(head)} h ON h.${s.id(head)} = c.${s.relation(credit, lines.relationId)}
             AND h.${s.company(head)} = r.${s.company(sent)}
-          WHERE r.${s.company(sent)} = $1::uuid
+          WHERE ${ofTenant('r')} AND ${ofTenant('c')} AND ${ofTenant('h')}
+            AND r.${s.company(sent)} = $1::uuid
             AND r.${s.relation(sent, originalLineRelationId)} = ANY($2::uuid[])
             AND h.${s.column(head, item.stateFieldId)}::text = ANY($3::text[])
             AND c.${s.column(credit, returned.quantityFieldId)} IS NOT NULL
@@ -285,9 +292,9 @@ class Arrivals {
     const line = s.entity(arrival.lineEntityId);
     const { rows } = await withModuleRuntimeRole(this.client, () =>
       this.client.query<{ id: string }>(
-        `SELECT ${s.id(line)}::text AS id FROM ${s.table(line)}
-          WHERE ${s.relation(line, arrival.block.lines.relation)} = $1::uuid
-            AND ${s.company(line)} = $2::uuid AND ${s.archived(line)} IS NULL ORDER BY 1`,
+        `SELECT l.${s.id(line)}::text AS id FROM ${s.table(line)} l
+          WHERE ${ofTenant('l')} AND l.${s.relation(line, arrival.block.lines.relation)} = $1::uuid
+            AND l.${s.company(line)} = $2::uuid AND l.${s.archived(line)} IS NULL ORDER BY 1`,
         [id, this.company],
       ),
     );
@@ -333,7 +340,7 @@ class Arrivals {
                   ${block.roles.unit ? this.#unit(entity, block.roles.unit) : 'NULL::text'} AS unit,
                   trim_scale(coalesce(b.${s.column(entity, block.roles.quantity!)}, 0))::text AS arrived
              FROM ${s.table(entity)} b
-            WHERE b.${s.id(entity)} = ANY($1::uuid[]) AND b.${s.company(entity)} = $2::uuid
+            WHERE ${ofTenant('b')} AND b.${s.id(entity)} = ANY($1::uuid[]) AND b.${s.company(entity)} = $2::uuid
             ORDER BY 2, 3 NULLS LAST, 1`,
           [arrivals, this.company],
         );
