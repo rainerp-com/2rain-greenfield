@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/moving-over-edges.test.ts",
           "name": "taken back, a row written twice counts once",
-          "expected": "on no reconciliation yet"
+          "expected": "It is matched with the bank. Undo the match first"
         }
       ]
     },
@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/batch-299-old-books.test.ts",
           "name": "balances in another currency are refused when they are looked at",
-          "expected": "This list is in USD"
+          "expected": "this kind of entry is in CAD only"
         }
       ]
     },

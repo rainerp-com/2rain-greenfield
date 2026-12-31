@@ -53,5 +53,19 @@ No new function, right or table. `currency_worth_read` asks the very right of th
 - The last kill of the control `moving-over-month-back-last-first` stands on the case before it; not changed.
 - Red on batch 295 itself at the commit this began from: two words in `bank-match-own-money` and `bank-match-papers`, `side-page`, two lists of `act-savepoints`, one of `books-readers` (cured here), and `bank-reconciliation` 29 (not cured).
 
-## Checked in the lane
-Being written.
+## Checked in the lane (node 22.22.2, PostgreSQL here; nothing was started on GitHub)
+- **PostgreSQL, green in the last run of each.** For this join: `batch-299-old-books` (new), `moving-over-edges`, `-months`, `-clicks`, `-own-type`, `books-in-told`, `currency-said`, `bank-match-papers`, `-own-money`, `-pages`, `opening-bills`, `bulk-jobs`, `workflow-proposals`, `ready-before-doors`, `ready-set-*` (6 files), `books-start-clicks`, `own-pages-speed`; the other files of `currency-*`, `books-in-*`, `moving-over-*`, `file-import*` and those of the bank and the reports after the merge that touched them. That is more than the 25 the rules name: three pieces write one ledger, and seven of the faults above were found so.
+- **Unit and architecture:** the files that touch what the join changed, green, with `customization-upgrade` (163), `part-pairs`, `module-press-law`, `company-rule`, `surface-runtime-contract`. The bytes in `rows-pages-replay` were taken anew after a comparison with the base: only the six operations of currencies, with their rights and capabilities, are new.
+- Both type checks, build with declarations, lint, format, page budget, `regen-shared --check`, `check-expected-red.sh` (9,316 entries), the picture of the database and of a full replay (both unchanged by the join itself), new document names, shipped release, demo, lineage, boundaries; `preflight` but for its check of all records, which needs the whole history of git and only reports.
+- **Controls run red and put back:** the nine of `BATCH-299.expected-red.json`, and the six new ones of CURRENCY-1. The others were not run: their lines did not move, or only their file has another number.
+- **The assistant's first call:** 77 of 16,384 bytes were left before the join, 239 are left now (16,145).
+- **Not run here, by the rules:** whole suites, `part-pairs-1` to `-10`. `repository-hygiene` 43 needs a real Docker.
+
+## Still to come, by a note
+The third slice of BOOKS-START-1; main with 296 to 298, and then the numbers anew (`ledger_source_lines` in 0440 must then also state what EXPLAIN-1 sets: `enable_nestloop=off`; control `xp1-every-pair`). BOOKS-START-1 has cured on its own branch, in the same words, two things that are cured here: `placed-things.ts` and `wholeQueryIds` in `books-start-source.ts`. Take its text of both.
+
+## Test it yourself
+1. Customize, a company without books: take "Books". On Today press "Start them?", choose British Columbia, save: its accounts stand there. Type "credit card" as the kind of one more, read what it does, say yes.
+2. Customize, "Records from a file", on Companies: "Add an account for each row". Publish. Open Companies: "Accounts from a file" is there, also if no button "Add or change an account" is.
+3. The same on Journal drafts, "Bring in as the balances when the books start", with a list in USD: it is refused when you look at it, in plain words.
+4. Bring balances in, take them back: the exact opposite stands on the same day.
