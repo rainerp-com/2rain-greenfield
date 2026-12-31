@@ -197,35 +197,46 @@ export async function walkBelow(
   return met;
 }
 
-/** RECORD-TREE-6: what stands below every record whose `column` names `person`, for
- * each of `named`, those records themselves among them, as one condition of a
- * statement needs it: `aboveSql` the other way round. A record under two of
- * them comes twice. `person` is an expression of the database. */
+/**
+ * RECORD-TREE-6: what stands below every record whose `column` names `person`,
+ * for each of `named`, those records themselves among them, as one condition of
+ * a statement needs it: (t, company, ids, d), one row for all records of a type
+ * and a company that one step met. As `walkBelow` it goes level by level: where a
+ * table was filled a moment ago and PostgreSQL knows nothing of it, a step from
+ * record to record read all of it for each. A record under two of them comes
+ * twice. `person` is an expression of the database.
+ */
 export const belowNamedSql = (
   name: string,
   types: readonly TreeType[],
   named: readonly { readonly at: number; readonly column: string }[],
   person: string,
-) => `${name}(t, id, company, d) AS ((${every(
-  named.map(({ at, column }) => {
+) => {
+  const met = (at: number, where: string) => {
     const type = types[at]!;
-    return `SELECT ${String(at)} AS t, c.${q(type.id)} AS id, ${companyOf(type)} AS company, 0 AS d FROM ${table(type)}
-        WHERE ${HERE} AND c.${q(column)} = ${person}`;
-  }),
-)})
+    return `SELECT ${String(at)} AS t, ${companyOf(type)} AS company, array_agg(c.${q(type.id)}) AS ids
+        FROM ${table(type)} WHERE ${HERE} AND ${where}
+       GROUP BY 1, 2`;
+  };
+  return `${name}(t, company, ids, d) AS (
+   SELECT s.t, s.company, s.ids, 0 FROM (${every(
+     named.map(({ at, column }) => met(at, `c.${q(column)} = ${person}`)),
+   )}) s
    UNION ALL
-   SELECT n.t, n.id, n.company, w.d + 1 FROM ${name} w CROSS JOIN LATERAL (${every(
+   SELECT n.t, n.company, n.ids, w.d + 1 FROM ${name} w CROSS JOIN LATERAL (${every(
      types.flatMap((type, k) =>
-       type.links.map(
-         ({ column, to, within }) =>
-           `SELECT ${String(k)} AS t, c.${q(type.id)} AS id, ${companyOf(type)} AS company FROM ${table(type)}
-             WHERE w.t = ${String(to)} AND c.${q(column)} = w.id AND ${HERE}${
-               within ? ` AND ${companyOf(type)} = w.company` : ''
-             }`,
+       type.links.map(({ column, to, within }) =>
+         met(
+           k,
+           `w.t = ${String(to)} AND c.${q(column)} = ANY(w.ids)${
+             within ? ` AND ${companyOf(type)} = w.company` : ''
+           }`,
+         ),
        ),
      ),
    )}) n
     WHERE w.d < ${String(RECORD_TREE_LEVELS)})`;
+};
 
 /** RECORD-TREE-6: whether one record is among `belowNamedSql`: it, or one it stands
  * under, names `person` by one of `named`. `record` and `company` are columns of

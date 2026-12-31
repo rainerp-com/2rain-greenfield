@@ -29740,9 +29740,15 @@ function ownRecordsPredicate(
         company === null ? 'NULL::uuid' : at(company),
         person,
       );
-    return `${company === null ? at(identity) : `(${at(identity)}, ${at(company)})`} IN (
-        WITH RECURSIVE ${belowNamedSql('own_tree', types, named, person)}
-        SELECT own_tree.id${company === null ? '' : ', own_tree.company'} FROM own_tree WHERE own_tree.t = ${String(type)})`;
+    const theirs = (what: string) =>
+      `(WITH RECURSIVE ${belowNamedSql('own_tree', types, named, person)}
+        SELECT ${what} FROM own_tree WHERE own_tree.t = ${String(type)})`;
+    const known = `${at(identity)} = ANY(ARRAY${theirs('unnest(own_tree.ids)')})`;
+    // The IDs lead to the rows by an index. Two companies can hold a record under
+    // one of them, so the pair decides; IS TRUE keeps it a question to each row.
+    return company === null
+      ? known
+      : `(${known} AND ((${at(identity)}, ${at(company)}) IN ${theirs('unnest(own_tree.ids), own_tree.company')}) IS TRUE)`;
   }
   // Unknown is not met, in a WHERE and in a join; no `IS TRUE`, which would
   // keep the link's index from being used.
