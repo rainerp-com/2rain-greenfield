@@ -105,7 +105,7 @@
         {
           "file": "test/postgres/say-entry-spread.test.ts",
           "name": "nor beside one that is made with its lines at once",
-          "expected": "begin"
+          "expected": "is divided over 6 months"
         }
       ]
     },
@@ -122,7 +122,7 @@
         {
           "file": "test/postgres/record-with-lines-assistant.test.ts",
           "name": "BATCH-298: a limit with a number counts its lines too",
-          "expected": "begin"
+          "expected": "declined by the person"
         }
       ]
     },
@@ -173,7 +173,7 @@
         {
           "file": "test/postgres/books-read.test.ts",
           "name": "BATCH-298: what is missing is named only to who may use it",
-          "expected": "begin"
+          "expected": "This is missing: custom_barge_create"
         }
       ]
     }
