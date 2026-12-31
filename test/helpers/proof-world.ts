@@ -105,7 +105,13 @@ export async function openProofWorld(
   first: readonly Step[],
   /** BATCH-277: what the company was installed with, before the first change. */
   installed: readonly Step[] = [],
+  /** Papers can be made and read back. */
+  papers = false,
 ) {
+  if (papers)
+    await pool.query(
+      "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
+    );
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
     tenantSlug: slug,
@@ -118,7 +124,11 @@ export async function openProofWorld(
       ),
     }),
   };
-  const app = await startComposedApplication({ ...application, port: 0 });
+  const app = await startComposedApplication({
+    ...application,
+    ...(papers && { documentDemoScanner: true }),
+    port: 0,
+  });
   const opened = await openCustomizeService(application);
   const close = async () => {
     await opened.close();
@@ -517,6 +527,7 @@ export const withProofWorld = (
   steps: readonly Step[],
   run: (world: ProofWorld) => Promise<void>,
   installed: readonly Step[] = [],
+  papers = false,
 ) =>
   withEphemeralPostgres(
     slug,
@@ -526,6 +537,7 @@ export const withProofWorld = (
         slug,
         steps,
         installed,
+        papers,
       );
       try {
         await run(world);

@@ -240,4 +240,6 @@ export const withCompany = (
   slug: string,
   steps: readonly Step[],
   run: (company: Company) => Promise<void>,
-) => withProofWorld(slug, steps, (w) => run(companyOver(w)));
+  /** Papers can be made and read back. */
+  papers = false,
+) => withProofWorld(slug, steps, (w) => run(companyOver(w)), [], papers);

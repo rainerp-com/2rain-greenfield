@@ -561,10 +561,7 @@ export const HOURS_LIST: Step = {
     kind: 'saveListView',
     surface: `${N}surface.${PART}_list`,
     label: 'With hours',
-    columns: [
-      `${N}list_column.${PART}_list_name`,
-      timeFigureId(entity(PART)),
-    ],
+    columns: [`${N}list_column.${PART}_list_name`, timeFigureId(entity(PART))],
     sort: [],
     filters: [],
   }),

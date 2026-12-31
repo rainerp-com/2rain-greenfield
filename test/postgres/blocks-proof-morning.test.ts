@@ -16,7 +16,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { clockDesk } from '../helpers/workflow-clock-desk.js';
-import { field, relation } from '../helpers/workflow-flow-world.js';
+import { field } from '../helpers/workflow-flow-world.js';
 
 const before = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000)
@@ -63,7 +63,6 @@ test(
               recordId,
               revision,
               name: String(values[field('visit_name')]),
-              lift: String(values[relation('visit_lift')]),
             }));
           let morning = 0;
           const next = async () => {
@@ -93,7 +92,7 @@ test(
           // 90 days: last visited 91 days ago, exactly 90, and 89.
           await lift('Mill Lane 2', '90', before(today, 91));
           await lift('Quay 7', '90', before(today, 90));
-          const tomorrow = await lift('Tower', '90', before(today, 89));
+          await lift('Tower', '90', before(today, 89));
           assert.deepEqual(await next(), ['Mill Lane 2', 'Quay 7']);
           // The next morning both are still open: nothing is opened twice.
           assert.deepEqual(await next(), []);
@@ -116,11 +115,12 @@ test(
           }
           assert.deepEqual(await next(), ['Quay 7']);
           assert.deepEqual(await next(), []);
-          assert.ok(
-            (await visits()).every((one) => one.lift !== tomorrow),
-            'a lift that is due tomorrow has no visit',
-          );
-          assert.equal((await visits()).length, 3);
+          // Tower is due tomorrow and has none.
+          assert.deepEqual((await visits()).map(({ name }) => name).sort(), [
+            'Mill Lane 2',
+            'Quay 7',
+            'Quay 7',
+          ]);
         } finally {
           await desk.close();
         }
