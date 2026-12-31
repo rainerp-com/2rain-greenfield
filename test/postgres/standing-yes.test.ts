@@ -139,7 +139,10 @@ test(
           );
 
           await t.test('two at once never pass the day together', async () => {
-            await w.signed(AGREE, { ...LATE_FEES, most_day: 29_500 + 1_000 });
+            await w.signed(AGREE, { ...LATE_FEES, most_day: 29_600 + 1_000 });
+            // The first one after a signing compares the act with what was signed, and
+            // the next waits for that; these two shall meet at the counter.
+            assert.equal((await done(await agreed('1')))?.sum, '29600');
             const both = [await agreed('10'), await agreed('10')];
             const leases = [await w.lease(), await w.lease()];
             assert.ok(leases[0] && leases[1]);
@@ -151,16 +154,19 @@ test(
               'SELECT 1 FROM platform.standing_yes_days FOR UPDATE',
             );
             const answers = Promise.all(leases.map((one) => w.answer(one!)));
+            let waiting = 0;
             for (let tries = 0; tries < 200; tries += 1) {
               const { rows } = await pool.query<{ n: number }>(
                 "SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%standing_yes_count%'",
               );
-              if (rows[0]!.n === 2) break;
+              waiting = rows[0]!.n;
+              if (waiting === 2) break;
               await new Promise((wake) => setTimeout(wake, 25));
             }
             await held.query('COMMIT');
             held.release();
             const ends = await answers;
+            assert.equal(waiting, 2, 'they did not meet at the counter');
             assert.deepEqual(
               ends.map(({ kind }) => kind).sort(),
               ['done', 'waits'],
