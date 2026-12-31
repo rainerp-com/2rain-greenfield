@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import {
   chromium,
   type FrameLocator,
@@ -153,6 +154,7 @@ test(
     const asks = questionList(booksAuthored([]));
     const limits = aiLimitButtons(booksAuthored([]));
     const plain = [
+      NO_OTHER_CURRENCIES,
       ...asks.patches,
       ...limits,
       {
