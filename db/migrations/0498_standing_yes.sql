@@ -1168,32 +1168,28 @@ REVOKE ALL ON FUNCTION platform.standing_yes_askers(uuid),platform.standing_yes_
 GRANT EXECUTE ON FUNCTION platform.standing_yes_askers(uuid),platform.standing_yes_offer(uuid,jsonb) TO north_star_runtime;
 
 -- DOOR-2's two lists take in what an app did under a standing yes.
--- The documents are looked up one by one: how many changes there are the planner does not know, and there may be
--- sixty thousand since the last hour.
+-- There may be sixty thousand since the last hour: they are put in order by what is short of them, and only then is
+-- each document looked up.
 CREATE OR REPLACE FUNCTION north_star_internal.program_did_read(company uuid, only_these uuid[], since timestamptz, most integer)
 RETURNS TABLE (act_id uuid, connection_id uuid, name text, done_at timestamptz, operation text, makes boolean, record_type text, record_id text, revision bigint, changes jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT * FROM (
-    SELECT a.act_id, a.connection_id, x.name, a.opened_at, a.operation, a.makes, a.record_type, a.record_id::text, d.revision, d.changes
+  SELECT n.act_id, n.connection_id, x.name || CASE WHEN n.document IS NULL THEN '' ELSE ', under a standing yes' END, n.at, n.operation, n.makes, d.record_type, d.record_id, d.revision, d.changes
     FROM north_star_internal.program_app_rights(company) may
-    CROSS JOIN LATERAL (SELECT * FROM platform.connection_acts y
-        WHERE (y.tenant_id, y.environment_id, y.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND y.stands = 'done'
-          AND (only_these IS NULL OR y.act_id = ANY (only_these)) AND y.opened_at >= greatest(since, clock_timestamp() - interval '90 days')
-        ORDER BY y.opened_at DESC, y.act_id LIMIT most) a
+    CROSS JOIN LATERAL (SELECT * FROM (
+        (SELECT y.act_id, y.connection_id, y.opened_at AS at, y.operation, y.makes, y.tenant_id, y.environment_id, y.invocation_id AS invocation, NULL::uuid AS document FROM platform.connection_acts y
+          WHERE (y.tenant_id, y.environment_id, y.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND y.stands = 'done'
+            AND (only_these IS NULL OR y.act_id = ANY (only_these)) AND y.opened_at >= greatest(since, clock_timestamp() - interval '90 days')
+          ORDER BY y.opened_at DESC, y.act_id LIMIT most)
+        UNION ALL
+        (SELECT q.proposal_id, q.connection_id, q.answered_at, q.act, (q.made_type, q.made_id) IS DISTINCT FROM (q.record_type, q.record_id), q.tenant_id, q.environment_id, NULL, q.change_document_id
+          FROM platform.workflow_proposals q JOIN platform.standing_yes_asks k USING (tenant_id, environment_id, proposal_id)
+          WHERE (q.tenant_id, q.environment_id, q.company_id, q.asked_by, k.state) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, 'app', 'done')
+            AND (only_these IS NULL OR q.proposal_id = ANY (only_these)) AND q.answered_at >= greatest(since, clock_timestamp() - interval '90 days')
+          ORDER BY q.answered_at DESC, q.proposal_id LIMIT most)) both_kinds ORDER BY at DESC, act_id LIMIT most) n
     JOIN platform.connection_programs x USING (connection_id)
-    CROSS JOIN LATERAL (SELECT * FROM platform.trust_business_change_documents d WHERE (d.tenant_id, d.environment_id, d.invocation_id) = (a.tenant_id, a.environment_id, a.invocation_id) OFFSET 0) d
-   WHERE may.owner
-   UNION ALL
-   SELECT p.proposal_id, p.connection_id, x.name || ', under a standing yes', p.answered_at, p.act, (p.made_type, p.made_id) IS DISTINCT FROM (p.record_type, p.record_id), d.record_type, d.record_id, d.revision, d.changes
-    FROM north_star_internal.program_app_rights(company) may
-    CROSS JOIN LATERAL (SELECT q.* FROM platform.workflow_proposals q JOIN platform.standing_yes_asks k USING (tenant_id, environment_id, proposal_id)
-        WHERE (q.tenant_id, q.environment_id, q.company_id, q.asked_by, k.state) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, 'app', 'done')
-          AND (only_these IS NULL OR q.proposal_id = ANY (only_these)) AND q.answered_at >= greatest(since, clock_timestamp() - interval '90 days')
-        ORDER BY q.answered_at DESC, q.proposal_id LIMIT most) p
-    JOIN platform.connection_programs x USING (connection_id)
-    CROSS JOIN LATERAL (SELECT * FROM platform.trust_business_change_documents d WHERE (d.tenant_id, d.environment_id, d.change_document_id) = (p.tenant_id, p.environment_id, p.change_document_id) OFFSET 0) d
-   WHERE may.owner) every(act_id, connection_id, name, done_at, operation, makes, record_type, record_id, revision, changes)
-  ORDER BY done_at DESC, act_id LIMIT most
+    CROSS JOIN LATERAL (SELECT * FROM platform.trust_business_change_documents c WHERE (c.tenant_id, c.environment_id, c.invocation_id) = (n.tenant_id, n.environment_id, n.invocation) AND n.document IS NULL
+        UNION ALL SELECT * FROM platform.trust_business_change_documents c WHERE (c.tenant_id, c.environment_id, c.change_document_id) = (n.tenant_id, n.environment_id, n.document)) d
+   WHERE may.owner ORDER BY n.at DESC, n.act_id
 $$;
 CREATE OR REPLACE FUNCTION north_star_internal.program_unusual_read(company uuid)
 RETURNS TABLE (connection_id uuid, revision bigint, name text, today integer, ordinary integer)
