@@ -1080,7 +1080,7 @@ export async function recordName(
 
 /** The line tables whose amount is an agreed price: billed in shares, or
  * (STAGE-BILLS-1) where its owner marks a line as the agreed total. */
-const agreedLines = (
+export const agreedLines = (
   view: View,
   storage: StorageTargetPayloadV1,
   entityId: string,

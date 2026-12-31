@@ -39,6 +39,7 @@ import {
   type SemanticQueryExecutionRequest,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { RegisteredTransitionOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
+import { agreedLines } from './billed-stands.js';
 import { creditLimitAnswer } from './credit-limit-fact.js';
 import {
   factCatalogs,
@@ -146,11 +147,64 @@ export const linesOf = (
     ),
   );
 
-/** Kinds that look at other records of the record's own type as well. */
-const LOOKS_AT_OTHERS: ReadonlySet<NeedKind> = new Set([
-  'noOther',
-  'creditLimit',
-]);
+/** The kinds that read this very record or its own lines, and which of the two.
+ * Everything else a condition reads is another record, also where it is one of
+ * the same type, over a link of the type to itself: a kind that does not stand
+ * here is told only to somebody who sees them all. */
+const READS_ITSELF: Partial<Record<NeedKind, 'recordAndLines' | 'lines'>> = {
+  linesIn: 'recordAndLines',
+  hasLine: 'recordAndLines',
+  // What counts them is always of another type (`bindProgress`).
+  countedInFull: 'recordAndLines',
+  clocksStopped: 'recordAndLines',
+  partsTaken: 'lines',
+  partsBack: 'lines',
+  partsBilled: 'lines',
+};
+
+/** What a condition reads of lines beside what its own entry names: a line has
+ * a read right of its own. Null: a line that nobody can read. */
+function readsOfLines(
+  condition: CompiledMoveCondition,
+  { view, storage, entityId }: NeedsAt,
+  catalogs: FactCatalogs,
+): {
+  readonly reads: readonly (string | null)[];
+  readonly names: readonly unknown[];
+} {
+  const get = (type: string) => getOf(catalogs, type) ?? null;
+  switch (condition.kind) {
+    case 'linkedActive':
+      return {
+        reads: condition.line ? [get(condition.line.entityId)] : [],
+        names: [],
+      };
+    case 'linkedHereIn':
+      return {
+        reads: condition.throughLines
+          ? [get(condition.throughLines.lineEntityId)]
+          : [],
+        names: [],
+      };
+    // An agreed price covers the parts: its line, and the bill it is on.
+    case 'partsBilled': {
+      const agreed = agreedLines(view, storage, entityId);
+      return {
+        reads: agreed.flatMap(({ lines, documentEntityId }) => [
+          get(lines.entityId),
+          get(documentEntityId),
+        ]),
+        names: agreed.map(({ relationId, amountFieldId, marked }) => [
+          relationId,
+          amountFieldId,
+          marked?.fieldId,
+        ]),
+      };
+    }
+    default:
+      return { reads: [], names: [] };
+  }
+}
 
 /** What the engine behind a kind works with, where the condition names only the
  * engine's action and not its fields. */
@@ -251,6 +305,10 @@ function restsOfThing(at: NeedsAt, thing: AskedThing): Rests {
         if (read) reads.push(read.queryId);
         else known = false;
       }
+  const ofLines = readsOfLines(condition, at, catalogs);
+  for (const read of ofLines.reads)
+    if (read === null) known = false;
+    else if (!reads.includes(read)) reads.push(read);
   // A record that links here from another company is told to nobody here.
   if (
     condition.kind === 'linkedHereIn' &&
@@ -264,10 +322,11 @@ function restsOfThing(at: NeedsAt, thing: AskedThing): Rests {
   const typeOf = (queryId: string) => queryOf(view, queryId)?.sourceEntityId;
   const isOwn = (queryId: string) => {
     const type = typeOf(queryId);
+    const itself = READS_ITSELF[condition.kind];
     return (
       type !== undefined &&
-      (lines.has(type) ||
-        (type === entityId && !LOOKS_AT_OTHERS.has(condition.kind)))
+      itself !== undefined &&
+      (lines.has(type) || (itself === 'recordAndLines' && type === entityId))
     );
   };
   return {
@@ -276,6 +335,7 @@ function restsOfThing(at: NeedsAt, thing: AskedThing): Rests {
     names: [
       condition,
       ...engineNames(condition, at, catalogs, reads),
+      ...ofLines.names,
       ...reads.map((queryId) => {
         const type = typeOf(queryId);
         return type && at.titleField(type, queryId);
@@ -305,34 +365,32 @@ const oneCompany = (
     );
   });
 
-/** Every value of a compiled condition that names a read. */
-function readsNamed(value: unknown, found: string[] = []): readonly string[] {
-  if (Array.isArray(value)) for (const one of value) readsNamed(one, found);
-  else if (value && typeof value === 'object')
-    for (const [key, one] of Object.entries(value))
-      if (key === 'queryId' && typeof one === 'string') found.push(one);
-      else readsNamed(one, found);
-  return found;
-}
 /** The same of which records it is asked: a value that is kept from a person
  * is not told by a thing that stands there or does not. */
 function restsOfWhen(at: NeedsAt, when: CompiledAskedWhen): Rests {
-  const { view, entityId, storage } = at;
-  const catalogs = factCatalogs(view);
-  const lines = linesOf(storage, entityId);
-  const types = [entityId, ...(when.lines ?? []).map((one) => one.entityId)];
-  const gets = types.map((type) => getOf(catalogs, type));
-  const reads = [
-    ...readsNamed([when.known, when.lines]),
-    ...gets.flatMap((one) => one ?? []),
-  ];
-  const isOwn = (queryId: string) => {
-    const type = queryOf(view, queryId)?.sourceEntityId;
-    return type === entityId || (type !== undefined && lines.has(type));
-  };
+  const catalogs = factCatalogs(at.view);
+  const lines = when.lines ?? [];
+  // The record and its own lines; whatever a link names is another record.
+  const gets = [at.entityId, ...lines.map((one) => one.entityId)].map((type) =>
+    getOf(catalogs, type),
+  );
+  const known = [...when.known, ...lines.flatMap((one) => one.known)];
   return {
-    whole: reads.filter((one) => !isOwn(one)),
-    own: reads.filter(isOwn),
+    whole: known.flatMap(({ from }) =>
+      from.kind === 'linked' ? [from.queryId] : [],
+    ),
+    // A total is of the record itself: its page shows it by the same reads.
+    own: [
+      ...gets.flatMap((one) => one ?? []),
+      ...known.flatMap(({ from }) =>
+        from.kind === 'total'
+          ? [
+              from.amount.queryId,
+              ...(from.amount.of ? [from.amount.of.queryId] : []),
+            ]
+          : [],
+      ),
+    ],
     names: [when],
     known: gets.every((one) => one !== undefined),
   };
@@ -388,18 +446,32 @@ const allows = (rests: Rests, allowed: Allowed) =>
 export const placesOf = (all: readonly RestedThing[]) =>
   all.flatMap(({ of }) => of.place ?? []);
 
+/** What is typed in with an action. One that needs an approval keeps it there,
+ * as the gateway reads it. */
+const typedInWith = ({
+  effect,
+}: RegisteredTransitionOperationDefinition): readonly string[] =>
+  effect.approval?.argumentFieldIds ?? effect.argumentFieldIds ?? [];
 /** Whether the action, or a step it runs, may write what a condition reads:
  * then only the press itself can tell. */
 function changedByPress(
-  { effect }: RegisteredTransitionOperationDefinition,
+  definition: RegisteredTransitionOperationDefinition,
   when: CompiledAskedWhen,
 ): boolean {
-  return namesField(
-    when,
-    new Set([
-      ...(effect.argumentFieldIds ?? []),
-      ...(effect.linkedSteps ?? []).map((step) => step.targetEntityId),
-    ]),
+  const steps = definition.effect.linkedSteps ?? [];
+  const written = [
+    ...typedInWith(definition),
+    ...steps.flatMap(({ setField }) => setField?.fieldId ?? []),
+  ];
+  return (
+    namesField(
+      when,
+      // The type a step is on; of one that adds a line, the type of the line.
+      new Set([...written, ...steps.map((step) => step.targetEntityId)]),
+    ) ||
+    // A total names none of the values and lines it is worked out from.
+    (when.known.some(({ from }) => from.kind === 'total') &&
+      (written.length > 0 || steps.some(({ addLine }) => addLine)))
   );
 }
 
@@ -518,7 +590,7 @@ export async function judgeNeeds(
               // What the action itself asks for is typed in with it.
               state:
                 words.about !== undefined &&
-                at.definition.effect.argumentFieldIds?.includes(words.about)
+                typedInWith(at.definition).includes(words.about)
                   ? 'press'
                   : 'missing',
               ...(!at.unnamed && { sentence }),

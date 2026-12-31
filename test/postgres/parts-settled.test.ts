@@ -22,6 +22,11 @@ import { recordFactReads } from '../../packages/canonical-model/src/record-fact.
 import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
 import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { partsOutFact } from '../../packages/postgres-provider/src/parts-out.js';
+import {
+  restsOf,
+  thingsAsked,
+} from '../../packages/postgres-provider/src/step-needs.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { factCatalogs } from '../../packages/postgres-provider/src/record-facts.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -446,6 +451,77 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
           assert.equal(
             await move('close', hourly.id),
             open('Order hourly', 'line 1 (UNIT-1) 3 EA, CAD 54.00.'),
+          );
+        },
+      );
+
+      // The last one: it takes a right away.
+      await t.test(
+        'OUTSIDE-1-A2: whoever may not read the agreed price is not told that it is billed or not',
+        async () => {
+          const sold = await order(
+            'Order kept',
+            [{ quantity: '10', price: '18', total: '180', perSlip: '3' }],
+            undefined,
+            undefined,
+            undefined,
+            async (parent) => {
+              await world.create(
+                `${ORDER}_agreed_price`,
+                { line_number: '1', work: 'All of it', agreed: '150' },
+                { parent },
+              );
+            },
+          );
+          await ship(sold.id);
+          const close = `${NS}operation.${ORDER}_action_close`;
+          const page = () =>
+            runtime.entry.run(MANAGER, async (view) => {
+              const told = await runtime.operationGateway.whatIsNeeded(
+                view,
+                { entityId: `${NS}entity.${ORDER}`, recordId: sold.id },
+                [close],
+                COMPANY,
+              );
+              return told![0]!.needs.map(({ kind, state }) => [kind, state]);
+            });
+          assert.deepEqual(await page(), [['partsBilled', 'missing']]);
+          // A role that hides the amount of the line hides it here too.
+          const names = await runtime.entry.run(MANAGER, async (view) => {
+            const storage = await storageOf(reader, view);
+            const [definition] = parsePinnedOperationCatalog(
+              view.projections.operation.payload,
+            ).filter(({ operationId }) => operationId === close);
+            return thingsAsked(definition as never, []).map((thing) =>
+              JSON.stringify(
+                restsOf(
+                  {
+                    view: view as never,
+                    storage,
+                    entityId: `${NS}entity.${ORDER}`,
+                    titleField: () => undefined,
+                  },
+                  thing,
+                ).of.names,
+              ),
+            );
+          });
+          assert.equal(names.length, 1);
+          assert.match(
+            names[0]!,
+            new RegExp(`"${NS}field.${ORDER}_agreed_price_agreed"`, 'u'),
+            'OUTSIDE-1-A2 agreed amount',
+          );
+          const { rowCount } = await pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
+              WHERE permission_id = $1 AND revoked_at IS NULL`,
+            [`${NS}permission.${ORDER}_agreed_price_read`],
+          );
+          assert.ok(rowCount, 'the read of the agreed price has a right');
+          assert.deepEqual(
+            await page(),
+            [['partsBilled', 'looked']],
+            'OUTSIDE-1-A2 agreed line',
           );
         },
       );

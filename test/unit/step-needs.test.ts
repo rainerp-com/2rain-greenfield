@@ -299,3 +299,57 @@ test('what rests on a field that is kept from somebody is not even asked', async
   const [pressed] = await judged([], [field('custom_zibbet_note')]);
   assert.equal(pressed!.state, 'press');
 });
+
+test('what the action writes itself makes "asked only when" a matter of the press', async () => {
+  const when = (from: object) =>
+    ({
+      when: {},
+      words: 'x',
+      ofCompany: true,
+      known: [{ key: 'k', label: 'K', kind: 'money', from }],
+    }) as never;
+  const TOTAL = when({
+    kind: 'total',
+    amount: { kind: 'total', fieldId: field('t'), queryId: 'a.b:query.z' },
+  });
+  const FEE = when({ kind: 'own', fieldId: field('fee') });
+  const asked = async (askedWhen: never, effect: object) => {
+    const thing = {
+      key: '0',
+      kind: 'textGiven',
+      askedWhen,
+      condition: { kind: 'textGiven' },
+    } as unknown as AskedThing;
+    const rests = { whole: [], own: [], names: [], known: false };
+    const [need] = await judgeNeeds(
+      {
+        definition: { effect },
+        allowed: { hidden: new Set() },
+        notAsked: () => Promise.resolve(new Set()),
+      } as unknown as JudgeAt,
+      [{ thing, of: rests, when: { ...rests, known: true } }],
+    );
+    return need!.asked;
+  };
+  const step = (more: object) => ({
+    linkedSteps: [{ targetEntityId: ZIBBET, ...more }],
+  });
+  const sets = (local: string) => step({ setField: { fieldId: field(local) } });
+  assert.equal(await asked(FEE, {}), 'yes');
+  assert.equal(await asked(FEE, sets('note')), 'yes');
+  assert.equal(await asked(FEE, sets('fee')), 'press', 'OUTSIDE-1-A2 sets');
+  assert.equal(await asked(TOTAL, step({})), 'yes');
+  // A total says neither which values nor which lines it is worked out from.
+  assert.equal(await asked(TOTAL, sets('fee')), 'press');
+  assert.equal(
+    await asked(TOTAL, step({ addLine: {} })),
+    'press',
+    'OUTSIDE-1-A2 adds',
+  );
+  for (const typed of [
+    { argumentFieldIds: [field('fee')] },
+    { approval: { argumentFieldIds: [field('fee')] } },
+  ])
+    for (const one of [FEE, TOTAL])
+      assert.equal(await asked(one, typed), 'press', 'OUTSIDE-1-A2 typed in');
+});
