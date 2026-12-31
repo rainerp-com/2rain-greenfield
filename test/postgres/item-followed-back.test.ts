@@ -7,6 +7,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  offerTakeQuantities,
+  takeQuantities,
+  takeQuantityProblems,
+} from '../../apps/web/src/take-quantities.js';
+import type { SurfaceComposition } from '../../packages/canonical-model/src/index.js';
+import { slipStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -112,6 +119,64 @@ test(
             /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
           );
 
+          // The form of the button asks for it, and says so when it is left out.
+          const { queryGateway, stockNumbers } = w.app.runtime;
+          const read = {
+            slipStockPosition: slipStockPositionRead(queryGateway),
+          };
+          const formOf = (of: { slip: string }) =>
+            w.app.runtime.entry.run(MANAGER, async (view) => {
+              const record = { entityId: SLIP, recordId: of.slip };
+              const offered = await offerTakeQuantities(
+                view,
+                read,
+                {
+                  description: 'Put back',
+                  inputs: [],
+                  steps: [
+                    { operation: { targetId: `${NS}operation.${PUT_BACK}` } },
+                  ],
+                } as unknown as SurfaceComposition['actions'][number],
+                COMPANY,
+                record,
+                () => Promise.resolve([]),
+                stockNumbers as never,
+              );
+              assert.ok(offered);
+              return {
+                ...offered,
+                problems: (typed: Record<string, string>) =>
+                  takeQuantityProblems(
+                    view,
+                    read,
+                    offered.action,
+                    COMPANY,
+                    record,
+                    typed,
+                  ),
+              };
+            });
+          const form = await formOf(before);
+          const asked = form.action.inputs.find(({ label }) =>
+            label.includes('the batch it comes in as'),
+          );
+          assert.ok(asked, form.action.inputs.map((i) => i.label).join(' | '));
+          assert.deepEqual(
+            takeQuantities(form.action, {
+              ...form.inputs,
+              [asked.inputId]: ' L-1 ',
+            }),
+            [{ lineId: before.line, quantity: '4', trackingNumber: 'L-1' }],
+          );
+          assert.match(
+            (
+              await w.app.runtime.entry.run(MANAGER, () =>
+                form.problems(form.inputs),
+              )
+            ).get(asked.inputId) ?? '',
+            /Say under which number/u,
+          );
+
           // Back across the start: a number has to be said, and is kept.
           assert.match(
             await said(putBack(before, '1')),
@@ -130,6 +195,12 @@ test(
 
           // Taken after the start it comes back as it went, and as nothing else.
           const after = await taken('AFTER', '3', 'L-1');
+          assert.ok(
+            (await formOf(after)).action.inputs.every(
+              ({ label }) => !label.includes('it comes in as'),
+            ),
+            'nothing more is asked of what left after the start',
+          );
           assert.match(
             await said(putBack(after, '1', 'L-2')),
             /took L-1, not L-2/u,
