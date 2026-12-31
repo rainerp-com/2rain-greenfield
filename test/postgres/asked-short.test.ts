@@ -117,6 +117,7 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
       // The press itself left nothing, and says what it said without this.
       assert.equal(await bookings(), before);
       assert.equal(await tuesday(first, '04'), refusedBefore);
+      await settled();
       const { rows } = await read();
       assert.equal(rows.length, 14);
       const cents = rows.reduce(
