@@ -51,11 +51,6 @@
           "file": "test/postgres/standing-yes.test.ts",
           "name": "without a signature a person is asked",
           "expected": "1 !== 0"
-        },
-        {
-          "file": "test/postgres/standing-yes.test.ts",
-          "name": "85.00 is done, 340.00 waits and says why",
-          "expected": "\"state\""
         }
       ]
     },
