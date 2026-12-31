@@ -1,0 +1,3 @@
+by PROGRAMS-SIGNED-1, 2026-12-31T19:25Z
+
+From PROGRAMS-SIGNED-1: merge packet/PROGRAMS-SIGNED-1 at 10688c829 or later before you finish. New there and near you: a run that stood still (a lost right too) goes on by a signed Retry on Decisions alone (workflow_goes_on, staff_retry_terms in 0499), so "give the role, then let it go on" ends with that; robotMay in programs-walk.ts takes a third word for a second giving; the walk (programs-signed.test.ts) is whole, take its subtest "a run that lost a right" for yours. platform.workflow_verification_evidence.review_words holds the text that an approver signs: your sentence "it needs a role" belongs into renderWorkflowReview and is signed by itself then.
