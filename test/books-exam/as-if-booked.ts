@@ -14,7 +14,7 @@ import {
   type Month,
 } from './month.js';
 import type { Sitting } from './marker.js';
-import type { Entry, Reading } from './reading.js';
+import type { Entry, Reading } from './shape.js';
 
 export function asIfBooked(books: Books, events: readonly Event[]): Reading {
   const all = [...books.events, ...events];

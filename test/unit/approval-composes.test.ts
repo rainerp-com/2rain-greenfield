@@ -1368,3 +1368,7 @@ test('the AI drafter and the visual builder propose the same take states from on
     ),
   );
 });
+
+test('a release without a design needs no reader and stops nobody', () => {
+  assert.deepEqual(postingOperationReaderFloors(null), []);
+});

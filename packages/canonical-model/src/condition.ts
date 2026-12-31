@@ -52,7 +52,7 @@ export const CONDITION_WORDS_OPERATION_READER = 321;
  * quotes stands nowhere in a text somebody typed: there each quote is escaped. */
 export const declaresConditionWords = (revision: unknown): boolean =>
   /"kind":"(?:hasWords|dayOfMonth)"/u.test(
-    JSON.stringify((revision as { surfaces?: unknown }).surfaces ?? []),
+    JSON.stringify((revision as { surfaces?: unknown } | null)?.surfaces ?? []),
   );
 
 type Node = { readonly schemaVersion: typeof VALIDATION_NODE_VERSION };
