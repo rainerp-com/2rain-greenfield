@@ -312,6 +312,8 @@ export const reachabilityProducers = [
     'test/unit/together-sources.test.ts',
     'test/unit/ai-warns.test.ts',
     'test/unit/route-check.test.ts',
+    'test/unit/count-button.test.ts',
+    'test/unit/upgrade-stands.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
