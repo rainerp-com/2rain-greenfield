@@ -11,7 +11,6 @@
  */
 import type { ActContract } from './act-behavior.js';
 import type { StatedAnswer } from './code-ring.js';
-import type { ValidationScalar } from './formula-validation.js';
 import { keyTree, type KeyNode, type Keys } from './config-keys.js';
 
 // ------------------------------------------------------------------ values
@@ -143,8 +142,6 @@ export interface Fill extends About {
   /** It may find nothing (“the one place”, in a company with two). Always said:
    * a must that rests on such a filler alone is a hidden must. */
   readonly mayFail: boolean;
-  /** Exactly this goes in, where it is a fixed value. */
-  readonly is?: ValidationScalar;
   /** There is a box too, and this is what an empty one means. */
   readonly whenEmpty?: true;
 }

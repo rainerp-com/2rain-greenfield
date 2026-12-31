@@ -18,7 +18,6 @@ import {
   type ActRight,
   type Approver,
   type ConfigBlock,
-  type Fill,
   type Gives,
   type Nature,
   type Need,
@@ -273,14 +272,6 @@ function omitted(design: unknown, entityId: string): ReadonlySet<string> {
   );
 }
 
-/** A fixed starting value, as a check reads it; others are not told apart. */
-const startsAs = ({ kind, value }: Json): Pick<Fill, 'is'> => {
-  const as = {
-    ...{ textValue: 'text', booleanValue: 'boolean' },
-    ...{ integerValue: 'integer', dateValue: 'date' },
-  }[String(kind)];
-  return as ? { is: { kind: as, value } as Fill['is'] & object } : {};
-};
 /** Records, fields and links: what the forms of a type show and fill in. */
 registerConfigBlock({
   block: 'record',
@@ -300,8 +291,7 @@ registerConfigBlock({
     entities: 'entityId label lifecycle=active|retired',
     fields: `fieldId entity@ref label lifecycle=active|retired
       presence=optional|required numbering(assignOn onMoves)
-      defaultValue(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|textValue|timeValue
-        value)
+      defaultValue
       fieldType(kind=addressFieldType|booleanFieldType|dateFieldType|dateTimeFieldType|enumFieldType|exactDecimalFieldType|integerFieldType|moneyFieldType|quantityFieldType|textFieldType|timeFieldType
         maximumLength options(optionId label lifecycle=active|retired))`,
     relations: `relationId sourceEntity@ref targetEntity@ref required
@@ -338,7 +328,8 @@ registerConfigBlock({
       fields: `businessKey=none classification=confidential|internal|public|restricted
         collation=binary|unicodeCaseInsensitive reportable searchable
         defaultSemantics=coalesceAtRead|declaredDefault|none|nullable
-        defaultValue(baseUnit@ref currencyCode=CAD|USD minorUnit)
+        defaultValue(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|textValue|timeValue
+          value baseUnit@ref currencyCode=CAD|USD minorUnit)
         numbering(kind=documentSequence sequenceId start prefix minimumDigits
           scope=legalEntity|tenant)
         fieldType(baseUnit@ref calendar=iso8601 currencyCode=CAD|USD minorUnit
@@ -588,7 +579,6 @@ registerConfigBlock({
                 with: 'its starting value',
                 from: [],
                 mayFail: false,
-                ...startsAs(f.defaultValue as Json),
               }))
           : [],
         needs,

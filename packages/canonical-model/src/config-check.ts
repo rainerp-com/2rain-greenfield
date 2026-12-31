@@ -1463,18 +1463,13 @@ class Walk {
     for (let some = 0; some < 2 ** maybe.length; some += 1) {
       const asked = maybe.filter((_, at) => some & (2 ** at));
       // Only what plainly does not hold leaves a step out.
+      const cases = maybe.map((one) => {
+        const strict = !asked.includes(one);
+        const not = { ...NODE, kind: 'not', term: one.when };
+        return { predicate: strict ? not : one.when, strict };
+      });
       const answer = conditionsCan(
-        [
-          ...this.saved(act.entityId).map(({ want }) => want),
-          ...maybe.map((one) =>
-            asked.includes(one)
-              ? { predicate: one.when, strict: false }
-              : {
-                  predicate: { ...NODE, kind: 'not', term: one.when },
-                  strict: true,
-                },
-          ),
-        ],
+        [...this.saved(act.entityId).map(({ want }) => want), ...cases],
         (operand) => this.domain(act, stage, operand),
       );
       if (answer.can === 'tooMany') this.unsure.set(act.actId, act);
@@ -1922,20 +1917,19 @@ class Walk {
     if (showsIn(act, id) && (act.to !== undefined || !kept?.only))
       return met(this.#isMust(id) ? 'must' : 'box');
     if (kept?.only) return this.#worked(id, values);
-    if (fillsIn(act, id)) return this.#starts(act, id, values);
+    if (fillsIn(act, id)) return this.#starts(id, values);
     const givers = (this.#givers.get(id) ?? []).filter(
       (one) => one.actId !== act.actId && one.entityId === act.entityId,
     );
     if (stage === null || !givers.length) {
       const by = this.#putIn(act.entityId, id, values);
-      return by.can !== 'no' && stage !== null
-        ? by
-        : kept
-          ? this.#worked(id, values)
-          : no(
-              'where',
-              `No form, button or step lets anybody fill in “${this.name(id)}”.`,
-            );
+      if (by.can !== 'no' && stage !== null) return by;
+      return kept
+        ? this.#worked(id, values)
+        : no(
+            'where',
+            `No form, button or step lets anybody fill in “${this.name(id)}”.`,
+          );
     }
     // The stages in which it can be typed, and the ways a record begins with it.
     const open = new Set<string>();
@@ -1946,7 +1940,6 @@ class Walk {
         for (const at of giver.from ?? this.at(act.entityId))
           if (this.free || this.possible.get(giver.actId)?.has(at))
             open.add(at);
-    const filledBy = [...(this.#makers.get(act.entityId) ?? [])];
     if (open.has(stage)) return met('box');
     if (!begins && !open.size)
       return no(
@@ -1955,7 +1948,7 @@ class Walk {
       );
     // Some way there on which it could be given is enough to go on; asked of
     // every way, one without it is a fault.
-    const without = filledBy.some(
+    const without = (this.#makers.get(act.entityId) ?? []).some(
       (maker) =>
         this.can(maker) &&
         !showsIn(maker, id) &&
@@ -2020,15 +2013,13 @@ class Walk {
           `${name} is given by a program, which may also answer ${values ? 'something else' : 'nothing'}.`,
         );
   }
-  /** The value it starts with is a fixed one: one of the asked answers? */
-  #starts(act: Act, id: string, values?: readonly string[]): Said {
-    const is = act.fills.find(({ value }) => value === id)?.is;
-    if (!values) return met('fixed');
-    return is && values.includes(String(is.value))
-      ? met('fixed')
-      : notKnown(
+  /** It starts with a fixed value, and that is not read here. */
+  #starts(id: string, values?: readonly string[]): Said {
+    return values
+      ? notKnown(
           `“${this.name(id)}” starts with a value of its own; whether that is one of the asked answers is not followed.`,
-        );
+        )
+      : met('fixed');
   }
   /** Whether a record of a type gets this value without a person before a box:
    * a starting value, or a copy of whatever makes it. */
@@ -2037,10 +2028,14 @@ class Walk {
       (one) => this.can(one) || this.free,
     );
     const starts = makers.find((one) => fillsIn(one, id));
-    if (starts) return this.#starts(starts, id, values);
-    const copies = makers.filter((one) => putIn(one, entityId, id));
-    if (!copies.length) return no('where', '');
-    return !values && copies.some((one) => this.#surelyPutIn(one, entityId, id))
+    if (!starts && !makers.some((one) => putIn(one, entityId, id)))
+      return no('where', '');
+    // One that leaves it out is enough for a record that stands without it.
+    const always = makers.every(
+      (one) => fillsIn(one, id) || this.#surelyPutIn(one, entityId, id),
+    );
+    if (starts && always) return this.#starts(id, values);
+    return always && !values
       ? met('made')
       : notKnown(
           `“${this.name(id)}” of ${this.name(entityId)} is copied from another record; what it may be is not followed.`,
@@ -2379,16 +2374,7 @@ class Walk {
         ),
       };
     const given = this.#given(act, stage, id, false);
-    const is =
-      given.can === 'yes' && given.because === 'fixed'
-        ? act.fills.find(({ value }) => value === id)?.is
-        : undefined;
-    return {
-      empty: !always,
-      filled: this.#mayBe(id, given),
-      ...(is ? { exactly: { status: 'present', scalar: is } } : {}),
-      ...more,
-    };
+    return { empty: !always, filled: this.#mayBe(id, given), ...more };
   }
   /** That it is given is not enough for a condition. */
   #mayBe(id: string, given: Said): ValueDomain['filled'] {
@@ -2728,13 +2714,12 @@ class Walk {
       const stated = this.whole.answers.get(id)?.stated;
       if (stated) return { empty: false, filled: met('stated'), stated };
       const kept = this.whole.keeps.get(id);
-      if (kept || (maker && fillsIn(maker, id)))
-        return {
-          ...any,
-          empty: kept !== undefined && kept.gives.kind !== 'number',
-          filled: unsure('is put in by itself'),
-        };
-      return { empty: true, filled: { can: 'no' } };
+      const itself = kept !== undefined || (maker && fillsIn(maker, id));
+      return {
+        ...any,
+        empty: !itself || (kept !== undefined && kept.gives.kind !== 'number'),
+        filled: itself ? unsure('is put in by itself') : { can: 'no' },
+      };
     };
     const can = (some: readonly Rule[]) =>
       conditionsCan(
@@ -3135,16 +3120,17 @@ const ID_KEYS = [
 ] as const;
 /** What something of the design names that was taken off, or never was. */
 function goneNames(design: unknown): readonly Finding[] {
-  const alive = new Map<string, boolean>();
-  for (const [section, key] of ID_KEYS)
-    for (const row of rows(design, section))
-      alive.set(String(row[key]), active(row));
-  for (const machine of rows(design, 'stateMachines')) {
-    for (const s of rows(machine, 'states'))
-      alive.set(String(s.stateId), active(machine));
-    for (const t of rows(machine, 'transitions'))
-      alive.set(String(t.transitionId), active(machine));
-  }
+  const alive = new Map(
+    ID_KEYS.flatMap(([section, key]) =>
+      rows(design, section).map((row) => [String(row[key]), active(row)]),
+    ),
+  );
+  for (const machine of rows(design, 'stateMachines'))
+    for (const { stateId, transitionId } of [
+      ...rows(machine, 'states'),
+      ...rows(machine, 'transitions'),
+    ])
+      alive.set(String(stateId ?? transitionId), active(machine));
   // Some sections define what they name: a total its own field, a paper its own.
   const defined = new Set<string>();
   for (const [section, value] of Object.entries(design as Json)) {
@@ -4057,7 +4043,7 @@ const valueOf = (want: Want): string => ('value' in want ? want.value : '');
  * The answer for each record type by itself. It holds only when nothing it
  * touches is “not known”: what its own acts look at, do or make elsewhere.
  */
-function verdictsOf(
+export function verdictsOf(
   design: unknown,
   whole: Whole,
   findings: readonly Finding[],
