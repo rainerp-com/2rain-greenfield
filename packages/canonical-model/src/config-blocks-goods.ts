@@ -479,18 +479,6 @@ registerConfigBlock({
     },
   },
   open: Object.fromEntries([
-    ...[
-      ...['kind', 'date', 'memo', 'reverseOn', 'number', 'account', 'side'],
-      'amount',
-    ]
-      .map((key) => `roles.${key}`)
-      .concat(
-        ['manual', 'opening', 'debit', 'credit'].map((key) => `options.${key}`),
-      )
-      .map((key) => [
-        `operations.documentPosting.${key}`,
-        'engine: an entry of the books that is typed by hand',
-      ]),
     // In a company whose stock is outside its books it never goes: it takes in
     // what waits for the supplier's credit, and nothing waits there.
     ...['effect=takeBack', 'sendBackOperation'].map((key) => [

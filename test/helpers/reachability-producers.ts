@@ -491,6 +491,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-answers-page.test.ts',
     'test/unit/config-check.test.ts',
     'test/unit/config-ordinary.test.ts',
+    'test/unit/config-ledger-guards.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -730,6 +731,7 @@ export const reachabilityProducers = [
     'test/unit/mail-server-reading.test.ts',
     'test/unit/closed-words-301.test.ts',
     'test/unit/record-tree-stays.test.ts',
+    'test/unit/config-ledger.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

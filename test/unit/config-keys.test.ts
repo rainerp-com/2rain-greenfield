@@ -37,6 +37,13 @@ import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
+import {
+  ended,
+  ledgerDesign,
+  repeating,
+  splits,
+  wages,
+} from '../helpers/config-ledger.js';
 
 test('the sweep: every key and every answer the schema has is read, asks nothing for a reason, or is said to be not known', (t) => {
   const swept = sweep();
@@ -555,11 +562,10 @@ test('what is read is named, and what is named as read is read', () => {
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[
-      everyKey(),
-      madeUpDesign(),
-      designOf([...oilPapers(), ...oilCredits()]),
-    ],
+    ...[everyKey(), madeUpDesign()],
+    // SAY-LEDGER: rules that book, one that ended, and a journal that repeats.
+    ...[ledgerDesign(wages(), splits(), ended()), repeating()],
+    designOf([...oilPapers(), ...oilCredits()]),
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

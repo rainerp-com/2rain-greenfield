@@ -11,6 +11,7 @@
 import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
+import { statedLedgerAct } from './config-blocks-ledger.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import './config-blocks-alone.js';
 import './config-blocks-found.js';
@@ -863,7 +864,9 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 
 /** What an engine states of its own act; nothing: it does not yet. */
 const statedOf = (design: unknown, op: Json) =>
-  statedPaperAct(design, String(op.operationId)) ?? statedGoodsAct(design, op);
+  statedPaperAct(design, String(op.operationId)) ??
+  statedGoodsAct(design, op) ??
+  statedLedgerAct(design, op);
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
 const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
@@ -2682,7 +2685,6 @@ for (const [place, because] of [
   ],
   ['companyBudget', 'which accounts a budget is read against'],
   ['connectorBindings', 'an outside service that fills an address'],
-  ['costObjects', 'engine: what a posting has to name'],
   ['customerLinks', 'a customer who answers over a link; it ends by itself'],
   ['documentFields', 'a file or a signature: who gives it, and in which stage'],
   ['documentTaxes', 'engine: the tax code of a line before it is issued'],
@@ -2690,13 +2692,11 @@ for (const [place, because] of [
   ['fileImports', 'which boxes a file fills in'],
   ['ledgerDimensions', 'engine: a name on an entry'],
   ['meterReadings', 'engine: a reading needs its record, day and number'],
-  ['monthlyBooks', 'which totals are booked each month'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
   ['partnerCodes', 'a code that has to be known of a partner'],
-  ['postingRules', 'engine: which values a posting needs'],
   ['recordCopies', 'a button that copies a record: its required values'],
   ['recordFollowers', 'a record that moves when another one does'],
   ['roleReads', 'what a role does not see, and so cannot fill in'],
