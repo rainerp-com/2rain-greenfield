@@ -455,6 +455,11 @@
           "file": "test/postgres/bank-match-known.test.ts",
           "name": "a payment made void does not count: alone it is none, beside a matched one it is left out",
           "expected": "is linked with no Mooring payment yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "taken back and given up for good: it counts no more, alone or beside another",
+          "expected": "a record that never books again still holds its trip"
         }
       ]
     },

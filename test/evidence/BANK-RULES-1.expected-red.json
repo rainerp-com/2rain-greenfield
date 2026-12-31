@@ -33,6 +33,11 @@
           "file": "test/postgres/row-make-walls.test.ts",
           "name": "a row is booked once, and asked for once",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "another company and a type that is not theirs to read tell nothing",
+          "expected": "deep-equal"
         }
       ]
     },

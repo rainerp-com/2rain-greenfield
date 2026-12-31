@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/bulk-jobs.test.ts",
           "name": "only what this person sees, in this company",
-          "expected": "another company"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -145,6 +145,16 @@
           "file": "test/postgres/bulk-rest.test.ts",
           "name": "the two ways on, by the buttons of the list",
           "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "a job of somebody who left the company waits, and its days run",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "one by one: in the order of the day that it is booked by",
+          "expected": "openItem.unavailable"
         }
       ]
     },
@@ -181,6 +191,11 @@
           "file": "test/postgres/bulk-rest.test.ts",
           "name": "an owner sees what runs, without a value, and stops it",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "a job of somebody who left the company waits, and its days run",
+          "expected": "deep-equal"
         }
       ]
     },
