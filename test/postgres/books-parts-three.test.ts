@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 130 s)
+// postgres-suite: postgres-362 (estimate 88 s)
 /**
  * BOOKS-PARTS-1 on PostgreSQL, as the owner says it is done: one company adds
  * the bank alone, one the assets alone, one nothing. Each sees its own part on

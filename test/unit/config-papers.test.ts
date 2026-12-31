@@ -471,23 +471,33 @@ test('a billed line, held in every stage the job can reach, is known; in fewer i
 });
 
 test('a billed line, a planted fault: an action writes what is frozen, where its button is gone', () => {
-  const design = changed(
-    (one) => {
-      const close = (one.stateMachines as Row[])
-        .flatMap(({ transitions }) => transitions as Row[])
-        .find(({ transitionId }) =>
-          String(transitionId).endsWith('custom_wick_jobs_close'),
-        )!;
-      close.argumentFields = [
-        {
-          ...{ kind: 'fieldReference', schemaVersion: 'v6' },
-          targetId: field('wick_jobs_their_number'),
-        },
-      ];
-    },
-    papersDesign(jobsWith(['open', 'done'], ['open', 'done', 'closed'])),
-  );
-  assert.match(says(design, SOLD, issued), /writes a value that/u);
+  const frozen = field('wick_jobs_their_number');
+  // It asks for the value, or a step of it writes one.
+  for (const [by, more] of [
+    [
+      'argumentFields',
+      { kind: 'fieldReference', schemaVersion: 'v6', targetId: frozen },
+    ],
+    [
+      'linkedSteps',
+      {
+        setField: { fieldId: frozen, value: { source: 'literal', value: '7' } },
+      },
+    ],
+  ] as const) {
+    const design = changed(
+      (one) => {
+        const close = (one.stateMachines as Row[])
+          .flatMap(({ transitions }) => transitions as Row[])
+          .find(({ transitionId }) =>
+            String(transitionId).endsWith('custom_wick_jobs_close'),
+          )!;
+        close[by] = [more];
+      },
+      papersDesign(jobsWith(['open', 'done'], ['open', 'done', 'closed'])),
+    );
+    assert.match(says(design, SOLD, issued), /writes a value that/u, by);
+  }
 });
 
 test('goods at a cost: whoever takes them in reads the movements of stock, and all that says a cost', () => {
@@ -526,9 +536,12 @@ test('goods at a cost: whoever takes them in reads the movements of stock, and a
   );
 });
 
+/** These settings, and nothing said of this one. */
+const unsaidOf = (settings: Readonly<Record<string, string>>, one: string) =>
+  Object.fromEntries(Object.entries(settings).filter(([key]) => key !== one));
 test('lot and serial numbers: asked of the company where a line has a box for one', () => {
   const [company] = stock(STOCK_OUTSIDE).companies!;
-  const { [NUMBERS_SETTING]: _, ...settings } = company!.settings!;
+  const settings = unsaidOf(company!.settings!, NUMBERS_SETTING);
   const unsaid = { companies: [{ ...company!, settings }] };
   assert.match(says(goods, unsaid, RECEIVE), /Track lots and serial numbers/u);
   assert.doesNotMatch(
@@ -606,7 +619,7 @@ test('a limit beside a check or a program of the company is “not known”; bes
 test('another currency: every act that books, or uses what was booked, is “not known” by that name', () => {
   const [company] = ALL.companies!;
   for (const said of ['yes', undefined]) {
-    const { [CURRENCY_SETTING]: _, ...rest } = company!.settings!;
+    const rest = unsaidOf(company!.settings!, CURRENCY_SETTING);
     const input = {
       companies: [
         {

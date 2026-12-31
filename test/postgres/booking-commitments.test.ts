@@ -1,4 +1,4 @@
-// postgres-suite: postgres-174 (estimate 30 s)
+// postgres-suite: postgres-174 (estimate 40 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -1429,6 +1429,24 @@ test('booking commitment writer', async (t) => {
            output_protocol_version,content_hash,compiler_attestation_digest,gen_random_uuid(),created_by
           FROM platform.tenant_releases WHERE release_id=$1`,
             [release, alternate],
+          );
+          // The same design: a hold is under way, and a design that could not end
+          // it would not go live (UPGRADE-REPAIR-1).
+          for (const links of [
+            'tenant_release_artifact_links',
+            'tenant_release_projection_links',
+            'tenant_release_chunk_links',
+          ])
+            await admin.query(
+              `INSERT INTO platform.${links}
+               SELECT copy.* FROM platform.${links} was,
+                 jsonb_populate_record(was, jsonb_build_object('release_id',$2::uuid)) copy
+                WHERE was.release_id=$1`,
+              [release, alternate],
+            );
+          await admin.query(
+            "SELECT set_config('north_star.operation_reader',$1,false)",
+            [String(BOOKING_RESOURCE_BLOCK_OPERATION_READER)],
           );
           const activate = (target: string) =>
             admin.query(

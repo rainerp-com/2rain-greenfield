@@ -9,6 +9,10 @@
       "types": "./src/file-table.d.mts",
       "default": "./src/file-table.mjs"
     },
+    "./file-text": {
+      "types": "./src/file-text.d.mts",
+      "default": "./src/file-text.mjs"
+    },
     "./file-words": {
       "types": "./src/file-words.d.mts",
       "default": "./src/file-words.mjs"

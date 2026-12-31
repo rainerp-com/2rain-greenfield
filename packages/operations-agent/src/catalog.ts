@@ -385,7 +385,9 @@ export const warnsBeforeMove = (
       (c) =>
         c.otherwise === 'warn' ||
         // SELL-HOME-1: who has it is said before the yes, a refusal too.
-        (c.kind === 'notBooked' && c.nobodyHas === true),
+        (c.kind === 'notBooked' && c.nobodyHas === true) ||
+        // OUTSIDE-1-A4: and words that only a person on the page agrees to.
+        c.kind === 'wordsAgreed',
     ) === true);
 
 /** Plain words for what an operation does, from its compiled effect. */

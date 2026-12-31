@@ -1,4 +1,4 @@
-// postgres-suite: postgres-888 (estimate 420 s)
+// postgres-suite: postgres-861 (estimate 420 s)
 /**
  * CHAT-BLOCK-1, slice 5, in Chromium: a company arranges the panel at the
  * right, on a type and with an engine that no line of the program names
@@ -343,6 +343,12 @@ test(
                 });
               await hers.waitForLoadState('load', { timeout: 180_000 });
             }
+            // The page before it counts as loaded too: the next person looks
+            // only once this one says that it is live.
+            await hers
+              .getByText('The change is live')
+              .first()
+              .waitFor({ timeout: 180_000 });
           };
           const formOf = async (label: RegExp) => {
             await hers.goto(`${app.baseUrl}/?customize`);

@@ -6,8 +6,8 @@
       "name": "apa-written-value",
       "claim": "No writer of a stored value changes an amount while its approval stands: page, assistant, import, system (money, permission).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  requireMutation(result.rowCount);\n  await amountKept();\n  await requireOwnCode(client, scope, entity, input.recordId);\n}\n\n/**\n * LINK-SET-LATER S1 refusals",
-      "replacement": "  requireMutation(result.rowCount);\n  void amountKept;\n  await requireOwnCode(client, scope, entity, input.recordId);\n}\n\n/**\n * LINK-SET-LATER S1 refusals",
+      "original": "  requireMutation(result.rowCount);\n  await amountKept();\n  await requireOwnCode(client, scope, entity, input.recordId);\n  // RECORD-TREE-1: a link that starts by itself",
+      "replacement": "  requireMutation(result.rowCount);\n  void amountKept;\n  await requireOwnCode(client, scope, entity, input.recordId);\n  // RECORD-TREE-1: a link that starts by itself",
       "test": {
         "files": ["test/postgres/approved-amount.test.ts"]
       },

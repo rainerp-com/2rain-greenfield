@@ -94,6 +94,16 @@ export function detectSpreadsheet(bytes, declaredType, fileName) {
 }
 
 /**
+ * What an Office package holds, told from the names of its parts, which stand
+ * in the clear in the directory at its end. Says nothing about its safety.
+ */
+export function packageKind(bytes) {
+  const end = bytes.subarray(Math.max(0, bytes.length - 4 * 1024 * 1024));
+  if (end.includes('word/document')) return 'word';
+  return end.includes('xl/workbook') ? 'excel' : null;
+}
+
+/**
  * Parses a spreadsheet into its tables. `format` is detectSpreadsheet's
  * answer. Throws FileTableRefusal for every refused file.
  */
@@ -537,10 +547,11 @@ const localName = (name) => {
 };
 
 /**
- * Calls `onOpen(name, attrs, selfClosing)`, `onClose(name)` and
- * `onText(text)` for one XML part.
+ * Calls `onOpen(name, attrs, selfClosing, raw)`, `onClose(name)` and
+ * `onText(text)` for one XML part. Names come without their prefix; `raw` has
+ * the tag and each attribute as written, for who must tell two apart.
  */
-function walkXml(xml, onOpen, onClose, onText) {
+export function walkXml(xml, onOpen, onClose, onText) {
   let i = 0;
   const n = xml.length;
   while (i < n) {
@@ -584,16 +595,22 @@ function walkXml(xml, onOpen, onClose, onText) {
       const selfClosing = xml[end - 1] === '/';
       const body = xml.slice(lt + 1, selfClosing ? end - 1 : end);
       const space = body.search(/\s/u);
-      const name = localName(space < 0 ? body : body.slice(0, space));
+      const tag = space < 0 ? body : body.slice(0, space);
+      const name = localName(tag);
       const attrs = {};
+      const written = [];
       if (space >= 0) {
         const pattern = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu;
         const rest = body.slice(space);
         let m;
-        while ((m = pattern.exec(rest)) !== null)
-          attrs[localName(m[1])] = decodeEntities(m[2] ?? m[3] ?? '');
+        while ((m = pattern.exec(rest)) !== null) {
+          const value = decodeEntities(m[2] ?? m[3] ?? '');
+          written.push([m[1], value]);
+          // A name for a namespace is no attribute: xmlns:Type is not Type.
+          if (!m[1].startsWith('xmlns:')) attrs[localName(m[1])] = value;
+        }
       }
-      onOpen(name, attrs, selfClosing);
+      onOpen(name, attrs, selfClosing, { tag, attributes: written });
       if (selfClosing) onClose(name);
       i = end + 1;
     }
@@ -616,7 +633,7 @@ function tagEnd(xml, start) {
 // ZIP: the central directory is read and checked before anything is unpacked
 // ---------------------------------------------------------------------------
 
-function zipDirectory(buffer, limits) {
+export function zipDirectory(buffer, limits) {
   let eocd = -1;
   for (
     let i = buffer.length - 22;
@@ -667,6 +684,12 @@ function zipDirectory(buffer, limits) {
       damaged(`it uses ZIP compression method ${String(method)}`);
     unpacked += uncompressed;
     if (unpacked > limits.unpackedBytes) tooLargeUnpacked(limits);
+    if (
+      limits.ratio &&
+      uncompressed > 1024 * 1024 &&
+      uncompressed > compressed * limits.ratio
+    )
+      tooLargeUnpacked(limits);
     if (entries.has(name)) damaged('it holds the same part twice');
     entries.set(name, { name, method, crc, compressed, uncompressed, local });
   }
@@ -687,8 +710,8 @@ function tooLargeUnpacked(limits) {
   );
 }
 
-/** One part's text, inflated with a hard cap at its declared size. */
-function zipText(zip, name) {
+/** One part's bytes, inflated with a hard cap at its declared size. */
+export function zipBytes(zip, name) {
   const entry = zip.entries.get(name);
   if (!entry) return null;
   const { buffer } = zip;
@@ -720,6 +743,13 @@ function zipText(zip, name) {
     }
   if (out.length !== entry.uncompressed || crc32(out) !== entry.crc)
     damaged('a ZIP part fails its checksum');
+  return out;
+}
+
+/** One part's text, unpacked as zipBytes does. */
+export function zipText(zip, name) {
+  const out = zipBytes(zip, name);
+  if (out === null) return null;
   if (out[0] === 0xff && out[1] === 0xfe)
     refuse(
       'encoding',
@@ -761,7 +791,7 @@ function refuseMacros() {
 
 const REL_OFFICE = /\/officeDocument$/u;
 
-function relationships(zip, part) {
+export function relationships(zip, part) {
   const slash = part.lastIndexOf('/');
   const relsName = `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
   const xml = zipText(zip, relsName);

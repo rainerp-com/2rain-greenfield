@@ -277,6 +277,15 @@ import type {
 import { changeWords, type RecordChangesGateway } from './record-changes.js';
 import { type DuePageGateway } from './due-again.js';
 import {
+  WORDS_READ,
+  wordsReadOf,
+} from '../../../packages/canonical-model/src/words-agreed.js';
+import {
+  isWordsTick,
+  wordsStillToRead,
+  wordsTicked,
+} from './words-agreed-page.js';
+import {
   BILLED_REST,
   BILLED_STANDS,
   REST_REASON_LENGTH,
@@ -301,6 +310,15 @@ import {
   type BoundOutsideLinks,
   type BoundOutsideView,
 } from '../../../packages/canonical-model/src/outside-binding.js';
+import { boundOutsideForms } from '../../../packages/canonical-model/src/outside-form.js';
+import {
+  copiesFromFields,
+  releaseDesign,
+} from '../../../packages/canonical-model/src/design-writes.js';
+import {
+  declaresErasings,
+  erasingsOf,
+} from '../../../packages/canonical-model/src/erasing.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
   formerCostsShown,
@@ -313,10 +331,29 @@ import {
   type OutsideRecordPart,
 } from '../../../packages/canonical-model/src/outside-view.js';
 import {
+  ERASING_LIST,
+  ERASING_PARAMETER,
+  ERASING_RECORD,
+  ERASING_TITLE,
+  erasingBrakes,
+  erasingClock,
+  erasingHref,
+  erasingListBody,
+  erasingRecordBody,
+  erasingRefused,
+  erasingRuleBody,
+  erasingToldBody,
+  type ErasingGateway,
+  type ErasingNews,
+  type ErasingPress,
+  type ErasingRuleShown,
+} from './erasing-page.js';
+import {
   outsideDoorWords,
   type OutsideDoorPress,
   type OutsideDoorsGateway,
 } from './outside-door.js';
+import { outsideFormPreview } from './outside-form-parts.js';
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
@@ -541,6 +578,7 @@ import {
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
+import { foundByName } from '../../../packages/runtime/src/other-names.js';
 import { partnersOf } from '../../../packages/runtime/src/partner-codes.js';
 import {
   everyPageButtons,
@@ -692,7 +730,6 @@ import {
   renderCompositionPrintDocument,
   renderArrivingLots,
   renderDailyStockPage,
-  renderStockNumberTrace,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -722,8 +759,10 @@ import {
 } from './surface-composition.js';
 import {
   bookingRefusal,
+  bookingVerb,
   refusalCode,
 } from '../../../packages/runtime/src/refusal-sentences.js';
+import { datesFollow } from '../../../packages/runtime/src/booking-dates-follow.js';
 import {
   workspaceEligible,
   workspaceGet,
@@ -1013,6 +1052,7 @@ import {
 } from './move-questions.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
+  dateTimeWriteAt,
   offsetLabel,
   resolveTypedEntry,
 } from '../../../packages/canonical-model/src/date-time-field.js';
@@ -1021,7 +1061,7 @@ import {
   ExactOwnerUsage as exactOwnerUsage,
   ExactResourceOffers,
   type SavedBooking,
-  ExactSetChangeInput,
+  exactSetInput,
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
@@ -1032,7 +1072,6 @@ import {
   pageLook,
 } from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
-import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
   ARRIVAL_DAY,
   dailyStockPage,
@@ -1910,7 +1949,10 @@ export interface SurfaceRuntimeGateways {
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
@@ -1976,7 +2018,10 @@ export interface SurfaceRuntimeGateways {
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
@@ -2032,11 +2077,15 @@ export interface SurfaceRuntimeGateways {
   readonly outsideRecords?: OutsideRecordsPageGateway;
   /** OUTSIDE-1: whether those pages are open to people outside. */
   readonly outsideDoors?: OutsideDoorsGateway;
+  /** and, E, how long what stands on a record is kept. */
+  readonly erasing?: ErasingGateway;
   readonly heldRoles?: HeldRolesPageGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
   readonly ownResult?: MyResultPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
+  /** RECORD-TREE-4: what stood in a record, where it stood, and when. */
+  readonly recordStays?: unknown;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
   /** CLOSE-LIST-1: what a press waits for. */
@@ -2337,6 +2386,10 @@ export function pageForEngines(
 ): EngineRecordAt['page'] {
   const { surfaces } = readCompiledSurfaceManifest(view);
   return {
+    companies: async () =>
+      (await openAccountsCompanies(view, gateways.queryGateway)).map(
+        ({ recordId, label }) => ({ companyId: recordId, label }),
+      ),
     typeLabel: (entityId) => resourceLabel(view, entityId),
     value: displayFieldValue,
     nameOf: (entityId, recordId, company) =>
@@ -2436,9 +2489,12 @@ async function readKnownParts(
         beside: {
           timeEntries: composition?.timeEntries,
           timeWithheld: composition?.timeWithheld,
+          payRates: composition?.payRates,
           clocked: composition?.clocked,
           bookings: composition?.bookings,
           returnCredits: composition?.returnCredits,
+          lines: composition?.children,
+          selections: composition?.selections,
           queryId: surface.dataSourceQueryId,
         },
         placed: sourcesOf(placed),
@@ -4697,6 +4753,29 @@ async function renderSurfaceRuntimeWithDataInContext(
             keptHeld: new Map([...held].map(([id, { short }]) => [id, short])),
           };
       }
+      // OTHER-NAMES-1: a record that was found by another name says by which.
+      if (
+        ofRecords &&
+        data.status === 'READY' &&
+        data.records.length &&
+        data.result?.listCoverage?.search.trim()
+      ) {
+        const alsoCalled = await foundByName(
+          { view, company: compositionScope, queries: gateways.queryGateway },
+          binding.query.sourceEntityId,
+          data.result.listCoverage.search,
+          data.records.map(({ recordId, values, displayValues }) => ({
+            recordId,
+            texts: [
+              ...Object.values(values),
+              ...Object.values(displayValues ?? {}),
+            ],
+          })),
+        )
+          // The list itself still shows.
+          .catch(() => null);
+        if (alsoCalled?.size) data = { ...data, alsoCalled };
+      }
       if (
         ofRecords &&
         data.status === 'READY' &&
@@ -4773,21 +4852,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       }
       if (
         data.status === 'READY' &&
-        data.records[0] &&
-        selection.selected.surfaceRole === 'record' &&
-        gateways.stockNumbers?.heldFor &&
-        compositionScope &&
-        !url.searchParams.has('print')
-      ) {
-        const { recordId, entityId } = data.records[0];
-        const held = await gateways.stockNumbers
-          .heldFor(view as never, compositionScope, entityId, [recordId])
-          .catch(() => null);
-        const note = held?.get(recordId)?.long;
-        if (note) data = { ...data, recordNote: note };
-      }
-      if (
-        data.status === 'READY' &&
         selection.selected.composition &&
         data.records[0]
       ) {
@@ -4802,118 +4866,6 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
-        if (
-          gateways.stockTracking &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const note = await gateways.stockTracking
-            .itemNote(view, data.records[0]!)
-            .catch(() => null);
-          if (note) data = { ...data, recordNote: note };
-          // Part C: where a number of this item went, for a followed item.
-          const itemRecord = data.records[0]!;
-          if (
-            note &&
-            Object.entries(itemRecord.values).some(
-              ([field, value]) =>
-                field.endsWith(':field.item_tracking') &&
-                /:option\.item_tracking_(?:batch|unit)$/u.test(String(value)),
-            )
-          )
-            data = {
-              ...data,
-              recordNoteHref: stockNumberHref(itemRecord.recordId),
-            };
-          // SHOP-STOCK-1: only where it leads somewhere for this reader; a
-          // serial number has no date.
-          const daily =
-            note &&
-            Object.entries(itemRecord.values).some(
-              ([field, value]) =>
-                field.endsWith(':field.item_tracking') &&
-                String(value).endsWith(':option.item_tracking_batch'),
-            )
-              ? await gateways.dailyStock
-                  ?.shown(view as never)
-                  .catch(() => undefined)
-              : undefined;
-          const dates = daily?.added.find(
-            (one) =>
-              one.item === itemRecord.recordId &&
-              (!compositionScope || one.company === compositionScope),
-          );
-          if (daily?.lotExpiry && (daily.owner || dates))
-            data = {
-              ...data,
-              recordNoteExpiry: lotExpiryHref(
-                dates?.company ?? compositionScope,
-                itemRecord.recordId,
-              ),
-            };
-        }
-        if (
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const page = data.records[0]!;
-          const accountsAsked = await gateways.operationGateway
-            .lineAccountsToChoose(view, page, compositionScope)
-            .catch(() => null);
-          if (accountsAsked) data = { ...data, accountsAsked };
-        }
-        if (
-          reads &&
-          gateways.chargeSources &&
-          compositionScope &&
-          data.status === 'READY' &&
-          data.composition &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const page = data.composition;
-          const listed = page.children.filter(
-            (child) =>
-              child.status === 'ready' &&
-              !child.namesWithheld &&
-              child.definition.parent?.ownership === 'parentScopedChild' &&
-              child.definition.parent.value.source === 'record' &&
-              child.definition.columns.filter((column) => column.reference)
-                .length >= 2 &&
-              child.rows.length > 0,
-          );
-          // The first lines, by their usual ID or the first shown; the read
-          // itself decides whether they are the ones a price is compared of.
-          const lines =
-            listed.find(
-              (child) =>
-                child.rows[0]!.record.entityId ===
-                page.record.entityId + '_lines',
-            ) ?? listed[0];
-          const choices = lines
-            ? url.searchParams.getAll('select:' + lines.definition.datasetId)
-            : [];
-          const row =
-            lines &&
-            (choices.length === 1
-              ? page.selections[lines.definition.datasetId]
-              : choices.length === 0 && lines.rows.length === 1
-                ? lines.rows[0]!.record
-                : undefined);
-          if (row && lines) {
-            const sources = await gateways
-              .chargeSources(
-                view,
-                compositionScope,
-                page.record,
-                row,
-                lines.rows.map(({ record }) => record),
-              )
-              .catch(() => null);
-            if (sources) data = { ...data, chargeSources: sources };
-          }
-        }
         if (
           url.searchParams.get('print') === 'document' &&
           selection.selected.composition.presentation?.print &&
@@ -4980,19 +4932,9 @@ async function renderSurfaceRuntimeWithDataInContext(
           legalEntitySelection[0] ??
           entry?.selected ??
           workspaceContext?.selectedRecordId;
-        const waitingFor =
-          compositionScope ??
-          (legalEntitySelection.length <= 1 ? company : undefined);
-        const journalReversal =
-          waitingFor && !url.searchParams.has('print')
-            ? await gateways.journalReversals
-                ?.ofJournal(view, waitingFor, data.records[0])
-                .catch(() => null)
-            : undefined;
         if (company)
           data = {
             ...data,
-            ...(journalReversal && { journalReversal }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(
@@ -5251,6 +5193,16 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         selection.selected.surfaceRole === 'form' &&
+        view.projections.documents &&
+        gateways.documents?.takesMoreFiles
+      )
+        data = {
+          ...data,
+          documentsMore: await gateways.documents.takesMoreFiles(view),
+        };
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'form' &&
         gateways.documents &&
         data.records[0] &&
         !data.records[0].archived
@@ -5335,6 +5287,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 companyId: legalEntitySelection[0] ?? null,
               },
               gateways.documents.scannerLabel,
+              (await gateways.documents.takesMoreFiles?.(view)) ?? true,
             ),
         };
       }
@@ -11987,6 +11940,13 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         heldWarning,
         stillToComeFields,
+        (operationId) =>
+          gateways.operationGateway.previewWords(
+            view,
+            operationId,
+            submission.recordId ?? '',
+            context.company,
+          ),
         ruleWorth,
       );
       if ('html' in task)
@@ -12821,6 +12781,36 @@ async function submitSurfaceRuntimeIntentInContext(
         };
     }
   }
+  /** OUTSIDE-1-A4: the words this action still asks a person to agree to, on a
+   * page of their own before the yes; null once each of them was ticked. */
+  let wordsYes: readonly string[] = operation.transition
+    ? wordsTicked(submission)
+    : [];
+  const wordsBefore = async (): Promise<SurfaceRuntimeResponse | null> => {
+    // A board shows no words and takes no yes to them: `boardTask` says where.
+    if (!operation.transition || boardOperation) return null;
+    const still = wordsStillToRead(
+      await gateways.operationGateway.previewWords(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0] ?? null,
+      ),
+      wordsYes,
+    );
+    return (
+      still && {
+        statusCode: 200,
+        html: standalonePage(
+          operation.label,
+          wordsQuestion(operation.label, submission, requestUrl, still),
+        ),
+      }
+    );
+  };
   /** RECORD-FOLLOWS-1: what the confirmation will do to records that follow,
    * read with everything else; the words of a refusal; or null. */
   const followsBefore = async (
@@ -12850,6 +12840,8 @@ async function submitSurfaceRuntimeIntentInContext(
     /** When its units really left or came back: already read, or as typed. */
     stated?: StatedMoment,
   ) => {
+    const words = await wordsBefore();
+    if (words) return words;
     const company = legalEntitySelectionForSurface(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
@@ -12891,6 +12883,7 @@ async function submitSurfaceRuntimeIntentInContext(
         drafts.describe,
         at,
         restYes,
+        wordsYes,
       );
     try {
       let prepared = await reviewAt(stated);
@@ -13699,6 +13692,7 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
     restYes = billedRestYes(input[BILLED_REST]) ?? undefined;
+    wordsYes = wordsReadOf(input[WORDS_READ]);
     // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
     // was reviewed only when that is what the page still says.
     const asked = linked && unreviewedTime(submission, input.linkedSteps);
@@ -14013,6 +14007,10 @@ async function submitSurfaceRuntimeIntentInContext(
       due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
     };
   }
+  // OUTSIDE-1-A4: also at the yes itself: words that changed since they were
+  // read are shown again, and nothing is agreed to.
+  const words = await wordsBefore();
+  if (words) return words;
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -14046,7 +14044,8 @@ async function submitSurfaceRuntimeIntentInContext(
         warned = await heldWarning(operation.operationId, [], given);
         credit = await figures();
       }
-      if (credit) {
+      // Figures this page does not show get no yes: the press asks for them.
+      if (credit && (!credit.sentence || warned?.includes(credit.sentence))) {
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }
@@ -14793,6 +14792,8 @@ async function submitSurfaceRuntimeIntentInContext(
         gateways.documents &&
         !result.readBack.archived && {
           documentsUploads: gateways.documents.scannerLabel !== null,
+          documentsMore:
+            (await gateways.documents.takesMoreFiles?.(view)) ?? true,
         }),
     },
     feedback,
@@ -15401,6 +15402,9 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
+      : '') +
+    (data.status === 'READY' && selected.surfaceRole === 'record'
+      ? doNotErase(view, selected, data.records[0]?.recordId)
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${data.status === 'READY' && data.unchecked ? `<p role="note" data-unchecked>${escapeHtml(data.unchecked)}</p>` : ''}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}"${labelsMark(selected.surfaceRole === 'form' ? findRelatedSurface(view, selected, surfaces, 'record') : selected)}>
@@ -15457,6 +15461,24 @@ function renderSelectedSurface(
     ),
     statusCode,
   });
+}
+
+/** OUTSIDE-1, E: the way to "Do not erase" on every record of a type that a rule
+ * of the design names, for who may press it somewhere; its page asks again. */
+function doNotErase(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: string | undefined,
+): string {
+  const entity = surfaceSourceEntityId(view, surface);
+  return record !== undefined &&
+    entity &&
+    loadedShellMenus.get(view)?.erasing &&
+    erasingsOf(view.projections.surface.payload).some(
+      ({ entityId }) => entityId === entity,
+    )
+    ? `<p><a class="secondary-action" data-erasing-hold href="${escapeHtml(erasingHref(ERASING_RECORD, { entity, record }))}">Do not erase</a></p>`
+    : '';
 }
 
 /** A link's name, as a list's column or a form's field shows it. */
@@ -16741,6 +16763,10 @@ function operationInput(
         typeof submission[FIGURES_SEEN] === 'string' &&
         submission[FIGURES_SEEN]
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
+          : {}),
+        // OUTSIDE-1-A4: the words that were ticked, by their digests.
+        ...(operation.transition && wordsTicked(submission).length
+          ? { [WORDS_READ]: wordsTicked(submission) }
           : {}),
         // CURRENCY-1: and what a posting rule books at home, as the page said it.
         ...(operation.transition && submission[RULE_WORTH_SEEN]
@@ -22290,12 +22316,20 @@ export async function renderOutsidePreview(
   const views = boundOutsideViews(payload);
   const pages = outsidePagesOf(payload);
   const alone = views.find(({ viewId }) => viewId === asked);
+  // OUTSIDE-1-C6: a form stands alone too, before a page shows it.
+  const forms = boundOutsideForms(payload);
+  const form = forms.find(({ formId }) => formId === asked);
   const page =
     pages.find(({ pageId }) => pageId === asked) ??
     (alone && {
       title: alone.title,
       audience: alone.audience.kind,
       parts: [{ kind: 'records', viewId: alone.viewId, as: 'cards' } as const],
+    }) ??
+    (form && {
+      title: form.title,
+      audience: 'everyone' as const,
+      parts: [{ kind: 'form', formId: form.formId } as const],
     });
   const { outsideRecords, queryGateway } = gateways;
   const companies = await openAccountsCompanies(view, queryGateway);
@@ -22723,6 +22757,11 @@ export async function renderOutsidePreview(
         shown.push({ kind: 'page', title: to.title, href: href(to.pageId) });
       continue;
     }
+    if ('formId' in part) {
+      const one = forms.find(({ formId }) => formId === part.formId);
+      if (one) shown.push(outsideFormPreview(one, part.kind));
+      continue;
+    }
     const one = views.find(({ viewId }) => viewId === part.viewId);
     if (!one) continue;
     let answer = read.get(one.viewId);
@@ -22878,6 +22917,354 @@ export async function renderOutsidePreview(
     ),
     statusCode: 200,
   });
+}
+/** OUTSIDE-1, E: what each record is called and where it opens, for the person
+ * who looks. One they may not read is not in it, whatever a list said of it. */
+async function erasingNames(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { queryGateway }: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  entityId: string,
+  records: readonly { readonly id: string; readonly company: string | null }[],
+  wanted: number,
+  /** Told of each record that was asked for, before the time was over. */
+  asked: Set<string> = new Set(),
+): Promise<ReadonlyMap<string, { name: string; href: string | null }>> {
+  const queryId = `${entityId.replace(':entity.', ':query.')}_get`;
+  const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+  const field = displayFieldOf(view, entityId);
+  const page = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) =>
+      one.lifecycle === 'active' &&
+      one.surfaceRole === 'record' &&
+      surfaceSourceEntityId(view, one) === entityId,
+  );
+  const named = new Map<string, { name: string; href: string | null }>();
+  if (definition?.queryType !== 'get') {
+    for (const { id } of records) asked.add(id);
+    return named;
+  }
+  const scope = definition.legalEntityScope;
+  const end = performance.now() + OUTSIDE_READ_MS;
+  // A few at a time, in their order, until the page has what it shows.
+  for (
+    let at = 0;
+    at < records.length && named.size < wanted && performance.now() < end;
+    at += 5
+  )
+    await Promise.all(
+      records.slice(at, at + 5).map(async ({ id, company }) => {
+        asked.add(id);
+        const read = await queryGateway
+          .invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              recordId: id,
+              includeArchived: true,
+              ...(scope && { [scope.operand.parameterId]: company }),
+            },
+          })
+          .catch((error: unknown) => {
+            if (error instanceof SemanticQueryPolicyDeniedError) return null;
+            throw error;
+          });
+        const row = read?.outcome === 'exact' ? read.records[0] : undefined;
+        if (!row) return;
+        const said = field && (row.displayValues?.[field] ?? row.values[field]);
+        named.set(id, {
+          name:
+            typeof said === 'string' && said.trim() ? said : 'Without a name',
+          href: page
+            ? surfaceHref(page, id, false, {
+                view,
+                legalEntitySelection: company ? [company] : [],
+              })
+            : null,
+        });
+      }),
+    );
+  return named;
+}
+const UUID_SHAPE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+const NIGHTS_GO_ON =
+  'The nights go on. Every record stands its seven days anew.';
+/** A record whose type is in no design any more has no name that can be read. */
+const goneRecord = (id: string) => `Record ${id}`;
+/** How many rows of the list are read for one page. */
+const ERASING_ROWS = 100;
+
+/**
+ * OUTSIDE-1, E: the page of one rule, the list of what is due, or one record
+ * that somebody holds. Who may see or press what is asked in SQL each time, and
+ * a record is named only for a person who may open it.
+ */
+export async function renderErasing(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  press?: ErasingPress,
+  submission: Readonly<Record<string, string>> = {},
+): Promise<SurfaceRuntimeResponse> {
+  const none = () =>
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const { erasing } = gateways;
+  const { payload } = view.projections.surface;
+  if (!erasing) return none();
+  const asked = url.searchParams.get(ERASING_PARAMETER) ?? '';
+  const at = view as never;
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const companyName = (id: string | null) =>
+    id === null
+      ? 'All companies'
+      : (companies.find(({ recordId }) => recordId === id)?.label ??
+        'Another company');
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const answer = async (body: string, title = ERASING_TITLE) => {
+    await loadShellMenu(view, gateways);
+    return Object.freeze({
+      html: shellDocument(
+        view,
+        selection.surfaces,
+        selection.navigation,
+        null,
+        body,
+        null,
+        false,
+        null,
+        title,
+      ),
+      statusCode: 200,
+    });
+  };
+  const reason = submission.reason ?? '';
+  if (asked === ERASING_RECORD) {
+    const entity = url.searchParams.get('entity') ?? '';
+    const record = url.searchParams.get('record') ?? '';
+    if (!UUID_SHAPE.test(record)) return none();
+    const refusal =
+      press === 'hold'
+        ? await erasing.hold(at, entity, record, reason)
+        : press === 'holdOff' && UUID_SHAPE.test(submission.hold ?? '')
+          ? await erasing.holdOff(at, submission.hold!, reason)
+          : undefined;
+    const held = await erasing.ofRecord(at, entity, record);
+    if (!held) return none();
+    // In which company it stands is found by asking as the person who looks. Of a
+    // type that is in no design any more only an owner is told, by its ID.
+    let name = held.gone ? goneRecord(record) : undefined;
+    for (const company of [
+      ...companies.map(({ recordId }) => recordId),
+      null,
+    ]) {
+      if (name !== undefined) break;
+      name = (
+        await erasingNames(view, gateways, entity, [{ id: record, company }], 1)
+      ).get(record)?.name;
+    }
+    if (name === undefined) return none();
+    return answer(
+      erasingRecordBody(
+        { name, entity, id: record },
+        held,
+        refusal === undefined
+          ? null
+          : refusal === null
+            ? press === 'hold'
+              ? 'Nothing of this record goes until this is taken off.'
+              : 'Taken off. The record stands its seven days anew.'
+            : erasingRefused(refusal),
+      ),
+    );
+  }
+  const typeOf = (entityId: string) =>
+    entityLabelOf(view, entityId) ?? 'A type that is gone';
+  const after = url.searchParams.get('after') ?? '';
+  const skip = /^\d{1,7}$/u.test(after) ? Number(after) : 0;
+  const rowsOf = async (rule: string | null, owner: boolean) => {
+    // One more than is shown says whether others follow.
+    const all = await erasing.listed(at, null, rule, {
+      skip,
+      most: ERASING_ROWS + 1,
+    });
+    const rows = all.slice(0, ERASING_ROWS);
+    const names = new Map<string, { name: string; href: string | null }>();
+    const looked = new Set<string>();
+    for (const entity of new Set(rows.map((one) => one.entity))) {
+      const these = rows.filter((row) => row.entity === entity);
+      // Of a type that is in no design any more no page is left to ask.
+      if (owner && entityLabelOf(view, entity) === undefined)
+        for (const { item } of these) {
+          looked.add(item);
+          names.set(item, { name: goneRecord(item), href: null });
+        }
+      else
+        for (const [id, one] of await erasingNames(
+          view,
+          gateways,
+          entity,
+          these.map(({ item, company }) => ({ id: item, company })),
+          ERASING_ROWS,
+          looked,
+        ))
+          names.set(id, one);
+    }
+    // What the time did not reach is not passed over: the next page begins there.
+    const late = rows.findIndex(({ item }) => !looked.has(item));
+    const seen = late === -1 ? rows : rows.slice(0, late);
+    const target = rule ?? ERASING_LIST;
+    return erasingListBody(
+      seen.flatMap((one) => {
+        const named = names.get(one.item);
+        return named
+          ? [
+              {
+                ...one,
+                ...named,
+                type: typeOf(one.entity),
+                companyName: companyName(one.company),
+              },
+            ]
+          : [];
+      }),
+      {
+        next:
+          all.length > seen.length
+            ? erasingHref(target, { after: String(skip + seen.length) })
+            : null,
+        first: skip > 0 ? erasingHref(target) : null,
+      },
+    );
+  };
+  if (asked === ERASING_LIST) {
+    const refusal = press === 'look' ? await erasing.look(at) : undefined;
+    const news = await erasing.news(at);
+    if (!news) return none();
+    const clock = news.brakes.find(({ what }) => what === 'clock');
+    const said =
+      refusal === undefined
+        ? null
+        : refusal === null
+          ? NIGHTS_GO_ON
+          : erasingRefused(refusal);
+    return answer(
+      `<header class="surface-head"><h1>${escapeHtml(ERASING_TITLE)}</h1></header>${said === null ? '' : `<p role="status" data-erasing-said>${escapeHtml(said)}</p>`}${clock ? erasingClock(clock.at ?? '') : ''}${await rowsOf(null, news.owner)}${erasingToldBody(news)}`,
+    );
+  }
+  const rule = erasingsOf(payload).find(({ erasingId }) => erasingId === asked);
+  const before = rule && (await erasing.shown(at, asked));
+  if (!rule || !before) return none();
+  const chosen = before.shared
+    ? []
+    : companies
+        .map(({ recordId }) => recordId)
+        .filter((id) =>
+          press
+            ? submission[`company:${id}`] === 'yes'
+            : companies.length === 1,
+        );
+  const old = Object.keys(submission).flatMap((key) =>
+    key.startsWith('old:') && submission[key] === 'yes' ? [key.slice(4)] : [],
+  );
+  const live = before.rules.find(({ id }) => id === submission.rule);
+  const refusal =
+    press === 'prepare'
+      ? await erasing.prepare(at, asked, chosen, old)
+      : press === 'stop' && live
+        ? await erasing.stop(at, live.id)
+        : press === 'look'
+          ? await erasing.look(at)
+          : press === 'holdType'
+            ? await erasing.hold(at, rule.entityId, null, reason)
+            : press === 'holdOff' &&
+                before.holds.some(({ hold }) => hold === submission.hold)
+              ? await erasing.holdOff(at, submission.hold!, reason)
+              : undefined;
+  const shown = (await erasing.shown(at, asked)) ?? before;
+  const looks = before.shared || chosen.length > 0;
+  const preview =
+    looks && shown.checked && !shown.readBy
+      ? await erasing.preview(at, asked, chosen)
+      : null;
+  const said =
+    typeof preview === 'string'
+      ? erasingRefused(preview)
+      : refusal
+        ? erasingRefused(refusal)
+        : refusal === null
+          ? {
+              prepare:
+                'Written down. Read it on Decisions and confirm with your passkey.',
+              stop: 'Stopped. To start it again it is signed anew.',
+              look: NIGHTS_GO_ON,
+              holdType: 'None of them goes until this is taken off.',
+              holdOff: 'Taken off. Each of them stands its seven days anew.',
+            }[press as 'holdOff' | 'holdType' | 'look' | 'prepare' | 'stop']
+          : press === 'show' && !looks
+            ? 'Tick at least one company.'
+            : null;
+  const seen = preview !== null && typeof preview !== 'string' ? preview : null;
+  const names = seen
+    ? await erasingNames(
+        view,
+        gateways,
+        rule.entityId,
+        seen.records.map(({ record, company }) => ({ id: record, company })),
+        20,
+      )
+    : new Map<string, { name: string; href: string | null }>();
+  return answer(
+    `${erasingRuleBody({
+      rule: ruleOfPage(view, asked),
+      shown,
+      preview: seen,
+      companies: companies.map(({ recordId, label }) => ({
+        id: recordId,
+        name: label,
+      })),
+      chosen,
+      names,
+      copies: filledFrom(
+        view,
+        rule.parts.flatMap((part) => ('fieldId' in part ? [part.fieldId] : [])),
+      ),
+      said,
+    })}${shown.rules.some(({ state }) => state === 'live') ? await rowsOf(asked, true) : ''}${erasingToldBody(await erasing.news(at))}`,
+    rule.title,
+  );
+}
+/** What the rule says, from the design this page is served by. */
+const ruleOfPage = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  erasingId: string,
+): ErasingRuleShown =>
+  (
+    view.projections.surface.payload as unknown as {
+      readonly erasingWords: Readonly<Record<string, ErasingRuleShown>>;
+    }
+  ).erasingWords[erasingId]!;
+const entityLabelOf = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+): string | undefined =>
+  readCompiledSurfaceManifest(view).surfaces.find(
+    (one) =>
+      one.lifecycle === 'active' &&
+      one.surfaceRole === 'list' &&
+      surfaceSourceEntityId(view, one) === entityId,
+  )?.label;
+/** The names of fields elsewhere that the design fills from one of these. */
+function filledFrom(
+  view: RuntimeViewContract.RequestRuntimeView,
+  fieldIds: readonly string[],
+): readonly string[] {
+  const from = new Set(fieldIds);
+  const to = new Set(
+    copiesFromFields(releaseDesign(view.projections as never)).flatMap((one) =>
+      from.has(one.from) && !from.has(one.to) ? [one.by] : [],
+    ),
+  );
+  return [...to].sort();
 }
 /** A program runs for each: a third says where it is. */
 const MOST_DRAWINGS_ON_A_PAGE = 2;
@@ -24851,44 +25238,6 @@ export async function renderDailyStock(
   };
 }
 
-/** LOT-SERIAL-2 part C: the page of one lot or serial number. */
-export async function renderStockNumberPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  asked: { readonly number: string; readonly itemId: string | null },
-): Promise<SurfaceRuntimeResponse> {
-  await loadShellMenu(view, gateways);
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const companies = new Map(
-    asked.number
-      ? (await loadStaffNames(view, gateways, 'company', '')).rows.map(
-          (row) => [row.id, row.name] as const,
-        )
-      : [],
-  );
-  const trace =
-    asked.number && gateways.stockNumbers?.trace
-      ? await gateways.stockNumbers
-          .trace(view as never, { ...asked, companies: [...companies.keys()] })
-          .catch(() => null)
-      : null;
-  return {
-    statusCode: 200,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<h1>${escapeHtml(STOCK_NUMBER_TITLE)}</h1>${renderStockNumberTrace(asked, companies, trace, (record, company) => recordPageHref(view, selection.surfaces, record, company))}`,
-      null,
-      false,
-      null,
-      STOCK_NUMBER_TITLE,
-    ),
-  };
-}
-
 /**
  * SPEED-1 (fix read 3): a task's Confirm or retry stopped by a policy change
  * after some of its steps may have committed. Nothing of the record is shown
@@ -25096,12 +25445,12 @@ function shellDocument(
           ${renderShellSearch(view, surfaces, launcher, workspaceContext)}${renderShellCalls(view, surfaces, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}${loadedShellMenus.get(view)?.erasing ? `<a href="${escapeHtml(erasingHref(ERASING_LIST))}">${ERASING_TITLE}</a>` : ''}
           <fieldset class="theme-choice" data-theme-choice hidden><legend>Light or dark</legend><button type="button" value="">Standard</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></fieldset>
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
-        ${surfaceContent(body)}
+        ${surfaceContent(erasingBrakes(loadedShellMenus.get(view)?.erasing) + body)}
       </div>
     </div>
     ${scanParts(workspaceContext?.selectedRecordId ?? '')}${everyPage(view.projections.surface.payload)}
@@ -25873,6 +26222,9 @@ interface ShellMenu {
   readonly listsAreMade: boolean;
   /** PAGES-1: the company's own pages this person finds in the menu. */
   readonly ownPages: readonly OwnPage[];
+  /** OUTSIDE-1, E: the brakes an owner reads on every page; and that there is a
+   * list for this person. */
+  readonly erasing: ErasingNews | null;
 }
 const loadedShellMenus = new WeakMap<object, ShellMenu>();
 /**
@@ -25886,6 +26238,7 @@ export async function loadShellMenu(
   gateways: Pick<
     SurfaceRuntimeGateways,
     | 'dailyStock'
+    | 'erasing'
     | 'heldRoles'
     | 'listsAreMade'
     | 'ownResult'
@@ -25924,6 +26277,11 @@ export async function loadShellMenu(
     ...(dailyStock && { dailyStock }),
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),
+    // Asked only where the design has such a rule.
+    erasing: declaresErasings(view.projections.surface.payload)
+      ? ((await gateways.erasing?.news(view as never).catch(() => null)) ??
+        null)
+      : null,
   });
   await loadSidePanel(view, gateways);
 }
@@ -26617,6 +26975,9 @@ const typedRestOf = (submission: SurfaceRuntimeSubmission) =>
     seen: submission[REST_SEEN_FIELD],
     reason: submission[REST_REASON_FIELD],
   });
+/** What is asked on a page of its own before the yes to an action. */
+const questionBeforeYes = (mark: string, label: string, asks: string) =>
+  `<main ${mark}><h1>${escapeHtml(label)}</h1>${asks}</main>`;
 function restQuestion(
   label: string,
   submission: SurfaceRuntimeSubmission,
@@ -26634,7 +26995,50 @@ function restQuestion(
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<main data-billed-rest><h1>${escapeHtml(label)}</h1><p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form></main>`;
+  return questionBeforeYes(
+    'data-billed-rest',
+    label,
+    `<p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form>`,
+  );
+}
+
+/** OUTSIDE-1-A4: the words an action asks a person to agree to, before its yes.
+ * Every box is empty, also when the page is shown again. */
+export function wordsQuestion(
+  label: string,
+  submission: Readonly<Record<string, string>>,
+  requestUrl: string,
+  { words, changed }: NonNullable<ReturnType<typeof wordsStillToRead>>,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const action = escapeHtml(pathname + search);
+  const kept = Object.entries(submission)
+    .filter(
+      ([name]) =>
+        !isWordsTick(name) &&
+        name !== 'confirmationGrant' &&
+        name !== 'confirmed',
+    )
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return questionBeforeYes(
+    'class="standalone__card" data-words-asked',
+    label,
+    `${changed ? '<p role="alert">The words were changed since you read them. Nothing was agreed to and nothing was changed. These are the new ones.</p>' : ''}<p>Read this first. Your name, the time and these very words are kept with the record.</p><form method="post" action="${action}">${kept}${words
+      .map(
+        ({ digest, title, text }) =>
+          `<section aria-labelledby="words_${digest}"><h2 id="words_${digest}">${escapeHtml(title)}</h2><p class="work-log-body">${escapeHtml(text)}</p><label><input type="checkbox" name="agree_${digest}" value="yes" required> I agree to “${escapeHtml(title)}”</label></section>`,
+      )
+      .join(
+        '',
+      )}<button class="primary-action" type="submit">Go on</button> <a class="secondary-action" href="${action}">Back to the record</a></form>`,
+  );
 }
 
 const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>
@@ -26937,7 +27341,7 @@ async function bookingSetTask(
   const groups = await readGroups();
   const current = groups.get(s.groupId ?? '');
   // Confirm and Cancel show the positions pinned at Hold, not the current declaration.
-  const { sources, body } = sourcesFor(
+  const { sources: declared, body } = sourcesFor(
     surfaces,
     d,
     d.b.operation === 'hold' || !current ? d.b.slots : current[0]!.set.slots,
@@ -26949,7 +27353,7 @@ async function bookingSetTask(
   };
   const get = async (
     queryId: string,
-    extra: Record<string, string | Record<string, string>> = {},
+    extra: Record<string, string | readonly string[]> = {},
   ) => {
     const scope = registeredSemanticQueryFromPinnedView(
       view,
@@ -26971,20 +27375,73 @@ async function bookingSetTask(
       throw new Error(label + ' is unavailable.');
     return res.records[0];
   };
-  const owner = await get(body.getQueryId);
+  // ROUTES-3B: a role that books what a link of the record names.
+  const links = d.b.operation === 'hold' ? (d.b.links ?? []) : [];
+  const owner = await get(
+    body.getQueryId,
+    links.length
+      ? { relationTargets: links.map(({ relationId }) => relationId) }
+      : {},
+  );
+  const named = new Map(
+    links.map(({ slotId, relationId }) => [
+      slotId,
+      owner.relationLabels?.[relationId]?.recordId ?? null,
+    ]),
+  );
+  const sources = declared.filter(
+    ({ slotId }) =>
+      named.get(slotId) !== null ||
+      !links.some((one) => one.slotId === slotId && one.mayBeEmpty),
+  );
   const title = d.op.label ?? 'Reserve resources';
+  // Said before anyone fills in times: a link that has to be filled is empty.
+  // One that leads where the person may not look is left to the writer.
+  const unnamed = declared.filter(({ slotId }) =>
+    links.some((one) => {
+      const says = owner.relationLabels?.[one.relationId];
+      return (
+        one.slotId === slotId &&
+        !one.mayBeEmpty &&
+        says?.recordId === null &&
+        says.label === null
+      );
+    }),
+  );
+  if (unnamed.length && !s.confirmationGrant)
+    return {
+      title,
+      html: `<p role="alert">${escapeHtml(`This ${label} does not say yet what to book for ${unnamed.map(({ roleLabel }) => roleLabel).join(', ')}. Fill that in on the ${label} first, then come back.`)}</p>`,
+    };
   const base = setHidden('bookingSet', d.op.operationId);
   let message = '',
     review = '';
   if (s.confirmationGrant && s.prepared && s.idempotencyKey) {
-    const args = (
-      d.b.operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
-    ).parse(JSON.parse(s.prepared));
+    const args = exactSetInput(d.b.operation).parse(JSON.parse(s.prepared));
     // BOOKING-SLOT-UI-3: a member's state limit refuses the set in plain
     // words, naming the member's role and its allowed states (never the root's).
     const limitRefusal = (error: unknown) => {
-      if (refusalCode(error, 'booking') !== 'booking.ownerStateNotAllowed')
-        throw error;
+      const code = refusalCode(error, 'booking');
+      if (code !== 'booking.ownerStateNotAllowed') {
+        // ROUTES-3B: any other reason that has words is said in them.
+        const said =
+          code &&
+          bookingRefusal(
+            code,
+            d.b.operation,
+            {
+              unit: 'One of them',
+              owner: label,
+              role: title,
+              zone: null,
+              pinnedDeadline: null,
+              verb: bookingVerb(d.b.operation),
+            },
+            Date.now(),
+          );
+        if (!said) throw error;
+        return said.sentence;
+      }
       const limit = allowedStates(view, d.op.operationId);
       const slotId = limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
       return bookingRefusal(
@@ -27055,9 +27512,12 @@ async function bookingSetTask(
         title,
         html:
           '<p role="status">Resources ' +
-          { hold: 'held', confirm: 'confirmed', cancel: 'cancelled' }[
-            d.b.operation
-          ] +
+          {
+            hold: 'held',
+            confirm: 'confirmed',
+            cancel: 'cancelled',
+            changeInterval: 'booked for the new times',
+          }[d.b.operation] +
           '.</p><ul>' +
           committed.join('') +
           '</ul>',
@@ -27075,7 +27535,8 @@ async function bookingSetTask(
       );
       const operand = query?.legalEntityScope?.operand.parameterId;
       const member = current?.find((m) => m.slotId === source.slotId);
-      const resource = member?.resourceId ?? s['resource' + i];
+      const link = named.get(source.slotId) ?? null;
+      const resource = member?.resourceId ?? link ?? s['resource' + i];
       const ask = async (selection: { ids?: string[]; cursor?: string }) => {
         const res = await gateways.queryGateway.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -27098,9 +27559,13 @@ async function bookingSetTask(
       };
       const cursor = s['more' + i] ?? s['page' + i];
       let page = await ask(
-        member ? { ids: [member.resourceId] } : cursor ? { cursor } : {},
+        member || link
+          ? { ids: [member?.resourceId ?? link!] }
+          : cursor
+            ? { cursor }
+            : {},
       );
-      if (page?.restart) page = await ask({});
+      if (page?.restart && !link) page = await ask({});
       if (
         !page ||
         (member &&
@@ -27110,6 +27575,7 @@ async function bookingSetTask(
       if (
         resource &&
         !member &&
+        !link &&
         !page.resources.some((r) => r.recordId === resource)
       ) {
         const selected = await ask({ ids: [resource] });
@@ -27131,17 +27597,38 @@ async function bookingSetTask(
     )
   )
     throw new Error('The company calendar changed.');
+  const times = d.b.operation === 'changeInterval';
+  /** The time it is booked for now, as the company's clock says it. */
+  const booked = (member: SavedBooking | undefined, end: 'start' | 'end') => {
+    if (!member || !times) return undefined;
+    const at = dateTimeWriteAt(
+      new Date(member.agreed[end]).toISOString(),
+      first.zone,
+    );
+    return {
+      civil: at.civil.replace(/(?::00)?\.000$/u, ''),
+      offset: String(at.offsetSeconds),
+    };
+  };
   const list = pages
     .map(({ source, page, member, resource, cursor }, i) => {
-      if (member)
+      if (member && !times)
         return `<li>${escapeHtml(source.roleLabel)} · ${escapeHtml(page.resources[0]?.label ?? 'Resource')} · ${escapeHtml(member.agreed.start)} – ${escapeHtml(member.agreed.end)} · ${escapeHtml(member.state)}</li>`;
-      return `<fieldset><legend>${escapeHtml(source.roleLabel)}</legend><label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${escapeHtml(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${escapeHtml(r.label ?? r.recordId)}</option>`).join('')}</select></label>${cursor ? setHidden('page' + i, cursor) : ''}${page.cursor ? '<button formnovalidate name="more' + i + '" value="' + escapeHtml(page.cursor) + '">More resources</button>' : ''}${(
+      return `<fieldset><legend>${escapeHtml(source.roleLabel)}</legend>${member ? `<p>${escapeHtml(page.resources[0]?.label ?? 'Resource')} · ${escapeHtml(member.agreed.start)} – ${escapeHtml(member.agreed.end)}</p>` : `<label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${escapeHtml(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${escapeHtml(r.label ?? r.recordId)}</option>`).join('')}</select></label>`}${cursor ? setHidden('page' + i, cursor) : ''}${page.cursor ? '<button formnovalidate name="more' + i + '" value="' + escapeHtml(page.cursor) + '">More resources</button>' : ''}${(
         ['start', 'end'] as const
       )
         .map((key) => {
           // No default hours: the first position's entry prefills the others.
-          const value = s[key + i] ?? (i > 0 ? s[key + '0'] : undefined) ?? '';
-          const offset = s[key + 'Offset' + i];
+          const value =
+            s[key + i] ??
+            booked(member, key)?.civil ??
+            (i > 0 ? s[key + '0'] : undefined) ??
+            '';
+          const offset =
+            s[key + 'Offset' + i] ??
+            (s[key + i] === undefined
+              ? booked(member, key)?.offset
+              : undefined);
           const resolved = resolveTypedEntry(value, first.zone);
           const offsets =
             resolved.status === 'refused' && 'offsets' in resolved
@@ -27208,12 +27695,12 @@ async function bookingSetTask(
             recordId,
             expectedOwnerRevision: owner.revision,
           };
-          if (member)
-            return {
-              ...ownerInput,
-              bookingId: member.bookingId,
-              bookingRevision: member.revision,
-            };
+          const known = member && {
+            ...ownerInput,
+            bookingId: member.bookingId,
+            bookingRevision: member.revision,
+          };
+          if (known && !times) return known;
           if (!resource || !page.resources.some((r) => r.recordId === resource))
             throw new Error('Choose an available resource for every position.');
           const bound = (key: string) => {
@@ -27230,6 +27717,18 @@ async function bookingSetTask(
             end = bound('end');
           if (start.instant >= end.instant)
             throw new Error('End must follow Start.');
+          const agreed = {
+            interval: {
+              kind: 'time' as const,
+              start: s['start' + i],
+              end: s['end' + i],
+              startOffsetSeconds: start.offsetSeconds,
+              endOffsetSeconds: end.offsetSeconds,
+            },
+            reviewed: { start: start.instant, end: end.instant },
+          };
+          // What is free is asked by the writer, without its own old times.
+          if (known) return { ...known, ...agreed };
           const availability =
             d.b.availabilityQueries?.[d.b.slots.indexOf(source.slotId)];
           const q =
@@ -27276,17 +27775,29 @@ async function bookingSetTask(
             ...ownerInput,
             resourceId: resource,
             quantity: '1',
-            interval: {
-              kind: 'time',
-              start: s['start' + i],
-              end: s['end' + i],
-              startOffsetSeconds: start.offsetSeconds,
-              endOffsetSeconds: end.offsetSeconds,
-            },
-            reviewed: { start: start.instant, end: end.instant },
+            ...agreed,
           };
         }),
       );
+      const follows = times
+        ? datesFollow(
+            view,
+            entity,
+            owner.values,
+            pages.flatMap(({ source, member }, i) =>
+              member
+                ? [
+                    {
+                      slotId: source.slotId,
+                      now: member.agreed,
+                      next: (members[i] as { reviewed: typeof member.agreed })
+                        .reviewed,
+                    },
+                  ]
+                : [],
+            ),
+          )
+        : undefined;
       const args =
         d.b.operation === 'hold'
           ? ExactSetHoldInput.parse({
@@ -27297,10 +27808,11 @@ async function bookingSetTask(
               },
               members,
             })
-          : ExactSetChangeInput.parse({
+          : exactSetInput(d.b.operation).parse({
               companyId: company,
               groupId: s.groupId,
               members,
+              ...(follows === undefined ? {} : { ownerDates: follows }),
             });
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
@@ -27315,9 +27827,9 @@ async function bookingSetTask(
         ),
       );
       const agreed =
-        'calendar' in args
+        'interval' in args.members[0]!
           ? '<ul>' +
-            args.members
+            (args as ReturnType<typeof ExactSetHoldInput.parse>).members
               .map(
                 (m, i) =>
                   '<li>' +
@@ -27325,8 +27837,8 @@ async function bookingSetTask(
                   ' · ' +
                   escapeHtml(
                     pages[i]!.page.resources.find(
-                      (r) => r.recordId === m.resourceId,
-                    )?.label ?? m.resourceId,
+                      (r) => r.recordId === pages[i]!.resource,
+                    )?.label ?? 'Resource',
                   ) +
                   ' · ' +
                   escapeHtml(m.interval.start) +
@@ -27339,7 +27851,10 @@ async function bookingSetTask(
                   ')</li>',
               )
               .join('') +
-            '</ul>'
+            '</ul>' +
+            (follows === undefined
+              ? ''
+              : `<p>${escapeHtml(follows ? `The own dates of this ${label} change with it.` : `The own dates of this ${label} stay as they are.`)}</p>`)
           : '';
       review =
         agreed +

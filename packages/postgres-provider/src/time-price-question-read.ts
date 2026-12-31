@@ -8,6 +8,8 @@
  * say is refused by the key of its reason, never priced at 0.00 and never
  * guessed. Nothing is written.
  */
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { EngineAmountAnswer } from '../../canonical-model/src/engine-sources.js';
@@ -19,6 +21,7 @@ import {
 } from '../../canonical-model/src/billing-role-sources.js';
 import { centsAmount } from '../../canonical-model/src/billing-running-charge.js';
 import { compareDecimal } from '../../canonical-model/src/document-generation.js';
+import { pricedAsks } from '../../canonical-model/src/priced-things.js';
 import {
   SERVICE_USE_LATEST,
   SERVICE_USE_SNAPSHOT_VERSION,
@@ -82,6 +85,8 @@ interface Line {
   readonly from: string;
   readonly until: string;
   readonly howMany: string;
+  /** What stands in its boxes, by their names. */
+  readonly said: Readonly<Record<string, string>>;
 }
 
 const rulesOf = (view: RequestRuntimeView) => {
@@ -104,7 +109,6 @@ export function whyNever(
   rules: readonly Pick<Rule, 'plan' | 'bindings' | 'roles'>[],
   zone: string,
 ): TimeWhy | null {
-  if (rules.some(({ bindings }) => bindings.pricedBy)) return 'byThing';
   if (rules.some(({ bindings }) => bindings.rhythm)) return 'byCustomer';
   if (
     rules.some(
@@ -206,11 +210,15 @@ function whyOf(error: unknown): TimeWhy | null {
     error instanceof ReadSnapshotScopeError
   )
     throw error;
-  return error instanceof Error &&
-    !(error instanceof BillingReviewRefusal) &&
-    NO_PRICES.has(error.message)
-    ? 'noPrice'
-    : 'unknown';
+  if (error instanceof BillingReviewRefusal) return 'unknown';
+  if (error instanceof Error && NO_PRICES.has(error.message)) return 'noPrice';
+  // It reads like an ordinary reason, so a fault of the program would never be
+  // noticed. Its kind alone: a message may hold a figure or a name.
+  console.error('The price of a time could not be worked out', {
+    kind: error instanceof Error ? error.name : typeof error,
+    code: (error as { code?: unknown }).code,
+  });
+  return 'unknown';
 }
 
 async function comesTo(
@@ -219,16 +227,21 @@ async function comesTo(
   typeId: string,
   rules: readonly Rule[],
   customer: string,
-  { from, until, howMany }: Line,
-  beforeWork: () => void,
+  { from, until, howMany, said }: Line,
+  beforeWork: () => Promise<void>,
 ): Promise<EngineAmountAnswer> {
   const length = Date.parse(until) - Date.parse(from);
   if (!(length > 0)) throw new NoPrice('turned');
   if (length > MOST_MS) throw new NoPrice('tooLong');
+  const { askOf } = pricedAsks(rules.map(({ bindings }) => bindings));
   let cents = 0n;
   const also = new Set<TimeAlso>();
   for (const rule of rules) {
     refuseNewerRule(rule.plan, view.projections.surface);
+    const { pricedBy } = rule.bindings;
+    // The door read it, as this person and in this company.
+    const thing = pricedBy && said[askOf(pricedBy).id];
+    if (pricedBy && !thing) throw new NoPrice('byThing');
     const service = {
       recordId: NOBODY,
       entityId: typeId,
@@ -260,6 +273,7 @@ async function comesTo(
         quantity: quantityOf(storage, rule, howMany),
         service,
         sourceRevision: '1',
+        ...(thing && { thing }),
       },
       {
         booked: byUse ? 'asAgreed' : null,
@@ -278,7 +292,7 @@ async function comesTo(
   };
 }
 
-async function answer(
+export async function timePriceAnswer(
   at: EngineShownAt,
   questionId: string,
   { once, lines, zone }: EngineAsked,
@@ -301,6 +315,10 @@ async function answer(
   return joinOrOpenReadSnapshot(pool, async () => {
     const storage = await storageOf(pool, view);
     const end = now() + PATIENCE_MS;
+    // Working out a long time is one stretch of work, and all lines wait for one
+    // read of prices. So they stand in a row: between two of them other people's
+    // requests are served. A pause in each alone would end for all at once.
+    let turn: Promise<unknown> = Promise.resolve();
     const told = await readPageRows(
       lines.map((_, i) => String(i)),
       CONCURRENCY,
@@ -317,8 +335,11 @@ async function answer(
               from: line.from ?? once.from ?? '',
               until: line.until ?? once.until ?? '',
               howMany: line.howMany || '1',
+              said: line,
             },
-            () => {
+            async () => {
+              turn = turn.then(() => nextTurn());
+              await turn;
               if (i !== '0' && now() > end) throw new NoPrice('later');
             },
           );
@@ -336,4 +357,7 @@ async function answer(
   });
 }
 
-registerEngineSourceReader({ provider: 'northstar.timeprice', answer });
+registerEngineSourceReader({
+  provider: 'northstar.timeprice',
+  answer: (at, questionId, asked) => timePriceAnswer(at, questionId, asked),
+});

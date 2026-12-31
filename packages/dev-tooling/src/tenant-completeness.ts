@@ -44,6 +44,11 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
     'kernel-integrity-witness',
   ],
   ['north_star_internal.workflow_start_limits', 'kernel-integrity-witness'],
+  // FILE-ROOM-1: one line, how much all companies of a server keep together.
+  ['north_star_internal.file_room_server', 'kernel-integrity-witness'],
+  // OUTSIDE-1, E: which tables and columns may hold words; defined by migrations.
+  ['north_star_internal.erasing_columns', 'shared-immutable-catalog'],
+  ['north_star_internal.erasing_tables', 'shared-immutable-catalog'],
   ['north_star_internal.module_storage_elements', 'shared-immutable-catalog'],
   ['north_star_internal.schema_migrations', 'migration-history'],
   ['north_star_internal.staff_store_mode', 'kernel-integrity-witness'],

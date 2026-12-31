@@ -48,6 +48,7 @@ export async function availablePopups(
         p.revision.status !== 'active' ||
         !op ||
         op.lifecycle !== 'active' ||
+        view.neverAnswered?.includes(op.operationId) ||
         evaluateRegisteredOperationPrecondition(op.precondition, record.values)
           .outcome !== 'holds'
       )

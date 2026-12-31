@@ -6,6 +6,7 @@
  * workflow RESTS. Nothing starts it, whoever approves the change reads why, and
  * no other change of the company is ever refused for it.
  */
+import { askedHere } from './asked-fields.js';
 import { COMPANY_QUERY_PROVIDER } from './company-query.js';
 import {
   engineCatalogue,
@@ -74,6 +75,22 @@ export function proposalProblem(
     operation.opens !== undefined
   )
     return `A workflow cannot propose ${act} yet: it also does other steps, and those are read on the record's own page. A person presses it there.`;
+  const noBox = (
+    move?.argumentFields as readonly { readonly targetId: string }[] | undefined
+  )?.some(
+    ({ targetId }) =>
+      !askedHere(
+        String(
+          (
+            (revision as { readonly fields?: readonly Row[] }).fields?.find(
+              ({ fieldId }) => fieldId === targetId,
+            )?.fieldType as Row | undefined
+          )?.kind,
+        ),
+      ),
+  );
+  if (noBox)
+    return `${act} asks for something that cannot be filled in where a person says yes. A person presses it on the record.`;
   if (operation.effect.kind !== 'registeredCapabilityEffect')
     return PROPOSABLE_EFFECTS.has(operation.effect.kind)
       ? null

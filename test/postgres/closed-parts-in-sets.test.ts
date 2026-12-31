@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 10 s)
+// postgres-suite: postgres-164 (estimate 7 s)
 /**
  * OUTSIDE-1-A5, the database alone: a part of a change that is closed when it
  * comes by itself is closed inside a set as well, also where everything that can
@@ -94,6 +94,9 @@ test('the database closes inside a set what it closes alone', async (t) => {
             answers: { kind: 'create', lines: { answers: [] } },
             'kind=answers': { kind: 'answers' },
             addresses: { kind: 'create', addresses: [] },
+            // OUTSIDE-1-A6.
+            files: { kind: 'create', files: {} },
+            'kind=files': { kind: 'files' },
             eachCustomer: {
               kind: 'bill',
               lines: { kind: 'relation', eachCustomer: true },
@@ -107,6 +110,57 @@ test('the database closes inside a set what it closes alone', async (t) => {
               );
         },
       );
+
+      // The set of a ready form has room for a signature alone, so the walk above
+      // is stopped before this function is asked. Here it is asked by itself.
+      await t.test('the parts of a work plan at a place', async () => {
+        const waits = async (member: object) =>
+          (
+            await client.query<{ said: boolean }>(
+              'SELECT north_star_internal.staff_part_waits($1,$2,$3) AS said',
+              [
+                tenant,
+                environment,
+                JSON.stringify({ kind: 'changeSet', patches: [member] }),
+              ],
+            )
+          ).rows[0]!.said;
+        const guard = (kind: string) => ({
+          kind: 'guardMove',
+          requires: { kind },
+        });
+        const set = (part: object) => ({ kind: 'declareBookingSet', ...part });
+        assert.equal(
+          await waits(guard('planHolds')),
+          true,
+          'BATCH-303 a plan that has to hold is open in a set',
+        );
+        for (const part of [{ times: 'change' }, { links: [{}] }])
+          assert.equal(
+            await waits(set(part)),
+            true,
+            'BATCH-303 a part of a booking set is open in a set',
+          );
+        assert.equal(await waits(guard('notBooked')), false);
+        assert.equal(await waits(set({ slots: [] })), false);
+      });
+
+      await t.test('files that go along, alone', async () => {
+        const said = async (target: object) =>
+          (
+            await client.query<{ closed: boolean }>(
+              'SELECT north_star_internal.staff_member_closed_part($1) AS closed',
+              [JSON.stringify({ kind: 'declareDocumentGeneration', target })],
+            )
+          ).rows[0]!.closed;
+        assert.equal(await said({ kind: 'create' }), false);
+        for (const target of [
+          { kind: 'create', files: {} },
+          { kind: 'files' },
+          { kind: 'files', button: 'x', files: [] },
+        ])
+          assert.equal(await said(target), true, 'files alone are let through');
+      });
     } finally {
       client.release();
     }

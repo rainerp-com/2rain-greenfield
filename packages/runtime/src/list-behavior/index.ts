@@ -110,6 +110,20 @@ export interface SharedListParentScope {
 }
 
 /**
+ * RECORD-TREE-1: only what stands under one record in a tree of the design, at
+ * any depth: the records of the list themselves or, by a link of theirs, the
+ * ones that name such a record or the one at the top. `queryId` is the list of
+ * the type at the top: who may not open that record is answered as if there
+ * were none.
+ */
+export interface SharedListTreeScope {
+  readonly treeId: string;
+  readonly queryId: string;
+  readonly recordId: string;
+  readonly relationId?: string;
+}
+
+/**
  * Keeps only records that at least one active record of another entity points
  * at through a declared relation, where that record matches exact field
  * values -- for example parties with an active customer role. Applied BEFORE
@@ -254,6 +268,7 @@ export interface SharedListQueryRequest {
   readonly pageOffset: number;
   readonly parentScope: SharedListParentScope | null;
   readonly referenceScope?: SharedListParentScope;
+  readonly treeScope?: SharedListTreeScope;
   /**
    * PAPER-NAMES-1: only these records of the list, at most a hundred: what
    * many rows link to, in one read. It narrows what the person may read.
@@ -361,7 +376,24 @@ export interface AuthorizedSharedListRequest {
   readonly progress?: AuthorizedSharedListProgress;
   readonly figures?: AuthorizedSharedListFigures;
   readonly searchChildren?: readonly AuthorizedSharedListSearchChild[];
+  /** OTHER-NAMES-1: the types whose rows are other names of the listed records,
+   * and those that hold words that mean the same, each allowed by its own right.
+   * One this person may not read is left out without a word: a search never says
+   * that there are names it did not look at. */
+  readonly otherNames?: readonly AuthorizedSharedListSearchChild[];
+  readonly sameWords?: readonly {
+    readonly entityId: string;
+    readonly fieldId: string;
+  }[];
   /** SMALL-GAPS-271: every linked record type a condition reads, by its list. */
+  /** RECORD-TREE-1: the type at the top, and whose of its records may be read. */
+  readonly treeTop?: {
+    readonly targetEntityId: string;
+    readonly own?: readonly OwnRecordsPlan[];
+    /** And of those a link leads to: where a record stands that is kept from
+     * this person is not told by one that names it. */
+    readonly linkedOwn?: readonly OwnRecordsPlan[];
+  };
   readonly linkedTargets?: Readonly<
     Record<
       string,
@@ -389,6 +421,9 @@ export interface SharedListCoverage {
    */
   readonly parentScope: SharedListParentScope | null;
   readonly referenceScope?: SharedListParentScope;
+  /** OTHER-NAMES-1: what the search looked for besides, by the word list. */
+  readonly searchedAlso?: readonly string[];
+  readonly treeScope?: SharedListTreeScope;
   readonly fieldFilters?: readonly {
     readonly fieldId: string;
     readonly value: string;
@@ -508,6 +543,7 @@ export function parseSharedListArguments(
     parentScope: parentScopeValue,
     fieldFilters: fieldFiltersValue,
     referenceScope: referenceScopeValue,
+    treeScope: treeScopeValue,
     recordIds: recordIdsValue,
     afterRecordId: afterRecordIdValue,
     relatedFilter: relatedFilterValue,
@@ -539,6 +575,8 @@ export function parseSharedListArguments(
   ]);
   const parentScope = parseParentScope(parentScopeValue);
   const referenceScope = parseParentScope(referenceScopeValue);
+  const treeScope =
+    treeScopeValue === undefined ? undefined : parseTreeScope(treeScopeValue);
   const recordIds =
     recordIdsValue === undefined
       ? undefined
@@ -702,6 +740,7 @@ export function parseSharedListArguments(
       figures ||
       parentScope ||
       referenceScope ||
+      treeScope ||
       includeArchived
     )
       throw malformed(
@@ -738,6 +777,7 @@ export function parseSharedListArguments(
     matchMode: list.matchMode,
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
+    ...(treeScope ? { treeScope } : {}),
     ...(recordIds ? { recordIds } : {}),
     ...(afterRecordId ? { afterRecordId } : {}),
     ...(fieldFilters ? { fieldFilters } : {}),
@@ -769,6 +809,7 @@ export function parseSharedListArguments(
     ...(asOf === undefined ? {} : { asOf }),
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
+    ...(treeScope ? { treeScope } : {}),
     ...(recordIds ? { recordIds } : {}),
     ...(afterRecordId ? { afterRecordId } : {}),
     ...(fieldFilters ? { fieldFilters } : {}),
@@ -1000,6 +1041,10 @@ export function requireSharedListEcho(
     !same(
       query.conditions as ImmutableJsonValue | undefined,
       listCoverage.conditions as ImmutableJsonValue | undefined,
+    ) ||
+    !same(
+      query.treeScope as ImmutableJsonValue | undefined,
+      listCoverage.treeScope as ImmutableJsonValue | undefined,
     ) ||
     !same(
       query.figures as ImmutableJsonValue | undefined,
@@ -1515,6 +1560,25 @@ function parseRecordIds(
       `list recordIds are one to ${most === 100 ? 'a hundred' : String(most)} distinct record ids`,
     );
   return Object.freeze([...(value as readonly string[])]);
+}
+
+function parseTreeScope(value: ImmutableJsonValue): SharedListTreeScope {
+  if (!isRecord(value)) throw malformed('list treeScope must be an object');
+  const { relationId, ...closed } = value;
+  assertExactKeys(closed, ['queryId', 'recordId', 'treeId']);
+  const { queryId, recordId, treeId } = closed;
+  assertCanonicalId(treeId, 'list treeScope treeId');
+  assertCanonicalId(queryId, 'list treeScope queryId');
+  if (relationId !== undefined)
+    assertCanonicalId(relationId, 'list treeScope relationId');
+  if (typeof recordId !== 'string' || !canonicalRecordIdPattern.test(recordId))
+    throw malformed('list treeScope recordId must be a canonical uuid');
+  return Object.freeze({
+    treeId,
+    queryId,
+    recordId,
+    ...(relationId === undefined ? {} : { relationId }),
+  });
 }
 
 function parseParentScope(

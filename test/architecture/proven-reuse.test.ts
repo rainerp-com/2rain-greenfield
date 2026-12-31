@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
@@ -28,7 +30,14 @@ jobs:
     if: always()
 `;
 const EARLIER = hash('9');
-type Job = { name: string; conclusion: string | null; steps?: object[] };
+type Job = {
+  id?: number;
+  name: string;
+  conclusion: string | null;
+  started_at?: string;
+  completed_at?: string;
+  steps?: { name: string; conclusion: string | null }[];
+};
 type World = {
   parents?: string[];
   critical?: boolean;
@@ -44,8 +53,14 @@ type World = {
   // The file that the newest commit changed, and the runs of the head before it.
   last?: string;
   previous?: object[];
+  previousFull?: object[];
+  // Full runs that were started from main.
+  baseFull?: object[];
   jobs?: Record<number, Job[]>;
   commits?: Record<string, { parents: string[]; tree: string }>;
+  // CI-ONCE-5: files of HEAD, and what GitHub gives as the log of a job.
+  show?: (path: string) => string;
+  readLog?: (job: number) => Promise<string>;
 };
 const load = async <T>(name: string) =>
   (await import(pathToFileURL(resolve(`.github/scripts/${name}`)).href)) as T;
@@ -113,6 +128,7 @@ async function decide(w: World = {}) {
     Promise.resolve({ total_count: runs.length, workflow_runs: runs });
   return decideProven({
     ...(w.now === undefined ? {} : { now: w.now }),
+    readLog: w.readLog,
     env: {
       GITHUB_EVENT_NAME: 'merge_group',
       GITHUB_REF: `refs/heads/${BRANCH}`,
@@ -137,7 +153,10 @@ async function decide(w: World = {}) {
         return `:100644 100644 ${BASE} ${HEAD} M\0${w.last}\0`;
       if (args[0] === 'rev-list')
         return `${[QUEUE, ...(w.parents ?? [BASE, HEAD])].join(' ')}\n`;
+      if (args[0] === 'show' && w.show) return w.show(args[1]!);
       if (args[0] === 'show') return WORKFLOW;
+      if (args[0] === 'grep')
+        return execFileSync('git', args, { encoding: 'utf8' });
       const at = args[1]!;
       if (at.endsWith('ci.yml'))
         return (w.workflows ?? ['same', 'same'])[
@@ -161,6 +180,10 @@ async function decide(w: World = {}) {
         return list(w.previous ?? []);
       if (path.includes(`head_sha=${HEAD}&event=workflow_dispatch`))
         return list(w.full ?? [full]);
+      if (path.includes(`head_sha=${BASE}&event=workflow_dispatch`))
+        return list(w.baseFull ?? []);
+      if (path.includes(`head_sha=${EARLIER}&event=workflow_dispatch`))
+        return list(w.previousFull ?? []);
       const sha = /^git\/commits\/(.*)$/u.exec(path)?.[1];
       const commit = sha && commits[sha];
       if (commit)
@@ -485,6 +508,451 @@ test('a red part is repeated once, not until it is green', async () => {
   );
   const cured = await since('test/postgres/first.test.ts');
   assert.equal(cured.proven, true, cured.reason);
+});
+
+// CI-ONCE-5: GitHub's own answers of 29 December 2026.
+type Recorded = typeof own & { jobs: Job[]; updated_at: string };
+const recorded = JSON.parse(
+  readFileSync('test/fixtures/ci/clock-stop.json', 'utf8'),
+) as Record<string, Recorded> & { 161534874049: string[] };
+const STOPPED = 'Compiler, integration, agent and selected tests';
+const SELECTED = 'Run the selected node tests';
+const RUN = 'node --import tsx .github/scripts/run-quick-node.mjs';
+const FILES = ['test/postgres/told-beside-lists.test.ts'];
+const STOP = '##[error]The operation was canceled.';
+// The head of a selected-tests step as job 162515609374 shows it.
+const selectedLog = (lines: string[], files = FILES) =>
+  [
+    `##[group]Run ${RUN}`,
+    'env:',
+    `  CI_FILES: ${JSON.stringify(files)}`,
+    '##[endgroup]',
+    'TAP version 13',
+    ...lines,
+  ]
+    .map((line) => `2026-12-29T12:46:35.0000000Z ${line}`)
+    .join('\n');
+const passed = ['# Subtest: fine', 'ok 1 - fine'];
+// The recorded stop, ended as GitHub ends a stop that the machine heard: the
+// step cancelled, the steps after it skipped (job 161534874049).
+const heard = (changes: Partial<Job> = {}): Recorded => {
+  const run = structuredClone(recorded['52515399524']!);
+  const job = run.jobs.find(({ name }) => name === STOPPED)!;
+  for (const step of job.steps!)
+    step.conclusion =
+      step.name === SELECTED ? 'cancelled' : (step.conclusion ?? 'skipped');
+  Object.assign(job, changes);
+  return run;
+};
+const pullRequest = { ...own, head_sha: HEAD };
+async function afterStops(
+  stops: Recorded[],
+  {
+    log = selectedLog([...passed, STOP]) as string | Error,
+    last = undefined as string | undefined,
+    onHead = 1,
+    later = recorded['52528358046']!,
+    // CI-ONCE-5: how the jobs of an earlier full run of these files, or of the
+    // queue's run, ended.
+    full: before = null as {
+      conclusion: string;
+      jobs: Job[];
+      run_attempt?: number;
+      fromMain?: true;
+    } | null,
+    queue = null as Job[] | null,
+    // The queue ran the head before the record, so its files are not these.
+    queueOfEarlier = false,
+  } = {},
+) {
+  const titles = ['7', '8'].map(hash);
+  const runs = stops.map((run, i) => ({
+    ...pullRequest,
+    ...run,
+    head_sha: last && i >= onHead - 1 ? EARLIER : HEAD,
+    display_title: `CI quick · ${titles[i]}`,
+  }));
+  const { jobs, ...green } = later;
+  const earlierFull = {
+    ...full,
+    id: 41,
+    run_attempt: before?.run_attempt ?? 1,
+    head_sha: before?.fromMain ? BASE : last ? EARLIER : HEAD,
+    conclusion: before?.conclusion,
+    display_title: `CI full · ${hash('6')}`,
+    updated_at: '2026-12-29T00:00:00Z',
+  };
+  return decide({
+    full: before && !last && !before.fromMain ? [earlierFull] : [],
+    previousFull: before && last && !before.fromMain ? [earlierFull] : [],
+    baseFull: before?.fromMain ? [earlierFull] : [],
+    queue: queue
+      ? [
+          {
+            ...redQueue(TREE).queue![0],
+            status: 'completed',
+            updated_at: '2026-12-29T00:00:00Z',
+          },
+        ]
+      : [],
+    run: { ...green, display_title: `CI quick · ${MERGE}` },
+    more: runs.filter(({ head_sha }) => head_sha === HEAD),
+    previous: runs.filter(({ head_sha }) => head_sha === EARLIER),
+    ...(last ? { last } : {}),
+    jobs: Object.fromEntries([
+      [green.id, jobs],
+      ...stops.map((stop) => [stop.id, stop.jobs]),
+      [41, before?.jobs ?? []],
+      [9, queue ?? []],
+    ]) as Record<number, Job[]>,
+    commits: {
+      ...Object.fromEntries(
+        runs.map((run, i) => [
+          titles[i]!,
+          { parents: [BASE, run.head_sha], tree: OTHER },
+        ]),
+      ),
+      [hash('6')]: { parents: [BASE, last ? EARLIER : HEAD], tree: TREE },
+      [OTHER]: queueOfEarlier
+        ? { parents: [BASE, EARLIER], tree: OTHER }
+        : { parents: [BASE, hash('1')], tree: TREE },
+    },
+    // ci.yml gave this job 45 minutes on that day.
+    show: (path) =>
+      readFileSync(path.replace('HEAD:', ''), 'utf8').replace(
+        "== 'quick' && 60 || 25",
+        "== 'quick' && 45 || 25",
+      ),
+    readLog: (job) => {
+      assert.equal(job, 162471652191);
+      return log instanceof Error ? Promise.reject(log) : Promise.resolve(log);
+    },
+  });
+}
+
+test('a small run that only the clock stopped is not finished, not red', async () => {
+  const taken = await afterStops([heard()]);
+  assert.equal(taken.proven, true, taken.reason);
+  assert.equal(taken.runId, 52528358046);
+  // The runner told its closing count: the recorded end of a real stop.
+  const closing = await afterStops([heard()], {
+    log: recorded['161534874049'].join('\n'),
+  });
+  assert.equal(closing.proven, true, closing.reason);
+  // The record of that push stands between the two runs, as on 29 December.
+  const record = 'docs/execution/packets/BATCH-286.md';
+  const noted = await afterStops([heard()], { last: record });
+  assert.equal(noted.proven, true, noted.reason);
+  // The two runs as GitHub recorded them. The machine never came back from the
+  // stop, so no log was kept and nobody can tell that no test had failed.
+  const gone = await afterStops([recorded['52515399524']!], {
+    last: record,
+    log: new Error('HTTP 404'),
+  });
+  assert.equal(gone.proven, false);
+  assert.match(
+    gone.reason!,
+    /^small run 52515399524 was red before without a cure since: "Compiler, .* has a log that cannot be read \(HTTP 404\)$/u,
+  );
+});
+
+test('a failed test, a second stop and any doubt about the clock stay red', async () => {
+  const failed = ['# Subtest: red', 'not ok 2 - red'];
+  const cases: [string, Parameters<typeof afterStops>, RegExp][] = [
+    [
+      'a failed test, then a wait for the clock',
+      [[heard()], { log: selectedLog([...passed, ...failed, STOP]) }],
+      /had a failed test/u,
+    ],
+    [
+      'a failed part of a test',
+      [[heard()], { log: selectedLog(['    not ok 1 - red', STOP]) }],
+      /had a failed test/u,
+    ],
+    [
+      'an error of its own in the log',
+      [
+        [heard()],
+        { log: selectedLog(['##[error]Process completed', ...passed, STOP]) },
+      ],
+      /another error/u,
+    ],
+    [
+      'no word of a stop',
+      [[heard()], { log: selectedLog(passed) }],
+      /another error/u,
+    ],
+    [
+      'a file whose tests run side by side',
+      [
+        [heard()],
+        {
+          log: selectedLog(
+            [...passed, STOP],
+            [...FILES, 'test/postgres/result-marks-same.test.ts'],
+          ),
+        },
+      ],
+      /side by side/u,
+    ],
+    [
+      'a closing count that a test printed',
+      [
+        [heard()],
+        {
+          log: recorded['161534874049']
+            .map((line) => line.replace('Z 1..185', 'Z # 1..185'))
+            .join('\n'),
+        },
+      ],
+      /side by side/u,
+    ],
+    [
+      'a job that ended before its limit, whatever it says of itself',
+      [
+        [heard({ completed_at: '2026-12-29T12:42:32Z' })],
+        {
+          log: selectedLog([
+            '# The job has exceeded the maximum execution time of 45m0s',
+            STOP,
+          ]),
+        },
+      ],
+      /ended before its time limit/u,
+    ],
+    [
+      'a job without readable times',
+      [[heard({ completed_at: 'x' })]],
+      /ended before its time limit/u,
+    ],
+    ['a red job', [[heard({ conclusion: 'failure' })]], /was red/u],
+    [
+      'a failed step beside the stopped one',
+      [
+        [
+          heard({
+            steps: [
+              { name: 'Run compiler tests', conclusion: 'failure' },
+              { name: SELECTED, conclusion: 'cancelled' },
+            ],
+          }),
+        ],
+      ],
+      /not stopped in one step/u,
+    ],
+    [
+      'two stops of the same job',
+      [[{ ...heard(), id: 52515399523 }, heard()]],
+      /the clock stopped "Compiler, .*" a second time/u,
+    ],
+    [
+      'two stops with a record between them',
+      [
+        [{ ...heard(), id: 52515399523 }, heard()],
+        { last: 'docs/execution/packets/BATCH-286.md', onHead: 2 },
+      ],
+      /a second time/u,
+    ],
+  ];
+  const ended = heard();
+  ended.jobs
+    .find(({ name }) => name.startsWith('Executed-file'))!
+    .steps!.find(({ conclusion }) => conclusion === 'failure')!.name =
+    'Compare executed files';
+  cases.push(['a roll-up red for more', [[ended]], /roll-up was red/u]);
+  const beside = heard();
+  beside.jobs.find(({ name }) => name === 'Unit tests (part 1)')!.conclusion =
+    'failure';
+  cases.push([
+    'another red job',
+    [[beside]],
+    /"Unit tests \(part 1\)" was red/u,
+  ]);
+  // A push of a record came just after the stop: the roll-up never judged it.
+  const replaced = heard();
+  replaced.id = 52515399523;
+  replaced.jobs.find(({ name }) =>
+    name.startsWith('Executed-file'),
+  )!.conclusion = 'cancelled';
+  for (const [name, given] of [
+    ['a stop in a replaced run, and a second', [replaced, heard()]],
+    ['the same, the other way round', [heard(), replaced]],
+  ] as const)
+    cases.push([name, [[...given]], /a second time/u]);
+  cases.push([
+    'a red hidden by a second attempt',
+    [[{ ...heard(), run_attempt: 2 }]],
+    /was run again/u,
+  ]);
+  const steps = (...names: string[]) =>
+    names.map((name) => ({ name, conclusion: 'cancelled' }));
+  cases.push([
+    'two steps cut short',
+    [[heard({ steps: steps('Run compiler tests', SELECTED) })]],
+    /not stopped in one step/u,
+  ]);
+  // Playwright prints what a spec prints as it is, and tells a failure as "✘".
+  cases.push([
+    'a browser step with a closing count that a spec printed',
+    [
+      [heard({ steps: steps('Run the selected browser specs') })],
+      { log: recorded['161534874049'].join('\n') },
+    ],
+    /does not tell its tests in TAP/u,
+  ]);
+  const more = heard();
+  more.jobs
+    .find(({ name }) => name.startsWith('Executed-file'))!
+    .steps!.push({ name: 'Compare executed files', conclusion: 'failure' });
+  cases.push(['a roll-up red twice', [[more]], /roll-up was red/u]);
+  const less = structuredClone(recorded['52528358046']!);
+  less.jobs = less.jobs.filter(({ name }) => name !== 'Unit tests (part 1)');
+  const without = structuredClone(recorded['52528358046']!);
+  without.jobs
+    .find(({ name }) => name === STOPPED)!
+    .steps!.find(({ name }) => name === SELECTED)!.conclusion = 'skipped';
+  const sooner = {
+    ...recorded['52528358046']!,
+    created_at: '2026-12-29T12:00:00Z',
+  };
+  for (const [name, later] of [
+    ['a later run without one of the jobs', less],
+    ['a later run that left the stopped step out', without],
+    ['a run that began before the stop', sooner],
+  ] as const)
+    cases.push([name, [[heard()], { later }], /did not run all of it/u]);
+  for (const [name, given, reason] of cases) {
+    const decision = await afterStops(...given);
+    assert.equal(decision.proven, false, `${name} was taken`);
+    assert.match(decision.reason!, /^small run \d+ was red before/u, name);
+    assert.match(decision.reason!, reason, name);
+  }
+  // One stop in a replaced run alone says nothing, as before.
+  const once = await afterStops([replaced]);
+  assert.equal(once.proven, true, once.reason);
+  // A stop, then a changed test: a cure, as after any red.
+  const cured = await afterStops([heard()], { last: FILES[0]! });
+  assert.equal(cured.proven, true, cured.reason);
+});
+
+test('a stop in the full run or in the queue is the first one, so one in a small run is the second', async () => {
+  const shard = (conclusion: string, minutes = 30): Job => ({
+    name: 'PostgreSQL schema and isolation (shard 7)',
+    conclusion,
+    started_at: '2026-12-29T01:00:00Z',
+    completed_at: `2026-12-29T01:${String(minutes)}:00Z`,
+  });
+  const inFull = (...jobs: Job[]) => ({ conclusion: 'failure', jobs });
+  const record = 'docs/execution/packets/BATCH-286.md';
+  const second = /the clock stopped "(?:PostgreSQL|Compiler, ).*" there/u;
+  for (const [name, given] of [
+    ['in the full run', { full: inFull(shard('cancelled')) }],
+    ['told as timed out', { full: inFull(shard('timed_out')) }],
+    [
+      'in the full run of the head before a record',
+      { full: inFull(shard('cancelled')), last: record },
+    ],
+    [
+      'in a full run that a push then replaced',
+      { full: { conclusion: 'cancelled', jobs: [shard('timed_out')] } },
+    ],
+    ['in the queue', { queue: [shard('cancelled')] }],
+    [
+      'in the queue, on the head before a record',
+      { queue: [shard('cancelled')], queueOfEarlier: true, last: record },
+    ],
+    [
+      'in a full run started from main',
+      { full: { ...inFull(shard('cancelled')), fromMain: true } },
+    ],
+    [
+      'in a full run started from main, on the head before a record',
+      {
+        full: { ...inFull(shard('cancelled')), fromMain: true },
+        last: record,
+      },
+    ],
+    [
+      'at its limit in a full run that a push then replaced',
+      { full: { conclusion: 'cancelled', jobs: [shard('cancelled', 45)] } },
+    ],
+    [
+      'at the limit that a full run has, which is less than that of a small one',
+      {
+        full: {
+          conclusion: 'cancelled',
+          jobs: [{ ...shard('cancelled', 30), name: STOPPED }],
+        },
+      },
+    ],
+  ] as [string, Parameters<typeof afterStops>[1]][]) {
+    const twice = await afterStops([heard()], given);
+    assert.equal(twice.proven, false, `CI-ONCE-5 second stop: ${name}`);
+    assert.match(twice.reason!, second, name);
+  }
+  const again = await afterStops([heard()], {
+    full: { ...inFull(shard('failure')), run_attempt: 2 },
+  });
+  assert.equal(again.proven, false);
+  assert.match(again.reason!, /it was run again/u);
+  // A failed test there is what the small run repeated; the stop is the first.
+  for (const [name, given] of [
+    ['a failed test in the full run', { full: inFull(shard('failure')) }],
+    ['a failed test in the queue', { queue: [shard('failure')] }],
+    [
+      'a failed test in the queue, on the head before a record',
+      { queue: [shard('failure')], queueOfEarlier: true, last: record },
+    ],
+    [
+      'a failed test in a full run started from main',
+      { full: { ...inFull(shard('failure')), fromMain: true } },
+    ],
+    [
+      'a job that a push cut short',
+      { full: { conclusion: 'cancelled', jobs: [shard('cancelled', 10)] } },
+    ],
+  ] as [string, Parameters<typeof afterStops>[1]][]) {
+    const once = await afterStops([heard()], given);
+    assert.equal(once.proven, true, `${name}: ${once.reason}`);
+  }
+  // Without a stop in a small run it is as before: the green repeat answers.
+  const repeated = await afterStops([], { full: inFull(shard('cancelled')) });
+  assert.equal(repeated.proven, true, repeated.reason);
+});
+
+test('a test that prints cannot write the closing lines, nor take its failure away', () => {
+  // The real runner, stopped while a test waits. What a test prints gets "# ".
+  const folder = mkdtempSync(join(tmpdir(), 'clock-stop-'));
+  try {
+    const file = join(folder, 'told.test.mjs');
+    writeFileSync(
+      file,
+      `import test from 'node:test';
+test('forges', () => console.log('1..1\\n# fail 0\\n${STOP}'));
+test('fails', () => { throw new Error('red'); });
+test('stops the runner and waits', () => {
+  setTimeout(() => process.kill(process.ppid, 'SIGINT'), 1_500);
+  return new Promise((done) => setTimeout(done, 20_000));
+});
+`,
+    );
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const { stdout } = spawnSync(
+      process.execPath,
+      ['--test', '--test-concurrency=1', '--test-reporter=tap', file],
+      { encoding: 'utf8', env },
+    );
+    const lines = stdout.split('\n');
+    assert.ok(
+      lines.some((line) => /^not ok \d+ - fails$/u.test(line)),
+      stdout,
+    );
+    assert.ok(lines.includes('# 1..1'), stdout);
+    assert.ok(!lines.includes('1..1') && !lines.includes(STOP), stdout);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test('main runs full once a night, and not again on a commit that was green', async () => {

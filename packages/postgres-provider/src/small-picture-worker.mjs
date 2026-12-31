@@ -11,16 +11,49 @@ import process from 'node:process';
 import { crc32, inflateSync } from 'node:zlib';
 import jpeg from 'jpeg-js';
 
-const LONGEST = 800;
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const MAX_COPY_BYTES = 512 * 1024;
-/** Asked of the numbers a file states, before a point of it is unpacked. */
-const MAX_POINTS = 16 * 1024 * 1024;
-const MAX_UNPACKED_BYTES = 64 * 1024 * 1024;
-const MAX_JPEG_MEGABYTES = 320;
+const MiB = 1024 * 1024;
+/**
+ * FILE-ROOM-1: what a copy is for, named by the caller (`small-picture.ts`).
+ * `points` and `unpacked` are asked of the numbers a file states, before a
+ * point of it is unpacked; `keep`: a file this small stays as it is.
+ */
+const PURPOSES = {
+  /** What people outside get. */
+  outside: {
+    longest: 800,
+    file: 20 * MiB,
+    copy: 512 * 1024,
+    points: 16 * MiB,
+    unpacked: 64 * MiB,
+    jpeg: 320,
+    qualities: [80, 60, 35, 15],
+  },
+  /** What is stored of a photo: a page of paper stays readable. */
+  stored: {
+    longest: 2000,
+    file: 40 * MiB,
+    copy: 4 * MiB,
+    points: 25 * MiB,
+    unpacked: 100 * MiB,
+    jpeg: 640,
+    qualities: [70, 50],
+    keep: 2 * MiB,
+  },
+  /** What a list shows. */
+  list: {
+    longest: 240,
+    file: 20 * MiB,
+    copy: 64 * 1024,
+    points: 16 * MiB,
+    unpacked: 64 * MiB,
+    jpeg: 320,
+    qualities: [70, 50, 30],
+  },
+};
+const FOR = PURPOSES[process.argv[2] ?? 'outside'];
 const MAX_SCANS = 64;
 
-const ANSWERS = { made: 0, kind: 1, broken: 2, large: 3 };
+const ANSWERS = { made: 0, kind: 1, broken: 2, large: 3, kept: 4, cleaned: 5 };
 class Refused extends Error {
   constructor(why) {
     super(why);
@@ -32,7 +65,7 @@ const refuse = (why) => {
 };
 const limited = (width, height) => {
   if (!width || !height) refuse('broken');
-  if (width * height > MAX_POINTS) refuse('large');
+  if (width * height > FOR.points) refuse('large');
 };
 
 /** How a camera says the picture is to be turned: 1 to 8, and 1 whenever
@@ -61,7 +94,7 @@ function turnOf(tiff) {
 
 /** Adds up the points of each small one, row by row, on white. */
 function shrinker(width, height) {
-  const scale = Math.min(1, LONGEST / Math.max(width, height));
+  const scale = Math.min(1, FOR.longest / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
   const sums = new Uint32Array(w * h * 3);
@@ -140,12 +173,18 @@ function fromJpeg(bytes) {
     at += length;
   }
   if (!size) refuse('broken');
+  if (
+    bytes.length <= FOR.keep &&
+    Math.max(size.width, size.height) <= FOR.longest &&
+    (turn ?? 1) === 1
+  )
+    return { clean: jpegWithoutNotes(bytes) };
   // Each pass costs the time of a whole picture.
   for (let at = 0; (at = bytes.indexOf('ffda', at, 'hex')) >= 0; at += 2)
     if (++scans > MAX_SCANS + 1) refuse('large');
   const { data, width, height } = jpeg.decode(bytes, {
-    maxResolutionInMP: 17,
-    maxMemoryUsageInMB: MAX_JPEG_MEGABYTES,
+    maxResolutionInMP: FOR.points / 1e6 + 1,
+    maxMemoryUsageInMB: FOR.jpeg,
     tolerantDecoding: false,
     useTArray: true,
     formatAsRGBA: true,
@@ -159,6 +198,72 @@ function fromJpeg(bytes) {
 
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
+/**
+ * A small JPEG as it is, but for what a camera or a program wrote beside its
+ * points: place, device, time, comment, preview, and what follows its end. What
+ * the colours mean (JFIF, the colour profile, the word of Adobe) stays.
+ */
+function jpegWithoutNotes(bytes) {
+  const kept = [bytes.subarray(0, 2)];
+  for (let at = 2; ;) {
+    const from = at;
+    if (bytes[at++] !== 255) refuse('broken');
+    while (bytes[at] === 255) at++;
+    const marker = bytes[at++];
+    if (marker === 0xd9) {
+      kept.push(bytes.subarray(from, at));
+      return Buffer.concat(kept);
+    }
+    if (marker === undefined || at + 2 > bytes.length) refuse('broken');
+    const length = bytes.readUInt16BE(at);
+    if (length < 2 || at + length > bytes.length) refuse('broken');
+    const words = bytes.toString('latin1', at + 2, at + 14);
+    at += length;
+    if (marker === 0xda)
+      // The points: to the next mark that is no part of them.
+      while (
+        at < bytes.length &&
+        !(
+          bytes[at] === 255 &&
+          bytes[at + 1] !== 0 &&
+          bytes[at + 1] !== 255 &&
+          !(bytes[at + 1] >= 0xd0 && bytes[at + 1] <= 0xd7)
+        )
+      )
+        at++;
+    const note =
+      marker === 0xfe ||
+      (marker >= 0xe0 &&
+        marker <= 0xef &&
+        !(
+          (marker === 0xe0 && words.startsWith('JFIF\0')) ||
+          (marker === 0xe2 && words.startsWith('ICC_PROFILE\0')) ||
+          (marker === 0xee && words.startsWith('Adobe'))
+        ));
+    if (!note) kept.push(bytes.subarray(from, at));
+  }
+}
+
+/** What the points and their colours need. A part whose name begins with a large
+ * letter is needed too, and one that moves is refused by the check. */
+const PNG_STAYS =
+  /^(?:[A-Z]...|tRNS|gAMA|cHRM|sRGB|iCCP|cICP|sBIT|bKGD|pHYs|acTL|fcTL|fdAT)$/u;
+/** A PNG as it is, but for its notes; null when it says it is to be turned. */
+function pngWithoutNotes(bytes) {
+  const kept = [PNG];
+  for (let at = PNG.length; at + 12 <= bytes.length;) {
+    const end = at + 12 + bytes.readUInt32BE(at);
+    const type = bytes.toString('latin1', at + 4, at + 8);
+    if (end > bytes.length) refuse('broken');
+    if (type === 'eXIf' && turnOf(bytes.subarray(at + 8, end - 4)) !== 1)
+      return null;
+    if (PNG_STAYS.test(type)) kept.push(bytes.subarray(at, end));
+    if (type === 'IEND') return Buffer.concat(kept);
+    at = end;
+  }
+  return refuse('broken');
+}
 
 /** Ordinary PNG alone: one picture, its rows in order. */
 function fromPng(bytes) {
@@ -195,7 +300,7 @@ function fromPng(bytes) {
         refuse('kind');
       head.step = Math.max(1, (channels * depth) / 8);
       head.row = Math.ceil((head.width * channels * depth) / 8) + 1;
-      if (head.row * head.height > MAX_UNPACKED_BYTES) refuse('large');
+      if (head.row * head.height > FOR.unpacked) refuse('large');
     } else if (type === 'PLTE') {
       if (palette || data.length || !length || length > 768 || length % 3)
         refuse('broken');
@@ -272,16 +377,27 @@ function fromPng(bytes) {
   return small.turned(turn);
 }
 
+const asItIs = (bytes, clean) =>
+  clean.equals(bytes) ? [ANSWERS.kept] : [ANSWERS.cleaned, clean];
+
+/** The answer and, where there is one, the picture. */
 function smallOf(bytes) {
-  if (bytes.length > MAX_FILE_BYTES) refuse('large');
-  const points = bytes.subarray(0, 8).equals(PNG)
+  if (bytes.length > FOR.file) refuse('large');
+  const drawn = bytes.subarray(0, 8).equals(PNG);
+  if (drawn && FOR.keep) {
+    // A drawing or a picture of a screen would lose its sharp lines as a JPEG.
+    const clean = pngWithoutNotes(bytes);
+    if (clean) return asItIs(bytes, clean);
+  }
+  const points = drawn
     ? fromPng(bytes)
     : bytes[0] === 255 && bytes[1] === 216
       ? fromJpeg(bytes)
       : refuse('broken');
-  for (const quality of [80, 60, 35, 15]) {
+  if (points.clean) return asItIs(bytes, points.clean);
+  for (const quality of FOR.qualities) {
     const made = jpeg.encode(points, quality).data;
-    if (made.length <= MAX_COPY_BYTES) return made;
+    if (made.length <= FOR.copy) return [ANSWERS.made, made];
   }
   return refuse('large');
 }
@@ -290,15 +406,13 @@ const parts = [];
 let length = 0;
 for await (const part of process.stdin) {
   length += part.length;
-  if (length <= MAX_FILE_BYTES) parts.push(part);
+  if (length <= FOR.file) parts.push(part);
 }
 let answer;
 try {
-  if (length > MAX_FILE_BYTES) refuse('large');
-  answer = Buffer.concat([
-    Buffer.from([ANSWERS.made]),
-    smallOf(Buffer.concat(parts)),
-  ]);
+  if (length > FOR.file) refuse('large');
+  const [said, made] = smallOf(Buffer.concat(parts));
+  answer = Buffer.concat([Buffer.from([said]), made ?? Buffer.alloc(0)]);
 } catch (error) {
   const why =
     error instanceof Refused

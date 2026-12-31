@@ -1,4 +1,4 @@
-// postgres-suite: postgres-882 (estimate 200 s)
+// postgres-suite: postgres-347 (estimate 125 s)
 /**
  * COUNT-ORDER-2 in Chromium, on a phone: one line of a count was counted again
  * later. The person does what the page says and posts the other line, with the

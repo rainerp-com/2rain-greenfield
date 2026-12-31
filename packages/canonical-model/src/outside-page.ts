@@ -1,3 +1,4 @@
+import { outsideFormsOf } from './outside-form.js';
 import type { OutsidePage } from './outside-page-schema.js';
 import { outsideViewsOf, type OutsideAudience } from './outside-view.js';
 import {
@@ -57,6 +58,23 @@ export function outsidePartChoices(
           ),
         ),
       ),
+    // OUTSIDE-1-C6: a form, and of it what it has: its dates, its lines.
+    ...(audience === 'everyone'
+      ? outsideFormsOf(def).flatMap(({ formId, title, dates, lines }) => [
+          choice({ kind: 'form', formId }, `The form “${title}”`),
+          ...(dates
+            ? [choice({ kind: 'dates', formId }, `The dates of “${title}”`)]
+            : []),
+          ...(lines
+            ? [
+                choice(
+                  { kind: 'basket', formId },
+                  `What was kept for “${title}”`,
+                ),
+              ]
+            : []),
+        ])
+      : []),
     ...outsidePagesOf(def)
       .filter((one) => one.pageId !== pageId)
       .map((one) =>
@@ -104,6 +122,17 @@ export function outsidePageProblem(
         part.kind === 'records'
           ? outsideViewsOf(def).find((one) => one.viewId === part.viewId)
           : undefined;
+      if ('formId' in part) {
+        const form = outsideFormsOf(def).find(
+          (one) => one.formId === part.formId,
+        );
+        return no(
+          part.formId,
+          form && page.audience === 'customer'
+            ? `${said} is for signed-in customers, and “${form.title}” asks people nobody knows. Take it off the page, or make a page for everyone.`
+            : `${said} shows ${part.kind === 'form' ? 'a form' : part.kind === 'dates' ? 'the dates of a form' : 'what was kept for a form'} that would not be there. Take it off the page first.`,
+        );
+      }
       return no(
         part.kind === 'page' ? part.pageId : part.viewId,
         view

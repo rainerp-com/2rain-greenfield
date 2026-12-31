@@ -1,4 +1,4 @@
-// postgres-suite: postgres-861 (estimate 200 s)
+// postgres-suite: postgres-58 (estimate 123 s)
 /**
  * DEMAND-1 on PostgreSQL: 2,000 things by 52 weeks out of 200,000 rows of a past
  * the company keeps itself: both lists come whole, and the lists of what must be

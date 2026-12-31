@@ -140,7 +140,10 @@ test('five seconds hold for the questions about rights too, and each list is ask
     lateList,
   );
   const engines = enginesInUse(authored)!;
-  const read = async (takes: number) => {
+  const read = async (
+    takes: number,
+    together?: Parameters<typeof createSourceListReader>[0]['together'],
+  ) => {
     let clock = 0;
     const asked: string[] = [];
     const kind = await createSourceListReader({
@@ -148,6 +151,7 @@ test('five seconds hold for the questions about rights too, and each list is ask
       pool: {} as never,
       policy: async () => ({}) as never,
       storage: async () => null,
+      ...(together && { together }),
       queryGateway: {
         previewEligibility: async (_view: unknown, queryId: string) => {
           clock += takes;
@@ -185,4 +189,16 @@ test('five seconds hold for the questions about rights too, and each list is ask
     1,
     'a right was asked after the time was over',
   );
+  // SMALL-FIXES-1: asked together, they are handed what is left; and where the
+  // database ends one of them for it, that is said as any other lack of time.
+  let left: number | undefined;
+  const cut = await read(0, async (_view, _rights, remaining) => {
+    left = remaining?.();
+    throw Object.assign(new Error('canceling statement'), { code: '57014' });
+  });
+  assert.ok(
+    left !== undefined && left > 1 && left <= 5_000,
+    `the rights of a source were asked without its time: ${String(left)}`,
+  );
+  assert.equal(cut.kind, 'SOURCE_LIST_TOO_MANY');
 });

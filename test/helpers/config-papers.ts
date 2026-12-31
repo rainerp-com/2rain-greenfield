@@ -363,7 +363,9 @@ export const namedJobs = (sure: boolean): readonly unknown[] => [
     )
       return [patch];
     const goal = patch.target as Row;
-    const { copy: _, ...lines } = goal.lines as Row;
+    const lines = Object.fromEntries(
+      Object.entries(goal.lines as Row).filter(([key]) => key !== 'copy'),
+    );
     return [
       link('wick_jobs_lines', 'Kind', 'wick_kinds'),
       {

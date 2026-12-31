@@ -132,6 +132,9 @@ const STEP_EXEMPT: Exempt = {
     'writeOff',
   'a person chooses the link; what follows from it is what a field starts from, read apart by those who ask':
     'changeLink',
+  // ROUTES-3B: the link to what goes out, turns of 1, 2, 3 and what is booked.
+  'a person chooses the place and reads the new order and times before the yes: they are worked out, and no field or amount is copied':
+    'fitIn bookNewTimes planDay',
   'a person asked for the change and typed it; the steps of an action it lets through are on the list':
     'approveRequest',
   'it opens the form of the record with one more on a line: what that form fills in is on the list':
@@ -142,6 +145,8 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, what a colleague answers it, and what one colleague tells another: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk send',
+  'the time zone and the start of the day are kept by the calendar, never on a record':
+    'setCalendar',
   'the engine’s own row of a mailbox, an email or a stopped address: never a record':
     'connectMailbox renewMailbox connectOutlook signInMailbox wordMailbox testMailbox seeSender takeOverMailbox endMailbox readMailbox readersOfMailbox keepMailbox emptyMailbox blankMail mailWent mailDidNotGo takeBackMail stopAddress allowAddress',
   'at which mailbox a workflow begins; what it writes stands in its own acts':
@@ -230,11 +235,13 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts outsidePages outsideViews ownPages partnerCodes stepDeadlines',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules erasings farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts otherNames outsideForms outsidePages outsideViews ownPages partnerCodes recordTrees stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'the copy writes each field from the same field of the first record':
     'recordCopies',
   'which pages and statements of an engine a company placed': 'placedThings',
+  'in what order work at a place is reached and what may stand on what: it is worked out and read; its three buttons are ruled on as steps':
+    'placePlans',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',
   'what a ready-made set asks and which acts it does; the acts write, not it':
     'readySets',
@@ -520,6 +527,8 @@ const WRITTEN = [
   'surfaces[].list.madePlan.unit',
 ];
 const NOT_WRITTEN: Exempt = {
+  'by which links a place plan reads an amount':
+    'placePlans[].limits[].amount[].path[] placePlans[].limits[].counts[].path[] placePlans[].limits[].most[].path[]',
   'an answer that a copied choice becomes, no field':
     'documentGenerations[].target(create).header[].options[].to documentGenerations[].target(create).lines.map[].options[].to documentGenerations[].target(create).moreLines[].map[].options[].to',
   'the end of days, or of rows that are looked in':
@@ -1172,10 +1181,12 @@ const MAY_WRITE = {
   saveLogicBlock: 'the steps a rule proposes, below',
 };
 const CHANGE_EXEMPT: Exempt = {
+  'it says what is read to work out an order, its times and what fits':
+    'declarePlacePlan declareLoadLimits',
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOutsidePage declareOutsideView declarePartnerCodes declareReadySet declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareErasing declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOtherNames declareOutsideForm declareOutsidePage declareOutsideView declarePartnerCodes declareReadySet declareRecordTree declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

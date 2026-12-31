@@ -237,6 +237,8 @@ export interface ChangeKindDescriptor<
     readonly offerNote?: (offer: unknown) => string | null;
     /** With `fields`: the Customize page links to the form of each offer. */
     readonly listed?: true;
+    /** With `listed`: offers there is something to say of; else all. */
+    readonly offered?: (offer: unknown) => boolean;
   };
 }
 

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 60 s)
+// postgres-suite: postgres-467 (estimate 62 s)
 /**
  * CURRENCY-1 slice 1 on PostgreSQL: other currencies are set up and rates typed
  * by buttons on a record type no line of the program knows. One form counts

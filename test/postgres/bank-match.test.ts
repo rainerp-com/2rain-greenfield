@@ -1,4 +1,4 @@
-// postgres-suite: postgres-876 (estimate 100 s)
+// postgres-suite: postgres-613 (estimate 137 s)
 /**
  * BANK-MATCH-1, slice 1: a match is a set of parts. Asked of the database: what adds up,
  * the wall for a line and for an entry with two people at once, a difference with its one

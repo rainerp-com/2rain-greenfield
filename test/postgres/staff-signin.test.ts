@@ -31,10 +31,12 @@ import {
   StaffSessionHeldError,
   staffRequestEntry,
   withinHeldStaffSession,
+  withManyReads,
   withReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from '../../packages/postgres-provider/src/request-context.js';
+import { requestDeadline } from '../../packages/runtime/src/request-deadline.js';
 import {
   loadMigrations,
   runMigrations,
@@ -150,6 +152,52 @@ test('staff sessions derive one live scoped principal at entry and again at the 
           await c.query('ROLLBACK TO SAVEPOINT check_read_only');
         });
       });
+      // SMALL-FIXES-1: the end of a snapshot asks for the live session, which a
+      // long save of the same person holds (here for five seconds). It keeps to
+      // the time that is left; without a limit it answers late and is no error.
+      for (const [how, reads] of [
+        [
+          'the time of the request',
+          (work: () => Promise<unknown>) =>
+            requestDeadline.run(
+              () => 400,
+              () => withManyReads(runtime, work),
+            ),
+        ],
+        [
+          'the time handed to many reads',
+          (work: () => Promise<unknown>) =>
+            withManyReads(runtime, work, () => 400),
+        ],
+      ] as const) {
+        const saving = await pool.connect();
+        await saving.query('BEGIN');
+        let letGo: NodeJS.Timeout | undefined;
+        let whole = false;
+        try {
+          await assert.rejects(
+            reads(async () => {
+              await withTrustedRequestRead(runtime, context, (c) =>
+                c.query('SELECT 1'),
+              );
+              await saving.query(
+                'SELECT FROM platform.staff_sessions WHERE principal_id=$1 FOR UPDATE',
+                [p],
+              );
+              letGo = setTimeout(() => void saving.query('ROLLBACK'), 5_000);
+              whole = true;
+            }),
+            { code: '57014' },
+            `the end of a snapshot waited beyond ${how}`,
+          );
+          assert.ok(whole, 'the reads themselves were to go through');
+        } finally {
+          clearTimeout(letGo);
+          await saving.query('ROLLBACK');
+          saving.release();
+        }
+        assert.equal(await withManyReads(runtime, async () => 1), 1);
+      }
       await assert.rejects(
         session(randomUUID()).enter({}),
         /staff session required/,

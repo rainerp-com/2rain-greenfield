@@ -21,6 +21,30 @@ import {
   MOST_DAYS_UNCHANGED,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
+import {
+  drafterLinkedHas,
+  draftedLinkedHas,
+  LINKED_HAS_GUIDANCE,
+  linkedHasCondition,
+  linkedHasSentence,
+  offeredLinkedHas,
+  type LinkedHasRequirement,
+} from './linked-has-draft.js';
+import type { LinkedHasOffer } from '../../canonical-model/src/linked-has-schema.js';
+import {
+  linkedHasOffers,
+  type LinkedHasSeen,
+} from '../../canonical-model/src/linked-has.js';
+import {
+  boundPlanOf,
+  placePlansOf,
+} from '../../canonical-model/src/place-plan.js';
+import {
+  WORDS_AGREED_GUIDANCE,
+  wordsParts,
+  wordsRequirement,
+  type WordsAgreedRequirement,
+} from './words-agreed-draft.js';
 import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
   changeablePlacesOf,
@@ -133,9 +157,17 @@ export const UnchangedRequirement = z.strictObject({
   field: id,
   days: z.int().min(1).max(MOST_DAYS_UNCHANGED),
 });
+/** ROUTES-3: the work plan at a place that goes by this record type holds. */
+export const PlanHoldsRequirement = z.strictObject({
+  kind: z.literal('planHolds'),
+  /** The record type that is gone to (entity ID). */
+  plan: id,
+});
 export type RecordFactRequirement =
   | z.infer<typeof UnchangedRequirement>
+  | z.infer<typeof LinkedHasRequirement>
   | z.infer<typeof NoOtherRequirement>
+  | z.infer<typeof PlanHoldsRequirement>
   | z.infer<typeof LinkedActiveRequirement>
   | z.infer<typeof LinksAgreeRequirement>
   | z.infer<typeof NumberGivenRequirement>
@@ -156,7 +188,9 @@ type RecordFactDefinition = Extract<
       | 'hasLine'
       | 'bankMatched'
       | 'unchangedFor'
-      | 'noOther';
+      | 'noOther'
+      | 'linkedHas'
+      | 'planHolds';
   }
 >;
 
@@ -188,11 +222,19 @@ export interface RecordFactOffers {
   readonly sameable?: SameableParts;
   /** PAY-FILE-1: the fields it can be asked of whether they were changed. */
   readonly changeable?: readonly ChangeablePlace[];
+  /** OUTSIDE-1-A3: record types one of which can have to name it. */
+  readonly namers?: readonly LinkedHasOffer[];
+  /** ROUTES-3: the record types gone to by it, whose plan can have to hold. */
+  readonly plans?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+  }[];
 }
 export function recordFactOffers(
   source: unknown,
   entityId: string,
   canStay: (sourceEntityId: string) => boolean = () => false,
+  seen?: LinkedHasSeen,
 ): RecordFactOffers {
   const linkedHere = linkedHereOf(source, entityId).map((from) =>
     !from.throughLines && canStay(from.sourceEntityId)
@@ -208,8 +250,16 @@ export function recordFactOffers(
   const sameable = sameableOf(source, entityId);
   const banked = bankedLinksOf(source, entityId);
   const changeable = changeablePlacesOf(source, entityId);
+  const namers = linkedHasOffers(source, entityId, seen);
+  const plans = placePlansOf(source).flatMap((one) => {
+    const plan = boundPlanOf(source, one.entityId);
+    return plan?.tripEntityId === entityId
+      ? [{ entityId: plan.entityId, label: plan.label }]
+      : [];
+  });
   return {
     ...(changeable.length ? { changeable } : {}),
+    ...(namers.length ? { namers } : {}),
     ...(sameable?.parts.length ? { sameable } : {}),
     ...(activeLinks.length ? { activeLinks } : {}),
     ...(agreeing.length ? { agreeing } : {}),
@@ -219,6 +269,7 @@ export function recordFactOffers(
     ...(numbers.length ? { numbers } : {}),
     ...(lists.length ? { lists } : {}),
     ...(banked.length ? { banked } : {}),
+    ...(plans.length ? { plans } : {}),
   };
 }
 
@@ -243,6 +294,8 @@ export function recordFactCondition(
     readonly stage: string;
   },
 ): RecordFactDefinition | string {
+  if (requires.kind === 'linkedHas')
+    return linkedHasCondition(source, entityId, type, requires, otherwise);
   if (requires.kind === 'noOther') {
     const known = sameableOf(source, entityId);
     if (!known)
@@ -298,6 +351,10 @@ export function recordFactCondition(
       otherwise,
     };
   }
+  if (requires.kind === 'planHolds')
+    return boundPlanOf(source, requires.plan)?.tripEntityId === entityId
+      ? { kind: 'planHolds', planEntityId: requires.plan, otherwise }
+      : `No work plan at a place goes by ${type}.`;
   if (requires.kind === 'hasLine')
     return lineListsOf(source, entityId).some(
       (one) => one.relationId === requires.lines,
@@ -418,6 +475,8 @@ export const agreeWords = (type: string, links: AgreeingLinks) =>
 /** JOB-GAPS-276: the same for a number or an amount, such as a price. */
 export const NUMBER_GIVEN_WORDS =
   'The person fills it in on the record first, then makes the action; 0 counts as filled in. Only this action asks for it: another action into the same stage does not. It is asked wherever the action is made: on the page, from a list or a board, as a step of another action, or by the assistant. Where the record can still be edited in the stage the action leads to, the figure can be changed or emptied afterwards.';
+export const PLAN_HOLDS_WORDS =
+  'It is worked out when the action is made, by the work plan at a place: times are estimates in a straight line. What is changed afterwards is not looked at again. A person who may not read all it rests on is told only that something is in the way.';
 /** The sentence the form, the assistant and the approver read. */
 export function recordFactSentence(
   source: unknown,
@@ -430,6 +489,8 @@ export function recordFactSentence(
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
       : 'is refused';
+  if (condition.kind === 'linkedHas')
+    return linkedHasSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'noOther') {
     const known = sameableOf(source, entityId);
     const said = [...condition.fieldIds, ...condition.relationIds].map(
@@ -454,6 +515,8 @@ export function recordFactSentence(
       condition.fieldId;
     return `${moves} on ${type} ${ends} while “${field}” of ${condition.relationId ? `its ${place?.label ?? 'linked record'}` : `the ${type} itself`} was changed in the last ${condition.days === 1 ? 'day' : `${String(condition.days)} days`}. ${UNCHANGED_WORDS}${condition.relationId ? ` A ${type} that links to none is not affected.` : ''}`;
   }
+  if (condition.kind === 'planHolds')
+    return `${moves} on ${type} ${ends} while the order and times of its “${boundPlanOf(source, condition.planEntityId)?.label ?? condition.planEntityId}” do not hold, or something they rest on is not filled in. ${PLAN_HOLDS_WORDS}`;
   if (condition.kind === 'hasLine')
     return `${moves} on ${type} ${ends} while it has no line under “${lineListsOf(source, entityId).find((one) => one.relationId === condition.relationId)?.label ?? 'its lines'}”. An archived line does not count. This is looked at when the action is made: the last line can still be archived afterwards where the ${type} can be edited.`;
   if (condition.kind === 'textGiven') {
@@ -514,6 +577,8 @@ export const UNCHANGED_WORDS =
 
 /** What the assistant may choose, by listed IDs. */
 export const DRAFTER_RECORD_FACTS = {
+  /** Or: at least one record of a listed type names it. */
+  linkedHas: drafterLinkedHas.optional(),
   /** Or: every record that links here is in one of the listed stages (IDs). */
   linkedHereIn: z
     .strictObject({
@@ -538,6 +603,8 @@ export const DRAFTER_RECORD_FACTS = {
     .optional(),
   /** Or: a listed number or amount of the record, such as a price. */
   numberGiven: id.optional(),
+  /** Or: these very words are agreed to, by whoever makes the action. */
+  wordsAgreed: z.strictObject(wordsParts).optional(),
   /** Or: a listed list of the record has at least one line. */
   hasLine: id.optional(),
   /** Or: the bank showed what records behind a listed link booked. */
@@ -551,19 +618,23 @@ export const DRAFTER_RECORD_FACTS = {
       states: z.array(id).min(1).max(12),
     })
     .optional(),
+  /** Or: a listed work plan at a place holds. */
+  planHolds: id.optional(),
 } as const;
 
 export const RECORD_FACT_GUIDANCE =
   'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula. textGiven with a listed text field (add an optional text first if there is none) makes this one action need that text, for example a reason: refuse only, never warn. ' +
   TEXT_GIVEN_WORDS +
   ' linkedActive with a listed link refuses the action once the record behind it is archived; line (lines, answers by field and label) also asks for a listed line of it ("the customer must still have an active Customer role"). linksAgree with a listed comparison refuses it unless both links lead to the same record ("only the customer\'s own machine"); saves true asks the same at every save.' +
-  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). bankMatched with a listed link waits until the bank showed the money of what is linked. noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand.' +
+  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). planHolds with a listed plan makes it wait until all that the plan checks holds ("nobody leaves overloaded or too late"). bankMatched with a listed link waits until the bank showed the money of what is linked. noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand.' +
   ' unchangedFor (field: the name of a field a person fills in; days; link: a listed active link when the field stands on the linked record, else leave it out) refuses the action, or with warn names it, while that field was changed in the last days ("warn before paying when the supplier\'s bank account was changed in the last 14 days"). It alone can also stand on the Issue of a document that the books post. ' +
-  UNCHANGED_WORDS;
+  UNCHANGED_WORDS +
+  LINKED_HAS_GUIDANCE +
+  WORDS_AGREED_GUIDANCE;
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
-  `${target.banked ? `. bankMatched ${target.banked.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}${target.numbers?.length ? `. Numbers an action can ask for (numberGiven is possible) ${target.numbers.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}` : ''}${target.sameable ? `. Another one that says the same (noOther is possible) by ${target.sameable.parts.map((one) => `${one.id} "${one.label}"`).join(', ')}, in stages ${target.sameable.states.map((one) => `${one.id} "${one.label}"`).join(', ')}` : ''}${target.changeable?.length ? `. unchangedFor is possible for its own fields${target.changeable.some((one) => one.relationId) ? ` and those behind ${target.changeable.flatMap((one) => (one.relationId ? [`${one.relationId} "${one.label}"`] : [])).join(', ')}` : ''}` : ''}${target.lists?.length ? `. Lists that can need a line (hasLine is possible) ${target.lists.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}`;
+  `${offeredLinkedHas(target.namers)}${target.banked ? `. bankMatched ${target.banked.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}${target.numbers?.length ? `. Numbers an action can ask for (numberGiven is possible) ${target.numbers.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}` : ''}${target.sameable ? `. Another one that says the same (noOther is possible) by ${target.sameable.parts.map((one) => `${one.id} "${one.label}"`).join(', ')}, in stages ${target.sameable.states.map((one) => `${one.id} "${one.label}"`).join(', ')}` : ''}${target.changeable?.length ? `. unchangedFor is possible for its own fields${target.changeable.some((one) => one.relationId) ? ` and those behind ${target.changeable.flatMap((one) => (one.relationId ? [`${one.relationId} "${one.label}"`] : [])).join(', ')}` : ''}` : ''}${target.lists?.length ? `. Lists that can need a line (hasLine is possible) ${target.lists.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}${target.plans?.length ? `. Work plans at a place (planHolds is possible) ${target.plans.map((one) => `${one.entityId} "${one.label}"`).join(', ')}` : ''}`;
 
 const OTHER_CHOICES = [
   'link',
@@ -586,7 +657,7 @@ const OTHER_CHOICES = [
 export function draftedRecordFact(
   req: Readonly<Record<string, unknown>>,
   target: RecordFactOffers | undefined,
-): RecordFactRequirement | null {
+): RecordFactRequirement | WordsAgreedRequirement | null {
   const {
     linkedHereIn,
     countedInFull,
@@ -594,10 +665,13 @@ export function draftedRecordFact(
     numberGiven,
     hasLine,
     bankMatched,
+    planHolds,
     linkedActive,
     linksAgree,
     noOther,
     unchangedFor,
+    linkedHas,
+    wordsAgreed,
   } = req;
   const alone = (own: string) =>
     [
@@ -608,10 +682,13 @@ export function draftedRecordFact(
       'numberGiven',
       'hasLine',
       'bankMatched',
+      'planHolds',
       'linkedActive',
       'linksAgree',
       'noOther',
       'unchangedFor',
+      'linkedHas',
+      'wordsAgreed',
     ].every((key) => key === own || req[key] === undefined);
   if (linkedActive !== undefined || linksAgree !== undefined) {
     const there = linkedActive as
@@ -659,6 +736,15 @@ export function draftedRecordFact(
       );
     return { kind: 'unchangedFor', ...wanted };
   }
+  if (linkedHas !== undefined)
+    return draftedLinkedHas(linkedHas, target?.namers, alone('linkedHas'));
+  if (wordsAgreed !== undefined) {
+    if (!target || !alone('wordsAgreed'))
+      throw new Error(
+        'Give the words to agree to, and nothing else to wait for.',
+      );
+    return wordsRequirement(wordsAgreed as Record<string, unknown>);
+  }
   if (noOther !== undefined) {
     const wanted = noOther as { same: string[]; states: string[] };
     const known = target?.sameable;
@@ -705,6 +791,16 @@ export function draftedRecordFact(
         'Choose one link that is listed for bankMatched, and nothing else to wait for.',
       );
     return { kind: 'bankMatched', link: String(bankMatched) };
+  }
+  if (planHolds !== undefined) {
+    if (
+      !target?.plans?.some((one) => one.entityId === planHolds) ||
+      !alone('planHolds')
+    )
+      throw new Error(
+        'Choose one listed work plan at a place, and nothing else to wait for.',
+      );
+    return { kind: 'planHolds', plan: String(planHolds) };
   }
   if (hasLine !== undefined) {
     if (
@@ -765,6 +861,7 @@ const FACT_KINDS = new Set([
   'numberGiven',
   'hasLine',
   'bankMatched',
+  'planHolds',
   'filesGiven',
   'creditLimit',
   'billsPaid',
@@ -772,6 +869,8 @@ const FACT_KINDS = new Set([
   'linksAgree',
   'noOther',
   'unchangedFor',
+  'linkedHas',
+  'wordsAgreed',
 ]);
 /** Whether a change other than a rule on an action names one of the facts. */
 export function asksFactElsewhere(change: unknown): boolean {

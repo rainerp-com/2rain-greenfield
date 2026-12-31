@@ -168,3 +168,24 @@ test('SPEED-1 meter: a metered pool counts only inside a probe, and Server-Timin
   );
   assert.equal(parseServerTiming(null), null);
 });
+
+test('FILE-ROOM-1: the bytes of a file are never written out as text to be counted, and the same bytes are still a repeat', () => {
+  const meter = new RequestWorkMeter();
+  const client = {};
+  const stored = 'SELECT platform.stage_document_upload($1)';
+  const bytes = Buffer.alloc(200_000, 7);
+  const written = Object.getOwnPropertyDescriptor(Buffer.prototype, 'toJSON')!;
+  Object.defineProperty(Buffer.prototype, 'toJSON', {
+    ...written,
+    value: () => assert.fail('a file was written out as text'),
+  });
+  try {
+    meter.observe(client, stored, [bytes]);
+    meter.observe(client, stored, [Buffer.from(bytes)]);
+    meter.observe(client, stored, [Buffer.alloc(200_000, 8)]);
+  } finally {
+    Object.defineProperty(Buffer.prototype, 'toJSON', written);
+  }
+  assert.equal(meter.counts().repeats, 1);
+  assert.equal(meter.counts().statements, 3);
+});

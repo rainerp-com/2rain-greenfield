@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "SMALL-FIXES-1-KIND",
+  "entries": [
+    {
+      "name": "sf1k-both-held",
+      "claim": "A record that is no line is booked by its name or asked for by kind, never both: a second thing would be kept from everybody and could not be picked.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "  if (slots.every((slotId) => live.has(slotId)))\n",
+      "replacement": "  if (slots.length === 0)\n",
+      "test": {
+        "files": ["test/postgres/count-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-button.test.ts",
+          "name": "a button is offered only where an answer can go through",
+          "expected": "a jig by name beside one asked for by kind"
+        }
+      ]
+    },
+    {
+      "name": "sf1k-lines-refused-too",
+      "claim": "A line may have both: what it asks for by kind is picked onto its sister lines.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    booking?.operation !== 'hold' ||\n    isLineType(storage.relations, booking.ownerEntity)\n",
+      "replacement": "    booking?.operation !== 'hold'\n",
+      "test": {
+        "files": ["test/postgres/count-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-button.test.ts",
+          "name": "a button is offered only where an answer can go through",
+          "expected": "a line with one by kind was refused one by name"
+        }
+      ]
+    },
+    {
+      "name": "sf1k-asks-how-many",
+      "claim": "A Task by kind on a record that takes one only does not ask how many.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      if (input.inputId === needless.count)\n",
+      "replacement": "      if (input.inputId === '')\n",
+      "test": {
+        "files": ["test/postgres/count-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-button.test.ts",
+          "name": "a button is offered only where an answer can go through",
+          "expected": "the job is asked how many, though only 1 goes through"
+        }
+      ]
+    },
+    {
+      "name": "sf1k-asks-onto-another",
+      "claim": "Choosing which one it is does not ask for another line where there is none.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    ({ inputId }) => inputId !== needless.into,\n",
+      "replacement": "    ({ inputId }) => inputId !== '',\n",
+      "test": {
+        "files": ["test/postgres/count-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-button.test.ts",
+          "name": "a button is offered only where an answer can go through",
+          "expected": "the job is asked for another line, which refuses every one"
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import {
   type DocumentGenerationCreateLines as Lines,
   type DocumentGenerationCreateMapping,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationFiles,
 } from '../../canonical-model/src/document-generation.js';
 import { copiedAddress } from './address-storage.js';
 import { copiedMoment, dateTimeCheck } from './date-time-storage.js';
@@ -44,6 +45,8 @@ type Cells = readonly (string | null)[];
 export interface CopiedLines {
   /** At most one more than a press copies, so a source over it is named. */
   readonly cells: readonly Cells[];
+  /** OUTSIDE-1-A6: the line each of them was read from, in the same order. */
+  readonly from: readonly string[];
   /** BUILTIN-LINKS-2: a unit that has no exact place in the new line. */
   readonly problem?: string | undefined;
 }
@@ -257,7 +260,13 @@ export const copiedInto = (lines: Lines): readonly string[] => [
 ];
 
 /** One read line as it goes into its table. */
-export const lineOf = (lines: Lines, cells: Cells): CopiedLine => ({
+export const lineOf = (
+  lines: Lines,
+  cells: Cells,
+  from: string | undefined,
+): CopiedLine => ({
+  from,
+  fromRelationId: lines.fromRelationId,
   toRelationId: lines.toRelationId,
   cells: copiedInto(lines).map((to, k) => [to, cells[k] ?? null] as const),
 });
@@ -365,10 +374,11 @@ export async function copiedLines(
   const { rows } = await client.query<{
     source: string;
     spoken: string;
+    id: string;
     values: (string | null)[];
   }>(
-    `SELECT source, values, coalesce(line, place::text) AS spoken FROM (
-       SELECT ${parent}::text AS source,
+    `SELECT source, id, values, coalesce(line, place::text) AS spoken FROM (
+       SELECT ${parent}::text AS source, record_id::text AS id,
               ARRAY[${cells.map((c) => `${c}::text`).join(',')}]::text[] AS values,
               ${number ? `${number}::text` : 'NULL::text'} AS line,
               row_number() OVER (PARTITION BY ${parent} ORDER BY ${number ? `${number}, ` : ''}record_id) AS place
@@ -383,10 +393,12 @@ export async function copiedLines(
     [...scope, [...sourceIds], company, ...(only ? [[...only.optionIds]] : [])],
   );
   const bySource = new Map<string, (string | null)[][]>();
+  const from = new Map<string, string[]>();
   const strange = new Map<string, string>();
-  for (const { source, values, spoken } of rows) {
+  for (const { source, id, values, spoken } of rows) {
     const mine = bySource.get(source) ?? [];
     bySource.set(source, mine);
+    from.set(source, [...(from.get(source) ?? []), id]);
     lines.map.forEach((pair, k) => {
       const value = becomes(pair, values[k] ?? null, !asks);
       if (value === undefined && !strange.has(source))
@@ -399,6 +411,7 @@ export async function copiedLines(
   for (const [source, mine] of bySource)
     found.set(source, {
       cells: mine.map((x) => x.slice(0, copied)),
+      from: from.get(source)!,
       problem:
         strange.get(source) ??
         (unit &&
@@ -435,6 +448,8 @@ export interface OwnButton {
     readonly when?: RecordCondition | undefined;
     readonly lines: Lines;
   }[];
+  /** OUTSIDE-1-A6: the files those buttons take along. */
+  readonly files: readonly DocumentGenerationFiles[];
   /** Own buttons that copy into another line table: said, never dropped. */
   readonly notCopied: readonly string[];
 }
@@ -496,6 +511,9 @@ export function ownButton(
         };
       },
     ),
+    files: same.flatMap(({ first, made }) =>
+      first && made.files ? [made.files] : [],
+    ),
     notCopied: own
       .filter((one) => one.first && !same.includes(one))
       .map((x) => x.label),
@@ -505,6 +523,10 @@ export function ownButton(
 /** One new line: its table, and where each cell goes. */
 export interface CopiedLine {
   readonly toRelationId: string;
+  /** OUTSIDE-1-A6: the line it was read from; none of a line that is made from
+   * the record itself. */
+  readonly from?: string | undefined;
+  readonly fromRelationId?: string | undefined;
   readonly cells: readonly (readonly [to: string, value: string | null])[];
 }
 
@@ -578,7 +600,9 @@ export async function withCopies<
   return rows.map((row) => {
     const mine = read.map(([lines, by]) => [lines, by.get(row.id)] as const);
     const copies = mine.flatMap(([lines, found]) =>
-      (found?.cells ?? []).map((cells) => lineOf(lines, cells)),
+      (found?.cells ?? []).map((cells, at) =>
+        lineOf(lines, cells, found!.from[at]),
+      ),
     );
     const stopped = own?.buttons.find(
       ({ stateIds }) => stateIds && !stateIds.includes(row.state ?? ''),

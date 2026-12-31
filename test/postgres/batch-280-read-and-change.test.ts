@@ -1,4 +1,4 @@
-// postgres-suite: postgres-782 (estimate 480 s)
+// postgres-suite: postgres-782 (estimate 220 s)
 /**
  * BATCH-280: READ-LINK-90-1 with LINK-SET-LATER-S3. A link that is readable for
  * 90 days shows its paper as it was sent, also when a line is gone. When the

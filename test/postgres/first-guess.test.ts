@@ -1,4 +1,4 @@
-// postgres-suite: postgres-908 (estimate 100 s)
+// postgres-suite: postgres-362 (estimate 88 s)
 /**
  * FIRST-GUESS-1 on PostgreSQL: where nothing was chosen before, the form shows
  * a guess from the company's own list and says that it is one. It is filled in

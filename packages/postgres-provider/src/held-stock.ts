@@ -392,17 +392,25 @@ function reservedOfNumbers(
 
 /** Whether anything is held in one of these companies. A list that then works
  * out what of its stock is held is a long statement for few rows: compiling it
- * would take longer than reading it, so it is not compiled. */
+ * would take longer than reading it, so it is not compiled. A page of one
+ * company asks what its lines and its words ask too, and asks it once. */
 export async function stockIsHeld(
-  client: Pick<PoolClient, 'query'>,
+  client: PoolClient,
   companies: readonly string[],
+  snapshot: Pick<ReadSnapshotHandle, 'memo'> | null,
 ): Promise<boolean> {
-  const { rows } = await client.query<{ held: boolean }>(
-    `SELECT EXISTS (SELECT FROM unnest($1::uuid[]) c(id)
+  const [company, another] = companies;
+  if (snapshot && company && !another) {
+    const holds = await standingHoldsOnPage(client, snapshot, company);
+    if (!holds.numbers.size && !holds.places.size) return false;
+  } else {
+    const { rows } = await client.query<{ held: boolean }>(
+      `SELECT EXISTS (SELECT FROM unnest($1::uuid[]) c(id)
        CROSS JOIN LATERAL north_star_internal.stock_holds_of(c.id,false)) AS held`,
-    [companies],
-  );
-  if (!rows[0]?.held) return false;
+      [companies],
+    );
+    if (!rows[0]?.held) return false;
+  }
   await client.query("SELECT set_config('jit','off',true)");
   return true;
 }

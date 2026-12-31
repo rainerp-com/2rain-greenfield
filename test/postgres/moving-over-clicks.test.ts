@@ -1,4 +1,4 @@
-// postgres-suite: postgres-879 (estimate 240 s)
+// postgres-suite: postgres-867 (estimate 364 s)
 /**
  * BOOKS-IN-1, part 2, by clicking: an owner adds the two pages in Customize as
  * they are offered, brings the accounts of the old books in and says what a word
