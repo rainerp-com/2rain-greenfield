@@ -8,7 +8,7 @@ CI tier: pull request
 - **What did not move:** of 108 types that companies built it still says "nothing found" of 26, as before the cure. One more type now says why its bill is uncertain.
 - **Three faults of today, found while pressing.** A bill issued before the books begin can afterwards neither be made void nor be paid with later money. "Take goods in again" can never be done in a company whose stock is outside its books, and our drafter offers it. And outside the books one delivery can be billed twice, at any price, and nobody is told.
 
-Branch `packet/SAY-1`, cut from f1171c9661, with `packet/SETUP-CHECK-1` at 589aa34a5. Read at b4d65b8848: REVISE (`reviews/SAY-1.md`); the cure stands on fee50bc4cb. Grants, migration, table: none. No file of an engine or a page is changed.
+Branch `packet/SAY-1`, cut from f1171c9661, with `packet/SETUP-CHECK-1` at 90e02509f merged in (its CODE FINAL, main with batch 303). Read at b4d65b8848: REVISE (`reviews/SAY-1.md`); the cure stands on fee50bc4cb. Grants, migration, table: none. No file of an engine or a page is changed.
 **RULE ZERO. Which blocks make this?** None is made: it states what the engines ask, reads only what a design declares, and names no trade, record type or field. Its tests stand on made-up types (oil, wicks) that ordinary changes of Customize make.
 
 ## What is stated
@@ -34,9 +34,10 @@ Issue of a bill, an invoice, a payment, a credit; Void; money used and taken off
 A clerk with exactly the rights the check names, and not one more, pressed each kind of act, and it went: Issue and Void of a bill, Issue and Void of a credit, use, take off, both billing buttons, goods in, goods back. New, beside B2: whoever bills needs to read the lines, or what they chose, where these give the words the paper must have; without it, refused (pressed for the lines, READ for what they chose). Choosing among several bank accounts takes only the right to issue (0238, READ).
 
 ## Pressed, and gates
-- `config-papers.proof.ts`, by hand: 24 of 24, 12 minutes; 291 presses, 119 go and 172 are refused by the code that is stated or named; and 115 ways of the check, none refused. `config-papers.test.ts`: 28 of 28.
-- **The machine:** it makes no engine, so nothing was walked again. On its worlds 50000 to 50299 the check before and after the cure gives the same answers, finds, hints and ways, byte for byte.
-GATES
+- `config-papers.proof.ts`, by hand, on the merged tree: 24 of 24, 11 minutes; 291 presses, 119 go and 172 are refused by the code that is stated or named; and 115 ways of the check, none refused. After it one line of `sinceBilled` changed (it reads the steps of an action from the merged list), and the billing worlds were pressed again: PRESSED. `config-papers.test.ts`: 28 of 28; the other `config-*` unit tests: green.
+- **The machine:** it makes no engine, so nothing was walked again. On its worlds 50000 to 50299 the check of fee50bc4cb and the cure, before the merge, give the same answers, finds, hints and ways, byte for byte.
+- **Time:** the largest design takes 0.9 to 1.5 s, as before.
+- **Gates:** both type checks, eslint and prettier on what is touched, `regen-shared --check`, the expected-red names: green. `test/architecture` (without `preflight`, `record-claim-fidelity`, `test-lock-observability`, which were NOT RUN): 537 green, 14 red. One was mine, cured and green since (`merged-steps`). Ten want a real Docker: eight on removing PostgreSQL containers, the matrix lock, and the ADR-0011 enumeration, which is green with the stand-in. Two want the full git history. **One comes with the merge and is red on `packet/SETUP-CHECK-1` alone too: "the general PostgreSQL shards are numbered 1..N without a gap" misses 869 and on.** NOT RUN: any other PostgreSQL file.
 
 ## Before and after the cure (108 types a company built)
 | | fee50bc4cb | Now |

@@ -471,23 +471,33 @@ test('a billed line, held in every stage the job can reach, is known; in fewer i
 });
 
 test('a billed line, a planted fault: an action writes what is frozen, where its button is gone', () => {
-  const design = changed(
-    (one) => {
-      const close = (one.stateMachines as Row[])
-        .flatMap(({ transitions }) => transitions as Row[])
-        .find(({ transitionId }) =>
-          String(transitionId).endsWith('custom_wick_jobs_close'),
-        )!;
-      close.argumentFields = [
-        {
-          ...{ kind: 'fieldReference', schemaVersion: 'v6' },
-          targetId: field('wick_jobs_their_number'),
-        },
-      ];
-    },
-    papersDesign(jobsWith(['open', 'done'], ['open', 'done', 'closed'])),
-  );
-  assert.match(says(design, SOLD, issued), /writes a value that/u);
+  const frozen = field('wick_jobs_their_number');
+  // It asks for the value, or a step of it writes one.
+  for (const [by, more] of [
+    [
+      'argumentFields',
+      { kind: 'fieldReference', schemaVersion: 'v6', targetId: frozen },
+    ],
+    [
+      'linkedSteps',
+      {
+        setField: { fieldId: frozen, value: { source: 'literal', value: '7' } },
+      },
+    ],
+  ] as const) {
+    const design = changed(
+      (one) => {
+        const close = (one.stateMachines as Row[])
+          .flatMap(({ transitions }) => transitions as Row[])
+          .find(({ transitionId }) =>
+            String(transitionId).endsWith('custom_wick_jobs_close'),
+          )!;
+        close[by] = [more];
+      },
+      papersDesign(jobsWith(['open', 'done'], ['open', 'done', 'closed'])),
+    );
+    assert.match(says(design, SOLD, issued), /writes a value that/u, by);
+  }
 });
 
 test('goods at a cost: whoever takes them in reads the movements of stock, and all that says a cost', () => {

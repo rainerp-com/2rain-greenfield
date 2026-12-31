@@ -19,6 +19,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 const live = (design: unknown, section: string) =>
@@ -474,8 +475,9 @@ function sinceBilled(
       ? goal.holdStateIds
       : billed
   ) as readonly string[];
+  const merged = mergedSteps(design);
   const moves = rows(
-    live(design, 'stateMachines').find(
+    live(merged, 'stateMachines').find(
       (one) => target(one.entity) === button.sourceEntityId,
     ),
     'transitions',
@@ -499,7 +501,7 @@ function sinceBilled(
       [
         ...rows(move, 'argumentFields').map(target),
         ...rows(move.approval, 'argumentFields').map(target),
-        ...rows(move, 'linkedSteps').map(
+        ...stepsOfMove(merged, move).map(
           (step) => (step.setField as Json | undefined)?.fieldId,
         ),
       ].some((id) => frozen.includes(id)),
