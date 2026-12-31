@@ -6,6 +6,7 @@
  * is missing, before a run stands still for it.
  */
 import { listsTold } from '../../canonical-model/src/engine-sources.js';
+import { programSharedReadPermissionId } from '../../canonical-model/src/program-rights.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -23,8 +24,9 @@ export interface RoleNeed {
 }
 export interface WorkflowRoleNeeds {
   readonly needs: readonly RoleNeed[];
-  /** Types it names that every company shares: a role in one company opens none. */
-  readonly shared: readonly string[];
+  /** Of these, the marks for types that every company shares, by the type: the
+   * role needs that tick beside the read. */
+  readonly shared: ReadonlyMap<string, string>;
 }
 
 export function workflowRoleNeeds(
@@ -43,20 +45,19 @@ export function workflowRoleNeeds(
   },
 ): WorkflowRoleNeeds {
   const needs = new Map<string, RoleNeed>();
-  const shared = new Set<string>();
+  const shared = new Map<string, string>();
   const list = (queryId: string | undefined) =>
     queryId === undefined
       ? undefined
       : registeredSemanticQueryFromPinnedView(view, queryId);
   const read = (query: RegisteredSemanticQueryDefinition | undefined) => {
     if (!query) return;
-    if (!query.legalEntityScope) shared.add(query.sourceEntityId);
-    else
-      needs.set(query.permissionId, {
-        permissionId: query.permissionId,
-        of: query.sourceEntityId,
-        does: false,
-      });
+    const { permissionId, sourceEntityId: of } = query;
+    needs.set(permissionId, { permissionId, of, does: false });
+    if (query.legalEntityScope) return;
+    const mark = programSharedReadPermissionId(of);
+    needs.set(mark, { permissionId: mark, of, does: false });
+    shared.set(of, mark);
   };
   const operations = parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -70,22 +71,16 @@ export function workflowRoleNeeds(
     if (query?.lifecycle === 'active' && !byType.has(query.sourceEntityId))
       byType.set(query.sourceEntityId, query);
   }
-  /** A link that its text names is followed: what stands there is read too. */
+  /** What it makes under a record: a rule may ask what stands there. (Where a
+   * link of a record leads is a column of that record, and asks no right.) */
   const follow = (operation: (typeof operations)[number]) => {
     for (const { relationId, targetEntityId } of operation.inputContract
       ?.relationInputs ?? [])
       if (targetEntityId !== undefined && body.includes(relationId))
         read(byType.get(targetEntityId));
   };
-  const makes = (operation: (typeof operations)[number], type: string) =>
-    operation.effect.kind === 'createRecordEffect' &&
-    operation.effect.entity.targetId === type;
   for (const queryId of grants.queries) {
-    const query = list(queryId);
-    read(query);
-    const made =
-      query && operations.find((one) => makes(one, query.sourceEntityId));
-    if (made) follow(made);
+    read(list(queryId));
   }
   for (const id of grants.operations) {
     const operation = operations.find(({ operationId }) => operationId === id);
@@ -121,6 +116,6 @@ export function workflowRoleNeeds(
     needs: [...needs.values()].sort((a, b) =>
       a.permissionId < b.permissionId ? -1 : 1,
     ),
-    shared: [...shared].sort(),
+    shared,
   };
 }

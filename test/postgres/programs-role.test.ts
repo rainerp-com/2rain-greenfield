@@ -308,7 +308,7 @@ test(
               async () => {
                 assert.match(
                   await list(),
-                  /It waits for a role that lets it read Outing, Zibbet\. Without one it stands still/u,
+                  /It waits for a role that lets it read Outing\. Without one it stands still/u,
                 );
                 assert.deepEqual(await trip('First'), refused);
                 assert.equal(await asked(), '0');
@@ -319,10 +319,7 @@ test(
               'only an owner, and only a role for programs',
               async () => {
                 const { names } = await press('');
-                assert.deepEqual(names, [
-                  'Narrow robot (not all it needs)',
-                  'Yard robot',
-                ]);
+                assert.deepEqual(names, ['Narrow robot', 'Yard robot']);
                 const hand = (await version('Yard hand'))!;
                 await assert.rejects(put(who.owner, hand), /roleNotForApps/u);
                 await assert.rejects(
@@ -344,9 +341,7 @@ test(
                 assert.match(await list(), /waits for an owner’s passkey/u);
                 assert.deepEqual(await trip('Second'), refused);
                 // Another role, chosen after the owner read the page: no yes.
-                await assert.rejects(
-                  sign(() => press('Narrow robot (not all it needs)')),
-                );
+                await assert.rejects(sign(() => press('Narrow robot')));
                 assert.equal(await holds(), '0');
                 await press('Yard robot');
                 const terms = JSON.stringify(await sign());
@@ -370,7 +365,14 @@ test(
 
             await t.test(
               'no person holds it, and it holds no person’s',
-              async () => {
+              async (step) => {
+                // Whatever got in here is out again before the next step.
+                step.after(() =>
+                  f.pool.query(
+                    'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE principal_id=$1 AND revoked_at IS NULL AND NOT staff_company_assignment',
+                    [robot],
+                  ),
+                );
                 const give = (
                   person: string,
                   roleId: string,
@@ -495,7 +497,7 @@ test(
                 assert.deepEqual(await trip('Fifth'), refused);
                 assert.match(
                   await list(),
-                  /It has the role “Yard robot”\. Second approver approved the version that is live, and may not read Outing, Zibbet/u,
+                  /It has the role “Yard robot”\. Second approver approved the version that is live, and may not read Outing, or might not/u,
                 );
               },
             );
@@ -585,7 +587,7 @@ test(
                   await who.signInAgain();
                   assert.match(
                     await list(),
-                    /more than its role “Narrow robot” has: to read Quillon, Zibbet/u,
+                    /more than its role “Narrow robot” has: to read Quillon/u,
                   );
                 } finally {
                   await browser.close();

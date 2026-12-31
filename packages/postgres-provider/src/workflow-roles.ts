@@ -7,9 +7,14 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
-import { staffRoleKey, type FilledReadyRole } from '@north-star/customization';
+import {
+  ROLE_CHOICE_LABELS,
+  staffRoleKey,
+  type FilledReadyRole,
+} from '@north-star/customization';
 
 import type { CLOCK_ROLE } from '../../canonical-model/src/clock-source.js';
+import { PROGRAM_PROVIDER } from '../../canonical-model/src/program-source-ids.js';
 import { programAskPermissionId } from '../../canonical-model/src/program-rights.js';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import {
@@ -43,7 +48,7 @@ export interface WorkflowRoleStanding {
   readonly lacks: readonly RoleNeed[];
   readonly approver: string | null;
   readonly approverLacks: readonly RoleNeed[];
-  /** Types it follows that every company shares, by what a page calls them. */
+  /** Types that every company shares, of which its role lacks the tick. */
   readonly shared: readonly string[];
   readonly mayGive: boolean;
   /** Needs in words of the pages: "read Outing, make Levy". */
@@ -122,12 +127,22 @@ async function startedByRecords(
 const roleFor = (workflowId: string, needs: readonly RoleNeed[]) => ({
   label: `Workflow ${workflowId}`.slice(0, 80).trim(),
   permissionIds: needs
-    .filter(({ does, of }) => does || of.includes(':entity.'))
+    .filter(
+      ({ does, of, permissionId }) =>
+        does ||
+        (of.includes(':entity.') && !permissionId.startsWith(PROGRAM_PROVIDER)),
+    )
     .map(({ permissionId }) => permissionId)
     .sort(),
-  ticks: (needs.some(({ does }) => does)
-    ? ['app', 'appAlone']
-    : ['app']) as readonly RoleChoice[],
+  ticks: [
+    'app',
+    ...(needs.some(({ does }) => does) ? ['appAlone' as const] : []),
+    ...(needs.some(({ permissionId }) =>
+      permissionId.startsWith(PROGRAM_PROVIDER),
+    )
+      ? ['appShared' as const]
+      : []),
+  ] satisfies readonly RoleChoice[],
 });
 /** The same, for the form “Staff role” of the real sign-in (LOOK-ONLY-1). */
 export async function rolesForWorkflows(
@@ -209,7 +224,7 @@ export function workflowRoles(pool: Pool) {
         rows.map((row) => {
           const { needs, shared } = needed.get(row.workflow_id) ?? {
             needs: [],
-            shared: [],
+            shared: new Map<string, string>(),
           };
           const of = (ids: readonly string[]) =>
             needs.filter(({ permissionId }) => ids.includes(permissionId));
@@ -235,7 +250,9 @@ export function workflowRoles(pool: Pool) {
               lacks,
               approver: row.approver,
               approverLacks,
-              shared: shared.map((type) => typeWords(view, type)),
+              shared: [...shared].flatMap(([type, mark]) =>
+                row.lacks.includes(mark) ? [typeWords(view, type)] : [],
+              ),
               mayGive: row.may_give,
               say,
             } satisfies WorkflowRoleStanding,
@@ -286,7 +303,7 @@ const approverWords = ({
     : null;
 const sharedWords = ({ shared }: WorkflowRoleStanding): string | null =>
   shared.length
-    ? `It names ${shared.join(', ')}, which all your companies share. A role in one company does not open that for a workflow, so it finds nothing there.`
+    ? `All your companies share ${shared.join(', ')}. For that the role needs the tick “${ROLE_CHOICE_LABELS.appShared}” beside the right to read it.`
     : null;
 /** What the list says beside a workflow; null for one that needs no role. */
 export function roleWords(

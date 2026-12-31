@@ -69,6 +69,23 @@
           "expected": "Expected values to be strictly"
         }
       ]
+    },
+    {
+      "name": "programs-role-mark-and-read-both-in-one-role",
+      "claim": "A list that all companies share is read by a workflow only where one role holds both the mark and the read.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "granted.some((read) => read.grant_role_id === row.grant_role_id),",
+      "replacement": "granted.length > 0,",
+      "test": {
+        "files": ["test/postgres/programs-role-shared.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-role-shared.test.ts",
+          "name": "the mark in one role and the read in another do not add up",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     }
   ]
 }

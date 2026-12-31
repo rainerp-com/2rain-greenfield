@@ -228,12 +228,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         WHERE NOT EXISTS (SELECT FROM north_star_internal.workflow_robot_holds(me.t, me.e, company, d.automation_principal_id) h WHERE h.permission_id = need)),
       north_star_internal.workflow_person_name(me.t, me.e, w.approver_id),
       (SELECT coalesce(jsonb_agg(need ORDER BY need), '[]') FROM jsonb_array_elements_text(coalesce(needs->d.workflow_id, '[]')) need
-        WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(w.approver_grants) g
+        -- The mark for a list that all companies share is a role's; whoever approved reads that list for all of them.
+        WHERE need NOT LIKE 'northstar.programs:%' AND NOT EXISTS (SELECT FROM jsonb_array_elements(w.approver_grants) g
           JOIN platform.current_policy_memberships m ON (m.tenant_id, m.environment_id, m.principal_id, m.role_id) = (me.t, me.e, w.approver_id, (g->>3)::uuid)
             AND m.legal_entity_id IS NOT DISTINCT FROM (g->>2)::uuid AND m.revoked_at IS NULL
           JOIN platform.current_policy_roles r ON (r.tenant_id, r.environment_id, r.role_id) = (me.t, me.e, m.role_id) AND r.revoked_at IS NULL
           JOIN platform.current_policy_permission_grants q ON (q.tenant_id, q.environment_id, q.role_id, q.permission_id, q.resource_id) = (me.t, me.e, m.role_id, need, g->>1) AND q.revoked_at IS NULL
-         WHERE g->>0 = need AND (g->>2 IS NULL OR (g->>2)::uuid = company))),
+         WHERE g->>0 = need AND (g->>2 IS NULL OR (g->>2)::uuid = company AND NOT needs->d.workflow_id ? ('northstar.programs:permission.shared_read_' || split_part(g->>1, ':entity.', 2))))),
       north_star_internal.standing_is_owner(me.t, me.e, me.person)
     FROM me JOIN platform.active_release_pointers a ON (a.tenant_id, a.environment_id) = (me.t, me.e)
     JOIN platform.workflow_definitions d USING (tenant_id, environment_id, release_id)
