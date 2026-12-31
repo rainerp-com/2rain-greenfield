@@ -2,7 +2,7 @@
 
 Status: BUILT
 CI tier: pull request
-Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with that branch at 498307753 in it. Critical: strangers' programs, rights, money, a migration. The half of PROGRAMS-SIGNED-1 about outside apps.
+Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with that branch at 3721f70b8 in it. Critical: strangers' programs, rights, money, a migration. The half of PROGRAMS-SIGNED-1 about outside apps.
 
 ## FOR THE OWNER
 **Nothing opens with this.** Where people sign in with a passkey, apps of others stay shut by the one word `programs`. It was tried with the word on, in tests alone: an owner makes a role for an app, writes the app down, gives it the role and a key and signs with the passkey; the app reads, does what it may do alone, which the owner undoes once, and asks for the rest; the owner says yes, somebody else says no; the owner turns it off and on, ends its key and ends it.
@@ -57,7 +57,7 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with tha
 - **Ran in the sandbox** (Node 22.24.0, PostgreSQL 16), green: these, `program-door` (28), `program-apps` (11), `program-app-ask` (18), `workflow-prepared-acts` (8); both type projects; eslint on what is touched; the architecture files that name it. On GitHub, before the merge with PROGRAMS-SIGNED-1: 19 of 20 named files; the twentieth pinned what the door's logins may run, and names the new function now.
 - **Red here and not by this:** what wants a real Docker (`dependency-boundaries`, one of `repository-hygiene`) or the pinned Node (three of `zone-data-entries`). `dependency-boundaries` also refuses two `DELETE FROM` in 0499, told to PROGRAMS-SIGNED-1.
 
-- The clicks press Undo once in the real sign-in: the record is put away.
+- The clicks press Undo and Pause once in the real sign-in, on the five lists as an owner would have them: the record is put away, and the app's next call is refused.
 - **Read once** (REVISE at 44a568d019, claude/review-PROGRAMS-APPS-SIGNED-1-1): two musts, both in this record, and seven shoulds; all nine are cured.
 
 ## Limits and decisions, one line each

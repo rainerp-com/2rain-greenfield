@@ -112,12 +112,16 @@ const INSTALLED = [
       },
     }),
   },
-  ...[PROGRAM_SOURCES.apps, PROGRAM_SOURCES.did, WORKFLOW_OPEN_SOURCE].map(
-    (source) => ({
-      name: `A list over ${source}`,
-      draft: readyList(source) as (authored: unknown) => unknown,
-    }),
-  ),
+  ...[
+    PROGRAM_SOURCES.apps,
+    PROGRAM_SOURCES.did,
+    PROGRAM_SOURCES.unusual,
+    PROGRAM_SOURCES.refused,
+    WORKFLOW_OPEN_SOURCE,
+  ].map((source) => ({
+    name: `A list over ${source}`,
+    draft: readyList(source) as (authored: unknown) => unknown,
+  })),
 ] as Parameters<typeof withInstalled>[0];
 
 const ROLE = 'Yard app';
@@ -369,6 +373,20 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
           assert.equal((await call('list', list)).status, 401);
           await press('Turn on again');
           assert.equal((await call('list', list)).status, 200);
+          // On a day far above its ordinary one it is on a list of its own, with Pause.
+          await pool.query(
+            'UPDATE platform.connection_act_days SET done=60 WHERE connection_id=$1',
+            [address],
+          );
+          await o.sidebar('Apps that do far more than usual');
+          assert.ok((await o.text()).includes(APP));
+          await o.press('Pause');
+          await o.press('Pause');
+          assert.equal((await call('list', list)).status, 401);
+          await press('Turn on again');
+          assert.equal((await call('list', list)).status, 200);
+          await o.sidebar('Refused calls of apps');
+          assert.match(await o.text(), /The app is turned off/u);
           await press('End its keys');
           assert.equal((await call('list', list)).status, 401);
           key = await newKey();
