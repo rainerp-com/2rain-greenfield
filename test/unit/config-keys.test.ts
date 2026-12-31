@@ -367,7 +367,10 @@ function everyKey(): Row {
     const kind = `northstar.ledger:role.${side === 'debit' ? 'expense' : 'cash'}`;
     put('openItemPostings', {
       openItemEntityId: entity(type),
-      counterRole: { defaultRoleId: kind, allowedRoleIds: [kind] },
+      counterRole: {
+        ...{ defaultRoleId: kind, allowedRoleIds: [kind] },
+        ...(side === 'debit' ? { stockLines: { itemFieldId: season } } : {}),
+      },
     });
   };
   const does = (name: string) => ({
@@ -375,7 +378,7 @@ function everyKey(): Row {
   });
   paper('season', 'debit', {
     lines: { relationId: relation('watch_season'), amountFieldId: season },
-    ...{ issue: does('season_update'), void: does('season_archive') },
+    ...{ issue: does('season_issue'), void: does('season_archive') },
   });
   paper('sighting', 'credit', {
     ...{ amountFieldId: season, issue: does('sighting_update') },
@@ -392,6 +395,10 @@ function everyKey(): Row {
     },
   });
   const tripName = field('trip_name');
+  put('operations', {
+    ...{ operationId: operation('season_issue'), label: 'Issue' },
+    effect: { kind: 'registeredCapabilityEffect', capability: {} },
+  });
   put('operations', {
     ...{ operationId: operation('trip_unload'), label: 'Unload' },
     effect: { kind: 'registeredCapabilityEffect', capability: {} },

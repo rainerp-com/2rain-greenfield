@@ -36,6 +36,7 @@ import {
   wickJobs,
   wickPapers,
 } from '../helpers/config-papers.js';
+import { goodsBillsDesign, goodsOf } from '../helpers/config-goods-bills.js';
 import { pressWay, sayWay } from '../helpers/config-ways.js';
 import {
   ConfigDriver,
@@ -904,7 +905,61 @@ const received =
       },
     );
   };
+/** A bill of goods, where the stock is not in the books: it is compared with
+ * nothing, however far it is from its order and its arrival. */
+const goodsBilled = async ({ papers, books, goes, press }: Desk) => {
+  const day = (back: number) =>
+    new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+  const ware = (sku: string) =>
+    papers.common('item', { sku, name: 'A ware', base_unit: 'ea' });
+  const place = await papers.common('location', {
+    ...{ code: 'W1', name: 'A place', type: 'northstar.app:option.warehouse' },
+  });
+  const goods = goodsOf(papers, place);
+  const [ours, theirs] = [await goods.seller(), await goods.seller()];
+  const [first, other] = [await ware('P1'), await ware('P2')];
+  const came = await goods.came(ours, first, day(3));
+  const issue = async (
+    what: string,
+    code: string | null,
+    ...[seller, line, more]: [string, typeof came, Record<string, string>?]
+  ) => {
+    const id = await goods.bill(seller, day(1), line, more);
+    await press(what, 'oil_bills', 'issue', id, code);
+    return id;
+  };
+  assert.ok(goes('oil_bills', 'issue', 'notBegun'));
+  await issue('all there, no books', null, ours, came);
+  await books.start('2026-01-01');
+  const missing = 'ledger.unmappedRole';
+  assert.ok(!goes('oil_bills', 'issue', BOOKS_BEGUN));
+  await issue('no account', missing, ours, came);
+  await books.account('expense');
+  await books.account('payable');
+  assert.ok(goes('oil_bills', 'issue', BOOKS_BEGUN, 'expense', 'payable'));
+  const all = await issue('all there', null, ours, came);
+  await issue('the same goods once more', null, ours, came);
+  await issue('at another price', null, ours, came, {
+    price: '9',
+    amount: '18',
+  });
+  await issue('more than came in', null, ours, came, {
+    billed: '7',
+    amount: '21',
+  });
+  await issue('an amount of its own', null, ours, came, { amount: '1' });
+  await issue('from somebody else', null, theirs, came);
+  await issue('of another ware', null, ours, { ...came, ware: other });
+  const late = await goods.came(ours, other, day(2), false);
+  await issue('before it was received', null, ours, late);
+  await issue('named with the order of others', null, ours, {
+    ...late,
+    came: came.came,
+  });
+  await press('all there', 'oil_bills', 'void', all, null);
+};
 void describe('papers', { concurrency: 3 }, () => {
+  at('Bills of goods', goodsBillsDesign, goodsBilled);
   at(
     'Goods that come in',
     () => papersDesign(wickGoods(false)),

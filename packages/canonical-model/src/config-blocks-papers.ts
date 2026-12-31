@@ -12,6 +12,7 @@
 import { ACCOUNT_KINDS } from './account-kinds.js';
 import type { ActContract, ActValue, Behavior } from './act-behavior.js';
 import { billGap, isShown } from './config-blocks-bills.js';
+import { STOCK_CHOICE } from './config-blocks-goods.js';
 import {
   CALENDAR,
   OWN,
@@ -104,6 +105,14 @@ const postingOf = (design: unknown, item: Json) =>
   live(design, 'openItemPostings').find(
     (one) => one.openItemEntityId === item.entityId,
   );
+/** A bill of goods is compared with its order and its arrival, and its lines
+ * are booked otherwise, only where the stock is in the books: `billClaim.*`,
+ * `open_item_stock_line`. */
+const stockOf = (design: unknown, item: Json) =>
+  (postingOf(design, item)?.counterRole as Json | undefined)?.stockLines ===
+  undefined
+    ? []
+    : [STOCK_CHOICE];
 /** Why this paper's Issue is not stated; null: it is. The parts that stand in a
  * key of their own are `open` below as well, so none can be forgotten here. */
 const gapOf = (design: unknown, item: Json): string | null => {
@@ -155,13 +164,15 @@ const gapOf = (design: unknown, item: Json): string | null => {
     return 'a button of an engine writes its lines';
   const rule = postingOf(design, item);
   if (!rule) return null;
-  const more = Object.keys(rule.counterRole as Json).find(
-    (key) =>
-      ![
-        ...['defaultRoleId', 'allowedRoleIds'],
-        ...['lineRoleFieldId', 'lineAccountFieldId'],
-      ].includes(key),
-  );
+  const more = Reflect.ownKeys(rule.counterRole as Json)
+    .map(String)
+    .find(
+      (key) =>
+        ![
+          ...['defaultRoleId', 'allowedRoleIds'],
+          ...['lineRoleFieldId', 'lineAccountFieldId', 'stockLines'],
+        ].includes(key),
+    );
   if (more) return more;
   const { first, all, kind, account } = countersOf(rule);
   const lined = kind !== undefined || account !== undefined;
@@ -244,6 +255,7 @@ function insideOfIssue(design: unknown, item: Json): Inside {
     ],
     choices: accounts.length
       ? [
+          ...stockOf(design, item),
           {
             id: 'books',
             label:
@@ -281,13 +293,13 @@ function insideOfIssue(design: unknown, item: Json): Inside {
 
 /** Void asks for nothing that is typed: whether it can be done hangs on what
  * became of the paper since, and that is said by its needs. */
-const INSIDE_OF_VOID: Inside = {
+const insideOfVoid = (design: unknown, item: Json): Inside => ({
   contract: {
     ...{ act: 'openItem.void', label: 'Void' },
-    ...{ values: {}, always: [], choices: [] },
+    ...{ values: {}, always: [], choices: stockOf(design, item) },
   },
   answers: [{ chosen: {} }],
-};
+});
 const itemOf = (design: unknown, relationId: unknown) => {
   const to = target(
     live(design, 'relations').find((one) => one.relationId === relationId)
@@ -336,7 +348,11 @@ export function statedPaperAct(
     if (issues || voids)
       return gapOf(design, item) !== null
         ? undefined
-        : { inside: issues ? insideOfIssue(design, item) : INSIDE_OF_VOID };
+        : {
+            inside: issues
+              ? insideOfIssue(design, item)
+              : insideOfVoid(design, item),
+          };
   }
   for (const { use, from, to, stated } of usesOf(design)) {
     const takesOff = use.unapplyOperationId === operationId;
@@ -631,7 +647,7 @@ registerConfigBlock({
       credits(invoiceRelationId) states(open partiallySettled settled)`,
     openItemPostings: `openItemEntityId lifecycle
       counterRole(defaultRoleId allowedRoleIds lineRoleFieldId
-        lineAccountFieldId)`,
+        lineAccountFieldId stockLines)`,
     operations:
       'effect:registeredCapabilityEffect(capability@ref) permission@ref',
     surfaces: 'dataSource@ref lifecycle=active|retired form(omit)',
@@ -649,6 +665,11 @@ registerConfigBlock({
       openItemPostings: 'id version',
     },
     'only read by a person who prints it': { openItems: 'dueDateFieldId' },
+    'only asked where the stock is in the books, and that is not known': {
+      openItemPostings: `receiptComparison(orderAccountRelationId
+          orderUnitPriceFieldId arrivalAccountRelationId)
+        counterRole(stockLines(itemFieldId quantityFieldId receiptLink))`,
+    },
   },
   open: {
     'openItems.returned': 'engine: what a credit for goods sent back needs',
@@ -657,12 +678,9 @@ registerConfigBlock({
     'openItems.carryIn': 'engine: how a paper of the old books comes in',
     'openItems.heldAs': 'engine: held money that may not be over the price',
     'openItems.sending': 'who marks it as sent, and when',
-    'openItemPostings.receiptComparison':
-      'engine: what a bill is compared with where goods came for it',
     ...Object.fromEntries(
       Object.entries({
         stockLineFieldId: 'engine: a line for goods where stock is booked',
-        stockLines: 'engine: a line for goods where stock is booked',
         costObjectLink: 'engine: the record that a cost is booked on',
         dimensionLinks: 'engine: the shop or place that a line is booked for',
         recognition: 'engine: a line that is booked over several months',

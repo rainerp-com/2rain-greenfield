@@ -24,6 +24,7 @@ import {
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import { entity, field, operation } from '../helpers/config-made-up.js';
+import { goodsBillsDesign } from '../helpers/config-goods-bills.js';
 import {
   kindOfAccount,
   oilCredits,
@@ -387,4 +388,31 @@ test('goods that come in, planted faults: no box for a value, nobody may, no cal
     RECEIVE,
   ).filter(({ answer }) => answer === 'doesNotHold');
   assert.deepEqual([day?.question, day?.of], ['where', CALENDAR.id]);
+});
+
+test('a bill of goods is known where the stock is outside the books, and nowhere else', () => {
+  const design = goodsBillsDesign();
+  for (const [said, stories] of [
+    [STOCK_OUTSIDE, []],
+    ['yes', [/the books of the stock/u]],
+    [undefined, [/stock of the company in its books/u]],
+  ] as const)
+    for (const act of ['issue', 'void']) {
+      const [company] = ALL.companies!;
+      const settings = {
+        ...company!.settings,
+        ...(said && { [STOCK_SETTING]: said }),
+      };
+      const found = told(
+        design,
+        { companies: [{ ...company!, settings }] },
+        operation(`oil_bills_action_${act}`),
+        // That a line names a delivery the walk does not follow is no answer
+        // of the engine's.
+      ).filter(({ story }) => !/is not followed here/u.test(story));
+      assert.ok(found.every(({ answer }) => answer === 'notKnown'));
+      assert.equal(found.length > 0, stories.length > 0, act);
+      for (const one of stories)
+        assert.match(found.map(({ story }) => story).join('\n'), one);
+    }
 });

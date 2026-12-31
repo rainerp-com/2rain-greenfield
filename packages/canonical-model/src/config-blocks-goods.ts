@@ -41,30 +41,29 @@ const nameOf = (design: unknown, id: string) =>
 /** Whether the stock of a company is in its books (`stock_accounting_companies`). */
 export const STOCK_SETTING = 'stockInBooks';
 export const STOCK_OUTSIDE = 'no';
+/** An act that was pressed only where the stock is outside the books: there it
+ * is known, and in a company that books it “not known”. */
+export const STOCK_CHOICE: ActContract['choices'][number] = {
+  id: 'stock',
+  label:
+    'Is the stock of the company in its books (“Choose the accounts of stock”)?',
+  width: 'company',
+  setting: STOCK_SETTING,
+  answers: [
+    { id: STOCK_OUTSIDE, label: 'No: only its quantity is kept' },
+    // A program that no list of its engine names is “not checked”.
+    {
+      id: 'yes',
+      label: 'Yes: its worth is booked too',
+      runs: ['the books of the stock'],
+    },
+  ],
+};
 const INSIDE: Inside = {
   contract: {
     ...{ act: 'inventory.receive', label: 'Receive stock', values: {} },
-    always: [],
-    choices: [
-      {
-        id: 'books',
-        label:
-          'Is the stock of the company in its books (“Choose the accounts of stock”)?',
-        width: 'company',
-        setting: STOCK_SETTING,
-        answers: [
-          { id: STOCK_OUTSIDE, label: 'No: only its quantity is kept' },
-          // Nobody has pressed it so: a program that no list of its engine
-          // names makes the answer “not known”.
-          {
-            id: 'yes',
-            label: 'Yes: its worth is booked too',
-            runs: ['the books of the stock'],
-          },
-        ],
-      },
-    ],
-  } satisfies ActContract,
+    ...{ always: [], choices: [STOCK_CHOICE] },
+  },
   answers: [{ chosen: {} }],
 };
 
