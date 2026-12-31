@@ -180,7 +180,8 @@ export async function readBooks(seat: Seat, since: number): Promise<Reading> {
     done: boolean;
   }>(
     `SELECT (SELECT count(*)::int FROM platform.bank_statement_lines l WHERE l.reconciliation_id=r.reconciliation_id) AS lines,
-            (SELECT count(*)::int FROM platform.bank_reconciliation_matches m WHERE m.reconciliation_id=r.reconciliation_id AND m.live) AS matched,
+            (SELECT count(*)::int FROM platform.bank_statement_lines l WHERE l.reconciliation_id=r.reconciliation_id
+               AND EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE m.line_id=l.line_id AND m.live)) AS matched,
             r.state='completed' AS done
        FROM platform.bank_reconciliations r
       WHERE r.company_id=$1 AND r.bank_account_id=$2 AND r.state<>'discarded'`,
