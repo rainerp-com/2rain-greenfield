@@ -473,6 +473,7 @@ export async function standingYesWorld(
   pool: Pool,
   slug: string,
   more: readonly unknown[] = [],
+  has: Parameters<typeof flowDesk>[7] = {},
 ) {
   const desk = await flowDesk(
     connection,
@@ -481,6 +482,8 @@ export async function standingYesWorld(
     ['nudge', 'zarf', 'outing', 'levy'],
     more,
     zarfRelease,
+    undefined,
+    has,
   );
   await desk.automate(program());
   const over = await standingOver(desk, connection, pool, {

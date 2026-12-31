@@ -12,8 +12,7 @@ ALTER TABLE platform.standing_yes_terms DROP CONSTRAINT standing_yes_terms_unit_
   ADD COLUMN days_back smallint NOT NULL DEFAULT 0 CHECK (days_back BETWEEN 0 AND 366),
   ADD COLUMN word text NOT NULL DEFAULT 'aloneRecords' CHECK (word IN ('aloneRecords','aloneStock')),
   -- Where the figure stands that is counted, its type and its field: told only to who reads that.
-  ADD COLUMN counted_type text, ADD COLUMN counted_field text,
-  ADD CONSTRAINT standing_yes_terms_counted CHECK (num_nonnulls(counted_type,counted_field)=CASE measure WHEN 'none' THEN 0 ELSE 2 END);
+  ADD COLUMN counted_type text, ADD COLUMN counted_field text;
 ALTER TABLE platform.standing_yes_terms ALTER COLUMN word DROP DEFAULT;
 
 -- What the act leaves behind and is no change of its record: the type, and the link by which that names the record
@@ -428,3 +427,17 @@ GRANT EXECUTE ON FUNCTION platform.standing_yes_identity(uuid,uuid) TO north_sta
 
 INSERT INTO north_star_internal.erasing_columns (schema_name,table_name,column_name,answer)
   VALUES ('platform','standing_yes_terms','word','none'),('platform','standing_yes_terms','counted_type','none'),('platform','standing_yes_terms','counted_field','none'),('platform','standing_yes_asks','used_lease','none'),('platform','inventory_document_grants','standing_ask','none');
+
+-- A store may have yeses of 0498 alone, signed or not. What each counts by is written down from what it says, by the
+-- same function as from now on; the rest of the new columns say of them what they always meant. Where the design has
+-- the act no more, such a yes gave nothing already: it ends, with the type it was signed for.
+ALTER TABLE platform.standing_yes_terms DISABLE TRIGGER standing_yes_terms_fixed;
+DO $$ DECLARE x record; counted record; BEGIN
+  FOR x IN SELECT a.tenant_id,a.environment_id,a.authority_id,a.act,a.record_type,y AS terms FROM platform.standing_yes_terms y JOIN platform.standing_authorities a USING (tenant_id,environment_id,authority_id)
+      WHERE y.measure<>'none' LOOP
+    SELECT k.* INTO counted FROM north_star_internal.standing_counted_in(north_star_internal.standing_design(x.tenant_id,x.environment_id),x.act,x.record_type,x.terms) k WHERE num_nonnulls(k.on_type,k.by_field)=2;
+    IF NOT FOUND THEN
+      UPDATE platform.standing_authorities a SET state='ended',stopped_at=clock_timestamp(),stop_reason='right' WHERE (a.tenant_id,a.environment_id,a.authority_id)=(x.tenant_id,x.environment_id,x.authority_id) AND a.state<>'ended'; END IF;
+    UPDATE platform.standing_yes_terms y SET counted_type=coalesce(counted.on_type,x.record_type),counted_field=coalesce(counted.by_field,y.measure_field) WHERE (y.tenant_id,y.environment_id,y.authority_id)=(x.tenant_id,x.environment_id,x.authority_id); END LOOP; END $$;
+ALTER TABLE platform.standing_yes_terms ENABLE TRIGGER standing_yes_terms_fixed,
+  ADD CONSTRAINT standing_yes_terms_counted CHECK (num_nonnulls(counted_type,counted_field)=CASE measure WHEN 'none' THEN 0 ELSE 2 END);
