@@ -36,3 +36,10 @@ Lane 2026-12-31, `packet/ROAD-SIGNED-2` from `packet/ROAD-SIGNED-1`. Critical: w
 
 ## TEST IT YOURSELF
 `node --import tsx --test test/postgres/staff-upgrade-answers.test.ts`: an owner in a browser is asked nothing while it is shut, then two questions; a name that is taken comes back in words; they answer otherwise, sign with the passkey, it is live, and one step back shows the saved value again. `-second`: another person approves, and answers that were withdrawn cannot be found. `-guards`: everything that is tried past the pages.
+
+## RAN HERE
+- New, on PostgreSQL: `staff-upgrade-answers` and `-second` (both in a real browser) and `-guards` (also: a worker that stops in the middle). Changed to go by this road, and green: `answers-signed`, `answers-signed-refused`; `staff-sole-owner-upgrade` shuts the answers for itself.
+- Neighbours on PostgreSQL, green: `staff-step-back`, `-second`, `-version`, `-guards` (before the last merge of part A), `staff-second-approver`, `staff-upgrade-settles`, `staff-upgrade-storage-waits`, `staff-owner-activation-recovery`, `staff-customize-page`, `erasing-columns`, `upgrade-answers`, `upgrade-answers-clicks`, `upgrade-not-locked-out`.
+- All ten controls red as they say, by hand in trees of their own and not by the runner: GitHub's run of the controls is the measure.
+- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, the unit tests of the page, and the architecture tests. Red only for this sandbox: `ci-checkout` (two, they need the whole history), the matrix lock and three guards of `dependency-boundaries` (they need a real Docker). Not here: `preflight`, `record-claim-fidelity`, `test-lock-observability`, the whole suites.
+- On `packet/ROAD-SIGNED-2-open`: `staff-upgrade-answers`, `staff-sole-owner-upgrade` and three architecture tests.
