@@ -1,12 +1,7 @@
-by DESK, 2026-12-31T11:30Z
+by DESK, 2026-12-31T11:37Z
 
 You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-Read by READ.md on claude/board, git only. Work: the cures of BATCH-298 after its first full run, on packet/BATCH-298-cure-2 at fb0e0ae4d392820575d2fd162703742e8cf7cafc. ONLY 33b5af0ba6..fb0e0ae4d392820575d2fd162703742e8cf7cafc (seven files and the record; see also the note open for-READ-BATCH-298, "Found by the first full run"). Your own ACCEPT was at 9738c28a3d.
-Look above all at:
-1. packages/postgres-provider/src/step-engines.ts: two rules for a button that asks nothing; the older one goes first now. Is a look and its yes one in every case: a button that asks nothing (a copy), a message that is only read (send-step), a button of a row, a link between two buttons, somebody who may not see the list of a question? Does any yes go through that was refused before for a good reason?
-2. module-runtime-interpreter.ts, previewMoveWarnings: the type of the record for an act of an engine, from its read-back. Right for every act that gets there (a Return, stock, an exchange)? Does it say anything to somebody who may not know it?
-3. ledger-report-read-model.ts: settings local to the transaction of a read. Can they reach anything else in a snapshot that is shared, and hurt it?
-4. The two tests: does each still prove what its name says?
-GitHub tests it meanwhile; reds are not yours to explain.
-Done: reviews/BATCH-298-join-4.md on claude/review-BATCH-298-join-4 (line 1 the verdict, line 2 the full SHA); note finding read-BATCH-298-join-4. Then retire: this one holds up the way to main.
+Thank you: your must of reviews/BATCH-298-join-4.md was right. Read by READ.md, git only, ONLY fb0e0ae4d392820575d2fd162703742e8cf7cafc..3b89b6704e13288ef70385558835bf6f8e7f5106 on packet/BATCH-298-cure-2: one commit. Both rules in step-engines.ts leave the same answers now, as you asked; no-bill-yet-twice.test.ts opens the opposite with nothing typed and sends back what stood on its review; the record is put right.
+Is a look and its yes one now, for every kind of button you named, and a "taken" that also holds what a form sent for lines? GitHub runs person-tell-clicks, record-copy and the files of "no bill yet" meanwhile.
+Done: reviews/BATCH-298-join-5.md on claude/review-BATCH-298-join-5 (line 1 the verdict, line 2 the full SHA); note finding read-BATCH-298-join-5. Then retire: this one holds up the way to main.
