@@ -934,17 +934,20 @@ export function createAssistantRuns(
     const { body, response } = request;
     const now = await look(request, runId);
     const { changeId } = body;
-    if (
-      !now ||
-      !still(now.run) ||
-      now.run.status === 'paused' ||
-      typeof changeId !== 'string' ||
-      now.talk.lastChange()?.changeId !== changeId
-    )
-      return json(response, 409, {
+    const refused = () =>
+      json(response, 409, {
         outcome: 'refused',
         text: 'Nothing to undo now.',
       });
+    /** Nothing is being done in it, and nothing waits to be read. */
+    const quiet = (run: RunState) => still(run) && run.status !== 'paused';
+    if (
+      !now ||
+      !quiet(now.run) ||
+      typeof changeId !== 'string' ||
+      now.talk.lastChange()?.changeId !== changeId
+    )
+      return refused();
     let seq = Number.POSITIVE_INFINITY;
     const early: LiveEvent[] = [];
     const answer = await new Promise<PanelEvent | null>((resolve, reject) => {
@@ -966,12 +969,18 @@ export function createAssistantRuns(
       const leave = watch(runId, hear);
       streams.add(done);
       inCompany(request, (runs) =>
-        runs.add(runId, [
-          {
-            event: { kind: 'said' },
-            words: [{ what: 'undo', body: { changeId } }],
-          },
-        ]),
+        // STOP-CALL-2: asked again where it is written, on the locked run. Of two
+        // presses at one moment both had looked; the second would leave a word
+        // unread that nobody finds, and the worker would go round for ever.
+        runs.add(runId, (run) => {
+          if (!quiet(run)) throw new RunRefusal('notOpen');
+          return [
+            {
+              event: { kind: 'said' },
+              words: [{ what: 'undo', body: { changeId } }],
+            },
+          ];
+        }),
       ).then(
         (stored) => {
           ({ seq } = stored);
@@ -985,7 +994,11 @@ export function createAssistantRuns(
           reject(error instanceof Error ? error : new Error(String(error)));
         },
       );
+    }).catch((error: unknown) => {
+      if (error instanceof RunRefusal) return 'refused' as const;
+      throw error;
     });
+    if (answer === 'refused') return refused();
     json(
       response,
       200,

@@ -4,6 +4,7 @@ import {
   CALL_OUTPUT_CEILING,
   DEFAULT_ANTHROPIC_MODEL,
   estimateInputTokens,
+  NothingWasAsked,
   loadModelKey,
   SONNET_MODEL,
   SONNET_PRICES,
@@ -148,7 +149,7 @@ export function limitedModel(
   return (actor, purpose) => ({
     modelId: adapter.modelId,
     async next(request) {
-      request.signal?.throwIfAborted();
+      if (request.signal?.aborted) throw new NothingWasAsked(request.signal);
       const maxOutputTokens = Math.min(
         request.maxOutputTokens ?? longestAnswer,
         longestAnswer,
@@ -171,8 +172,10 @@ export function limitedModel(
           process.stderr.write('STAFF_ASSISTANT_COST_UNSETTLED\n');
         });
       // STOP-CALL-1: a Stop that came while that was written: nothing is asked.
-      if (request.signal?.aborted) await settle(0);
-      request.signal?.throwIfAborted();
+      if (request.signal?.aborted) {
+        await settle(0);
+        throw new NothingWasAsked(request.signal);
+      }
       let turn;
       try {
         turn = await adapter.next({ ...request, maxOutputTokens });

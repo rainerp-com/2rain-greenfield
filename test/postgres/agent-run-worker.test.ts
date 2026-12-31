@@ -976,6 +976,15 @@ test('the worker of the AI on the real gateway', async (t) => {
           const begun = await spent();
           await page.whole('what', id);
           const answer = (await spent()) - begun;
+          const costs = async () =>
+            (
+              await admin.query<{ amount: number }>(
+                `SELECT (data->>'amount')::float AS amount FROM platform.agent_run_events
+                  WHERE run_id=$1 AND kind='spent' AND (data->>'amount')::float>0`,
+                [id],
+              )
+            ).rows.length;
+          const told = await costs();
           assert.ok(answer > 0);
           thinking = false;
           const broken = page.whole('hang on', id);
@@ -987,11 +996,86 @@ test('the worker of the AI on the real gateway', async (t) => {
             (await spent()) - begun - answer > answer,
             'the call that a Stop broke off cost nothing',
           );
+          assert.equal((await costs()) - told, 1, 'it is counted once');
           assert.deepEqual(troubles, []);
         } finally {
           await app.close();
         }
       });
+
+      await t.test(
+        'an answer paid for is counted, also when the database is away for a moment',
+        async () => {
+          let away = false;
+          // The worker's own connections; the first sign of life after that fails.
+          const shaky = new Proxy(working, {
+            get: (pool, key) => {
+              const value = Reflect.get(pool, key) as unknown;
+              if (key !== 'connect')
+                return typeof value === 'function'
+                  ? (value.bind(pool) as unknown)
+                  : value;
+              return async () => {
+                const client = await pool.connect();
+                const { query, release } = client;
+                client.query = ((...asked: unknown[]) => {
+                  if (away && /agent_run_heard/u.test(JSON.stringify(asked))) {
+                    away = false;
+                    return Promise.reject(new Error('the database is away'));
+                  }
+                  return (query as (...all: unknown[]) => unknown).apply(
+                    client,
+                    asked,
+                  );
+                }) as typeof client.query;
+                client.release = (error) => {
+                  Object.assign(client, { query, release });
+                  release.call(client, error);
+                };
+                return client;
+              };
+            },
+          });
+          const [asked, answered] = [
+            Promise.withResolvers<undefined>(),
+            Promise.withResolvers<undefined>(),
+          ];
+          const app = await process(
+            adapter(async (what) => {
+              if (!what.said.startsWith('a dear one')) return answers(what);
+              asked.resolve(undefined);
+              await answered.promise;
+              return 'a dear answer';
+            }),
+            { workerPool: shaky },
+          );
+          try {
+            const page = app.page();
+            const { id } = await page.whole('hello');
+            const spent = async () => (await stateOf(id)).spent;
+            const before = await spent();
+            const dear = page.whole('a dear one', id);
+            await asked.promise;
+            // Stopped from elsewhere: this worker hears of it when it writes.
+            await asPerson(
+              'buyer',
+              (now) => now,
+              (person) => person.add(id, [{ event: { kind: 'stopAsked' } }]),
+            );
+            away = true;
+            answered.resolve(undefined);
+            await dear;
+            await page.rested(id);
+            assert.equal(away, false, 'the database was never away');
+            assert.ok((await spent()) > before, 'what was paid is forgotten');
+            assert.deepEqual(troubles.map(String), [
+              'Error: the database is away',
+            ]);
+          } finally {
+            await app.close();
+          }
+        },
+      );
 
       await t.test('a right taken away in the middle', async () => {
         const right = async (held: boolean) => {
@@ -2003,8 +2087,34 @@ test('the worker of the AI on the real gateway', async (t) => {
             });
             return [response.status, await response.json()] as const;
           };
-          const [status, undone] = await undo();
-          assert.equal(status, 200);
+          // Pressed in two tabs at the same moment: both have looked before
+          // either is written. One is taken, one refused.
+          const held = await admin.connect();
+          await held.query('BEGIN');
+          await held.query(
+            'SELECT 1 FROM platform.agent_runs WHERE run_id=$1 FOR UPDATE',
+            [id],
+          );
+          const late = new Promise<readonly [number, unknown]>((resolve) => {
+            setTimeout(() => resolve([504, null]), 20_000).unref();
+          });
+          const pressed = Promise.all([
+            Promise.race([undo(), late]),
+            Promise.race([undo(), late]),
+          ]);
+          await untilTrue(async () => {
+            const { rows } = await admin.query<{ n: number }>(
+              "SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type='Lock'",
+            );
+            return rows[0]!.n >= 2;
+          });
+          await held.query('COMMIT');
+          held.release();
+          const [[status, undone], other] = (await pressed).sort(
+            ([a], [b]) => a - b,
+          ) as [readonly [number, unknown], readonly [number, unknown]];
+          assert.deepEqual([status, other[0]], [200, 409]);
+          assert.equal((await stateOf(id)).unread, 0, 'a word nobody finds');
           assert.equal((undone as Card).outcome, 'undone');
           assert.match(String((undone as Card).text), /\(checked\)$/u);
           assert.equal(await nameOf(), was);

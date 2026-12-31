@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "STOP-CALL-2",
+  "entries": [
+    {
+      "name": "sc2-unasked-is-charged",
+      "claim": "A question that never went out costs the chat nothing.",
+      "file": "packages/operations-agent/src/metering.ts",
+      "original": "    if (error instanceof NothingWasAsked) throw error;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/openai-model.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/openai-model.test.ts",
+          "name": "a question that a Stop kept from going out costs the chat nothing; one that went out does",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "sc2-two-undos",
+      "claim": "Of two Undos at one moment one is taken: no word is left that nobody finds.",
+      "file": "apps/api/src/assistant-runs.ts",
+      "original": "if (!quiet(run)) throw new RunRefusal('notOpen');",
+      "replacement": "if (run.runId === '') throw new RunRefusal('notOpen');",
+      "test": {
+        "files": ["test/postgres/agent-run-worker.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-run-worker.test.ts",
+          "name": "Undo, after a restart too",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sc2-paid-and-forgotten",
+      "claim": "What an answer cost is counted, also when the database fails while it is written down.",
+      "file": "packages/operations-agent/src/run-worker.ts",
+      "original": "      this.#spentBeside += spentIn(this.#queue);\n      this.#queue = [];\n",
+      "replacement": "      this.#queue = [];\n",
+      "test": {
+        "files": ["test/postgres/agent-run-worker.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-run-worker.test.ts",
+          "name": "an answer paid for is counted, also when the database is away for a moment",
+          "expected": "what was paid is forgotten"
+        }
+      ]
+    },
+    {
+      "name": "sc2-counted-twice",
+      "claim": "What a broken-off call cost is counted once.",
+      "file": "packages/operations-agent/src/run-worker.ts",
+      "original": "      this.#spentBeside = 0;\n      await this.#reread();",
+      "replacement": "      await this.#reread();",
+      "test": {
+        "files": ["test/postgres/agent-run-worker.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-run-worker.test.ts",
+          "name": "Stop, then \"do this instead\"",
+          "expected": "it is counted once|the call that a Stop broke off"
+        }
+      ]
+    }
+  ]
+}
