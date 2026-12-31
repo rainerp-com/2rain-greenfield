@@ -103,6 +103,7 @@ import {
   inOurFrame,
 } from './own-page.js';
 import { OWN_FRAME_CSP_HASH, OWN_PAGE_CSP_HASH } from './own-page-client.js';
+import { PLACES_CSP_HASH } from './places-client.js';
 import { ERASING_PARAMETER, ERASING_PRESSES } from './erasing-page.js';
 import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
@@ -2305,6 +2306,15 @@ async function handleRequest(
         demoActors,
         (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
       );
+      // ARRANGE-MENU-1: the one form with a script of its own.
+      if (customizePage.html.includes(' data-places '))
+        response.setHeader(
+          'content-security-policy',
+          String(response.getHeader('content-security-policy')).replace(
+            'script-src ',
+            `script-src '${PLACES_CSP_HASH}' `,
+          ),
+        );
       // The assistant links here ("Review it on the Customize screen"); the
       // panel comes along (end review X15).
       writeHtml(response, await beside(customizePage, false));

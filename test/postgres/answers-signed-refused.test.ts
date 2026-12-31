@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 240 s)
+// postgres-suite: postgres-874 (estimate 240 s)
 /**
  * ANSWERS-SIGNED-1: a second approver, who made no change, signs what the owner
  * answered. Before that the text is not the one of the stored answers: one word is

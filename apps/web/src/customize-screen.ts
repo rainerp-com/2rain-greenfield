@@ -381,6 +381,7 @@ import {
   CONSENT_LOCALES,
   changeKindDescriptor,
   changeKindFormInput,
+  placesOf,
   changeKindMembers,
   CHANGE_KINDS,
   changeKindOffers,
@@ -820,6 +821,8 @@ import {
   customizeTable,
 } from './customize-condition.js';
 import { escapeHtml } from './html.js';
+import { PLACES_SCRIPT } from './places-client.js';
+import { PLACES_STYLESHEET_HREF, placesControl } from './places-form.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
 import {
   CHOICE_IN_TEXT,
@@ -4133,6 +4136,9 @@ export const SIGNED_IN_FORMS: Readonly<
       ? `<section class="panel"><h3>Keep the buttons you have</h3>${keepsButtons(targets)}</section>`
       : '') +
     listedChangeKindForm(changeKindDescriptor('declareEnginePart')!, targets),
+  // ARRANGE-MENU-1: one form for the whole menu.
+  declareMenu: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareMenu')!, targets),
   saveListView: savedViewPicker,
   // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
   // of them are open is asked where the forms are chosen, as for every row here.
@@ -6716,7 +6722,7 @@ function renderPage(
     ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${/role="status" hidden|data-show-when/u.test(body) ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${/role="status" hidden|data-show-when/u.test(body) ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}${body.includes(' data-places ') ? `<link rel="stylesheet" href="${PLACES_STYLESHEET_HREF}"><script>${PLACES_SCRIPT}</script>` : ''}</body></html>`,
     statusCode,
   });
 }
@@ -12481,9 +12487,11 @@ export function renderChangeKindForm(
               `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"${ticked.includes(o.value) ? ' checked' : ''}> ${h(o.label)}</label>`,
           )
           .join('')}</fieldset>`;
+      if (field.control === 'places' && typeof field.places === 'function')
+        return placesControl(field.name, field.places(offer));
       if (field.control === 'ordered') {
         return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
-          { length: field.places ?? 0 },
+          { length: placesOf(field) },
           (_, at) =>
             `<label>${String(at + 1)}. <select name="${h(`${field.name}:${String(at + 1)}`)}"><option value="">Nothing</option>${options
               .map(
@@ -12502,13 +12510,13 @@ export function renderChangeKindForm(
           .join('')}</select></label>`;
       if (field.control === 'texts')
         return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
-          { length: field.places ?? 0 },
+          { length: placesOf(field) },
           (_, at) =>
             `<label>${String(at + 1)}. <textarea name="${h(`${field.name}:${String(at + 1)}`)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(ticked[at] ?? '')}</textarea></label>`,
         ).join('')}</fieldset>`;
       if (field.control === 'groups') {
         const standing = field.groups?.(offer) ?? [];
-        return Array.from({ length: field.places ?? 0 }, (_, at) => {
+        return Array.from({ length: placesOf(field) }, (_, at) => {
           const boxes = (field.of ?? []).map((box) => {
             const name = h(`${field.name}:${String(at + 1)}:${box.name}`);
             const value = standing[at]

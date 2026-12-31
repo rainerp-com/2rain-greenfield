@@ -329,6 +329,7 @@ import { erasingSentences } from './erasing-words.js';
 import { outsidePageSentences } from './outside-page-words.js';
 import { outsideViewSentences } from './outside-view-words.js';
 import { menuCountSentences } from './menu-count-words.js';
+import { menuSentences } from './menu-words.js';
 import { companyLookSentences } from './company-look-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { billRulesSentences } from './bill-rules-draft.js';
@@ -1348,6 +1349,8 @@ export function renderReleaseDiff(input: {
   lines.push(...outsideViewSentences(from, to));
   lines.push(...outsideFormSentences(from, to));
   lines.push(...outsidePageSentences(from, to));
+  // ARRANGE-MENU-1: where the links of the menu stand.
+  lines.push(...menuSentences(from, to));
   // MENU-COUNT-1: which entries of the menu say how many there are.
   lines.push(...menuCountSentences(from, to));
   lines.push(...erasingSentences(from, to));

@@ -401,6 +401,8 @@ export const reachabilityProducers = [
     'test/unit/line-stock-sets.test.ts',
     'test/unit/workflow-picture.test.ts',
     'test/unit/declare-menu-count-customize.test.ts',
+    'test/unit/declare-menu-customize.test.ts',
+    'test/unit/menu-suggestion.test.ts',
     'test/unit/agent-run-rights.test.ts',
     'test/unit/agent-task-list.test.ts',
     'test/unit/declare-engine-part-customize.test.ts',
