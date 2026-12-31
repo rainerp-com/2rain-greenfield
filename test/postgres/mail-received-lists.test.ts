@@ -395,6 +395,8 @@ test(
                   ),
                 company: COMPANY,
                 sources,
+                // What it answers is named only to who may open it (`mail-read.ts`).
+                emptied: [RECEIVED.record, RECEIVED.title, RECEIVED.type],
               });
               for (const source of sources)
                 assert.ok(asked.includes(source), `${source} was not asked`);

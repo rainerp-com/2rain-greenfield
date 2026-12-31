@@ -851,6 +851,10 @@ test(
                 run: async (work) => work(await desk.gateway.loadView(ada)),
                 company: COMPANY,
                 sources,
+                emptied: [PAPER.record, PAPER.title, PAPER.type],
+                saidInstead: {
+                  [PAPER.why]: 'The record is one you may not open.',
+                },
               });
               assert.deepEqual(asked, sources);
               assert.ok(away > 0, 'no right was taken away');

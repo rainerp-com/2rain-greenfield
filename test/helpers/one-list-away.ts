@@ -54,6 +54,7 @@ export async function oneListAway({
   roleKeys = null,
   typed = '',
   emptied = [],
+  saidInstead = {},
   sources = null,
 }: {
   readonly admin: Pick<Pool, 'query'>;
@@ -72,6 +73,8 @@ export async function oneListAway({
    * the row rests on, and says so when the row is opened. Empty, and never
    * another value. */
   readonly emptied?: readonly string[];
+  /** A column that says in this one sentence that something of its row is kept back. */
+  readonly saidInstead?: Readonly<Record<string, string>>;
   /** These sources alone, where another list of the design has no row yet. */
   readonly sources?: readonly string[] | null;
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
@@ -263,6 +266,8 @@ export async function oneListAway({
                 (values[columnId] ?? null) === null &&
                 emptied.includes(columnId)
               ) &&
+              (values[columnId] ?? null) !==
+                (saidInstead[columnId] ?? undefined) &&
               JSON.stringify(values[columnId] ?? null) !==
                 JSON.stringify(before[columnId] ?? null)
             )
