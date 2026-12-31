@@ -37,7 +37,8 @@ No page and no kind is new. The form is the declarative one that Customize draws
 - Both type checks, eslint, prettier, shards packed, `regen-shared`.
 - **PostgreSQL, with a signed-in owner, green:** `staff-engine-part` (a new company: closed, nothing by form, address or hand; opened, "Books" by clicking, a second person's yes, live, the first day of the books set by the button; closed again, what stands goes on; taken off, the button and its press are gone and the day stays); `staff-engine-part-kept` (a company of before: all its parts in one press, live); `staff-open-kinds`, `staff-customize-page`, `books-parts`.
 - **Unit and architecture, green:** `staff-customize`, `staff-review-kinds`, `closed-parts-kept`, `declare-engine-part-customize`, `change-kind-descriptors`, `customize-forms`, `customize-screen`, `stored-set-replay`, general blocks, reachability.
-- **Controls:** two, red for their own reason and restored.
+- **After the cure, green:** both type checks, `staff-engine-part`, `staff-engine-part-kept`, `staff-customize-page`, `books-parts`, `books-parts-older`, and every unit file that names the kind, the guard or `withoutWritten`. Not run again: `staff-open-kinds`.
+- **Controls:** three, red for their own reason and restored; the third, `part-open-only-what-was-read`, came with the cure.
 - **Not run:** the whole suites; the upgrade of the older company to the next version after its press in the real sign-in (`books-parts-older` proves it in the demo; here it needs UPGRADE-REPAIR-1's words beside it).
 
 ## Test it yourself
