@@ -306,6 +306,7 @@ export const reachabilityProducers = [
     'test/unit/pay-file-customize.test.ts',
     'test/unit/row-rules-shut.test.ts',
     'test/unit/together-sources.test.ts',
+    'test/unit/ai-warns.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

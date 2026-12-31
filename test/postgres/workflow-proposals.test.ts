@@ -13,7 +13,10 @@ import {
 } from '../helpers/postgres.js';
 import { flowDesk } from '../helpers/workflow-flow-desk.js';
 import { levyOver250 } from '../helpers/workflow-flow-levy.js';
-import { proposalScenarios } from '../helpers/workflow-flow-scenarios.js';
+import {
+  proposalScenarios,
+  renamedZibbet,
+} from '../helpers/workflow-flow-scenarios.js';
 
 test(
   'a workflow proposes, a person reads and answers each act, and exactly that is done, once',
@@ -22,11 +25,13 @@ test(
     await withEphemeralPostgres(
       'workflow-proposals',
       async ({ connection, pool }) => {
-        const desk = await flowDesk(connection, pool, 'flows', [
-          'outing',
-          'zibbet',
-          'levy',
-        ]);
+        const desk = await flowDesk(
+          connection,
+          pool,
+          'flows',
+          ['outing', 'zibbet', 'levy'],
+          [renamedZibbet()],
+        );
         try {
           await desk.automate(levyOver250());
           await proposalScenarios(t, desk);

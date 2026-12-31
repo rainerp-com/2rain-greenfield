@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "packet": "AI-WARNS-1",
+  "entries": [
+    {
+      "name": "aw-field-beside-the-text",
+      "claim": "A warning in the text of a review stands in its own field too, or nothing that acts alone stops at it (paid out to a changed account).",
+      "file": "packages/runtime/src/review-warnings.ts",
+      "original": "    warnings: [...(review.warnings ?? []), ...words],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/field-changed.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/field-changed.test.ts",
+          "name": "AI-WARNS-1: every posting of this design that can warn says so in the field of its review, not in its text alone",
+          "expected": "warns in its text alone"
+        },
+        {
+          "file": "test/postgres/field-changed.test.ts",
+          "name": "AI-WARNS-1: the assistant issues what warns of nothing at once; with a warning its plan waits and shows the words",
+          "expected": "a plan with a warning did not wait for a person"
+        },
+        {
+          "file": "test/postgres/field-changed.test.ts",
+          "name": "AI-WARNS-1: a job leaves out what warns, with the words, and goes on with the others",
+          "expected": "what warns is in the job"
+        }
+      ]
+    },
+    {
+      "name": "aw-plan-waits",
+      "claim": "The assistant does not issue past a warning that no person has read (money paid out).",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "readByAPerson(step.issue?.review ?? {})",
+      "replacement": "readByAPerson({})",
+      "test": {
+        "files": ["test/postgres/field-changed.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/field-changed.test.ts",
+          "name": "AI-WARNS-1: the assistant issues what warns of nothing at once; with a warning its plan waits and shows the words",
+          "expected": "a plan with a warning did not wait for a person"
+        }
+      ]
+    },
+    {
+      "name": "aw-job-leaves-out",
+      "claim": "A job over many records leaves out what warns when it is prepared, so its sum is that of what it does.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "one.why = waitsFor(issue.review);",
+      "replacement": "one.why = waitsFor({});",
+      "test": {
+        "files": ["test/postgres/field-changed.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/field-changed.test.ts",
+          "name": "AI-WARNS-1: a job leaves out what warns, with the words, and goes on with the others",
+          "expected": "what warns is in the job"
+        }
+      ]
+    },
+    {
+      "name": "aw-job-at-its-turn",
+      "claim": "A warning that came after a job was prepared stops that record at its own turn (money paid out).",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "const why = waitsFor(issue.review);",
+      "replacement": "const why = waitsFor({});",
+      "test": {
+        "files": ["test/postgres/field-changed.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/field-changed.test.ts",
+          "name": "AI-WARNS-1: a job leaves out what warns, with the words, and goes on with the others",
+          "expected": "a warning of its turn was passed"
+        }
+      ]
+    },
+    {
+      "name": "aw-match-by-itself",
+      "claim": "A line of the bank is not matched by itself with a payment that warns; it waits for a person.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "if (again && words) throw new WaitsForAPerson(words);",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-match-papers.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "AI-WARNS-1: a warning on the payment is read by a person: by itself the line waits with the words, and its form shows them",
+          "expected": "matched past a warning"
+        }
+      ]
+    },
+    {
+      "name": "aw-match-form",
+      "claim": "Who matches a line with a paper reads the warning on the payment it makes before the yes.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "            ...(words ?? []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-match-papers.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "AI-WARNS-1: a warning on the payment is read by a person: by itself the line waits with the words, and its form shows them",
+          "expected": "the form of a match says no warning"
+        }
+      ]
+    },
+    {
+      "name": "aw-write-off-form",
+      "claim": "Who writes off what is not paid reads the warning on the credit note it makes before the yes.",
+      "file": "packages/postgres-provider/src/write-off-step.ts",
+      "original": "              ...(words ?? []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-gaps-write-off.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-write-off.test.ts",
+          "name": "AI-WARNS-1: a warning on the credit note is read before the yes, and one that came since ends it",
+          "expected": "written off past a warning that nobody was shown"
+        }
+      ]
+    },
+    {
+      "name": "aw-workflow-yes",
+      "claim": "Whoever says yes to an act that a workflow prepared reads the warning on it first.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "does: warnings ? { ...does, warnings } : does,",
+      "replacement": "does,",
+      "test": {
+        "files": ["test/postgres/workflow-proposals.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals.test.ts",
+          "name": "AI-WARNS-1: a yes to a workflow reads the warning of the act first",
+          "expected": "no warning was shown"
+        }
+      ]
+    }
+  ]
+}

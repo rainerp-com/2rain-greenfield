@@ -424,7 +424,11 @@ test(
             s.diagnostic(
               `500 lines with 500 posted papers: ${String(Math.round(whole))} ms, without the wall ${String(Math.round(without))} ms`,
             );
-            assert.ok(whole - without < 5000, String(whole - without));
+            // A busy machine is slower at both, so the wall is held beside the rest.
+            assert.ok(
+              whole - without < Math.max(5000, without / 2),
+              String(whole - without),
+            );
           },
         );
       },

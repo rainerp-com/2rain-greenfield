@@ -56,6 +56,7 @@ const suiteDefinitions = [
       'test/unit/ai-builder-parity.test.ts',
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
+      'test/unit/ai-warns.test.ts',
       'test/unit/amount-words.test.ts',
       'test/unit/app-being-updated.test.ts',
       'test/unit/app-size-claim.test.ts',

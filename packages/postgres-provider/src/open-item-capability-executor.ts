@@ -84,6 +84,7 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { withWarnings } from '../../runtime/src/review-warnings.js';
 import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
 import { openingBillSentence } from './opening-bill-words.js';
@@ -2414,15 +2415,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ),
         ),
     );
-    const words: string[] = [];
+    const facts: string[] = [];
     for (const one of unmet) {
       const sentence = one.say(await this.#nameToTell(request, one));
       if (one.stops) this.#refuseIssue(request.definition.label, sentence);
-      words.push(MOVE_CONDITION_SENTENCES.warned(sentence));
+      facts.push(sentence);
     }
-    return words.length
-      ? { ...review, summary: [review.summary, ...words].join(' ') }
-      : review;
+    return withWarnings(review, facts);
   }
   #refuseIssue(label: string | undefined, sentence: string): never {
     return refusedInWords(
