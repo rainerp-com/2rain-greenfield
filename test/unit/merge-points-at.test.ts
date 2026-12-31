@@ -190,6 +190,9 @@ const GAPS: Answers = {
   'the proof of what the AI read and did: history of the record it was done on, which stays, archived, and can still be opened':
     words(`
     agent_trail agent_trail_contents agent_trail_ties`),
+  'history: what was asked for and not to be had, for whom it was then; the record it names stays, archived, and can still be opened':
+    words(`
+    asked_short`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
@@ -439,6 +442,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  askedShort:
+    'names a record type, a link and an amount of it; what was asked stays with whom it was asked for',
   rowRules:
     'names sources, types, fields and values a person typed; what was made is in row_makes',
   amountMatching: 'days, an amount and account numbers; no record',
@@ -471,6 +476,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'companyLook',
       'changeHistories',
       'farDates',
+      'askedShort',
       'stockBack',
       'fileImports',
       'recordCodes',

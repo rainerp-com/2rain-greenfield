@@ -31,6 +31,29 @@ export function lastFunctionText(name: string): string {
   return last.text;
 }
 
+/**
+ * ASKED-SHORT-1: `name` as it stands in the database once every migration ran,
+ * by its picture. A migration may change a function in place, by the text that
+ * stands, and then none of them states the whole.
+ */
+export function standingFunctionText(name: string): string {
+  const [schema, local] = name.split('.');
+  const { routines } = JSON.parse(
+    readFileSync('db/schema.snapshot.json', 'utf8'),
+  ) as {
+    readonly routines: readonly {
+      readonly schema: string;
+      readonly name: string;
+      readonly definition: string;
+    }[];
+  };
+  const found = routines.filter(
+    (one) => one.schema === schema && one.name === local,
+  );
+  assert.equal(found.length, 1, `the database has ${name} once`);
+  return found[0]!.definition;
+}
+
 /** Every migration's text, for what any of them may raise. */
 export const allMigrations = (): string =>
   migrations()

@@ -26,7 +26,10 @@ import {
   staffReviewAdmits,
   holdsClosedPart,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { lastFunctionText } from '../helpers/last-function-text.js';
+import {
+  lastFunctionText,
+  standingFunctionText,
+} from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
 const RULING = "the owner's yes of 2026-12-23, Q1";
@@ -333,7 +336,9 @@ test('the walk reads a second object that looks like the first and differs furth
 });
 
 test('the worker and SQL close the same parts, at any depth and for every one of them', () => {
-  const sql = lastFunctionText('north_star_internal.staff_member_closed_part');
+  const sql = standingFunctionText(
+    'north_star_internal.staff_member_closed_part',
+  );
   const listed = [
     ...sql.split(') closed(kind,part)')[0]!.matchAll(/\('(\w+)','([^']+)'\)/gu),
   ].map(([, kind, path]) => `${kind!} ${path!}`);
