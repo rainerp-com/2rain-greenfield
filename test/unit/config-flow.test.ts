@@ -19,9 +19,11 @@ import {
   eachLine,
   eachLinked,
   lampRoles,
+  movedLines,
   oneOfItsOwn,
   option,
   stamped,
+  undone,
   whatIsShort,
 } from '../helpers/config-flow.js';
 import {
@@ -46,6 +48,7 @@ import {
   fixed,
   operation,
   own,
+  relation,
   role,
   type,
   whole,
@@ -315,5 +318,74 @@ test('a workflow that a value starts, and that makes such a record itself, may s
   assert.match(
     toldOf([again]).words,
     /whether what “c” makes starts it again/u,
+  );
+});
+
+test('a button that undoes a press: what it calls off, and by whom; which press made one is not known', () => {
+  const design = designOf(undone());
+  for (const [button, rights] of [
+    ['lamp_lease_undo_lamp_lease_lamp_paper_generate', ['lamp_paper']],
+    [
+      'lamp_loan_undo_lamp_loan_action_hand_over',
+      ['lamp_key', 'lamp_loan_action_not_yet'],
+    ],
+  ] as const) {
+    const found = told(design, button);
+    assert.deepEqual(
+      found.map(({ answer, block }) => `${answer} ${block}`),
+      ['notKnown made record'],
+      says(found).join('\n'),
+    );
+    const { by } = together(design).acts.get(operation(`${button}_generate`))!;
+    const inside = (by.kind === 'person' ? by.rights : [])
+      .filter(({ to }) => to === 'inside')
+      .map(({ permissionId }) => permissionId.split('custom_')[1]);
+    assert.deepEqual(inside, [
+      `${rights[0]}_action_call_off`,
+      ...rights.slice(1),
+    ]);
+  }
+  // No way of the check goes over one: a paper made by hand would do there.
+  assert.ok(
+    ![...checkConfig(design, READY).ways.values()]
+      .flat(2)
+      .some(({ act }) => act.label.startsWith('Undo')),
+  );
+});
+
+test('planted faults: nothing calls off what a press made any more, and lines nobody may edit', () => {
+  const design = structuredClone(designOf([...undone(), ...movedLines()]));
+  for (const machine of design.stateMachines as Row[])
+    for (const move of machine.transitions as Row[])
+      if (JSON.stringify(move).includes('lamp_paper')) delete move.meaning;
+  const [off] = told(design, 'lamp_lease_undo_lamp_lease_lamp_paper_generate');
+  assert.equal(off?.answer, 'doesNotHold');
+  assert.match(off.story, /No action calls a Lamp paper off/u);
+  design.operations = (design.operations as Row[]).filter(
+    ({ operationId }) => operationId !== operation('lamp_box_lines_update'),
+  );
+  const [stay] = told(design, 'lamp_box_move_lamp_box_lines');
+  assert.equal(stay?.answer, 'doesNotHold');
+  assert.match(stay.story, /cannot be edited/u);
+});
+
+test('lines that go to another record: nothing is found, but where something may stand on them', () => {
+  const button = 'lamp_box_move_lamp_box_lines';
+  assert.deepEqual(says(told(designOf(movedLines()), button)), []);
+  const design = structuredClone(
+    designOf([...movedLines(), ...eachLine()]),
+  ) as Row & { documentGenerations: Row[] };
+  // Another button of the box takes over the very same lines.
+  const hand = design.documentGenerations.find(
+    ({ label }) => label === 'Hand out',
+  )!;
+  hand.sourceEntityId = entity('lamp_box');
+  Object.assign(hand.target as Row, {
+    perLine: { relationId: relation('lamp_box_lines_parent') },
+  });
+  const found = told(design, button);
+  assert.ok(
+    found.some(({ story }) => /something stands on stays/u.test(story)),
+    says(found).join('\n'),
   );
 });

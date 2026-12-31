@@ -22,6 +22,17 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import {
+  alwaysAgree,
+  lineMoveProblem,
+  type LineMoveDeclaration,
+} from './line-move.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import {
+  boundTakeBacks,
+  takeBackProblem,
+  type TakeBackDeclaration,
+} from './press-undo.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { workflowRestsBecause } from './workflow-rests.js';
 
@@ -113,10 +124,12 @@ export interface StatedMake {
   readonly alsoMakes: readonly Makes[];
 }
 
-/** What a button that makes a record asks beside its own copies; null: it is
- * another kind of button. */
+/** What a button asks beside its own copies, that makes a record, undoes what a
+ * press made, or moves lines; null: it is another kind of button. */
 export function statedMake(design: unknown, button: Json): StatedMake | null {
   const goal = button.target as Json;
+  if (goal.kind === 'takeBack') return statedUndo(design, button);
+  if (goal.kind === 'moveLines') return statedLineMove(design, button);
   if (goal.kind !== 'create') return null;
   const label = `“${String(button.label)}”`;
   const source = String(button.sourceEntityId);
@@ -436,6 +449,252 @@ function statedLinked(
   };
 }
 
+/** Whoever presses it holds the right of this act too. */
+const rightOf = (design: unknown, operationId: unknown) =>
+  target(operationOf(design, String(operationId))?.permission);
+const machineOf = (design: unknown, entityId: string) =>
+  live(design, 'stateMachines').find((one) => target(one.entity) === entityId);
+const moveOf = (design: unknown, operationId: unknown) => {
+  const move = target(
+    (operationOf(design, String(operationId))?.effect as Json | undefined)
+      ?.transition,
+  );
+  return live(design, 'stateMachines')
+    .flatMap((machine) => rows(machine, 'transitions'))
+    .find(({ transitionId }) => transitionId === move);
+};
+/** A button that makes nothing, and what it asks. */
+const beside = (
+  needs: readonly Need[],
+  inside: readonly string[],
+  sees: readonly string[],
+): StatedMake => ({
+  ...{ needs, sees, record: {}, line: {}, alsoMakes: [] },
+  inside: [...new Set(inside)].filter(Boolean),
+});
+/** As its owner declared it: without what the compiler writes beside. */
+const written = (button: Json, beside: string): Json => ({
+  ...button,
+  target: Object.fromEntries(
+    Object.entries(button.target as Json).filter(([key]) => key !== beside),
+  ),
+});
+const asked = (needs: Need[]) => {
+  const ask = (
+    says: string,
+    want: Want,
+    cure: string,
+    where: Where = OWN,
+    refusal = SAID,
+  ) =>
+    needs.push({
+      ...{ block: 'made record', says, where, want, cure, refusal },
+      otherwise: 'refuse',
+    });
+  return {
+    ask,
+    keeps: (says: string, cure: string) =>
+      ask(says, { kind: 'limit', values: [] }, cure),
+  };
+};
+
+/**
+ * `packages/postgres-provider/src/press-taken-back.ts`, `told`: it calls off all
+ * that one press made, as long as nothing has happened with it, by the actions of
+ * those types, and leads the record back. Every state it leads to can be reached
+ * by those actions one by one, so nothing new is said of where records stand.
+ */
+function statedUndo(design: unknown, button: Json): StatedMake {
+  const goal = button.target as Json;
+  const label = `“${String(button.label)}”`;
+  const needs: Need[] = [];
+  const { ask, keeps } = asked(needs);
+  const declared = written(button, 'made') as unknown as TakeBackDeclaration;
+  const problem = takeBackProblem(design, declared);
+  if (problem !== null) {
+    ask(
+      `${label} has to fit what it undoes`,
+      { kind: 'never', why: problem },
+      'Let what it makes be called off by an action that asks for nothing.',
+    );
+    return beside(needs, [], []);
+  }
+  const press = String(goal.pressOperationId);
+  const does = `“${String(operationOf(design, press)?.label ?? press)}”`;
+  const move = moveOf(design, press);
+  // The buttons it presses: itself, or those that are steps of the action.
+  const steps = move ? stepsOfMove(mergedSteps(design), move) : [];
+  const presses = [press, ...steps.map((step) => String(step.operationId))];
+  const linked = live(design, 'documentGenerations').flatMap((one) => {
+    const { kind, perLinked, backLinkRelationId, entityId } =
+      one.target as Json;
+    return presses.includes(String(one.operationId)) &&
+      kind === 'create' &&
+      one.sourceEntityId === button.sourceEntityId &&
+      perLinked === undefined &&
+      typeof backLinkRelationId === 'string'
+      ? [{ relationId: backLinkRelationId, entityId: String(entityId) }]
+      : [];
+  });
+  for (const { relationId, entityId } of linked)
+    ask(
+      `${label} needs a ${labelOf(design, entityId)} that ${does} made, and that stands where it began`,
+      {
+        ...{ kind: 'stage', one: true },
+        stateIds: [target(machineOf(design, entityId)?.initialState)],
+      },
+      `Press ${does} first.`,
+      { at: 'here', relationId },
+    );
+  // One that somebody made by hand links here as well, and is not taken back.
+  ask(
+    `${label} takes back only what ${does} made, and nothing that somebody made by hand`,
+    {
+      kind: 'open',
+      why: 'Which press made a record that links here is not followed.',
+    },
+    `Press ${does} first.`,
+  );
+  const back = goal.backOperationId;
+  const stage = target(move?.toState);
+  if (back !== undefined && stage)
+    ask(
+      `the record has to stand where ${does} led it`,
+      { kind: 'stage', stateIds: [stage] },
+      'Bring it back there first.',
+    );
+  keeps(
+    `nothing may have happened with what ${does} made: no change, no link to it, no time on it`,
+    'Call those records off on their own pages.',
+  );
+  keeps(
+    `${label} undoes only what ${does} was pressed for by itself, and not as a part of another action`,
+    'Undo that action.',
+  );
+  keeps(`${label} asks why, and that has to be said`, 'Type a reason.');
+  const [bound] = boundTakeBacks(design, [declared]);
+  const types = (bound!.target as unknown as Json).made as readonly {
+    readonly entityId: string;
+    readonly callOffOperationIds: readonly string[];
+  }[];
+  /** Slips of stock wait by themselves, and were not pressed. */
+  const slip = types.find(({ callOffOperationIds }) =>
+    callOffOperationIds.every(
+      (id) => (moveOf(design, id)?.meaning ?? '') !== 'cancels',
+    ),
+  );
+  if (slip)
+    ask(
+      `a ${labelOf(design, slip.entityId)} is called off by an act that is not marked so`,
+      { kind: 'open', why: 'What holds it was not pressed.' },
+      'Let the engine state it.',
+    );
+  return beside(
+    needs,
+    [
+      // Nothing happened with one, so it stands where it began: that act alone.
+      ...types.map(({ entityId, callOffOperationIds }) => {
+        const first = target(machineOf(design, entityId)?.initialState);
+        return rightOf(
+          design,
+          live(design, 'operations').find(
+            ({ operationId }) =>
+              callOffOperationIds.includes(String(operationId)) &&
+              target(moveOf(design, operationId)?.fromState) === first,
+          )?.operationId,
+        );
+      }),
+      rightOf(design, back),
+    ],
+    types.map(({ entityId }) => entityId),
+  );
+}
+
+/**
+ * `packages/postgres-provider/src/lines-moved.ts`, `planMove`: it moves lines that
+ * somebody ticks to another record of the type, or into a new one.
+ */
+function statedLineMove(design: unknown, button: Json): StatedMake {
+  const goal = button.target as Json;
+  const label = `“${String(button.label)}”`;
+  const source = String(button.sourceEntityId);
+  const of = labelOf(design, source);
+  const needs: Need[] = [];
+  const { ask, keeps } = asked(needs);
+  const declared = written(
+    button,
+    'agreeIds',
+  ) as unknown as LineMoveDeclaration;
+  const problem = lineMoveProblem(design, declared);
+  if (problem !== null) {
+    ask(
+      `${label} has to fit the lines it moves`,
+      { kind: 'never', why: problem },
+      'Choose its lines and its stages again.',
+    );
+    return beside(needs, [], []);
+  }
+  const relationId = String(goal.linesRelationId);
+  ask(
+    `${label} needs at least one line, and somebody who ticks it`,
+    { kind: 'some' },
+    'Let lines be added while the button is there.',
+    { at: 'here', relationId },
+  );
+  keeps(
+    `${label} moves at most 100 lines at once, with what goes along`,
+    'Tick fewer.',
+  );
+  const alike = [
+    ...new Set([...alwaysAgree(design, source), ...ids(goal.sameIds)]),
+  ];
+  keeps(
+    `the other ${of} has to be of the same company, stand in a stage of ${label}${alike.length ? ` and say the same for ${alike.map((id) => nameOf(design, id)).join(' and ')}` : ''}; or a new one is made, which needs a name`,
+    `Choose another ${of}, or name a new one.`,
+  );
+  // `judged`, `still`: what holds a line, or all of them.
+  const tables = [
+    relationId,
+    ...rows(goal, 'along').map((one) => String(one.relationId)),
+  ].map((id) => from(design, id));
+  const held = [source, ...tables].some(
+    (entityId) =>
+      live(design, 'operations').some((op) =>
+        [op.lineStock, op.booking, op.timeClock].some(
+          (one) =>
+            one !== undefined && JSON.stringify(one).includes(`"${entityId}"`),
+        ),
+      ) ||
+      live(design, 'documentGenerations').some(
+        (one) =>
+          one !== button &&
+          one.sourceEntityId === source &&
+          (one.target as Json).kind !== 'moveLines' &&
+          JSON.stringify(one.target).includes(relationId),
+      ),
+  );
+  if (held)
+    ask(
+      'a line that something stands on stays: a bill, stock, a booking, a clock',
+      { kind: 'open', why: 'Which lines those are was not pressed.' },
+      'Let the engine state it.',
+    );
+  return beside(
+    needs,
+    // Each line is edited, by whoever may edit one.
+    tables.map((entityId) =>
+      target(
+        live(design, 'operations').find(
+          ({ effect }) =>
+            (effect as Json).kind === 'updateRecordEffect' &&
+            target((effect as Json).entity) === entityId,
+        )?.permission,
+      ),
+    ),
+    tables,
+  );
+}
+
 const MAKES: Nature = {
   ...{ money: true, stock: true, givesRight: true },
   changed: {
@@ -457,9 +716,14 @@ registerConfigBlock({
       target:create(entityId header(from to options(from)) lines(${LIST})
         moreLines(${LIST}) perLine(relationId) perLinked(relationId stateIds)
         ownLine(toRelationId map(from to)
-          unit(toFieldId itemRelationId baseUnitFieldId)))`,
-    operations: 'operationId lifecycle permission@ref',
-    stateMachines: 'entity@ref lifecycle transitions(approval(amount))',
+          unit(toFieldId itemRelationId baseUnitFieldId)))
+      target:takeBack(pressOperationId backOperationId)
+      target:moveLines(linesRelationId along(relationId byRelationId)
+        sameIds)`,
+    operations: 'operationId label lifecycle permission@ref',
+    stateMachines: `entity@ref lifecycle initialState@ref
+      transitions(transitionId approval(amount) meaning=cancels toState@ref
+        fromState@ref)`,
     formulaRules: 'lifecycle',
   },
   quiet: {
@@ -467,12 +731,19 @@ registerConfigBlock({
       documentGenerations: `target:create(header(options(to))
         lines(map(options(to))) moreLines(map(options(to))))`,
     },
+    'more that a new one takes over, where it is filled in': {
+      documentGenerations: 'target:moveLines(copyIds)',
+    },
     'the other lines are left where they are, and it says how many': {
       documentGenerations: `target:create(lines(only(fieldId optionIds))
         moreLines(only(fieldId optionIds)))`,
     },
   },
   open: {
+    // Written by the compiler from what is read here.
+    'documentGenerations.target:takeBack.made': 'what the compiler works out',
+    'documentGenerations.target:moveLines.agreeIds':
+      'what the compiler works out',
     'documentGenerations.target:create.lines.unit':
       'engine: lines of a type of ours, counted in the unit of their ware',
     'documentGenerations.target:create.moreLines.unit':

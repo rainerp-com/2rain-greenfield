@@ -14,20 +14,25 @@ import {
   CALENDAR,
   type Company,
 } from '../../packages/canonical-model/src/config-contract.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import {
   eachLine,
   eachLinked,
   lampRoles,
+  movedLines,
   oneOfItsOwn,
   option,
   stamped,
+  undone,
+  undoRoles,
   whatIsShort,
 } from '../helpers/config-flow.js';
 import {
   designOf,
   field,
   operation,
+  permission,
   relation,
 } from '../helpers/config-made-up.js';
 import { booksOf, papersOf } from '../helpers/config-papers-world.js';
@@ -54,7 +59,14 @@ function deskOf(
   const step = async (type: string, act: string, id: string) =>
     assert.equal(await does.press(type, act, id), 'succeeded', act);
   /** It goes, or is refused by a code, with these words, that a need of this act
-   * gives; without a code of its own, that need says the third part. */
+   * gives; without a code of its own, that need says the third part, or that is a
+   * right the act is stated to take. */
+  const rightsOf = (button: string) => {
+    const { by } = acts.get(operation(button))!;
+    return by.kind === 'person'
+      ? by.rights.map(({ permissionId, to }) => `${permissionId} ${to}`)
+      : [];
+  };
   const met = (what: string, button: string, said: string, code: Code) => {
     t.diagnostic(`${button}, ${what}: ${said}`);
     const [stated, words = '', says] = (code ?? '').split('|') as [
@@ -72,12 +84,13 @@ function deskOf(
         .get(operation(button))!
         .needs.some((one) =>
           says === undefined ? one.refusal === stated : one.says.includes(says),
-        )
+        ) &&
+      !rightsOf(button).includes(says ?? '')
     )
       no.push(`${button}, ${what}: ${code} is stated by nobody`);
   };
   return {
-    ...{ driver, papers, step, met, books: booksOf(world) },
+    ...{ world, driver, papers, step, met, books: booksOf(world) },
     /** A record that has to be there; its ID. */
     async make(...given: Parameters<typeof does.make>): Promise<string> {
       const { recordId, said } = await does.make(...given);
@@ -104,9 +117,10 @@ function deskOf(
     },
     /** Every way that the check gives for these types, step by step. */
     async ways(company: Company) {
-      const own = [
-        ...checkConfig(design, { companies: [company] }).ways,
-      ].flatMap(([id, all]) => (id.includes('custom_') ? all : []));
+      const own = [...checkConfig(design, { companies: [company] }).ways]
+        .flatMap(([id, all]) => (id.includes('custom_') ? all : []))
+        // Its page asks which lines, and where to: pressed by hand below.
+        .filter((way) => !way.some(({ act }) => act.label === 'Move things'));
       assert.ok(own.length, 'no way');
       for (const way of own) {
         const said = await pressWay(world, driver, way);
@@ -289,6 +303,201 @@ const somethingEmpty = async (desk: Desk) => {
   await press('no fault', 'lamp_post', own, bare, `${MUST}||“Fault”`);
   await press('no fault', 'lamp_street', EACH, other, `${MUST}||“Fault”`);
 };
+/** Read first, then a yes to exactly that; a refusal is its code and words. */
+const readFirst = async (
+  { world, driver }: Desk,
+  who: string,
+  type: string,
+  button: string,
+  recordId: string,
+  answers: Record<string, string>,
+  /** What the page asks for before it reads, for a button that has a choice. */
+  chosen = false,
+): Promise<string> => {
+  const { revision } = await world.world.read(`custom_${type}`, recordId);
+  const run = world.people.get(who)!;
+  const { operationGateway: gateway } = world.runtime;
+  const shown = await run((view) =>
+    gateway.previewTaskStep(view, operation(button), {
+      ...{ recordId, expectedRevision: revision, company: COMPANY },
+      ...(chosen ? { answers } : {}),
+    }),
+  ).catch((error: unknown) => String((error as { code?: string }).code));
+  if (typeof shown === 'string') return shown;
+  if (shown?.kind !== 'preview') return `${SAID}: ${String(shown?.message)}`;
+  return driver.invoke(
+    run,
+    operation(button),
+    {
+      ...{ recordId, expectedRevision: revision, arguments: answers },
+      ...shown.carries,
+    },
+    false,
+  );
+};
+const OWNER = 'the owner';
+const roleOf = (role: string) => `somebody with the role “${role}”`;
+/** What a press made is called off again, and lines go to another record. */
+const backAndAway = async (desk: Desk) => {
+  const { make, step, met, papers, ways } = desk;
+  const why = { reason: 'By mistake' };
+  const undo = 'lamp_lease_undo_lamp_lease_lamp_paper_generate_generate';
+  const press = async (
+    what: string,
+    id: string,
+    code: Code,
+    { who = OWNER, answers = why as Record<string, string> } = {},
+  ) =>
+    met(
+      what,
+      undo,
+      await readFirst(desk, who, 'lamp_lease', undo, id, answers),
+      code,
+    );
+  await ways(READY);
+  /** A lease with a paper of each of two parts. */
+  const lease = async (write = true) => {
+    const id = await make('lamp_lease');
+    for (const n of ['1', '2'])
+      await make(
+        'lamp_lease_lines',
+        { line_number: n, part: `Part ${n}` },
+        { parent: id },
+      );
+    const before = new Set(await papers.all('lamp_paper'));
+    if (write) await step('lamp_lease', 'lamp_lease_lamp_paper_generate', id);
+    return {
+      id,
+      made: (await papers.all('lamp_paper')).filter((one) => !before.has(one)),
+    };
+  };
+  const nothing = `${SAID}|still stands|stands where it began`;
+  await press('before the press', (await lease(false)).id, nothing);
+  const one = await lease();
+  assert.equal(one.made.length, 2);
+  await press('no reason', one.id, `${SAID}|Say why|asks why`, {
+    answers: { reason: ' ' },
+  });
+  await press(
+    'by whoever may not call one off',
+    one.id,
+    `${SAID}|You may not press|${permission('lamp_paper_action_call_off')} inside`,
+    { who: roleOf('Looker') },
+  );
+  await press('all there', one.id, null, { who: roleOf('Clerk') });
+  for (const id of one.made)
+    assert.match(String(await papers.stage('lamp_paper', id)), /_off$/u);
+  await press('undone already', one.id, nothing);
+  const signed = await lease();
+  await step('lamp_paper', 'lamp_paper_action_sign', signed.made[0]!);
+  await press(
+    'one of them signed',
+    signed.id,
+    `${SAID}|something has happened|nothing may have happened`,
+  );
+  // An action that made something, and leads back.
+  const loan = 'lamp_loan_undo_lamp_loan_action_hand_over_generate';
+  const press2 = async (what: string, id: string, code: Code) =>
+    met(
+      what,
+      loan,
+      await readFirst(desk, OWNER, 'lamp_loan', loan, id, why),
+      code,
+    );
+  const out = await make('lamp_loan');
+  await press2('before the action', out, nothing);
+  const hand = async (id: string) => {
+    const { revision } = await desk.world.world.read('custom_lamp_loan', id);
+    const act = operation('lamp_loan_action_hand_over');
+    const said = await desk.driver.invoke(
+      desk.world.people.get(OWNER)!,
+      act,
+      { recordId: id, expectedRevision: revision },
+      true,
+    );
+    assert.equal(said, 'succeeded');
+  };
+  await hand(out);
+  await press2('after the action', out, null);
+  assert.match(String(await papers.stage('lamp_loan', out)), /_asked$/u);
+  const other = await make('lamp_loan');
+  await hand(other);
+  await step('lamp_loan', 'lamp_loan_action_not_yet', other);
+  await press2(
+    'led back by hand',
+    other,
+    `${SAID}|no longer in the stage|has to stand where`,
+  );
+  // Lines that go to another record.
+  const move = 'lamp_box_move_lamp_box_lines_generate';
+  const box = async (values: Record<string, string> = {}, things = 0) => {
+    const id = await make('lamp_box', values);
+    const all: string[] = [];
+    for (let n = 1; n <= things; n += 1)
+      all.push(
+        await make(
+          'lamp_box_lines',
+          { line_number: String(n), thing: 'Wick' },
+          { parent: id },
+        ),
+      );
+    return { id, all };
+  };
+  const goes = async (
+    what: string,
+    from: string,
+    ticked: readonly string[],
+    into: string,
+    code: Code,
+    { who = OWNER, name = '' } = {},
+  ) =>
+    met(
+      what,
+      move,
+      await readFirst(
+        ...([desk, who, 'lamp_box', move, from] as const),
+        { lines: ticked.join(','), into, ...(name ? { name } : {}) },
+        true,
+      ),
+      code,
+    );
+  const red = await box({ colour: 'Red' }, 101);
+  const same = await box({ colour: 'Red' });
+  const blue = await box({ colour: 'Blue' });
+  const first = red.all.slice(0, 1);
+  await goes('nothing ticked', red.id, [], same.id, `${SAID}|ick |ticks it`);
+  await goes(
+    ...(['101 lines', red.id, red.all, same.id] as const),
+    `${SAID}|100|at most 100`,
+  );
+  const apart = `${SAID}|is not open for these lines|the other Lamp box`;
+  await goes('another colour', red.id, first, blue.id, apart);
+  await goes(
+    ...(['by whoever sees no line', red.id, first, same.id] as const),
+    `${SAID}|lines you may not see|${permission('lamp_box_lines_read')} read`,
+    { who: roleOf('Walker') },
+  );
+  await goes(
+    ...(['by whoever may not edit a line', red.id, first, same.id] as const),
+    `${SAID}|may not press|${permission('lamp_box_lines_update')} inside`,
+    { who: roleOf('Looker') },
+  );
+  await goes('all there', red.id, first, same.id, null, {
+    who: roleOf('Clerk'),
+  });
+  const next = red.all.slice(1, 2);
+  await goes(
+    ...(['a new one without a name', red.id, next, 'new'] as const),
+    `${SAID}|name|needs a name`,
+  );
+  await goes('a new one', red.id, next, 'new', null, { name: 'Another box' });
+  const shut = await box({ colour: 'Red' });
+  await step('lamp_box', 'lamp_box_action_shut_it', shut.id);
+  await goes(
+    ...(['into one that is shut', red.id, red.all.slice(5, 6)] as const),
+    ...([shut.id, apart] as const),
+  );
+};
 void describe('making records', { concurrency: 3 }, () => {
   at(
     'All there',
@@ -313,6 +522,11 @@ void describe('making records', { concurrency: 3 }, () => {
         ...eachLinked(true, false),
       ]),
     somethingEmpty,
+  );
+  at(
+    'Back and away',
+    () => designOf([...undone(), ...movedLines(), ...undoRoles()]),
+    backAndAway,
   );
   at(
     'Its own button elsewhere',

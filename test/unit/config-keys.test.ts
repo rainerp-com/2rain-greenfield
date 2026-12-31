@@ -22,8 +22,10 @@ import type { Row } from '../helpers/company-rule-fixture.js';
 import {
   eachLine,
   eachLinked,
+  movedLines,
   oneOfItsOwn,
   stamped,
+  undone,
   whatIsShort,
 } from '../helpers/config-flow.js';
 import {
@@ -523,7 +525,7 @@ const lamps = (): Row => {
   const design = structuredClone(
     designOf([
       ...[...stamped(), ...eachLine(), ...whatIsShort(), ...oneOfItsOwn()],
-      ...eachLinked(true),
+      ...[...eachLinked(true), ...undone(), ...movedLines()],
     ]),
   );
   const list = (one: string) => relation(`lamp_list_${one}`);

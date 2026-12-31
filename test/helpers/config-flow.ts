@@ -10,6 +10,7 @@ import {
   id,
   lines,
   link,
+  operation,
   relation,
   role,
   stages,
@@ -298,6 +299,131 @@ export const lampRoles = (): readonly unknown[] => {
     role('fitter', 'Fitter', [
       ...['lamp_street_read', 'lamp_post_read', all],
       'lamp_post_lamp_repair_generate',
+    ]),
+  ];
+};
+
+/** A button that undoes what a press made, and leads back where that moved. */
+const undoes = (
+  source: string,
+  label: string,
+  press: string,
+  back?: string,
+): Row => ({
+  ...{ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label },
+  source: entity(source),
+  target: {
+    ...{ kind: 'takeBack', press: operation(press) },
+    ...(back ? { back: operation(back) } : {}),
+  },
+});
+/** Stages, the last of which means that the work was called off. */
+const ends = (
+  owner: string,
+  ...moves: (readonly [from: string, to: string, label: string])[]
+) => {
+  const { transitions, ...more } = stages(owner, ...moves);
+  return {
+    ...more,
+    transitions: transitions.map((one, at) => ({
+      ...one,
+      ...(at === moves.length - 1 ? { cancels: true } : {}),
+    })),
+  };
+};
+/** A lease with a paper for each of its parts, and a loan that makes its key when
+ * it is handed over; each with the button that undoes it. */
+export const undone = (): readonly unknown[] => [
+  type('Lamp lease'),
+  lines('lamp_lease', 'Parts', [
+    { label: 'Part', type: 'text', required: true },
+  ]),
+  type('Lamp paper'),
+  link('lamp_paper', 'Lease', 'lamp_lease'),
+  ends(
+    'lamp_paper',
+    ['Written', 'Signed', 'Sign'],
+    ['Written', 'Off', 'Call off'],
+  ),
+  makes(
+    ...(['lamp_lease', 'Write papers', 'lamp_paper', 'lease'] as const),
+    copied('lamp_lease_lines', 'lamp_paper', [['part', 'name']]),
+    {
+      repeat: 'once',
+      perLine: { relation: relation('lamp_lease_lines_parent') },
+    },
+  ),
+  undoes('lamp_lease', 'Undo papers', 'lamp_lease_lamp_paper_generate'),
+  type('Lamp loan'),
+  stages(
+    'lamp_loan',
+    ['Asked', 'Out', 'Hand over'],
+    ['Out', 'Asked', 'Not yet'],
+  ),
+  type('Lamp key'),
+  link('lamp_key', 'Loan', 'lamp_loan'),
+  ends('lamp_key', ['Here', 'Gone', 'Call off']),
+  makes(
+    ...(['lamp_loan', 'Cut a key', 'lamp_key', 'loan'] as const),
+    copied('lamp_loan', 'lamp_key', [['name', 'name']]),
+    { repeat: 'once' },
+  ),
+  {
+    ...{ kind: 'addLinkedStep', entity: entity('lamp_loan') },
+    ...{
+      action: 'Hand over',
+      operation: operation('lamp_loan_lamp_key_generate'),
+    },
+  },
+  undoes(
+    ...(['lamp_loan', 'Undo it', 'lamp_loan_action_hand_over'] as const),
+    'lamp_loan_action_not_yet',
+  ),
+];
+/** Things in a box that somebody puts into another box of the same colour. */
+export const movedLines = (): readonly unknown[] => [
+  type('Lamp box', [{ label: 'Colour', type: 'text' }, number('Size')]),
+  stages('lamp_box', ['Open', 'Shut', 'Shut it']),
+  lines('lamp_box', 'Things', [
+    { label: 'Thing', type: 'text', required: true },
+  ]),
+  // What is written on a thing goes along with it.
+  lines('lamp_box', 'Labels', [
+    { label: 'Words', type: 'text', required: true },
+  ]),
+  link('lamp_box_labels', 'Thing', 'lamp_box_lines'),
+  {
+    ...{ kind: 'declareDocumentGeneration', schemaVersion: 'v6' },
+    ...{ label: 'Move things', source: entity('lamp_box') },
+    gate: { states: [state('lamp_box_open')] },
+    target: {
+      ...{ kind: 'moveLines', lines: relation('lamp_box_lines_parent') },
+      along: [
+        {
+          lines: relation('lamp_box_labels_parent'),
+          by: relation('lamp_box_labels_thing'),
+        },
+      ],
+      ...{ same: [field('lamp_box_colour')], copy: [field('lamp_box_size')] },
+    },
+  },
+];
+/** Who may undo papers, and move things: one who sees no thing in a box, one who
+ * may neither call a paper off nor edit a thing, and one who may do both. */
+export const undoRoles = (): readonly unknown[] => {
+  const all = [
+    ...['lamp_lease_read', 'lamp_lease_lamp_paper_generate'],
+    ...['lamp_paper_read', 'lamp_box_read', 'lamp_box_update'],
+  ];
+  return [
+    role('walker', 'Walker', all),
+    role('looker', 'Looker', [
+      ...[...all, 'lamp_box_lines_read', 'lamp_box_labels_read'],
+    ]),
+    role('clerk', 'Clerk', [
+      ...[...all, 'lamp_box_lines_read', 'lamp_box_lines_update'],
+      ...['lamp_box_labels_read', 'lamp_box_labels_update'],
+      'lamp_paper_action_call_off',
     ]),
   ];
 };

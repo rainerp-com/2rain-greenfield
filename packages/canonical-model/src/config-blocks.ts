@@ -2070,10 +2070,7 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      [
-        ...['collect', 'correctedTime', 'credit', 'moveLines'],
-        ...['takeBack', 'unusedTime'],
-      ].map((kind) => [
+      [...['collect', 'correctedTime', 'credit', 'unusedTime']].map((kind) => [
         `documentGenerations.target:${kind}`,
         'engine: what a document of the books, of hours or of stock needs',
       ]),
@@ -2303,7 +2300,7 @@ registerConfigBlock({
             }
           : {}),
       });
-      if (goal.kind !== 'create' && !bill)
+      if (!make && !bill)
         open.push({
           block: 'button',
           entityId,
