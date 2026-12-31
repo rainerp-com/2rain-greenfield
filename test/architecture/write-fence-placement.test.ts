@@ -142,9 +142,7 @@ test('the approval service fences its writing transactions before any pinned rea
   // SOURCES-MORE-1: the first reads what waits for a person, for the sentence of a list.
   // BILL-CONTROL-1: and one reads which lines are above their limit.
   // APPROVAL-STEPS-1: and one reads where each step of a record stands.
-  // UPGRADE-REPAIR-1: and one reads which requests a change of the design took back.
   assert.deepEqual(flags, [
-    'false',
     'false',
     'false',
     'false',
@@ -165,7 +163,6 @@ test('the approval service fences its writing transactions before any pinned rea
     ['async worklist(', 'false'],
     ['async stepsNeeded(', 'false'],
     ['async stepsOf(', 'false'],
-    ['async takenBack(', 'false'],
     ['async #changedSince(', 'false'],
     ['#linkedSteps(\n    view: RequestRuntimeView,', 'false'],
   ] as const)
@@ -174,6 +171,10 @@ test('the approval service fences its writing transactions before any pinned rea
       new RegExp(`this\\.#begin\\(\\s*view,\\s*context,\\s*${flag},`, 'u'),
       `${method} opens its transaction with write=${flag}`,
     );
+  // UPGRADE-REPAIR-1: a page's question, in the read-only snapshot of the page.
+  const takenBack = body(service, 'async takenBack(', '\n  }\n');
+  assert.match(takenBack, /withTrustedRequestRead\(/u);
+  assert.doesNotMatch(takenBack, /#begin\(/u);
 });
 
 test('asking for a payment online fences a receipt miss using the admitting request generation', () => {

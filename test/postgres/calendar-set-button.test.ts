@@ -46,7 +46,17 @@ test(
       inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
       label: LABEL,
     });
-    await withMonthlyBooks('calendar-set-button', [button], async (books) => {
+    // The ready page of a company has all the buttons that one place takes.
+    const [first] = option.existing;
+    const room = {
+      ...first!,
+      kind: 'addPopupActionRevision',
+      revisionId: randomUUID(),
+      predecessor: first!.revisionId,
+      status: 'retired',
+    };
+    const chain = [room, button];
+    await withMonthlyBooks('calendar-set-button', chain, async (books) => {
       const w = await ledgerFileWorld(books);
       const mill = await w.company('MILL', 'River Mill');
       const page = `/?${new URLSearchParams({ surface: COMPANY_PAGE, record: mill }).toString()}`;

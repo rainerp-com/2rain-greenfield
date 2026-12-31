@@ -786,10 +786,10 @@ export class PostgresMoveApprovalService {
       readonly recordId: string;
       readonly companyId?: string | null;
     },
-    storage: Pick<StorageTargetPayloadV1, 'entities'> | null,
+    storage: Pick<StorageTargetPayloadV1, 'entities'>,
   ): Promise<readonly RequestTakenBack[]> {
     sameScope(view, context);
-    const entity = storage?.entities.find(
+    const entity = storage.entities.find(
       ({ entityId }) => entityId === record.entityId,
     );
     if (!entity) return [];

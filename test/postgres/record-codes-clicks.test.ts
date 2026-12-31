@@ -139,12 +139,19 @@ test(
           };
           /** A button of the page, also one folded away under a heading. */
           const press = async (name: RegExp, on: Page = page) => {
-            await on
-              .locator('main details')
-              .evaluateAll((all) =>
-                all.forEach((one) => ((one as HTMLDetailsElement).open = true)),
-              );
-            await on.locator('main').getByRole('button', { name }).click();
+            // Only what the button stands in: a menu that opens closes the others.
+            const button = on
+              .locator('main')
+              .getByRole('button', { name, includeHidden: true });
+            await button.evaluate((one) => {
+              for (
+                let at = one.closest('details');
+                at;
+                at = at.parentElement?.closest('details') ?? null
+              )
+                at.open = true;
+            });
+            await button.click();
             await loaded(on);
           };
           /** Types as a handheld scanner does: the signs, then Enter. */

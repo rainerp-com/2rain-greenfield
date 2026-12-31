@@ -938,7 +938,7 @@ export function composeServingGateways(
         view,
         trustedContextForRequestRuntimeView(view),
         record,
-        (await servingFor(view.release.releaseId)).storage,
+        (await servingFor(view.release.releaseId)).storageTarget,
       ),
     async history(view, record) {
       return asRead(
