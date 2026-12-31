@@ -25,7 +25,11 @@ import type { repeatingJournals } from './repeating-journals.js';
 import type { AssistantActs } from './assistant-acts.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
-import { releaseScopeLockKey } from './verification-leftovers.js';
+import {
+  leftByUnfinishedCheck,
+  leftoverCandidateReleases,
+  releaseScopeLockKey,
+} from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
@@ -2334,7 +2338,8 @@ export async function unprovenLivePointer(
  * to equal the active release (`INVENTORY_POSTING_RELEASE_MISMATCH`). It
  * re-runs the provisioning function with each scope's own stored policy, so
  * policy stays assert-identical and only the root moves (migration 0019); the
- * entity code and name it validates as non-blank are not stored by it. Call it
+ * entity code and name it validates as non-blank are not stored by it. A
+ * company that has no scope yet gets one. Call it
  * holding `withReleaseScopeLock`. Returns the root, or null with no pointer.
  */
 export async function reconcileInventoryScopeToPointer(
@@ -2385,7 +2390,44 @@ export async function reconcileInventoryScopeToPointer(
       expected.fence,
     ],
   );
-  return pointer.rows[0]?.content_hash ?? null;
+  const root = pointer.rows[0]?.content_hash ?? null;
+  if (root !== null) await setUpCompaniesThatStand(client, identity);
+  return root;
+}
+
+/**
+ * COMPANY-2: a company made before companies were set up by the write that
+ * makes them gets what it lacks here. One that is archived gets it when it is
+ * brought back; one that an unfinished check of a version left gets nothing.
+ */
+async function setUpCompaniesThatStand(
+  client: pg.PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+): Promise<void> {
+  const { tenantId, environmentId } = scope;
+  const { rows } = await client.query<{ entity_id: string; company: string }>(
+    `SELECT entity_id, company::text AS company
+       FROM north_star_internal.companies_set_up_missing($1, $2)`,
+    [tenantId, environmentId],
+  );
+  if (!rows.length) return;
+  const unfinished = new Set(
+    // With `others` every release is looked at; the one named here is none.
+    await leftoverCandidateReleases(client, scope, tenantId, true),
+  );
+  for (const { entity_id: entityId, company } of rows)
+    if (
+      !(await leftByUnfinishedCheck(
+        client,
+        scope,
+        { entityId, recordId: company },
+        unfinished,
+      ))
+    )
+      await client.query(
+        'SELECT north_star_internal.company_stock_begin($1, $2, $3)',
+        [tenantId, environmentId, company],
+      );
 }
 
 export async function provisionInventoryScope(

@@ -1895,6 +1895,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Something is still booked by this record. Finish or cancel the booking first.',
   MODULE_BOOKED_DATE_KEPT:
     'This date is also the date of a booking. Change it with the button for the dates of the booking.',
+  MODULE_COMPANY_NOT_SET_UP:
+    'The company was not saved, because its stock could not be prepared. Tell whoever looks after the application.',
   MODULE_DIRECT_ORDER_REFUSED:
     'An order that goes straight to a customer has one address for all its lines. Make an order of its own for the others.',
   MODULE_MERGE_STOCK_MOVED:

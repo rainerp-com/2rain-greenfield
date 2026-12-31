@@ -349,6 +349,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_NAMED_RECORD_MERGED' ||
+      // COMPANY-2: one of two fixed sentences.
+      code === 'MODULE_COMPANY_NOT_SET_UP' ||
       code === 'MODULE_MERGE_STOCK_MOVED')
   )
     return message;

@@ -3413,7 +3413,8 @@ async function renderSurfaceRuntimeWithDataInContext(
           selection.selected,
           url,
           gateways.queryGateway,
-          { toRead: true },
+          // A page drawn as the answer to a press never picks a company.
+          { toRead: !feedback },
         );
   // ROLE-CHOICES-1: the page asks for a company this person cannot name for
   // its sections; the shared record itself is shown on a page of its own.
