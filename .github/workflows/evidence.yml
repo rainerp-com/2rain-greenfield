@@ -509,6 +509,9 @@ jobs:
           # NEW-YEAR-1: the containers share the clock of the machine, so the
           # database is on the same day. It goes back before the upload.
           if [ -n "${DAY:-}" ]; then
+            # Fetched on the true day: the registry's certificate may be over by then.
+            image="$(grep -ohE 'postgres@sha256:[0-9a-f]{64}' test/helpers/postgres-container.ts | head -1)"
+            docker pull --quiet "$image" || docker pull --quiet "$image"
             sudo timedatectl set-ntp false
             sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true
             began="$(date +%s)"; up="$(cut -d. -f1 /proc/uptime)"
