@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { selectionProblem } from '../../packages/operations-agent/src/bulk-selection.js';
-import { OPERATIONS_AGENT_TOOLS_FOR_MANY } from '../../packages/operations-agent/src/tools.js';
+import { operationsAgentTools } from '../../packages/operations-agent/src/tools.js';
 
 const QUERY = { queryId: 'northstar.app:query.custom_example_list' };
 
 test('every word the tool names is taken, and no other', () => {
-  const plan = OPERATIONS_AGENT_TOOLS_FOR_MANY.find(
+  const plan = operationsAgentTools(true).find(
     ({ name }) => name === 'erp_plan',
   )!;
   const words = Object.keys(
