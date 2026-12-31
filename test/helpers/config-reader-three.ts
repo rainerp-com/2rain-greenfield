@@ -1,8 +1,10 @@
 /**
- * READ-SETUP-CHECK-3. T01 to T20 were written down and pushed BEFORE the check
- * was run on any of them. Each wrong one stands beside a right twin that differs
- * in one thing. Invented small companies; `press` is what people do there.
- * How to run it: the head of `SETUP-CHECK-1-3.run.ts`.
+ * SETUP-CHECK-4: the designs of the third independent reader
+ * (`reviews/SETUP-CHECK-1-3.md`), as they wrote them. T01 to T20 were written
+ * down BEFORE the check was run on any of them. Each wrong one stands beside a
+ * right twin that differs in one thing. Invented small companies; `press` is
+ * what people do there. M01 is of SETUP-CHECK-4: what a button makes is asked
+ * for more than the checks on its values.
  */
 import type { CheckInput } from '../../packages/canonical-model/src/config-check.js';
 import type { Person } from '../../packages/canonical-model/src/config-contract.js';
@@ -747,6 +749,29 @@ const wash = (from: string) =>
     step('visit', 'Finish', 'visit_car', 'car_action_wax'),
   ]);
 
+/** The doubt of the review: a button makes a part of a job that is agreed, and
+ * the parts of an agreed job stay as they are. */
+const madeWhereKept = (at: string) =>
+  designOf([
+    type('Job'),
+    stages('job', ['Open', 'Agreed', 'Agree'], ['Agreed', 'Done', 'Finish']),
+    type('Part'),
+    link('part', 'Job', 'job'),
+    stages('part', ['Loose', 'Fixed', 'Fix']),
+    {
+      kind: 'declareKeptWhile',
+      entity: entity('part'),
+      link: relation('part_job'),
+      linkedStates: [state('job', 'agreed')],
+      states: [state('part', 'fixed')],
+      actions: [],
+    },
+    {
+      ...button('job', 'One more part', 'part', 'job', [['name', 'name']]),
+      gate: { states: [state('job', at)] },
+    },
+  ]);
+
 /** Part 3, ordinary ones that work. A hairdresser. */
 const salon = () =>
   designOf([
@@ -1281,6 +1306,18 @@ export const DESIGNS: readonly Design[] = [
       { press: 'begin', on: 'visit' },
       { press: 'dry', on: 'visit' },
       { press: 'finish', on: 'visit' },
+    ],
+  },
+  {
+    key: 'M01 a button makes what is kept as it is',
+    meets: 'the button stands at Agreed, and an agreed job takes no new part',
+    types: ['job', 'part'],
+    wrong: () => [madeWhereKept('agreed')],
+    right: () => [madeWhereKept('open')],
+    press: (which) => [
+      { make: 'job' },
+      ...(which === 'wrong' ? [{ press: 'agree', on: 'job' }] : []),
+      { press: 'part_generate', on: 'job' },
     ],
   },
   // Part 3: they work, and none may be told as a fault.

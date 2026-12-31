@@ -1,0 +1,212 @@
+/**
+ * SETUP-CHECK-4: one walk of a small world. The designs of the third reader, each
+ * beside its twin: told by its name, not known, or with a way that can be pressed
+ * (`config-ways.proof.ts` presses every one). Every type is made up.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  checkConfig,
+  type ConfigReport,
+  type Finding,
+} from '../../packages/canonical-model/src/config-check.js';
+import { met } from '../../packages/canonical-model/src/config-contract.js';
+import {
+  designOf,
+  entity,
+  link,
+  MADE_UP,
+  operation,
+  relation,
+  stages,
+  type,
+  waits,
+} from '../helpers/config-made-up.js';
+import { DESIGNS, type Made } from '../helpers/config-reader-three.js';
+
+const said = ({ answer, question, block }: Finding) =>
+  `${answer} ${question} ${block}`;
+const ARCHIVE = /only Archive is left/u;
+const OPEN = 'notKnown open';
+interface Told {
+  /** What is told of the wrong one, and at which act. */
+  readonly wrong?: readonly [told: string, act: string];
+  /** It works on one way, or only Archive leads on: what is said beside it. */
+  readonly hint?: readonly [act: string, story: RegExp];
+  /** It works: every act of it is done on a way that is given. */
+  readonly works?: true;
+  /** Customize takes it from nobody. */
+  readonly refused?: true;
+  /** What stands against the right one, where it is not plainly fine. */
+  readonly right?: string;
+}
+const THIRD: Readonly<Record<string, Told>> = {
+  T01: { refused: true },
+  // The reader's own mistake: they work.
+  ...{ T02: { works: true }, T03: { works: true }, T07: { works: true } },
+  T04: { wrong: ['doesNotHold when stage', 'reservation_action_arrive'] },
+  // Return goes after somebody has taken the bicycle in by hand.
+  T05: { works: true },
+  T06: { wrong: ['doesNotHold order rule', 'purchase_create'] },
+  T08: {
+    wrong: ['doesNotHold marked condition noOther', 'patient_action_register'],
+  },
+  T09: { wrong: [`${OPEN} button`, 'agreement_work_generate'], right: OPEN },
+  T10: { wrong: ['doesNotHold marked rule', 'party_action_confirm'] },
+  T11: { wrong: [`${OPEN} rule`, 'feast_lines_create'], right: OPEN },
+  T12: { hint: ['parcel_action_send', /“Kind” is Returned.*only Archive/u] },
+  T13: { wrong: ['doesNotHold what rule', 'bouquet_action_post'] },
+  // A button on the page of a type with lines and stages is not stated yet.
+  T14: {
+    wrong: ['doesNotHold order rule', 'ticket_lines_action_cook'],
+    right: OPEN,
+  },
+  T15: { hint: ['round_action_close', ARCHIVE] },
+  T16: { wrong: [`${OPEN} rule`, 'cupboard_action_order'], right: OPEN },
+  T17: { refused: true },
+  T18: { wrong: ['doesNotHold where stage', 'renewal_action_renew'] },
+  T19: { refused: true },
+  T20: { wrong: ['doesNotHold marked approval', 'arrival_action_receive'] },
+  T21: { hint: ['load_action_send', ARCHIVE] },
+  T22: {
+    hint: [
+      'task_action_finish',
+      /refused while “Kind” is Repair, wherever the other records stand/u,
+    ],
+  },
+  T23: { hint: ['voucher_action_send', /“Gift” is yes.*only Archive/u] },
+  P01: {
+    wrong: ['doesNotHold marked condition linkedActive', 'order_action_send'],
+    right: 'doesNotHold marked',
+  },
+  P02: { wrong: ['doesNotHold when rule', 'site_action_go_on'] },
+  P03: { wrong: ['doesNotHold when stage', 'visit_action_finish'] },
+  M01: { wrong: ['doesNotHold when kept while', 'job_part_generate'] },
+  ...{ R01: {}, R02: {}, R03: {}, R04: {}, R05: {}, R06: {} },
+};
+const ask = ([design, more]: Made, types: readonly string[]) => {
+  const report = checkConfig(design, more);
+  const holds = types.every((one) => report.types.get(entity(one)) === 'holds');
+  return { report, holds };
+};
+/** Every type of which nothing was found has ways, on which every act of it is
+ * done that somebody can press. */
+const waysCover = ({ types, ways, can }: ConfigReport, local: string) => {
+  const id = entity(local);
+  assert.equal(types.get(id), 'holds');
+  const done = new Set(
+    ways.get(id)!.flatMap((way) => way.map(({ act }) => act.actId)),
+  );
+  for (const { act } of can)
+    if (act.entityId === id && !act.unasked && act.by.kind === 'person')
+      assert.ok(done.has(act.actId), `${act.label} is on no way`);
+  for (const way of ways.get(id)!)
+    for (const step of way) assert.ok(step.by, `${step.act.label}: by nobody`);
+};
+test('the third reader’s designs: told by the right name, not known, or a way', async (t) => {
+  assert.deepEqual(
+    DESIGNS.map(({ key }) => key.slice(0, 3)).sort(),
+    Object.keys(THIRD).sort(),
+  );
+  for (const { key, types, wrong, right } of DESIGNS)
+    await t.test(key, () => {
+      const told = THIRD[key.slice(0, 3)]!;
+      if (told.refused) assert.throws(wrong!);
+      else if (wrong) {
+        const { report, holds } = ask(wrong(), types);
+        const own = report.findings.filter(({ subject }) =>
+          subject.includes('custom_'),
+        );
+        assert.equal(holds, told.wrong === undefined);
+        if (told.wrong)
+          assert.ok(
+            own.some(
+              (one) =>
+                said(one) === told.wrong![0] &&
+                one.subject === operation(told.wrong![1]),
+            ),
+            JSON.stringify(own.map((one) => [said(one), one.subject])),
+          );
+        else for (const one of types) waysCover(report, one);
+        if (told.hint)
+          assert.ok(
+            report.hints.some(
+              ({ subject, story }) =>
+                subject === operation(told.hint![0]) &&
+                told.hint![1].test(story),
+            ),
+            JSON.stringify(report.hints.map(({ story }) => story)),
+          );
+      }
+      const twin = ask(right(), types);
+      assert.equal(twin.holds, told.right === undefined);
+      for (const one of twin.report.findings.filter((one) =>
+        types.some((of) => one.entityId === entity(of)),
+      ))
+        assert.ok(told.right && said(one).startsWith(told.right), one.story);
+      if (twin.holds) for (const one of types) waysCover(twin.report, one);
+    });
+});
+
+test('the ten small designs: every act of each is on a way that is given', () => {
+  for (const { types, patches } of MADE_UP) {
+    const report = checkConfig(designOf(patches()));
+    for (const one of types) if (one !== 'wick') waysCover(report, one);
+  }
+});
+
+const permits = (...more: (readonly [string, string, string])[]) =>
+  designOf([
+    type('Permit'),
+    stages('permit', ['Asked', 'Given', 'Give'], ...more),
+    type('Dig'),
+    link('dig', 'Permit', 'permit', true),
+    stages('dig', ['Planned', 'Begun', 'Begin'], ['Begun', 'Done', 'End']),
+    waits('dig', 'Begin', {
+      kind: 'linkedIn',
+      link: relation('dig_permit'),
+      states: ['Given'],
+    }),
+  ]);
+test('a way starts with nothing there, and brings the other record along first', () => {
+  const [way] = checkConfig(permits()).ways.get(entity('dig'))!;
+  assert.deepEqual(
+    way!.map(({ act, record }) => `${act.label} | ${record}`),
+    [
+      'New Permit | Permit',
+      'New Dig | Dig',
+      'Give | Permit',
+      'Begin | Dig',
+      'End | Dig',
+    ],
+  );
+  assert.deepEqual(way![1]!.links, { [relation('dig_permit')]: 'Permit' });
+});
+
+test('a fault carries the shortest way to the place where it stops', () => {
+  const [design] = DESIGNS.find(({ key }) => key.startsWith('T04'))!.wrong!();
+  const fault = checkConfig(design).findings.find(
+    ({ subject }) => subject === operation('reservation_action_arrive'),
+  )!;
+  assert.deepEqual(
+    fault.way!.map(({ act }) => act.label),
+    ['New Table', 'New Reservation', 'Confirm'],
+  );
+  assert.match(fault.story, /presses “Confirm”\. It is Confirmed now\./u);
+});
+
+test('what another person does in between is a step like any other: a permit that ended first', () => {
+  const report = checkConfig(permits(['Given', 'Ended', 'End it']));
+  assert.equal(report.types.get(entity('dig')), 'holds');
+  assert.ok(
+    report.hints.some(({ story }) =>
+      /“Begin”.* When Permit is Ended, .*only Archive is left/u.test(story),
+    ),
+  );
+});
+
+test('“nothing asks for it” is said in one place, by what was looked at', () => {
+  // @ts-expect-error only `whereAsked` says it, and it is handed the needs
+  assert.ok(met('notAsked'));
+});
