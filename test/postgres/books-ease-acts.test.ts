@@ -573,7 +573,9 @@ test(
       await t.test(
         'books too busy to add up now still have their list',
         async () => {
-          // One month with more lines than the ledger adds up in one read.
+          // One month with more lines than the ledger adds up in one read. A
+          // whole month stands added up already, so on its last day none is.
+          const whole = new Date(Date.now() + 86_400_000).getUTCDate() === 1;
           const day = firstOf(0);
           for (let entry = 0; entry < 30; entry += 1)
             await f.write(
@@ -586,13 +588,14 @@ test(
               ]),
             );
           const form = await open('startReconciliation');
-          assert.deepEqual(wordsOf(form.html, 'bankAccountId'), [
-            '1000 Till',
-            '1010 Bank',
-          ]);
-          assert.match(
-            form.text,
-            /What the accounts hold is too much to read just now/u,
+          const names = wordsOf(form.html, 'bankAccountId');
+          if (whole) assert.match(names.join(), /1010 Bank, -?[\d,.]+ CAD/u);
+          else assert.deepEqual(names, ['1000 Till', '1010 Bank']);
+          assert.equal(
+            form.text.includes(
+              'What the accounts hold is too much to read just now',
+            ),
+            !whole,
           );
         },
       );
