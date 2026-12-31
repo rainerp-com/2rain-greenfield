@@ -186,7 +186,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       FROM platform.connection_programs x JOIN platform.connections k USING (connection_id)
      WHERE asker LIKE 'app:%' AND (x.tenant_id,x.environment_id,x.company_id,x.connection_id::text)=(t,e,c,substr(asker,5)) AND k.status IN ('active','paused')) one
 $$;
--- A paused app asks for nothing and has nothing done; when it is on again, so is what was signed for it.
+-- A paused app asks for nothing and has nothing done, and what it had asked for is over (0469). When it is on again,
+-- so is what was signed for it.
 CREATE FUNCTION north_star_internal.standing_app_paused(t uuid, e uuid, asker text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT asker LIKE 'app:%' AND EXISTS (SELECT FROM platform.connections k WHERE (k.tenant_id,k.environment_id,k.connection_id::text)=(t,e,substr(asker,5)) AND k.status='paused') $$;
@@ -749,7 +750,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'live') AND x.asker IS NOT NULL AND s.stopped_at IS NULL ORDER BY x.authority_id LOOP
     today := north_star_internal.standing_yes_day(t,e,a.company_id);
     SELECT * INTO STRICT y FROM platform.standing_yes_terms x WHERE (x.tenant_id,x.environment_id,x.authority_id)=(t,e,a.authority_id);
-    -- A paused app does nothing, and what it asked for before goes on when it is on again.
+    -- A paused app does nothing. What it had asked for ended with the pause (0469); the yes goes on when it is on.
     CONTINUE WHEN north_star_internal.standing_app_paused(t,e,a.asker);
     -- What was begun three times and never ended is a person's: nobody holds a lease to say so any more.
     UPDATE platform.standing_yes_asks q SET state='waits',why='It was begun three times and never ended.',lease_token=NULL,lease_until=NULL,at=clock_timestamp()
