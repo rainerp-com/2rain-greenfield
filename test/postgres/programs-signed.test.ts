@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 
 import pg from 'pg';
 
@@ -90,9 +91,21 @@ test(
             sql: string,
             ...values: unknown[]
           ) => (await pool.query<T>(sql, values)).rows;
-          const work = async () => {
+          /** Passes until `done`: the process looks by itself as well, and what it
+           * holds a pass of ours leaves alone. */
+          const work = async (
+            done: () => Promise<boolean> = () => Promise.resolve(true),
+          ) => {
             for (let n = 0; n < 4; n += 1) await programs.worker.poll();
+            for (const end = Date.now() + LONG; !(await done());) {
+              assert.ok(Date.now() < end, 'the process did not come so far');
+              await setTimeout(250);
+              await programs.worker.poll();
+            }
           };
+          /** It ran as far as its question about this record. */
+          const asked = (record: string) =>
+            work(async () => (await asks(record)).length > 0);
           const asks = (record: string) =>
             rows<{ id: string; status: string }>(
               'SELECT proposal_id AS id, status FROM platform.workflow_proposals WHERE record_id=$1 ORDER BY proposed_at',
@@ -296,7 +309,7 @@ test(
               'a record starts it; the owner reads what it asks and says yes by clicking; it is done once',
               async () => {
                 first = await back('First', '260');
-                await work();
+                await asked(first);
                 const [ask] = await asks(first);
                 assert.equal(ask?.status, 'open');
                 await goesOn();
@@ -346,7 +359,7 @@ test(
               'a no is a no, and who may not raise a levy is told of nothing and does nothing',
               async () => {
                 const outing = await back('Second', '300');
-                await work();
+                await asked(outing);
                 const [ask] = await asks(outing);
                 const clerk = await reader();
                 const seen = await clerk(walk.page('outing', outing));
@@ -378,7 +391,7 @@ test(
               'the owner stops a run: what it still asked can no longer be answered',
               async () => {
                 const outing = await back('Third', '270');
-                await work();
+                await asked(outing);
                 const [ask] = await asks(outing);
                 const [run] = await rows<{ id: string }>(
                   'SELECT r.run_id AS id FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (instance_id) WHERE i.trigger_record_id=$1',
@@ -411,11 +424,13 @@ test(
                     WHERE r.role_id=m.role_id AND r.role_key=$1 AND m.revoked_at IS NULL`,
                   [`flow-${workflowId}`],
                 );
-                await work();
-                const [run] = await rows<{ id: string; reason: string }>(
-                  'SELECT r.run_id AS id, r.reason FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (instance_id) WHERE i.trigger_record_id=$1',
-                  outing,
-                );
+                const runOf = () =>
+                  rows<{ id: string; reason: string }>(
+                    'SELECT r.run_id AS id, r.reason FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (instance_id) WHERE i.trigger_record_id=$1',
+                    outing,
+                  );
+                await work(async () => Boolean((await runOf())[0]?.reason));
+                const [run] = await runOf();
                 assert.equal(run?.reason, 'current-policy-refused');
                 await walk.robotMay(workflowId, [['outing', 'read']], 'again');
                 // Not by the pages' login, whoever it says it acts for.
@@ -437,7 +452,7 @@ test(
                   /It goes on where it stood/u,
                 );
                 await f.review!.activations();
-                await work();
+                await asked(outing);
                 assert.equal((await asks(outing))[0]?.status, 'open');
               },
             );
@@ -446,7 +461,7 @@ test(
               'a new version while a run is open: the old run stands still, and says so',
               async () => {
                 const outing = await back('Fourth', '280');
-                await work();
+                await asked(outing);
                 const [ask] = await asks(outing);
                 await walk.live(
                   await walk.written({
@@ -455,7 +470,10 @@ test(
                   }),
                   second,
                 );
-                await work();
+                await work(
+                  async () =>
+                    (await walk.run(workflowId))[0]?.status === 'SUSPENDED',
+                );
                 assert.deepEqual((await walk.run(workflowId))[0], {
                   status: 'SUSPENDED',
                   reason: 'stale-release-pin',
@@ -464,7 +482,14 @@ test(
                 assert.equal(await levies(outing), 0, late.asked);
                 const under = await back('Fifth', '252');
                 const over = await back('Sixth', '256');
-                await work();
+                await asked(over);
+                await work(async () => {
+                  const [one] = await rows<{ status: string }>(
+                    'SELECT r.status FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (instance_id) WHERE i.trigger_record_id=$1',
+                    under,
+                  );
+                  return one?.status === 'COMPLETED';
+                });
                 assert.equal((await asks(under)).length, 0);
                 assert.equal((await asks(over)).length, 1);
               },
@@ -474,7 +499,7 @@ test(
               'shut again: nothing starts, goes on, or is answered, also past the application, and the page says so',
               async () => {
                 const outing = await back('Seventh', '290');
-                await work();
+                await asked(outing);
                 const [ask] = await asks(outing);
                 assert.equal(ask?.status, 'open');
                 const [{ run, digest }] = (await rows<{
