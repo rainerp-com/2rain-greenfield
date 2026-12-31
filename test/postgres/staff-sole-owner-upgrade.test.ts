@@ -1,4 +1,4 @@
-// postgres-suite: postgres-913 (estimate 200 s)
+// postgres-suite: postgres-913 (estimate 260 s)
 /**
  * UPGRADE-REPAIR-1 (owner, 30 December 2026: "Yes, allow it"): somebody who runs
  * a company alone takes a new version of ours that carries the company's own
@@ -17,12 +17,14 @@ import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { openStaffDraftingService } from '../../apps/api/src/staff-drafting.js';
 import { bootstrapStaff, scoped } from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
+import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { ITEM, shippedVersion, withOurs } from '../helpers/shipped-version.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
@@ -537,7 +539,52 @@ test('a sole owner takes a new version that carries the changes of the company, 
         /<h2>Approved by one person alone<\/h2><ul><li data-own-approval><strong>New version of the application<\/strong>: approved on [^<]* by the only person who could approve it then/u,
       );
 
-      // And the version after it, on top of a new version she approved herself.
+      // A change of her own in between, made on the new version and approved by
+      // her alone as well.
+      const live = await readVerifiedServing(review.runtime, person);
+      assert.ok(live);
+      const on = {
+        pointerId: live.pointerId,
+        releaseId: live.releaseId,
+        fence: live.fence,
+      };
+      const own = await at.drafting.draftStaffPreview(
+        note('Rack note'),
+        person,
+        on,
+      );
+      assert.ok(own.status === 'drafted', JSON.stringify(own).slice(0, 900));
+      await at.drafting.requestStaffReview(own.patchId, person, on);
+      const worker = await openStaffPublisher(
+        review.databaseUrl('postgres'),
+        realm,
+        review.verifier,
+        release,
+      );
+      review.onClose(() => worker.close());
+      assert.deepEqual(
+        (await worker.publisher.prepareRequestedReviews()).map(
+          ({ status }) => status,
+        ),
+        ['PREPARED'],
+      );
+      const { rows: sent } = await pool.query<{ preparation_id: MintedUuid }>(
+        'SELECT preparation_id FROM platform.staff_customize_review_requests WHERE patch_id=$1',
+        [own.patchId],
+      );
+      assert.deepEqual(
+        await verify(await press(choiceOf(sent[0]!.preparation_id))),
+        ['recorded'],
+      );
+      assert.deepEqual(
+        (await review.activations({ release, staging: new Map() })).map(
+          ({ status }) => status,
+        ),
+        ['SWAPPED_VERIFIED'],
+      );
+
+      // And the version after it, on top of a new version she approved herself
+      // and of that change.
       const after = await ship(['Dock note', 'Gate note'], release.compiled);
       const last = choiceOf(after.preparation);
       assert.deepEqual(await asOwner(last), offered);

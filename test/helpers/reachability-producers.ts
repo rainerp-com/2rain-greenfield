@@ -586,6 +586,7 @@ export const reachabilityProducers = [
     'test/unit/open-beside.test.ts',
     'test/unit/source-ask.test.ts',
     'test/unit/source-explain.test.ts',
+    'test/unit/upgrade-answer-holds.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -659,6 +660,7 @@ export const reachabilityProducers = [
     'test/unit/row-rule-learn.test.ts',
     'test/unit/trail-black-out.test.ts',
     'test/unit/money-text.test.ts',
+    'test/unit/upgrade-left-out-stays.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -730,6 +732,7 @@ export const reachabilityProducers = [
     'test/unit/condition-words.test.ts',
     'test/unit/declare-no-bill-yet-customize.test.ts',
     'test/unit/declare-odd-rule-customize.test.ts',
+    'test/unit/upgrade-answers-page.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
