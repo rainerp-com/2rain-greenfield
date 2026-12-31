@@ -1310,7 +1310,55 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "platform.ready_set_go($1,'books','[]',1,'begin','{}')",
         [w.west],
       ],
+      // OUTSIDE-1-E1: who writes down, signs, stops, looks at or reads how long
+      // something is kept, and who may press “Do not erase”. The installer's word
+      // is given below, so what refuses is the question.
+      'north_star_internal.erasing_approvers': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.erasing_approvers($1,$2,NULL) x WHERE x=$3),false)',
+        [tenantId, environmentId, p],
+      ],
+      'north_star_internal.erasing_decision_authority': [
+        "north_star_internal.erasing_decision_authority($1,$2,$3,$4,'eraseByRule','sign',ARRAY[$5]::uuid[])",
+        [tenantId, environmentId, p, w.west, some],
+      ],
+      'north_star_internal.erasing_may_hold': [
+        'north_star_internal.erasing_may_hold($1,$2,$3,$4)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.erasing_reads': [
+        `north_star_internal.erasing_reads($1,$2,$3,jsonb_populate_record(NULL::platform.erasing_notes,
+           '{"stored":{"a:gone":{"gone":{}}},"note":{}}'),'a:gone',$4)`,
+        [tenantId, environmentId, p, w.west],
+      ],
+      'platform.erasing_look': ['platform.erasing_look()', []],
+      'platform.erasing_rule_prepare': [
+        "platform.erasing_rule_prepare('a:rule',ARRAY[$1]::uuid[],'{}')",
+        [w.west],
+      ],
+      'platform.erasing_rule_stop': ['platform.erasing_rule_stop($1)', [some]],
+      'platform.erasing_preview': [
+        "platform.erasing_preview('a:rule',ARRAY[$1]::uuid[])",
+        [w.west],
+      ],
+      'platform.erasing_shown': [
+        "platform.erasing_shown('a:rule') IS NOT NULL",
+        [],
+      ],
+      'platform.erasing_news': ['platform.erasing_news() IS NOT NULL', []],
     };
+    // This world has no staff sign-in, so the word is written as its command writes it.
+    const word = await w.admin.connect();
+    try {
+      await word.query("SET session_replication_role = 'replica'");
+      await word.query(
+        `INSERT INTO north_star_internal.staff_change_admissions (tenant_id, environment_id, change_kind, opened, ruling)
+         VALUES ($1, $2, 'eraseRules', true, 'a test: the word is not what refuses')`,
+        [tenantId, environmentId],
+      );
+    } finally {
+      await word.query('SET session_replication_role = DEFAULT');
+      word.release();
+    }
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>
         client
@@ -1364,6 +1412,13 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.mail_sign_in_done',
       // BILL-IN-1: for a workflow's own robot, or whoever handed the paper in.
       'north_star_internal.paper_call',
+      // OUTSIDE-1-E1: of one record or one press. Who may is asked by
+      // `erasing_reads` and `erasing_may_hold`, above.
+      'platform.erasing_held',
+      'platform.erasing_hold',
+      'platform.erasing_hold_off',
+      'platform.erasing_listed',
+      'platform.erasing_of_record',
     ]);
     const { rows } = await w.admin.query<{ name: string }>(
       `SELECT DISTINCT p.pronamespace::regnamespace::text||'.'||p.proname AS name FROM pg_proc p
@@ -1425,6 +1480,8 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'document_match_evaluations.principal_id',
   'document_tolerances.principal_id',
   'document_upload_staging.principal_id',
+  // OUTSIDE-1-E1: the installer's login by its name, no account of a company.
+  'erasing_settings.set_by',
   // IMPORT-FILE-1: who brought a file in, as for the jobs of an import; the
   // yes stands in the confirmation of the press.
   'file_imports.principal_id',
