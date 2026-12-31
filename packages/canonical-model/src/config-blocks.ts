@@ -12,6 +12,11 @@ import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedPaperAct } from './config-blocks-papers.js';
+import './config-blocks-alone.js';
+import './config-blocks-found.js';
+import './config-blocks-outside.js';
+import './config-blocks-buttons.js';
+import './config-blocks-keys.js';
 import {
   CALENDAR,
   notKnownYet,
@@ -42,13 +47,14 @@ import {
 import type { MoveConditionDefinition } from './move-condition.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { operandsOf } from './config-condition.js';
+import { linksKeptAfterArchive } from './kept-records.js';
 import { blockedStatesOf } from './record-hold.js';
 import { codeRingProblem, type CodeRing } from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
 import { guardRefusesState } from './document-posting.js';
 
 /** What is refused without it; on the own record, where nothing else is said. */
-const needOf = (
+export const needOf = (
   block: string,
   says: string,
   want: Want,
@@ -69,7 +75,7 @@ const indexes = new WeakMap<
   readonly Json[],
   { readonly size: number; readonly by: ReadonlyMap<string, Json> }
 >();
-const rowOf = (
+export const rowOf = (
   design: unknown,
   section: string,
   key: string,
@@ -88,11 +94,11 @@ const rowOf = (
   const found = known.by.get(id);
   return found && String(found[key]) === id ? found : undefined;
 };
-const live = (design: unknown, section: string) =>
+export const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
-const labelOf = (design: unknown, entityId: string) =>
+export const labelOf = (design: unknown, entityId: string) =>
   String(rowOf(design, 'entities', 'entityId', entityId)?.label ?? entityId);
-const fieldLabel = (design: unknown, id: string): string => {
+export const fieldLabel = (design: unknown, id: string): string => {
   const field = rowOf(design, 'fields', 'fieldId', id);
   if (field) return String(field.label);
   const link = rowOf(design, 'relations', 'relationId', id);
@@ -103,28 +109,28 @@ const entityOfValue = (design: unknown, id: string): string =>
     rowOf(design, 'fields', 'fieldId', id)?.entity ??
       rowOf(design, 'relations', 'relationId', id)?.sourceEntity,
   );
-const effectOf = (op: Json) => op.effect as Json;
-const entityOfOp = (design: unknown, op: Json): string =>
+export const effectOf = (op: Json) => op.effect as Json;
+export const entityOfOp = (design: unknown, op: Json): string =>
   target(effectOf(op).entity) ||
   target(
     rowOf(design, 'queries', 'queryId', target(op.readBack))?.sourceEntity,
   );
-const machineOf = (design: unknown, entityId: string) =>
+export const machineOf = (design: unknown, entityId: string) =>
   live(design, 'stateMachines').find((m) => target(m.entity) === entityId);
 /** A line table's link to the record its lines stand on. */
-const parentOf = (design: unknown, entityId: string) =>
+export const parentOf = (design: unknown, entityId: string) =>
   live(design, 'relations').find(
     (r) =>
       r.ownership === 'parentScopedChild' &&
       target(r.sourceEntity) === entityId,
   );
-const rightsOf = (
+export const rightsOf = (
   ...all: readonly (readonly [permissionId: string, to: ActRight['to']])[]
 ): ActRight[] =>
   all
     .filter(([id], at) => id && all.findIndex(([other]) => other === id) === at)
     .map(([permissionId, to]) => ({ permissionId, to }));
-const withRights = <T extends { readonly rights: readonly ActRight[] }>(
+export const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   by: T,
   reads: readonly string[],
 ): T => ({
@@ -135,7 +141,7 @@ const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   ),
 });
 /** The plain read of one record of a type. */
-const readOf = (design: unknown, entityId: string) =>
+export const readOf = (design: unknown, entityId: string) =>
   live(design, 'queries').find(
     (q) =>
       q.queryType === 'get' &&
@@ -159,7 +165,11 @@ const sharedOp = (design: unknown, op: Json): boolean => {
 };
 /** Whoever does something with a record has to be able to read it: the page
  * opens it first, and what came of the press is read back. */
-const person = (design: unknown, op: Json, narrowed: readonly Json[]) => ({
+export const person = (
+  design: unknown,
+  op: Json,
+  narrowed: readonly Json[],
+) => ({
   kind: 'person' as const,
   ...ownOnly(design, op, narrowed),
   rights: rightsOf(
@@ -192,7 +202,8 @@ const ownOnly = (design: unknown, op: Json, narrowed: readonly Json[]) => {
     ? { ownOnly: { roles, makes: [target(maker?.permission)] } }
     : {};
 };
-const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
+export const narrowings = (design: unknown) =>
+  rows(design, 'operationRoleNarrowings');
 
 const archiveOf = (design: unknown, entityId: string) =>
   String(
@@ -216,7 +227,7 @@ const readBy = (design: unknown, expression: unknown): string => {
   return found.size ? ` from ${[...found].join(' and ')}` : '';
 };
 /** Values no person types, and what each says of what it may be. */
-function keptFields(design: unknown): ReadonlyMap<string, Gives> {
+export function keptFields(design: unknown): ReadonlyMap<string, Gives> {
   const kept = new Map<string, Gives>();
   const add = (id: unknown, how: string) =>
     id ? void kept.set(String(id), { kind: 'notFollowed', how }) : undefined;
@@ -304,7 +315,8 @@ registerConfigBlock({
     operations: `operationId label lifecycle=active|retired permission@ref
       readBack@ref tier=o0|o1 confirmation=none|humanRequired precondition@guard
       effect:createRecordEffect(entity@ref) effect:updateRecordEffect(entity@ref)
-      effect:archiveRecordEffect(entity@ref) effect:restoreRecordEffect(entity@ref)`,
+      effect:archiveRecordEffect(entity@ref keeps(afterArchive))
+      effect:restoreRecordEffect(entity@ref)`,
     queries: `queryId permission@ref sourceEntity@ref legalEntityScope
       queryType=aggregate|get|list|resolve|search tier=q0|q1|q2 readModel
       lifecycle=active|retired`,
@@ -364,18 +376,10 @@ registerConfigBlock({
     },
   },
   open: {
-    'entities.accountLinkTarget': 'which records a login may be tied to',
-    'fields.businessKey=tenantEnvironmentCaseInsensitiveUnique':
-      'no two records may say the same: who changes it then, and where',
-    'fields.businessKey.scope':
-      'no two records may say the same: who changes it then, and where',
     'fields.numbering.earlier': 'what stands before it without a number',
     'fields.numbering.notCounted': 'which records get no number',
     'fields.tellsFieldId': 'who does not see that other value',
     'relations.recipientScope': 'which company’s records can be chosen',
-    'createOnlyFields.keepsSaved': 'what an edit may still do to it',
-    'operations.effect:archiveRecordEffect.keeps.afterArchive':
-      'a link that stays when its record is archived',
     'operations.effect:registeredCapabilityEffect.gatedWrites':
       'which value an engine writes there',
     'operations.effect:deleteRecordEffect':
@@ -519,7 +523,9 @@ registerConfigBlock({
         for (const r of live(design, 'relations'))
           if (
             target(r.targetEntity) === entityId &&
-            r.archiveBehavior === 'restrict'
+            r.archiveBehavior === 'restrict' &&
+            // One that stays then keeps nothing from its archive (KIND-1).
+            !linksKeptAfterArchive(design).has(String(r.relationId))
           )
             needs.push(
               needOf(
@@ -748,10 +754,8 @@ registerConfigBlock({
     },
   },
   open: {
-    resolvedValues: 'a value that is looked up: what helps when none is found',
     quantityEntries:
       'a unit that is changed into another: what if none is known',
-    'derivedDecimals.keepsSaved': 'when it is worked out again',
   },
   states: (design): Statement => {
     const needs: NonNullable<Statement['needs']>[number][] = [];
@@ -1136,7 +1140,7 @@ registerConfigBlock({
 });
 
 /** The operations that make this move, as acts of the walk. */
-const actsOfMove = (
+export const actsOfMove = (
   design: unknown,
   transitionId: string,
   by = movers(design),
@@ -1174,7 +1178,7 @@ const operationsWith = (
     .filter(test)
     .map((op) => String(op.operationId));
 /** Whatever makes, or writes, a record of a type. */
-const writersOf = (
+export const writersOf = (
   design: unknown,
   entityId: string,
   kinds = ['createRecordEffect', 'updateRecordEffect'],
@@ -1185,7 +1189,7 @@ const writersOf = (
       kinds.includes(String(effectOf(op).kind)) &&
       target(effectOf(op).entity) === entityId,
   );
-const stageNames = (design: unknown, stateIds: readonly string[]) =>
+export const stageNames = (design: unknown, stateIds: readonly string[]) =>
   stateIds
     .map((id) =>
       String(
@@ -1195,9 +1199,9 @@ const stageNames = (design: unknown, stateIds: readonly string[]) =>
       ),
     )
     .join(' or ');
-const linkTo = (design: unknown, relationId: string) =>
+export const linkTo = (design: unknown, relationId: string) =>
   target(rowOf(design, 'relations', 'relationId', relationId)?.targetEntity);
-const linkFrom = (design: unknown, relationId: string) =>
+export const linkFrom = (design: unknown, relationId: string) =>
   target(rowOf(design, 'relations', 'relationId', relationId)?.sourceEntity);
 const optionLabel = (design: unknown, optionId: string) =>
   String(
@@ -1500,7 +1504,6 @@ registerConfigBlock({
   },
   states: (design): Statement => {
     const needs: NonNullable<Statement['needs']>[number][] = [];
-    const open: NonNullable<Statement['open']>[number][] = [];
     for (const op of live(design, 'operations'))
       for (const kept of rows(effectOf(op).keeps, 'whileLinked')) {
         const entityId = target(effectOf(op).entity);
@@ -1550,19 +1553,8 @@ registerConfigBlock({
               need: { ...need, whileIn: inside },
             });
         }
-        for (const line of live(design, 'relations'))
-          if (
-            line.ownership === 'parentScopedChild' &&
-            target(line.targetEntity) === entityId
-          )
-            open.push({
-              block: 'kept while',
-              entityId: target(line.sourceEntity),
-              subject: `${target(line.sourceEntity)} ${relationId}`,
-              why: `The lines of ${labelOf(design, entityId)} are held with it while the linked ${labelOf(design, linked)} is ${stageNames(design, linkedIn)}; which figures may still change there is not followed.`,
-            });
       }
-    return { needs, open };
+    return { needs };
   },
 });
 
@@ -2194,6 +2186,18 @@ registerConfigBlock({
               relationId: String(lined!.fromRelationId),
             },
           );
+      // Without a line there is nothing to make (KIND-1-CURE: its own way was
+      // refused, “nothing new to raise on this record”).
+      if (goal.perLine)
+        ask(
+          `it makes one for each line, so there has to be one`,
+          { kind: 'some' },
+          'Let lines be added before that button.',
+          {
+            at: 'here',
+            relationId: String((goal.perLine as Json).relationId),
+          },
+        );
       // One is made for each that stands so: some have to get there.
       const stateIds = (each?.stateIds ?? []) as string[];
       if (each && stateIds.length)
@@ -2669,19 +2673,14 @@ for (const [place, because] of [
   ['dueRules', 'engine: what makes something due again'],
   ['fileImports', 'which boxes a file fills in'],
   ['ledgerDimensions', 'engine: a name on an entry'],
-  ['lineFills', 'a button that fills in lines from another record'],
   ['meterReadings', 'engine: a reading needs its record, day and number'],
   ['monthlyBooks', 'which totals are booked each month'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],
-  ['outsidePages', 'what a customer sees and may press'],
-  ['outsideViews', 'what a customer sees, and in which stages'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
   ['partnerCodes', 'a code that has to be known of a partner'],
   ['postingRules', 'engine: which values a posting needs'],
-  ['progressLinks', 'a count: a line may not take more than is left'],
-  ['progressMeasures', 'a count: what is left, and of what'],
   ['recordCopies', 'a button that copies a record: its required values'],
   ['recordFollowers', 'a record that moves when another one does'],
   ['roleReads', 'what a role does not see, and so cannot fill in'],

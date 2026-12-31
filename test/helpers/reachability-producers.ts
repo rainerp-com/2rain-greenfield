@@ -411,6 +411,7 @@ export const reachabilityProducers = [
     'test/unit/row-rule-waits.test.ts',
     'test/unit/goods-between.test.ts',
     'test/unit/payment-door.test.ts',
+    'test/unit/config-ordinary.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

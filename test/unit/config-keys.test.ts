@@ -32,6 +32,8 @@ import {
   V,
 } from '../helpers/config-made-up.js';
 import { oilCredits, oilPapers } from '../helpers/config-papers.js';
+import { ALONE, everyStart } from '../helpers/config-alone.js';
+import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
@@ -513,6 +515,12 @@ test('what is read is named, and what is named as read is read', () => {
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),
     PAIRS.find(({ key }) => key.startsWith('08'))!.right()[0],
+    ...ORDINARY.map(({ right }) => right()[0]),
+    withButtons(),
+    ...[ALONE.buttonLines, ALONE.fillTable].map(({ wrong }) =>
+      designOf(wrong.patches()),
+    ),
+    everyStart(),
   ]) {
     const { design: seen, reading } = watched(design, tree);
     // The walk reads too: whatever a block hands on, and what is its own.

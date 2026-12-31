@@ -313,7 +313,13 @@ export class ConfigDriver {
     const type = this.#fields.get(fieldId)?.fieldType as Row;
     switch (type.kind) {
       case 'textFieldType':
-        return asked ?? `Word ${String((this.#count += 1))}`;
+        // No more letters than its box takes; the last ones tell them apart.
+        return (
+          asked ??
+          `Word ${String((this.#count += 1))}`.slice(
+            -Number(type.maximumLength ?? 100),
+          )
+        );
       case 'enumFieldType':
         return (
           asked ?? String((type.options as { optionId: string }[])[0]!.optionId)
@@ -815,6 +821,40 @@ export class ConfigDriver {
       });
       return said.kind === 'changed' ? 'succeeded' : JSON.stringify(said);
     });
+  }
+  /** The lines of a fill, read and then added. */
+  async fillLines(
+    who: Run,
+    operationId: string,
+    recordId: string,
+  ): Promise<string> {
+    const { operationGateway, operationMediation } = this.at.runtime;
+    return who(async (view) => {
+      const { input } = await operationGateway.previewLineFill(
+        view,
+        operationId,
+        recordId,
+      );
+      const { outcome } = await operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: operationMediation.issueOrdinaryGrant(
+            view,
+            operationId,
+            input,
+          ),
+        },
+        operationMediation.issueInvocation(view, 'UI', COMPANY),
+      );
+      return String(outcome);
+    }).catch(
+      (error: unknown) =>
+        `${String((error as { code?: string }).code)}: ${(error as Error).message}`,
+    );
   }
   #mayDecide(permissionId: string, asker: string): Run {
     for (const role of this.design.staffRoles as {

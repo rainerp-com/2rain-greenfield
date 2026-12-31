@@ -19,6 +19,7 @@ import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import { realDesign } from '../helpers/config-designs.js';
 import { designOf, MADE_UP } from '../helpers/config-made-up.js';
 import { FOURTH } from '../helpers/config-reader-four.js';
+import { ORDINARY } from '../helpers/config-ordinary.js';
 import { DESIGNS } from '../helpers/config-reader-three.js';
 import { SECOND } from '../helpers/config-reader-two.js';
 import { PAIRS } from '../helpers/config-reader.js';
@@ -38,7 +39,7 @@ import {
 
 type Made = readonly [Row, CheckInput?];
 const { PART = '0', OF = '1', ONLY = '', FOLDER } = process.env;
-/** The ten designs of the repository with the most types that read “nothing
+/** Designs of the repository with the most types that read “nothing
  * found”. */
 const MOST = [
   ...['CREDIT_STEPS', 'SHOP_STEPS', 'ROUND_STEPS'].map(
@@ -51,6 +52,10 @@ const MOST = [
   'when-then-steps#RECORD_STEPS',
   'proof-make-price#PRICE_STEPS',
   'proof2-repair-records#RECORD_STEPS',
+  // KIND-1: these read “nothing found” of most of their types now.
+  'link-later-shop#CHAIN_STEPS',
+  'small-cures-design#KETTLES',
+  'outside-customer-world#crewDesign',
 ];
 /** What the test database has: its company has a calendar. */
 const HERE: CheckInput = {
@@ -83,7 +88,7 @@ const OWN = (): readonly (readonly [string, () => Promise<Made>])[] => [
     (name) =>
       [`real: ${name}`, async () => [await realDesign(name)] as const] as const,
   ),
-  ...[...FOURTH, ...DESIGNS, ...SECOND, ...PAIRS].flatMap(twins),
+  ...[...FOURTH, ...DESIGNS, ...SECOND, ...PAIRS, ...ORDINARY].flatMap(twins),
   ...WORKED.flatMap(({ key, wrong, right }) =>
     twins({ key, wrong: () => [wrong()], right: () => [right()] }),
   ),
