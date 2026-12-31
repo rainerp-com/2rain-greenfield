@@ -4,6 +4,7 @@ import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
 import { formerValuesOf, readDesigns } from './former-starting-values.js';
+import { neverAnswered } from '../../canonical-model/src/booking-kind.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   hasOpenItemAccounts,
@@ -1762,8 +1763,10 @@ function definitionFromSnapshotRows(
     );
   if (problem) throw malformedProjection(problem);
   const engines = enginesInUse(declarations.definition);
+  const refused = neverAnswered(declarations.definition);
   return Object.freeze({
     ...(engines && { engines }),
+    ...(refused.length && { neverAnswered: Object.freeze(refused) }),
     environmentId: context.environmentId,
     pointer: Object.freeze({ fence, pointerId: first.pointer_id }),
     projections: Object.freeze({
