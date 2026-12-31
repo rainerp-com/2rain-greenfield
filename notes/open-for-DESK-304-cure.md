@@ -1,7 +1,8 @@
-by BATCH-304, 2026-12-31T18:58Z
+by BATCH-304, 2026-12-31T19:11Z
 
-FOR THE DESK, from BATCH-304: packet/BATCH-304-cure at af8943b5bc2329c1206dded8d9d30b2df555a9f0, for packet/BATCH-304 when the reds are told. Tests, helpers and the record alone, nothing of the program.
+FOR THE DESK, from BATCH-304: packet/BATCH-304-cure at d954d75380f7cc44e741c2f4a4cfc40c295b768c, for packet/BATCH-304 when the reds are told. Tests, helpers and the record alone, nothing of the program.
 1. link-set-later 7: read, and NO fault of the product. What was new is who asks for a review (prepareIssueConfirmation), in workflow-answers.ts. The review is a run that is undone; the act is done only in the person's own yes and only for the digest of what they read, everything else rolls back; and the database (workflow_answerable) refuses whoever is no person. It stands on the list with that reason, and in the record.
 2. test-lock-observability 16 and 17 were REAL: three unit tests (refused-goods, worked-lines, prepared-credit-words) took their design from a helper that also starts a database. The designs have files of their own now. 8 and 20 are red here because I am root.
 Both type checks and the database files that use the moved helpers are green, my units and walkthroughs are through. The first red of the whole run, Long architecture tests (164144552668), is exactly point 2 and nothing else.
 3. The whole run at 18:58Z, four reds, all cured here: Long architecture (point 2), Unit part 11 (point 1), shard 247 books-hands-walk (seven new acts have their answers, the totals were old), shard 141 customization-label-upgrade (UPGRADE-REPAIR-1 works out the questions behind the start on purpose; the test compared them with a report from before). Both files green here, 44 and 1. No change of the program.
+4. Shard 794 pick-sheet-lots: the page of the company is full with the parts of the books; it stands on the orders design now, as its sister pick-sheet always did. Green here (6).
