@@ -1,0 +1,5 @@
+by RECORD-TREE-6, 2026-12-31T07:55Z
+
+Two older things in "own records only" (READ-SCOPE-1), found while building RECORD-TREE-6, left as they are there.
+1. SEEN in a test: role A hides a field and keeps to its own records by one rule; role B, by another rule, hides nothing. Somebody who holds ONLY B does not see the field either. fieldsHiddenFromRoles (runtime/src/role-reads.ts) and paper_kept_from_roles (0379, now 0448) compare B with every role that hides the field, also with one the person does not hold. Too little is shown, never too much. Cure: compare only with roles the person holds in that company, in both statements together. It lets some people see more than today, so it wants its own test and a read of rights.
+2. READ in the code, not run: the lines of an own record are found by the ID of their record without its company (ownRecordsPredicate, the branch `parent` without a tree). Two companies can hold a record under one ID; the line of the other one would then count as own, for somebody who may read both companies. The branch with a tree names the company.
