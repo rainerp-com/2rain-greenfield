@@ -22,6 +22,7 @@ import {
   day,
   world,
   baked,
+  bakery,
   thing,
   twoHoursAgo,
   revisionOf,
@@ -472,4 +473,43 @@ test('what is done still stands in its place: also hidden, with its own booking 
     (await start2(booked, { places_it_takes: '2' })).at,
     /^1 08:(29|30)$/u,
   );
+});
+
+test('in the real sign-in each part stays closed by its own word, alone and inside a set', async () => {
+  const w = await world();
+  const closed = async (member: Row) =>
+    (
+      await w.admin.query<{ alone: boolean; inSet: boolean }>(
+        `SELECT north_star_internal.staff_member_closed_part($3::jsonb) AS alone,
+                north_star_internal.staff_part_waits($1, $2, jsonb_build_object('kind','changeSet','patches',jsonb_build_array($3::jsonb))) AS "inSet"`,
+        [w.tenant, w.environment, JSON.stringify(member)],
+      )
+    ).rows[0]!;
+  const source = bakery.revision.body.sources[0] as unknown as Row;
+  const parts = ['afterRows', 'intoRelationId', 'passing', 'stands'];
+  const only = (part: string | null) => ({
+    kind: 'addWorkPlan',
+    body: {
+      sources: [
+        Object.fromEntries(
+          Object.entries(source).filter(
+            ([key]) => key !== 'also' && (key === part || !parts.includes(key)),
+          ),
+        ),
+      ],
+    },
+  });
+  for (const part of parts) {
+    assert.ok(part in source, part);
+    assert.deepEqual(await closed(only(part)), { alone: true, inSet: true });
+  }
+  // A place that is needed only afterwards stands in the list of the others.
+  assert.deepEqual(
+    await closed({
+      kind: 'addWorkPlan',
+      body: { sources: [{ also: source.also }] },
+    }),
+    { alone: true, inSet: true },
+  );
+  assert.deepEqual(await closed(only(null)), { alone: false, inSet: false });
 });
