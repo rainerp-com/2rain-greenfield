@@ -3,6 +3,8 @@ import {
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import { askedUnder, treeMap } from './tree-words.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -1134,6 +1136,13 @@ export class OperationsAgentSession {
       return [
         renderBusinessMap(businessMapStructure(view), usable),
         askableMap(await this.#askable(view)),
+        treeMap(
+          pinnedRecordTrees(view.projections.surface.payload),
+          (entityId) => {
+            const queryId = wholeListOf(catalog, entityId);
+            return queryId && usable.queries.has(queryId) ? queryId : undefined;
+          },
+        ),
       ]
         .filter(Boolean)
         .join('\n');
@@ -2872,6 +2881,7 @@ export class OperationsAgentSession {
             ...(typeof args.view === 'string' ? { view: args.view } : {}),
             ...(Array.isArray(args.filters) ? { filters: args.filters } : {}),
             ...(isRecord(args.parent) ? { parent: args.parent } : {}),
+            ...(isRecord(args.under) ? { under: args.under } : {}),
             ...(typeof input.cursor === 'string'
               ? { cursor: input.cursor }
               : {}),
@@ -3176,6 +3186,7 @@ export class OperationsAgentSession {
       view?: string;
       filters?: readonly ImmutableJsonValue[];
       parent?: Record<string, ImmutableJsonValue>;
+      under?: Record<string, ImmutableJsonValue>;
       scope?: 'parentScope' | 'referenceScope';
       cursor?: string;
     },
@@ -3191,6 +3202,23 @@ export class OperationsAgentSession {
       request,
       catalog,
     );
+    const treeScope =
+      request.under &&
+      askedUnder(
+        pinnedRecordTrees(view.projections.surface.payload),
+        (entityId) => wholeListOf(catalog, entityId),
+        {
+          entityId: query.sourceEntityId,
+          links: catalog.relationLabels(query.queryId).flatMap((label) => {
+            const to = catalog.queries.find(
+              ({ queryId }) => queryId === label.queryId,
+            )?.sourceEntityId;
+            return to ? [{ relationId: label.relationId, to }] : [];
+          }),
+        },
+        request.under,
+      );
+    if (typeof treeScope === 'string') throw new ToolInputError(treeScope);
     const savedView = presetView?.columns !== undefined;
     const progress =
       savedView && isRecord(preset?.progress) ? preset.progress : null;
@@ -3234,6 +3262,7 @@ export class OperationsAgentSession {
                 : {}),
               ...(filters.length > 0 ? { fieldFilters: filters } : {}),
               ...(parent ? { [request.scope ?? 'parentScope']: parent } : {}),
+              ...(treeScope ? { treeScope: { ...treeScope } } : {}),
             },
           },
           this.#options.companyId,
@@ -6166,6 +6195,17 @@ const notUsedWords = (words: readonly ImmutableJsonValue[]) => ({
 /** A statement that takes days and more under one word. */
 const takesInquiry = (query: QueryCatalogEntry): boolean =>
   query.readModel?.queries?.inquiryOwner !== undefined;
+/** The type's own whole list. */
+const wholeListOf = (
+  catalog: PinnedCatalog,
+  entityId: string,
+): string | undefined =>
+  catalog.queries.find(
+    ({ queryId, queryType, sourceEntityId }) =>
+      queryType === 'list' &&
+      sourceEntityId === entityId &&
+      queryId === `${entityId.replace(':entity.', ':query.')}_list`,
+  )?.queryId;
 /** Arguments that this query has no use for, or cannot read. */
 function unusedArguments(
   query: QueryCatalogEntry,
@@ -6179,6 +6219,7 @@ function unusedArguments(
           view: text,
           filters: Array.isArray,
           parent: isRecord,
+          under: isRecord,
           metric: text,
         }
       : query.queryType === 'get'

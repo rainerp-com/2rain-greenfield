@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { RECORD_TREE_READ_LIMIT } from '../../packages/postgres-provider/src/record-tree-walk.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { entity, ownJobs, relation } from '../helpers/role-reads-fixture.js';
 import {
@@ -165,6 +167,64 @@ test('a list keeps to what stands under a record', async (t) => {
           await visits(w.ben, MACHINE, loader),
           ['Visit Mid'],
           'the place of a hidden record was told',
+        );
+      },
+    );
+
+    await t.test(
+      'the assistant asks for it, with the same rights',
+      async () => {
+        const session = (actor: 'manager' | 'buyer') =>
+          new OperationsAgentSession({
+            immediateEdits: firstPartyImmediateEdits(),
+            runtime: w.world.runtime,
+            personHeaders: { cookie: `northstar-demo-actor=${actor}` },
+            companyId: COMPANY,
+            businessCalendar: {
+              timeZone: 'America/New_York',
+              businessDayBoundary: '00:00',
+            },
+            autoApproveReversible: true,
+            approve: async () => true,
+          });
+        const told = async (
+          actor: 'manager' | 'buyer',
+          type: string,
+          words: Record<string, string>,
+        ) =>
+          JSON.stringify(
+            await session(actor).call('erp_query', {
+              queryId: `${N}query.${type}_list`,
+              arguments: { under: words },
+            } as never),
+          );
+        const [ana, ben] = [w.ana.actor, w.ben.actor] as const;
+        const map = await session(ana).businessMap();
+        assert.match(map, /## trees: what stands in what/u);
+        assert.match(map, /custom_jobs in custom_machines/u);
+        const jobsUnder = await told(ana, JOB, {
+          type: MACHINE,
+          recordId: loader,
+        });
+        for (const name of ['Top', 'Mid', 'Low'])
+          assert.ok(jobsUnder.includes(`"${name}"`), jobsUnder);
+        assert.ok(!jobsUnder.includes('"Apart"'));
+        const visitsUnder = await told(ana, VISIT, {
+          type: JOB,
+          recordId: mid,
+        });
+        assert.ok(visitsUnder.includes('"Visit Low"'), visitsUnder);
+        assert.ok(!visitsUnder.includes('"Visit Top"'));
+        // Ben: his own, and nothing under a job of somebody else.
+        const his = await told(ben, JOB, { type: MACHINE, recordId: loader });
+        assert.ok(his.includes('"Mid"') && !/"Top"|"Low"/u.test(his), his);
+        assert.match(
+          await told(ben, JOB, { type: JOB, recordId: top }),
+          /not-found/u,
+        );
+        assert.match(
+          await told(ana, JOB, { type: 'party', recordId: top }),
+          /no tree has records of party/u,
         );
       },
     );
