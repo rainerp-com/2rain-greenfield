@@ -234,17 +234,30 @@ async function lookupQueue({
         }
       }
     }
-    // The first stop may have been in the full run or in the queue.
+    // The first stop may have been in a full run or in the queue: in every place
+    // that pr-narrow-reuse.mjs takes a red over from, also a full run that was
+    // started from main, and the queue run of a head before a record.
     if (clock.size) {
-      const before = red ? [red] : [];
-      for (const candidate of walked)
-        for (const other of await dispatched(candidate)) {
+      const before = new Map(red ? [[red.id, red]] : []);
+      const ofTheWalk = async (sha) => {
+        const { parents: of } = await mergeCommit(sha);
+        return of[0] === base && walked.includes(of[1]);
+      };
+      for (const sha of new Set([base, ...walked]))
+        for (const other of await dispatched(sha)) {
           const tested = fullTitle(other)?.[1];
-          if (!tested) continue;
-          const { parents: of } = await mergeCommit(tested);
-          if (of[0] === base && of[1] === candidate) before.push(other);
+          if (tested && (await ofTheWalk(tested))) before.set(other.id, other);
         }
-      for (const other of before) {
+      for (const other of await listed(
+        `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
+      ))
+        if (
+          other?.id !== runId &&
+          !greenAtOnce(other) &&
+          (await ofTheWalk(other?.head_sha))
+        )
+          before.set(other.id, other);
+      for (const other of before.values()) {
         const again = (why) =>
           no(`run ${other.id} of these files was red before: ${why}`);
         // A second attempt hides how the first one ended.

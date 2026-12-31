@@ -1,6 +1,6 @@
 # CI-ONCE-5: a small run stopped only by its clock is not a red
 
-Status: BUILT (the second read, REVISE at b9a17cc2b1, asked for one cure; it is in and is read again)
+Status: BUILT (the third read, REVISE at 3da133efbd, asked for the rest of the same cure; it is in)
 CI tier: pull request
 Branch `packet/CI-ONCE-5` from `packet/BATCH-287` at 1144b05546. Only checks: no page, block, right, grant or migration.
 
@@ -40,6 +40,7 @@ Its small points are in too: other spellings of `concurrency`, and tests for a s
 ## The second read (REVISE at b9a17cc2b1), one must
 **A stop in the full run or in the queue was not counted,** so a stop there and one in the small run after it passed. Cured in `stoppedInFull`: where a small run on the walk had a stop, the full runs of the same heads and the red queue run of these files are asked too. Any job that the clock stopped there refuses, whatever its name, for a shard is repeated in the selected-tests job. In a run that ended red a cancelled job ran into its limit; in a run that a push replaced its time says so, by the limit of a full run. A second attempt refuses. Without a stop in a small run nothing is different.
 Tested: the full run, the full run of the head before a record, a replaced full run, the queue: refused. A failed test there, or a job a push cut short, then one stop, then green: taken. With the check off the test is red.
+**The third read (REVISE at 3da133efbd):** two places were still not asked, from which `pr-narrow-reuse.mjs` takes a red over: the queue run of a head before a record, whose files differ by that record, and a full run started from main. Both are asked now, with the same test of the parents; each is red in the test without its line. A replaced full run whose job reached its limit, and a second attempt, have a case too.
 Not taken from the read: a step silent for ten minutes as a doubt. A long test is silent as well.
 
 ## Gates

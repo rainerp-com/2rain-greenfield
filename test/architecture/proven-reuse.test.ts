@@ -53,6 +53,8 @@ type World = {
   last?: string;
   previous?: object[];
   previousFull?: object[];
+  // Full runs that were started from main.
+  baseFull?: object[];
   jobs?: Record<number, Job[]>;
   commits?: Record<string, { parents: string[]; tree: string }>;
   // CI-ONCE-5: files of HEAD, and what GitHub gives as the log of a job.
@@ -176,6 +178,8 @@ async function decide(w: World = {}) {
         return list(w.previous ?? []);
       if (path.includes(`head_sha=${HEAD}&event=workflow_dispatch`))
         return list(w.full ?? [full]);
+      if (path.includes(`head_sha=${BASE}&event=workflow_dispatch`))
+        return list(w.baseFull ?? []);
       if (path.includes(`head_sha=${EARLIER}&event=workflow_dispatch`))
         return list(w.previousFull ?? []);
       const sha = /^git\/commits\/(.*)$/u.exec(path)?.[1];
@@ -548,8 +552,15 @@ async function afterStops(
     later = recorded['52528358046']!,
     // CI-ONCE-5: how the jobs of an earlier full run of these files, or of the
     // queue's run, ended.
-    full: before = null as { conclusion: string; jobs: Job[] } | null,
+    full: before = null as {
+      conclusion: string;
+      jobs: Job[];
+      run_attempt?: number;
+      fromMain?: true;
+    } | null,
     queue = null as Job[] | null,
+    // The queue ran the head before the record, so its files are not these.
+    queueOfEarlier = false,
   } = {},
 ) {
   const titles = ['7', '8'].map(hash);
@@ -563,14 +574,16 @@ async function afterStops(
   const earlierFull = {
     ...full,
     id: 41,
-    head_sha: last ? EARLIER : HEAD,
+    run_attempt: before?.run_attempt ?? 1,
+    head_sha: before?.fromMain ? BASE : last ? EARLIER : HEAD,
     conclusion: before?.conclusion,
     display_title: `CI full · ${hash('6')}`,
     updated_at: '2026-12-29T00:00:00Z',
   };
   return decide({
-    full: before && !last ? [earlierFull] : [],
-    previousFull: before && last ? [earlierFull] : [],
+    full: before && !last && !before.fromMain ? [earlierFull] : [],
+    previousFull: before && last && !before.fromMain ? [earlierFull] : [],
+    baseFull: before?.fromMain ? [earlierFull] : [],
     queue: queue
       ? [
           {
@@ -598,7 +611,9 @@ async function afterStops(
         ]),
       ),
       [hash('6')]: { parents: [BASE, last ? EARLIER : HEAD], tree: TREE },
-      [OTHER]: { parents: [BASE, hash('1')], tree: TREE },
+      [OTHER]: queueOfEarlier
+        ? { parents: [BASE, EARLIER], tree: OTHER }
+        : { parents: [BASE, hash('1')], tree: TREE },
     },
     // ci.yml gave this job 45 minutes on that day.
     show: (path) =>
@@ -840,15 +855,47 @@ test('a stop in the full run or in the queue is the first one, so one in a small
       { full: { conclusion: 'cancelled', jobs: [shard('timed_out')] } },
     ],
     ['in the queue', { queue: [shard('cancelled')] }],
+    [
+      'in the queue, on the head before a record',
+      { queue: [shard('cancelled')], queueOfEarlier: true, last: record },
+    ],
+    [
+      'in a full run started from main',
+      { full: { ...inFull(shard('cancelled')), fromMain: true } },
+    ],
+    [
+      'in a full run started from main, on the head before a record',
+      {
+        full: { ...inFull(shard('cancelled')), fromMain: true },
+        last: record,
+      },
+    ],
+    [
+      'at its limit in a full run that a push then replaced',
+      { full: { conclusion: 'cancelled', jobs: [shard('cancelled', 45)] } },
+    ],
   ] as [string, Parameters<typeof afterStops>[1]][]) {
     const twice = await afterStops([heard()], given);
     assert.equal(twice.proven, false, `CI-ONCE-5 second stop: ${name}`);
     assert.match(twice.reason!, second, name);
   }
+  const again = await afterStops([heard()], {
+    full: { ...inFull(shard('failure')), run_attempt: 2 },
+  });
+  assert.equal(again.proven, false);
+  assert.match(again.reason!, /it was run again/u);
   // A failed test there is what the small run repeated; the stop is the first.
   for (const [name, given] of [
     ['a failed test in the full run', { full: inFull(shard('failure')) }],
     ['a failed test in the queue', { queue: [shard('failure')] }],
+    [
+      'a failed test in the queue, on the head before a record',
+      { queue: [shard('failure')], queueOfEarlier: true, last: record },
+    ],
+    [
+      'a failed test in a full run started from main',
+      { full: { ...inFull(shard('failure')), fromMain: true } },
+    ],
     [
       'a job that a push cut short',
       { full: { conclusion: 'cancelled', jobs: [shard('cancelled', 10)] } },
