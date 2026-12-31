@@ -1,6 +1,6 @@
 # PART-OPEN-1: a part of an engine can be opened in the real sign-in, and is not
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/PART-OPEN-1` from main 19cfb859f3 (batches 293 to 295). Critical: rights. The review that BOOKS-PARTS-1 asked for before `declareEnginePart` opens.
 
@@ -27,7 +27,11 @@ No page and no kind is new. The form is the declarative one that Customize draws
 - The assistant in the real sign-in does not describe it (`DESCRIBABLE`).
 
 ## Checked in the lane
-GATES_HERE
+- Both type checks, eslint, prettier, shards packed, `regen-shared`.
+- **PostgreSQL, with a signed-in owner, green:** `staff-engine-part` (a new company: closed, nothing by form, address or hand; opened, "Books" by clicking, a second person's yes, live, the first day of the books set by the button; closed again, what stands goes on); `staff-engine-part-kept` (a company of before: all its parts in one press, live); `staff-open-kinds`, `staff-customize-page`, `books-parts`.
+- **Unit and architecture, green:** `staff-customize`, `staff-review-kinds`, `closed-parts-kept`, `declare-engine-part-customize`, `change-kind-descriptors`, `customize-forms`, `customize-screen`, `stored-set-replay`, general blocks, reachability.
+- **Controls:** two, red for their own reason and restored.
+- **Not run:** the whole suites; the upgrade of the older company to the next version after its press in the real sign-in (`books-parts-older` proves it in the demo; here it needs UPGRADE-REPAIR-1's words beside it).
 
 ## Test it yourself
 In the local demo: Customize, "Add a part, or take one off" stands among the changes. Choose "Bank: Legal entity detail (add it)", publish: its buttons are under More on the page of the company.
