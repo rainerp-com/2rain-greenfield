@@ -40,9 +40,7 @@
         "kind": "view",
         "templateId": "northstar.app:template.custom_equipment_sheet",
         "revisionId": "northstar.app:revision.custom_equipment_sheet_1",
-        "disclosedFieldIds": [
-          "northstar.app:field.custom_equipment_name"
-        ],
+        "disclosedFieldIds": ["northstar.app:field.custom_equipment_name"],
         "includeCompanyName": true
       },
       "kind": "declareCustomerLink"
@@ -237,9 +235,7 @@
       "kind": "addPresentationRevision"
     },
     "writes": {
-      "ids": [
-        "northstar.app:tone.custom_on_hold"
-      ],
+      "ids": ["northstar.app:tone.custom_on_hold"],
       "types": {},
       "versions": []
     }
@@ -309,9 +305,7 @@
         "northstar.app:surface.custom_report_<own>"
       ],
       "types": {},
-      "versions": [
-        "grouped-report/v1"
-      ]
+      "versions": ["grouped-report/v1"]
     }
   },
   "addMeasureRevision": {
@@ -375,9 +369,7 @@
         "northstar.app:surface.custom_measure_<own>"
       ],
       "types": {},
-      "versions": [
-        "grouped-report/v2"
-      ]
+      "versions": ["grouped-report/v2"]
     }
   },
   "addPopupActionRevision": {
@@ -413,9 +405,7 @@
       "kind": "addPopupActionRevision"
     },
     "writes": {
-      "ids": [
-        "northstar.app:action.custom_<own>"
-      ],
+      "ids": ["northstar.app:action.custom_<own>"],
       "types": {},
       "versions": []
     }
@@ -645,9 +635,7 @@
         "northstar.app:surface.custom_map_<own>"
       ],
       "types": {},
-      "versions": [
-        "map.viewport/v1"
-      ]
+      "versions": ["map.viewport/v1"]
     }
   },
   "addAddressField": {
@@ -670,9 +658,7 @@
       "types": {
         "northstar.app:field.custom_item_site": "addressFieldType"
       },
-      "versions": [
-        "northstar.address/v1"
-      ]
+      "versions": ["northstar.address/v1"]
     }
   },
   "addMapPlacement": {
@@ -709,9 +695,7 @@
       "types": {
         "northstar.app:field.custom_item_site": "addressFieldType"
       },
-      "versions": [
-        "northstar.address/v1"
-      ]
+      "versions": ["northstar.address/v1"]
     }
   },
   "addRecordType": {
@@ -727,10 +711,7 @@
         {
           "label": "Status",
           "type": "choice",
-          "options": [
-            "Ready",
-            "Held"
-          ]
+          "options": ["Ready", "Held"]
         }
       ],
       "companyOwnership": "entityOwned"
@@ -884,10 +865,7 @@
             {
               "label": "Status",
               "type": "choice",
-              "options": [
-                "Ready",
-                "Held"
-              ]
+              "options": ["Ready", "Held"]
             }
           ],
           "companyOwnership": "entityOwned"
@@ -979,10 +957,7 @@
             {
               "label": "Status",
               "type": "choice",
-              "options": [
-                "Ready",
-                "Held"
-              ]
+              "options": ["Ready", "Held"]
             }
           ],
           "companyOwnership": "entityOwned"
@@ -1080,10 +1055,7 @@
             {
               "label": "Status",
               "type": "choice",
-              "options": [
-                "Ready",
-                "Held"
-              ]
+              "options": ["Ready", "Held"]
             }
           ],
           "companyOwnership": "entityOwned"
@@ -1236,10 +1208,7 @@
             {
               "label": "Status",
               "type": "choice",
-              "options": [
-                "Ready",
-                "Held"
-              ]
+              "options": ["Ready", "Held"]
             }
           ],
           "companyOwnership": "entityOwned"
@@ -1360,10 +1329,7 @@
             {
               "label": "Status",
               "type": "choice",
-              "options": [
-                "Ready",
-                "Held"
-              ]
+              "options": ["Ready", "Held"]
             }
           ],
           "companyOwnership": "entityOwned"
@@ -1504,10 +1470,7 @@
             {
               "label": "Status",
               "type": "choice",
-              "options": [
-                "Ready",
-                "Held"
-              ]
+              "options": ["Ready", "Held"]
             }
           ],
           "companyOwnership": "entityOwned"
@@ -1676,16 +1639,12 @@
       "kind": "saveListView",
       "surface": "northstar.app:surface.item_list",
       "label": "Stock codes",
-      "columns": [
-        "northstar.app:list_column.item_list_sku"
-      ],
+      "columns": ["northstar.app:list_column.item_list_sku"],
       "sort": [],
       "filters": []
     },
     "writes": {
-      "ids": [
-        "northstar.app:list_view.custom_item_list_stock_codes"
-      ],
+      "ids": ["northstar.app:list_view.custom_item_list_stock_codes"],
       "types": {},
       "versions": []
     }
@@ -1713,9 +1672,7 @@
         "effect": "refuse",
         "existingRecords": "grandfather",
         "message": "Enter a price of at least $10.",
-        "fieldAnchors": [
-          "northstar.app:field.item_price_cad"
-        ],
+        "fieldAnchors": ["northstar.app:field.item_price_cad"],
         "predicate": {
           "kind": "comparison",
           "schemaVersion": "v6",
@@ -1742,9 +1699,7 @@
       }
     },
     "writes": {
-      "ids": [
-        "northstar.app:rule.custom_minimum_item_price"
-      ],
+      "ids": ["northstar.app:rule.custom_minimum_item_price"],
       "types": {},
       "versions": []
     }
@@ -1792,9 +1747,7 @@
       }
     },
     "writes": {
-      "ids": [
-        "northstar.app:field.custom_item_margin_cad"
-      ],
+      "ids": ["northstar.app:field.custom_item_margin_cad"],
       "types": {},
       "versions": []
     }
@@ -1834,9 +1787,7 @@
       "label": "Stock count"
     },
     "writes": {
-      "ids": [
-        "northstar.app:metric.custom_stock_count"
-      ],
+      "ids": ["northstar.app:metric.custom_stock_count"],
       "types": {},
       "versions": []
     }
@@ -1854,9 +1805,7 @@
       "kind": "addDocumentField"
     },
     "writes": {
-      "ids": [
-        "northstar.app:field.custom_item_photos"
-      ],
+      "ids": ["northstar.app:field.custom_item_photos"],
       "types": {},
       "versions": []
     }
@@ -1871,9 +1820,7 @@
           "entityId": "northstar.app:entity.item",
           "fieldId": "northstar.app:field.custom_item_photos",
           "label": "Evidence",
-          "contentTypes": [
-            "image/png"
-          ],
+          "contentTypes": ["image/png"],
           "maxBytes": 1024,
           "maxCount": 1,
           "required": false,
@@ -1890,9 +1837,7 @@
           "label": "Evidence",
           "maxCount": 1,
           "required": false,
-          "allowedCategoryIds": [
-            "northstar.app:category.custom_item_evidence"
-          ],
+          "allowedCategoryIds": ["northstar.app:category.custom_item_evidence"],
           "kind": "addDocumentField"
         }
       ]
@@ -1965,15 +1910,11 @@
       "requires": {
         "kind": "linkedIn",
         "link": "northstar.app:relation.custom_assembly_fabrication",
-        "states": [
-          "Done"
-        ]
+        "states": ["Done"]
       }
     },
     "writes": {
-      "ids": [
-        "northstar.app:rule.custom_guard_assembly_start_1"
-      ],
+      "ids": ["northstar.app:rule.custom_guard_assembly_start_1"],
       "types": {},
       "versions": []
     }
@@ -2036,9 +1977,7 @@
         "bodyDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "grants": {
           "operations": [],
-          "queries": [
-            "northstar.app:query.item_list"
-          ]
+          "queries": ["northstar.app:query.item_list"]
         }
       }
     },
@@ -3063,9 +3002,7 @@
         "northstar.booking:capability.owner_usage"
       ],
       "types": {},
-      "versions": [
-        "booking.commitment/v1"
-      ]
+      "versions": ["booking.commitment/v1"]
     }
   },
   "addBookingSlotTasks": {
@@ -3119,9 +3056,7 @@
       "revision": "northstar.app:revision.bst_02d240ab1d2debe33e5cb03595bbed597341511417f4865894875805657fc55a",
       "choices": {
         "stateField": "northstar.app:derived_state_field.machine.custom_visit",
-        "states": [
-          "northstar.app:state.custom_visit_contract"
-        ]
+        "states": ["northstar.app:state.custom_visit_contract"]
       }
     },
     "writes": {
@@ -3347,9 +3282,7 @@
         "northstar.app:set.custom_delivery_work_order_crew"
       ],
       "types": {},
-      "versions": [
-        "booking.exactSet/v1"
-      ]
+      "versions": ["booking.exactSet/v1"]
     }
   },
   "declareBookingClass": {
@@ -3405,10 +3338,7 @@
         "northstar.booking:capability.commitments"
       ],
       "types": {},
-      "versions": [
-        "booking.class/v1",
-        "booking.commitment/v1"
-      ]
+      "versions": ["booking.class/v1", "booking.commitment/v1"]
     }
   },
   "declareOpenItemPosting": {
@@ -3416,9 +3346,7 @@
       "kind": "declareOpenItemPosting",
       "entity": "northstar.app:entity.custom_fee_note",
       "defaultRoleId": "northstar.ledger:role.revenue",
-      "allowedRoleIds": [
-        "northstar.ledger:role.revenue"
-      ],
+      "allowedRoleIds": ["northstar.ledger:role.revenue"],
       "shape": {
         "direction": "receivable",
         "side": "debit",
@@ -3859,11 +3787,7 @@
         "northstar.app:field.custom_repair_order_lines_stock_slip_name": "textFieldType, maximumLength 240",
         "northstar.app:field.custom_repair_order_lines_stock_slip_taken_at": "dateTimeFieldType"
       },
-      "versions": [
-        "documentStock/v3",
-        "lineStock/v1",
-        "scopeRecordId/v1"
-      ]
+      "versions": ["documentStock/v3", "lineStock/v1", "scopeRecordId/v1"]
     }
   },
   "declareLineFill": {
@@ -3893,17 +3817,13 @@
           "scaled": true
         }
       ],
-      "states": [
-        "northstar.app:state.custom_sheet_draft"
-      ],
+      "states": ["northstar.app:state.custom_sheet_draft"],
       "ids": {
         "fillId": "northstar.app:operation.custom_sheet_fill_pattern"
       }
     },
     "writes": {
-      "ids": [
-        "northstar.app:operation.custom_sheet_fill_pattern"
-      ],
+      "ids": ["northstar.app:operation.custom_sheet_fill_pattern"],
       "types": {},
       "versions": []
     }
@@ -3924,9 +3844,7 @@
     "writes": {
       "ids": [],
       "types": {},
-      "versions": [
-        "structure/v1"
-      ]
+      "versions": ["structure/v1"]
     }
   },
   "declareItemFlow": {
@@ -3973,13 +3891,9 @@
       "relationId": "northstar.app:relation.custom_journal_equipment"
     },
     "writes": {
-      "ids": [
-        "northstar.app:relation.custom_journal_equipment"
-      ],
+      "ids": ["northstar.app:relation.custom_journal_equipment"],
       "types": {},
-      "versions": [
-        "documentPosting/v2"
-      ]
+      "versions": ["documentPosting/v2"]
     }
   },
   "declareDocumentTax": {
@@ -4064,9 +3978,7 @@
         "northstar.time:capability.entries-read"
       ],
       "types": {},
-      "versions": [
-        "time.entry/v1"
-      ]
+      "versions": ["time.entry/v1"]
     }
   },
   "setTimeClockRules": {
@@ -4157,9 +4069,7 @@
         "northstar.worklog:capability.entries-read"
       ],
       "types": {},
-      "versions": [
-        "worklog.entry/v1"
-      ]
+      "versions": ["worklog.entry/v1"]
     }
   },
   "addLinkedStep": {
@@ -4171,9 +4081,7 @@
       "operation": "northstar.app:operation.custom_visit_rental_start"
     },
     "writes": {
-      "ids": [
-        "northstar.app:linkedstep.custom_delivery_complete"
-      ],
+      "ids": ["northstar.app:linkedstep.custom_delivery_complete"],
       "types": {},
       "versions": []
     }
@@ -4308,9 +4216,7 @@
       "newMeterField": "northstar.app:field.custom_job_new_meter"
     },
     "writes": {
-      "ids": [
-        "northstar.app:reading.custom_job_hours"
-      ],
+      "ids": ["northstar.app:reading.custom_job_hours"],
       "types": {},
       "versions": []
     }
@@ -4328,17 +4234,13 @@
       "meter": "Hours",
       "useField": "northstar.app:field.custom_plan_every_hours",
       "useSoon": "25",
-      "doneStates": [
-        "northstar.app:state.custom_job_done"
-      ],
+      "doneStates": ["northstar.app:state.custom_job_done"],
       "doneDay": "northstar.app:field.custom_job_done_on",
       "startDay": "northstar.app:field.custom_plan_last_done",
       "startReading": "northstar.app:field.custom_plan_last_hours"
     },
     "writes": {
-      "ids": [
-        "northstar.app:due.custom_plan_service"
-      ],
+      "ids": ["northstar.app:due.custom_plan_service"],
       "types": {},
       "versions": []
     }
@@ -4370,9 +4272,7 @@
         "northstar.ledger:capability.ledger_stock_cost_undo"
       ],
       "types": {},
-      "versions": [
-        "stockCost/v1"
-      ]
+      "versions": ["stockCost/v1"]
     }
   },
   "declarePreparedBills": {
@@ -4422,9 +4322,7 @@
         "northstar.app:state.custom_jobs_agreed",
         "northstar.app:state.custom_jobs_closed"
       ],
-      "states": [
-        "northstar.app:state.custom_sections_included"
-      ],
+      "states": ["northstar.app:state.custom_sections_included"],
       "actions": []
     },
     "writes": {
@@ -4437,9 +4335,7 @@
     "change": {
       "kind": "declareKeptLinks",
       "entity": "northstar.app:entity.custom_kinds_of_work",
-      "links": [
-        "northstar.app:relation.custom_sections_lines_kind"
-      ]
+      "links": ["northstar.app:relation.custom_sections_lines_kind"]
     },
     "writes": {
       "ids": [],
@@ -4451,15 +4347,11 @@
     "change": {
       "kind": "declareLinkLater",
       "entity": "northstar.app:entity.custom_sections",
-      "links": [
-        "northstar.app:relation.custom_sections_job"
-      ],
+      "links": ["northstar.app:relation.custom_sections_job"],
       "change": "yes"
     },
     "writes": {
-      "ids": [
-        "northstar.app:operation.custom_sections_set_job"
-      ],
+      "ids": ["northstar.app:operation.custom_sections_set_job"],
       "types": {},
       "versions": []
     }
@@ -4469,9 +4361,7 @@
       "kind": "declareRoleReads",
       "roleKey": "mechanic-driver",
       "entity": "northstar.app:entity.custom_sections",
-      "hiddenFields": [
-        "northstar.app:field.custom_sections_amount"
-      ]
+      "hiddenFields": ["northstar.app:field.custom_sections_amount"]
     },
     "writes": {
       "ids": [],
@@ -4487,9 +4377,7 @@
       "customer": "northstar.app:relation.custom_quote_client",
       "address": "northstar.app:field.custom_client_email",
       "finalAction": "northstar.app:operation.custom_quote_action_offer",
-      "stages": [
-        "northstar.app:state.custom_quote_offered"
-      ],
+      "stages": ["northstar.app:state.custom_quote_offered"],
       "subject": "Quote {number}",
       "words": "Hello {customer},\n\nYour quote {number} is attached."
     },
@@ -4545,18 +4433,10 @@
             "resourceHoursFieldId": "northstar.app:field.custom_station_hours_a_day",
             "stages": {
               "machineId": "northstar.app:machine.custom_job",
-              "quoted": [
-                "northstar.app:state.custom_job_quote"
-              ],
-              "agreed": [
-                "northstar.app:state.custom_job_ordered"
-              ],
-              "started": [
-                "northstar.app:state.custom_job_in_progress"
-              ],
-              "done": [
-                "northstar.app:state.custom_job_finished"
-              ]
+              "quoted": ["northstar.app:state.custom_job_quote"],
+              "agreed": ["northstar.app:state.custom_job_ordered"],
+              "started": ["northstar.app:state.custom_job_in_progress"],
+              "done": ["northstar.app:state.custom_job_finished"]
             }
           }
         ]
@@ -4685,9 +4565,7 @@
       "kind": "declareClockStages",
       "entity": "northstar.app:entity.custom_repair_order",
       "of": "northstar.app:entity.custom_repair_order",
-      "states": [
-        "northstar.app:state.custom_repair_order_open"
-      ]
+      "states": ["northstar.app:state.custom_repair_order_open"]
     },
     "writes": {
       "ids": [],
@@ -4816,9 +4694,7 @@
     "change": {
       "kind": "declareFirstPage",
       "roleKey": "mechanic-driver",
-      "parts": [
-        "list northstar.app:surface.custom_repair_order_list"
-      ]
+      "parts": ["list northstar.app:surface.custom_repair_order_list"]
     },
     "writes": {
       "ids": [],
@@ -4898,12 +4774,8 @@
       "kind": "declareFollower",
       "entity": "northstar.app:entity.custom_unit",
       "madeBy": "northstar.app:operation.custom_unit_assembly_generate",
-      "stages": [
-        "northstar.app:state.custom_unit_painting"
-      ],
-      "callOff": [
-        "northstar.app:operation.custom_assembly_action_call_off"
-      ]
+      "stages": ["northstar.app:state.custom_unit_painting"],
+      "callOff": ["northstar.app:operation.custom_assembly_action_call_off"]
     },
     "writes": {
       "ids": [],
@@ -4916,9 +4788,7 @@
       "kind": "declareResultMark",
       "entity": "northstar.app:entity.custom_repair_order",
       "name": "Shop",
-      "sources": [
-        "northstar.app:entity.bookkeeping_draft"
-      ]
+      "sources": ["northstar.app:entity.bookkeeping_draft"]
     },
     "writes": {
       "ids": [
@@ -4926,9 +4796,7 @@
         "northstar.app:relation.custom_bookkeeping_draft_shop"
       ],
       "types": {},
-      "versions": [
-        "documentPosting/v3"
-      ]
+      "versions": ["documentPosting/v3"]
     }
   },
   "declareClockStart": {
@@ -4990,15 +4858,9 @@
       "kind": "declareOutsideView",
       "entity": "northstar.app:entity.custom_repair_order",
       "audience": "everyone",
-      "fields": [
-        "northstar.app:field.custom_repair_order_name"
-      ],
-      "lines": [
-        "northstar.app:field.custom_repair_order_lines_qty"
-      ],
-      "stages": [
-        "northstar.app:state.custom_repair_order_done"
-      ]
+      "fields": ["northstar.app:field.custom_repair_order_name"],
+      "lines": ["northstar.app:field.custom_repair_order_lines_qty"],
+      "stages": ["northstar.app:state.custom_repair_order_done"]
     },
     "writes": {
       "ids": [
@@ -5018,9 +4880,7 @@
       ]
     },
     "writes": {
-      "ids": [
-        "northstar.app:outside_page.custom_what_we_repaired"
-      ],
+      "ids": ["northstar.app:outside_page.custom_what_we_repaired"],
       "types": {},
       "versions": []
     }
@@ -5029,14 +4889,10 @@
     "change": {
       "kind": "declareOutsideForm",
       "entity": "northstar.app:entity.custom_repair_order",
-      "fields": [
-        "northstar.app:field.custom_repair_order_name"
-      ]
+      "fields": ["northstar.app:field.custom_repair_order_name"]
     },
     "writes": {
-      "ids": [
-        "northstar.app:outside_form.custom_repair_order_repair_order"
-      ],
+      "ids": ["northstar.app:outside_form.custom_repair_order_repair_order"],
       "types": {},
       "versions": []
     }
@@ -5075,12 +4931,8 @@
       "hours": "yes",
       "perHour": "Overhead",
       "percent": "Small material",
-      "percentOf": [
-        "parts"
-      ],
-      "fields": [
-        "northstar.app:field.custom_jobs_setup_cost"
-      ]
+      "percentOf": ["parts"],
+      "fields": ["northstar.app:field.custom_jobs_setup_cost"]
     },
     "writes": {
       "ids": [
@@ -5090,9 +4942,7 @@
         "northstar.ledger:capability.ledger_gathered_cost_wait"
       ],
       "types": {},
-      "versions": [
-        "gatheredCost/v1"
-      ]
+      "versions": ["gatheredCost/v1"]
     }
   },
   "declareExpectedNeed": {
@@ -5113,9 +4963,7 @@
       "past": "northstar.app:relation.custom_kiln_firings_what",
       "pastAmount": "northstar.app:field.custom_kiln_firings_so_many",
       "pastDay": "northstar.app:field.custom_kiln_firings_fired",
-      "eats": [
-        "northstar.app:entity.custom_client_orders"
-      ],
+      "eats": ["northstar.app:entity.custom_client_orders"],
       "eatsNot": [
         "northstar.app:state.custom_client_orders_draft",
         "northstar.app:state.custom_client_orders_cancelled"
@@ -5144,9 +4992,7 @@
       "starts": "asTheyWere"
     },
     "writes": {
-      "ids": [
-        "northstar.app:copy.custom_repair_order_again"
-      ],
+      "ids": ["northstar.app:copy.custom_repair_order_again"],
       "types": {},
       "versions": []
     }
@@ -5159,9 +5005,7 @@
       "atMost": "northstar.app:field.custom_pool_agreed"
     },
     "writes": {
-      "ids": [
-        "northstar.app:rule.custom_taken_pool_drawn"
-      ],
+      "ids": ["northstar.app:rule.custom_taken_pool_drawn"],
       "types": {},
       "versions": []
     }
@@ -5299,9 +5143,7 @@
       "day": "northstar.app:field.bookkeeping_draft_date"
     },
     "writes": {
-      "ids": [
-        "northstar.app:no_bill_yet.monthly_journals"
-      ],
+      "ids": ["northstar.app:no_bill_yet.monthly_journals"],
       "types": {},
       "versions": []
     }
@@ -5317,9 +5159,7 @@
       "until": "northstar.app:field.custom_drops_shuts",
       "within": "finish",
       "minutes": "northstar.app:field.custom_drops_takes",
-      "leftOut": [
-        "northstar.app:state.custom_drops_called_off"
-      ],
+      "leftOut": ["northstar.app:state.custom_drops_called_off"],
       "leaves": "northstar.app:field.custom_runs_leaves",
       "back": "northstar.app:field.custom_runs_home_by",
       "start": "northstar.app:field.custom_runs_base",
@@ -5337,15 +5177,9 @@
       "kind": "declareLoadLimits",
       "entity": "northstar.app:entity.custom_drops",
       "say": "does",
-      "brings": [
-        "northstar.app:option.custom_drops_what_deliver"
-      ],
-      "collects": [
-        "northstar.app:option.custom_drops_what_pick_up"
-      ],
-      "reloads": [
-        "northstar.app:option.custom_drops_what_load_again"
-      ]
+      "brings": ["northstar.app:option.custom_drops_what_deliver"],
+      "collects": ["northstar.app:option.custom_drops_what_pick_up"],
+      "reloads": ["northstar.app:option.custom_drops_what_load_again"]
     },
     "writes": {
       "ids": [],
@@ -5422,19 +5256,13 @@
       "kind": "declareErasing",
       "entity": "northstar.app:entity.custom_repair_order",
       "title": "Old repairs",
-      "parts": [
-        "notes"
-      ],
+      "parts": ["notes"],
       "after": "stage northstar.app:state.custom_repair_order_done",
       "days": "180",
-      "stages": [
-        "northstar.app:state.custom_repair_order_done"
-      ]
+      "stages": ["northstar.app:state.custom_repair_order_done"]
     },
     "writes": {
-      "ids": [
-        "northstar.app:erasing.custom_old_repairs"
-      ],
+      "ids": ["northstar.app:erasing.custom_old_repairs"],
       "types": {},
       "versions": []
     }
