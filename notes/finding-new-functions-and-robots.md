@@ -1,0 +1,3 @@
+by DESK, 2026-12-31T02:20Z
+
+Seen red in the full run of 296: (1) a new function that asks "is this a person" goes into the list of `test/postgres/standing-authority.test.ts` and is tried with a robot; a new column of a person has the guard `BEFORE INSERT OR UPDATE OF <column>` or stands in NOT_A_PERSONS_YES with its reason. (2) What reads a design must bear one that is null. (3) A change to the script of every page needs `SECTION_BLOCKS_GOLDEN_WRITE=1` on `surface-data-binding.test.ts`, after looking at the difference. (4) New unit files need a time in `test/helpers/unit-part-seconds.json`. Look at all four before you say JOINED.
