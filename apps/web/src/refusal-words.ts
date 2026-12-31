@@ -1645,6 +1645,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company has no business calendar. An owner sets one up in Settings first.',
   'calendar.versionOutOfOrder':
     'A later change of this calendar stands already. Choose a day after it.',
+  'companySetup.notLive':
+    'No version of the application is live, so no company can be made. Tell whoever looks after the application.',
+  'companySetup.notThisWrite':
+    'Only the save that makes a company, or brings it back, prepares its stock. Make the company on its own page.',
+  'companySetup.scope':
+    'You are no longer signed in here. Sign in again and try once more.',
   'confirmation.grantCapReached':
     'Too many confirmations of yours are open at once. Wait a few minutes, then review again.',
   'confirmation.grantInvalid':

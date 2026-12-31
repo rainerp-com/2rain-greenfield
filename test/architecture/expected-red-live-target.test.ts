@@ -833,7 +833,9 @@ const PINNED_UNCLASSIFIED = [
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
   'c5-everybody-may-keep-a-basket', // DO-block dynamic SQL (what is taken from everybody in 0468)
-  'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
+  'calendar-backfill-verbatim',
+  // GRANT EXECUTE of a function of 0472, granted once and never again.
+  'company-set-up-grant', // INSERT seed (0073 backfill)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
