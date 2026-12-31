@@ -119,6 +119,7 @@ import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
+import { recordTreeLevels } from './record-tree-level.js';
 import {
   carryInEngine,
   issueEngine,
@@ -1192,6 +1193,13 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // RECORD-TREE-3: what stands under a record, a level at a time.
+  const recordTrees = recordTreeLevels({
+    pool: runtimePool,
+    queryGateway,
+    policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+  });
   // SCAN-1: which record a barcode, a QR code or a tag belongs to.
   const recordCodes: RecordCodesGateway = createRecordCodesGateway({
     pool: runtimePool,
@@ -1593,6 +1601,7 @@ export function composeServingGateways(
     heldRoles,
     ownResult,
     recordChanges,
+    recordTrees,
     recordCodes,
     readyBefore,
     fileImports,

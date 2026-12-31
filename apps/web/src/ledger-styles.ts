@@ -645,6 +645,11 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .action-overflow .lifecycle-action{margin:6px 0 0}
 .record-fields,.key-fact-grid{display:grid;gap:14px 22px;margin:12px 0 0}
 .record-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+.known-tree{margin:0;padding:0;list-style:none}
+.known-tree .known-tree{margin-left:14px;padding-left:12px;border-left:1px solid var(--rule)}
+.known-tree__row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:36px;overflow-wrap:anywhere}
+.known-tree__turn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;color:var(--ink);text-decoration:none}
+a.known-tree__turn{border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet)}
 .key-fact-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .key-facts-panel{grid-column:1/-1}
 

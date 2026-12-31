@@ -404,6 +404,7 @@ export * from './row-rule-problem.js';
 export * from './file-import.js';
 export * from './partner-codes.js';
 export * from './record-tree.js';
+export * from './record-tree-source.js';
 export * from './record-codes.js';
 export * from './record-copy.js';
 export * from './new-beside.js';

@@ -990,6 +990,7 @@ const FORM_WORDS: Readonly<Record<SourceFormKind, string>> = {
   talk: 'as a talk',
   standing: 'by where it stands',
   ticks: 'to tick off',
+  tree: 'as a tree',
 };
 const PART_ACTIONS = ['addPart', 'changePart', 'removePart'];
 
@@ -1407,7 +1408,7 @@ export function partInWords(part: RecordPart, definition: unknown): string {
       ({ columnId, label }) =>
         label ?? columns.get(columnId) ?? 'a column no longer known',
     );
-    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : entry.show === 'figures' ? 'figures' : { talk: 'a talk', standing: 'a list of where each stands, with Stop', ticks: 'a list to tick off' }[entry.show]}: ${named.join(', ')}${entry.ways ? `, ${entry.ways.length ? `with the links ${entry.ways.map(({ wayId, label }) => `“${label ?? ways.get(wayId) ?? 'a link no longer known'}”`).join(', ')}` : 'without its links'}` : ''}`;
+    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : entry.show === 'figures' ? 'figures' : { talk: 'a talk', standing: 'a list of where each stands, with Stop', ticks: 'a list to tick off', tree: 'a tree to open and close' }[entry.show]}: ${named.join(', ')}${entry.ways ? `, ${entry.ways.length ? `with the links ${entry.ways.map(({ wayId, label }) => `“${label ?? ways.get(wayId) ?? 'a link no longer known'}”`).join(', ')}` : 'without its links'}` : ''}`;
   });
   return `${part.label.text} (what the system knows: ${shown.join('; ')}${part.when ? `; only while ${conditionWords(part.when.where, values(part))}` : ''})`;
 }

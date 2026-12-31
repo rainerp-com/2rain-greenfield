@@ -7,6 +7,8 @@ import type { KindShortPanel } from '../../../../packages/canonical-model/src/ki
 import type { TaxReasons } from '../../../../packages/canonical-model/src/tax-answer-words.js';
 import type { LimitNames } from '../../../../packages/operations-agent/src/limit-words.js';
 import type { AiLimit } from '../../../../packages/operations-agent/src/run-rights.js';
+import type { LinkChangeGateway } from '../../../../packages/postgres-provider/src/link-change-gateway.js';
+import type { RecordTreeLevels } from '../../../../packages/postgres-provider/src/record-tree-level.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { PriceOfTimeGateway } from './price-of-time.js';
 import type { RecordCodesGateway } from '../../../../packages/runtime/src/record-codes.js';
@@ -55,6 +57,8 @@ interface EngineReads {
   readonly itemVoids: ItemVoidsGateway;
   readonly dueAgain: DuePageGateway;
   readonly recordChanges: RecordChangesGateway;
+  readonly recordTrees: RecordTreeLevels;
+  readonly linkChanges: Pick<LinkChangeGateway, 'may'>;
   readonly recordCodes: Pick<RecordCodesGateway, 'codesOf'>;
   readonly fileImport: RecordFileImportGateway;
   readonly linkedFigures: LinkedFiguresGateway;

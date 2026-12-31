@@ -164,7 +164,10 @@ import {
   SIDE_PAGE_SURFACE_READER,
 } from './own-page.js';
 import { OUTSIDE_VIEW_SURFACE_READER } from './outside-view.js';
-import { FORM_PART_SURFACE_READER } from './record-parts.js';
+import {
+  FORM_PART_SURFACE_READER,
+  TREE_PART_SURFACE_READER,
+} from './record-parts.js';
 import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
 import { MENU_COUNT_SURFACE_READER } from './menu-count.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
@@ -601,6 +604,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   ENOUGH_SURFACE_READER,
   EXPECTED_SURFACE_READER,
   EXPECTED_PLAN_SURFACE_READER,
+  TREE_PART_SURFACE_READER,
   FORM_PART_SURFACE_READER,
   FIRST_PAGE_SURFACE_READER,
   OWN_PAGE_SURFACE_READER,

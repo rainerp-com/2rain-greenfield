@@ -20,7 +20,7 @@ import {
   UNOPENABLE_RECORD,
 } from './record-labels.js';
 
-interface ListQuery {
+export interface ListQuery {
   readonly queryId: string;
   readonly queryType: string;
   readonly lifecycle: string;
@@ -32,6 +32,33 @@ interface ListQuery {
     readonly cardinality: string;
     readonly operand: { readonly parameterId: string };
   };
+}
+
+/** The list a type is read by, with this field among its columns: its own,
+ * where it has several. */
+export function listOfType(
+  view: RequestRuntimeView,
+  entityId: string,
+  fieldId?: string,
+): ListQuery | undefined {
+  const [, local] = entityId.split(':entity.');
+  const lists = (
+    view.projections.query.payload as unknown as {
+      readonly queries: readonly ListQuery[];
+    }
+  ).queries.filter(
+    (one) =>
+      one.queryType === 'list' &&
+      one.lifecycle === 'active' &&
+      one.sourceEntityId === entityId &&
+      one.readModel === undefined &&
+      (fieldId === undefined ||
+        one.selections?.some((selection) => selection.fieldId === fieldId)),
+  );
+  return (
+    lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
+    lists[0]
+  );
 }
 
 /**
@@ -55,23 +82,7 @@ export async function recordChoices(
 ): Promise<readonly { readonly id: string; readonly label: string }[]> {
   const fields = recordLabelFields(view, entityId);
   const name = fields.title ?? fields.code;
-  const [, local] = entityId.split(':entity.');
-  const lists = (
-    view.projections.query.payload as unknown as {
-      readonly queries: readonly ListQuery[];
-    }
-  ).queries.filter(
-    (one) =>
-      one.queryType === 'list' &&
-      one.lifecycle === 'active' &&
-      one.sourceEntityId === entityId &&
-      one.readModel === undefined &&
-      one.selections?.some(({ fieldId }) => fieldId === name),
-  );
-  // The type's own list, where it has several.
-  const list =
-    lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
-    lists[0];
+  const list = name ? listOfType(view, entityId, name) : undefined;
   const found = new Map<string, string>();
   /** Found by what a partner calls it: these stand first, each with whose. */
   const coded = new Map<string, string>();

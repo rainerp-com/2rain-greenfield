@@ -20,6 +20,7 @@ import './readiness.js';
 import './stock.js';
 import './supply.js';
 import './time.js';
+import './trees.js';
 import './voids.js';
 
 /** What a page may ask of them; it knows neither an engine nor the database. */

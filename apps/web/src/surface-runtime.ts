@@ -130,7 +130,11 @@ import {
   type StepButtonGateway,
 } from './step-button.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
-import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import { readLinkedStart } from './linked-start.js';
+import { pinnedRecordTrees } from '../../../packages/canonical-model/src/record-tree.js';
+import { isLiveForm } from '../../../packages/canonical-model/src/source-forms.js';
+import type { RecordTreeLevels } from '../../../packages/postgres-provider/src/record-tree-level.js';
+import type { LinkChangeGateway } from '../../../packages/postgres-provider/src/link-change-gateway.js';
 import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
@@ -846,6 +850,7 @@ import type {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   type SharedListCoverage,
+  type SharedListTreeScope,
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
@@ -1974,6 +1979,10 @@ export interface SurfaceRuntimeGateways {
   readonly ownResult?: MyResultPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
+  /** RECORD-TREE-3: what stands under a record, a level at a time. */
+  readonly recordTrees?: RecordTreeLevels;
+  /** Whether a person may change a link; the change is an act of a button. */
+  readonly linkChanges?: Pick<LinkChangeGateway, 'may'>;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
   /** CLOSE-LIST-1: what a press waits for. */
@@ -2398,13 +2407,13 @@ async function readKnownParts(
       gateways,
       // What is shown by its form is asked for by the script, at its door.
       parts.map(({ entries: all }) => ({
-        entries: all.filter(({ show }) => !isSourceForm(show)),
+        entries: all.filter(({ show }) => !isLiveForm(show)),
       })),
     ),
   ]);
   const formed = sourcesOf(
     parts.map(({ entries: all }) => ({
-      entries: all.filter(({ show }) => isSourceForm(show)),
+      entries: all.filter(({ show }) => isLiveForm(show)),
     })),
   );
   const served = formed.size ? await gateways.live?.() : undefined;
@@ -4405,6 +4414,13 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         stand !== null,
       );
+      const { treeScope } = declaredList.state;
+      if (treeScope && data.status === 'READY' && data.declaredList) {
+        const under = await keptUnder(view, gateways, treeScope, [
+          legalEntitySelection[0] ?? workspaceContext?.selectedRecordId ?? null,
+        ]);
+        data = { ...data, declaredList: { ...data.declaredList, under } };
+      }
       // FIND-AND-NOTICE-1: the one record that is exactly what was typed opens
       // at once.
       const [only] =
@@ -16375,6 +16391,53 @@ async function recordNames(
   }
 }
 
+/** RECORD-TREE-3: what a list is kept to: the record by its name only where
+ * this person may open it. */
+async function keptUnder(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { treeId, queryId, recordId, relationId }: SharedListTreeScope,
+  [company]: readonly [string | null],
+): Promise<string> {
+  const tree = pinnedRecordTrees(view.projections.surface.payload).find(
+    (one) => one.treeId === treeId,
+  );
+  const entityId = registeredSemanticQueryFromPinnedView(
+    view,
+    queryId,
+  )?.sourceEntityId;
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  const name =
+    (entityId &&
+      (await recordDisplayName(
+        view,
+        surfaces,
+        gateways,
+        entityId,
+        recordId,
+        company ?? '',
+      ).catch(() => null))) ||
+    'a record you may not open';
+  const within = tree ? ` in “${tree.label}”` : '';
+  return relationId === undefined
+    ? `Only what stands under ${name}${within}.`
+    : `Only what names ${name}, or something under it${within}.`;
+}
+
+/** RECORD-TREE-3: what the address fills in, where it may be chosen here. */
+function linkedStartOf(
+  url: URL,
+  relationId: string,
+  options: readonly { readonly recordId: string }[],
+): Pick<SurfaceRelationPicker, 'startsAs' | 'leftEmpty'> {
+  const recordId = readLinkedStart(url, relationId);
+  return recordId === undefined
+    ? {}
+    : options.some((one) => one.recordId === recordId)
+      ? { startsAs: recordId }
+      : { leftEmpty: true };
+}
+
 async function loadRelationPickers(
   view: RuntimeViewContract.RequestRuntimeView,
   selection: SelectedSurface,
@@ -16448,6 +16511,7 @@ async function loadRelationPickers(
           selection.selected.ownStart.relationIds.includes(
             relation.relationId,
           ) && { startsAs: selection.selected.ownStart.recordId }),
+        ...linkedStartOf(currentUrl, relation.relationId, enumeration.options),
       }),
     );
   }

@@ -125,6 +125,65 @@ export interface RecordBelow {
   readonly company: string | null;
   readonly d: number;
 }
+/** One met by a single step, with the record it stands in and by which link. */
+export interface RecordStepped extends RecordBelow {
+  readonly relationId: string;
+  readonly above: Pick<RecordBelow, 't' | 'id' | 'company'>;
+}
+/**
+ * One step down: what stands directly in the records of one level. `by`: these
+ * links alone, all of them when absent.
+ */
+export async function stepBelow(
+  client: PoolClient,
+  types: readonly TreeType[],
+  level: readonly RecordBelow[],
+  atMost = Infinity,
+  by?: ReadonlySet<string>,
+): Promise<readonly RecordStepped[]> {
+  const next: RecordStepped[] = [];
+  const d = (level[0]?.d ?? 0) + 1;
+  for (const [t, type] of types.entries())
+    for (const { relationId, column, to, within } of type.links) {
+      if (by && !by.has(relationId)) continue;
+      const above = level.filter((one) => one.t === to);
+      // Two records of a company: each company by itself, so that its links
+      // are found by their index and never lead into another one.
+      const parts = within
+        ? [...new Set(above.map((one) => one.company))]
+        : [null];
+      for (const part of above.length ? parts : []) {
+        const { rows } = await client.query<{
+          id: string;
+          company: string | null;
+          above: string;
+        }>(
+          `SELECT c.${q(type.id)}::text AS id, ${companyOf(type)}::text AS company,
+                  c.${q(column)}::text AS above
+             FROM ${table(type)}
+            WHERE ${HERE} AND c.${q(column)} = ANY($1::uuid[])${
+              within ? ` AND ${companyOf(type)} = $2::uuid` : ''
+            }${Number.isFinite(atMost) ? ` LIMIT ${String(atMost + 1)}` : ''}`,
+          [
+            above
+              .filter((one) => !within || one.company === part)
+              .map(({ id }) => id),
+            ...(within ? [part] : []),
+          ],
+        );
+        for (const { id, company, above: place } of rows)
+          next.push({
+            t,
+            d,
+            id,
+            company,
+            relationId,
+            above: { t: to, id: place, company: part },
+          });
+      }
+    }
+  return next;
+}
 /**
  * What stands below one record, without the record itself, level by level: one
  * statement for each type of link asks for all records of a level together. A
@@ -145,35 +204,9 @@ export async function walkBelow(
   const met: RecordBelow[] = [];
   let level: readonly RecordBelow[] = [{ t: at, id: recordId, company, d: 0 }];
   for (let d = 1; d <= RECORD_TREE_LEVELS && level.length; d += 1) {
-    const next: RecordBelow[] = [];
-    for (const [t, type] of types.entries())
-      for (const { column, to, within } of type.links) {
-        const above = level.filter((one) => one.t === to);
-        // Two records of a company: each company by itself, so that its links
-        // are found by their index and never lead into another one.
-        const parts = within
-          ? [...new Set(above.map((one) => one.company))]
-          : [null];
-        for (const part of above.length ? parts : []) {
-          const { rows } = await client.query<{
-            id: string;
-            company: string | null;
-          }>(
-            `SELECT c.${q(type.id)}::text AS id, ${companyOf(type)}::text AS company
-               FROM ${table(type)}
-              WHERE ${HERE} AND c.${q(column)} = ANY($1::uuid[])${
-                within ? ` AND ${companyOf(type)} = $2::uuid` : ''
-              }${Number.isFinite(atMost) ? ` LIMIT ${String(atMost + 1)}` : ''}`,
-            [
-              above
-                .filter((one) => !within || one.company === part)
-                .map(({ id }) => id),
-              ...(within ? [part] : []),
-            ],
-          );
-          for (const row of rows) next.push({ t, d, ...row });
-        }
-      }
+    const next = (await stepBelow(client, types, level, atMost)).map(
+      ({ t, id, company: of }): RecordBelow => ({ t, id, company: of, d }),
+    );
     for (const one of next) met.push(one);
     if (met.length > atMost) break;
     level = next;

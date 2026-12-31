@@ -255,8 +255,9 @@ export interface EngineTold {
 }
 export interface EngineSourceReader {
   readonly provider: string;
-  /** The sources `record` answers for. */
-  readonly recordSources?: readonly string[];
+  /** The sources `record` answers for; which of those asked for, where the
+   * company's own design says how many there are. */
+  readonly recordSources?: readonly string[] | ((sourceId: string) => boolean);
   /**
    * What the engine knows of ONE record, one answer for each source that has
    * something to say. `wants` says which of its sources anybody looks at, so
@@ -405,7 +406,11 @@ export const givesRows = (provider: string): boolean => {
  * source is read like a list, narrowed to the record. */
 export const tellsOfOneRecord = (sourceId: string): boolean =>
   [...readers.values()].some(
-    ({ record, recordSources }) => record && recordSources?.includes(sourceId),
+    ({ record, recordSources }) =>
+      record &&
+      (typeof recordSources === 'function'
+        ? recordSources(sourceId)
+        : recordSources?.includes(sourceId)),
   );
 
 /**
@@ -420,7 +425,9 @@ export async function answersOfRecord(
   const wants = (...sources: readonly string[]) =>
     sources.some((source) => wanted.has(source));
   const answers = await Promise.all(
-    [...readers.values()].map(async ({ record, recordSources = [] }) => {
+    [...readers.values()].map(async ({ record, recordSources: of = [] }) => {
+      const recordSources =
+        typeof of === 'function' ? [...wanted].filter(of) : of;
       if (!record || !wants(...recordSources)) return [];
       const found = await record(at, wants).catch(() =>
         recordSources.map((source) => ({

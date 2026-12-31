@@ -2,6 +2,7 @@ import {
   formedSources,
   type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
+import { isLiveForm } from '../../canonical-model/src/source-forms.js';
 import type { CustomizationTargets } from './targets.js';
 
 /** Whether pages of this server show the rows of a source by their form. */
@@ -23,7 +24,8 @@ export function offeredForms(
 ): CustomizationTargets {
   const unserved = new Map(
     [...formedSources(definition).values()]
-      .filter((source) => !serves(source))
+      // A tree is answered with the page itself; no door is asked.
+      .filter((source) => isLiveForm(source.form.kind) && !serves(source))
       .map((source) => [source.sourceId, source.form.kind]),
   );
   if (!unserved.size) return targets;
