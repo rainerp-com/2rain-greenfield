@@ -258,6 +258,20 @@ test('a list keeps to what stands under a record', async (t) => {
           await told(ana, JOB, { type: 'party', recordId: top }),
           /no tree has records of party/u,
         );
+        // Added up, no condition says it: refused, and not summed over all.
+        assert.match(
+          JSON.stringify(
+            await session(ana).call('erp_query', {
+              queryId: `${N}query.${JOB}_list`,
+              arguments: {
+                rows: true,
+                under: { type: MACHINE, recordId: loader },
+              },
+            } as never),
+          ),
+          /arguments\.under \(it goes with a list alone/u,
+          'BATCH-303 under a record was left out of a sum',
+        );
         // A change to many never leaves out in silence what narrows it.
         assert.match(
           JSON.stringify(
