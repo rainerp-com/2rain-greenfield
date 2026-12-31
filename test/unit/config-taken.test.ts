@@ -25,7 +25,7 @@ import {
   operation,
   relation,
 } from '../helpers/config-made-up.js';
-import { stockActOn } from '../../packages/canonical-model/src/config-blocks-books.js';
+import { stockActOn } from '../../packages/canonical-model/src/config-blocks-stock-books.js';
 import {
   dealsDesign,
   listDesign,

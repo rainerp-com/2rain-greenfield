@@ -18,11 +18,11 @@ Branch `packet/SAY-2`, cut from b4d65b8848. `packet/SETUP-CHECK-1` at 20412cc30 
 | **First act:** hold, wait, release, write a slip, take, put back, and what a waiting slip shuts | 28 | `config-blocks-lines.ts` |
 | Draft a credit for what came back (`target:credit`) | 8 | `config-blocks-back.ts` |
 | Draft orders from a list (`ordersInto`) | 12 | `config-blocks-list.ts` |
-| Goods in, back, in again (`takeBack`), out and put back, with the stock in the books | 22 | `config-blocks-books.ts` |
+| Goods in, back, in again (`takeBack`), out and put back, with the stock in the books | 22 | `config-blocks-stock-books.ts` |
 
 The last two ran side by side. New facts of a company, each with its page: every act of stock is switched on by itself for the books. Never recommended: a tax treatment, or which account.
 
-## Pressed, on PostgreSQL at the gateway (by hand; `config-taken.proof.ts`, `config-books.proof.ts`: 9 tests)
+## Pressed, on PostgreSQL at the gateway (by hand; `config-taken.proof.ts`, `config-stock-books.proof.ts`: 9 tests)
 - **171 presses,** each met, or refused by a code that is stated for that act; and seven by people with a role, each as the check names who may.
 - **Planted faults** (`config-taken.test.ts`, 10 tests): no place, no box, nobody may, no calendar, a list that lacks a must, an act not switched on. Each is told by its right name.
 - **What pressing corrected:** writing a slip needs the calendar too; what leaves at a cost is confirmed in the order in which it was written; a day before the books is refused by another code than I had read; an act that keeps no cost can never leave in the books.

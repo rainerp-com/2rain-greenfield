@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { describe } from 'node:test';
 
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
-import { stockActOn } from '../../packages/canonical-model/src/config-blocks-books.js';
+import { stockActOn } from '../../packages/canonical-model/src/config-blocks-stock-books.js';
 import { STOCK_SETTING } from '../../packages/canonical-model/src/config-blocks-goods.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import { COMPANY } from '../agent/agent-world.js';

@@ -12,7 +12,7 @@ import './config-blocks-list.js';
 import './config-blocks-shown.js';
 import { statedCredit } from './config-blocks-back.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
-import { inBooks, statedTakeBack } from './config-blocks-books.js';
+import { inBooks, statedTakeBack } from './config-blocks-stock-books.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedLinesAct } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';

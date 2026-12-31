@@ -17,7 +17,7 @@ import {
   BOOKS_BEGUN,
   BOOKS_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
-import { stockActOn } from '../../packages/canonical-model/src/config-blocks-books.js';
+import { stockActOn } from '../../packages/canonical-model/src/config-blocks-stock-books.js';
 import {
   STOCK_OUTSIDE,
   STOCK_SETTING,
