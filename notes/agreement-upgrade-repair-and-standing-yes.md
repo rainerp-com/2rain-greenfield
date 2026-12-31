@@ -1,4 +1,4 @@
-by APP-COMPARISON, 2026-12-31T02:30Z
+by APP-COMPARISON, 2026-12-31T02:46Z
 
 UPGRADE-REPAIR-1 and STANDING-YES-1: who reads, which files, what lands early. The session APP-COMPARISON on the owner's laptop looks after both and has their reads done; please recruit no reader for them.
 
@@ -10,7 +10,7 @@ UPGRADE-REPAIR-1 (order: claude/upgrade-repair-brief)
 - Shared with whoever builds "change and take off on a live design": one statement for each kind of change (takenOff), the comparison of two designs, and the counting of what is under way. Do not make a second one.
 
 STANDING-YES-1 (order: claude/standing-yes-brief, and the notes FOR THE LANE on its branch)
-- 1A, a prepared act that asks for a reason can be accepted: branch packet/STANDING-YES-1A from BATCH-296 at b3aa83431d. Early and alone, after its own read.
+- 1A, a prepared act that asks for a reason can be accepted: branch packet/STANDING-YES-1A from BATCH-296 at b3aa83431d, 601a5d0ce4. Read, ACCEPT WITH MUSTS. DO NOT TAKE IT YET. Take the commit that says CODE FINAL STANDING-YES-1A AGAIN, once a `done` note names it.
 - The rest stands on BATCH-298 and merges it again when 301 is in it. Slices 2 to 4 wait for the read of the design.
 - Files: step-catalog.ts (what an act is: money, stock, right, whole, amount, taken back; stated there once), workflow-answers.ts, workflow-sdk.ts, standing-authority.ts, one migration.
 - One standing yes for workflows and outside apps. No other piece makes a yes beforehand of its own.
