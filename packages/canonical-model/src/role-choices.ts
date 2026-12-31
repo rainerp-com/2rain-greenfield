@@ -642,6 +642,13 @@ function released(definition: Json) {
 type Grant = readonly [permissionId: string, resourceId: string];
 const DOCUMENTS = 'northstar.documents:resource.attachments';
 
+/** The bank lists, the page of the company, and closing its month. */
+const NOT_FOR_AN_APP: readonly RoleChoice[] = [
+  'readBank',
+  'seeCompany',
+  'closeMonth',
+];
+
 /**
  * The grants the ticks of one role bring, from the live design and the reads
  * the SAME role names; sorted as the role's version sorts them.
@@ -665,7 +672,10 @@ export function roleChoiceGrants(
       active.has(entityId),
     ),
   );
-  const has = (choice: RoleChoice) => choices.includes(choice);
+  // An app gets none of these, whatever its role says (staff_choice_grants).
+  const refused = choices.includes('app') ? NOT_FOR_AN_APP : [];
+  const has = (choice: RoleChoice) =>
+    choices.includes(choice) && !refused.includes(choice);
   const grants: Grant[] = [];
   const opened = [...active].filter((entityId) => {
     const found = listed(entityId);
