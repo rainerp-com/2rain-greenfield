@@ -164,10 +164,9 @@ export const withAbsentInputs = <P extends Plan>(
         const entity = (one.effect as Row).entity as Row | undefined;
         if (!contract || !entity) return one;
         const absent = absentInputs(design, String(entity.targetId));
-        const writes = [
-          'createRecordEffect',
-          'updateRecordEffect',
-        ].includes(String((one.effect as Row).kind));
+        const writes = ['createRecordEffect', 'updateRecordEffect'].includes(
+          String((one.effect as Row).kind),
+        );
         return absent.length && writes
           ? { ...one, inputContract: { ...contract, absentInputs: absent } }
           : one;

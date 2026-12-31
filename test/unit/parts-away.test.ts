@@ -26,7 +26,7 @@ import {
 const FORM = 'northstar.app:surface.custom_site_visit_form';
 const VISIT = 'northstar.app:entity.custom_site_visit';
 const J = JSON.stringify;
-type Design = Record<string, never>;
+type Design = Record<string, unknown>;
 const away = (design: object, box: string) => ({
   ...design,
   partsAway: [
@@ -65,7 +65,9 @@ test('an arranged form loses the box, and has it at its old place again', () => 
   const without = away(arranged, 'notes');
   assert.deepEqual(stillNamed(without), []);
   const used = designInUse(without) as unknown as Design;
-  assert.ok(!J({ ...used, partsAway: null }).includes(`"${visitField('notes')}"`));
+  assert.ok(
+    !J({ ...used, partsAway: null }).includes(`"${visitField('notes')}"`),
+  );
   assert.deepEqual(
     order(used),
     order(arranged).filter((id) => id !== visitField('notes')),

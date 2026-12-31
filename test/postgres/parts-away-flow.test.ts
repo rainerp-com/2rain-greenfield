@@ -1,7 +1,7 @@
 // postgres-suite: postgres-992 (estimate 200 s)
 /**
  * PARTS-1, TRIAL: a workflow that stood before a part was put away. It makes a
- * slip of the stock engine and a record of a type that no code names.
+ * record of a type that no code names; none of ours is open to a workflow.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -15,10 +15,7 @@ import {
   kiteRelease,
   maker,
   N,
-  OPENING,
   optionOf,
-  SLIP,
-  slip,
   STAND,
   stand,
   turnAll,
@@ -38,6 +35,7 @@ test('a workflow of before meets the wall, and is filled in for', async (t) => {
       tenantSlug: 'order-entry',
     };
     const company = w.f.scope;
+    const calm = optionOf(design, stand('wind'), 'Calm');
     const gale = optionOf(design, stand('wind'), 'Gale');
     const rows = (entity: string) => w.live(entity);
     const value = async (entity: string, id: string, field: string) =>
@@ -75,7 +73,7 @@ test('a workflow of before meets the wall, and is filled in for', async (t) => {
       installed,
       { host, port, user, database } as never,
       pool,
-      ['nudge', 'kite_stand', 'inventory_transaction'],
+      ['nudge', 'kite_stand'],
       () => ({ authored: design }),
     );
     try {
@@ -98,35 +96,33 @@ test('a workflow of before meets the wall, and is filled in for', async (t) => {
         console.error(`${what}: ${JSON.stringify(said).slice(-900)}`);
         return id;
       };
+      const made = async (what: string) => {
+        const id = await nudged(what);
+        return [
+          await value(STAND, id, stand('wind')),
+          await value(STAND, id, stand('care')),
+        ];
+      };
+      const none = [undefined, undefined];
       await t.test('while the parts are there', async () => {
         await desk.automate(maker(design, company));
-        const id = await nudged('slip opening Counted');
-        assert.equal(await value(SLIP, id, slip('reason_narrative')), 'Counted');
-        assert.equal(await value(SLIP, id, slip('type')), OPENING);
-        const second = await nudged('stand Gale');
-        assert.equal(await value(STAND, second, stand('wind')), gale);
+        assert.deepEqual(await made('Gale Dry'), [gale, 'Dry']);
+        assert.deepEqual(await made('Calm -'), [calm, null]);
       });
       await desk.publish(turnAll(false));
-      await t.test('what it leaves out is filled in, what it still sends is refused', async () => {
-        const quiet = await nudged('slip adjustment -');
-        assert.equal(
-          await value(SLIP, quiet, slip('reason_narrative')),
-          'No reason asked',
-        );
-        const calm = await nudged('stand Calm');
-        assert.ok(await value(STAND, calm, stand('wind')));
-        const before = [await count(SLIP), await count(STAND)];
-        await nudged('slip adjustment Broken');
-        await nudged('slip opening -');
-        await nudged('stand Gale');
-        assert.deepEqual([await count(SLIP), await count(STAND)], before);
-      });
+      await t.test(
+        'what it leaves out is filled in, what it still sends is refused',
+        async () => {
+          assert.deepEqual(await made('Calm -'), [calm, 'Not asked']);
+          const before = await count(STAND);
+          assert.deepEqual(await made('Calm Dry'), none);
+          assert.deepEqual(await made('Gale -'), none);
+          assert.equal(await count(STAND), before);
+        },
+      );
       await desk.publish(turnAll(true));
       await t.test('and it is all there again', async () => {
-        const again = await nudged('slip opening Counted');
-        assert.equal(await value(SLIP, again, slip('type')), OPENING);
-        const second = await nudged('stand Gale');
-        assert.equal(await value(STAND, second, stand('wind')), gale);
+        assert.deepEqual(await made('Gale Dry'), [gale, 'Dry']);
       });
     } finally {
       await desk.close();

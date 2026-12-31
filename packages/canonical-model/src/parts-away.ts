@@ -41,6 +41,9 @@ const GOES: readonly RegExp[] = [
   /^(fields\[\])\.fieldId$/u,
   /^(fields\[\]\.fieldType\.options\[\])\.optionId$/u,
   /^(queries\[\]\.selections\[\])\.field\.targetId$/u,
+  // A read that finds a record by it alone goes whole, and what asks that read is
+  // looked at in its turn (`asUsed`).
+  /^(queries\[\])\.resolveMatchKeys\[\]\.field\.targetId$/u,
   /^(surfaces\[\]\.list\.columns\[\])\.field$/u,
   // A saved list that is narrowed by it goes whole: never one row too many.
   /^(surfaces\[\]\.list\.views\[\])\.(?:filters|before|linked)\[\]\.(?:field|values?(?:\[\])?)$/u,
@@ -50,7 +53,6 @@ const GOES: readonly RegExp[] = [
   /^(surfaces\[\]\.composition\.children\[\]\.columns\[\])\.field$/u,
   /^(surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\])\.fieldId$/u,
   /^(surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\]\.reference\.detailFieldIds\[\])$/u,
-  /^(surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\]\.presentation)\.sourceFieldId$/u,
   /^(catalogPricing\.item\.detailFieldIds\[\])$/u,
   /^(recordCopies\[\]\.along\[\])$/u,
   // An arrangement keeps its place in the design, and finds it again; what only
@@ -86,7 +88,8 @@ function walked(design: Row, ids: ReadonlySet<string>) {
   let gone: string | null = null;
   const walk = (value: unknown, path: string, where: string): unknown => {
     if (typeof value === 'string') {
-      if (ids.has(value)) gone = goes(path, value, where);
+      if (ids.has(value) && path !== 'queries[].queryId')
+        gone = goes(path, value, where);
       return gone === path ? ((gone = null), GONE) : value;
     }
     if (Array.isArray(value)) {
@@ -95,7 +98,16 @@ function walked(design: Row, ids: ReadonlySet<string>) {
       for (const entry of value) {
         const kept = walk(entry, `${path}[]`, where);
         if (gone !== null) return value;
-        if (kept !== GONE) out.push(kept);
+        // The storage plan names each read of a type: one that goes is retired,
+        // as the page or the act of a part is, and nobody can ask it.
+        if (kept === GONE && path === 'queries') {
+          const { resolveMatchKeys, ...rest } = entry as Row;
+          out.push({
+            ...(walk(rest, 'queries[]', where) as Row),
+            ...(resolveMatchKeys !== undefined && { resolveMatchKeys }),
+            lifecycle: 'retired',
+          });
+        } else if (kept !== GONE) out.push(kept);
         if (kept !== entry) same = false;
       }
       return same ? value : out;
@@ -137,6 +149,10 @@ const idsOf = (design: unknown): ReadonlySet<string> => {
     : NONE;
 };
 
+const queriesOf = (design: Row): string[] =>
+  (design.queries as readonly Row[]).flatMap(({ queryId, lifecycle }) =>
+    lifecycle === 'retired' ? [] : [String(queryId)],
+  );
 /** Each arrangement that lost a box carries its own digest again. */
 const digested = (surface: Row): Row =>
   Array.isArray(surface.layouts)
@@ -152,7 +168,18 @@ const known = new WeakMap<object, ReturnType<typeof walked>>();
 const asUsed = (design: object) => {
   let found = known.get(design);
   if (!found) {
-    const { design: used, still } = walked(design as Row, idsOf(design));
+    const ids = new Set(idsOf(design));
+    let looked = walked(design as Row, ids);
+    for (
+      let size = -1;
+      size !== ids.size;
+      looked = walked(design as Row, ids)
+    ) {
+      size = ids.size;
+      const left = new Set(queriesOf(looked.design));
+      for (const id of queriesOf(design as Row)) if (!left.has(id)) ids.add(id);
+    }
+    const { design: used, still } = looked;
     found = {
       design: {
         ...used,
@@ -168,9 +195,7 @@ const asUsed = (design: object) => {
 /** The design without what the company put away: the very same object where it
  * put nothing away, so that no byte of such a company can change. */
 export const designInUse = <T>(design: T): T =>
-  idsOf(design).size
-    ? (asUsed(design as T & object).design as T)
-    : design;
+  idsOf(design).size ? (asUsed(design as T & object).design as T) : design;
 /** What still needs a box or a choice that would go, or nothing. */
 export const stillNamed = (design: unknown): readonly StillNamed[] =>
   idsOf(design).size ? asUsed(design as object).still : [];
@@ -210,8 +235,7 @@ export function absentInputs(
     };
     for (const { label: part, boxes } of away) {
       const box = boxes.find((one) => one.fieldId === fieldId);
-      if (box)
-        return [{ ...said, part, ...(box.fill && { fill: box.fill }) }];
+      if (box) return [{ ...said, part, ...(box.fill && { fill: box.fill }) }];
     }
     return away.flatMap(({ label: part, choices }) => {
       const mine = new Set(

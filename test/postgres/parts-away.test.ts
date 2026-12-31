@@ -11,6 +11,8 @@ import test from 'node:test';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { worldOver } from '../agent/agent-world.js';
+import { ids, onHand } from '../agent/arrange.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import { said, withShop } from '../helpers/file-import-world.js';
 import { visibleText } from '../helpers/visible-text.js';
@@ -28,7 +30,8 @@ import {
 import { deskOver } from '../helpers/workflow-flow-desk.js';
 
 const J = (value: unknown) => JSON.stringify(value).slice(0, 2500);
-const UNITS = /“Base unit” belongs to “Units”, which this company does not have/u;
+const UNITS =
+  /“Base unit” belongs to “Units”, which this company does not have/u;
 const GALES = /“Gale” belongs to “Gales”, which this company does not have/u;
 
 test('boxes and answers of a part go and come back, on every way in', async (t) => {
@@ -162,7 +165,8 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
           assert.ok(text.length > 100, surface);
           const found = words.exec(text);
           assert.equal(
-            found && text.slice(Math.max(0, found.index - 80), found.index + 80),
+            found &&
+              text.slice(Math.max(0, found.index - 80), found.index + 80),
             null,
             surface,
           );
@@ -172,10 +176,11 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
         await app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
           (view) => {
-            const { query, agent, surface } = view.projections as unknown as Record<
-              string,
-              { payload: unknown }
-            >;
+            const { query, agent, surface } =
+              view.projections as unknown as Record<
+                string,
+                { payload: unknown }
+              >;
             for (const [name, one] of Object.entries({
               query,
               agent,
@@ -190,8 +195,14 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
         );
       });
       await t.test('what was typed is where it was', async () => {
-        assert.equal(await value(ITEM, old.recordId, item('base_unit')), 'metre');
-        assert.equal(await value(STAND, older.recordId, stand('care')), 'Keep dry');
+        assert.equal(
+          await value(ITEM, old.recordId, item('base_unit')),
+          'metre',
+        );
+        assert.equal(
+          await value(STAND, older.recordId, stand('care')),
+          'Keep dry',
+        );
         assert.equal(await value(STAND, older.recordId, stand('wind')), gale);
       });
       await t.test('the form', async () => {
@@ -226,8 +237,14 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
           );
           const before = await count(ITEM);
           const said = await send('FORM-2', 'kg');
-          t.diagnostic(`a form that sends kg: ${said.replace(/\s+/gu, ' ').slice(0, 500)}`);
-          assert.equal(await count(ITEM), before, 'kg was sent, and it was saved');
+          t.diagnostic(
+            `a form that sends kg: ${said.replace(/\s+/gu, ' ').slice(0, 500)}`,
+          );
+          assert.equal(
+            await count(ITEM),
+            before,
+            'kg was sent, and it was saved',
+          );
         } finally {
           await close();
         }
@@ -235,8 +252,14 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
       await t.test('the assistant, and anybody at the gateway', async () => {
         for (const channel of ['AGENT', 'UI'] as const) {
           const quiet = newItem(`Quiet ${channel}`);
-          assert.equal(await change('item_create', quiet, channel), 'succeeded');
-          assert.equal(await value(ITEM, quiet.recordId, item('base_unit')), 'piece');
+          assert.equal(
+            await change('item_create', quiet, channel),
+            'succeeded',
+          );
+          assert.equal(
+            await value(ITEM, quiet.recordId, item('base_unit')),
+            'piece',
+          );
           assert.equal(
             await change(
               'item_create',
@@ -281,22 +304,39 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
           assert.deepEqual([await count(ITEM), await count(STAND)], before);
         }
       });
-      await t.test('an edit never writes the filler over what was typed', async () => {
-        const edit = (patch: object) =>
-          change('item_update', {
-            recordId: old.recordId,
-            expectedRevision: 1,
-            patch,
-          });
-        assert.match(await edit({ [item('base_unit')]: 'piece' }), UNITS);
-        assert.equal(await edit({ [item('name')]: 'Older rope' }), 'succeeded');
-        assert.equal(await value(ITEM, old.recordId, item('base_unit')), 'metre');
-        assert.equal(await value(ITEM, old.recordId, item('tracking')), batch);
-      });
+      await t.test(
+        'an edit never writes the filler over what was typed',
+        async () => {
+          const edit = (patch: object) =>
+            change('item_update', {
+              recordId: old.recordId,
+              expectedRevision: 1,
+              patch,
+            });
+          assert.match(await edit({ [item('base_unit')]: 'piece' }), UNITS);
+          assert.equal(
+            await edit({ [item('name')]: 'Older rope' }),
+            'succeeded',
+          );
+          assert.equal(
+            await value(ITEM, old.recordId, item('base_unit')),
+            'metre',
+          );
+          assert.equal(
+            await value(ITEM, old.recordId, item('tracking')),
+            batch,
+          );
+        },
+      );
       await t.test('a file', async () => {
-        const done = await w.bring('item', 'SKU,Name\nF-1,By file\n', {}, {
-          name: 'items.csv',
-        });
+        const done = await w.bring(
+          'item',
+          'SKU,Name\nF-1,By file\n',
+          {},
+          {
+            name: 'items.csv',
+          },
+        );
         assert.equal(
           await last(ITEM, 'By file', item('base_unit')),
           'piece',
@@ -307,15 +347,30 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
           'check',
           'SKU,Name,Base unit\nF-2,By file 2,kg\n',
         );
-        t.diagnostic(`a file with the column: ${said(check.html).slice(0, 900)}`);
-        const stands = await w.bring('custom_kite_stand', 'Name,Wind\nBy file,Calm\n');
+        t.diagnostic(
+          `a file with the column: ${said(check.html).slice(0, 900)}`,
+        );
+        const stands = await w.bring(
+          'custom_kite_stand',
+          'Name,Wind\nBy file,Calm\n',
+        );
         assert.match(said(stands.html), /Added 1 record/u);
-        const wild = await w.press('custom_kite_stand', 'check', 'Name,Wind\nW,Gale\n');
-        t.diagnostic(`a file with the answer: ${said(wild.html).slice(0, 700)}`);
+        const wild = await w.press(
+          'custom_kite_stand',
+          'check',
+          'Name,Wind\nW,Gale\n',
+        );
+        t.diagnostic(
+          `a file with the answer: ${said(wild.html).slice(0, 700)}`,
+        );
       });
-      const copy = async (record: string, type: string, answers: Record<string, string>) => {
+      const copy = async (
+        record: string,
+        type: string,
+        answers: Record<string, string>,
+      ) => {
         const surfaceId = `${N}surface.${type}_detail`;
-        const as = <T,>(act: (view: never) => Promise<T>) =>
+        const as = <T>(act: (view: never) => Promise<T>) =>
           app.runtime.entry.run(
             { headers: { cookie: 'northstar-demo-actor=manager' } },
             (view) => act(view as never),
@@ -323,22 +378,45 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
         const actionId = await as((view: never) =>
           Promise.resolve(
             (
-              (view as { projections: { surface: { payload: { surfaces: never[] } } } })
-                .projections.surface.payload.surfaces as unknown as {
+              (
+                view as {
+                  projections: { surface: { payload: { surfaces: never[] } } };
+                }
+              ).projections.surface.payload.surfaces as unknown as {
                 surfaceId: string;
-                popupActions?: { revision: { actionId: string; target: { action?: string } } }[];
+                popupActions?: {
+                  revision: { actionId: string; target: { action?: string } };
+                }[];
               }[]
             )
               .find((one) => one.surfaceId === surfaceId)!
-              .popupActions!.find(({ revision }) => revision.target.action === 'copyRecord')!
-              .revision.actionId,
+              .popupActions!.find(
+                ({ revision }) => revision.target.action === 'copyRecord',
+              )!.revision.actionId,
           ),
         );
-        const at = { surfaceId, actionId, company, recordId: record, rowId: null };
+        const at = {
+          surfaceId,
+          actionId,
+          company,
+          recordId: record,
+          rowId: null,
+        };
         const key = randomUUID();
         const seen = (await as((view) =>
-          app.runtime.stepButtons.read(view, at, { answers, search: {} }, false, undefined, key),
-        )) as unknown as { kind: string; digest: string; proof?: string | null };
+          app.runtime.stepButtons.read(
+            view,
+            at,
+            { answers, search: {} },
+            false,
+            undefined,
+            key,
+          ),
+        )) as unknown as {
+          kind: string;
+          digest: string;
+          proof?: string | null;
+        };
         if (seen.kind !== 'review') return J(seen);
         return J(
           await as((view) =>
@@ -353,15 +431,67 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
       };
       await t.test('a button of the company', async () => {
         const before = [await count(ITEM), await count(STAND)];
-        t.diagnostic(`copy of an item kept in metres: ${await copy(old.recordId, 'item', { name: 'COPY' })}`);
-        t.diagnostic(`copy of a stand with Gale: ${await copy(older.recordId, 'custom_kite_stand', {})}`);
+        t.diagnostic(
+          `copy of an item kept in metres: ${await copy(old.recordId, 'item', { name: 'COPY' })}`,
+        );
+        t.diagnostic(
+          `copy of a stand with Gale: ${await copy(older.recordId, 'custom_kite_stand', {})}`,
+        );
         const kilo = (await rows(ITEM)).find(
           (row) => row[physicalNameFor('column', item('sku'))] === 'OFF-100',
         )!;
-        t.diagnostic(`copy of an item in “EA”: ${await copy(String(kilo.record_id), 'item', { name: 'COPY-2' })}`);
-        t.diagnostic(`its unit: ${J((await rows(ITEM)).filter((row) => row[physicalNameFor('column', item('sku'))] === 'COPY-2').map((row) => row[physicalNameFor('column', item('base_unit'))]))}`);
-        t.diagnostic(`records before ${J(before)}, after ${J([await count(ITEM), await count(STAND)])}`);
+        t.diagnostic(
+          `copy of an item in “EA”: ${await copy(String(kilo.record_id), 'item', { name: 'COPY-2' })}`,
+        );
+        t.diagnostic(
+          `its unit: ${J((await rows(ITEM)).filter((row) => row[physicalNameFor('column', item('sku'))] === 'COPY-2').map((row) => row[physicalNameFor('column', item('base_unit'))]))}`,
+        );
+        t.diagnostic(
+          `records before ${J(before)}, after ${J([await count(ITEM), await count(STAND)])}`,
+        );
       });
+      await t.test('goods are taken in, and nobody says a unit', async () => {
+        const kite = newItem('Taken in');
+        assert.equal(await change('item_create', kite), 'succeeded');
+        const world = worldOver(app.runtime, '', '', '', company);
+        const place = ids().calgary;
+        const at = new Date().toISOString();
+        const id = randomUUID();
+        const paper = await world.create(
+          'inventory_transaction',
+          {
+            actor_id: 'kites',
+            recorded_at: at,
+            source_id: id,
+            source_type: 'inventoryTransaction',
+            state: `${N}option.inventory_transaction_state_draft`,
+            effective_at: at,
+            reason_code: 'SETUP',
+            reason_narrative: 'A box of kites',
+            type: `${N}option.inventory_transaction_type_adjustment`,
+          },
+          {},
+          id,
+        );
+        await world.create(
+          'inventory_transaction_line',
+          {
+            from_location_id: null,
+            to_location_id: place,
+            item_id: kite.recordId,
+            line_number: '1',
+            quantity: '10',
+          },
+          { transaction: paper.recordId },
+        );
+        const posted = await world.invoke('inventory_transaction_post', {
+          recordId: paper.recordId,
+          expectedRevision: paper.revision,
+        });
+        assert.equal(posted.outcome, 'succeeded', J(posted));
+        assert.equal(await onHand(world, kite.recordId, place), 10);
+      });
+
       await t.test('they come back, with all that was typed', async () => {
         await desk.publish(turnAll(true));
         const text = visibleText(await page('item_detail', old.recordId));
@@ -370,9 +500,15 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
           visibleText(await page('custom_kite_stand_detail', older.recordId)),
           /Keep dry[\s\S]*Gale|Gale[\s\S]*Keep dry/u,
         );
-        assert.match(await change('item_create', newItem('No unit again')), /required|missing/u);
+        assert.match(
+          await change('item_create', newItem('No unit again')),
+          /required|missing/u,
+        );
         assert.equal(
-          await change('custom_kite_stand_create', newStand('Wild again', { [stand('wind')]: gale })),
+          await change(
+            'custom_kite_stand_create',
+            newStand('Wild again', { [stand('wind')]: gale }),
+          ),
           'succeeded',
         );
       });

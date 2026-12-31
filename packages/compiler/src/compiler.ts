@@ -1962,18 +1962,19 @@ function compileApplicationInternal(
   // BOOKS-PARTS-1: the design is checked whole. What it did not place of an
   // engine's parts is then retired in what is released, as the last thing.
   const unplaced = unplacedThings(packageRevision);
-  const emitted = unplaced.size || used !== packageRevision
-    ? [
-        ...emit(
-          withoutUnplaced(
-            basePlans,
-            unplaced,
-            untriedOf(packageRevision, unplaced),
+  const emitted =
+    unplaced.size || used !== packageRevision
+      ? [
+          ...emit(
+            withoutUnplaced(
+              basePlans,
+              unplaced,
+              untriedOf(packageRevision, unplaced),
+            ),
           ),
-        ),
-        ...(transition ? [transition] : []),
-      ]
-    : whole;
+          ...(transition ? [transition] : []),
+        ]
+      : whole;
   const stagedArtifacts = sortArtifacts(flattenArtifacts(emitted));
 
   const totalStagedBytes = stagedArtifacts.reduce(

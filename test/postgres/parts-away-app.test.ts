@@ -126,17 +126,23 @@ test('an outside program meets the same wall', async (t) => {
           { [field('wind')]: GALE },
         ]) {
           const said = await send('Cedar', more);
-          t.diagnostic(`told: ${String(said.status)} ${JSON.stringify(said.body)}`);
+          t.diagnostic(
+            `told: ${String(said.status)} ${JSON.stringify(said.body)}`,
+          );
           assert.notEqual(said.status, 200);
         }
         const same = await send('Dogwood', { [field('weight')]: '1' });
-        t.diagnostic(`the filler: ${String(same.status)} ${JSON.stringify(same.body)}`);
+        t.diagnostic(
+          `the filler: ${String(same.status)} ${JSON.stringify(same.body)}`,
+        );
         const changed = await send(
           '',
           { [field('weight')]: '1' },
           { act: act('update'), record: old, revision: 1 },
         );
-        t.diagnostic(`an edit: ${String(changed.status)} ${JSON.stringify(changed.body)}`);
+        t.diagnostic(
+          `an edit: ${String(changed.status)} ${JSON.stringify(changed.body)}`,
+        );
         assert.notEqual(changed.status, 200);
         assert.equal(await count(), before + (same.status === 200 ? 1 : 0));
         assert.equal(Number((await stored(old))!.weight), 12.5);
