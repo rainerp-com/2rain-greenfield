@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BATCH-302",
+  "entries": [
+    {
+      "name": "b302-issue-refuses-some",
+      "claim": "A rule that the books ask at Issue is never asked only of some in the words alone: the engine asks it of every document, so a design that says otherwise is refused (money).",
+      "file": "packages/canonical-model/src/move-condition.ts",
+      "original": "      if (issue && conditions.some((one) => one.askedWhen))\n",
+      "replacement": "      if (issue && conditions.length < 0)\n",
+      "test": {
+        "files": ["test/unit/pay-file-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pay-file-customize.test.ts",
+          "name": "where the books issue the document it is asked of every one, never only of some",
+          "expected": "ISSUE_ASKS_ALL"
+        }
+      ]
+    },
+    {
+      "name": "b302-issue-refused-in-customize",
+      "claim": "Customize says so at once, also where the rule stands already (money).",
+      "file": "packages/customization/src/guard-move.ts",
+      "original": "        issues.has(String(move.transitionId)),\n",
+      "replacement": "        issues.has('') && issues.has(String(move.transitionId)),\n",
+      "test": {
+        "files": ["test/unit/pay-file-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pay-file-customize.test.ts",
+          "name": "where the books issue the document it is asked of every one, never only of some",
+          "expected": "ISSUE_ASKS_ALL"
+        }
+      ]
+    },
+    {
+      "name": "b302-asked-only-of-some-closed-in-sets",
+      "claim": "A rule asked only of some waits inside a set of a ready form, also beside a signature (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "        (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "every closed part of a kind that a ready form writes waits inside a set too",
+          "expected": "guardMove askedWhen"
+        }
+      ]
+    },
+    {
+      "name": "b302-files-row-read-in-place",
+      "claim": "The row that closes the files of a button is in the last text, though its migration changes that text in place (permissions).",
+      "file": "db/migrations/0448_button_files.sql",
+      "original": "      ('declareDocumentGeneration','$.**.files'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "the last text of the closed parts holds the rows of OUTSIDE-1-A6",
+          "expected": "declareDocumentGeneration"
+        }
+      ]
+    }
+  ]
+}
