@@ -31,6 +31,7 @@ import {
   relation,
   V,
 } from '../helpers/config-made-up.js';
+import { oilCredits, oilPapers } from '../helpers/config-papers.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
@@ -503,7 +504,11 @@ test('what is read is named, and what is named as read is read', () => {
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[everyKey(), madeUpDesign()],
+    ...[
+      everyKey(),
+      madeUpDesign(),
+      designOf([...oilPapers(), ...oilCredits()]),
+    ],
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

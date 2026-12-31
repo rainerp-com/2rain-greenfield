@@ -16,8 +16,11 @@ import {
   accountFor,
   BOOKS_BEGUN,
   BOOKS_SETTING,
+  CURRENCY_NONE,
+  CURRENCY_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
 import {
+  NUMBERS_SETTING,
   STOCK_OUTSIDE,
   STOCK_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-goods.js';
@@ -39,7 +42,10 @@ const begun = (...kinds: readonly string[]): CheckInput => ({
   companies: [
     {
       name: 'north',
-      settings: { [BOOKS_SETTING]: BOOKS_BEGUN },
+      settings: {
+        [BOOKS_SETTING]: BOOKS_BEGUN,
+        [CURRENCY_SETTING]: CURRENCY_NONE,
+      },
       setUp: [
         CALENDAR.id,
         ...kinds.map((one) => accountFor(kindOfAccount(one))),
@@ -65,7 +71,10 @@ test('Issue: nothing is found where the company has said what it set up', () => 
       companies: [
         {
           name: 'north',
-          settings: { [BOOKS_SETTING]: 'notBegun' },
+          settings: {
+            [BOOKS_SETTING]: 'notBegun',
+            [CURRENCY_SETTING]: CURRENCY_NONE,
+          },
           setUp: [CALENDAR.id],
         },
       ],
@@ -344,7 +353,10 @@ const stock = (inBooks?: string): CheckInput => ({
   companies: [
     {
       name: 'north',
-      settings: inBooks === undefined ? {} : { [STOCK_SETTING]: inBooks },
+      settings: {
+        [NUMBERS_SETTING]: 'yes',
+        ...(inBooks !== undefined && { [STOCK_SETTING]: inBooks }),
+      },
       setUp: [CALENDAR.id],
     },
   ],
