@@ -2944,7 +2944,7 @@ export class PostgresInventoryPostingService {
           posting.request.company,
           posting.request.image.lines,
         );
-      const trackingModes = await assertPostingMasters(
+      const { trackingModes, followed } = await assertPostingMasters(
         client,
         this.registration.storageTarget,
         this.#binding,
@@ -2959,6 +2959,8 @@ export class PostgresInventoryPostingService {
           ? new Map([[posting.merge.duplicateId, '']])
           : leads,
         isDocumentPosting(posting) && posting.postingRole === 'return',
+        isDocumentPosting(posting) &&
+          ['issue', 'return'].includes(posting.binding.block.effect),
       );
       if (
         isDocumentPosting(posting) &&
@@ -3208,6 +3210,7 @@ export class PostgresInventoryPostingService {
         parsed.legalEntityId,
         judged,
         trackingModes,
+        followed,
       );
       // SHOP-STOCK-1: a lot past its date leaves only on this person's yes.
       if (
@@ -6483,7 +6486,12 @@ async function assertPostingMasters(
   carried: ReadonlyMap<string, string>,
   /** Goods put back: the same press lands them once their review is read again. */
   lands: boolean,
-): Promise<ReadonlyMap<string, FollowedMode>> {
+  /** Nobody types the day of a prepared slip. */
+  prepared: boolean,
+): Promise<{
+  readonly trackingModes: ReadonlyMap<string, FollowedMode>;
+  readonly followed: FollowedOf;
+}> {
   const itemIds = [
     ...new Set(movements.map((movement) => movement.itemId)),
   ].toSorted();
@@ -6531,15 +6539,15 @@ async function assertPostingMasters(
       )
       .map((item) => [item.itemId.toLowerCase(), item.baseUnit]),
   );
-  // PARTS-2: how THIS company follows each item on the day of the posting, read
-  // behind the lock of the item's row: whoever begins or ends takes it as well.
+  // PARTS-2: how THIS company follows each item now, read behind the lock of the
+  // item's row: whoever begins or ends takes it as well. Of a day before the
+  // newest beginning or end nothing is posted, so now is the posting's day too.
   const { businessPeriod, recordedAt } = movements[0]!;
   const followed = await itemFollowed(
     client,
     storage,
     legalEntityId,
     items.rows.map((item) => item.itemId),
-    businessPeriod,
   );
   const trackingModes = new Map<string, FollowedMode>();
   for (const { itemId } of items.rows) {
@@ -6549,7 +6557,13 @@ async function assertPostingMasters(
       throw postingError(
         'INVENTORY_FOLLOWED_LATER',
         `item ${itemId} is followed in another way since ${firstDay}, so nothing is posted for ${businessPeriod}`,
-        { itemId, effectivePeriod: businessPeriod, firstDay, mode },
+        {
+          itemId,
+          effectivePeriod: businessPeriod,
+          firstDay,
+          mode,
+          ...(prepared && { prepared: 'slip' }),
+        },
       );
     // A posting that took its moment before that row and waited for its lock.
     if (recordedBefore(recordedAt, since))
@@ -6643,7 +6657,7 @@ async function assertPostingMasters(
         );
     }
   }
-  return trackingModes;
+  return { trackingModes, followed };
 }
 
 /**
@@ -6792,6 +6806,7 @@ async function enforceTrackedUnits(
   legalEntityId: string,
   movements: readonly PlannedMovement[],
   modes: ReadonlyMap<string, FollowedMode>,
+  followed: FollowedOf,
 ): Promise<void> {
   if (!binding.tracking) return;
   const tracked = movements.filter(
@@ -6850,9 +6865,16 @@ async function enforceTrackedUnits(
   const persistedOf = byQuestion(read.rows);
   for (const [question, unitMovements] of units.entries()) {
     const unit = unitMovements[0]!;
-    const persisted = { rows: persistedOf(question) };
+    // PARTS-2: under another answer the same letters were no piece but a batch,
+    // or stood for another time. What is left of that counts; its way does not.
+    const { since } = followed(unit.itemId);
+    const { true: earlier = [], false: persisted = [] } = Object.groupBy(
+      persistedOf(question),
+      (row) =>
+        String(recordedBefore(row.recordedAt, since)) as 'true' | 'false',
+    );
     const ordered = [
-      ...persisted.rows.map((row) => ({
+      ...persisted.map((row) => ({
         ...row,
         quantityScaled: databaseDecimalToScaled(row.quantityDelta),
       })),
@@ -6868,7 +6890,10 @@ async function enforceTrackedUnits(
         sourceType: movement.sourceType,
       })),
     ].toSorted(compareTrackedUnitEntries);
-    let onHand = 0n;
+    let onHand = earlier.reduce(
+      (sum, row) => sum + databaseDecimalToScaled(row.quantityDelta),
+      0n,
+    );
     for (const movement of ordered) {
       onHand += movement.quantityScaled;
       if (onHand <= SCALED_ONE) continue;

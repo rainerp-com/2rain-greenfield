@@ -155,33 +155,41 @@ export async function itemFollowed(
   };
 }
 
-/** Whether any company of the customer follows one of these by a number. */
-export async function followedAnywhere(
+/** What each company says of these items; `mine`: only those in which the
+ * person who asks has a role. For the module role. */
+export async function followedByCompanies(
   client: Pick<PoolClient, 'query'>,
   storage: StorageTargetPayloadV1,
   items: readonly string[],
-): Promise<boolean> {
-  if (!numbersKnown(storage)) return false;
-  const company = storage.entities.find((entity) => entity.legalEntityMaster);
-  if (!company) return false;
+  mine = false,
+): Promise<readonly ItemFollowed[]> {
+  const master = storage.entities.find((entity) => entity.legalEntityMaster);
+  if (!master || !numbersKnown(storage)) return [];
+  const id = q(master.recordIdentity.column);
   const { rows } = await client.query<{ id: string }>(
-    `SELECT ${q(company.recordIdentity.column)}::text AS id FROM north_star_module.${q(company.physicalTableName)}
+    `SELECT ${mine ? `north_star_internal.stock_companies_mine(array_agg(${id}))` : id}::text AS id
+       FROM north_star_module.${q(master.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()`,
   );
-  const answers = await answersOf(
+  return answersOf(
     client,
     storage,
-    rows.map(({ id }) => id),
+    rows.map((row) => row.id),
     items,
     null,
   );
-  return answers.some(({ mode }) => mode !== 'none');
 }
 
-/** What a person answers who does not know from which batch goods come back:
- * they come in under a batch of this name. */
-export const BATCH_NOT_KNOWN = 'Batch not known';
+/** Whether any company of the customer follows one of these by a number. */
+export const followedAnywhere = async (
+  client: Pick<PoolClient, 'query'>,
+  storage: StorageTargetPayloadV1,
+  items: readonly string[],
+): Promise<boolean> =>
+  (await followedByCompanies(client, storage, items)).some(
+    ({ mode }) => mode !== 'none',
+  );
 
 /**
  * Under which number goods come back that left as `went`. As they went, but for
@@ -198,17 +206,23 @@ export function numberBack(
   return given === null ? 'asks' : { number: given };
 }
 
-/** When the goods of these lines of a document left or came, of the lines that
- * did; asked only where a company began or ended to follow something. */
+/** What moved first of these lines of documents: when, and of which item; asked
+ * only where a company began or ended to follow something, or for a form. */
 export async function linesMoved(
   client: Pick<PoolClient, 'query'>,
   company: string,
   lines: readonly string[],
-): Promise<ReadonlyMap<string, string>> {
-  const { rows } = await client.query<{ line: string; at: string }>(
-    `SELECT line::text, to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+): Promise<
+  ReadonlyMap<string, { readonly at: string; readonly item: string }>
+> {
+  const { rows } = await client.query<{
+    line: string;
+    item: string;
+    at: string;
+  }>(
+    `SELECT line::text, item::text, to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
        FROM north_star_internal.stock_lines_moved($1::uuid, $2::uuid[])`,
     [company, lines],
   );
-  return new Map(rows.map((row) => [row.line, row.at]));
+  return new Map(rows.map(({ line, ...moved }) => [line, moved]));
 }

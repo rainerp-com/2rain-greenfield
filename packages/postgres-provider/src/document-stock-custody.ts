@@ -6,7 +6,7 @@ import { escapeIdentifier, type PoolClient } from 'pg';
 import type { StockTransferBinding } from '../../canonical-model/src/document-posting-schema.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import { unavailable } from './document-stock.js';
-import { itemFollowed } from './item-followed.js';
+import { itemFollowed, recordedBefore } from './item-followed.js';
 
 /**
  * UNIT-STOCK-1 (ruling K1, slice 1): a bookable unit that is also stock. The
@@ -179,6 +179,8 @@ export function custodyBinding(
 }
 
 interface StoredTransfer {
+  /** When its movements were recorded; absent of one that is not posted yet. */
+  readonly recorded?: string;
   readonly revision: number;
   readonly line: CustodyLine;
 }
@@ -201,10 +203,12 @@ async function storedTransfer(
     incoming: boolean;
     revision: string;
     number: string | null;
+    recorded: string;
   }>(
     `SELECT m.${col(c.itemId)}::text AS item, m.${col(c.locationId)}::text AS location, m.${col(c.unitId)} AS unit,
             trim_scale(abs(m.${col(c.quantityDelta)}))::text AS quantity, m.${col(c.quantityDelta)}>0 AS incoming,
             m.${col(c.sourceRevision)}::text AS revision,
+            to_char(m.${col(c.recordedAt)} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded,
             ${b.movementNumber ? `m.${q(b.movementNumber)}` : 'NULL::text'} AS number
        FROM ${table(b.movement)} m
       WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
@@ -224,6 +228,7 @@ async function storedTransfer(
   )
     return unavailable();
   return {
+    recorded: out.recorded,
     revision: Number(out.revision),
     line: {
       id: subject.unitId,
@@ -355,6 +360,42 @@ async function currentUnit(
   };
 }
 
+/**
+ * PARTS-2: a unit that left before the company began or ended to follow its
+ * item, on its way back (or out once more). Its piece was given its number
+ * where it is, so it moves under the number the unit's own record has now;
+ * where the item is only counted now, under none.
+ */
+async function underItsNumberNow(
+  client: PoolClient,
+  ctx: TrustedRequestContext,
+  b: CustodyBinding,
+  subject: CustodySubject,
+  stored: StoredTransfer,
+): Promise<StoredTransfer> {
+  const { line } = stored;
+  const now = (
+    await itemFollowed(client, b.storage, subject.company, [line.itemId])
+  )(line.itemId);
+  if (!recordedBefore(stored.recorded!, now.since)) return stored;
+  const rest: { -readonly [K in keyof CustodyLine]: CustodyLine[K] } = {
+    ...line,
+  };
+  delete rest.trackingNumber;
+  if (now.mode === 'none') return { ...stored, line: rest };
+  if (!b.number)
+    throw new CustodyBookingRefused('booking.stockNumberNotLinked');
+  const { rows } = await client.query<{ number: string | null }>(
+    `SELECT u.${q(b.number)} AS number FROM ${table(b.header)} u
+      WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($1,$2,$3,$4)`,
+    [ctx.tenantId, ctx.environmentId, subject.company, subject.unitId],
+  );
+  const number = rows[0]?.number;
+  if (!number?.trim())
+    throw new CustodyBookingRefused('booking.stockNumberEmpty');
+  return { ...stored, line: { ...rest, trackingNumber: number } };
+}
+
 async function requireStillKept(
   client: PoolClient,
   ctx: TrustedRequestContext,
@@ -411,6 +452,8 @@ export async function readCustodyImage(
       subject.repeats === undefined
         ? await currentUnit(client, ctx, b, subject)
         : await storedTransfer(client, ctx, b, subject, subject.repeats);
+    if (image && subject.repeats !== undefined)
+      image = await underItsNumberNow(client, ctx, b, subject, image);
     // MOVE-IN-BOOKS-1: a return that is taken back sends the unit out from
     // where it left. Kept elsewhere since, its piece is not there any more.
     if (image && subject.corrects === 'return')
@@ -425,17 +468,19 @@ export async function readCustodyImage(
       subject.repeats ?? subject.transactions.out,
     );
     if (!sent) return null;
+    const { line } = await underItsNumberNow(client, ctx, b, subject, sent);
     image = {
       revision: sent.revision,
       line: {
-        ...sent.line,
-        fromLocationId: sent.line.toLocationId,
-        toLocationId: sent.line.fromLocationId,
+        ...line,
+        fromLocationId: line.toLocationId,
+        toLocationId: line.fromLocationId,
       },
     };
   }
   return {
-    ...image,
+    revision: image.revision,
+    line: image.line,
     digest: createHash('sha256')
       .update(
         canonicalize({

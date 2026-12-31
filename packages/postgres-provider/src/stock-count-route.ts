@@ -2,7 +2,10 @@ import { stockInBooks } from './record-merge-carry.js';
 import { randomUUID } from 'node:crypto';
 
 import { recordCreations } from './record-creation-occurrences.js';
-import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '@north-star/compiler';
 import type { PoolClient } from 'pg';
 import type { ImmutableJsonValue } from '@north-star/runtime/request-runtime-view';
 
@@ -23,6 +26,7 @@ import {
   type StockMoves,
 } from './moved-since-count.js';
 import { loadInventoryPostingConfiguration } from './migrations.js';
+import { itemFollowed } from './item-followed.js';
 import { keptAfterArchive } from './kept-records.js';
 import {
   assertNoActiveDependents,
@@ -515,7 +519,12 @@ export async function executeStockCountChange(
               ? await deriveReversalLines(client, binding, request, count)
               : await reviewCountedLines(
                   client,
-                  binding,
+                  {
+                    ...binding,
+                    storage: context.projection(
+                      PROJECTION_FAMILY_IDS.storageTarget,
+                    ).payload as StorageTargetPayloadV1,
+                  },
                   request,
                   count,
                   now,
@@ -852,7 +861,7 @@ async function startCount(
 
 async function reviewCountedLines(
   client: PoolClient,
-  binding: StockCountBinding,
+  binding: StockCountBinding & { readonly storage: StorageTargetPayloadV1 },
   request: RegisteredCapabilityOperationExecutionRequest,
   count: HydratedStockCount,
   now: string,
@@ -954,8 +963,19 @@ async function reviewCountedLines(
       .filter((row) => row.trackingNumber !== null)
       .map((row) => String(row.itemId).toLowerCase()),
   );
+  // PARTS-2: by the answer of today, never by numbers of a time that is over.
+  const followed = await itemFollowed(
+    client,
+    binding.storage,
+    count.legalEntityId,
+    count.lines.map((line) => line.itemId),
+  );
+  const asksNumber = (itemId: string) => {
+    const { mode, since } = followed(itemId);
+    return mode !== 'none' && (since !== null || numbered.has(itemId));
+  };
   for (const line of count.lines) {
-    if (line.trackingNumber === null && numbered.has(line.itemId))
+    if (line.trackingNumber === null && asksNumber(line.itemId))
       throw new InventoryPostingError(
         'INVENTORY_TRACKING_NUMBER_REQUIRED',
         `line ${line.lineNumber} counts a product followed by lot or serial number; count each number on a line of its own`,

@@ -2,6 +2,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { STOCK_TRACKING_SETTING } from '../../canonical-model/src/stock-tracking.js';
 import {
+  followedByCompanies,
   followedWord,
   FOLLOWED_QUESTION,
   trackingBox,
@@ -221,7 +222,15 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
                 if (open.rows[0]?.enabled !== true)
                   return ITEM_TRACKING_SWITCH_OFF_REFUSAL;
               }
-              if (write.prior === null || usedSql === null) return null;
+              if (write.prior === null) return null;
+              // PARTS-2: it began or ended on a day somewhere, by the owner's yes.
+              if (
+                (
+                  await followedByCompanies(client, storage, [write.recordId])
+                ).some(({ firstDay }) => firstDay !== null)
+              )
+                return ITEM_TRACKING_FIXED_REFUSAL;
+              if (usedSql === null) return null;
               await client.query(
                 `SELECT 1 FROM north_star_module.${quoted(item.physicalTableName)}
                     WHERE tenant_id = north_star_internal.trusted_tenant_id()

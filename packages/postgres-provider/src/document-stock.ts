@@ -440,11 +440,10 @@ async function underItsNumber<
         'these goods moved before their item was followed by lot or serial number, and no number was given for them',
         { itemId: row.itemId },
       );
-    const { trackingNumber: _, ...rest } = row;
-    return {
-      ...rest,
-      ...(back.number !== null && { trackingNumber: back.number }),
-    } as T;
+    const read = { ...row };
+    if (back.number === null) delete read.trackingNumber;
+    else read.trackingNumber = back.number;
+    return read;
   });
 }
 /** Read the entire live child set. A missing target must leave a row to refuse. */

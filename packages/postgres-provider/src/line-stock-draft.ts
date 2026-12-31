@@ -32,6 +32,7 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { BATCH_NOT_KNOWN } from '../../canonical-model/src/stock-numbers.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   LINE_STOCK_DELIVERED_WITH,
@@ -89,12 +90,7 @@ import {
 } from './record-creation-occurrences.js';
 import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import {
-  BATCH_NOT_KNOWN,
-  itemFollowed,
-  linesMoved,
-  recordedBefore,
-} from './item-followed.js';
+import { itemFollowed, linesMoved, recordedBefore } from './item-followed.js';
 import {
   freeOnShelves,
   heldForLines,
@@ -1219,10 +1215,11 @@ async function returnedLines(
         company,
         changed.map((row) => row.id),
       )
-    : new Map<string, string>();
+    : new Map<string, never>();
   /** The company began or ended to follow it since it left. */
   const across = (row: (typeof lines)[number]) =>
-    recordedBefore(moved.get(row.id) ?? '', followed(row.item).since);
+    moved.has(row.id) &&
+    recordedBefore(moved.get(row.id)!.at, followed(row.item).since);
   const comesAs = (row: (typeof lines)[number], given: string | null) => {
     const { mode } = followed(row.item);
     if (mode === 'none')

@@ -1503,6 +1503,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The currency of the cost is not known. Use its three capital letters, for example CAD.',
   INVENTORY_DOCUMENT_REVIEW_CHANGED:
     'The document changed after you looked at it. Look at it again, then confirm.',
+  INVENTORY_FOLLOWED_LATER:
+    'This company follows the item in another way since a later day. Date it that day or later.',
   INVENTORY_FORWARD_DATE_REFUSED:
     'That day has not come yet. Choose today or an earlier day.',
   INVENTORY_ITEM_INACTIVE:

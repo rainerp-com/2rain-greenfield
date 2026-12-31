@@ -38,11 +38,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
         AND x.reversal_of_movement_id IS NOT NULL) m ON m.source_line_id=g.line_id
 $$;
 -- When the goods of these lines moved first.
-CREATE FUNCTION north_star_internal.stock_lines_moved(c uuid,lines uuid[]) RETURNS TABLE(line uuid,recorded_at timestamptz)
+CREATE FUNCTION north_star_internal.stock_lines_moved(c uuid,lines uuid[]) RETURNS TABLE(line uuid,item uuid,recorded_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT m.source_line_id,min(m.recorded_at) FROM platform.inventory_movement_facts m
+  SELECT m.source_line_id,m.item_id,min(m.recorded_at) FROM platform.inventory_movement_facts m
     WHERE (m.tenant_id,m.environment_id,m.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
-      AND m.source_line_id=ANY(lines) AND m.reversal_of_movement_id IS NULL GROUP BY 1
+      AND m.source_line_id=ANY(lines) AND m.reversal_of_movement_id IS NULL GROUP BY 1,2
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_back_number_set(uuid,uuid,uuid,text),north_star_internal.stock_back_numbers(uuid,uuid),
   north_star_internal.stock_lines_moved(uuid,uuid[]) FROM PUBLIC;
@@ -52,8 +52,8 @@ GRANT EXECUTE ON FUNCTION north_star_internal.stock_back_number_set(uuid,uuid,uu
 -- THE CARRY-OVER. Until now the box "Tracking" of an item said how every company follows it, and 0244 which company
 -- may. In the go-live that makes following a part of an item (0498: `width` item, with an answer to 'stock.followed')
 -- each company of 0244 gets its row for each such part, and each item with something in that box its row in each of
--- these companies, from the beginning. These rows are the mark that 0498 calls `carried`: from then on the rows
--- answer and no longer the box. One transaction, in which no other press of the customer writes. 0244 keeps its rows:
+-- these companies, from the beginning. With them, in the same transaction, the mark of 0498 (`part_carried`): from then
+-- on the rows answer and no longer the box. In that transaction no other press of the customer writes. 0244 keeps its rows:
 -- who turned it on, when, and the sentence they signed.
 CREATE FUNCTION north_star_internal.stock_followed_parts() RETURNS TABLE(part text,answer text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -99,19 +99,22 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   RETURN many+done; END $$;
 CREATE FUNCTION north_star_internal.stock_followed_carried() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT EXISTS (SELECT FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.question)=
-    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),'stock.followed') AND r.from_day='-infinity')
+  SELECT EXISTS (SELECT FROM platform.part_carried r WHERE (r.tenant_id,r.environment_id,r.question)=
+    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),'stock.followed'))
 $$;
 -- In the transaction of every switch, behind the word of each part (0498, door 1). It takes nothing from its caller,
 -- and does its work once: with no such part, or when it is carried over already, it writes nothing.
 CREATE FUNCTION north_star_internal.stock_followed_carry() RETURNS integer
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ DECLARE many integer; BEGIN
   IF NOT EXISTS (SELECT FROM north_star_internal.stock_followed_parts()) OR north_star_internal.stock_followed_carried() THEN RETURN 0; END IF;
   -- A switch holds the live version alone already; nobody else may carry anything over without it.
   PERFORM FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=
     (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) FOR UPDATE;
   IF north_star_internal.stock_followed_carried() THEN RETURN 0; END IF;
-  RETURN north_star_internal.stock_followed_rows(NULL); END $$;
+  many:=north_star_internal.stock_followed_rows(NULL);
+  INSERT INTO platform.part_carried(tenant_id,environment_id,question,release_id) SELECT p.tenant_id,p.environment_id,'stock.followed',p.release_id
+    FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id());
+  RETURN many; END $$;
 
 -- 0244, asked of the rows as well: a company that began one of these parts at another door has them too. One that is
 -- ending them still lets go what lies there under its number.
@@ -177,6 +180,33 @@ DO $$ DECLARE said text; was text; becomes text; BEGIN
   IF length(said)-length(replace(said,was,''))<>length(was) THEN RAISE EXCEPTION 'PARTS-2: unit_place_now is not the text this change was written for'; END IF;
   EXECUTE replace(said,was,becomes); END $$;
 
+-- THE BOX TELLS IT. Lists, filters, reports, a company's own code and the assistant read "Tracking" as a box of the
+-- item, which all companies share. Whoever begins or ends says it there too, in the same transaction and behind the
+-- lock of the item's row: the strictest way in which a company follows it now, each piece before a batch. It is told
+-- and nothing asks it: every engine asks its own company (item_followed). The other doors leave the box as it was typed.
+CREATE FUNCTION north_star_internal.stock_followed_told() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET row_security=off AS $$
+DECLARE item jsonb; box jsonb; word text; BEGIN
+  SELECT v,k INTO item,box FROM jsonb_array_elements(platform.document_storage(NEW.tenant_id,NEW.environment_id)->'entities') v,jsonb_array_elements(v->'columns') k
+    WHERE v->>'entityId' LIKE '%:entity.item' AND k->>'canonicalFieldId' LIKE '%:field.item\_tracking' LIMIT 1;
+  IF box IS NULL THEN RETURN NULL; END IF;
+  SELECT CASE WHEN bool_or(n.answer='number') THEN 'unit' WHEN bool_or(n.answer='batch') THEN 'batch' ELSE 'none' END INTO word
+    FROM (SELECT DISTINCT ON (r.company_id) r.company_id,r.state,r.answer FROM platform.part_rows r
+      WHERE (r.tenant_id,r.environment_id,r.question,r.thing_id)=(NEW.tenant_id,NEW.environment_id,NEW.question,NEW.thing_id) ORDER BY r.company_id,r.change_no DESC) n WHERE n.state='begun';
+  EXECUTE format('UPDATE north_star_module.%1$I SET %2$I=$4 WHERE (tenant_id,environment_id,%3$I)=($1,$2,$3) AND %2$I IS DISTINCT FROM $4',
+    item->>'physicalTableName',box->>'physicalName',item#>>'{recordIdentity,column}')
+    USING NEW.tenant_id,NEW.environment_id,NEW.thing_id,replace(box->>'canonicalFieldId',':field.',':option.')||'_'||word;
+  RETURN NULL; END $$;
+CREATE TRIGGER followed_told AFTER INSERT ON platform.part_rows
+  FOR EACH ROW WHEN (NEW.question='stock.followed' AND NEW.door='owner') EXECUTE FUNCTION north_star_internal.stock_followed_told();
+-- Of these companies, those in which the person who asks has a role: what a page says of an item is said of them alone.
+CREATE FUNCTION north_star_internal.stock_companies_mine(companies uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT c FROM unnest(companies) c WHERE north_star_internal.stock_part_person(c) IS NOT NULL
+$$;
+
+REVOKE ALL ON FUNCTION north_star_internal.stock_followed_told(),north_star_internal.stock_companies_mine(uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.stock_companies_mine(uuid[]) TO north_star_module_runtime;
 REVOKE ALL ON FUNCTION north_star_internal.stock_followed_parts(),north_star_internal.stock_followed_rows(uuid),north_star_internal.stock_followed_carried(),
   north_star_internal.stock_followed_carry() FROM PUBLIC;
 -- The two logins that make a release live (0302).

@@ -41,6 +41,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
 } from './fulfillment.js';
+import { followedByCompanies } from './item-followed.js';
 import { readRecordLabels } from './record-labels.js';
 import {
   withTrustedRequestRead,
@@ -391,6 +392,15 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         pickList: rows.some(({ part }) => part === 'pickList'),
         items: new Set(rows.flatMap(({ item }) => (item ? [item] : []))),
       };
+    },
+    /** Whether a company of this person follows the item by lot, or did. */
+    byLot: async (view: RequestRuntimeView, itemId: string) => {
+      const storage = await storageOf(pool, view);
+      return (
+        await moduleRead(pool, view, (client) =>
+          followedByCompanies(client, storage, [itemId], true),
+        )
+      ).some(({ mode, firstDay }) => mode === 'batch' || firstDay !== null);
     },
     followedIn: async (
       view: RequestRuntimeView,

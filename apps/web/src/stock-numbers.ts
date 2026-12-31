@@ -56,6 +56,12 @@ export interface StockNumbersGateway {
       readonly asked?: readonly string[];
     },
   ) => Promise<StockNumbersAtPlace | 'withheld'>;
+  /** PARTS-2: of these lines of slips, those whose goods left before the company
+   * followed their item as it does now, and how it does: they need a number. */
+  readonly backAs?: (
+    view: never,
+    where: { readonly company: string; readonly lineIds: readonly string[] },
+  ) => Promise<ReadonlyMap<string, 'batch' | 'unit'>>;
   /** Of the numbers typed for an item that comes in, those there already. */
   readonly inStock?: (
     view: never,

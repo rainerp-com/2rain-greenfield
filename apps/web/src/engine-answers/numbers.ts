@@ -264,13 +264,6 @@ export function lotAnswers(
   ];
 }
 
-/** `batch` or `unit`; an item off the shelf has neither. */
-const followedBy = (values: Readonly<Record<string, unknown>>) =>
-  Object.entries(values).flatMap(([field, value]) =>
-    field.endsWith(':field.item_tracking')
-      ? (/:option\.item_tracking_(batch|unit)$/u.exec(String(value))?.[1] ?? [])
-      : [],
-  )[0];
 /** The lots on hand of the companies where this item has days; and what was
  * entered and allowed in every company that has days for some item, for an owner
  * in each: turned off, that stays to be read. */
@@ -296,9 +289,8 @@ async function lotsOf(
   const here = [
     ...new Set([
       ...on,
-      // Only what is followed by lot ever had a day, and that never changes once
-      // stock of it moved.
-      ...(past && followedBy(record.values) === 'batch'
+      // Only what is followed by lot, or was, ever had a day.
+      ...(past && (await dailyStock.byLot(view as never, record.recordId))
         ? [
             ...dating.map((one) => one.company),
             ...(shown.owner ? names.keys() : []),

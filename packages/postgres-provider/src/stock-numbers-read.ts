@@ -42,7 +42,9 @@ import {
 } from './held-stock.js';
 import {
   itemFollowed,
+  linesMoved,
   numbersKnown,
+  recordedBefore,
   type FollowedMode,
 } from './item-followed.js';
 import {
@@ -190,6 +192,8 @@ export function stockNumbersRead(
       onePageNumbers(pool, queries).onHand(...asked),
     onLines: (...asked: Parameters<PageNumbers['onLines']>) =>
       onePageNumbers(pool, queries).onLines(...asked),
+    backAs: (...asked: Parameters<PageNumbers['backAs']>) =>
+      onePageNumbers(pool, queries).backAs(...asked),
     inStock: (...asked: Parameters<PageNumbers['inStock']>) =>
       onePageNumbers(pool, queries).inStock(...asked),
     forPage: () => onePageNumbers(pool, queries),
@@ -369,6 +373,31 @@ function onePageNumbers(
           where.numbers.map((number) => ({ itemId: where.itemId, number })),
         ),
       );
+    },
+    /** PARTS-2: of these slip lines, those whose goods left before the company
+     * began to follow their item as it does now. */
+    async backAs(
+      view: RequestRuntimeView,
+      where: { readonly company: string; readonly lineIds: readonly string[] },
+    ): Promise<ReadonlyMap<string, 'batch' | 'unit'>> {
+      const storage = await storageOf(pool, view);
+      const found = new Map<string, 'batch' | 'unit'>();
+      if (!where.lineIds.length || !numbersKnown(storage)) return found;
+      return moduleRead(pool, view, async (client) => {
+        const moved = await linesMoved(client, where.company, where.lineIds);
+        const followed = await itemFollowed(
+          client,
+          storage,
+          where.company,
+          [...moved.values()].map(({ item }) => item),
+        );
+        for (const [line, { at, item }] of moved) {
+          const { mode, since } = followed(item);
+          if (mode !== 'none' && recordedBefore(at, since))
+            found.set(line, mode);
+        }
+        return found;
+      });
     },
     /** How the company follows each of these; no company, no answer. */
     async modes(
