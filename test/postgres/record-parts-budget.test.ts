@@ -15,7 +15,7 @@ import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { enginesInUse } from '../../packages/canonical-model/src/engines-in-use.js';
+import { AI_TRAIL_PROVIDER } from '../../packages/canonical-model/src/ai-trail-source.js';
 import {
   customizationTargets,
   layoutCommand,
@@ -110,12 +110,10 @@ test(
             ),
           };
           assert.ok(engines.sources.length >= 5, 'too few to be a proof');
-          const kept = new Set(
-            enginesInUse(design)!.sources.map(({ sourceId }) => sourceId),
-          );
-          const lists = engines.sources.filter(({ sourceId }) =>
-            kept.has(sourceId),
-          );
+          // What the assistant did and read: a part for every type there is.
+          const keptOfAll = ({ sourceId }: { readonly sourceId: string }) =>
+            sourceId.startsWith(`${AI_TRAIL_PROVIDER}:`);
+          const lists = engines.sources.filter(keptOfAll);
           assert.ok(lists.length > 0 && lists.length < engines.sources.length);
           const noMoreThan = (
             after: Awaited<ReturnType<typeof loaded>>,
@@ -140,9 +138,7 @@ test(
               label: 'Everything',
               entries: placed({
                 ...engines,
-                sources: engines.sources.filter(
-                  ({ sourceId }) => !kept.has(sourceId),
-                ),
+                sources: engines.sources.filter((one) => !keptOfAll(one)),
               }),
             },
           });
@@ -166,6 +162,8 @@ test(
           );
           const withLists = await loaded();
           assert.match(withLists.html, /<h2>Kept of everything<\/h2>/u);
+          for (const { sourceId } of lists)
+            assert.ok(sourcesOn(withLists.html).includes(sourceId), sourceId);
           noMoreThan(withLists, {
             transactions: 8 * lists.length,
             statements: 120 * lists.length,

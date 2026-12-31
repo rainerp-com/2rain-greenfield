@@ -300,6 +300,7 @@ import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
   withManyReads,
+  withoutPageSnapshot,
   withoutReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -1116,6 +1117,13 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // An AI employee and work with nobody present are asked live at every read.
+    together: (view, rights) => {
+      const context = trustedContextForRequestRuntimeView(view);
+      return agentDelegationOf(context) || standingAuthorityOf(context)
+        ? rights()
+        : withManyReads(runtimePool, rights);
+    },
     // Built below; a page asks only once all of this stands.
     acts: (kind) => engines.of(kind),
     beside: {
@@ -1869,7 +1877,8 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['authorizeOwnOrWholeType']>
   ): ReturnType<SemanticQueryGateway['authorizeOwnOrWholeType']> {
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
+    // The rights of one source are asked together (`withManyReads`).
+    return withoutPageSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
   }
 
   override async invokeOpenItemDetail(

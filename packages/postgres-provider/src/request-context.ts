@@ -623,11 +623,29 @@ export async function withManyReads<T>(
   )
     return work();
   try {
-    return await withReadSnapshot(pool, work, { retry: false });
+    return await withReadSnapshot(
+      pool,
+      () => {
+        manyReads.add(currentReadSnapshot(pool)!);
+        return work();
+      },
+      { retry: false },
+    );
   } catch (error) {
     if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;
     return work();
   }
+}
+/** The snapshots `withManyReads` opened: of an invocation, never of a page. */
+const manyReads = new WeakSet<ReadSnapshot>();
+
+/** `withoutReadSnapshot`, for a read that `withManyReads` may hold with the
+ * others: it leaves the snapshot of a page and stays in one of those. */
+export function withoutPageSnapshot<T>(work: () => Promise<T>): Promise<T> {
+  const snapshot = heldSnapshots.getStore();
+  return snapshot && manyReads.has(snapshot)
+    ? work()
+    : withoutReadSnapshot(work);
 }
 
 /**

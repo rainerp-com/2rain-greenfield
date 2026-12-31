@@ -38,10 +38,6 @@ import {
   type SharedListTotal,
 } from '../../runtime/src/list-behavior/index.js';
 import {
-  agentDelegationOf,
-  standingAuthorityOf,
-} from '../../runtime/src/request-context.js';
-import {
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
   type RequestRuntimeView,
@@ -83,7 +79,6 @@ import {
   readsAreLent,
   withTrustedRequestCheck,
   withTrustedRequestTransaction,
-  withManyReads,
   withoutReadSnapshot,
 } from './request-context.js';
 
@@ -182,6 +177,12 @@ export function createSourceListReader(options: {
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
   readonly mayDo?: RestsAsker['mayDo'];
+  /** Asks the rights of one source in one read, all of them again where one of
+   * them changed meanwhile. */
+  readonly together?: <T>(
+    view: RequestRuntimeView,
+    rights: () => Promise<T>,
+  ) => Promise<T>;
   /** By a source that says `untold` or `elsewhere`: how many there are of each
    * for this person beside the rows of these parts in the company. */
   readonly beside?: Readonly<
@@ -294,18 +295,13 @@ export function createSourceListReader(options: {
     const { sourceId } = source;
     const rights = () => rightsOf(view, source, company, remaining);
     // A source may have a part for every type there is: its questions are asked
-    // together, on one connection, and once more if a right changed meanwhile.
-    // Whether somebody may do an act is asked live, each time by itself, and so
-    // is everything an AI employee or work with nobody present asks.
-    const context = trustedContextForRequestRuntimeView(view);
-    const alone =
-      Boolean(agentDelegationOf(context) ?? standingAuthorityOf(context)) ||
-      [...source.parts, ...source.columns].some(
-        ({ rests }) => rests?.operationIds?.length,
-      );
-    const { own, hidden, partIds, asked } = await (alone
+    // together. Whether somebody may do an act is asked live, each by itself.
+    const acting = [...source.parts, ...source.columns].some(
+      ({ rests }) => rests?.operationIds?.length,
+    );
+    const { own, hidden, partIds, asked } = await (acting || !options.together
       ? rights()
-      : withManyReads(pool, rights));
+      : options.together(view, rights));
     const beside = () =>
       options.beside?.[sourceId]?.(view, company, partIds) ??
       Promise.resolve({ untold: 0, elsewhere: 0 });
