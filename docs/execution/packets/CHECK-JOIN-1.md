@@ -40,3 +40,9 @@ Not one type differs from KIND-1. Against SAY-1 one turned into a fault, "Sized 
 - Unit: 410 in the 13 files of the check, `config-statements` among them: all pass.
 - `test/architecture` without `record-claim-fidelity` and `test-lock-observability`: 554 of 558. The four reds are "matrix ..." and want a real Docker, as in the records before.
 - **Not run:** the full suite, any other PostgreSQL file.
+
+## Part 2, 0: the ledger (`packet/SAY-LEDGER` at 89499fa120)
+- The twelve lines of `open` in `config-blocks-goods.ts` that won over its journal are out. Not one type of the twelve designs changes its answer by this merge.
+- **Its list of guards stayed green, and that was wrong.** Batch 304 let "Set books start" raise what another function answers (`ledger_start_held`), and the list saw three refusals no more, without a word. It reads such an answer now, and a new one in it is red. No guard and no other code is new on what the acts of the books reach; the first day also counts an old paper that was brought in, and the statement says so (READ, not pressed).
+- One test planted a button in a shape that no design has; it has the true one now, and a button that was taken off counts as none.
+- **Pressed on PostgreSQL with batch 304:** `config-ledger.proof` 9 of 9 and `config-books.proof` 6 of 6, 20 ways of the check among them, none refused. Unit: 440 in 15 files, all pass.

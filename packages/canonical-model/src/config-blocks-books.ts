@@ -160,7 +160,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
       ],
       [
         'ledger.booksStartLocked',
-        'nothing but openings that were taken back may stand in the books',
+        'nothing but openings that were taken back may stand in the books, nor an old paper that was brought in',
         'Leave the day as it is, and correct what is booked.',
       ],
       [

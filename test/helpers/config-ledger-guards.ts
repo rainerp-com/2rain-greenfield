@@ -50,6 +50,19 @@ export function reachFrom(
       seen.add(one);
       for (const [raised] of body.matchAll(/RAISE\s+EXCEPTION[^;]*;/giu))
         for (const [, code] of raised.matchAll(CODE)) codes.set(code!, one);
+      // CHECK-JOIN-1: it raises what another function answers (`ledger_start_held`
+      // since batch 304): then each code in that answer is a refusal of this one.
+      for (const [, held] of body.matchAll(
+        /RAISE\s+EXCEPTION\s+'%'\s*,\s*(\w+)\s*;/giu,
+      ))
+        for (const [, asked] of body.matchAll(
+          new RegExp(
+            `\\b${held!}\\s*:=\\s*(?:north_star_internal|platform)\\.(\\w+)\\s*\\(`,
+            'gu',
+          ),
+        ))
+          for (const [, code] of (bodies.get(asked!) ?? '').matchAll(CODE))
+            codes.set(code!, asked!);
       for (const [, called] of body.matchAll(
         /(?:north_star_internal|platform)\.(\w+)\s*\(/gu,
       ))

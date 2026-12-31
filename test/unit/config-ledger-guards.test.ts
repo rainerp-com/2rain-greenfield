@@ -152,6 +152,23 @@ test('red: a new guard on one of these tables, and a new refusal in an old one',
   ]);
 });
 
+test('red: a new refusal that a function only answers, and another one raises', () => {
+  // Since batch 304 “Set books start” raises what `ledger_start_held` answers.
+  const id = 'northstar.app:operation.bookkeeping_books_start_set';
+  const held = db.routines.find(({ name }) => name === 'ledger_start_held')!;
+  assert.ok(reachFrom(db, LOOKS[id]!.runs).codes.has('ledger.booksStartUsed'));
+  const more = {
+    ...db,
+    routines: [
+      ...db.routines,
+      { ...held, definition: `BEGIN RETURN 'ledger.lampLit'; END` },
+    ],
+  };
+  assert.deepEqual(gapsOf(more, LOOKS[id]!, acts.get(id)!), [
+    'ledger.lampLit (ledger_start_held) is told by nobody',
+  ]);
+});
+
 test('red: a statement that is taken out again, and an account nobody asked about', () => {
   const without = (id: string, code: string) => {
     const said = acts.get(id)!;
