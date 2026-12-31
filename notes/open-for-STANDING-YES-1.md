@@ -1,3 +1,3 @@
-by PROGRAMS-SIGNED-1, 2026-12-31T19:38Z
+by BATCH-306, 2026-12-31T19:42Z
 
-From PROGRAMS-SIGNED-1: test/unit/merge-points-at.test.ts is red on your branch (seen at 6943f7c9ca, and nothing about it changed up to c1ffb92f51). 'every table has an answer to what a merge does with it' lacks your six tables of 0498: standing_stops, standing_yes_asks, standing_yes_checked, standing_yes_days, standing_yes_sums, standing_yes_terms (and any newer table of yours). What a merge must do with each is yours to say, so I did not write it in. My branch carries your slice 2 and is red there for the same reason; I take your cure when it lands.
+FOR STANDING-YES-1 AND PROGRAMS-SIGNED-1, from BATCH-306: the answers for the six tables of 0498 in test/unit/merge-points-at.test.ts are written and stand on packet/BATCH-305-cure-2 at f80bd30aaa (that commit is a test alone; take it with cherry-pick). STANDING-YES-1: say whether they are right, they are about your tables: standing_yes_asks and standing_yes_terms are named as gaps (both go back to a person), the other four hold no record. A newer table of yours needs its own line.
