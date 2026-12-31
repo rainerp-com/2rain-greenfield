@@ -8,7 +8,7 @@
 import { readLotDays } from '../../canonical-model/src/lot-days-list.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
-import type { lotExpiryScreens } from './lot-expiry-screens.js';
+import { ONLY_BY_LOT, type lotExpiryScreens } from './lot-expiry-screens.js';
 import { readRecordLabels } from './record-labels.js';
 import type {
   StepAnswers,
@@ -237,7 +237,7 @@ export function lotEngine(
           kind: 'follows',
           sentences: [
             `Lot ${lot!.lot} expired on ${lot!.expires!}. Your yes lets ${answers.quantity!}${page!.item?.unit ? ` ${page!.item.unit}` : ''} of it go out all the same.`,
-            'It is for one paper that you confirm yourself within a day, and stays on the page of the lots with your name and the reason.',
+            'It is for one paper that you confirm yourself within a day, and stays on the page of the item with your name and the reason.',
             'Nothing is taken from stock now.',
           ],
         },
@@ -306,6 +306,7 @@ type Setup = Pick<
   ReturnType<typeof lotExpiryScreens>,
   | 'companies'
   | 'mayDate'
+  | 'modeOf'
   | 'of'
   | 'page'
   | 'parts'
@@ -365,19 +366,28 @@ export function lotSetupEngines(options: {
         const now = company
           ? (await lots.parts(view, company.id)).items.has(itemId)
           : false;
-        if (!filled || !company)
+        // Said before anything is asked: with days on it already it may go off.
+        if (company && !now && (await lots.modeOf(view, itemId)) !== 'batch')
+          return { kind: 'refused', reason: 'said', sentence: ONLY_BY_LOT };
+        const unsaid = answers.on !== 'yes' && answers.on !== 'no';
+        if (!filled || !company || unsaid)
           return {
             kind: 'ask',
             parts: [],
             starts: {
-              ...(company && { company: company.id }),
-              on: now ? 'yes' : 'no',
+              ...(company && { company: company.id, on: now ? 'yes' : 'no' }),
             },
             choices: { company: companies },
             hints: [
               'Only an item followed by lot can have expiry dates. A lot is good to the end of its day.',
             ],
-            problem: filled ? 'Say in which company.' : null,
+            // What it is now is known when the company is.
+            later: company ? [] : ['on'],
+            problem: !filled
+              ? null
+              : company
+                ? 'Say whether its lots have an expiry date.'
+                : 'Say in which company.',
           };
         const on = answers.on === 'yes';
         if (on === now)

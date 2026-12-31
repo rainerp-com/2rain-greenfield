@@ -13,6 +13,7 @@ import {
 import { lotAnswers } from '../../apps/web/src/engine-answers/numbers.js';
 import { renderArrivingLots } from '../../apps/web/src/surface-composition.js';
 import { readLotDays } from '../../packages/canonical-model/src/lot-days-list.js';
+import { lotSetupEngines } from '../../packages/postgres-provider/src/lot-expiry-action.js';
 import { lotValue } from '../../packages/postgres-provider/src/item-worth.js';
 
 const problem = (text: string) => {
@@ -140,6 +141,7 @@ test('HAND-SCREENS-1 lots: each company by name, what an expired lot needs, and 
     [
       {
         company: 'a',
+        on: true,
         zone,
         page: page(false, [
           lot('X', { expired: true }),
@@ -174,8 +176,13 @@ test('HAND-SCREENS-1 lots: each company by name, what an expired lot needs, and 
 
   const two = lotAnswers(
     [
-      { company: 'a', zone, page: page(true, [lot('X', { expired: true })]) },
-      { company: 'b', zone, page: 'withheld' },
+      {
+        company: 'a',
+        on: true,
+        zone,
+        page: page(true, [lot('X', { expired: true })]),
+      },
+      { company: 'b', on: true, zone, page: 'withheld' },
     ],
     names,
   );
@@ -185,7 +192,92 @@ test('HAND-SCREENS-1 lots: each company by name, what an expired lot needs, and 
     /You may not see the stock movements of South, .*North: This company does not let an expired lot go out/u,
   );
   // Only what may not be seen: never "no lot is on hand".
-  const hidden = lotAnswers([{ company: 'b', zone, page: 'withheld' }], names);
-  assert.equal(hidden.length, 1);
+  const hidden = lotAnswers(
+    [{ company: 'b', on: true, zone, page: 'withheld' }],
+    names,
+  );
   assert.doesNotMatch(hidden[0]!.say.join(' '), /No lot|end of its day/u);
+  // Nor "nothing was allowed", where somebody shows that part alone.
+  assert.deepEqual(
+    hidden.slice(1).map(({ state }) => state),
+    ['withheld', 'withheld'],
+  );
+  // Beside a hidden company, an empty one speaks for itself alone.
+  const [beside] = lotAnswers(
+    [
+      { company: 'a', on: true, zone, page: page(true, []) },
+      { company: 'b', on: true, zone, page: 'withheld' },
+    ],
+    names,
+  );
+  assert.match(
+    beside!.say.join(' '),
+    /No lot of this item is on hand in North\./u,
+  );
+  // Turned off since: what was entered stays to be read, and no lot is listed.
+  const off = lotAnswers(
+    [
+      { company: 'a', on: false, zone, page: page(false, []) },
+      {
+        company: 'b',
+        on: false,
+        zone,
+        page: { ...page(false, []), item: null },
+      },
+    ],
+    names,
+  );
+  assert.deepEqual(
+    off.map(({ source }) => source),
+    ['northstar.numbers:source.lot_days'],
+  );
+  assert.doesNotMatch(JSON.stringify(off), /North/u);
+});
+
+test('HAND-SCREENS-2 dates of an item: what it is now is known with the company, and an empty answer is no "no"', async () => {
+  const engine = (mode: string, on: readonly string[] = []) =>
+    lotSetupEngines({
+      lots: {
+        shown: () => Promise.resolve({ lotExpiry: true, owner: true }),
+        of: () => ({ mayChange: () => Promise.resolve(true) }),
+        companies: () =>
+          Promise.resolve([
+            { id: 'a', label: 'North' },
+            { id: 'b', label: 'South' },
+          ]),
+        modeOf: () => Promise.resolve(mode),
+        parts: (_view: unknown, company: string) =>
+          Promise.resolve({
+            items: new Set(on.includes(company) ? ['i'] : []),
+          }),
+      } as never,
+      queryGateway: {} as never,
+    }).find(({ kind }) => kind === 'datesForLots')!;
+  const read = (
+    mode: string,
+    answers: Record<string, string>,
+    filled = true,
+    on: readonly string[] = [],
+  ) =>
+    engine(mode, on).read(
+      {} as never,
+      { entityId: 'x:entity.item', recordId: 'i', company: null } as never,
+      answers,
+      { filled } as never,
+    );
+  const first = await read('batch', {}, false);
+  assert.ok(first.kind === 'ask');
+  assert.deepEqual(first.later, ['on']);
+  const chosen = await read('batch', { company: 'b' }, false, ['b']);
+  assert.ok(chosen.kind === 'ask');
+  assert.deepEqual([chosen.later, chosen.starts.on], [[], 'yes']);
+  const empty = await read('batch', { company: 'b', on: '' }, true, [
+    'b',
+  ]).catch(() => ({ kind: 'went on' as const }));
+  assert.ok(empty.kind === 'ask');
+  assert.equal(empty.problem, 'Say whether its lots have an expiry date.');
+  // Before any question, and not after a yes.
+  const serial = await read('unit', { company: 'a' }, false);
+  assert.ok(serial.kind === 'refused' && serial.reason === 'said');
+  assert.match(serial.sentence ?? '', /^Only an item followed by lot/u);
 });

@@ -126,17 +126,29 @@ export function numberMovesAnswer(
 }
 
 type LotsPage = LotExpiryView;
+const MAY_NOT_SEE = (company: string) =>
+  `You may not see the stock movements of ${company}, so its lots are not shown to you.`;
 const NOBODY = 'A person without a name here';
-/** SHOP-STOCK-1: the lots of one item in each company that gives them a day. */
+/** SHOP-STOCK-1: the lots of one item in each company that gives them a day, and
+ * what was entered and allowed there, also where that was turned off since. */
 export function lotAnswers(
-  pages: readonly {
+  every: readonly {
     readonly company: string;
     readonly zone: string | null;
+    /** Its lots have a day there now. */
+    readonly on: boolean;
     readonly page: LotsPage | 'withheld';
   }[],
   /** The companies by name; one alone is not named. */
   companies: ReadonlyMap<string, string>,
 ): readonly RecordPartAnswer[] {
+  const pages = every.filter(
+    ({ on, page }) =>
+      on ||
+      page === 'withheld' ||
+      page.item?.dates.length ||
+      page.item?.yeses.length,
+  );
   const several = pages.length > 1;
   const called = (id: string) => companies.get(id) ?? 'a company';
   const of = (id: string) => (several ? called(id) : null);
@@ -147,7 +159,30 @@ export function lotAnswers(
   const told = pages.flatMap((one) =>
     one.page === 'withheld' ? [] : [{ ...one, page: one.page }],
   );
-  const lots = told.flatMap(({ company, page }) =>
+  const now = told.filter(({ on }) => on);
+  const hidden = pages.filter(({ page }) => page === 'withheld');
+  /** What was written down: where some of it is hidden, that is said, whether
+   * there is something or not. */
+  const written = (
+    source: string,
+    columns: typeof LOT_DAYS_COLUMNS,
+    rows: RecordPartAnswer['rows'],
+    folded?: string,
+  ): readonly RecordPartAnswer[] =>
+    rows.length
+      ? [
+          {
+            source,
+            columns: named(columns),
+            ...(folded && { folded }),
+            rows,
+            say: hidden.map(({ company }) => MAY_NOT_SEE(called(company))),
+          },
+        ]
+      : hidden.length
+        ? [notTold(source, 'withheld')]
+        : [];
+  const lots = now.flatMap(({ company, page }) =>
     [...Map.groupBy(page.lots, ({ lot }) => lot)].map(([lot, rows]) =>
       row(LOTS_COLUMNS, `${company}/${lot}`, [
         of(company),
@@ -160,7 +195,7 @@ export function lotAnswers(
       ]),
     ),
   );
-  const expired = told.filter(({ page }) =>
+  const expired = now.filter(({ page }) =>
     page.lots.some((lot) => lot.expired),
   );
   const allowed = told.flatMap(({ company, zone, page }) =>
@@ -189,86 +224,83 @@ export function lotAnswers(
       ]),
     ),
   );
+  const here = pages.filter(({ on }) => on);
+  const none = now.filter(({ page }) => !page.lots.length);
   return [
-    {
-      source: LOTS_SOURCE,
-      columns: named(LOTS_COLUMNS),
-      rows: lots,
-      say: [
-        ...pages.flatMap(({ company, page }) =>
-          page === 'withheld'
-            ? [
-                `You may not see the stock movements of ${called(company)}, so its lots are not shown to you.`,
-              ]
-            : [],
-        ),
-        ...(told.length && !lots.length
-          ? ['No lot of this item is on hand.']
-          : []),
-        ...(told.length ? ['A lot is good to the end of its day.'] : []),
-        ...expired.map(
-          ({ company, page }) =>
-            `${several ? `${called(company)}: ` : ''}${
-              page.rule.refuse
-                ? 'This company does not let an expired lot go out.'
-                : 'An expired lot is not shipped or taken without a yes, for one shipment or slip of the same person within a day.'
-            }`,
-        ),
-      ],
-    },
-    ...(allowed.length
+    ...(here.length
       ? [
           {
-            source: EXPIRED_ALLOWED_SOURCE,
-            columns: named(EXPIRED_ALLOWED_COLUMNS),
-            rows: allowed,
-            say: [],
+            source: LOTS_SOURCE,
+            columns: named(LOTS_COLUMNS),
+            rows: lots,
+            say: [
+              ...here.flatMap(({ company, page }) =>
+                page === 'withheld' ? [MAY_NOT_SEE(called(company))] : [],
+              ),
+              ...none.map(
+                ({ company }) =>
+                  `No lot of this item is on hand${several ? ` in ${called(company)}` : ''}.`,
+              ),
+              ...(now.length ? ['A lot is good to the end of its day.'] : []),
+              ...expired.map(
+                ({ company, page }) =>
+                  `${several ? `${called(company)}: ` : ''}${
+                    page.rule.refuse
+                      ? 'This company does not let an expired lot go out.'
+                      : 'An expired lot is not shipped or taken without a yes, for one shipment or slip of the same person within a day.'
+                  }`,
+              ),
+            ],
           },
         ]
       : []),
-    ...(days.length
-      ? [
-          {
-            source: LOT_DAYS_SOURCE,
-            columns: named(LOT_DAYS_COLUMNS),
-            folded: `Show ${days.length === 1 ? '1 entry' : `${String(days.length)} entries`}`,
-            rows: days,
-            say: [],
-          },
-        ]
-      : []),
+    ...written(EXPIRED_ALLOWED_SOURCE, EXPIRED_ALLOWED_COLUMNS, allowed),
+    ...written(
+      LOT_DAYS_SOURCE,
+      LOT_DAYS_COLUMNS,
+      days,
+      `Show ${days.length === 1 ? '1 entry' : `${String(days.length)} entries`}`,
+    ),
   ];
 }
 
-/** Only in the companies whose lots of this item have a day. */
+/** The lots on hand of the companies where this item has days; and what was
+ * entered and allowed in every company that has days for some item, for an owner
+ * in each: turned off, that stays to be read. */
 async function lotsOf(
   at: EngineRecordAt,
+  wants: (...sources: string[]) => boolean,
 ): Promise<readonly RecordPartAnswer[]> {
   const { view, record, company, page } = at;
   const { dailyStock, pressTold } = composed(at);
   const shown = await dailyStock?.shown(view as never);
   if (!dailyStock || !shown?.lotExpiry) return [];
-  const here = [
-    ...new Set(
-      shown.added.flatMap((one) =>
-        one.part === 'lotExpiry' &&
-        one.item === record.recordId &&
-        (!company || one.company === company)
-          ? [one.company]
-          : [],
-      ),
-    ),
-  ];
-  if (!here.length) return [];
+  const dating = shown.added.filter(({ part }) => part === 'lotExpiry');
+  const on = new Set(
+    dating.flatMap((one) => (one.item === record.recordId ? one.company : [])),
+  );
+  if (!on.size && !shown.owner && !dating.length) return [];
   const names = new Map(
     (await page.companies()).map(
       ({ companyId, label }) => [companyId, label] as const,
     ),
   );
+  const here = [
+    ...new Set([
+      ...on,
+      ...(wants(EXPIRED_ALLOWED_SOURCE, LOT_DAYS_SOURCE)
+        ? [
+            ...dating.map((one) => one.company),
+            ...(shown.owner ? names.keys() : []),
+          ]
+        : []),
+    ]),
+  ].filter((one) => !company || one === company);
   return lotAnswers(
     await Promise.all(
       here.map(async (one) => ({
         company: one,
+        on: on.has(one),
         zone: (await pressTold?.zoneOf(view, one)) ?? null,
         page: await dailyStock.page(view as never, one, {
           itemId: record.recordId,
@@ -420,7 +452,11 @@ registerEngineSourceReader({
         notesOf(at, wants),
         // A serial number has no date; an item off the shelf still has its history.
         STOCK_PART.thing.is(at.record.entityId) && wants(...LOT_SOURCES)
-          ? lotsOf(at).catch(() => [notTold(LOTS_SOURCE, 'unread')])
+          ? lotsOf(at, wants).catch(() =>
+              LOT_SOURCES.filter((one) => wants(one)).map((one) =>
+                notTold(one, 'unread'),
+              ),
+            )
           : [],
       ])
     ).flat();

@@ -424,6 +424,20 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               (await boxes('3')).map(([lot]) => lot),
               ['X', 'Y', 'Z'],
             );
+            // Who entered a day and who let an expired lot go stays to be read.
+            const off = (await open(at(flour))).html;
+            assert.doesNotMatch(
+              off,
+              /data-known="northstar\.numbers:source\.lots"/u,
+            );
+            assert.match(
+              off,
+              /data-known="northstar\.numbers:source\.lot_days"/u,
+            );
+            assert.match(
+              off,
+              /data-known="northstar\.numbers:source\.expired_allowed"/u,
+            );
             assert.equal((await setup.turn(flour, true)).given, true);
             assert.deepEqual(
               (await boxes('3')).map(([lot]) => lot),

@@ -145,6 +145,8 @@ export interface ArrivingLot {
   readonly lot: string;
   readonly expires: string | null;
 }
+export const ONLY_BY_LOT =
+  'Only an item followed by lot can have expiry dates. Nothing was changed. Choose Tracking: By batch on the item before its first stock movement.';
 export interface LotExpiryPage {
   /** The day it is in this business; null where no item was asked. */
   readonly today: string | null;
@@ -390,6 +392,8 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         items: new Set(rows.flatMap(({ item }) => (item ? [item] : []))),
       };
     },
+    modeOf: async (view: RequestRuntimeView, itemId: string) =>
+      (await numbers.modes(view, [itemId])).get(itemId),
     async setPart(
       view: RequestRuntimeView,
       change: {
@@ -405,7 +409,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         (await numbers.modes(view, [change.itemId])).get(change.itemId) !==
           'batch'
       )
-        return 'Only an item followed by lot can have expiry dates. Nothing was changed. Choose Tracking: By batch on the item before its first stock movement.';
+        return ONLY_BY_LOT;
       return write(view, 'SELECT platform.stock_part_set($1,$2,$3,$4)', [
         change.company,
         change.part,

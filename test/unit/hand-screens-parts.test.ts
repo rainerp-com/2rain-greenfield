@@ -13,6 +13,7 @@ import { numberMovesAnswer } from '../../apps/web/src/engine-answers/numbers.js'
 import { payRatesAnswer } from '../../apps/web/src/engine-answers/time.js';
 import {
   DEFAULT_RECORD_PARTS,
+  EXPIRED_ALLOWED_SOURCE,
   HOW_FOLLOWED_SOURCE,
   KEPT_ON_HOLD_SOURCE,
   LOTS_SOURCE,
@@ -263,6 +264,81 @@ test('which records take from stock is told to an owner alone, in the words of t
   // Not to be read just now is not "none".
   const [failed] = await told(true, () => Promise.reject(new Error('gone')));
   assert.equal(failed!.state, 'unread');
+});
+
+test('what let an expired lot go is told where it stands alone: hidden, unread, or turned off since', async () => {
+  const told = async (
+    page: () => Promise<unknown>,
+    { owner = true, on = true } = {},
+  ) =>
+    (
+      await answersOfRecord(
+        {
+          view: {},
+          company: null,
+          companies: [HOME, YARD],
+          working: null,
+          placed: new Set(),
+          beside: {},
+          names: {},
+          record: { entityId: 'reed:entity.item', recordId: 'one', values: {} },
+          query: new URLSearchParams(),
+          engines: {
+            dailyStock: {
+              shown: () =>
+                Promise.resolve({
+                  lotExpiry: true,
+                  owner,
+                  added: on
+                    ? [{ part: 'lotExpiry', item: 'one', company: HOME }]
+                    : [],
+                }),
+              page,
+            },
+          },
+          page: {
+            companies: () =>
+              Promise.resolve([
+                { companyId: HOME, label: 'Home' },
+                { companyId: YARD, label: 'Yard' },
+              ]),
+          },
+        } as never,
+        new Set([EXPIRED_ALLOWED_SOURCE]),
+      )
+    ).map(({ source, state, rows }) => [source, state, rows.length]);
+  const allowed = () =>
+    Promise.resolve({
+      rule: { refuse: false },
+      lots: [],
+      item: {
+        dates: [],
+        yeses: [
+          {
+            lot: 'X',
+            expires: '2031-01-31',
+            quantity: '5',
+            reason: 'Tested',
+            by: null,
+            at: '2031-02-01T12:00:00Z',
+            taken: null,
+            takenOn: null,
+          },
+        ],
+      },
+    });
+  assert.deepEqual(await told(() => Promise.resolve('withheld')), [
+    [EXPIRED_ALLOWED_SOURCE, 'withheld', 0],
+  ]);
+  assert.deepEqual(await told(() => Promise.reject(new Error('gone'))), [
+    [EXPIRED_ALLOWED_SOURCE, 'unread', 0],
+  ]);
+  // Off in both companies: an owner still reads who let it go, and why.
+  assert.deepEqual(await told(allowed, { on: false }), [
+    [EXPIRED_ALLOWED_SOURCE, undefined, 2],
+  ]);
+  // A colleague had no way there where no item has such days.
+  assert.deepEqual(await told(allowed, { on: false, owner: false }), []);
 });
 
 test('what a way sends opens a page and never says the yes for a person', () => {
