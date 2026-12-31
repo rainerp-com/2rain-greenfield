@@ -4134,13 +4134,19 @@ export const SIGNED_IN_FORMS: Readonly<
       : '') +
     listedChangeKindForm(changeKindDescriptor('declareEnginePart')!, targets),
   saveListView: savedViewPicker,
-  // CALENDAR-SET-1: the one act of an engine that opens by its own name.
-  setCalendar: ({ popupActions = [] }) =>
-    missingButtons(
-      actsWithoutButton(popupActions).filter(
-        ({ engine }) => engine?.kind === 'setCalendar',
-      ),
-    ),
+  // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
+  // of them are open is asked where the forms are chosen, as for every row here.
+  ...Object.fromEntries(
+    ['setCalendar', 'fitIn', 'bookNewTimes', 'planDay'].map((act) => [
+      act,
+      ({ popupActions = [] }: CustomizationTargets) =>
+        missingButtons(
+          actsWithoutButton(popupActions).filter(
+            ({ engine }) => engine?.kind === act,
+          ),
+        ),
+    ]),
+  ),
 });
 
 /** What may follow a saved change: send it, or why it cannot be sent. */

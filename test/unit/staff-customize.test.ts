@@ -18,6 +18,7 @@ import {
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { STAFF_ACTS_OPENABLE } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 
 const actor = { principalId: 'a person' } as never;
 const field = {
@@ -390,7 +391,8 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         new RegExp(`<select[^>]* name="${editors[kind]}"`, 'u'),
       );
       // CALENDAR-SET-1: named by its act; what it drafts is a button.
-    } else if (kind === 'setCalendar') assert.equal(html, '');
+    } else if ((STAFF_ACTS_OPENABLE as readonly string[]).includes(kind))
+      assert.equal(html, '');
     else if (kind === 'declareEnginePart') {
       // PART-OPEN-1: the way to its form; and, where a page has its buttons as
       // Tasks, the one press a new version waits for.

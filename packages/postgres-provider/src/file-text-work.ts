@@ -4,8 +4,10 @@
  * file, reads its bytes and hands in its words, and can do nothing else: no record,
  * no person, no other table. The bytes go to a closed worker (`file-text-read.ts`).
  *
- * CLOSED. It runs only where the installer turns NORTH_STAR_FILE_TEXT on and gives
- * it its login. Until then no file has words, and no search finds one by them.
+ * It runs only where the installer turns NORTH_STAR_FILE_TEXT on and gives it its
+ * login: in the demo's server (`main.ts`), and in the real sign-in as a process of
+ * its own, `staff files`, by the owner's yes of 31 December 2026. Until then no
+ * file has words, and no search finds one by them.
  */
 import pg, { type Pool } from 'pg';
 

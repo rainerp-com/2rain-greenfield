@@ -162,6 +162,15 @@ async function main() {
     );
     return;
   }
+  if (mode === 'files') {
+    // FILE-SEARCH-1: it listens to nobody, and is told no setting of the realm.
+    const { fileReaderSettings, runFileReader } =
+      await import('./staff-file-reader.js');
+    const settings = fileReaderSettings(process.env);
+    await databaseSetting('NORTH_STAR_FILE_TEXT_DATABASE_URL');
+    await runFileReader(settings);
+    return;
+  }
   const realm: StaffRealm = {
     tenantId: setting('STAFF_TENANT_ID'),
     environmentId: setting('STAFF_ENVIRONMENT_ID'),
