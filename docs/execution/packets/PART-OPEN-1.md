@@ -10,6 +10,8 @@ Branch `packet/PART-OPEN-1` from main 19cfb859f3 (batches 293 to 295). Critical:
 - a NEW company in the real sign-in has none of the acts of the books: no books start, accounts, month close, bank or stock accounts;
 - a company set up BEFORE stays on its version, with every button it has.
 
+**The yes is to six parts, by name, each with the acts it has today:** Books, Bank, Stock in the books, Fixed assets, Income and costs over time, Between own companies (`REVIEWED_PARTS`). A seventh, or an act or a list more in one of these, stays closed and is not offered, whatever is opened, until somebody read it for the real sign-in and named it there; a test fails until that is answered. The page and the staff worker hold this list; the database holds the kind alone, for its closed parts are stated in one function that every waiting batch states again.
+
 What the yes means: whoever may change the application there (today the owner alone) adds a ready part of ours, such as Books or Bank, to a page, and takes it off. It gives nobody a right and posts nothing: each button asks its own right, as before. A second person approves it, as every change. One single button of an engine (`engineAction`) stays closed; that is another question.
 
 ## RULE ZERO
@@ -23,12 +25,17 @@ No page and no kind is new. The form is the declarative one that Customize draws
 
 ## Not here
 - That a new version waits, and who does the next step, is told by UPGRADE-REPAIR-1, slice 1. The two meet in `staff-customize.ts` (`status`) and `signedInOverview`: keep both.
-- A part that brings a ready list (`lists`) makes a set with `saveListView`, which stays closed in the real sign-in. No part has one today. The first one that does needs an answer.
+- A part that brings a ready list (`lists`) makes a set with `saveListView`, which stays closed in the real sign-in. None of the six has one. "Other currencies" of batch 301 has two: it is closed here by itself, and needs that answer first.
 - The assistant in the real sign-in does not describe it (`DESCRIBABLE`).
+
+## The read
+`claude/review-PART-OPEN-1-1` at 60563345d0: REVISE, one must, cured: the yes was to every part that is ever registered. Its five shoulds are in: a set is asked for what it says of itself; a part taken off whose words name what this person may not read answers as a type that is not there; `writes` that came from outside is dropped; the assistant gets no set; two tests more.
+
+**At the join:** a waiting batch still has `declareEnginePart` on the list "after its own review": take it out there. BATCH-301's seventh part goes into `PARTS_AFTER_OWN_REVIEW`.
 
 ## Checked in the lane
 - Both type checks, eslint, prettier, shards packed, `regen-shared`.
-- **PostgreSQL, with a signed-in owner, green:** `staff-engine-part` (a new company: closed, nothing by form, address or hand; opened, "Books" by clicking, a second person's yes, live, the first day of the books set by the button; closed again, what stands goes on); `staff-engine-part-kept` (a company of before: all its parts in one press, live); `staff-open-kinds`, `staff-customize-page`, `books-parts`.
+- **PostgreSQL, with a signed-in owner, green:** `staff-engine-part` (a new company: closed, nothing by form, address or hand; opened, "Books" by clicking, a second person's yes, live, the first day of the books set by the button; closed again, what stands goes on; taken off, the button and its press are gone and the day stays); `staff-engine-part-kept` (a company of before: all its parts in one press, live); `staff-open-kinds`, `staff-customize-page`, `books-parts`.
 - **Unit and architecture, green:** `staff-customize`, `staff-review-kinds`, `closed-parts-kept`, `declare-engine-part-customize`, `change-kind-descriptors`, `customize-forms`, `customize-screen`, `stored-set-replay`, general blocks, reachability.
 - **Controls:** two, red for their own reason and restored.
 - **Not run:** the whole suites; the upgrade of the older company to the next version after its press in the real sign-in (`books-parts-older` proves it in the demo; here it needs UPGRADE-REPAIR-1's words beside it).

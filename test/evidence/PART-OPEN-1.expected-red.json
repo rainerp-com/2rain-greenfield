@@ -45,6 +45,23 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "part-open-only-what-was-read",
+      "claim": "A part of an engine that nobody read for the real sign-in stays closed there, whatever is opened.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(member.kind === 'declareEnginePart' && !isReviewedPart(member.part)) ||",
+      "replacement": "(member.kind === 'declareEnginePart' && false) ||",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every part of an engine was reviewed for the real sign-in, act by act, or waits",
+          "expected": "a part nobody read is open"
+        }
+      ]
     }
   ]
 }

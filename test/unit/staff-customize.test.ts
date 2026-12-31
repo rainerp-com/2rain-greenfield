@@ -87,7 +87,7 @@ test("the open kinds are today's, and a set is never open on this page", () => {
 test('a set of parts of engines is open once that kind is, and with nothing else in it', () => {
   const part = (more: object = {}) => ({
     kind: 'declareEnginePart',
-    part: 'x.y:part.z',
+    part: 'northstar.ledger:part.bank',
     page: 'northstar.app:surface.seen',
     show: true,
     ...more,
@@ -123,6 +123,14 @@ test('a set of parts of engines is open once that kind is, and with nothing else
     );
     assert.equal(namesUnavailable(set(change, part()), known), unavailable);
   }
+  // What a set says of itself is asked too.
+  assert.equal(
+    namesUnavailable(
+      { ...set(part()), reuseReport: [{ entity: secret[0] }] } as never,
+      known,
+    ),
+    true,
+  );
 });
 
 test('what the installer opened is added, and an automation stays closed', () => {

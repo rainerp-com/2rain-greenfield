@@ -26,6 +26,7 @@ import {
 } from '../../web/src/customize-screen.js';
 import {
   everyKindOpened,
+  isReviewedPart,
   STAFF_REVIEWABLE,
   type OpenedKinds,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
@@ -163,12 +164,18 @@ export function namesUnavailable(
       : typeof value === 'object' &&
         value !== null &&
         Object.values(value).some(unavailable);
-  return (change.kind === 'changeSet' ? change.patches : [change]).some((one) =>
-    unavailable(
-      one.kind === 'declareEnginePart' && one.show && one.writes
-        ? { ...one, writes: { ...one.writes, things: [] } }
-        : one,
-    ),
+  const { patches, ...ofTheSet } =
+    change.kind === 'changeSet' ? change : { patches: [change] };
+  return (
+    // What a set says of itself: the types it would share, by ID and name.
+    unavailable(ofTheSet) ||
+    patches.some((one) =>
+      unavailable(
+        one.kind === 'declareEnginePart' && one.show && one.writes
+          ? { ...one, writes: { ...one.writes, things: [] } }
+          : one,
+      ),
+    )
   );
 }
 
@@ -579,9 +586,12 @@ export function staffCustomize(
         return refusedWithoutNames(outcome, read);
       const { patchId } = outcome;
       const row = await saved(patchId);
-      const withheld = row?.open
+      // Its words were worked out only now, and name something this person may
+      // not read (PART-OPEN-1: what goes with a part that is taken off).
+      if (!row) return noSuchType();
+      const withheld = row.open
         ? await drafting.staffReviewWithheld(patchId, person)
-        : row && MADE_IN_FORMS.has(row.kind)
+        : MADE_IN_FORMS.has(row.kind)
           ? MADE_ELSEWHERE
           : NOT_OPEN;
       const review: CustomizeReviewOffer = withheld
@@ -595,8 +605,18 @@ export function staffCustomize(
           Promise.resolve(snapshot?.policyVersion),
         ),
       );
-    const targets = async () =>
-      withoutHidden(await source.targets(person), read.hidden);
+    const targets = async () => {
+      const seen = withoutHidden(await source.targets(person), read.hidden);
+      // PART-OPEN-1: a part nobody reviewed for the real sign-in is not offered.
+      return {
+        ...seen,
+        ...(seen.enginePartOffers && {
+          enginePartOffers: seen.enginePartOffers.filter(({ part }) =>
+            isReviewedPart(part),
+          ),
+        }),
+      };
+    };
     const describe = options.describe;
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),
@@ -697,7 +717,8 @@ export function staffCustomize(
                     if (
                       !changeIsOpen(
                         change,
-                        { ...open, byAssistant: describable },
+                        // No kind of a set is offered to the assistant.
+                        { ...open, byAssistant: describable, inSet: [] },
                         'byAssistant',
                       )
                     )

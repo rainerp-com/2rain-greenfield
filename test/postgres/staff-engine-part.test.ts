@@ -118,10 +118,51 @@ test(
         );
         assert.deepEqual(rows, [{ day: '2026-01-01' }], visibleText(done.html));
 
-        // 4. Closed again: what stands goes on, and nothing more is added.
+        // 4. Closed again: what stands goes on. A form that was read while it was
+        // open is refused for the kind alone, and a part nobody read is never open.
+        const off = async () => {
+          const at =
+            /<option value="(\d+)">Books: Legal entity detail \(take it off\)</u.exec(
+              (await who.visit(CUSTOMIZE)).html,
+            )?.[1];
+          assert.ok(at, 'Books cannot be taken off');
+          return Object.fromEntries(
+            [
+              ...(await who.visit(FORM + at)).html.matchAll(
+                /<input type="hidden" name="([^"]+)" value="([^"]*)"/gu,
+              ),
+            ].map(([, key, value]) => [key!, value!]),
+          );
+        };
+        const takeOff = await off();
         await who.installer('close-kinds', 'declareEnginePart');
         assert.match((await who.visit(FORM + '0')).html, NOT_OPEN);
+        assert.match((await who.visit(CUSTOMIZE, takeOff)).html, NOT_OPEN);
         assert.ok((await who.visit(page)).html.includes(START));
+
+        // 5. Taken off: the button is gone and a press of it finds nothing; the
+        // first day of the books stays.
+        await who.installer('open-kinds', 'declareEnginePart');
+        const less = await who.visit(CUSTOMIZE, await off());
+        assert.match(
+          less.html,
+          /data-customize-result="drafted"/u,
+          visibleText(less.html).slice(0, 1500),
+        );
+        await who.live(less.html);
+        await who.signInAgain();
+        assert.ok(!(await who.visit(page)).html.includes(START));
+        const gone = await who.visit(page, { stepButton: button });
+        assert.ok(gone.status >= 400, String(gone.status));
+        assert.deepEqual(
+          (
+            await f.pool.query<{ day: string }>(
+              'SELECT books_start::text AS day FROM platform.ledger_companies WHERE tenant_id=$1 AND company_id=$2',
+              [f.realm.tenantId, company],
+            )
+          ).rows,
+          [{ day: '2026-01-01' }],
+        );
       },
       { drafts: true, customize: {} },
     );

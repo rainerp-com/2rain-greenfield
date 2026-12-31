@@ -14,10 +14,13 @@ import {
 } from '../../packages/customization/src/patch.js';
 import {
   everyKindOpened,
+  isReviewedPart,
   mayLoosenApproval,
   openedKinds,
+  PARTS_AFTER_OWN_REVIEW,
   partWaits,
   readyFormMember,
+  REVIEWED_PARTS,
   STAFF_FORM_KINDS,
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_NEVER_OPENED,
@@ -25,6 +28,7 @@ import {
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { engineParts } from '../../packages/canonical-model/src/engine-parts.js';
 import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
@@ -72,6 +76,48 @@ test('every field of every kind that may ever open has an answer, open or closed
       [],
       `${kind} no longer has a field that was ruled on`,
     );
+  }
+});
+
+// PART-OPEN-1: the yes to the kind is a yes to the parts that were read, no more.
+test('every part of an engine was reviewed for the real sign-in, act by act, or waits', () => {
+  const known = engineParts().filter(
+    ({ partId }) => !PARTS_AFTER_OWN_REVIEW.includes(partId),
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      known.map(({ partId, acts = [], lists = [] }) => [
+        partId,
+        { acts: [...acts], ...(lists.length && { lists: [...lists] }) },
+      ]),
+    ),
+    REVIEWED_PARTS,
+    'a new part, act or list of a part: does it post, pay, book, move stock, give access or reach the network? Read it for the real sign-in and name it in REVIEWED_PARTS, or put the part in PARTS_AFTER_OWN_REVIEW',
+  );
+  const open = (...parts: string[]) => {
+    const members = parts.map((part) => ({
+      kind: 'declareEnginePart',
+      part,
+      page: 'p',
+      show: true,
+    }));
+    return everyKindOpened(
+      (members.length === 1
+        ? members[0]
+        : { kind: 'changeSet', patches: members }) as CustomizationPatch,
+      openedKinds(['declareEnginePart']),
+    );
+  };
+  const [bank, books] = [
+    'northstar.ledger:part.bank',
+    'northstar.ledger:part.books',
+  ];
+  assert.equal(open(bank), true);
+  assert.equal(open(bank, books), true);
+  for (const other of ['northstar.ledger:part.later', 'constructor']) {
+    assert.equal(isReviewedPart(other), false);
+    assert.equal(open(other), false, 'a part nobody read is open');
+    assert.equal(open(bank, other), false);
   }
 });
 

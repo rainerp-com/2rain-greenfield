@@ -1,4 +1,6 @@
+import '../../canonical-model/src/books-acts.js';
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import { enginePart } from '../../canonical-model/src/engine-parts.js';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import type {
   CustomizationPatch,
@@ -197,6 +199,77 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareStepDeadline',
   'limitBookingStates',
 ]);
+
+/**
+ * PART-OPEN-1: the parts of engines whose review is done, each with the acts and
+ * lists it had then. The yes to `declareEnginePart` is a yes to these: any other
+ * part, and one of these with an act or a list more, is closed in the real sign-in
+ * and not offered there, whatever is opened. A unit test fails when a part is
+ * registered that stands neither here nor on the list below.
+ */
+export const REVIEWED_PARTS: Readonly<
+  Record<
+    string,
+    { readonly acts: readonly string[]; readonly lists?: readonly string[] }
+  >
+> = Object.freeze({
+  'northstar.ledger:part.bank': {
+    acts: [
+      'depositReceipts',
+      'voidDeposit',
+      'startReconciliation',
+      'matchBankLines',
+      'postBankLine',
+      'completeReconciliation',
+      'reopenReconciliation',
+      'discardReconciliation',
+    ],
+  },
+  'northstar.ledger:part.between_own_companies': {
+    acts: [
+      'chooseBetweenAccounts',
+      'postBetweenCompanies',
+      'reverseBetweenCompanies',
+    ],
+  },
+  'northstar.ledger:part.books': {
+    acts: [
+      'setBooksStart',
+      'putAccount',
+      'setUpChart',
+      'closeBooks',
+      'closeYear',
+      'reopenBooks',
+    ],
+  },
+  'northstar.ledger:part.fixed_assets': {
+    acts: [
+      'chooseAssetAccounts',
+      'putAssetInService',
+      'chooseWear',
+      'depreciateAssets',
+      'disposeOfAsset',
+    ],
+  },
+  'northstar.ledger:part.over_time': {
+    acts: ['recognizeOverTime', 'reverseRecognized'],
+  },
+  'northstar.ledger:part.stock_in_books': { acts: ['setUpStockBooks'] },
+});
+/** Parts that wait for a review of their own. */
+export const PARTS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([]);
+/** Whether a part is one that was reviewed, with nothing in it that came since. */
+export function isReviewedPart(partId: string): boolean {
+  const known = Object.hasOwn(REVIEWED_PARTS, partId)
+    ? REVIEWED_PARTS[partId]!
+    : undefined;
+  const { acts = [], lists = [] } = enginePart(partId) ?? {};
+  return (
+    !!known &&
+    acts.every((act) => known.acts.includes(act)) &&
+    lists.every((list) => known.lists?.includes(list))
+  );
+}
 
 /** What the installer's command may name. A new kind is on none of the three
  * lists, so it stays closed until somebody decides (a unit test asks for it). */
@@ -815,6 +888,7 @@ function carries(value: unknown, part: string): boolean {
 
 /** Whether a single change holds a part that stays closed. */
 export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
+  (member.kind === 'declareEnginePart' && !isReviewedPart(member.part)) ||
   Object.values(STAFF_PARTS_CLOSED).some((kinds) =>
     kinds[member.kind]?.some((part) => carries(member, part)),
   );
