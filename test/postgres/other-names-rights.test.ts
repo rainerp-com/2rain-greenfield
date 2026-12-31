@@ -48,7 +48,11 @@ test('another name gives nobody a right', { timeout: 600_000 }, async (t) => {
     const { queryGateway } = w.world.runtime;
     type Who = typeof w.ana;
     /** What every way of looking says to one person. */
-    const looked = async (who: Who, text: string, company = COMPANY) => {
+    const looked = async (
+      who: Who,
+      text: string,
+      company: string = COMPANY,
+    ) => {
       const { rows, body, status } = await page.find(text, who.actor, company);
       return {
         rows: rows.map(([name]) => name),
@@ -128,7 +132,7 @@ test('another name gives nobody a right', { timeout: 600_000 }, async (t) => {
     });
     await t.test('nor by words that somebody may not open', async () => {
       const words = 'custom_words_that_mean_the_same';
-      const made = await w.invoke(w.ana, `${words}_create`, {
+      const made = await w.invoke(w.ana.actor, `${words}_create`, {
         recordId: '7b1f0f62-54a3-4c44-9a53-0f5f3b6a1d11',
         values: {
           [`northstar.app:field.${words}_words`]: 'wexquorl = kestrel kiln',
@@ -136,7 +140,9 @@ test('another name gives nobody a right', { timeout: 600_000 }, async (t) => {
         relations: {},
       });
       assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-      assert.deepEqual((await looked(w.ana, 'wexquorl')).rows, ['Kestrel kiln']);
+      assert.deepEqual((await looked(w.ana, 'wexquorl')).rows, [
+        'Kestrel kiln',
+      ]);
       await w.holdsOnly(w.ben, {
         key: TECHNICIAN,
         may: (id) => !id.includes(words),

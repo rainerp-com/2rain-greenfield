@@ -170,7 +170,11 @@ export interface BoundOtherNames extends OtherNameType {
     /** The list of those records, and the field they are called by. */
     readonly queryId: string;
     readonly fieldId: string;
+    /** The names are lines of it, and not records that link to it. */
+    readonly lines: boolean;
   } | null;
+  /** The company said it, by the block; false: a list says it of itself. */
+  readonly declared: boolean;
 }
 
 export const bindOtherNames = (def: unknown): readonly BoundOtherNames[] =>
@@ -182,6 +186,7 @@ export const bindOtherNames = (def: unknown): readonly BoundOtherNames[] =>
     return {
       ...type,
       listQueryId: String(ownList(def, type.entityId)!.queryId),
+      declared: true,
       thing:
         entityId === null
           ? null
@@ -189,6 +194,9 @@ export const bindOtherNames = (def: unknown): readonly BoundOtherNames[] =>
               entityId,
               relationId: type.thingRelationId!,
               ...nameListOf(def, entityId)!,
+              lines:
+                linkOf(def, type.thingRelationId!)?.ownership ===
+                'parentScopedChild',
             },
     };
   });
@@ -231,12 +239,14 @@ export function pinnedOtherNames(
         entityId,
         nameFieldId: String(child.field),
         listQueryId,
+        declared: false,
         thingRelationId: relationId,
         thing: {
           entityId: thing,
           relationId,
           queryId: String(surface.dataSourceQueryId),
           fieldId: String(title.field),
+          lines: true,
         },
       });
     }

@@ -7539,6 +7539,14 @@ function partWay(
   own: SemanticRecordDto | undefined,
 ): string {
   const { opens } = way;
+  const formOf = (entityId: string, editor: boolean) =>
+    context.surfaces?.find(
+      (surface) =>
+        surface.lifecycle === 'active' &&
+        surface.surfaceRole === 'form' &&
+        (surface.documentEditor !== undefined) === editor &&
+        surfaceSourceEntityId(context.view, surface) === entityId,
+    );
   const [page, recordId, archived] =
     opens === 'thisPage'
       ? [context.surface, own?.recordId, own?.archived ?? false]
@@ -7549,13 +7557,11 @@ function partWay(
             false,
           ]
         : [
-            context.surfaces?.find(
-              (surface) =>
-                surface.lifecycle === 'active' &&
-                surface.surfaceRole === 'form' &&
-                surface.documentEditor &&
-                surfaceSourceEntityId(context.view, surface) === opens.form,
-            ),
+            formOf(opens.form, true) ??
+              // A plain form of a new record: a type a company made.
+              (opens.recordId === undefined
+                ? formOf(opens.form, false)
+                : undefined),
             opens.recordId,
             false,
           ];

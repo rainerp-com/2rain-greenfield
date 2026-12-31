@@ -59,22 +59,16 @@ export const typesOfOtherNames = (
 export const otherNameKey = (name: string): string =>
   name.normalize('NFKC').trim().replaceAll(/\s+/gu, ' ').toLowerCase();
 
-/** The rows of one type of names that a text finds; `more`: there are others. */
-export async function otherNamesIn(
+/** Reads the list of one type of names as the person; null: not for them. */
+const readerOf = (
   { view, company, queries }: OtherNamesAsk,
   type: ReturnType<typeof typesOfOtherNames>[number],
-  text: string,
-  matchMode: 'exactly' | 'begins' | 'substring',
-  most = 50,
-): Promise<{
-  readonly found: readonly OtherNameFound[];
-  readonly more: boolean;
-}> {
-  const none = { found: [], more: false };
+  most: number,
+) => {
   const list = registeredQueryFromPinnedView(view, type.listQueryId);
   const scope = list?.legalEntityScope;
-  if (!list || (scope && !company)) return none;
-  const read = async (more: Record<string, unknown>) => {
+  if (!list || (scope && !company)) return null;
+  return async (more: Record<string, unknown>) => {
     const result = await queries
       .invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -90,7 +84,7 @@ export async function otherNamesIn(
             cursor: null,
             pageSize: Math.min(most, list.maximumResultCount),
             search: '',
-            matchMode,
+            matchMode: 'substring',
             sort: [{ fieldId: type.nameFieldId, direction: 'ascending' }],
             relationLabels: [],
             ...more,
@@ -102,9 +96,25 @@ export async function otherNamesIn(
       throw new Error('Other names could not be read.');
     return result;
   };
+};
+
+/** The rows of one type of names that a text finds; `more`: there are others. */
+export async function otherNamesIn(
+  ask: OtherNamesAsk,
+  type: ReturnType<typeof typesOfOtherNames>[number],
+  text: string,
+  matchMode: 'exactly' | 'begins' | 'substring',
+  most = 50,
+): Promise<{
+  readonly found: readonly OtherNameFound[];
+  readonly more: boolean;
+}> {
+  const none = { found: [], more: false };
+  const read = readerOf(ask, type, most);
+  if (!read) return none;
   // A text is looked for in the names alone: a list that also shows whose they
   // are looks in those records too.
-  const rows = await read({ search: text });
+  const rows = await read({ search: text, matchMode });
   if (!rows?.records.length) return none;
   const { relationId, queryId, fieldId } = type.thing;
   const named = await read({
@@ -123,6 +133,38 @@ export async function otherNamesIn(
         : [];
     }),
   };
+}
+
+/** What one record is also called; null: this person may not read the names. */
+export async function namesOfRecord(
+  ask: OtherNamesAsk,
+  type: ReturnType<typeof typesOfOtherNames>[number],
+  recordId: string,
+): Promise<{
+  readonly names: readonly {
+    readonly recordId: string;
+    readonly name: string;
+  }[];
+  readonly more: boolean;
+} | null> {
+  const read = readerOf(ask, type, 50);
+  const result = await read?.({
+    [type.thing.lines ? 'parentScope' : 'referenceScope']: {
+      relationId: type.thing.relationId,
+      recordId,
+    },
+  });
+  return result
+    ? {
+        names: result.records.flatMap((row) => {
+          const name = row.values[type.nameFieldId];
+          return typeof name === 'string'
+            ? [{ recordId: row.recordId, name }]
+            : [];
+        }),
+        more: result.listCoverage?.hasMore === true,
+      }
+    : null;
 }
 
 /** The live records that are called exactly this, each read as the person. */

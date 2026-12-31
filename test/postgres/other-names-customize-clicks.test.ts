@@ -66,8 +66,9 @@ test(
           const open = async (label: string) => {
             await page.goto(`${app.baseUrl}/?customize`);
             const form = page.locator('form', {
-              has: page.locator('input[name="changeKind"]'),
-              hasText: 'Other names',
+              has: page.locator(
+                'input[name="changeKind"][value="declareOtherNames"]',
+              ),
             });
             await form.evaluate((element) => {
               for (let up: Element | null = element; up; up = up.parentElement)
@@ -86,6 +87,13 @@ test(
                 ...(q && { q }),
               }).toString()}`,
             );
+
+          const harnessPage = `${app.baseUrl}/?${new URLSearchParams({
+            surface: 'northstar.app:surface.custom_harness_detail',
+            record: harness,
+            'northstar.app:parameter.custom_harness_get_legal_entity_scope':
+              COMPANY,
+          }).toString()}`;
 
           await t.test(
             'turned on in one press, it makes the list',
@@ -106,26 +114,43 @@ test(
             async () => {
               await list('custom_harness', 'betsy');
               assert.doesNotMatch(await main(), /RX-1/u);
-              await page.goto(
-                `${app.baseUrl}/?${new URLSearchParams({
-                  surface: 'northstar.app:surface.custom_harness_detail',
-                  record: harness,
-                  'northstar.app:parameter.custom_harness_get_legal_entity_scope':
-                    COMPANY,
-                }).toString()}`,
+              await page.goto(harnessPage);
+              assert.match(await main(), /Other names .*No other name yet/u);
+              await page
+                .getByRole('link', { name: 'Add another name' })
+                .click();
+              await loaded();
+              await page
+                .locator('main form select')
+                .first()
+                .selectOption({ label: 'Harness RX-1' });
+              await page
+                .locator('main form input[type="text"]')
+                .first()
+                .fill('Old Betsy');
+              await page
+                .getByRole('button', { name: 'Save', exact: true })
+                .click();
+              await loaded();
+              await list('custom_harness', 'betsy');
+              assert.match(await main(), /RX-1 .*Also called: Old Betsy/u);
+              await page.goto(harnessPage);
+              assert.match(await main(), /Other names .*Old Betsy/u);
+            },
+          );
+
+          await t.test(
+            'taken off, the names stay and find nothing',
+            async () => {
+              await open('Harness: no longer found by other names');
+              assert.match(
+                await publish(),
+                /count again if this is turned on again/u,
               );
-              if (process.env.SHOTS)
-                await page.screenshot({
-                  path: `${process.env.SHOTS}/harness.png`,
-                  fullPage: true,
-                });
+              await list('custom_harness', 'betsy');
+              assert.doesNotMatch(await main(), /RX-1/u);
               await list(HARNESS_NAMES);
-              if (process.env.SHOTS)
-                await page.screenshot({
-                  path: `${process.env.SHOTS}/names.png`,
-                  fullPage: true,
-                });
-              console.log(await main());
+              assert.match(await main(), /Old Betsy/u);
             },
           );
         } finally {
