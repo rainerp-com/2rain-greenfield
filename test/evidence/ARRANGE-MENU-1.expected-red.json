@@ -22,9 +22,9 @@
     {
       "name": "arrange-menu-hides-a-page",
       "claim": "Taking a link away is no right: the release has every page as before.",
-      "file": "packages/customization/src/apply/declare-menu.ts",
-      "original": "  if (menu) authored.ownMenu = menu;",
-      "replacement": "  if (menu) for (const one of list(authored, 'surfaces')) if (menu.noLink.includes(String(one.surfaceId))) one.label = 'Hidden';\n  if (menu) authored.ownMenu = menu;",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      ownMenu: menuOfRelease(verificationPackageRevision),",
+      "replacement": "      ownMenu: menuOfRelease(verificationPackageRevision), surfaces: (surface.payload as { surfaces: { surfaceId: string }[] }).surfaces.filter((one) => !menuOfRelease(verificationPackageRevision).noLink.includes(one.surfaceId)),",
       "test": {
         "files": ["test/unit/declare-menu-customize.test.ts"]
       },
@@ -32,12 +32,7 @@
         {
           "file": "test/unit/declare-menu-customize.test.ts",
           "name": "the release carries the menu, and an older reader refuses it",
-          "expected": "Hidden"
-        },
-        {
-          "file": "test/unit/declare-menu-customize.test.ts",
-          "name": "a company states its menu on types of its own and on ready ones, and takes it back byte for byte",
-          "expected": "Hidden"
+          "expected": "custom_machines_list"
         }
       ]
     },
