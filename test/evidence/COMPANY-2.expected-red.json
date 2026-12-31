@@ -193,6 +193,23 @@
           "expected": "the start took a company of a cut check for a real one"
         }
       ]
+    },
+    {
+      "name": "company-that-cannot-stops-nobody",
+      "claim": "One company that cannot be set up stops neither the start nor Customize.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "      if (uncertainFailure(error)) throw error;\n      if (within)\n",
+      "replacement": "      if (uncertainFailure(error) || error) throw error;\n      if (within)\n",
+      "test": {
+        "files": ["test/postgres/company-set-up-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-set-up-together.test.ts",
+          "name": "an older company that cannot be set up stops nobody else, and gets its stock once it can",
+          "expected": "one company kept the application from starting"
+        }
+      ]
     }
   ]
 }

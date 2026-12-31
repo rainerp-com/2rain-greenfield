@@ -121,6 +121,11 @@ async function prepare(
       tenantSlug: slug,
     });
   let app = await start();
+  let open = true;
+  const close = async () => {
+    if (open) await app.close();
+    open = false;
+  };
   const { tenantId, environmentId } = app.runtime.identity;
   const scope = [tenantId, environmentId] as const;
   const inCompany = (company: string = COMPANY) =>
@@ -178,10 +183,11 @@ async function prepare(
     revision,
     table,
     restart: async () => {
-      await app.close();
+      await close();
       app = await start();
+      open = true;
     },
-    close: () => app.close(),
+    close,
     customize: () =>
       openCustomizeService({
         databaseUrl,

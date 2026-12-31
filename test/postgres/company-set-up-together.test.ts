@@ -11,6 +11,10 @@ import test from 'node:test';
 import type { Pool, PoolClient } from 'pg';
 
 import { COMPANY } from '../agent/agent-world.js';
+import {
+  reconcileInventoryScopeToPointer,
+  type PointerState,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withBoatHouses } from '../helpers/company-set-up-world.js';
 
 const NOT_MADE =
@@ -229,6 +233,140 @@ test(
               },
             );
             assert.equal(await w.takeIn(input.recordId, '1'), 11);
+          },
+        );
+
+        await t.test(
+          'an older company that cannot be set up stops nobody else, and gets its stock once it can',
+          async (one) => {
+            // The program goes by the ID, so the one that cannot comes first.
+            const [cannot, can] = [
+              await w.make('CANNOT'),
+              await w.make('CAN'),
+            ].sort() as [string, string];
+            const older = [cannot, can];
+            const without = (client: Pick<PoolClient, 'query'>) =>
+              client.query(
+                'DELETE FROM platform.inventory_posting_configurations WHERE legal_entity_id=ANY($1)',
+                [older],
+              );
+            const has = async () =>
+              (await w.settings())
+                .map(({ company }) => company)
+                .filter((company) => older.includes(company));
+            const refusal = () =>
+              w.takeIn(cannot).then(
+                () => 'goods were taken in',
+                (error: Error) => error.message,
+              );
+            await without(pool);
+            const before = await refusal();
+            assert.notEqual(before, 'goods were taken in');
+            const log = one.mock.method(console, 'error', () => undefined);
+            const logged = () => {
+              const said = log.mock.calls
+                .map((call) => call.arguments as unknown[])
+                .filter(([code]) => code === 'COMPANY_NOT_SET_UP')
+                .map(([, what]) => what as { company: string; reason: string });
+              log.mock.resetCalls();
+              for (const { company, reason } of said) {
+                assert.equal(company, cannot);
+                assert.match(reason, /not_this_one/u);
+              }
+              return said.length;
+            };
+            const cured = () =>
+              pool.query(
+                'ALTER TABLE platform.inventory_posting_configurations DROP CONSTRAINT IF EXISTS not_this_one',
+              );
+            await pool.query(
+              `ALTER TABLE platform.inventory_posting_configurations ADD CONSTRAINT not_this_one CHECK (legal_entity_id<>'${cannot}') NOT VALID`,
+            );
+            try {
+              const kept = await w.restart().then(
+                () => null,
+                (error: unknown) => String(error),
+              );
+              if (kept !== null) {
+                // The tests after this one need an application.
+                await cured();
+                await w.restart();
+                assert.fail(
+                  `one company kept the application from starting: ${kept}`,
+                );
+              }
+              assert.ok(logged() > 0);
+              assert.deepEqual(await has(), [can]);
+              assert.equal(await w.takeIn(can), 10);
+              assert.equal(await refusal(), before);
+
+              // Before each step of Customize, and after the switch.
+              const root = await w.liveRoot();
+              await (
+                await ready('Boat ramp')
+              )();
+              assert.ok(logged() > 0);
+              const now = await w.liveRoot();
+              assert.notEqual(now, root);
+              assert.equal(await rootOf(can), now);
+              assert.equal(await w.takeIn(can, '1'), 11);
+              assert.equal(await refusal(), before);
+
+              // In a transaction of the caller the refusal takes back itself alone.
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                await without(client);
+                const { rows } = await client.query<PointerState>(
+                  `SELECT pointer_id AS "pointerId", release_id AS "releaseId", fence::int AS fence
+                     FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
+                  [...w.scope],
+                );
+                assert.equal(
+                  await reconcileInventoryScopeToPointer(
+                    client,
+                    w.app.runtime.identity,
+                    rows[0]!,
+                  ),
+                  now,
+                );
+                assert.deepEqual(
+                  (
+                    await client.query<{ id: string }>(
+                      'SELECT legal_entity_id::text AS id FROM platform.inventory_posting_configurations WHERE legal_entity_id=ANY($1)',
+                      [older],
+                    )
+                  ).rows,
+                  [{ id: can }],
+                );
+                assert.equal(logged(), 1);
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+
+              // A stop is no refusal: it goes out, and nothing is logged.
+              await holding(pool, NOBODY_ADDS, async () => {
+                const step = ready('Boat lift').then(
+                  () => null,
+                  (error: unknown) => error,
+                );
+                const pid = await waiting(pool, /company_stock_begin/u);
+                await pool.query('SELECT pg_cancel_backend($1)', [pid]);
+                assert.equal(
+                  ((await step) as { code?: string } | null)?.code,
+                  '57014',
+                );
+              });
+              assert.equal(logged(), 0);
+            } finally {
+              await cured();
+            }
+            assert.deepEqual(await has(), [can]);
+            await w.restart();
+            assert.equal(logged(), 0);
+            assert.deepEqual(await has(), older);
+            assert.equal(await w.takeIn(cannot), 10);
           },
         );
       } finally {

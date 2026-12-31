@@ -30,6 +30,7 @@ import {
   leftoverCandidateReleases,
   releaseScopeLockKey,
 } from './verification-leftovers.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
@@ -2399,6 +2400,8 @@ export async function reconcileInventoryScopeToPointer(
  * COMPANY-2: a company made before companies were set up by the write that
  * makes them gets what it lacks here. One that is archived gets it when it is
  * brought back; one that an unfinished check of a version left gets nothing.
+ * One that cannot be set up stops nobody else: it is logged, stays refused
+ * goods as it was, and is tried again at the next start or step of Customize.
  */
 async function setUpCompaniesThatStand(
   client: pg.PoolClient,
@@ -2415,19 +2418,40 @@ async function setUpCompaniesThatStand(
     // With `others` every release is looked at; the one named here is none.
     await leftoverCandidateReleases(client, scope, tenantId, true),
   );
-  for (const { entity_id: entityId, company } of rows)
-    if (
-      !(await leftByUnfinishedCheck(
-        client,
-        scope,
-        { entityId, recordId: company },
-        unfinished,
-      ))
-    )
-      await client.query(
-        'SELECT north_star_internal.company_stock_begin($1, $2, $3)',
-        [tenantId, environmentId, company],
-      );
+  // The start and Customize hold a lock of the session and no transaction, so
+  // there each statement stands for itself. A caller with a transaction of its
+  // own keeps it: the savepoint takes back this one company alone.
+  const within =
+    (
+      client as unknown as { getTransactionStatus(): string | null }
+    ).getTransactionStatus() === 'T';
+  for (const { entity_id: entityId, company } of rows) {
+    if (within) await client.query('SAVEPOINT company_that_stands');
+    try {
+      if (
+        !(await leftByUnfinishedCheck(
+          client,
+          scope,
+          { entityId, recordId: company },
+          unfinished,
+        ))
+      )
+        await client.query(
+          'SELECT north_star_internal.company_stock_begin($1, $2, $3)',
+          [tenantId, environmentId, company],
+        );
+    } catch (error) {
+      // "Not now" or "not known" says nothing about this company.
+      if (uncertainFailure(error)) throw error;
+      if (within)
+        await client.query('ROLLBACK TO SAVEPOINT company_that_stands');
+      console.error('COMPANY_NOT_SET_UP', {
+        company,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+    if (within) await client.query('RELEASE SAVEPOINT company_that_stands');
+  }
 }
 
 export async function provisionInventoryScope(
