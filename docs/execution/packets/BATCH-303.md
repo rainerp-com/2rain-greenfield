@@ -5,7 +5,17 @@ CI tier: pull request
 Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: no new feature. Critical: rights, bookings, a migration. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Its own record types, a work plan at a place, a booking set, a rule on an action and two buttons, all added, changed and taken off in Customize (records of the pieces). The join adds no page, block, button, table or right.
 
 ## For the owner: everything new, checked against the picture of the database
-**No new login, function, table, role, tick or clock.** Four functions that were there are said anew, with the same callers:
+Beside batch 302. **No new login, role, tick or clock.** One table that no login reaches, four functions the pages' login may call, three inner ones, all of CALENDAR-SET-1:
+| New | What it is |
+|---|---|
+| Table `business_calendar_changes` | Who set which time zone and start of the day, from which day. Never changed, never deleted. |
+| `business_calendar_of`, `business_calendar_spans` | Which calendar holds at a moment, and which ones a company had. |
+| `business_calendar_standing`, `business_calendar_change` | What holds now and what waits; setting it: **only for an owner of the business**, by hand. |
+| `tenant_calendar_at`, `calendar_spans`, `staff_act_opened` | Inner: the calendar of a moment; and that only the one act named below can be opened. |
+
+**Opens in the real sign-in, by your yes of 31 December 2026:** the button “Set the time zone and the start of the day”, for an owner of the business alone, once the installer opened it for that customer by its own name. Every other button of an engine stays closed.
+
+Said anew, with the same callers: thirteen functions of bookings and the calendar, which ask the calendar of their own moment, and these four:
 | Function | What is new in it |
 |---|---|
 | `booking_apply_kit` | All that is booked together changes its times together; a role books what a link of the record names, or is left out while that link is empty. |
@@ -22,12 +32,14 @@ Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: 
 | CI-ONCE-5 `79c23ecf89` | `review-CI-ONCE-5-code-3` | none | none |
 | STANDING-YES-1A `061797e461` | `review-STANDING-YES-1A` | none | none |
 | TWO-PRICED-RULES-1 `fe01bcad2f` | `review-TWO-PRICED-RULES-1-1` | none | none |
+| CALENDAR-SET-1 `8dc503474a` | `review-CALENDAR-SET-1-3` | 0454 | none |
+| SMALL-FIXES-1 `415197a5b3` | `review-SMALL-FIXES-1-1` | none | none |
 | COUNT-BUTTON-1 `447ddddcf2` | `review-COUNT-BUTTON-1-2` | none | none |
 | UPGRADE-REPAIR-1, slice 1 `488543ba99` | `review-UPGRADE-REPAIR-1-slice-1` | none | none |
 | FULL-RUN-TELLS-ALL-1 `0e0a1c26c0` | `review-FULL-RUN-TELLS-ALL-1-2` | none | none |
 
 **Batch 302 lands in this one** (its record: `BATCH-302.md`), on batch 296.
-**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **COUNT-BUTTON-1:** “Change how many … by kind” stands only where an answer can go through. **UPGRADE-REPAIR-1:** a company whose platform upgrade waits or is refused can go on changing its design, and is told that a new version is there and who does the next step. **FULL-RUN-TELLS-ALL-1:** on GitHub every suite of a job runs, also after a red one. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
+**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **COUNT-BUTTON-1:** “Change how many … by kind” stands only where an answer can go through. **UPGRADE-REPAIR-1:** a company whose platform upgrade waits or is refused can go on changing its design, and is told that a new version is there and who does the next step. **SMALL-FIXES-1:** a form with more than 500 rows to tick says so; one menu closes the other; a page no longer waits without end behind a long save. **FULL-RUN-TELLS-ALL-1:** on GitHub every suite of a job runs, also after a red one. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
 
 ## What git joined and was not right
 - **A page that only looks held the trip still.** “What this step still needs” (OUTSIDE-1-A2) asks every condition in a transaction that may write nothing; `planHolds` took its locks there, which the database refuses, so the whole page of the trip failed. It asks `holdsStill` now, as the other conditions do. Its answer is compared with the action itself before every press in `place-plan` (`needsBeside`); control `b303-a-look-holds-nothing`.
@@ -35,6 +47,8 @@ Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: 
 - **The two closed lists were written whole by the piece,** from an older text: 37 of the 150 parts that are closed today would have opened. Now 153 are closed and none was lost (counted in the picture of the database). They are changed in place, as 0449 does, and stop where the text is another one. The piece had put its three parts into the first list alone; they stand in all three places.
 - **What a design writes into** (`design-writes`): the two new steps, the two kinds and the plan each stand there with their reason. They write a link, a turn and booked times, worked out and read before the yes; no field and no amount is copied.
 - **An older control named a reason that is no longer said** (`su-two-cursors`, found by the read of TWO-PRICED-RULES-1); it names the sentence of its test.
+- **Bookings of sets went by the frozen calendar again.** The numbers were given in the order of the old ones, so ROUTES-3B-1, which states `booking_apply_kit` whole from an old text, ran after CALENDAR-SET-1, which changes it in place. The calendar comes last now (0454), and `day-spans` asks the picture of the database that nothing but the provisioning reads the frozen copy.
+- **Three places made a day of a moment by the calendar of today:** a linked record that is still valid (batch 302), a value an approval asks for (moved to a file of its own there), and since which day trips are listed. Each goes by the calendar of its moment.
 - **“Asked only when”** (OUTSIDE-1-A1) can stand on `planHolds` as on every other condition.
 - **The assistant's first call** was 164 bytes over its limit. Nine first sentences are shorter, their examples stand in the second: 16,134 of 16,384.
 - `companyListOf` and `titlesOf` were moved to a file of their own by both sides, the same text; one stands.
@@ -56,6 +70,7 @@ Pieces whose reads accept them. After 298 and 301, for they are numbered and ans
 ## Open, none a must of its read
 ROUTES-3B-2: “Book the new times” is refused where a role that the plan does not name follows the same dates of the trip; the cure is ordered in ROUTES-3C.
 The page “What this step still needs” judges a plan as it stands: where the action itself brings a value of the plan, such as the leaving time, it says how it is before that. The action asks again with the value.
+“Book the new times” writes hours in the company's zone of today. A trip that was booked before the zone was changed is refused in words, never booked at another hour; cancel and hold it again.
 TWO-PRICED-RULES-1: that a draft at an old price is refused with two rules is proven by its unit test; the refusals in its PostgreSQL test also come from the record having moved on.
 
 ## Test it yourself
