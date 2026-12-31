@@ -954,6 +954,8 @@ export interface UnpaidBill {
 export interface TickPressOffer extends TickedFields {
   readonly companyIds: readonly string[];
 }
+/** CURRENCY-1: what a step fills in before it is taken, by field. */
+export type StepAnswersGiven = Readonly<Record<string, ImmutableJsonValue>>;
 export interface SemanticOperationExecutor {
   /** ROLE-SHARED-2: in which of these companies the tick opens this press, of
    * this record; and the fields the design keeps from it. Reads only. */
@@ -1025,6 +1027,8 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     /** False for who may not see one of the figures it adds up. */
     readonly amount: boolean;
+    /** What the step itself fills in, by field. */
+    readonly answers?: StepAnswersGiven;
   }): Promise<string | null>;
   /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
   previewCreditFigures?(request: {
@@ -1046,7 +1050,10 @@ export interface SemanticOperationExecutor {
     readonly linkedMoveTargets: readonly LinkedMoveTarget[];
     /** CURRENCY-1: a posting rule books on this step; `amount` is false for who
      * may not see one of the figures it adds up. */
-    readonly booksByRule?: { readonly amount: boolean };
+    readonly booksByRule?: {
+      readonly amount: boolean;
+      readonly answers?: StepAnswersGiven;
+    };
   }): Promise<readonly string[]>;
   /** BOOKING-EDGES-1: read-only; what the owner's own rules refuse this move
    * for as the record stands now, in the words of the refusal; or null. */
@@ -3277,6 +3284,7 @@ export class SemanticOperationGateway {
       operationId,
       recordId,
       company,
+      moveArguments,
     );
     const inputOf = (
       told: LinkedStepPreview,
@@ -3366,6 +3374,8 @@ export class SemanticOperationGateway {
     company: string | null,
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
+    /** CURRENCY-1: what the step fills in, for what a posting rule books. */
+    answers?: StepAnswersGiven,
   ): Promise<readonly string[]> {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3436,6 +3446,7 @@ export class SemanticOperationGateway {
               company!,
             ])
           ).length,
+          ...(answers && { answers }),
         },
       }),
     });
@@ -3533,13 +3544,15 @@ export class SemanticOperationGateway {
    * CURRENCY-1: what a posting rule books at home on this step, or why the books would refuse
    * it: the sentence of `previewMoveWarnings`, by itself. A door that asks for a yes shows it
    * and sends it back as `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule
-   * posts on it, or in the money of the books.
+   * posts on it, or in the money of the books. `answers`: what the step fills in; it is in the
+   * record when the entry is written, so the worth is that of the record with it.
    */
   async previewRuleWorth(
     view: IssuedRequestRuntimeView,
     operationId: string,
     recordId: string,
     company: string | null,
+    answers?: StepAnswersGiven,
   ): Promise<string | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -3570,6 +3583,7 @@ export class SemanticOperationGateway {
       amount: !(
         await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
       ).length,
+      ...(answers && { answers }),
     });
   }
 

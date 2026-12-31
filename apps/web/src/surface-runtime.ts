@@ -9911,8 +9911,9 @@ async function submitTicked(
           : ((await nameOf(record.entityId, record.recordId)) ??
             'A record whose name is not shown to you'),
       nameOf,
-      beforeMove: (operationId, { entityId, recordId, revision }) =>
+      beforeMove: (operationId, { entityId, recordId, revision }, answers) =>
         wordsBeforeMove(view, gateways, surfaces, {
+          answers,
           operationId,
           pressed: operationId,
           entityId,
@@ -11924,6 +11925,8 @@ async function submitSurfaceRuntimeIntentInContext(
     operationId: string,
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
+    /** CURRENCY-1: what the step fills in. */
+    answers?: Parameters<typeof wordsBeforeMove>[3]['answers'],
   ) => {
     const words = await wordsBeforeMove(view, gateways, selection.surfaces, {
       operationId,
@@ -11937,6 +11940,7 @@ async function submitSurfaceRuntimeIntentInContext(
       )[0],
       heldMoney: binding.heldMoney,
       without,
+      answers,
     });
     return words.length ? words.join(' ') : undefined;
   };
@@ -11988,7 +11992,10 @@ async function submitSurfaceRuntimeIntentInContext(
       : undefined;
   };
   /** CURRENCY-1: what a posting rule books at home on this move, for its yes. */
-  const ruleWorth = (operationId: string) =>
+  const ruleWorth = (
+    operationId: string,
+    answers?: Parameters<typeof heldWarning>[2],
+  ) =>
     gateways.operationGateway.previewRuleWorth(
       view,
       operationId,
@@ -11997,6 +12004,7 @@ async function submitSurfaceRuntimeIntentInContext(
         binding,
         new URL(requestUrl, 'http://surface-runtime.local'),
       )[0] ?? null,
+      answers,
     );
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
@@ -13486,7 +13494,7 @@ async function submitSurfaceRuntimeIntentInContext(
           step ?? 'unusable',
           declined,
           until,
-          await heldWarning(operation.operationId),
+          await heldWarning(operation.operationId, [], moveArguments),
           drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
         );
       }
@@ -13543,6 +13551,7 @@ async function submitSurfaceRuntimeIntentInContext(
               (prepared.review.linkedSteps ?? []).flatMap((entry) =>
                 runsStep(entry) ? [] : [entry.stepId],
               ),
+              moveArguments,
             ),
             (
               prepared.input as { readonly [RULE_WORTH_SEEN]?: string } | null
@@ -14048,8 +14057,9 @@ async function submitSurfaceRuntimeIntentInContext(
       // CREDIT-LIMIT-2: a yes that lets a record through is a yes to the
       // figures it shows, so what stands on the page and what is confirmed are
       // one reading.
+      const given = moveArgumentsOf(input);
       let warned = operation.transition
-        ? await heldWarning(operation.operationId)
+        ? await heldWarning(operation.operationId, [], given)
         : undefined;
       const figures = async () =>
         operation.transition
@@ -14069,7 +14079,7 @@ async function submitSurfaceRuntimeIntentInContext(
         turn < 3 && credit?.sentence && !warned?.includes(credit.sentence);
         turn += 1
       ) {
-        warned = await heldWarning(operation.operationId);
+        warned = await heldWarning(operation.operationId, [], given);
         credit = await figures();
       }
       if (credit) {
@@ -14078,7 +14088,7 @@ async function submitSurfaceRuntimeIntentInContext(
       }
       // CURRENCY-1: the same of what a posting rule books at home.
       if (operation.transition) {
-        const seen = await ruleWorth(operation.operationId);
+        const seen = await ruleWorth(operation.operationId, given);
         if (seen !== null) {
           warned = saidOnce(warned, seen);
           submission = { ...submission, [RULE_WORTH_SEEN]: seen };
@@ -18528,6 +18538,10 @@ async function wordsBeforeMove(
     readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
     /** COMPANY-RULES-1: the steps this press does not do. */
     readonly without?: readonly string[];
+    /** CURRENCY-1: what the step fills in. */
+    readonly answers?:
+      | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+      | undefined;
   },
 ): Promise<readonly string[]> {
   const { operationId, entityId, recordId, company } = move;
@@ -18538,6 +18552,7 @@ async function wordsBeforeMove(
         recordId,
         company ?? null,
         move.without ?? [],
+        move.answers,
       )
     : [];
   // JOB-RIGHT-1: a second action into the stage that posts, in an app that

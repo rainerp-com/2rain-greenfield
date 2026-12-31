@@ -3152,13 +3152,30 @@ export class OperationsAgentSession {
     return { noun: roleNoun(words, kinds) };
   }
 
+  /** CURRENCY-1: what a posting rule books on this step in another currency, with what
+   * the plan fills in; null in the money of the books. */
+  #ruleWorth(
+    view: RequestRuntimeView,
+    operation: RegisteredOperationDefinition,
+    recordId: string,
+    answers: unknown,
+  ): Promise<string | null> {
+    return this.#options.runtime.operationGateway.previewRuleWorth(
+      view,
+      operation.operationId,
+      recordId,
+      this.#options.companyId,
+      answers as never,
+    );
+  }
+
   /** The owner's warnings for one move now, under this person's own reads. */
   async #moveWarnings(
     view: RequestRuntimeView,
     operation: RegisteredOperationDefinition,
     recordId: string,
-    /** What the step is given beside its record: the day it is about. */
-    given?: unknown,
+    /** What the plan fills in for the step, such as the day it is about. */
+    answers?: unknown,
   ): Promise<readonly string[]> {
     const { operationGateway } = this.#options.runtime;
     const { companyId } = this.#options;
@@ -3167,6 +3184,8 @@ export class OperationsAgentSession {
       operation.operationId,
       recordId,
       companyId,
+      [],
+      answers as never,
     );
     // JOB-RIGHT-1: what the press would be refused for.
     const stop = companyId
@@ -3188,7 +3207,7 @@ export class OperationsAgentSession {
       operationId: operation.operationId,
       recordId,
       company: companyId,
-      input: { arguments: given },
+      input: { arguments: answers },
     });
     const open = (ready?.checks ?? []).flatMap(
       ({ label, standing, mayPass }) =>
@@ -3518,25 +3537,40 @@ export class OperationsAgentSession {
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of steps.entries()) {
         // BULK-1: a record with a warning is left out of a job, with the words.
-        if (
-          !step.bulk &&
-          (warnsBeforeMove(catalog, step.operation) ||
-            readyBeforePress(view, step.operation.operationId))
-        )
+        if (step.bulk) continue;
+        const known =
+          typeof step.recordId === 'string' ? step.recordId : undefined;
+        const warnings =
+          warnsBeforeMove(catalog.operations, step.operation) ||
+          readyBeforePress(view, step.operation.operationId)
+            ? known
+              ? await this.#moveWarnings(
+                  view,
+                  step.operation,
+                  known,
+                  step.arguments,
+                )
+              : []
+            : undefined;
+        // CURRENCY-1: what a posting rule books in another currency; in the money
+        // of the books there is nothing to read.
+        const worth =
+          known && catalog.postsByRule(step.operation)
+            ? await this.#ruleWorth(view, step.operation, known, step.arguments)
+            : null;
+        if (warnings || worth !== null)
           steps[index] = {
             ...step,
-            warnings:
-              typeof step.recordId === 'string'
-                ? await this.#moveWarnings(
-                    view,
-                    step.operation,
-                    step.recordId,
-                    step.arguments,
-                  )
-                : [],
+            warnings: [
+              ...new Set([
+                ...(warnings ?? []),
+                ...(worth === null ? [] : [worth]),
+              ]),
+            ],
           };
+      }
       const only = steps.length === 1 ? steps[0] : undefined;
       const told = steps.map((step) =>
         step.together ? differencesTold(step.together.ready.differs) : null,
@@ -4724,28 +4758,31 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          if (
-            warnsBeforeMove(pinnedCatalog(view), step.operation) ||
-            readyBeforePress(view, step.operation.operationId)
-          ) {
-            // CURRENCY-1: the writer books at what was read here and nothing else.
-            const worth = pinnedCatalog(view).postsByRule(step.operation)
-              ? await this.#options.runtime.operationGateway.previewRuleWorth(
-                  view,
-                  step.operation.operationId,
-                  recordId,
-                  this.#options.companyId,
-                )
-              : null;
-            if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
+          const now = pinnedCatalog(view);
+          // CURRENCY-1: the writer books at what was read here and nothing else.
+          const worth = now.postsByRule(step.operation)
+            ? await this.#ruleWorth(
+                view,
+                step.operation,
+                recordId,
+                step.arguments,
+              )
+            : null;
+          if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
+          const warns =
+            warnsBeforeMove(now.operations, step.operation) ||
+            readyBeforePress(view, step.operation.operationId);
+          if (warns || worth !== null) {
             const unread = [
               ...new Set([
-                ...(await this.#moveWarnings(
-                  view,
-                  step.operation,
-                  recordId,
-                  step.arguments,
-                )),
+                ...(warns
+                  ? await this.#moveWarnings(
+                      view,
+                      step.operation,
+                      recordId,
+                      step.arguments,
+                    )
+                  : []),
                 ...(worth === null ? [] : [worth]),
               ]),
             ].filter((one) => !step.warnings?.includes(one));

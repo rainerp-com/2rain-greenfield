@@ -837,6 +837,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 
 -- The same for whoever may post a journal in that company, before there is one; or may press there the
 -- very operation that is named, which books the amount itself: a line of the bank, a deposit, an open bill.
+-- Asked is the right the act itself asks when it books: of the bank's acts the pair the ledger has for
+-- them, as bank_apply_head does, and for a match the tick of who prepares the month; of an old bill the
+-- right on its own type. The right comes first, then whether it is home money, and only then the cents.
 CREATE FUNCTION platform.currency_worth_read(company uuid, currency text, day date, amount numeric, operation text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
@@ -844,9 +847,16 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp A
           p.release_id, 'northstar.compiler:projection-family.operation-catalog')->'operations') o
         WHERE (p.tenant_id, p.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
           AND o->>'operationId' = currency_worth_read.operation AND o->>'lifecycle' = 'active'
-          AND north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId',
-            coalesce(o#>>'{openItem,item,entityId}', 'northstar.ledger:capability.bank'))) THEN
+          AND (north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId', o#>>'{openItem,item,entityId}')
+            OR EXISTS (SELECT FROM platform.capability_engine_grants g WHERE g.capability_id = o#>>'{effect,capability,targetId}' AND g.binding = ''
+              AND g.capability_id IN ('northstar.ledger:capability.bank_line_post', 'northstar.ledger:capability.bank_deposit', 'northstar.ledger:capability.bank_match')
+              AND north_star_internal.ledger_may(currency_worth_read.company, g.permission_id, g.resource_id))
+            OR (o#>>'{effect,capability,targetId}' = 'northstar.ledger:capability.bank_match'
+              AND north_star_internal.role_press_held('prepareMonth', currency_worth_read.company, currency_worth_read.operation, NULL)))) THEN
     RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), currency_worth_read.company)
+      AND c.home_currency = currency_worth_read.currency) THEN RETURN NULL; END IF;
   RETURN north_star_internal.currency_worth(company, currency, day,
     north_star_internal.ledger_minor_units(amount, (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = currency_worth_read.currency))); END $$;
 

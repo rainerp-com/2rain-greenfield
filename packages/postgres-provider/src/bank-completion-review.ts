@@ -440,7 +440,8 @@ export function bankMatchTaskInputReview(pool: Pool) {
 }
 
 /** CURRENCY-1: the line of a statement that is posted as a fee or as interest, for what it is
- * worth at home. It is nobody's refusal: what is wrong with it the ledger says at the press. */
+ * worth at home. What is wrong with the line the ledger says at the press; but a line that could
+ * not be read is no line without a rate, so then there is no yes to give. */
 export function bankLinePostTaskInputReview(pool: Pool) {
   return {
     suggestions: async () => null,
@@ -465,6 +466,8 @@ export function bankLinePostTaskInputReview(pool: Pool) {
       const page = bankArgumentsFromPage('match', typed, () => []);
       if ('refusal' in page) return null;
       const review = await matchReviewOf(pool, view, company, page.arguments);
+      if (!review)
+        return refused('The statement line could not be read. Try again.');
       const wanted = (inputs[inputOf.get('statementLine') ?? ''] ?? '').trim();
       const line = review?.lines?.find((one) => String(one.line) === wanted);
       if (!line || !review?.currency) return null;
