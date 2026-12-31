@@ -1,0 +1,64 @@
+# RECORD-TREE-4: where it was, slice 4 of trees of records
+
+Status: BUILT (gates below; the full run rides the batch)
+CI tier: pending
+Branch `packet/RECORD-TREE-4` from `packet/RECORD-TREE-1` b790f19c46 (slice 1; the cure of slice 1 and slice 2 are not in it). Contract: `RECORD-TREE-1.md`. Critical: one migration, rights, company separation.
+
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Two sources of one record in the shared catalogue, placed as a part of a page by the company. Yes: on every type its own trees name. No type, page or trade is named in the code, and no page shows it by itself. Proven on a made-up shore.
+
+## For the owner: everything new in the database
+- **One index**, `trust_business_change_documents_named_idx`: finds a stored change by the records it names, before and after. It holds IDs only.
+- **One function**, `records_once_linked`: "which records of these types were ever linked to this one by these links?" It answers types and IDs, of the own tenant and environment alone. One login may call it, `north_star_runtime`, which may read those documents already. It exists because row security lets a login use such an index only through a function.
+- No table, column, login, right, role, tick or clock. Nothing is written when it is read.
+
+## What people get
+- **"What was in it"**: each stay of a record in this one, from when to when; what is there now stands first.
+- **"Where it was"**: each place this record stood in.
+- The past is there from the first day a link was used, also from before the company made the tree. What no document tells reads "Not recorded", never a guess.
+- What is there now is told first, however long ago it came. 25 on a page, "Show older ones" up to 200.
+
+## What the index costs (measured first, as asked)
+PostgreSQL 16, 200,000 documents (one in four a new record with three links and nine values), without waiting for the disk; five rounds of 1,000 writes, twice:
+
+| | without | with |
+| --- | --- | --- |
+| writing one document | 0.32 to 0.33 ms | 0.34 to 0.35 ms |
+| size | table 313 MB, its other indexes 131 MB | 2.3 MB more |
+
+- With a function of our own to pick out the IDs the same write cost 0.11 ms more instead of 0.02, so the index uses the database's own functions. This departs from the contract's "one function that picks the IDs out".
+- Asking about an ordinary place: 2 ms. About a place that 8,000 documents name: 0.19 s.
+
+## Rights
+1. Each other record is read as the person who asks, now, through its own type's read; the right to names alone is not enough. One that read does not answer is left out of "What was in it", and reads "A record you may not open" in "Where it was", without name, ID or link.
+2. "There may be others you may not open" is always said there. That there are older ones counts only what this person may see.
+3. A link that somebody with a tick alone is not shown tells them nothing.
+4. Under a record all companies share, only the companies the page is open for are told. Two companies can hold a record under one ID: a change counts only if it names the company of the record; one that names none is then nobody's, and the stay reads "Not recorded". A later change of a link names no company today.
+5. **"Own records only"** cannot be chosen for a type in a tree before slice 6. The read asks each record for itself, so it follows that rule once it is there; a test withholds one record so.
+
+## Limits
+- At most 400 records are looked at for one answer. Beyond that everybody whose page is not full reads "There is too much here to look through all of it", without a number. It does tell that more than 400 moved through.
+- A link changed only as a consequence of an action filed on another record would read "Not recorded". None was found.
+- The figures say nothing of who moved it: the source "Changes" does.
+
+## Found on the way
+Customize refused to arrange any part on a page that shows a link marked "May be changed later": the arranged page's own list of fields stood in no list of what goes by a link. One line in `link-set-dependents.ts`; on the board for slices 3 and 5.
+
+## Where
+`record-tree-source.ts` (the two sources), `record-tree-stays.ts` (from changes to stays), `record-tree-stays-read.ts` (the read and its rights), `engine-answers/record-tree.ts` (the words), migration `0448_record_tree_past.sql`. Closed: the sources are there only for a design with a tree, and making one waits for the owner's yes.
+
+## Gates (Node 22.22.2, PostgreSQL 16)
+- PostgreSQL, 0 failed: `record-tree-past` (7 parts); neighbours `record-parts-budget`, `customize-link-later`, `application-grants`, `standing-authority`.
+- Eight controls of `RECORD-TREE-4.expected-red.json` red for the reason they name, and restored. After that run the order changed (what stands there now is looked at first); the test itself ran again on that, the controls did not.
+- Both type checks; eslint and prettier on what changed; `regen-shared --check`; the picture of the database; `test:contracts` 94; the unit files of links, parts, closed kinds and conditions; 12 architecture files.
+- Red here alone, for want of a real Docker: `repository-hygiene` part 10 and `dependency-boundaries` parts 18 to 20.
+- NOT VERIFIED: the whole suites (`test:agent`, `test:compiler`, `test:integration` and the rest of unit and PostgreSQL); placing the part by clicking in a browser; a live model; the write of a document on a real disk.
+
+## For the join
+- 0448 and suite 912 are provisional. The two texts of the picked-out IDs in 0448 must stay the same letter for letter, or the index is not used.
+- Early check: `record-tree-past`, `record-parts-budget`, `customize-link-later`, `application-grants`.
+
+## Test it yourself
+1. As in RECORD-TREE-1, make Cabin and Nook with their links and the tree. In Customize open the page of a nook, add a part, choose "What was in it" and "Where it was", publish.
+2. Make nook A, and nook B in A. Change B's "In nook" to a new nook C.
+3. A's page: B, from and until. C's page: B, "Now". B's page: C, "Now", then A.
+4. Take the right to read nooks from a role that reads cabins: on a cabin it reads no nook, and "There may be others you may not open".
