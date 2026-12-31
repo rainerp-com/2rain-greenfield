@@ -1,4 +1,4 @@
-// postgres-suite: postgres-688 (estimate 90 s)
+// postgres-suite: postgres-206 (estimate 90 s)
 /**
  * PARTS-2, reads, on PostgreSQL: one own company has a part and another has not.
  * The record types, the engine beside them and the part are made up here, and no
