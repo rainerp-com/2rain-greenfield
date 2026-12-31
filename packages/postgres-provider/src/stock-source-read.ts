@@ -717,7 +717,7 @@ registerEngineSourceReader({
         : ask.sourceId === STOCK_TRACE_SOURCE
           ? traceRows(ask)
           : null,
-  source(at, sourceId): Promise<EngineRelation> {
+  source(at, sourceId, _parts, only): Promise<EngineRelation> {
     switch (sourceId) {
       case STOCK_MOVEMENTS_SOURCE:
         return Promise.resolve(movements(at));
@@ -734,7 +734,7 @@ registerEngineSourceReader({
       case STOCK_SET_COSTS_SOURCE:
         return setCosts(at);
       case STOCK_USED_SOURCE:
-        return goodsUsed(at);
+        return goodsUsed(at, only);
       default:
         throw new Error(`The stock engine does not list ${sourceId}`);
     }

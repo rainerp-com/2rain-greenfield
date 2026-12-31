@@ -5,11 +5,15 @@
  * the design and never by a type this file knows.
  */
 import { frozenLineStockBindings } from './line-stock-guard.js';
+import type { EngineOnly } from '../../canonical-model/src/engine-sources.js';
 import type { EngineReadAt, EngineRelation } from './engine-source-reads.js';
 import { recordNameSql } from './record-name-sql.js';
 import { STOCK_COLUMNS as C } from '../../canonical-model/src/stock-sources.js';
 
-export async function goodsUsed(at: EngineReadAt): Promise<EngineRelation> {
+export async function goodsUsed(
+  at: EngineReadAt,
+  only?: EngineOnly,
+): Promise<EngineRelation> {
   const [now] = at.companies;
   if (!now) throw new Error('Goods used are read for one company');
   const types = [
@@ -27,7 +31,14 @@ export async function goodsUsed(at: EngineReadAt): Promise<EngineRelation> {
     name: recordNameSql(at.view, at.storage, type, `r${String(k)}`),
   }));
   if (!item || names.some(({ name }) => !name)) return { kind: 'refused' };
-  const values: unknown[] = [now.company, at.view.release.releaseId];
+  // Of one record its own rows alone are put together, not the whole company's.
+  const named = new Set(
+    only?.by?.columnId === C.forRecord
+      ? only.by.values.map((one) => one.split(' ')[1])
+      : [],
+  );
+  const record = named.size === 1 ? [...named][0] : null;
+  const values: unknown[] = [now.company, at.view.release.releaseId, record];
   const each = (
     sql: (name: (typeof names)[number]['name'], at: string) => string,
   ) =>
@@ -43,9 +54,9 @@ export async function goodsUsed(at: EngineReadAt): Promise<EngineRelation> {
     text: `SELECT h.row_id,h.entity_id||' '||h.record_id AS for_record,${called} AS for_name,
         '${item.entity.entityId} '||${item.id} AS item,${item.sql} AS item_name,${item.code ?? 'NULL::text'} AS item_code,${item.name ?? 'NULL::text'} AS item_alone,
         h.unit,h.quantity,CASE WHEN h.source='stock' THEN 'stock' ELSE h.state END AS used_how,
-        h.currency,h.books AS books_cost,h.counts AS record_cost,h.unit_counts AS one_counts,h.changed AS cost_changed,
-        h.reason,h.by_name AS said_by,h.day
-      FROM north_star_internal.goods_used_of($1::uuid,$2::uuid,NULL,NULL) h
+        h.currency,h.books AS books_cost,h.counts AS record_cost,h.unit_counts AS one_counts,(h.changed='yes')::text AS cost_changed,
+        h.reason,h.by_name AS said_by,h.day,(h.quantity>0)::text AS can
+      FROM north_star_internal.goods_used_of($1::uuid,$2::uuid,$3::uuid,NULL) h
       ${item.on('h.item_id', '$1')} ${names.map(({ name }) => name!.on('h.record_id', '$1')).join(' ')}
       WHERE h.entity_id=ANY($${String(values.push(types))}::text[])`,
     values,
@@ -67,6 +78,7 @@ export async function goodsUsed(at: EngineReadAt): Promise<EngineRelation> {
       reason: C.reason,
       said_by: C.saidBy,
       day: C.day,
+      can: C.can,
     },
   };
 }

@@ -96,7 +96,12 @@ export const stockCostsKind = defineChangeKind({
     ],
   },
   builder: {
-    reviewLabel: (label) => `Costs of “${label}” can be added to stock`,
+    // GOODS-ODD-1: of a bill, or of an arrival whose lines say what is refused.
+    reviewLabel: (label) =>
+      label
+        ? `What goods cost: “${label}”`
+        : 'What goods cost: later costs of a bill, and refused goods',
+    listed: true,
     fields: [],
     offerInput: (offer) => {
       const { entityId, billPrice, refused } = offer as StockCostsOffer;

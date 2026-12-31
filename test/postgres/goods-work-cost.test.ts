@@ -11,8 +11,16 @@ import test from 'node:test';
 
 import { STOCK_COLUMNS as C } from '../../packages/canonical-model/src/stock-sources.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { draftRecordAdditions } from '../../packages/customization/src/index.js';
+import { finishDesign } from '../helpers/finish-world.js';
+import { changed, entity, JOB } from '../helpers/part-for-record-designs.js';
 import { goodsOddPlain } from '../helpers/goods-odd-steps.js';
-import { oddWorld, tick } from '../helpers/goods-odd-world.js';
+import {
+  oddDesign,
+  oddWorld,
+  STOCK,
+  tick,
+} from '../helpers/goods-odd-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -25,7 +33,18 @@ test(
     await withEphemeralPostgres(
       'goods-work-cost',
       async ({ connection, pool }) => {
-        const w = await oddWorld('goods-work-cost', connection, pool);
+        // This one also takes back a part of what a slip took.
+        const base = finishDesign();
+        const partly = draftRecordAdditions(base, entity(JOB), {
+          partReturns: true,
+        });
+        assert.ok(partly);
+        const w = await oddWorld(
+          'goods-work-cost',
+          connection,
+          pool,
+          oddDesign(changed(base, partly)),
+        );
         const { refusedAs, askedOf } = goodsOddPlain(w);
         try {
           const lens = await w.item('LENS');
@@ -86,8 +105,28 @@ test(
               (await w.used(other.recordId))[0]!.said,
               '3 stock 30.00 10.01',
             );
-            await w.putBack(slip);
-            assert.deepEqual(await w.used(other.recordId), []);
+            // One of the three comes back: two are left, 6.67 of 20.00.
+            const [line] = await w.linesOf(
+              'custom_jobs_lines_stock_slip',
+              slip,
+            );
+            for (const [quantity, left] of [
+              ['1', ['2 stock 20.00 6.67']],
+              ['2', []],
+            ] as const) {
+              const back = w.succeeded(
+                await w.press(STOCK.putBackOperationId, {
+                  recordId: slip,
+                  sendAgain: true,
+                  quantities: [{ lineId: line!, quantity }],
+                }),
+              );
+              await w.posted(STOCK.returnOperationId, back.recordId);
+              assert.deepEqual(
+                (await w.used(other.recordId)).map(({ said }) => said),
+                left,
+              );
+            }
           });
 
           await t.test(

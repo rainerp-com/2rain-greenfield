@@ -44,22 +44,22 @@ const clicking = (page: Page, origin: string) => {
         `surface=${encodeURIComponent(`${ns}surface.${type}_detail`)}&record=${id}&${encodeURIComponent(`${ns}parameter.${type}_get_legal_entity_scope`)}=${COMPANY}`,
       ),
     press: async (name: string) => {
-      for (const menu of await page
-        .locator('main details:not([open]) > summary')
-        .filter({ visible: true })
-        .all())
-        await menu.click();
-      await page
+      const at = page
         .locator('main button, main a')
-        .filter({
-          visible: true,
-          hasText: new RegExp(`^\\s*${name}\\s*$`, 'u'),
-        })
-        .first()
-        .click()
+        .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`, 'u') })
+        .first();
+      await at
+        .waitFor({ state: 'attached' })
         .catch(async () =>
           assert.fail(`no ${name}: ${(await said()).slice(0, 2500)}`),
         );
+      // One that is kept in a menu of the page or of the row.
+      if (!(await at.isVisible()))
+        await at.evaluate((node) => {
+          for (let up = node.parentElement; up; up = up.parentElement)
+            if (up instanceof HTMLDetailsElement) up.open = true;
+        });
+      await at.click();
       await loaded();
       return said();
     },
@@ -122,8 +122,8 @@ test(
             assert.match(done, /2 EA/u);
             await page.locator('[data-step-made] a').first().click();
             await page.waitForLoadState('load');
-            await press('Take');
-            await press('Confirm Take').catch(() => press('Confirm'));
+            await press('Take from stock');
+            await press('Confirm Take from stock');
             assert.equal(await w.onHand(tube), 0);
           });
 
@@ -134,7 +134,7 @@ test(
             await press('Settle');
             await page
               .getByLabel('What became of it')
-              .selectOption({ label: 'It was not used' })
+              .selectOption({ label: 'They were not used' })
               .catch(async () => assert.fail(await said()));
             await page.getByLabel(/^Why/u).fill('They lay under the bench');
             await press('Review');
@@ -144,7 +144,7 @@ test(
 
           await t.test('another cost for this record', async () => {
             await go(`surface=${encodeURIComponent(USED_LIST)}`);
-            await press('Everything');
+            await press('Everything(?: \\d+)?');
             await press('Another cost for this record');
             await page.getByLabel(/^What one counts here/u).fill('3');
             await page.getByLabel(/^Why/u).fill('An old box');
@@ -156,6 +156,11 @@ test(
               (await w.used(job)).some(
                 ({ said }) => said === '3 stock 12.00 9.00',
               ),
+            );
+            // The page of the record itself says both.
+            assert.match(
+              await record(JOB, job),
+              /From stock CAD 12\.00 CAD 9\.00 An old box/u,
             );
           });
 

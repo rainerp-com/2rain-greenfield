@@ -33,6 +33,7 @@ test(
           const { recordId: job, lines } = await w.job('Bike 1', [[tube, '5']]);
           const answers = { line: lines[0]!, used: '5', ...why };
           const manager = await w.principalOf('manager');
+          let stands: Record<string, string> = {};
 
           await t.test(
             'off for everybody, and closed until it is opened',
@@ -231,34 +232,46 @@ test(
                 'changed',
               );
               assert.deepEqual(await w.used(one.recordId), []);
+            },
+          );
 
-              // Two people press at the same time: one note, not two.
-              const both = await Promise.all(
-                [0, 1].map(() =>
-                  w.pressing(press, { line, used: '5', ...why }),
-                ),
-              );
-              const answers = await Promise.all(both.map((each) => each.yes()));
-              assert.deepEqual(
-                answers.map((each) => each?.kind).sort(),
-                ['done', 'refused'],
-                JSON.stringify(answers),
-              );
-              assert.deepEqual(
-                (await w.used(one.recordId)).map(({ said }) => said),
-                ['3 open 0.00 12.00'],
-              );
-              // Nothing may put the record away while they stand open.
-              const { revision } = await w.world.read(
-                'custom_jobs',
-                one.recordId,
-              );
-              const put = await w.world.invoke('custom_jobs_archive', {
-                recordId: one.recordId,
-                expectedRevision: revision,
-              });
-              assert.match(JSON.stringify(put), /nobody settled them yet/u);
-              assert.equal((await w.reconciled())[0]!.difference, '0');
+          await t.test('two at the same time: one note, not two', async () => {
+            const bell = await w.item('HORN');
+            await w.shelf([[bell, '2', '4']]);
+            const one = await w.job('Bike 6', [[bell, '5']]);
+            const press = w.onJob(one.recordId);
+            const said = { line: one.lines[0]!, used: '5', ...why };
+            const both = await Promise.all(
+              [0, 1].map(() => w.pressing(press, said)),
+            );
+            const answers = await Promise.all(both.map((each) => each.yes()));
+            assert.deepEqual(
+              answers.map((each) => each?.kind).sort(),
+              ['done', 'refused'],
+              JSON.stringify(answers),
+            );
+            assert.deepEqual(
+              (await w.used(one.recordId)).map(({ said }) => said),
+              ['3 open 0.00 12.00'],
+            );
+            assert.equal((await w.reconciled())[0]!.difference, '0');
+            stands = { custom_jobs: one.recordId, item: bell };
+          });
+
+          await t.test(
+            'nothing of it is put away while they stand open',
+            async () => {
+              for (const [type, recordId] of Object.entries(stands)) {
+                const { revision } = await w.world.read(type, recordId);
+                await assert.rejects(
+                  w.world.invoke(`${type}_archive`, {
+                    recordId,
+                    expectedRevision: revision,
+                  }),
+                  /nobody settled them yet/u,
+                  `${type} was put away`,
+                );
+              }
             },
           );
 

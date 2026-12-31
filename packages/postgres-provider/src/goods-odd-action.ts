@@ -792,8 +792,6 @@ export function goodsOddEngines({
   const settleBeyond: StepEngine = {
     kind: 'settleBeyond',
     may: async (view, { company }) => (await may(view, company)).settle,
-    there: (_view, { rowId }) =>
-      Promise.resolve(rowId?.startsWith('b:') ? {} : null),
     read: async (view, { company, rowId }, answers, { filled }) => {
       if (!company || !rowId) return refused('notFound');
       if (!(await may(view, company)).settle) return refused('notAllowed');
@@ -1012,8 +1010,6 @@ export function goodsOddEngines({
   const sayWorkCost: StepEngine = {
     kind: 'sayWorkCost',
     may: async (view, { company }) => (await may(view, company)).cost,
-    there: (_view, { rowId }) =>
-      Promise.resolve(rowId?.startsWith('s:') ? {} : null),
     read: async (view, { company, rowId }, answers, { filled }) => {
       if (!company || !rowId) return refused('notFound');
       if (!(await may(view, company)).cost) return refused('notAllowed');

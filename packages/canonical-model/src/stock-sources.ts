@@ -995,8 +995,11 @@ function usedSource(
         text(C.reason, 'Why', true),
         text(C.saidBy, 'Said by', true),
         { columnId: C.day, label: 'Day', value: { kind: 'date' } },
+        { columnId: C.can, label: 'Still counts', value: { kind: 'yesNo' } },
       ],
       standsFor: { columnId: C.forRecord },
+      // What is settled whole keeps its row and has no button.
+      actsWhen: { columnId: C.can },
       narrowedBy: [C.forRecord],
       speaksOf: 'now',
       companies: 'one',
