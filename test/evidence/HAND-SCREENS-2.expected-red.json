@@ -60,13 +60,13 @@
       "original": "layout.parts ? renderDefaultParts(context, 'afterTables') : ''",
       "replacement": "''",
       "test": {
-        "files": ["test/postgres/labour-cost.test.ts"]
+        "files": ["test/unit/record-parts.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/labour-cost.test.ts",
-          "name": "pay rate list: a holder sees every rate of the company, nobody else any",
-          "expected": "did not match the regular expression"
+          "file": "test/unit/record-parts.test.ts",
+          "name": "on a page with lines, arranged before the pay rates were a part, they follow the lines, once",
+          "expected": "strictly equal"
         }
       ]
     },

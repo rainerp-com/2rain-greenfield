@@ -515,12 +515,6 @@ test('pay rate list: a holder sees every rate of the company, nobody else any', 
     /northstar\.time:source\.pay_rates"><details><summary>Show \d+ pay rates/u,
   );
   assert.match(page, />42\.125<\/td>/u);
-  // Its company arranged this page before the rates were a part. They follow its
-  // lines, as they did when they were drawn by hand, and stand there once.
-  assert.equal(
-    page.match(/data-known="northstar\.time:source\.pay_rates"/gu)?.length,
-    1,
-  );
   assert.equal(
     await rateList(w, w.ben.actor, job),
     null,
