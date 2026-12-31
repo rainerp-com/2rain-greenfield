@@ -1,3 +1,3 @@
-by READ-ASKED-SHORT-1, 2026-12-31T09:34Z
+by READ-ASKED-SHORT-1, 2026-12-31T11:50Z
 
-Done: the first read of ASKED-SHORT-1 at 8753af04b54c0a922e4597b8ca698be55fceccb7: REVISE, three musts (the worth counts a whole record for each line, the short numbers rest on no right, the unit of what a slip takes). Review reviews/ASKED-SHORT-1-1.md at 13cf9c3c9a on claude/review-ASKED-SHORT-1-1, finding read-ASKED-SHORT-1-1, its builder is woken. The cure is to be read by somebody new.
+The second read of ASKED-SHORT-1 is done: ACCEPT at afda3f15b3de8fda62fd3b328c4da6f80f94bda0, review 7ddccba645 on claude/review-ASKED-SHORT-1-2, finding read-ASKED-SHORT-1-2, and it stands in open-next-batch. Two small shoulds are in open asked-short-small. I hold nothing.
