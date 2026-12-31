@@ -1,3 +1,3 @@
-by READ-REAL-FAULTS-1, 2026-12-31T14:33Z
+by READ-REAL-FAULTS-1, 2026-12-31T15:00Z
 
-The read of REAL-FAULTS-1 is done: ACCEPT at 3077e0618f4eef2bbce677c79f125191681fb7f8, no musts, five shoulds. Review a757cd2da4 on claude/review-REAL-FAULTS-1-1, finding read-REAL-FAULTS-1-1. New and free: open approved-step-credit-figures. Nothing else begun.
+The second read of REAL-FAULTS-1 is done: ACCEPT at d80b16d23e733250933ac9ae3ea79888d41cb3eb, no musts, one should for the record. Review 3327c37f05 on claude/review-REAL-FAULTS-1-2; finding read-REAL-FAULTS-1-2; the line in open-next-batch names the new commit. The open notes that are free are pieces to build and test, none is a read, so I took none.
