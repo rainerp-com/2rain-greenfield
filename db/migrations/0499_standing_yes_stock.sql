@@ -3,6 +3,218 @@
 -- place of its text: who answers for a stock document that nobody pressed, which rights count under such a yes,
 -- and that a movement of stock says in which transaction it was written. A person's posting takes the same way
 -- as before and leaves the same rows.
+-- What 0498 says of a yes learns of goods, slips and drafts here, each at one place of its text; that file stays as it is.
+
+-- What goods and drafts are counted by beside the number: the name of a unit may be an ID, and what moves goods has a
+-- day of its own. `word`: the one that keeps acts of this kind closed in a signed-in store.
+ALTER TABLE platform.standing_yes_terms DROP CONSTRAINT standing_yes_terms_unit_check,
+  ADD CONSTRAINT standing_yes_terms_unit_check CHECK (length(unit) BETWEEN 1 AND 200),
+  ADD COLUMN days_back smallint NOT NULL DEFAULT 0 CHECK (days_back BETWEEN 0 AND 366),
+  ADD COLUMN word text NOT NULL DEFAULT 'aloneRecords' CHECK (word IN ('aloneRecords','aloneStock'));
+ALTER TABLE platform.standing_yes_terms ALTER COLUMN word DROP DEFAULT;
+
+-- What the act leaves behind and is no change of its record: the type, and the link by which that names the record
+-- it was made from. Of a move, a document of goods or the draft of a bill the record itself says it.
+CREATE FUNCTION north_star_internal.standing_act_leaves(design jsonb, act text) RETURNS TABLE (type text, back text)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN x.makes#>>'{target,kind}'='create' THEN x.makes#>>'{target,entityId}' ELSE r#>>'{sourceEntity,targetId}' END,
+      CASE WHEN x.makes#>>'{target,kind}'='create' THEN x.makes#>>'{target,backLinkRelationId}' ELSE r->>'relationId' END
+    FROM north_star_internal.standing_act_of(design,act) x LEFT JOIN LATERAL north_star_internal.standing_rows(design,'relations') r ON r->>'relationId'=x.o#>>'{lineStock,slip,host}'
+   WHERE x.makes#>>'{target,kind}'='create' OR r IS NOT NULL $$;
+-- Of which kind an act is, by its operation and its button: what counts it, and which word opens it. Null: no
+-- kind that a standing yes is there for.
+CREATE FUNCTION north_star_internal.standing_yes_kind(o jsonb, makes jsonb) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE o#>>'{effect,kind}' WHEN 'transitionStateEffect' THEN 'record' WHEN 'updateRecordEffect' THEN 'record'
+    WHEN 'registeredCapabilityEffect' THEN CASE
+      WHEN o#>>'{effect,capability,targetId}'='northstar.docgen:capability.generate' THEN CASE makes#>>'{target,kind}' WHEN 'create' THEN 'record' WHEN 'bill' THEN 'bill' END
+      -- What an operation says of itself, whichever part of the application does it.
+      WHEN o ? 'lineStock' THEN 'slip'
+      -- A document that brings goods in, sends them back or takes them out. Finished goods, a count and a
+      -- correction are a person's.
+      WHEN o#>>'{documentPosting,effect}' IN ('issue','receive','sendBack','takeBack')
+        AND NOT o#>'{documentPosting}' ? 'gathered' AND NOT o ? 'stockBinding' THEN 'goods' END END $$;
+-- Where the lines of a document of this type keep what they come to: their type and the field.
+CREATE FUNCTION north_star_internal.standing_bill_lines(design jsonb, document text) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('type',r#>>'{sourceEntity,targetId}','field',i#>>'{lines,amountFieldId}','currency',i->>'currencyFieldId')
+    FROM north_star_internal.standing_rows(design,'openItems') i JOIN LATERAL north_star_internal.standing_rows(design,'relations') r ON r->>'relationId'=i#>>'{lines,relationId}'
+   WHERE i->>'entityId'=document AND i#>>'{lines,amountFieldId}' IS NOT NULL LIMIT 1 $$;
+CREATE FUNCTION north_star_internal.standing_yes_word(kind text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT CASE kind WHEN 'record' THEN 'aloneRecords' ELSE 'aloneStock' END $$;
+-- A figure as a person reads it: money in its currency, a quantity in its unit; bare: beside one that says it.
+CREATE FUNCTION north_star_internal.standing_yes_said(n bigint, y platform.standing_yes_terms, bare boolean DEFAULT false) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE y.measure WHEN 'quantity' THEN trim_scale(round(n/(10::numeric^y.unit_scale),y.unit_scale))::text||CASE WHEN bare THEN '' ELSE ' '||coalesce(y.words->>'unit',y.unit) END
+    ELSE CASE WHEN bare THEN to_char(n/100.0,'FM999999999999990.00') ELSE concat_ws(' ',y.currency,to_char(n/100.0,'FM999999999999990.00')) END END $$;
+CREATE FUNCTION north_star_internal.standing_yes_shown(n bigint, y platform.standing_yes_terms) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE y.measure WHEN 'quantity' THEN north_star_internal.standing_yes_said(n,y) ELSE north_star_internal.standing_yes_money(n,y.currency) END $$;
+
+-- The places of 0498 that change, each found once or nothing is installed.
+DO $do$ DECLARE x record; said text; BEGIN
+  FOR x IN SELECT * FROM (VALUES
+    ($x$north_star_internal.code_open(text)$x$, $x$'aloneRecords' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')$x$,
+      $x$'aloneRecords' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')
+    -- Goods that move, slips, and drafts of bills; it never opens before the records.
+    WHEN 'aloneStock' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')$x$),
+    ($x$north_star_internal.standing_act_of(jsonb,text)$x$, $x$x#>>'{effect,entity,targetId}',mv.type,g.g->>'sourceEntityId'$x$,
+      $x$x#>>'{lineStock,host,entity}',x#>>'{documentPosting,header,entity}',x#>>'{effect,entity,targetId}',mv.type,g.g->>'sourceEntityId',(SELECT q#>>'{sourceEntity,targetId}' FROM north_star_internal.standing_rows(design,'queries') q WHERE q->>'queryId'=x#>>'{readBack,targetId}' LIMIT 1)$x$),
+    ($x$north_star_internal.standing_act_parts(jsonb,text,text[])$x$, $x$makes#>>'{target,entityId}','made' FROM it$x$,
+      $x$o#>>'{documentPosting,state,to}','into' FROM it UNION SELECT l.type,'made' FROM it, LATERAL north_star_internal.standing_act_leaves(design,act) l$x$),
+    ($x$north_star_internal.standing_act_parts(jsonb,text,text[])$x$, $x$fromStateId}')::text$x$,
+      $x$fromStateId}')::text
+      -- Whose slip an act issues, and what it is put back from, is no more than its name.
+      WHEN r.part='operations' AND i.how='act' THEN (r.x#-'{lineStock,slip,issueOperation}'#-'{documentPosting,issueOperation}')::text$x$),
+    ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$also text; BEGIN$x$,
+      $x$family text; also text; BEGIN$x$),
+    ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$Only a move, a change of a record or a button that makes one record: nothing is taken away, sent or booked.
+  IF kind NOT IN ('transitionStateEffect','updateRecordEffect','registeredCapabilityEffect') OR (kind='transitionStateEffect') IS DISTINCT FROM (move IS NOT NULL) OR (kind='registeredCapabilityEffect') IS DISTINCT FROM (makes IS NOT NULL)
+   $x$,
+      $x$A move, a change of a record, a button that makes one record, a slip or the draft of a bill, or a document
+  -- that moves goods: nothing is taken away or sent, and nothing is booked but what goods cost.
+  family := north_star_internal.standing_yes_kind(o,makes);
+  IF family IS NULL OR (kind='transitionStateEffect') IS DISTINCT FROM (move IS NOT NULL)$x$),
+    ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$IF o-'{confirmation,effect,generationTarget,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier}'::text[]<>'{}' OR (o->'effect')-'{kind,schemaVersion}'::text[]-(CASE kind WHEN 'transitionStateEffect' THEN 'transition' WHEN 'updateRecordEffect' THEN 'entity' ELSE 'capability'$x$,
+      $x$-- A document that moves goods says how it posts, and a slip whose lines it takes; nothing else is harmless.
+  IF o-'{confirmation,effect,generationTarget,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier}'::text[]-(CASE family WHEN 'goods' THEN 'documentPosting' WHEN 'slip' THEN 'lineStock' ELSE '' END)<>'{}' OR (o->'effect')-'{kind,schemaVersion}'::text[]-(CASE kind WHEN 'transitionStateEffect' THEN 'transition' WHEN 'updateRecordEffect' THEN 'entity' ELSE 'capability' END)
+      -- A slip names the moves of its own document, by which it becomes ready or is thrown away.
+      -(CASE family WHEN 'slip' THEN 'transitions' ELSE ''$x$),
+    ($x$north_star_internal.standing_act_never(jsonb,text,text)$x$, $x$makes IS NOT NULL AND (o#>>'{effect,capability,targetId}' IS DISTINCT FROM 'northstar.docgen:capability.generate' OR makes#>>'{target,kind}' IS DISTINCT FROM 'create'
+      OR makes#>>'{target,repeat}' IS DISTINCT FROM 'once') THEN RETURN 'an act of this kind is always a person’s'; END IF;
+  IF (makes->'target')-'{kind,entityId,backLinkRelationId,stampFieldIds,header,repeat}'::text[]<>'{}' THEN RETURN 'it also makes lines, and nothing counts those yet'; END IF;
+  IF makes-'{gateStateIds$x$,
+      $x$makes#>>'{target,kind}'='create' AND makes#>>'{target,repeat}' IS DISTINCT FROM 'once' THEN RETURN 'an act of this kind is always a person’s'; END IF;
+  IF makes#>>'{target,kind}'='create' AND (makes->'target')-'{kind,entityId,backLinkRelationId,stampFieldIds,header,repeat}'::text[]<>'{}' THEN RETURN 'it also makes lines, and nothing counts those yet'; END IF;
+  IF family='bill' AND north_star_internal.standing_bill_lines(design,makes#>>'{target,documentEntityId}') IS NULL THEN RETURN 'nothing says what its lines come to'; END IF;
+  IF makes-(CASE family WHEN 'bill' THEN 'rules' ELSE '' END)-'{gateStateIds$x$),
+    ($x$north_star_internal.standing_yes_never(jsonb,text,text,platform.standing_yes_terms)$x$, $x$no text := north_star_internal.standing_act_never(design$x$,
+      $x$family text; no text := north_star_internal.standing_act_never(design$x$),
+    ($x$north_star_internal.standing_yes_never(jsonb,text,text,platform.standing_yes_terms)$x$, $x$IF y.measure NOT IN ('none','field') THEN RETURN 'nothing counts that yet'$x$,
+      $x$-- What counts it follows from what it is: goods by their quantity, a draft by the lines it makes.
+  family := north_star_internal.standing_yes_kind(o,makes);
+  IF y.measure IS DISTINCT FROM (CASE family WHEN 'goods' THEN 'quantity' WHEN 'bill' THEN 'total' WHEN 'slip' THEN 'none' ELSE CASE WHEN y.measure='field' THEN 'field' ELSE 'none' END END)
+    THEN RETURN 'it is counted by '||CASE family WHEN 'goods' THEN 'its quantity' WHEN 'bill' THEN 'what it bills' ELSE 'its number a day' END$x$),
+    ($x$north_star_internal.standing_work_leased(platform.standing_authorities,text,uuid,boolean)$x$, $x$platform.standing_yes_asks$x$,
+      $x$platform.standing_yes_terms y WHERE (y.tenant_id,y.environment_id,y.authority_id)=(a.tenant_id,a.environment_id,a.authority_id)
+      AND north_star_internal.code_open(y.word)) AND EXISTS (SELECT FROM platform.standing_yes_asks$x$),
+    ($x$north_star_internal.standing_ask_guard()$x$, $x$`auditFieldId`).$x$,
+      $x$`auditFieldId`), and what an engine says of its own work by a word that is no field.$x$),
+    ($x$north_star_internal.standing_ask_guard()$x$, $x$NOT EXISTS (SELECT FROM jsonb_array_elements(q.pairs) x,$x$,
+      $x$c->>'fieldId' ~ '\.(field|relation|derived_state_field)\.|^field\.|^(recordLifecycle|legalEntityId)$' AND NOT EXISTS (SELECT FROM jsonb_array_elements(q.pairs) x,$x$),
+    ($x$north_star_internal.standing_act_writes(jsonb,text)$x$, $x$x.makes->'target' AS target,coalesce(x.makes#>>'{target,entityId}',x.on_type) AS left_on FROM north_star_internal.standing_act_of(design,act) x),
+  said AS MATERIALIZED (SELECT concat_ws(' ',CASE WHEN it.move IS NOT NULL THEN (m->'stateField')::text||coalesce(it.move->'argumentFields','[]')::text END,CASE WHEN it.target IS NOT NULL THEN (it.target||jsonb_build_object('stage',m->'stateField'))::text END)$x$,
+      $x$jsonb_build_array(x.makes->'target',x.o->'documentPosting',x.o->'lineStock') AS target,l.type IS NOT NULL AS makes,coalesce(l.type,x.on_type) AS left_on,x.move IS NULL AND x.o#>>'{effect,kind}'<>'updateRecordEffect' AS engine
+      FROM north_star_internal.standing_act_of(design,act) x LEFT JOIN north_star_internal.standing_act_leaves(design,act) l ON true),
+  said AS MATERIALIZED (SELECT CASE WHEN it.engine THEN it.target::text ELSE coalesce(it.move->'argumentFields','[]')::text END||' '||CASE WHEN it.engine OR it.move IS NOT NULL THEN coalesce((m->'stateField')::text,'') ELSE '' END$x$),
+    ($x$north_star_internal.standing_act_writes(jsonb,text)$x$, $x$it.target IS NOT NULL
+      UNION ALL SELECT unnest('{recordLifecycle,legalEntityId}'::text[]),true WHERE it.target IS NOT NULL$x$,
+      $x$it.makes
+      UNION ALL SELECT unnest('{recordLifecycle,legalEntityId}'::text[]),true WHERE it.makes$x$),
+    ($x$north_star_internal.standing_yes_its_own(platform.workflow_proposals)$x$, $x$x.makes#>>'{target,backLinkRelationId}' INTO back FROM north_star_internal.standing_act_of(north_star_internal.standing_design(p.tenant_id$x$,
+      $x$x.back INTO back FROM north_star_internal.standing_act_leaves(north_star_internal.standing_design(p.tenant_id$x$),
+    ($x$north_star_internal.standing_yes_figure(platform.workflow_proposals,platform.standing_yes_terms)$x$, $x$bigint; BEGIN$x$,
+      $x$numeric; bill jsonb; others integer; elsewhere integer;
+  day date := north_star_internal.standing_yes_day(p.tenant_id,p.environment_id,p.company_id); BEGIN$x$),
+    ($x$north_star_internal.standing_yes_figure(platform.workflow_proposals,platform.standing_yes_terms)$x$, $x$RETURN 0; END IF;$x$,
+      $x$RETURN 0; END IF;
+  IF y.measure='quantity' THEN
+    -- Every piece of stock that this very transaction moved, each by its size, whichever way it went.
+    SELECT sum(abs(m.quantity_delta)),count(*) FILTER (WHERE m.base_unit_id<>y.unit),
+        count(*) FILTER (WHERE m.business_day NOT BETWEEN day-y.days_back AND day OR m.company_id<>p.company_id)
+      INTO amount,others,elsewhere FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.written_xact)=(p.tenant_id,p.environment_id,pg_current_xact_id());
+    IF others>0 THEN RAISE EXCEPTION 'standingYes.otherUnit'; END IF;
+    IF elsewhere>0 THEN RAISE EXCEPTION 'standingYes.otherDay'; END IF;
+    amount := amount*(10::numeric^y.unit_scale);
+    IF amount IS NULL OR amount<>trunc(amount) OR amount>9000000000000000 THEN RAISE EXCEPTION 'standingYes.noFigure'; END IF;
+    RETURN amount::bigint; END IF;
+  IF y.measure='total' THEN
+    -- The draft of a bill: the lines that this very transaction made, also where the draft was there before.
+    SELECT north_star_internal.standing_bill_lines(q.d,x.makes#>>'{target,documentEntityId}') INTO bill
+      FROM (SELECT north_star_internal.standing_design(p.tenant_id,p.environment_id) AS d) q, LATERAL north_star_internal.standing_act_of(q.d,p.act) x;
+    IF bill IS NULL THEN RAISE EXCEPTION 'standingYes.notMeasured'; END IF;
+    -- By the act's own invocation: what it supplied to a draft, each line once, and in no other currency.
+    SELECT sum(v.said::numeric),count(*) FILTER (WHERE NOT pg_input_is_valid(coalesce(v.said,'-'),'numeric') OR v.said::numeric<0),count(*) FILTER (WHERE l.currency IS DISTINCT FROM y.currency)
+      INTO amount,others,elsewhere FROM platform.trust_business_change_documents c
+      JOIN platform.open_item_supplied_lines l ON (l.tenant_id,l.environment_id,l.invocation_id)=(c.tenant_id,c.environment_id,c.invocation_id),
+        LATERAL (SELECT north_star_internal.standing_record_value(p.tenant_id,p.environment_id,bill->>'type',l.line_id,bill->>'field') AS said) v
+     WHERE (c.tenant_id,c.environment_id,c.change_document_id)=(p.tenant_id,p.environment_id,p.change_document_id);
+    IF elsewhere>0 THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;
+    IF others>0 THEN RAISE EXCEPTION 'standingYes.belowZero'; END IF;
+    -- A line of such a document that this transaction made and nothing says it supplied is not its own.
+    IF EXISTS (SELECT FROM platform.record_creation_occurrences o WHERE (o.tenant_id,o.environment_id,o.writer_xid,o.record_type,o.kind)=(p.tenant_id,p.environment_id,pg_current_xact_id(),bill->>'type','created')
+        AND NOT EXISTS (SELECT FROM platform.trust_business_change_documents c JOIN platform.open_item_supplied_lines l ON (l.tenant_id,l.environment_id,l.invocation_id)=(c.tenant_id,c.environment_id,c.invocation_id)
+          WHERE (c.tenant_id,c.environment_id,c.change_document_id,l.line_id)=(p.tenant_id,p.environment_id,p.change_document_id,o.record_id))) THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
+    amount := amount*100;
+    IF amount IS NULL OR amount<>trunc(amount) OR amount>9000000000000000 THEN RAISE EXCEPTION 'standingYes.noFigure'; END IF;
+    RETURN amount::bigint; END IF;$x$),
+    ($x$platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text)$x$, $x$writes text;$x$,
+      $x$k jsonb; writes text;$x$),
+    ($x$platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text)$x$, $x$x.writes INTO o,writes FROM north_star_internal.standing_act_of(design,standing_yes_prepare.act) x;
+  y := jsonb_populate_record(NULL::platform.standing_yes_terms,jsonb_build_object('fields','[]'::jsonb,'full_day','person','waiting','person','fixed','{}'::jsonb)
+    ||terms-'{tenant_id,environment_id,company_id,authority_id,program_digest,act_contract,act_line$x$,
+      $x$x.writes,x.makes INTO o,writes,k FROM north_star_internal.standing_act_of(design,standing_yes_prepare.act) x;
+  y := jsonb_populate_record(NULL::platform.standing_yes_terms,jsonb_build_object('fields','[]'::jsonb,'days_back',0,'full_day','person','waiting','person','fixed','{}'::jsonb)
+    ||terms-'{tenant_id,environment_id,company_id,authority_id,program_digest,act_contract,act_line,word$x$),
+    ($x$platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text)$x$, $x$'standingYes.notPrepared'; END IF;$x$,
+      $x$'standingYes.notPrepared'; END IF;
+  -- Goods are reviewed with what they cost and where they are kept: those reads belong to the act.
+  IF north_star_internal.standing_yes_kind(o,k)='goods' AND jsonb_typeof(listed)='array' THEN
+    listed := listed||coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_object('operation',NULL,'permission',n.permission,'resource',n.resource)) FROM platform.active_release_pointers x, LATERAL (
+        SELECT need->>'permissionId' AS permission,need->>'resourceId' AS resource FROM jsonb_array_elements(north_star_internal.inventory_stock_operations(t,e,x.release_id)) v, jsonb_array_elements(v->'reads') need
+          WHERE v->>'operationId'=standing_yes_prepare.act UNION SELECT c.permission,c.resource FROM north_star_internal.stock_cost_query_reads(x.release_id) c) n
+      WHERE (x.tenant_id,x.environment_id)=(t,e) AND n.permission IS NOT NULL AND n.resource IS NOT NULL),'[]'); END IF;$x$),
+    ($x$platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text)$x$, $x$y.act_line := line;$x$,
+      $x$y.act_line := line;
+  y.word := north_star_internal.standing_yes_word(north_star_internal.standing_yes_kind(o,k));
+  IF NOT north_star_internal.code_open(y.word) THEN RAISE EXCEPTION 'standingYes.closed'; END IF;$x$),
+    ($x$north_star_internal.standing_yes_limits(platform.standing_yes_terms)$x$, $x$north_star_internal.standing_yes_money(y.most_one,y.currency)||' each, '||north_star_internal.standing_yes_money(y.most_day,y.currency$x$,
+      $x$north_star_internal.standing_yes_shown(y.most_one,y)||' each, '||north_star_internal.standing_yes_shown(y.most_day,y$x$),
+    ($x$north_star_internal.standing_yes_terms_of(uuid,uuid,uuid,uuid,text,text,uuid)$x$, $x$y.act_contract$x$,
+      $x$y.act_contract
+    OR NOT north_star_internal.code_open(y.word)$x$),
+    ($x$north_star_internal.standing_yes_terms_of(uuid,uuid,uuid,uuid,text,text,uuid)$x$, $x$later.' ELSE 'By the amount “'||(y.words->>'amount')||'” as it stands on the record, never by what the program says. Where it is changed, the greater of before and after counts.'$x$,
+      $x$later.'
+      WHEN 'quantity' THEN 'By the quantity of every piece of stock it moves, in or out. What the goods cost is booked with them as today, and only the quantity is counted.'
+      WHEN 'total' THEN 'By what the lines that it makes come to, never by what the program says.'
+      ELSE 'By the amount “'||(y.words->>'amount')||'” as it stands on the record, never by what the program says. Where it is changed, the greater of before and after counts.' END,
+    'dated',CASE WHEN y.days_back>0 THEN 'Today, or up to '||y.days_back::text||' days back.'$x$),
+    ($x$platform.standing_yes_claim()$x$, $x$a.authority_id);$x$,
+      $x$a.authority_id);
+    CONTINUE WHEN NOT north_star_internal.code_open(y.word);$x$),
+    ($x$platform.standing_yes_take(uuid,text,text)$x$, $x$x.makes#>>'{target,entityId}',x.writes INTO made,writes$x$,
+      $x$x.writes,(SELECT l.type FROM north_star_internal.standing_act_leaves(design,a.act) l) INTO writes,made$x$),
+    ($x$platform.standing_yes_count(uuid)$x$, $x$
+  said CONSTANT text := 'FM999999999999990.00';$x$,
+      $x$$x$),
+    ($x$platform.standing_yes_count(uuid)$x$, $x$concat_ws(' ',y.currency,to_char(money/100.0,said))||' is above '||to_char(y.most_one/100.0,said$x$,
+      $x$north_star_internal.standing_yes_said(money,y)||' is above '||north_star_internal.standing_yes_said(y.most_one,y,true$x$),
+    ($x$platform.standing_yes_count(uuid)$x$, $x$concat_ws(' ',y.currency,to_char(total/100.0,said))||' that day would be above '||to_char(y.most_day/100.0,said$x$,
+      $x$north_star_internal.standing_yes_said(total,y)||' that day would be above '||north_star_internal.standing_yes_said(y.most_day,y,true$x$),
+    ($x$north_star_internal.standing_yes_list(uuid)$x$, $x$north_star_internal.standing_yes_money((SELECT coalesce(max(x.sum),0)::bigint FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
+        =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,d.today,y.measure||' '||coalesce(y.currency,y.unit,y.measure_field))),y.currency$x$,
+      $x$north_star_internal.standing_yes_shown((SELECT coalesce(max(x.sum),0)::bigint FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
+        =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,d.today,y.measure||' '||coalesce(y.currency,y.unit,y.measure_field))),y$x$),
+    ($x$platform.standing_yes_offer(uuid,jsonb)$x$, $x$'worksWith',f.works_with$x$,
+      $x$'currency',(SELECT r#>>'{fieldType,currencyCode}' FROM north_star_internal.standing_rows(d.design,'fields') r WHERE r->>'fieldId'=f.id),'worksWith',f.works_with$x$)
+  ) AS v(routine, was, becomes) LOOP
+    said := pg_catalog.pg_get_functiondef(x.routine::regprocedure);
+    IF length(said) - length(replace(said, x.was, '')) IS DISTINCT FROM length(x.was) THEN
+      RAISE EXCEPTION 'standing yes: % no longer says what is exchanged here: %', x.routine, x.was; END IF;
+    EXECUTE replace(said, x.was, x.becomes); END LOOP; END $do$;
+-- The operations of the yes go along, for the one proof of its use.
+DROP FUNCTION platform.standing_yes_identity(uuid,uuid);
+-- Worker: whom a leased proposal is answered as and for, read now; the same process enters with the pages'
+-- login as that robot, and both logins ask the lease.
+CREATE FUNCTION platform.standing_yes_identity(proposal uuid, token uuid) RETURNS TABLE (authority_id uuid, executor_principal_id uuid, executor text, holder_principal_id uuid, company_id uuid, work text, operations text[])
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE a platform.standing_authorities; BEGIN
+  SELECT x.* INTO a FROM platform.standing_authorities x JOIN platform.standing_yes_asks q USING (tenant_id,environment_id,authority_id)
+    WHERE (q.tenant_id,q.environment_id,q.proposal_id,q.lease_token,q.state)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),proposal,token,'leased');
+  a := north_star_internal.standing_open(a.authority_id,a.robot_principal_id,'ask:'||proposal::text,token,false);
+  IF a.authority_id IS NULL THEN RETURN; END IF;
+  RETURN QUERY SELECT a.authority_id,a.robot_principal_id,'robot',a.holder_principal_id,a.company_id,'ask:'||proposal::text,
+    ARRAY(SELECT DISTINCT x->>'operation' FROM jsonb_array_elements(a.allowed) x WHERE x->>'operation' IS NOT NULL); END $$;
 
 -- Which rows of the kernel this very transaction wrote. Never by xmin: that misses what is written under a savepoint.
 ALTER TABLE platform.inventory_movement_facts ADD COLUMN written_xact xid8 NOT NULL DEFAULT pg_current_xact_id();
@@ -121,11 +333,12 @@ DO $$ DECLARE x record; said text; BEGIN
 
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
-      AND (p.proname IN ('standing_may','standing_may_but','standing_ask_may','standing_works_in','standing_holds_in','standing_companies','invocation_answers','standing_grant_of_an_ask')
+      AND (p.proname IN ('standing_act_leaves','standing_yes_kind','standing_bill_lines','standing_yes_word','standing_yes_said','standing_yes_shown','standing_yes_identity','standing_may','standing_may_but','standing_ask_may','standing_works_in','standing_holds_in','standing_companies','invocation_answers','standing_grant_of_an_ask')
         OR p.proname='inventory_attest_document' AND p.pronargs=16) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.inventory_attest_document(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,jsonb,uuid) TO north_star_approval_issuer;
 GRANT EXECUTE ON FUNCTION platform.standing_ask_may(uuid,text,text) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.standing_yes_identity(uuid,uuid) TO north_star_workflow_worker;
 
 INSERT INTO north_star_internal.erasing_columns (schema_name,table_name,column_name,answer)
-  VALUES ('platform','standing_yes_asks','used_lease','none'),('platform','inventory_document_grants','standing_ask','none');
+  VALUES ('platform','standing_yes_terms','word','none'),('platform','standing_yes_asks','used_lease','none'),('platform','inventory_document_grants','standing_ask','none');

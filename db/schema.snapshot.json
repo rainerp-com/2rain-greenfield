@@ -67946,20 +67946,6 @@
       "schema": "platform",
       "relation": "standing_yes_terms",
       "ordinal_position": 15,
-      "column_name": "days_back",
-      "data_type": "smallint",
-      "is_nullable": false,
-      "column_default": "0",
-      "identity_kind": "",
-      "generated_kind": "",
-      "storage_kind": "p",
-      "compression": "",
-      "collation": null
-    },
-    {
-      "schema": "platform",
-      "relation": "standing_yes_terms",
-      "ordinal_position": 16,
       "column_name": "untouched_field",
       "data_type": "text",
       "is_nullable": true,
@@ -67973,7 +67959,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 17,
+      "ordinal_position": 16,
       "column_name": "fields",
       "data_type": "text[]",
       "is_nullable": false,
@@ -67987,7 +67973,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 18,
+      "ordinal_position": 17,
       "column_name": "full_day",
       "data_type": "text",
       "is_nullable": false,
@@ -68001,7 +67987,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 19,
+      "ordinal_position": 18,
       "column_name": "waiting",
       "data_type": "text",
       "is_nullable": false,
@@ -68015,7 +68001,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 20,
+      "ordinal_position": 19,
       "column_name": "fixed",
       "data_type": "jsonb",
       "is_nullable": false,
@@ -68029,7 +68015,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 21,
+      "ordinal_position": 20,
       "column_name": "program_digest",
       "data_type": "text",
       "is_nullable": false,
@@ -68043,7 +68029,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 22,
+      "ordinal_position": 21,
       "column_name": "act_contract",
       "data_type": "jsonb",
       "is_nullable": false,
@@ -68057,7 +68043,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 23,
+      "ordinal_position": 22,
       "column_name": "act_line",
       "data_type": "text",
       "is_nullable": false,
@@ -68071,21 +68057,7 @@
     {
       "schema": "platform",
       "relation": "standing_yes_terms",
-      "ordinal_position": 24,
-      "column_name": "word",
-      "data_type": "text",
-      "is_nullable": false,
-      "column_default": null,
-      "identity_kind": "",
-      "generated_kind": "",
-      "storage_kind": "x",
-      "compression": "",
-      "collation": "pg_catalog.default"
-    },
-    {
-      "schema": "platform",
-      "relation": "standing_yes_terms",
-      "ordinal_position": 25,
+      "ordinal_position": 23,
       "column_name": "words",
       "data_type": "jsonb",
       "is_nullable": false,
@@ -68095,6 +68067,34 @@
       "storage_kind": "x",
       "compression": "",
       "collation": null
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_yes_terms",
+      "ordinal_position": 24,
+      "column_name": "days_back",
+      "data_type": "smallint",
+      "is_nullable": false,
+      "column_default": "0",
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_yes_terms",
+      "ordinal_position": 25,
+      "column_name": "word",
+      "data_type": "text",
+      "is_nullable": false,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "x",
+      "compression": "",
+      "collation": "pg_catalog.default"
     },
     {
       "schema": "platform",
