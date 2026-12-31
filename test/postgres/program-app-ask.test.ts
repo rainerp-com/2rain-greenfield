@@ -380,9 +380,13 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
           });
           // Without it there is a form, and nothing to say yes to.
           const open = await list.review('sayYes', id);
-          assert.match(open.says, /Neither a workflow nor an app fills it in/u);
+          assert.match(
+            open.says,
+            /Neither a workflow nor an app fills it in/u,
+            'BATCH-303 the person is not asked',
+          );
           const review = await list.review('sayYes', id, {
-            [field('name')]: 'Alder, away',
+            value1: 'Alder, away',
           });
           assert.match(await review.yes(), /Done: /u);
           assert.equal((await zibbet(made))[field('name')], 'Alder, away');

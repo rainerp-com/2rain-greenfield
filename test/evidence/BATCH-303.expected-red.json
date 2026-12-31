@@ -156,6 +156,23 @@
           "expected": "BATCH-303 the hours of a booking are told in another zone than that of now"
         }
       ]
+    },
+    {
+      "name": "b303-an-app-asks-and-the-person-gives",
+      "claim": "Apps: an act that an app asks for and that asks whoever does it for a value gets that value from the person who says yes.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "        (await rowsOf(view, { proposal: proposalId }, 1))[0] ??\n        (await asksOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
+      "replacement": "        (await rowsOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "BATCH-303: what the act asks is given by whoever says yes",
+          "expected": "BATCH-303 the person is not asked"
+        }
+      ]
     }
   ]
 }
