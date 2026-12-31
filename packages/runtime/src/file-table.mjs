@@ -540,7 +540,7 @@ const localName = (name) => {
  * Calls `onOpen(name, attrs, selfClosing)`, `onClose(name)` and
  * `onText(text)` for one XML part.
  */
-function walkXml(xml, onOpen, onClose, onText) {
+export function walkXml(xml, onOpen, onClose, onText) {
   let i = 0;
   const n = xml.length;
   while (i < n) {
@@ -616,7 +616,7 @@ function tagEnd(xml, start) {
 // ZIP: the central directory is read and checked before anything is unpacked
 // ---------------------------------------------------------------------------
 
-function zipDirectory(buffer, limits) {
+export function zipDirectory(buffer, limits) {
   let eocd = -1;
   for (
     let i = buffer.length - 22;
@@ -688,7 +688,7 @@ function tooLargeUnpacked(limits) {
 }
 
 /** One part's text, inflated with a hard cap at its declared size. */
-function zipText(zip, name) {
+export function zipText(zip, name) {
   const entry = zip.entries.get(name);
   if (!entry) return null;
   const { buffer } = zip;
@@ -761,7 +761,7 @@ function refuseMacros() {
 
 const REL_OFFICE = /\/officeDocument$/u;
 
-function relationships(zip, part) {
+export function relationships(zip, part) {
   const slash = part.lastIndexOf('/');
   const relsName = `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
   const xml = zipText(zip, relsName);
