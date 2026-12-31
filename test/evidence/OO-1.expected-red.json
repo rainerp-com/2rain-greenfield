@@ -301,7 +301,8 @@
       "original": "  IF (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
       "replacement": "  IF mode <> 'create' AND (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
       "test": {
-        "files": ["test/postgres/open-item-carry-in.test.ts"]
+        "files": ["test/postgres/open-item-carry-in.test.ts"],
+        "namePattern": "a carried invoice posts one opening entry|refusals leave no record"
       },
       "kills": [
         {
