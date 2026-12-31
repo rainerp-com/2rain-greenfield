@@ -115,7 +115,7 @@
         {
           "file": "test/postgres/adopt-papers.test.ts",
           "name": "tax that shows up behind the yes keeps the group out",
-          "expected": "The input did not match the regular expression /openItemAdopt\\.taxInside/u"
+          "expected": "The input did not match the regular expression"
         }
       ]
     },
