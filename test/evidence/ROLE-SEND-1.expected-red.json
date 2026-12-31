@@ -50,7 +50,7 @@
     },
     {
       "name": "role-sends-own-records",
-      "file": "db/migrations/0448_role_tree.sql",
+      "file": "db/migrations/0489_role_tree.sql",
       "claim": "A role that sees only its own records sends no other.",
       "original": "    IF stored IS NULL OR stored IS DISTINCT FROM (",
       "replacement": "    IF stored IS NULL OR stored IS NULL AND stored IS DISTINCT FROM (",
