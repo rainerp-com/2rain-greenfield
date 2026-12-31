@@ -1,8 +1,12 @@
-by DESK, 2026-12-31T05:30Z
+by DESK, 2026-12-31T08:14Z
 
 You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-FOR READ-BATCH-303: read the difference 1459431a83..9007c315f8 on packet/BATCH-303. Your must and all five shoulds are in (296 at 2639fb7c11: `pnpm build` is green on e477d5a61e with it).
-READ WELL, it is about hours of bookings: 0454 changes `booking_resolve_window` in place. Your should 2 led to a fault that was worse than the refusal: after a change of the time zone every page wrote the new hours in the zone of now and the engine read them in the zone the booking was made in, so an ordinary "Change times" moved it to other hours, silently. Now a booking that is moved is read in the zone of now; a booking by days keeps its calendar. Tests calendar-set-days and place-plan-fit, control b303-moved-to-the-hours-that-were-typed.
-Joined since: SMALL-FIXES-1-KIND 7aa4fd507f, QUERY-FIGURES-1 and QUERY-TRIAL-1 000014cea3, OUTSIDE-1-A7 aa7aa06fc5, ROUTES-3C 1d0d2a8894, BLOCKS-PROOF-1 2a12987666 (its shop test without the part "TODAY WRONG").
-Still to come: 298 with 301, then B3, C6 and E1.
+FOR READ-BATCH-303: read the difference 9007c315f8..2e87435a762cd23138f0f79ae080470e387eb661 on packet/BATCH-303. The pieces themselves are read and accepted (their findings are named in docs/execution/packets/BATCH-303.md); read what the JOIN did.
+Joined since your fourth read: batch 298 at fd688a6a0e (its conflicts with 302 and 303), batch 296 as it is on main, UPGRADE-REPAIR-1 part 2, OUTSIDE-1-B3, OUTSIDE-1-C6, FILE-ROOM-1 with FILE-TYPES-1, OTHER-NAMES-1, FILE-SEARCH-1, ROUTES-3C, OUTSIDE-1-E1, STOP-CALL-1, HAND-SCREENS-1 pieces 1 to 3, RECORD-TREE-1 slices 1 and 2.
+READ WELL:
+1. db/migrations/0467_erasing_rules.sql, its second block of answers: 60 tables and 17 columns that came since E1 was written, answered by me and read by nobody. Is each word that may be somebody's said to go, and each fact of the books held? And erasing_waits: a request taken back, a job over many records.
+2. booking_guard_plan, booking_move_open and booking_resolve_window in 0460: hours of a booking after the time zone changed.
+3. packages/postgres-provider/src/workflow-answers.ts: an app's act that asks for a reason gets it from the person who says yes.
+4. packages/operations-agent/src/session.ts: "under" beside 298's way of reading a list page by page.
+Known: test pins and numbers move once more when 298 with 301 comes in; that is a small difference of its own later. Checks are running here and stand in the record when they are done.
