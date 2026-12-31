@@ -10,9 +10,19 @@ import {
 } from './calendar.js';
 import { decimal, type Fraction, integer, one, zero } from './fraction.js';
 
-const descending = ['month', 'fourWeek', 'week', 'day', 'hour'] as const;
+const descending = [
+  'month',
+  'fourWeek',
+  'week',
+  'day',
+  'hourBlock',
+  'hour',
+] as const;
+/** Whether a price is counted in hours that really passed, not in days. */
+const inHours = (period: BillingPeriod) =>
+  period === 'hour' || period === 'hourBlock';
 export const periodDays = (
-  period: Exclude<BillingPeriod, 'hour'>,
+  period: Exclude<BillingPeriod, 'hour' | 'hourBlock'>,
   monthDays: number,
 ) => ({ day: 1, week: 7, fourWeek: 28, month: monthDays })[period];
 interface Segment {
@@ -48,7 +58,7 @@ export interface CoverBlock {
   period: BillingPeriod;
   covered: Fraction;
   price: Fraction;
-  /** How long it is: its days, or one hour. */
+  /** How long it is: its days, or its hours. */
   size: Fraction;
   /** Whether a part of it would be charged by its share, not whole. */
   shared: boolean;
@@ -89,7 +99,7 @@ export function advance(
   let remaining = size;
   for (const segment of segments) {
     if (segment.end.compare(pos) <= 0) continue;
-    const unit = period === 'hour' ? integer(hourMs) : segment.dayLength;
+    const unit = inHours(period) ? integer(hourMs) : segment.dayLength;
     const amount = segment.end.minus(pos).over(unit).min(remaining);
     pos = pos.plus(amount.times(unit));
     remaining = remaining.minus(amount);
@@ -182,6 +192,7 @@ function prorates(
   period: BillingPeriod,
   shortest: boolean,
 ) {
+  if (period === 'hourBlock') return false;
   const declared = component.partial?.[period];
   if (declared) return declared === 'prorate';
   if (component.combination?.rule === 'prorate') return true;
@@ -205,14 +216,24 @@ function chargedPart(
   return { part, covered: part, shared: true };
 }
 
+/** Whether a part of a day has a price of its own. */
+export const pricesHours = ({ rates }: Pick<TimeComponent, 'rates'>) =>
+  rates.hour !== undefined || rates.hourBlock !== undefined;
+
 /** The size of a block of `period` that begins at a cursor, in its measure. */
-function sizeOf(period: BillingPeriod, monthDays: MonthDays) {
+function sizeOf(
+  period: BillingPeriod,
+  monthDays: MonthDays,
+  blockHours: number | undefined,
+) {
   if (period === 'month' && typeof monthDays !== 'number')
     return (pos: Fraction) => integer(monthDays.monthAt(pos));
   const size = integer(
     period === 'hour'
       ? 1
-      : periodDays(period, typeof monthDays === 'number' ? monthDays : 0),
+      : period === 'hourBlock'
+        ? blockHours!
+        : periodDays(period, typeof monthDays === 'number' ? monthDays : 0),
   );
   return () => size;
 }
@@ -230,7 +251,7 @@ function offersOf(
             period,
             i,
             rate: decimal(values[ref]!),
-            size: sizeOf(period, monthDays),
+            size: sizeOf(period, monthDays, component.blockHours),
           },
         ]
       : [];
@@ -250,9 +271,7 @@ export function priceCover(
   // PRICE-DAYS-1: 8 days and 12 hours are 9 days before any price is chosen,
   // so they cost what 9 days cost whichever way the prices add up.
   const segments =
-    component.partialBy && component.rates.hour === undefined
-      ? startedDays(used)
-      : used;
+    component.partialBy && !pricesHours(component) ? startedDays(used) : used;
   switch (component.combination?.rule) {
     case 'ladder':
       return ladderCover(segments, monthDays, component, values, budget);
@@ -526,7 +545,7 @@ export function continuousCover(
     from: null,
   };
   if (!end.n) return { price: zero, blocks: [] };
-  const hours = component.rates.hour !== undefined;
+  const hours = pricesHours(component);
   // A block charged for the part used is not the same for both ways.
   const sameOnly =
     hours &&

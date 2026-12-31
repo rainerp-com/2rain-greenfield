@@ -1,7 +1,7 @@
 import type { AuthoredBillingPlan } from '../../canonical-model/src/billing.js';
 import {
   planPriceUnits,
-  PRICE_UNIT_WORDS,
+  priceUnitWords,
   pricePlan,
   priceRuleUnits,
   type PriceRuleChoice,
@@ -23,6 +23,8 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const LENGTH: Record<TimePriceUnit, number> = {
   hour: HOUR,
+  // Of the rule's own hours: `lengthOf`.
+  hourBlock: HOUR,
   day: DAY,
   week: 7 * DAY,
   fourWeek: 28 * DAY,
@@ -30,6 +32,7 @@ const LENGTH: Record<TimePriceUnit, number> = {
 };
 const NAMES: Record<TimePriceUnit, string> = {
   hour: 'hour',
+  hourBlock: 'hour block',
   day: 'day',
   week: 'week',
   fourWeek: '4-week',
@@ -37,12 +40,18 @@ const NAMES: Record<TimePriceUnit, string> = {
 };
 
 /** `milliseconds` of time under these prices, quoted by the engine. */
-function rated(prices: Prices, milliseconds: number, eachPeriod: boolean) {
+function rated(
+  prices: Prices,
+  milliseconds: number,
+  eachPeriod: boolean,
+  blockHours: number | undefined,
+) {
   const [unit, ...also] = Object.keys(prices) as TimePriceUnit[];
   const drafted = pricePlan({
     name: 'Example',
     unit: unit!,
     also,
+    ...(prices.hourBlock !== undefined && { blockHours: blockHours! }),
     eachPeriod,
     schedule: 'end',
     currency: 'CAD',
@@ -71,9 +80,13 @@ function rated(prices: Prices, milliseconds: number, eachPeriod: boolean) {
 }
 
 /** The first of a few ordinary lengths a longer price makes cheaper. */
-function example(prices: Prices, eachPeriod: boolean): string | null {
+function example(
+  prices: Prices,
+  eachPeriod: boolean,
+  blockHours: number | undefined,
+): string | null {
   for (const length of [21 * DAY, 5 * DAY, 6 * HOUR, 25 * DAY, 20 * HOUR]) {
-    const quote = rated(prices, length, eachPeriod);
+    const quote = rated(prices, length, eachPeriod, blockHours);
     const windows = quote.timeWindows ?? [];
     if (
       windows.some(
@@ -90,6 +103,7 @@ function example(prices: Prices, eachPeriod: boolean): string | null {
 
 const EXAMPLE_PRICES: Record<TimePriceUnit, string> = {
   hour: '25.00',
+  hourBlock: '70.00',
   day: '100.00',
   week: '400.00',
   fourWeek: '900.00',
@@ -98,17 +112,18 @@ const EXAMPLE_PRICES: Record<TimePriceUnit, string> = {
 
 /** For the rule's own preview, where no price exists yet. */
 export function priceRuleExample(
-  choice: Pick<PriceRuleChoice, 'unit' | 'also' | 'eachPeriod'>,
+  choice: Pick<PriceRuleChoice, 'unit' | 'also' | 'eachPeriod' | 'blockHours'>,
 ): readonly string[] {
   const units = priceRuleUnits(choice) as readonly TimePriceUnit[];
   if (units.length < 2) return [];
   const words = example(
     Object.fromEntries(units.map((unit) => [unit, EXAMPLE_PRICES[unit]])),
     choice.eachPeriod ?? false,
+    choice.blockHours,
   );
   return words
     ? [
-        `For example, with invented prices of ${units.map((unit) => `${EXAMPLE_PRICES[unit]} ${PRICE_UNIT_WORDS[unit]}`).join(', ')}. ${words}`,
+        `For example, with invented prices of ${units.map((unit) => `${EXAMPLE_PRICES[unit]} ${priceUnitWords(unit, choice.blockHours)}`).join(', ')}. ${words}`,
       ]
     : [];
 }
@@ -125,7 +140,7 @@ export function rateSetNotes(
   const left = missing.length
     ? [
         plan.bindings?.pricedBy?.gaps
-          ? `It has no price ${missing.map(({ unit }) => PRICE_UNIT_WORDS[unit]).join(' or ')}: that comes from the price for everyone.`
+          ? `It has no price ${missing.map(({ unit, blockHours }) => priceUnitWords(unit, blockHours)).join(' or ')}: that comes from the price for everyone.`
           : `${leftOutWords(
               priced!.map(({ unit }) => unit as TimePriceUnit),
               missing.map(({ unit }) => unit as TimePriceUnit),
@@ -138,26 +153,34 @@ export function rateSetNotes(
     priced.map(({ slot, unit }) => [unit, values[slot]!]),
   );
   const eachPeriod = plan.pricingWindow !== 'serviceTerm';
+  const blockHours = priced.find((one) => one.blockHours)?.blockHours;
+  const lengthOf = (unit: TimePriceUnit) =>
+    unit === 'hourBlock' ? blockHours! * HOUR : LENGTH[unit];
   const cents = (set: Prices, length: number) =>
-    BigInt(rated(set, length, eachPeriod).lines[0]!.entitlementCents);
+    BigInt(
+      rated(set, length, eachPeriod, blockHours).lines[0]!.entitlementCents,
+    );
   const notes: string[] = [];
   units.forEach((unit, k) => {
-    const alone = cents({ [unit]: prices[unit]! }, LENGTH[unit]);
+    const alone = cents({ [unit]: prices[unit]! }, lengthOf(unit));
     const shorter = Object.fromEntries(
       units.slice(0, k).map((u) => [u, prices[u]!]),
     );
     const longer = Object.fromEntries(
       units.slice(k + 1).map((u) => [u, prices[u]!]),
     );
-    if (k && cents(shorter, LENGTH[unit]) < alone)
+    if (k && cents(shorter, lengthOf(unit)) < alone)
       notes.push(
-        `Check the ${NAMES[unit]} price: it is never used, because the shorter prices cost less even for a whole ${unit === 'fourWeek' ? '4 weeks' : unit === 'month' ? 'month of 31 days' : unit}.`,
+        `Check the ${NAMES[unit]} price: it is never used, because the shorter prices cost less even for a whole ${unit === 'fourWeek' ? '4 weeks' : unit === 'month' ? 'month of 31 days' : unit === 'hourBlock' ? `block of ${String(blockHours)} hours` : unit}.`,
       );
-    else if (Object.keys(longer).length && cents(longer, LENGTH[unit]) < alone)
+    else if (
+      Object.keys(longer).length &&
+      cents(longer, lengthOf(unit)) < alone
+    )
       notes.push(
         `Check the ${NAMES[unit]} price: it is never used, because a longer price costs less even for one ${NAMES[unit]}.`,
       );
   });
-  const words = example(prices, eachPeriod);
+  const words = example(prices, eachPeriod, blockHours);
   return [...left, ...notes, ...(words ? [`With these prices: ${words}`] : [])];
 }

@@ -79,8 +79,8 @@
       "name": "docgen2-withdraw-rolled-back",
       "claim": "D15c, N2 (stranded invoice): the withdrawal of a removed line commits also when another line cannot be drafted again; rolling it back with the refusal keeps the removed line on the invoice.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "      if (!lines.length && !withdraw.length) {\n",
-      "replacement": "      if (refusals.length || (!lines.length && !withdraw.length)) {\n",
+      "original": "        !lines.length &&\n        !withdraw.length &&\n        // TIME-PRICE-1",
+      "replacement": "        (refusals.length || !lines.length) &&\n        (refusals.length || !withdraw.length) &&\n        // TIME-PRICE-1",
       "test": {
         "files": ["test/postgres/docgen-bill.test.ts"]
       },
@@ -96,8 +96,8 @@
       "name": "docgen2-earned-day-dropped",
       "claim": "D17, A1 (wrong period): each line is earned on its declared date; supplying another day lets a line earned after the invoice day issue.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "              : { earnedThrough: line.earned }),\n",
-      "replacement": "              : { earnedThrough: '2026-01-01' }),\n",
+      "original": "            : { earnedThrough: line.earned }),\n",
+      "replacement": "            : { earnedThrough: '2026-01-01' }),\n",
       "test": {
         "files": ["test/postgres/docgen-bill.test.ts"]
       },

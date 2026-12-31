@@ -437,6 +437,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=moveLines',
       // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
       'kind=rules',
+      // TIME-PRICE-1: a line worked out from the other lines of its bill.
+      'workedOut',
       // OUTSIDE-1-A5: several lists, chosen lines, and copied choices and
       // addresses.
       'moreLines',
@@ -466,9 +468,13 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'closingDay',
       // FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
       'orWith',
+      // TIME-PRICE-1: a price for a block of hours.
+      'blockHours',
+      'serviceEnds',
     ],
     // SEVERAL-UNITS-1: lines billed together with their record.
-    bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm'],
+    // TIME-PRICE-1: and what ends an amount that repeats.
+    bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm', 'serviceEnds'],
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
     // SMALL-GAPS-275: and what the linked records are.
     // PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
@@ -856,6 +862,8 @@ const onNoForm = (change: unknown): boolean => {
             // OUTSIDE-1-A6: files that go along.
             'files',
             'kind=files',
+            // TIME-PRICE-1: a line worked out from the others.
+            'workedOut',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -905,7 +913,11 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
         (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
         (one.kind === 'addRatePlanVersion' &&
-          (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
+          (carries(one, 'closingDay') ||
+            carries(one, 'orWith') ||
+            carries(one, 'blockHours'))) ||
+        ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
+          carries(one, 'serviceEnds')) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         // BILL-ACCOUNT-1: and lines that say which account they go to.
         (one.kind === 'declareOpenItemPosting' &&

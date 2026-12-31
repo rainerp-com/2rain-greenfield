@@ -18,7 +18,9 @@ export interface Occurrence {
   closed: boolean;
 }
 /** What a time price is priced in, when it is not one continuous window. */
-export type PricingWindow = Exclude<BillingPeriod, 'hour'> | 'calendarMonth';
+export type PricingWindow =
+  Exclude<BillingPeriod, 'hour' | 'hourBlock'> | 'calendarMonth';
+type LengthPeriod = Exclude<BillingPeriod, 'hourBlock'>;
 export interface PricedWindow extends Occurrence {
   /** Its first charged day, and the first after it, from the start. */
   readonly day: number;
@@ -208,7 +210,7 @@ export function openedOccurrences(
  * a day is one local day at the anchor's wall time). */
 export function termEnd(
   calendar: BillingCalendar,
-  term: { period: BillingPeriod; count: number },
+  term: { period: LengthPeriod; count: number },
 ) {
   if (term.period === 'hour') return calendar.start + term.count * hourMs;
   return term.period === 'month'
@@ -221,7 +223,7 @@ export function termEnd(
  * fee for [service end, term end) is then owed. */
 export function bindingTerm(
   calendar: BillingCalendar,
-  term: { period: BillingPeriod; count: number } | undefined,
+  term: { period: LengthPeriod; count: number } | undefined,
   serviceEnd: number | null,
   horizon: number,
 ) {
@@ -237,7 +239,7 @@ export function bindingTerm(
 export function owedAdvanceOccurrences(
   calendar: BillingCalendar,
   cadence: Exclude<BillingSchedule, { kind: 'onServiceEnd' }>,
-  term: { period: BillingPeriod; count: number } | undefined,
+  term: { period: LengthPeriod; count: number } | undefined,
   asOf: number,
   serviceEnd: number | null,
 ) {

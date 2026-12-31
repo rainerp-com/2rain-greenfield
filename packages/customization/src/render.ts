@@ -2,6 +2,7 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
+import { serviceEndSentences } from './service-ends.js';
 import type { FileLayout } from '../../canonical-model/src/file-layout.js';
 import { placesText } from './file-layout-text.js';
 import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
@@ -384,6 +385,7 @@ import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
   closingDayWords,
+  HOUR_BLOCK_WORDS,
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
@@ -1130,7 +1132,10 @@ export function renderReleaseDiff(input: {
       let terms: string;
       if (c.kind === 'time') {
         const offers = Object.entries(c.rates)
-          .map(([period, slot]) => `${period} at “${slot}”`)
+          .map(
+            ([period, slot]) =>
+              `${period === 'hourBlock' ? `block of ${String(c.blockHours)} hours` : period} at “${slot}”`,
+          )
           .join(', ');
         const added = combinationWords(c, plan.pricingWindow);
         terms =
@@ -1147,6 +1152,7 @@ export function renderReleaseDiff(input: {
               plan.pricingWindow === 'fourWeek'))
             ? ` ${PRICING_WINDOW_WORDS[plan.pricingWindow]}`
             : '') +
+          (c.blockHours === undefined ? '' : ` ${HOUR_BLOCK_WORDS}`) +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
             ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}${plan.pricingWindow === 'calendarMonth' && c.minimumScope === 'perPricingWindow' ? ', for each calendar month, also one that is only touched' : ''}.`
@@ -4117,6 +4123,16 @@ function billingBindingSentence(
       ),
     );
   }
+  if (b.serviceEnds)
+    parts.push(
+      ...serviceEndSentences(
+        b.serviceEnds.kind,
+        label(to.entities, 'entityId', billed),
+        b.serviceEnds.kind === 'onDay'
+          ? label(to.fields, 'fieldId', b.serviceEnds.fieldId)
+          : undefined,
+      ),
+    );
   if (b.rhythm)
     parts.push(
       ...rhythmSentences(

@@ -30,6 +30,10 @@ export const BILLING_RULES_CALCULATION = 'northstar.billing-calculation/v4';
  * reader. Assigned at TRAIN-Z (55 is WORKFLOW-3 s1). */
 export const BILLING_TIMING_READER = 56;
 export const BILLING_TIMING_CALCULATION = 'northstar.billing-calculation/v5';
+/** TIME-PRICE-1: a price for a block of hours (`rates.hourBlock`), and a fee
+ * that ends with an event (`bindings.serviceEnds`). It rates every earlier key
+ * as v5 does; a plan without the two keeps its version, bytes and digest. */
+export const BILLING_BLOCK_CALCULATION = 'northstar.billing-calculation/v6';
 /** Pricing adjustments under calculation v5 (BILLING-1 s3a-ii-b): a minimum
  * term on a recurring fixed fee, percent discounts, percentage components and
  * percentage slots. Rung 56 admits timing only, so a plan that declares any of
@@ -131,6 +135,10 @@ export const BILLING_STARTED_DAYS_SURFACE_READER = 241;
  * it belongs to (`schedule.orWith: 'firstTimeBill'`). An older reader refuses
  * the key unnamed. Provisional: renumbered at merge. */
 export const BILLING_WITH_TIME_SURFACE_READER = 262;
+/** TIME-PRICE-1: a plan has a price for a block of hours, or says what ends the
+ * amounts it repeats. An older reader strict-parses both and would refuse the
+ * release unnamed. Provisional: renumbered at merge. */
+export const BILLING_BLOCK_SURFACE_READER = 326;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -140,15 +148,27 @@ export const BILLING_QUOTE_CAPABILITY = 'northstar.billing:capability.quote';
 export const BILLING_TERMS_CAPABILITY = 'northstar.billing:capability.terms';
 export const billingPeriods = [
   'hour',
+  // TIME-PRICE-1: a block of `blockHours` hours, always charged whole.
+  'hourBlock',
   'day',
   'week',
   'fourWeek',
   'month',
 ] as const;
 export type BillingPeriod = (typeof billingPeriods)[number];
+/** The periods a length of time is stated in, without a rule of its own. */
+export const lengthPeriods = [
+  'hour',
+  'day',
+  'week',
+  'fourWeek',
+  'month',
+] as const;
+/** The most hours of a block: a longer one is a price per day. */
+export const MOST_BLOCK_HOURS = 23;
 const id = z.string().min(1).max(160);
 const currency = z.enum(['CAD', 'USD', 'EUR']);
-const period = z.enum(billingPeriods);
+const period = z.enum(lengthPeriods);
 const pricingWindow = z.enum([
   'day',
   'week',
@@ -158,7 +178,7 @@ const pricingWindow = z.enum([
   'calendarMonth',
 ]);
 const proration = z.enum(['activeCoverage', 'none']);
-const periodSlots = z.partialRecord(period, id);
+const periodSlots = z.partialRecord(z.enum(billingPeriods), id);
 const term = z.strictObject({ period, count: z.int().min(1).max(744) });
 // B13: a discount reduces the base of its own line (after the minimum and
 // the cap, before tax); the line stores the net, the discount is evidence.
@@ -230,6 +250,8 @@ const component = z.discriminatedUnion('kind', [
     base: z.literal('serviceInterval'),
     stage: z.literal('beforeMinimum'),
     rates: periodSlots,
+    // TIME-PRICE-1: how many hours `rates.hourBlock` buys; with it alone.
+    blockHours: z.int().min(2).max(MOST_BLOCK_HOURS).optional(),
     minimumMoney: id.optional(),
     minimumDuration: z
       .strictObject({ period, count: z.int().min(1).max(744) })
@@ -538,6 +560,17 @@ export const BillingPlanSchema = z
               .optional(),
           })
           .optional(),
+        // TIME-PRICE-1: what ends the amounts this plan repeats, instead of the
+        // agreed end. `onDay`: a date of the billed record, whose day is the
+        // last one charged. `firstBack`, `allBack`: when the first, or the last,
+        // of the things handed over for the record and its lines is back.
+        serviceEnds: z
+          .discriminatedUnion('kind', [
+            z.strictObject({ kind: z.literal('onDay'), fieldId: id }),
+            z.strictObject({ kind: z.literal('firstBack') }),
+            z.strictObject({ kind: z.literal('allBack') }),
+          ])
+          .optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -624,6 +657,7 @@ export const BillingPlanSchema = z
           issue('partialTime is replaced by partial under a combination');
         for (const reason of startedDaysRefusals(c, plan.pricingWindow))
           issue(reason);
+        for (const reason of hourBlockRefusals(c)) issue(reason);
       } else if (c.kind === 'fixed') check(c.amount);
       else if (c.kind === 'percentage') {
         check(c.rate, 'percentage');
@@ -669,6 +703,8 @@ export const BillingPlanSchema = z
       for (const reason of withTimeRefusals(plan)) issue(reason);
     if (plan.bindings?.rhythm)
       for (const reason of rhythmRefusals(plan)) issue(reason);
+    if (plan.bindings?.serviceEnds)
+      for (const reason of serviceEndsRefusals(plan)) issue(reason);
     // BILLING-G8: every declared reading stream is one meter's stream and
     // unit, and every meter beside readings has its stream declared.
     const readings = plan.bindings?.meterReadings;
@@ -798,7 +834,7 @@ export const BillingPlanSchema = z
     // one that can never fit any window would refuse every review. Only the
     // certain cases refuse here; month lengths decide the rest at rating.
     function minimumFits(
-      duration: { period: BillingPeriod; count: number },
+      duration: { period: Exclude<BillingPeriod, 'hourBlock'>; count: number },
       window: z.infer<typeof pricingWindow>,
     ) {
       // A continuous window has no length to exceed; a calendar month takes no
@@ -823,6 +859,8 @@ export function sharedPeriods(
 ): readonly BillingPeriod[] {
   const offered = billingPeriods.filter((p) => c.rates[p] !== undefined);
   return offered.filter((p, k) => {
+    // A block of hours is never charged by its share.
+    if (p === 'hourBlock') return false;
     const declared = c.partial?.[p];
     if (declared) return declared === 'prorate';
     return (
@@ -831,7 +869,8 @@ export function sharedPeriods(
     );
   });
 }
-const longerThanADay = (p: BillingPeriod) => p !== 'hour' && p !== 'day';
+const longerThanADay = (p: BillingPeriod) =>
+  p !== 'hour' && p !== 'hourBlock' && p !== 'day';
 /**
  * PRICE-DAYS-1: why a time price may not count its share in started days, or
  * may not go by the calendar month. Asked of the declared values only, so a
@@ -871,6 +910,44 @@ function startedDaysRefusals(
         'A least time does not go with a price by the calendar month, whose first month can be shorter than it: give a least amount instead',
       );
   }
+  return out;
+}
+/** TIME-PRICE-1: why a plan may not say what ends it. Only amounts that repeat
+ * have periods to stop at such a moment; time ends when it is over by itself. */
+function serviceEndsRefusals(plan: {
+  readonly components: readonly z.infer<typeof component>[];
+  readonly bindings?:
+    | { readonly arrearsSource?: { readonly kind: string } | undefined }
+    | undefined;
+}): string[] {
+  const out: string[] = [];
+  const fees = plan.components.filter((c) => c.kind !== 'percentage');
+  if (fees.some((c) => c.kind !== 'fixed' || c.occurrence.kind !== 'recurring'))
+    out.push(
+      'Only a rule of amounts that repeat says when they end: time is charged while it lasts, and what is charged once has no end',
+    );
+  if (fees.some((c) => c.kind === 'fixed' && c.minimumTerm))
+    out.push('A rule that says when its amounts end has no minimum term');
+  if (plan.bindings?.arrearsSource?.kind !== 'agreedInterval')
+    out.push(
+      'A rule that says when its amounts end counts from the agreed start of the record',
+    );
+  return out;
+}
+/** TIME-PRICE-1: why a rule may not hold a price for a block of hours. */
+function hourBlockRefusals(c: TimeTerms): string[] {
+  if ((c.rates.hourBlock === undefined) !== (c.blockHours === undefined))
+    return ['A price for a block of hours says how many hours it buys'];
+  if (c.blockHours === undefined) return [];
+  const out: string[] = [];
+  if (c.combination && c.combination.rule !== 'bestPrice')
+    out.push(
+      'A price for a block of hours is one of several prices of which the cheapest combination is charged',
+    );
+  if (c.partialTime === 'prorateShortestTail' || c.partial)
+    out.push(
+      'A block of hours that has started is charged whole, and so is every other price beside it',
+    );
   return out;
 }
 /**
@@ -1501,6 +1578,18 @@ export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
   return false;
 }
 
+/** TIME-PRICE-1: whether a plan has a price for a block of hours, or says what
+ * ends its amounts (calculation v6 and the block reader). It reads the stored
+ * JSON shape, as hasBillingRules does. */
+export function hasBillingBlockKeys(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    ((isRecord(plan.bindings) && plan.bindings.serviceEnds !== undefined) ||
+      (Array.isArray(plan.components) &&
+        plan.components.some((c) => isRecord(c) && c.blockHours !== undefined)))
+  );
+}
+
 /** Whether a plan needs calculation v5: timing or a pricing key. */
 export function hasBillingV5Keys(plan: unknown): boolean {
   return hasBillingTiming(plan) || hasBillingPricing(plan);
@@ -1530,13 +1619,15 @@ export function billingReleaseTerms(
     agreed,
     calculation: !agreed
       ? undefined
-      : timed
-        ? BILLING_TIMING_CALCULATION
-        : rules
-          ? BILLING_RULES_CALCULATION
-          : arrears
-            ? BILLING_CYCLE_CALCULATION
-            : BILLING_CALCULATION_VERSION,
+      : list.some(hasBillingBlockKeys)
+        ? BILLING_BLOCK_CALCULATION
+        : timed
+          ? BILLING_TIMING_CALCULATION
+          : rules
+            ? BILLING_RULES_CALCULATION
+            : arrears
+              ? BILLING_CYCLE_CALCULATION
+              : BILLING_CALCULATION_VERSION,
     floor: Math.max(
       Array.isArray(roleBindings) && roleBindings.length > 0
         ? BILLING_ROLE_SOURCE_READER
@@ -1565,6 +1656,7 @@ export function billingReleaseTerms(
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingRhythm) ? BILLING_RHYTHM_SURFACE_READER : 0,
       list.some(billedWithTime) ? BILLING_WITH_TIME_SURFACE_READER : 0,
+      list.some(hasBillingBlockKeys) ? BILLING_BLOCK_SURFACE_READER : 0,
       list.some(mayGiveTimeBack) ? BILLING_UNUSED_TIME_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
@@ -1669,6 +1761,7 @@ export function billingReleaseMismatch(
         BILLING_RHYTHM_SURFACE_READER,
         BILLING_STARTED_DAYS_SURFACE_READER,
         BILLING_WITH_TIME_SURFACE_READER,
+        BILLING_BLOCK_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

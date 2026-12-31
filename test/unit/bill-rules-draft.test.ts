@@ -60,6 +60,8 @@ test('it offers listed values, and an agreed total only for amounts', () => {
     buttons.map(({ label, mayTotal }) => [label, mayTotal]).sort(),
     [
       ['Bill costs', true],
+      // TIME-PRICE-1: for a line worked out from the hours it bills.
+      ['Bill time', false],
       ['Bill what was taken', false],
     ],
   );

@@ -646,8 +646,15 @@ export async function unusedTimeRows(
       [drafts.map((one) => one.recordId)],
     ),
   );
-  return lines.map((line) => {
+  return lines.flatMap((line) => {
     const { draft } = drafts.find((one) => one.recordId === line.header)!;
+    // TIME-PRICE-1: money that follows the other lines is no time given back.
+    if (
+      draft.lines.some(
+        (one) => one.worked && one.invoiceLineId === line.invoice_line,
+      )
+    )
+      return [];
     return {
       legalEntityId: company,
       itemId: line.header!,

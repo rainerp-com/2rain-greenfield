@@ -1,4 +1,5 @@
 import { noteUnreadOffer } from './unread-offers.js';
+import { endDays, handsThingsOver } from './service-ends.js';
 import { catalogDefinition } from './document-generation-draft.js';
 import { bindOpenItems, isOpenItemIssue } from '@north-star/canonical-model';
 import { isDeepStrictEqual } from 'node:util';
@@ -160,6 +161,10 @@ export interface RatePlanBindingTargets {
     readonly quantities: readonly BindingChoice[];
     /** Text fields a drafted line may read its tax code from. */
     readonly texts: readonly BindingChoice[];
+    /** TIME-PRICE-1: the dates that may be the last day of an amount that
+     * repeats, and whether something is handed over for it or its lines. */
+    readonly endDays?: readonly BindingChoice[];
+    readonly handsOver?: true;
     /** Tracked roles it owns: billing from possession reads them. */
     readonly slots: readonly BindingChoice[];
     /** PRICE-KIND-1: what its prices may differ by, each in words. */
@@ -419,6 +424,10 @@ export function ratePlanBindingTargets(
         ),
         texts: choose((_, type) => type.kind === 'textFieldType'),
         slots: trackedOf(entityId),
+        ...(endDays(source, entityId).length && {
+          endDays: endDays(source, entityId),
+        }),
+        ...(handsThingsOver(source, entityId) && { handsOver: true as const }),
         ...(pricedBy.length && { pricedBy }),
         ...(bound && { boundAs: [...bound.names].sort() }),
         ...(customer !== undefined && { boundCustomer: customer }),
@@ -663,6 +672,23 @@ export function draftRatePlanBinding(
     throw new Error(
       `Choose a tracked booking role ${type.label} owns${type.slots.length ? `: ${type.slots.map((s) => s.label).join(', ')}` : ''}.`,
     );
+  if (choice.serviceEnds) {
+    const ends = choice.serviceEnds;
+    if (choice.source.kind !== 'agreedInterval')
+      throw new Error(
+        'What ends an amount that repeats goes with a rule that bills by the agreed dates.',
+      );
+    if (
+      ends.kind === 'onDay'
+        ? !listed(type.endDays ?? [], ends.fieldId)
+        : !type.handsOver
+    )
+      throw new Error(
+        ends.kind === 'onDay'
+          ? `Choose a date of ${type.label} for the last day${type.endDays ? `: ${type.endDays.map((d) => d.label).join(', ')}` : ''}.`
+          : `Nothing is handed over for ${type.label} or its lines, so no return can end an amount.`,
+      );
+  }
   if (choice.pricedBy) {
     const { item, group } = choice.pricedBy;
     const offer = type.pricedBy?.find((o) =>
@@ -795,6 +821,7 @@ export function draftRatePlanBinding(
     source: choice.source,
     ...(choice.pricedBy && { pricedBy: choice.pricedBy }),
     ...(choice.rhythm && { rhythm: choice.rhythm }),
+    ...(choice.serviceEnds && { serviceEnds: choice.serviceEnds }),
     ...(choice.timing && { timing: choice.timing }),
     ...(choice.drafts && {
       drafts: {

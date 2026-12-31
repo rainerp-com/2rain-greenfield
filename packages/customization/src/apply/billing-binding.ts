@@ -71,6 +71,7 @@ import { pricedByResolves } from '../../../canonical-model/src/billing-priced-by
 import { linkTarget, recordComposition } from './editor.js';
 import { addField } from './field.js';
 import { relationLabels } from '../relation-labels.js';
+import { serviceEndProblem } from '../service-ends.js';
 import {
   type Json,
   type Outcome,
@@ -787,6 +788,25 @@ export function bindRatePlan(
         }
       : { kind: 'agreedInterval' },
   };
+  if (patch.serviceEnds) {
+    const problem = serviceEndProblem(
+      authored,
+      patch.billedType,
+      billedLabel,
+      patch.serviceEnds,
+    );
+    if (problem) return invalid(problem);
+    bound.bindings = {
+      ...(bound.bindings as Json),
+      serviceEnds: patch.serviceEnds,
+    };
+    // The schema's own reasons, in words, before the design is compiled.
+    const read = BillingPlanSchema.safeParse(bound);
+    if (!read.success)
+      return invalid(
+        read.error.issues[0]?.message ?? 'This rule cannot end that way.',
+      );
+  }
   if (patch.pricedBy) {
     const pricedBy = pricedByOf(work, patch.pricedBy);
     if (!pricedBy) return invalid(pricedByProblem(billedLabel));

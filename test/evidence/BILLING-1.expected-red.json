@@ -762,8 +762,8 @@
       "name": "billing-rules-version-selection",
       "claim": "A plan with a rule key is quoted under calculation v4, and calculate refuses it under any other version.",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "    : hasBillingRules(plan)\n      ? BILLING_RULES_CALCULATION\n      : otherwise;",
-      "replacement": "    : hasBillingRules(plan)\n      ? otherwise\n      : otherwise;",
+      "original": "      : hasBillingRules(plan)\n        ? BILLING_RULES_CALCULATION\n        : otherwise;",
+      "replacement": "      : hasBillingRules(plan)\n        ? otherwise\n        : otherwise;",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B1: each combination rule prices 3, 10 and 13 days at 20 a day or 100 a week$"
@@ -1148,8 +1148,8 @@
       "name": "billing-timing-version-gate",
       "claim": "A timed plan is rated only under calculation v5, and an untimed plan never under v5.",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "if (timed !== (algorithm === BILLING_TIMING_CALCULATION))",
-      "replacement": "if (timed !== timed && algorithm === BILLING_TIMING_CALCULATION)",
+      "original": "if (!blocks && timed !== (algorithm === BILLING_TIMING_CALCULATION))",
+      "replacement": "if (timed !== timed && !blocks && algorithm === BILLING_TIMING_CALCULATION)",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B2: timing selects calculation v5 and the timing reader; plans without it keep their bytes$"

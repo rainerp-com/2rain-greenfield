@@ -185,6 +185,37 @@ test('the database closes inside a set what it closes alone', async (t) => {
         ])
           assert.equal(await said(target), true, 'files alone are let through');
       });
+
+      await t.test('TIME-PRICE-1: each of its choices, in a set', async () => {
+        const field = { kind: 'addField', entity: 'x', label: 'Note' };
+        const plan = (more: object, bindings: object = {}) => ({
+          kind: 'addRatePlanVersion',
+          ratePlan: { components: [{ kind: 'time', ...more }], bindings },
+        });
+        const ends = { serviceEnds: { kind: 'allBack' } };
+        const bill = (rules: object) => ({
+          kind: 'declareDocumentGeneration',
+          target: { kind: 'rules', button: 'b', rules },
+        });
+        const set = (patch: object) => ({
+          kind: 'changeSet',
+          patches: [field, patch],
+        });
+        assert.equal(await admitted(set(plan({}))), true);
+        assert.equal(await admitted(set({ kind: 'bindRatePlan' })), true);
+        for (const [part, patch] of Object.entries({
+          blockHours: plan({ blockHours: 4 }),
+          'serviceEnds of a plan': plan({}, ends),
+          'serviceEnds of its binding': { kind: 'bindRatePlan', ...ends },
+          workedOut: bill({ workedOut: [{}] }),
+        }))
+          for (const channel of ['visualBuilder', 'conversationalAi'])
+            assert.equal(
+              await admitted(set(patch), channel),
+              false,
+              `a set is admitted with ${part}`,
+            );
+      });
     } finally {
       client.release();
     }

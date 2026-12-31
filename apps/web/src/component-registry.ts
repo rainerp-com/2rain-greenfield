@@ -3735,15 +3735,23 @@ function priceRuleForm(
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="priceRule"><input type="hidden" name="designRecord" value="${escapeHtml(rule.record)}">` +
     `<label>Price rule name<input name="previewLabel" maxlength="23" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
     `<label>The price is<select name="designUnit">${designOptions(
-      PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
+      // TIME-PRICE-1: a block of hours is not open in the real sign-in.
+      PRICE_UNITS.filter((unit) => unit !== 'hourBlock').map((unit) => [
+        unit,
+        PRICE_UNIT_WORDS[unit],
+      ]),
       values.designUnit ?? 'day',
     )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p><p>${escapeHtml([PRICING_WINDOW_WORDS.calendarMonth, CALENDAR_PRICE_WORDS.example, CALENDAR_PRICE_WORDS.remade].join(' '))}</p>` +
-    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
-      (unit) =>
-        `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
-    ).join(
-      '',
-    )}<p>Or month by month. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(EACH_PERIOD_WORDS)}</p><label><input type="checkbox" name="${EACH_PERIOD_CONTROL}" value="1"${values[EACH_PERIOD_CONTROL] ? ' checked' : ''}>Price each month on its own instead</label></fieldset>` +
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.filter(
+      (unit) => unit !== 'hourBlock',
+    )
+      .map(
+        (unit) =>
+          `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
+      )
+      .join(
+        '',
+      )}<p>Or month by month. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(EACH_PERIOD_WORDS)}</p><label><input type="checkbox" name="${EACH_PERIOD_CONTROL}" value="1"${values[EACH_PERIOD_CONTROL] ? ' checked' : ''}>Price each month on its own instead</label></fieldset>` +
     `<label>Price currency<select name="designCurrency">${designOptions(
       PRICE_CURRENCIES.map((code) => [code, code]),
       values.designCurrency,

@@ -9924,7 +9924,10 @@ function billRuleForms(buttons: readonly BillRuleButton[]): string {
 export function billRulesSubmission(
   buttons: readonly BillRuleButton[],
   form: Readonly<Record<string, string>>,
-) {
+): {
+  readonly button: string | undefined;
+  readonly rules: Readonly<Record<string, unknown>> | null;
+} {
   const given = (name: string) => (form[name] ?? '').trim();
   const button = buttons.find((one) => one.button === form.billRules);
   const options =
@@ -9985,6 +9988,8 @@ export function billRulesSubmission(
       : [],
   );
   const rules = {
+    // TIME-PRICE-1: this form does not show it, so it does not take it off.
+    ...(button?.now?.workedOut && { workedOut: button.now.workedOut }),
     ...(Object.keys(marks).length
       ? { marks: { fieldId: form.billChoice, ...marks } }
       : {}),

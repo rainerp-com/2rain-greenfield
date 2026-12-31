@@ -791,6 +791,8 @@
     "test/unit/x30-capability-moves.test.ts": 9,
     "test/unit/xlsx-writer.test.ts": 7,
     "test/unit/zone-data-entries.test.ts": 39,
-    "test/unit/zone-data-guard.test.ts": 7
+    "test/unit/zone-data-guard.test.ts": 7,
+    "test/unit/time-price.test.ts": 8,
+    "test/unit/worked-lines.test.ts": 30
   }
 }

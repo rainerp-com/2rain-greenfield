@@ -466,6 +466,7 @@ const WRITTEN_UNNAMED = [
 ];
 const WRITTEN = [
   'billingPlans[].bindings.drafts.wordsFieldId',
+  'documentGenerations[].rules.workedOut[].describeFieldId',
   'documentGenerations[].target(bill).draftNameFieldId',
   'documentGenerations[].target(bill).lines(relation).copy[].to',
   'documentGenerations[].target(bill).lines(relation).share.describeFieldId',
@@ -714,6 +715,23 @@ const EXAMPLE = {
           {
             copy: [takes('collected')],
             words: { toFieldId: into('source_words'), ownFieldId: from('w') },
+          },
+        ],
+      },
+    },
+    {
+      target: {
+        kind: 'bill',
+        documentEntityId: `${X}entity.bill`,
+        lines: { kind: 'time' },
+      },
+      rules: {
+        workedOut: [
+          {
+            name: 'Packing',
+            amount: { kind: 'percent', value: { fieldId: from('percent') } },
+            of: [{ kind: 'time' }],
+            describeFieldId: into('worked_says'),
           },
         ],
       },

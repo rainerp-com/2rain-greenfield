@@ -37,7 +37,10 @@ import {
   dueWhenWords,
 } from '../../canonical-model/src/due-terms.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  inTaxCatalog,
+  taxOfLine,
+} from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -1229,7 +1232,7 @@ export async function executeCollect(
           refusals.push(cannotCollect(c, `${nameOf(c)} has no tax code.`));
           continue;
         }
-        if (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)) {
+        if (taxCode !== undefined && !inTaxCatalog(taxCode)) {
           refusals.push(
             cannotCollect(
               c,
@@ -1258,7 +1261,7 @@ export async function executeCollect(
           lineId: randomUUID(),
           cents: amount.toString(),
           ...(c.src.role && { roleId: c.src.role.roleId }),
-          ...(taxCode !== undefined && { taxCode }),
+          ...taxOfLine(taxCode),
           ...((c.src.copy?.length || c.src.words) && {
             cells: [
               ...(c.src.copy ?? []).map((m, k) => ({

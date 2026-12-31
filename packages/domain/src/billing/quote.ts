@@ -1,9 +1,11 @@
 import {
+  BILLING_BLOCK_CALCULATION,
   BILLING_CALCULATION_VERSION,
   BILLING_CYCLE_CALCULATION,
   BILLING_RULES_CALCULATION,
   BILLING_TIMING_CALCULATION,
   billedWithTime,
+  hasBillingBlockKeys,
   hasBillingPriceReached,
   hasBillingRules,
   hasBillingV5Keys,
@@ -33,6 +35,7 @@ import {
   continuousCover,
   continuousMonths,
   durationEnd,
+  pricesHours,
   durationFloor,
   priceCover,
   timeline,
@@ -257,11 +260,13 @@ function planCalculation<T extends CalculationVersion>(
   plan: unknown,
   otherwise: T,
 ) {
-  return hasBillingV5Keys(plan)
-    ? BILLING_TIMING_CALCULATION
-    : hasBillingRules(plan)
-      ? BILLING_RULES_CALCULATION
-      : otherwise;
+  return hasBillingBlockKeys(plan)
+    ? BILLING_BLOCK_CALCULATION
+    : hasBillingV5Keys(plan)
+      ? BILLING_TIMING_CALCULATION
+      : hasBillingRules(plan)
+        ? BILLING_RULES_CALCULATION
+        : otherwise;
 }
 const legacyCalculation = 'northstar.billing-calculation/v1';
 type CalculationVersion =
@@ -269,7 +274,8 @@ type CalculationVersion =
   | typeof BILLING_CALCULATION_VERSION
   | typeof BILLING_CYCLE_CALCULATION
   | typeof BILLING_RULES_CALCULATION
-  | typeof BILLING_TIMING_CALCULATION;
+  | typeof BILLING_TIMING_CALCULATION
+  | typeof BILLING_BLOCK_CALCULATION;
 
 function termPin(at: number, selection: ReturnType<typeof selectTable>) {
   return { opening: iso(at), ...pinnedSet(selection) };
@@ -451,6 +457,8 @@ export interface RatedCover {
 export interface RatedBlock {
   readonly period: BillingPeriod;
   readonly rate: string;
+  /** How many hours a block of hours is. */
+  readonly hours?: number;
 }
 
 /**
@@ -472,6 +480,7 @@ function ratedWindow(
     blocks.map(({ period }) => ({
       period,
       rate: values[component.rates[period]!]!,
+      ...(period === 'hourBlock' && { hours: component.blockHours! }),
     }));
   const longest = Math.max(
     ...cover.blocks.map((b) => billingPeriods.indexOf(b.period)),
@@ -558,7 +567,7 @@ export interface RatedShare {
  * do its days alone account for the amount. */
 const countsDays = (c: TimeComponent) =>
   c.partialBy !== undefined &&
-  c.rates.hour === undefined &&
+  !pricesHours(c) &&
   c.minimumScope !== 'perPricingWindow' &&
   !c.cap &&
   !c.minimumDuration &&
@@ -629,7 +638,12 @@ function calculate(
   // Calculation v4 rates the rule keys in either mode; a plan without them
   // keeps the version it was first quoted under.
   const cycle = e.coverageThrough !== undefined;
+  // TIME-PRICE-1: v6 rates every one of them, in either mode.
+  const blocks = algorithm === BILLING_BLOCK_CALCULATION;
+  if (hasBillingBlockKeys(plan) !== blocks)
+    throw new Error('A block of hours or an end of its own requires v6');
   if (
+    blocks ||
     algorithm === BILLING_RULES_CALCULATION ||
     algorithm === BILLING_TIMING_CALCULATION
       ? false
@@ -639,10 +653,11 @@ function calculate(
   // Calculation v5 rates timing and the pricing keys beside any rule key; v4
   // only rule keys.
   const timed = hasBillingV5Keys(plan);
-  if (timed !== (algorithm === BILLING_TIMING_CALCULATION))
+  if (!blocks && timed !== (algorithm === BILLING_TIMING_CALCULATION))
     throw new Error('Billing timing requires calculation v5');
   if (
     !timed &&
+    !blocks &&
     hasBillingRules(plan) !== (algorithm === BILLING_RULES_CALCULATION)
   )
     throw new Error('Billing rate rules require calculation v4');
@@ -654,6 +669,11 @@ function calculate(
     throw new Error(
       'Advance billing requires a cycle review and its agreed end',
     );
+  const { serviceEnds } = plan.bindings ?? {};
+  if (serviceEnds?.kind !== e.endedBy?.kind)
+    throw new Error('What ends the service disagrees with the plan');
+  /** What a line of an amount that repeats says of its end. */
+  const ending = e.endedBy && { endedBy: e.endedBy };
   const coverageThrough = e.coverageThrough ? instant(e.coverageThrough) : asOf;
   // A period owed because its price is reached is rated to its own end.
   const reaching = e.owed === 'priceReached';
@@ -2190,6 +2210,7 @@ function calculate(
                 basisMs: o.fullEnd - o.fullStart,
                 fraction: fraction.toString(),
                 ...said,
+                ...ending,
                 ...(binding && { minimumTermEnd: iso(binding.end) }),
               },
             ],
@@ -2238,6 +2259,7 @@ function calculate(
               basisMs: o.fullEnd - o.fullStart,
               fraction: fraction.toString(),
               ...said,
+              ...ending,
               ...(binding && { minimumTermEnd: iso(binding.end) }),
             },
           ],
