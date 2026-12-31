@@ -5,6 +5,7 @@ import {
   RECEIPT_REVERSAL_HISTORY_SQL,
   type ReversalTarget,
 } from './receipt-reversal-history.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 // Private void staging for an issued stock-linked bill. The caller owns
 // authorization, the generation fence, the record and receipt locks, the
@@ -66,8 +67,6 @@ RETURNING reversal_of::text AS "reversalOf",claim_id::text AS "claimId",
   currency_code AS "currencyCode",trim_scale(quantity)::text AS quantity,
   clearing_minor::text AS "clearingMinor",line_cost_minor::text AS "lineCostMinor",
   price_variance_minor::text AS "priceVarianceMinor",tax_variance_minor::text AS "taxVarianceMinor"`;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const DIGEST = /^[0-9a-f]{64}$/u;
 
 function fail(code: string): never {
@@ -95,10 +94,10 @@ export async function stageReceiptReversal(
 ) {
   const { target, voidClaimId, voidGrantId, expectedDigest } = request;
   if (
-    !UUID.test(target.companyId) ||
-    !UUID.test(target.recordId) ||
-    !UUID.test(voidClaimId) ||
-    !UUID.test(voidGrantId) ||
+    !WHOLE_ID.test(target.companyId) ||
+    !WHOLE_ID.test(target.recordId) ||
+    !WHOLE_ID.test(voidClaimId) ||
+    !WHOLE_ID.test(voidGrantId) ||
     !DIGEST.test(expectedDigest)
   )
     fail('INVALID');

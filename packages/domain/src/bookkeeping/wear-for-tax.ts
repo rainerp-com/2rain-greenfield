@@ -2,6 +2,7 @@
  * TAX-BOXES-1: the classes of `cca-catalog.ts` as rows any list may show, both
  * versions, each saying what it rests on. Nothing claims or books by them.
  */
+import { trimmedText } from '../../../canonical-model/src/money-text.js';
 import { registerWearTable } from '../../../canonical-model/src/wear-tables.js';
 
 import {
@@ -21,11 +22,7 @@ function percent(...factors: readonly string[]): string {
     whole *= BigInt(units + rest);
     places += rest.length;
   }
-  const digits = String(whole).padStart(places + 1, '0');
-  const at = digits.length - places;
-  let rest = digits.slice(at);
-  while (rest.endsWith('0')) rest = rest.slice(0, -1);
-  return rest ? `${digits.slice(0, at)}.${rest}` : digits.slice(0, at);
+  return trimmedText(whole, places);
 }
 
 registerWearTable('northstar.bookkeeping:wear.classes', () =>

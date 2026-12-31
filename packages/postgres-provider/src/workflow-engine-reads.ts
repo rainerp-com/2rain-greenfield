@@ -33,6 +33,7 @@ import { createSourceListReader } from './engine-source-list.js';
 import { CompanyQueryRefusal } from './company-query-source.js';
 import { WorkflowEffectRefusal } from './workflow-execution.js';
 import './engine-readers.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 const QUERY_LIMITS: ReadonlySet<string> = new Set([
   'tooManyRows',
@@ -150,8 +151,6 @@ export function readDeclaration(reads: WorkflowReads, id: string): string {
       : '';
   return `/** ${(source?.label ?? figure!.label).replaceAll('*/', '')}. */ query(id: ${JSON.stringify(id)}, input: Readonly<{ ${input} }>): Readonly<{ outcome: "exact" | "unsupported"; records: readonly Readonly<{ recordId: string; values: Readonly<{ ${columns.map(({ columnId, label, value }) => `${valueNote(label, value)}${JSON.stringify(columnId)}: ${valueWords(value)} | null`).join('; ')} }> }>[] }>;`;
 }
-
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 type Input = Readonly<Record<string, ImmutableJsonValue>>;
 /** Which record a call asks about; undefined: all rows of the source. */
 function askedOf(reads: WorkflowReads, id: string, input: Input) {
@@ -160,7 +159,7 @@ function askedOf(reads: WorkflowReads, id: string, input: Input) {
     const { recordId, ...more } = input;
     if (
       typeof recordId !== 'string' ||
-      !UUID.test(recordId) ||
+      !WHOLE_ID.test(recordId) ||
       Object.keys(more).length
     )
       throw refuse();
@@ -173,7 +172,7 @@ function askedOf(reads: WorkflowReads, id: string, input: Input) {
   if (
     typeof recordTypeId !== 'string' ||
     typeof recordId !== 'string' ||
-    !UUID.test(recordId) ||
+    !WHOLE_ID.test(recordId) ||
     Object.keys(rest).length ||
     !typesOf(reads.sources.get(id)!).includes(recordTypeId)
   )

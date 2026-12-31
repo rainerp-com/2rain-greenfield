@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  agreedMinor,
   depositParts,
   differenceOwed,
   differenceText,
@@ -155,4 +156,15 @@ test('every door takes the keys that bill in one order, whatever they are called
   assert.deepEqual([...keys].reverse().sort(billKeyOrder), keys);
   // By its text alone the draft would stand between the others.
   assert.notDeepEqual([...keys].sort(), keys);
+});
+
+test('an agreed amount that cannot be read in cents stops, and is never counted as nothing', () => {
+  assert.equal(agreedMinor('100.00'), 10000n);
+  assert.equal(agreedMinor('12.5000'), 1250n);
+  // Nothing was agreed.
+  for (const nothing of [null, undefined, '', '  '])
+    assert.equal(agreedMinor(nothing), 0n);
+  // A deposit of 12.345 was shared out as 0.00.
+  for (const value of ['12.345', 'x'])
+    assert.throws(() => agreedMinor(value), /not an amount in cents/u, value);
 });

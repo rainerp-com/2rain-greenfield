@@ -22,6 +22,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { DRAWING_SLOTS, runDrawing } from './drawing-run.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 type Drawings = ReadonlyMap<string, Drawing>;
 const keyOf = (surfaceId: string, viewId: string | null) =>
@@ -179,12 +180,10 @@ async function readDraft(
     return { surfaceId: block.draws.surfaceId, viewId, drawing: draft };
   });
 }
-
-const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
 export function drawingGateway(pool: Pool): DrawingGateway {
   return Object.freeze({
     ofDraft: (view: RequestRuntimeView, draftId: string) =>
-      UUID.test(draftId)
+      WHOLE_ID.test(draftId)
         ? readDraft(pool, view, draftId)
         : Promise.resolve(null),
     async of(

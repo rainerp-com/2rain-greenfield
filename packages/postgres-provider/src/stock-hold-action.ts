@@ -45,12 +45,12 @@ import {
   type Trace,
   type TracedGoods,
 } from './stock-trace.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 /** Rows a review names one by one; the rest are counted. */
 const NAMED = 50;
 const REASON_IS_READ =
   'Everybody who tries to take the goods reads the reason. Do not write a customer’s name in it.';
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 /** The database's own refusals, by the catalogue's name for them. */
 const REFUSED: Readonly<Record<string, string>> = {
   'stockHold.notOpen': 'notOpen',
@@ -521,7 +521,7 @@ export function stockHoldEngines({
         // What was sent has to be a record this person could have been offered.
         const [type, chosen] = place ? [placeType, place] : [itemType, item!];
         if (
-          !UUID.test(chosen) ||
+          !WHOLE_ID.test(chosen) ||
           !(await recordChoices(queryGateway, view, type, [], [chosen])).some(
             ({ id }) => id === chosen,
           )
@@ -686,7 +686,7 @@ export function stockHoldEngines({
         { filled }: Parameters<StepEngine['read']>[3],
       ) => {
         const { company, rowId } = thing;
-        if (!company || !rowId || !UUID.test(rowId))
+        if (!company || !rowId || !WHOLE_ID.test(rowId))
           return { kind: 'refused', reason: 'notFound' };
         if (!(await maySee(view, company)))
           return { kind: 'refused', reason: 'notFound' };

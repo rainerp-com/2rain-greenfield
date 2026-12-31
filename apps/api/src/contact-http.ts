@@ -40,6 +40,7 @@ import {
   isUploadTask,
   type ContactUploads,
 } from './contact-upload-http.js';
+import { WHOLE_ID } from '../../../packages/canonical-model/src/record-id.js';
 
 const flowCookie = '__Host-contact-flow',
   sessionCookie = '__Host-contact-session';
@@ -217,8 +218,6 @@ export type ContactVerification = (
 export function contactTaskHeading(descriptor: unknown): string {
   return ContactTaskSchema.parse(descriptor).decision.label;
 }
-
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const plain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const b64u = (v: unknown, max: number): v is string =>
@@ -607,9 +606,9 @@ export function contactHandler(
                 ? keys === 'authentication,credential,key,name' &&
                   validSignerName(input.name) &&
                   typeof input.key === 'string' &&
-                  uuid.test(input.key) &&
+                  WHOLE_ID.test(input.key) &&
                   typeof input.authentication === 'string' &&
-                  uuid.test(input.authentication) &&
+                  WHOLE_ID.test(input.authentication) &&
                   validAssertion(input.credential)
                 : keys === ''),
         );
@@ -688,7 +687,7 @@ export function contactHandler(
           check(
             plain(begun.options) &&
               typeof begun.authenticationId === 'string' &&
-              uuid.test(begun.authenticationId),
+              WHOLE_ID.test(begun.authenticationId),
           );
           json(res, {
             options: begun.options,
@@ -833,9 +832,7 @@ export function contactHandler(
                 typeof input.proof === 'string' &&
                 /^[a-zA-Z0-9_-]{43}$/u.test(input.proof) &&
                 typeof input.key === 'string' &&
-                /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(
-                  input.key,
-                )),
+                WHOLE_ID.test(input.key)),
         );
         const scope = [
           realm.tenantId,

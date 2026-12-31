@@ -4,30 +4,26 @@ import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
 import {
-  pausesUnseenBy,
-  stopsUndoneBy,
-} from '../../canonical-model/src/billing-pauses.js';
-import {
   BookingPlaceNames,
   bookingPlaceNames,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import { recordComposition } from './apply/editor.js';
 import { nextOrder, RECORD_ACTION_DISPLAY_LIMIT } from './apply/shared.js';
+import { pauseTasks, SLOT_PAUSE_SENTENCES } from './booking-slot-pause.js';
+import { stopProblem } from './booking-slot-stop.js';
 import {
   actionsOf,
   active,
   bookingOf,
+  byOwnerAndRole,
+  correctRight,
   handOvers,
+  heldBy,
   labelOf,
   ownerPage,
-  pauseTasks,
   roleLabel,
-  rows,
-  SLOT_PAUSE_SENTENCES,
-  taskOf,
   type Row,
-} from './booking-slot-pause.js';
-import { SLOT_STOP_SENTENCES } from './booking-slot-stop.js';
+} from './booking-slot-reads.js';
 
 /**
  * RENT-STOPS-1: between the hand-over and the return a booked thing is
@@ -96,12 +92,6 @@ export function slotMomentsRevision(slotId: string, c: SlotMomentsChoices) {
       .digest('hex')
   );
 }
-const heldBy = (source: unknown, slotId: string) => {
-  const ids = Object.values(slotMomentsIds(slotId));
-  return rows(source, 'operations').filter((op) =>
-    ids.includes(String(op.operationId)),
-  );
-};
 
 export const SLOT_MOMENTS_SENTENCES = Object.freeze({
   pageFull: (owner: string) =>
@@ -115,25 +105,14 @@ export const SLOT_MOMENTS_SENTENCES = Object.freeze({
 /** Why this role cannot have it, whatever is chosen; or null. */
 function roleProblem(source: unknown, start: Row): string | null {
   const b = bookingOf(start)!;
-  const entity = String(b.ownerEntity);
-  const owner = labelOf(source, entity);
-  const page = ownerPage(source, entity);
-  if (!page) return SLOT_PAUSE_SENTENCES.noPage(owner);
+  const problem = stopProblem(source, start);
+  if (problem) return problem;
+  const owner = String(b.ownerEntity);
   if (
-    !actionsOf(page).some(
-      (a) => a.actionId === taskOf(String(start.operationId)),
-    )
+    !heldBy(source, slotMomentsIds(String(b.slotId))).some(active) &&
+    actionsOf(ownerPage(source, owner)).length + 4 > RECORD_ACTION_DISPLAY_LIMIT
   )
-    return SLOT_PAUSE_SENTENCES.noBookings(roleLabel(start));
-  const unseen = pausesUnseenBy(source, entity);
-  if (unseen.length) return SLOT_PAUSE_SENTENCES.unseen(owner, unseen);
-  const undone = stopsUndoneBy(source, entity);
-  if (undone.length) return SLOT_STOP_SENTENCES.undone(owner, undone);
-  if (
-    !heldBy(source, String(b.slotId)).some(active) &&
-    actionsOf(page).length + 4 > RECORD_ACTION_DISPLAY_LIMIT
-  )
-    return SLOT_MOMENTS_SENTENCES.pageFull(owner);
+    return SLOT_MOMENTS_SENTENCES.pageFull(labelOf(source, owner));
   return null;
 }
 
@@ -158,7 +137,7 @@ export function slotMomentsTargets(source: unknown): SlotMomentsTarget[] {
     .map((start): SlotMomentsTarget => {
       const b = bookingOf(start)!;
       const problem = roleProblem(source, start);
-      const collect = heldBy(source, String(b.slotId)).find(
+      const collect = heldBy(source, slotMomentsIds(String(b.slotId))).find(
         (op) => active(op) && bookingOf(op)?.operation === 'pause',
       );
       return {
@@ -167,18 +146,12 @@ export function slotMomentsTargets(source: unknown): SlotMomentsTarget[] {
         ownerLabel: labelOf(source, String(b.ownerEntity)),
         resourceLabel: labelOf(source, String(b.resourceEntity)),
         days: Number(b.maxCorrectionAgeDays),
-        right: String(
-          rows(source, 'permissions').find(
-            (p) => p.permissionId === b.stewardPermission,
-          )?.label ?? 'Correct hand-overs and returns',
-        ),
+        right: correctRight(source, b),
         ...(collect && { allowed: bookingPlaceNames(bookingOf(collect)) }),
         ...(problem && { problem }),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */
@@ -282,7 +255,7 @@ export function applySlotMoments(
   const b = bookingOf(start)!;
   const owner = String(b.ownerEntity);
   const page = ownerPage(authored, owner);
-  const held = heldBy(authored, slotId);
+  const held = heldBy(authored, slotMomentsIds(slotId));
   const ids = slotMomentsIds(slotId);
   const [collectTask, stopTask, collectedTask, undoTask] = taskIds(slotId);
   if (!moments) {

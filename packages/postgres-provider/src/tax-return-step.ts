@@ -6,6 +6,7 @@
  * (0446), which works everything out again under its locks, books one entry and
  * keeps the boxes. It knows no form, no box and no rate.
  */
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 import type { Pool } from 'pg';
 
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
@@ -47,7 +48,6 @@ import type {
   StepThing,
 } from './step-engines.js';
 
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
   reason,
@@ -362,7 +362,7 @@ export function taxReturnEngines({
         ).rows.map(({ id }) => id),
     );
   const mayIn = async (view: RequestRuntimeView, company: string) =>
-    UUID.test(company) && (await companies(view)).includes(company);
+    WHOLE_ID.test(company) && (await companies(view)).includes(company);
 
   /** The reports of this release that can be a form: over the tax of the books,
    * with named lines. */
@@ -796,7 +796,7 @@ export function taxReturnEngines({
   };
 
   const undoOf = (view: RequestRuntimeView, { company, rowId }: StepThing) =>
-    company && rowId && UUID.test(company) && UUID.test(rowId)
+    company && rowId && WHOLE_ID.test(company) && WHOLE_ID.test(rowId)
       ? ask<UndoTold>(
           view,
           'SELECT platform.tax_return_undo_review($1,$2,$3,$4,$5) AS told',

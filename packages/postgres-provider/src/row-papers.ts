@@ -29,6 +29,7 @@ import {
   type PaperSum,
   type RowPaperRow,
 } from '../../canonical-model/src/row-paper-read.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 import { listsTold } from '../../canonical-model/src/engine-sources.js';
 import { rowPaperRests } from '../../canonical-model/src/row-paper-rests.js';
 import { ROW_PAPER_RIGHTS } from '../../canonical-model/src/row-paper-source.js';
@@ -132,7 +133,6 @@ const MOVED = `The design or the rights changed while the papers were read. ${NO
 const BEFORE_GONE = `The papers made before show something that is no longer in your design, so nobody can open them and nothing can be compared with them. Put it back first. ${NOTHING_MADE}`;
 const UNAVAILABLE = 'This paper is not here, or you may not open it.';
 const TOO_LONG = `This took longer than it may. ${NOTHING_MADE} Choose a shorter period, or try again when fewer people work.`;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const digestOf = (value: unknown) =>
   createHash('sha256').update(canonicalize(value)).digest('hex');
@@ -304,7 +304,7 @@ export class PostgresRowPapers implements RowPapersGateway {
   ): Promise<RowPapersMade> {
     if (
       !/^[0-9a-f]{64}$/u.test(seen.digest) ||
-      !(seen.last === null || uuid.test(seen.last))
+      !(seen.last === null || WHOLE_ID.test(seen.last))
     )
       return refuse(422, ROW_PAPERS_CHANGED);
     const now = this.#looking.get(personOf(view));
@@ -329,10 +329,10 @@ export class PostgresRowPapers implements RowPapersGateway {
     // Three rows of a list may be one paper.
     const ids = [...new Set(asked)];
     if (
-      !uuid.test(company) ||
+      !WHOLE_ID.test(company) ||
       !ids.length ||
       ids.length > MOST_PAPERS_IN_A_FILE ||
-      !ids.every((id) => uuid.test(id))
+      !ids.every((id) => WHOLE_ID.test(id))
     )
       return refuse(404, UNAVAILABLE);
     const kept = await this.#read(view, (client) =>
@@ -479,7 +479,7 @@ export class PostgresRowPapers implements RowPapersGateway {
   ): Promise<Opened> {
     const report = registeredReportFromPinnedView(view, queryId)?.report;
     const choices = report && sourceChoicesOf(report);
-    if (!report || !choices?.papers || !uuid.test(company))
+    if (!report || !choices?.papers || !WHOLE_ID.test(company))
       return refuse(404, 'This report makes no papers.');
     if (
       (await this.queries.mayOpenReport(view as never, queryId, company)) !==

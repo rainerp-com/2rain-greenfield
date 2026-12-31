@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
@@ -19,13 +18,26 @@ import type {
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
-  ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
   savedStaffChanges,
   staffRefundDisplay,
   staffRefundPreview,
   type PairedTarget,
+  activeStaffDefinition,
 } from './staff-field-preview.js';
+import {
+  staffDraftSteps,
+  staffPreviewBase,
+  pairSigned,
+} from './staff-draft-steps.js';
+
+// Where the role form still looks for them.
+export {
+  staffReviewNotSent,
+  staffReviewOffer,
+  staffSaveWaits,
+  type StaffReviewNotSent,
+} from './staff-draft-steps.js';
 
 // The request's token verifier is the only issuer. A caller can copy the
 // payload but cannot reproduce the identity of the verified object. The
@@ -58,87 +70,13 @@ export function consumeStaffConfirmation(
 }
 
 /**
- * BUILDER-SUPPLIER-CONFIRM-1: one of the two places a confirmation is issued
- * (ROLE-PUBLISH-SIGNED-1's `submitConfirmedStaffChange` is the other). A
- * screen calls it only after its own review token for this patch verified.
+ * BUILDER-SUPPLIER-CONFIRM-1: the confirmation of a screen that submits through
+ * the service's own review request. A screen calls it only after its own review
+ * token for this patch verified; `submitConfirmedStaffChange` below issues it.
  * The frozen proof lives in the private map for the duration of this single
  * submission and is consumed by the service before its first await; it is
  * never returned, so it cannot be reused or replayed.
  */
-/**
- * STAFF-APPROVAL-MERGE-1 (review r2 R4): a "Send for review" the service
- * refused with a sentence written for the author (storage reviews off, the
- * review limits, already sent). The screen shows
- * the sentence on its normal page; nothing was sent. A stale draft keeps its
- * own page; an unavailable change (a tampered, foreign or replayed
- * confirmation, a lost session or grant) keeps its rejection and the 403
- * page, as the confirmation tests require; any other error still fails.
- */
-export interface StaffReviewNotSent {
-  readonly status: 'notSent';
-  readonly message: string;
-}
-
-const NOT_SENT_CODES: ReadonlySet<string> = new Set([
-  'CUSTOMIZE_STORAGE_REVIEWS_OFF',
-  'CUSTOMIZE_REVIEW_LIMIT',
-  'CUSTOMIZE_RELEASE_REVISION_CONFLICT',
-]);
-
-/** One mapping for the field, refund and role screens' submits. */
-export function staffReviewNotSent(
-  error: unknown,
-): StaffReviewNotSent | undefined {
-  if (
-    error instanceof Error &&
-    error.name === 'CustomizationServiceRefusal' &&
-    'code' in error &&
-    typeof error.code === 'string' &&
-    NOT_SENT_CODES.has(error.code)
-  )
-    return Object.freeze({ status: 'notSent', message: error.message });
-  return undefined;
-}
-
-/**
- * GO-LIVE-WAIT-1: a save refused only because a change is going live or being
- * checked (the release lock is held, or the switch is not verified yet).
- * Nothing was saved and it is no permission matter: the field, refund and
- * role screens show the service's sentence. Every other error still fails.
- */
-export function staffSaveWaits(error: unknown): StaffReviewNotSent | undefined {
-  if (
-    error instanceof Error &&
-    error.name === 'CustomizationServiceRefusal' &&
-    'code' in error &&
-    (error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED' ||
-      error.code === 'CUSTOMIZE_RELEASE_BUSY')
-  )
-    return Object.freeze({ status: 'notSent', message: error.message });
-  return undefined;
-}
-
-/**
- * Review r2 R4: what a save returns when "Send for review" may follow: the
- * signed review token, or (storage reviews off for this change) the sentence
- * shown in its place.
- */
-export async function staffReviewOffer<S extends 'saved' | 'reused'>(
-  status: S,
-  patchId: string,
-  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
-  withheld: StaffReviewWithheld | undefined,
-  token: () => string,
-): Promise<
-  | { readonly status: S; readonly reviewToken: string }
-  | { readonly status: S; readonly withheld: string }
-> {
-  const sentence = await withheld?.(patchId, context);
-  return sentence
-    ? { status, withheld: sentence }
-    : { status, reviewToken: token() };
-}
-
 export async function submitConfirmed(
   submit: StaffReviewSubmit,
   patchId: string,
@@ -146,17 +84,13 @@ export async function submitConfirmed(
   generation: StaffPreviewBase,
   change: unknown,
 ): Promise<void> {
-  const proof = Object.freeze({ patchId, change });
-  verified.set(proof, {
+  await submitConfirmedStaffChange(
+    patchId,
+    change,
     actor,
-    generation: { ...generation },
-    bytes: JSON.stringify(change),
-  });
-  try {
-    await submit(patchId, actor, generation, proof);
-  } finally {
-    verified.delete(proof);
-  }
+    generation,
+    (proof) => submit(patchId, actor, generation, proof),
+  );
 }
 
 /**
@@ -226,18 +160,8 @@ export function staffRefundDraft(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        const { rows } = await client.query<{ desired_state: Buffer }>(
-          ACTIVE_STAFF_DEFINITION_SQL,
-          [
-            context.tenantId,
-            context.environmentId,
-            view.pointer.pointerId,
-            view.pointer.fence,
-            view.release.releaseId,
-            view.release.contentHash,
-          ],
-        );
-        if (rows.length !== 1) return null;
+        const bytes = await activeStaffDefinition(client, context, view);
+        if (!bytes) return null;
         const saved =
           refund === undefined
             ? await savedStaffChanges(
@@ -248,7 +172,7 @@ export function staffRefundDraft(
               )
             : [];
         return {
-          definition: rows[0]!.desired_state,
+          definition: bytes,
           policyEpoch: snapshot.policyVersion,
           saved,
         };
@@ -322,122 +246,34 @@ export function staffRefundDraft(
     const display = staffRefundDisplay(result, paired.label);
     if (result.status !== 'preview') return display;
 
-    const generation = {
-      policyEpoch: source.policyEpoch,
-      pointerId: view.pointer.pointerId,
-      releaseId: view.release.releaseId,
-      fence: view.pointer.fence,
-    };
-    // The token grants nothing. It binds the server-built change to this
-    // actor, target and generation, so changed choices, another target or
-    // a newer release or policy epoch cannot reuse an earlier preview.
-    const token = createHmac('sha256', drafts.key)
-      .update('northstar.staff-refund-draft/v1\0')
-      .update(
-        JSON.stringify([
-          context.tenantId,
-          context.environmentId,
-          context.principalId,
-          generation,
-          [
-            target.recordSurfaceId,
-            target.builderSurfaceId,
-            target.queryId,
-            target.entityId,
-          ],
-          result.change,
-        ]),
-      )
-      .digest();
-    // BUILDER-REFUND-SUBMIT-1: saving and submitting are two decisions.
-    // Only an actual saved refund patch gets a review token, signed over
-    // this preview's token and that patch ID under a refund-only label, so
-    // neither a field token nor a save token can submit it.
-    const submit = drafts.submit;
-    const reviewSignature = (patchId: string) =>
-      createHmac('sha256', drafts.key)
-        .update('northstar.staff-refund-review/v1\0')
-        .update(token)
-        .update(patchId)
-        .digest();
+    const generation = staffPreviewBase(view, source.policyEpoch);
+    const { submit } = drafts;
     return {
       ...display,
-      draft: {
-        token: token.toString('hex'),
-        ...(submit && {
-          async submit(supplied: string) {
-            const parts =
-              /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([a-f0-9]{64})$/u.exec(
-                supplied,
-              );
-            if (!parts) return 'refused' as const;
-            const patchId = parts[1]!;
-            if (
-              !timingSafeEqual(
-                Buffer.from(parts[2]!, 'hex'),
-                reviewSignature(patchId),
-              )
-            )
-              return 'stale' as const;
-            try {
-              // BUILDER-SHARED-REVIEW-1: only now, with this request's
-              // review token verified for this patch, confirm the change
-              // this request rebuilt; the service proves it is the saved
-              // patch byte for byte before admitting it.
-              await submitConfirmed(
-                submit,
-                patchId,
-                context,
-                generation,
-                result.change,
-              );
-              return 'submitted' as const;
-            } catch (error) {
-              if (
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'CUSTOMIZE_DRAFT_STALE'
-              )
-                return 'stale' as const;
-              const notSent = staffReviewNotSent(error);
-              if (notSent) return notSent;
-              throw error;
-            }
-          },
-        }),
-        async save(supplied: string) {
-          if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
-          if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
-            return 'stale' as const;
-          let outcome: Awaited<ReturnType<typeof drafts.write>>;
-          try {
-            outcome = await drafts.write(result.change, context, generation);
-          } catch (error) {
-            const waits = submit && staffSaveWaits(error);
-            if (waits) return waits;
-            throw error;
-          }
-          if (outcome.status === 'drafted') {
-            const status = outcome.reused
-              ? ('reused' as const)
-              : ('saved' as const);
-            if (!submit) return status;
-            return staffReviewOffer(
-              status,
-              outcome.patchId,
-              context,
-              drafts.withheld,
-              () =>
-                outcome.patchId +
-                '.' +
-                reviewSignature(outcome.patchId).toString('hex'),
-            );
-          }
-          return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
-            ? ('stale' as const)
-            : ('refused' as const);
+      draft: staffDraftSteps({
+        key: drafts.key,
+        signedAs: {
+          draft: 'northstar.staff-refund-draft/v1',
+          review: 'northstar.staff-refund-review/v1',
         },
-      },
+        context,
+        generation,
+        previewed: [pairSigned(target), result.change],
+        write: () => drafts.write(result.change, context, generation),
+        send:
+          // BUILDER-SHARED-REVIEW-1: confirm the change this request rebuilt;
+          // the service proves it is the saved patch byte for byte.
+          submit &&
+          ((patchId) =>
+            submitConfirmed(
+              submit,
+              patchId,
+              context,
+              generation,
+              result.change,
+            )),
+        withheld: drafts.withheld,
+      }),
     };
   };
 }

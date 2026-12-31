@@ -16,6 +16,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { askingStagesIn } from './first-stage.js';
 import { resolveReservationOrderLine } from './reservation-order-line.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 /**
  * BUILDER-RESERVE-READ-1: read one live line of an owner-built order as the
@@ -100,8 +101,6 @@ export class ReservationLineReadError extends Error {
 const refuse = (reason: ReservationLineReadReason, message: string): never => {
   throw new ReservationLineReadError(reason, message);
 };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const CANONICAL =
   /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
 const DECIMAL = /^(?:0|[1-9][0-9]{0,19})(?:\.[0-9]{1,18})?$/u;
@@ -246,7 +245,7 @@ export async function readReservationOrderLine(
 ): Promise<ReservationLineRead> {
   const { view, release } = input;
   for (const id of [input.orderId, input.lineId, input.legalEntityId])
-    if (typeof id !== 'string' || !UUID.test(id))
+    if (typeof id !== 'string' || !WHOLE_ID.test(id))
       refuse('input', 'Name the order, line and company by their IDs.');
   if (typeof input.lines !== 'string' || !CANONICAL.test(input.lines))
     refuse('input', 'Name the released lines by their parent relation.');
@@ -345,7 +344,7 @@ export async function readReservationOrderLine(
 
   // ---- the item: stocked, with a base unit
   const itemId = line.links[host.item]?.toLowerCase();
-  if (!itemId || !UUID.test(itemId))
+  if (!itemId || !WHOLE_ID.test(itemId))
     refuse('item', 'The line names no product.');
   const item = await readOne(
     input,
@@ -370,7 +369,7 @@ export async function readReservationOrderLine(
   const locationId = (onLine ? line : order).links[
     host.location.relation
   ]?.toLowerCase();
-  if (!locationId || !UUID.test(locationId))
+  if (!locationId || !WHOLE_ID.test(locationId))
     refuse('location', 'The order names no place to take stock from.');
   const location = await readOne(
     input,

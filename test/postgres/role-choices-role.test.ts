@@ -135,7 +135,10 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           ['rolePartiesAdd', 'addParties'],
           // LOT-TRACE-1: with it opens the tick to release.
           ['stockHold', 'holdStock'],
-          // LOOK-ONLY-1: each waits for a yes of its own too.
+        ] as const;
+        // LOOK-ONLY-1: each waits for a yes of its own too; the ready roles say
+        // which of them they leave out, so their words stand on the form.
+        const looks = [
           ['roleBankRead', 'readBank'],
           ['roleCompanyPage', 'seeCompany'],
           ['roleMonthClose', 'closeMonth'],
@@ -151,7 +154,7 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
               !own.some(([, one]) => one === tick),
             label,
           );
-        for (const [part, tick] of own) {
+        for (const [part, tick] of [...own, ...looks]) {
           const early = await visit(builder, await form(['customers', tick]));
           assert.ok(!early.html.includes('name="previewSave"'), tick);
           // The database waits as well, whoever writes the change.
@@ -174,7 +177,7 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           assert.equal(await waits(), false);
         }
         // BATCH-300: in a set none of them comes in, now that each is open alone.
-        for (const [, tick] of own) {
+        for (const [, tick] of [...own, ...looks]) {
           const { rows } = await pool.query<{ admitted: boolean }>(
             "SELECT north_star_internal.staff_change_admitted($1,$2,'visualBuilder',$3) AS admitted",
             [

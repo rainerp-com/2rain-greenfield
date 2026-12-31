@@ -6,8 +6,7 @@ import {
   type NumberingPlace,
 } from './give-numbers.js';
 import type { StepEngine, StepThing } from './step-engines.js';
-
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 const REASONS = ['stage', 'approval', 'changed', 'refused'] as const;
 /** What the parts of one yes did together, for the last page to say. */
@@ -49,7 +48,7 @@ const fromCarry = (
 ): { readonly sum: NumberingSum; readonly after?: NumberingPlace } | null => {
   if (!carry) return { sum: NOTHING_YET };
   const { made = '', after = '' } = carry;
-  if (!/^[0-9T:.-]{4,32}$/u.test(made) || !UUID.test(after)) return null;
+  if (!/^[0-9T:.-]{4,32}$/u.test(made) || !WHOLE_ID.test(after)) return null;
   const number = (value: string | undefined) =>
     NUMBER.test(value ?? '') ? value! : null;
   return {

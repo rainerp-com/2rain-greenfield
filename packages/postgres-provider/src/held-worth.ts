@@ -45,7 +45,6 @@ import {
   registeredSemanticQueryFromPinnedView,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { creditAmountText } from '../../canonical-model/src/credit-limit.js';
 import { billingPlansIn } from './billing-quote.js';
 import { storageOf } from './charge-so-far.js';
 import { letGoLines } from './let-go.js';
@@ -55,6 +54,10 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import {
+  moneyText,
+  trimmedText,
+} from '../../canonical-model/src/money-text.js';
 
 type View = RequestRuntimeView;
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -282,16 +285,7 @@ const units = (value: string): bigint => {
   const all = BigInt(match[2]! + (match[3] ?? '').padEnd(SCALE, '0'));
   return match[1] ? -all : all;
 };
-const text = (value: bigint) => {
-  const abs = value < 0n ? -value : value;
-  const fraction = String(abs % 10n ** BigInt(SCALE))
-    .padStart(SCALE, '0')
-    .replace(/0+$/u, '')
-    .padEnd(2, '0');
-  return creditAmountText(
-    `${value < 0n ? '-' : ''}${String(abs / 10n ** BigInt(SCALE))}.${fraction}`,
-  );
-};
+const text = (value: bigint) => moneyText(trimmedText(value, SCALE));
 
 export interface HeldWorthAsk {
   readonly tenantId: string;

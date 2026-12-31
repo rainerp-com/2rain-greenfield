@@ -1,3 +1,5 @@
+import { centsText } from '../../canonical-model/src/money-text.js';
+
 /**
  * Exact commercial arithmetic for owner ruling B: a line amount is quantity ×
  * unit price less its percentage discount, and its tax is that amount × the
@@ -43,12 +45,7 @@ export function toCents(units: bigint, scale: number): bigint {
 }
 
 /** Cents as a money string: `1234` → `12.34`. */
-export function formatCents(cents: bigint): string {
-  const negative = cents < 0n;
-  const magnitude = negative ? -cents : cents;
-  const fraction = String(magnitude % 100n).padStart(2, '0');
-  return `${negative ? '-' : ''}${String(magnitude / 100n)}.${fraction}`;
-}
+export const formatCents = centsText;
 
 /** A non-negative percentage rate, or `null`. */
 function rate(value: unknown): Exact | null {

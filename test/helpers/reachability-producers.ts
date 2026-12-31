@@ -173,6 +173,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-talk.test.ts',
     'test/unit/declare-matching-customize.test.ts',
     'test/unit/books-in-design.test.ts',
+    'test/unit/money-text.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -651,6 +652,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-state.test.ts',
     'test/unit/match-rule.test.ts',
     'test/unit/file-layout.test.ts',
+    'test/unit/staff-draft-steps.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -720,6 +722,7 @@ export const reachabilityProducers = [
     'test/unit/ask-figures.test.ts',
     'test/unit/entry-take-back-reasons.test.ts',
     'test/unit/old-books-turn.test.ts',
+    'test/unit/record-id.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
