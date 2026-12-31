@@ -115,7 +115,7 @@ export interface OpenReviewKinds {
  * the exact shapes of the ready forms, which this page does not make: so no
  * kind may be a member of a set here, but for the one press this page has that
  * makes several changes of one opened kind (PART-OPEN-1: every part whose buttons
- * a page has). A staff role stays with its own form, which counts who would lose
+ * a page has; STOCK-REASON-1: one button on several pages). A staff role stays with its own form, which counts who would lose
  * something.
  */
 export function openReviewKinds(
@@ -128,7 +128,11 @@ export function openReviewKinds(
   return {
     byPerson: alone('visualBuilder'),
     byAssistant: alone('conversationalAi'),
-    inSet: ['declareEnginePart'].filter((kind) => opened.has(kind)),
+    inSet: [
+      ...['declareEnginePart'].filter((kind) => opened.has(kind)),
+      // STOCK-REASON-1: and the buttons of stock, several pages in one press.
+      ...['addStock', 'takeOffStock'].filter((act) => opened.has(act)),
+    ],
   };
 }
 

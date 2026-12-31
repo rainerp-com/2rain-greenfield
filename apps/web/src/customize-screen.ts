@@ -4145,6 +4145,11 @@ export const SIGNED_IN_FORMS: Readonly<
         ({ engine }) => engine?.kind === 'setCalendar',
       ),
     ),
+  // STOCK-REASON-1: two more, which may stand on any page, so each names them.
+  addStock: ({ popupActions = [] }) =>
+    missingButtons(onAnyPage(popupActions, 'addStock')),
+  takeOffStock: ({ popupActions = [] }) =>
+    missingButtons(onAnyPage(popupActions, 'takeOffStock')),
 });
 
 /** What may follow a saved change: send it, or why it cannot be sent. */
@@ -7861,14 +7866,26 @@ function scanFromForm(form: CustomizeScreenSubmission) {
   };
 }
 
+/** The pages that can take the button of an act which fits everywhere. */
+const onAnyPage = (
+  options: readonly PopupOption[],
+  act: 'addStock' | 'takeOffStock',
+): PopupOption[] =>
+  options.filter(
+    ({ engine, idle, existing, full }) =>
+      engine?.kind === act && !idle && !full && !existing.length,
+  );
+
 function plainButtonsSubmission(
   options: readonly PopupOption[],
   form: CustomizeScreenSubmission,
 ) {
   const change = addPlainButtons(
-    actsWithoutButton(options).filter(
-      (o) => form[`add:${popupOptionId(o)}`] === 'yes',
-    ),
+    [
+      ...actsWithoutButton(options),
+      ...onAnyPage(options, 'addStock'),
+      ...onAnyPage(options, 'takeOffStock'),
+    ].filter((o) => form[`add:${popupOptionId(o)}`] === 'yes'),
   );
   if (!change) throw new Error('Tick at least one action.');
   return change;

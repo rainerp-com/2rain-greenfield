@@ -62,6 +62,23 @@
           "expected": "STOCK-REASON-1 nobody waited for the switch"
         }
       ]
+    },
+    {
+      "name": "stock-buttons-open-two-acts-alone",
+      "claim": "In the real sign-in the names addStock and takeOffStock open those two acts of an engine and no other, in the database.",
+      "file": "db/migrations/0499_stock_acts_openable.sql",
+      "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar','addStock','takeOffStock']) AND member#>>'{target,action}'=ANY(opened)\n",
+      "replacement": "    AND (member#>>'{target,action}'=ANY(opened) OR 'takeOffStock'=ANY(opened))\n",
+      "test": {
+        "files": ["test/postgres/staff-stock-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-stock-buttons.test.ts",
+          "name": "the two buttons of stock open in the real sign-in, and they alone",
+          "expected": "was opened with them"
+        }
+      ]
     }
   ]
 }

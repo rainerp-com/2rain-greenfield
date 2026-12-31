@@ -105,23 +105,34 @@ test('one act behind a button opens by its name, the same in SQL, and nothing el
         : { kind: 'changeSet', patches: members }) as CustomizationPatch,
       openedKinds(names),
     );
-  const name = ['setCalendar'];
-  assert.equal(open(name, button('setCalendar')), true);
-  assert.equal(open([], button('setCalendar')), false);
-  assert.equal(
-    open(['addPopupActionRevision'], button('setCalendar')),
-    false,
-    'opened with every other button',
+  assert.deepEqual(
+    [...STAFF_ACTS_OPENABLE],
+    ['setCalendar', 'addStock', 'takeOffStock'],
+    'another act: who said yes to it by name?',
   );
-  for (const other of [
-    button('addAiLimit'),
-    button('setCalendar', { scan: true }),
-    button('setCalendar', { more: { kind: 'workflowStart' } }),
-    { kind: 'addPopupActionRevision', target: { kind: 'task' } },
-    { kind: 'addField' },
-  ]) {
-    assert.equal(open(name, other), false, JSON.stringify(other));
-    assert.equal(open(name, button('setCalendar'), other), false);
+  for (const act of STAFF_ACTS_OPENABLE) {
+    const name = [act];
+    assert.equal(open(name, button(act)), true);
+    assert.equal(open([], button(act)), false);
+    assert.equal(
+      open(['addPopupActionRevision'], button(act)),
+      false,
+      'opened with every other button',
+    );
+    for (const other of [
+      button('addAiLimit'),
+      button('countLine'),
+      ...STAFF_ACTS_OPENABLE.filter((one) => one !== act).map((one) =>
+        button(one),
+      ),
+      button(act, { scan: true }),
+      button(act, { more: { kind: 'workflowStart' } }),
+      { kind: 'addPopupActionRevision', target: { kind: 'task' } },
+      { kind: 'addField' },
+    ]) {
+      assert.equal(open(name, other), false, JSON.stringify(other));
+      assert.equal(open(name, button(act), other), false);
+    }
   }
 });
 

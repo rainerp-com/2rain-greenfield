@@ -183,6 +183,7 @@ It prints what it opened, the database login that did it, and everything that is
 | Word | What it opens | Whose yes, and when |
 |---|---|---|
 | `setCalendar` | The button "Set the time zone and the start of the day", for an owner of the business alone | the owner, 31 December 2026 |
+| `addStock`, `takeOffStock` | The buttons "Add" and "Take off" on a page the company chooses: whoever may post stock already corrects it with a number | the desk, for the owner, 31 December 2026 |
 | `moreFiles` | Files of Word, Excel, text and CSV; up to 100 MB a file and 2 GiB a company | the owner, 31 December 2026 |
 
 ```bash

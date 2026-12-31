@@ -84,6 +84,10 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   approvalStock: 'An approval says in which stages goods are taken from stock',
   setCalendar:
     'An owner sets the time zone of the business and the hour its day begins',
+  addStock:
+    'A company adds the button “Add”: whoever may post stock puts goods in with a number',
+  takeOffStock:
+    'A company adds the button “Take off”: whoever may post stock takes goods off with a number',
 };
 export const kindTitle = (kind: string): string =>
   ALONE_TITLES[kind] ?? changeMemberTitle({ kind });

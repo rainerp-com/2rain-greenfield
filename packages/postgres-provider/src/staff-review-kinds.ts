@@ -678,6 +678,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
  *   setCalendar    an owner sets the time zone and the start of the day
+ * and STOCK-REASON-1, two more of them (migration `stock_acts_openable`), each by itself:
+ *   addStock       goods are put in by hand, by a button
+ *   takeOffStock   goods are taken off by hand, by a button
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -712,6 +715,8 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'outsideDoor',
   'outsideBasket',
   'setCalendar',
+  'addStock',
+  'takeOffStock',
   'eraseRules',
   'moreFiles',
   'usedBeyond',
@@ -1095,10 +1100,13 @@ export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
 /**
  * CALENDAR-SET-1: acts of engines that open by a name of their own, while
  * `engineAction` stays a closed part of every other button. The owner's yes of
- * 31 December 2026 is to this one. `staff_act_opened` holds the same list.
+ * 31 December 2026 is to the first; the two of stock were decided by the desk the
+ * same day (STOCK-REASON-1). `staff_act_opened` holds the same list.
  */
 export const STAFF_ACTS_OPENABLE: readonly StaffPart[] = Object.freeze([
   'setCalendar',
+  'addStock',
+  'takeOffStock',
 ]);
 /** A button of such an act, with nothing else in it that is closed. */
 export function isOpenedAct(
