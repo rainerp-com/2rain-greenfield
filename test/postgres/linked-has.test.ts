@@ -241,7 +241,11 @@ test(
                 return act('quimby', recordId, 'fetch_it');
               };
               assert.equal(await at(ENDS), 'succeeded', 'OUTSIDE-1-A3 moment');
-              assert.match(await at('2027-05-09'), /There is none/u);
+              assert.match(
+                await at('2027-05-09'),
+                /There is none/u,
+                'OUTSIDE-1-A3 moment before',
+              );
             },
           );
 
@@ -273,6 +277,7 @@ test(
             assert.match(
               await act('quimby', one, 'open_it'),
               /There is none\. Permit P\d+ is Withdrawn\./u,
+              'OUTSIDE-1-A3 withdrawn',
             );
             await archive('permit', await permit({ vendle: of }));
             assert.match(
@@ -398,7 +403,11 @@ test(
                   COMPANY,
                 ),
               );
-            assert.deepEqual(await warnings(), [`Q ${NONE}`]);
+            assert.deepEqual(
+              await warnings(),
+              [`Q ${NONE}`],
+              'OUTSIDE-1-A3 warned',
+            );
             await permit({ vendle: of });
             assert.deepEqual(await warnings(), []);
           });
@@ -497,14 +506,16 @@ test(
               assert.match(
                 await act('quimby', one, 'open_it'),
                 /Permit P\d+ is Accepted, but .* Permit P\d+ is Waiting\./u,
+                'OUTSIDE-1-A3 told first',
               );
               await people({ company: null, without: ['custom_permit_read'] });
+              const told = await act('quimby', one, 'open_it');
+              await people({ company: null });
               assert.equal(
-                await act('quimby', one, 'open_it'),
+                told,
                 `Open it is not possible now. Q ${NONE} Nothing was changed.`,
                 'OUTSIDE-1-A3 told',
               );
-              await people({ company: null });
             },
           );
 

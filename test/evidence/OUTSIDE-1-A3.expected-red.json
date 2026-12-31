@@ -4,19 +4,64 @@
   "entries": [
     {
       "name": "lh-other-customer",
-      "claim": "A paper of another customer never lets an action through (permissions).",
+      "claim": "A paper of another customer never counts, wherever the question is asked (permissions).",
       "file": "packages/postgres-provider/src/linked-has.ts",
       "original": "AND p.${linkOf(storage, asked.relationId, asked.sourceEntityId)} = ${bind(named)}::uuid",
       "replacement": "AND (p.${linkOf(storage, asked.relationId, asked.sourceEntityId)} = ${bind(named)}::uuid OR ${through ? 'true' : 'false'})",
       "test": {
         "files": ["test/postgres/linked-has.test.ts"],
-        "namePattern": "at least one record of a type names it another customer’s does not count"
+        "namePattern": "at least one record of a type names it"
       },
       "kills": [
         {
           "file": "test/postgres/linked-has.test.ts",
           "name": "another customer’s does not count",
           "expected": "OUTSIDE-1-A3 other customer"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "nor another company’s, of the same customer",
+          "expected": "OUTSIDE-1-A3 other company"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "valid until the very day, and not a day less",
+          "expected": "OUTSIDE-1-A3 a day before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "a moment is the day it falls on for the company",
+          "expected": "OUTSIDE-1-A3 moment before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "withdrawn or archived, it does not count",
+          "expected": "OUTSIDE-1-A3 withdrawn"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "of its own type, never the record itself",
+          "expected": "OUTSIDE-1-A3 itself"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "asked only when there is none, or only when there is one",
+          "expected": "OUTSIDE-1-A3 has none"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "a warning says the same and lets it go",
+          "expected": "OUTSIDE-1-A3 warned"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "taken back while the action runs",
+          "expected": "OUTSIDE-1-A3 meanwhile"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "who may not read them is told what is asked, no more",
+          "expected": "OUTSIDE-1-A3 told first"
         }
       ]
     },
@@ -71,6 +116,11 @@
           "file": "test/postgres/linked-has.test.ts",
           "name": "valid until the very day, and not a day less",
           "expected": "OUTSIDE-1-A3 a day before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "a moment is the day it falls on for the company",
+          "expected": "OUTSIDE-1-A3 moment before"
         }
       ]
     },

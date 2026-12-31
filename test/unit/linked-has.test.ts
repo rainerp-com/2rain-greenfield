@@ -365,7 +365,7 @@ test('and the page "asked only when" has rows for it', () => {
   };
   assert.deepEqual(
     (
-      askedOfRecords(target, { ...page, ...filled } as never) as {
+      askedOfRecords(target, { ...page, ...filled } as never) as unknown as {
         askedWhen: { kind: string; terms: Row[] };
       }
     ).askedWhen.terms.map(({ kind }) => kind),
