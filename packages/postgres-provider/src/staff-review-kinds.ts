@@ -108,6 +108,17 @@ const EVERYDAY_KINDS = [
 ] as const;
 
 /**
+ * Money, stock and booking parts whose own review is done (`docs/execution/
+ * packets`, the record named beside each). The installer's command takes them;
+ * until it does so, with the owner's ruling by name, each stays closed.
+ */
+const REVIEWED_KINDS = [
+  // PART-OPEN-1: the acts, lists and pages of an engine, put on a page or taken
+  // off. It gives nobody a right and posts nothing: each act asks its own.
+  'declareEnginePart',
+] as const;
+
+/**
  * Owner's Q3: money, stock and booking parts, each opened only after a full
  * review of its own. None is done yet, so the command refuses them; the slice
  * that reviews one moves it to the list above. Also here: a step an action also
@@ -165,8 +176,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBuyingOrders',
   'declareMonthlyBooks',
   'declareOwnCompanyBills',
-  // BOOKS-PARTS-1: a part of an engine on a page.
-  'declareEnginePart',
   'declareOrderedCost',
   'declareOutsideView',
   'declareOutsidePage',
@@ -191,8 +200,10 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
 
 /** What the installer's command may name. A new kind is on none of the three
  * lists, so it stays closed until somebody decides (a unit test asks for it). */
-export const STAFF_KINDS_OPENABLE: readonly string[] =
-  Object.freeze(EVERYDAY_KINDS);
+export const STAFF_KINDS_OPENABLE: readonly string[] = Object.freeze([
+  ...EVERYDAY_KINDS,
+  ...REVIEWED_KINDS,
+]);
 
 /** SOURCES-MORE-1: whether a signed-in owner can make a list over an engine's
  * rows. Until that part has its own review nothing leads there. */

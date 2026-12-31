@@ -311,6 +311,16 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
     metricLists: [{ surfaceId: 's', label: 'L', views: [], measures: [] }],
     reports: [{ source: { listSurfaceId: 's' }, label: 'L' }],
     choiceFields: [],
+    enginePartOffers: [
+      {
+        part: 'x.y:part.z',
+        page: 's',
+        show: true,
+        label: 'Books on “Company” (add it)',
+        about: 'It keeps books.',
+        make: [],
+      },
+    ],
   } as never;
   const editors: Readonly<Record<string, string>> = {
     addMetricCard: 'metric',
@@ -329,6 +339,20 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         html,
         new RegExp(`<select[^>]* name="${editors[kind]}"`, 'u'),
       );
+    } else if (kind === 'declareEnginePart') {
+      // PART-OPEN-1: the way to its form; and, where a page has its buttons as
+      // Tasks, the one press a new version waits for.
+      assert.match(html, /name="changeKind" value="declareEnginePart"/u);
+      assert.match(html, /Books on “Company” \(add it\)/u);
+      assert.doesNotMatch(html, /data-keep-buttons/u);
+      const { enginePartOffers } = targets as {
+        enginePartOffers: readonly object[];
+      };
+      const kept = draw({
+        ...(targets as object),
+        enginePartOffers: [{ ...enginePartOffers[0], keeps: true }],
+      } as never);
+      assert.match(kept, /data-keep-buttons.*Keep these buttons/su);
     } else assert.deepEqual(kinds, [kind]);
   }
 });

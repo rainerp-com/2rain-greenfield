@@ -140,6 +140,11 @@ const noSuchType = (): DraftOutcome =>
  * True when a change names something `known` leaves out: a hidden ID at any
  * depth, or a record type that does not exist, so the two answer alike. A set
  * may name the types it adds itself, so there only what is hidden counts.
+ *
+ * PART-OPEN-1: a part that is added carries the platform's own list of what comes
+ * with it. Until it is there nobody can read those pages, so they are no secret of
+ * this company; the part and the page the person named are asked as ever. What
+ * is taken off is asked whole: its list may be of pages this person may not see.
  */
 export function namesUnavailable(
   change: CustomizationPatch,
@@ -156,7 +161,13 @@ export function namesUnavailable(
       : typeof value === 'object' &&
         value !== null &&
         Object.values(value).some(unavailable);
-  return unavailable(change);
+  return (change.kind === 'changeSet' ? change.patches : [change]).some((one) =>
+    unavailable(
+      one.kind === 'declareEnginePart' && one.show && one.writes
+        ? { ...one, writes: { ...one.writes, things: [] } }
+        : one,
+    ),
+  );
 }
 
 const NOT_OPEN = 'This kind of change is not open here yet.';

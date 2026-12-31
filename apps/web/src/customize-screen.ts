@@ -3855,9 +3855,16 @@ function closedEditor(
       if (params.has('viewType')) continue;
       return KIND_NOT_OPEN;
     }
-    const kind = Object.hasOwn(EDITOR_KINDS, editor)
-      ? EDITOR_KINDS[editor]!
-      : undefined;
+    // PART-OPEN-1: a declarative form is named by the kind it drafts.
+    if (editor === 'offer' && params.has('changeKind')) continue;
+    const kind =
+      editor === 'changeKind'
+        ? Object.hasOwn(SIGNED_IN_FORMS, value)
+          ? value
+          : undefined
+        : Object.hasOwn(EDITOR_KINDS, editor)
+          ? EDITOR_KINDS[editor]!
+          : undefined;
     if (!kind || !kinds.includes(kind)) return KIND_NOT_OPEN;
   }
   return null;
@@ -3887,6 +3894,12 @@ export const SIGNED_IN_FORMS: Readonly<
   addMetricCard: metricPicker,
   addReportRevision: reportPicker,
   arrangeLayout: arrangePicker,
+  // PART-OPEN-1: what a new version waits for stands first, filled in.
+  declareEnginePart: (targets) =>
+    (partsKept(targets).length
+      ? `<section class="panel"><h3>Keep the buttons you have</h3>${keepsButtons(targets)}</section>`
+      : '') +
+    listedChangeKindForm(changeKindDescriptor('declareEnginePart')!, targets),
   saveListView: savedViewPicker,
 });
 
@@ -11920,19 +11933,26 @@ function listedChangeKindForms(
   /** SCREENS-UPGRADE-1: what is of the whole company, not of a record type. */
   ofTheCompany = false,
 ): string {
-  const h = escapeHtml;
-  return CHANGE_KINDS.flatMap((kind) => {
+  return CHANGE_KINDS.map((kind) => {
     const descriptor: AnyChangeKindDescriptor = kind;
-    if ((descriptor.kind === 'declareCompanyLook') !== ofTheCompany) return [];
-    const { listed, reviewLabel, offerLabel } = descriptor.builder;
-    const offers = listed
-      ? changeKindOffers(descriptor, targets as ServiceTargets)
-      : [];
-    if (!offers.length) return [];
-    return [
-      `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,
-    ];
+    return (descriptor.kind === 'declareCompanyLook') === ofTheCompany
+      ? listedChangeKindForm(descriptor, targets)
+      : '';
   }).join('');
+}
+/** The way to one of them, with what it can be used on. */
+function listedChangeKindForm(
+  descriptor: AnyChangeKindDescriptor,
+  targets: CustomizationTargets,
+): string {
+  const h = escapeHtml;
+  const { listed, reviewLabel, offerLabel } = descriptor.builder;
+  const offers = listed
+    ? changeKindOffers(descriptor, targets as ServiceTargets)
+    : [];
+  return offers.length
+    ? `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`
+    : '';
 }
 
 /**
