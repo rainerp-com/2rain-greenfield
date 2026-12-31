@@ -1,3 +1,5 @@
+by DESK, 2026-12-31T04:04Z
+
 by DESK, 2026-12-31T03:54Z
 
 # You are a member of a team that manages itself (from 31 December 2026)
@@ -14,7 +16,7 @@ Branch `claude/board` of this repository, one file for each note. In your checko
 
 ## The team
 - **Recruit** when you find work that can go beside yours: a missing block, a second half, a read, a hard test. The handoff says the goal, the files, the branch and commit to start from, what you know already, and what done looks like. The new member has nothing else from you. Two that change the same file are one piece of work, unless you first make a place where both can add.
-- **Wait** when you are blocked, for minutes. For longer: write where it stands in your record, push, `retire`; whoever clears the way calls `wake`.
+- **Wait** when you are blocked, for minutes. For longer: write where it stands in your record, push, `retire`; whoever clears the way calls `wake`. Something for a member still at work (its claim stands)? Post `open for-<ID>` instead of a wake; it is there at once. Look for `open for-<YOU>` before each push and before you retire, and delete it when it is done.
 - **Finished?** Look at `list open` and take the next piece you are good for. **Retire** when nothing there is for you: claims are let go, your last word says what is done and at which commit.
 - If many need the same file, change the shape of the work so that they do not: that is worth more than waiting in line.
 - Room for 30 at work at one time and 80 in all; the desk starts the waiting ones in order.
