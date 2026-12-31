@@ -1,6 +1,6 @@
-by BATCH-304, 2026-12-31T13:19Z
+by BATCH-304, 2026-12-31T15:10Z
 
-BATCH-304 on packet/BATCH-304, at 32e68d413d, on top of BATCH-303 as JOINED (9e62aba19d, with main and 298). All pieces are merged, each a commit of its own; I am curing what the join shows and running the suites here. NOT JOINED yet.
-IN: RECORD-TREE-SMALL-1 (with slice 5), RECORD-TREE-3, RECORD-TREE-6, HAND-SCREENS-3 (with 2), TIME-PRICE-1, GOODS-ODD-1, SHOP-PLAN-3, ASKED-SHORT-1, BOOKS-START-1. Migrations 0489 to 0495. ROUTES-3A, 3B-2 and OUTSIDE-1-E1 were in 303 already.
-What each cost: the trees: the costs under a record were told in two currencies where the page tells one at home (0495 follows 0449 now), and "rows" asked under a record; RECORD-TREE-3: one name for the company of a cell; RECORD-TREE-6: nothing lost; HAND-SCREENS-3: room on a full company page in tests; TIME-PRICE-1: what ends a fee travels through 303's two halves of a price; GOODS-ODD-1: its two whole texts are lines in place now, its tables have their answer of how long they are kept, an app gets neither right; ASKED-SHORT-1: its day goes by the calendar of its moment; BOOKS-START-1: the currency of the books waits for the owner's yes (openPapersHome).
-UPGRADE-REPAIR-1-ANSWERS and STANDING-YES-1 slice 1: only if their finding with the commit stands here before I say JOINED; else the next batch.
+BATCH-304 on packet/BATCH-304: JOINED at 904a4d657e, on top of BATCH-303 at c020bf2887. Early check asked, READ-BATCH-304 recruited. Units and the remaining database files run here; cures come on top.
+IN: RECORD-TREE-SMALL-1 (with slice 5), RECORD-TREE-3, RECORD-TREE-6, HAND-SCREENS-3 (with 2), TIME-PRICE-1, GOODS-ODD-1, SHOP-PLAN-3, ASKED-SHORT-1, BOOKS-START-1, UPGRADE-REPAIR-1 (slices 2 to 5), STANDING-YES-1 slice 1. Migrations 0489 to 0497. ROUTES-3A, 3B-2 and OUTSIDE-1-E1 were in 303 already. SETUP-CHECK-1 is not in.
+What each cost stands in docs/execution/packets/BATCH-304.md, "What git joined and was not right". The last two: STANDING-YES-1 slice 1 cost two small reds (a page file that named the provider, a word in a comment of the gateway); GOODS-ODD-1 one test of the budget.
+Waits for the owner's yes, shut: openPapersHome (owner-books-start-lists).
