@@ -341,9 +341,9 @@
     {
       "name": "code-flow-signed-in-rows-closed",
       "claim": "In a signed-in store no person is given the rows of proposals by the database, which leaves their rights to the application.",
-      "file": "db/migrations/0394_workflow_proposals.sql",
-      "original": "     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')\n     AND CASE WHEN only_proposal",
-      "replacement": "     AND CASE WHEN only_proposal",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    ('platform.workflow_proposal_rows(uuid,uuid,uuid,integer)',\n      'NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'north_star_internal.code_open(''programs'')'),",
+      "replacement": "    ('platform.workflow_proposal_rows(uuid,uuid,uuid,integer)',\n      'NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'true'),",
       "test": {
         "files": ["test/postgres/workflow-proposals-kept.test.ts"]
       },

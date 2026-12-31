@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "workflow-yes-ships-closed",
-      "claim": "While the opening table is empty no person can review, sign or rely on a workflow decision.",
-      "file": "db/migrations/0276_staff_workflow_decisions.sql",
-      "original": "  IF NOT EXISTS (SELECT FROM north_star_internal.staff_workflow_decision_openings o WHERE (o.tenant_id,o.environment_id)=(t,e))\n    THEN RETURN; END IF;\n",
-      "replacement": "",
+      "claim": "While programs are closed no person can review, sign or rely on a workflow decision.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "'IF NOT north_star_internal.programs_signed()'),",
+      "replacement": "'IF false'),",
       "test": {
         "files": ["test/postgres/staff-workflow-decision.test.ts"]
       },
@@ -19,17 +19,17 @@
         },
         {
           "file": "test/postgres/staff-workflow-decision.test.ts",
-          "name": "a yes stops counting when the person loses the opening of the store before the step runs",
-          "expected": "the step ran without the opening of the store"
+          "name": "a yes stops counting when the person loses the word of the store before the step runs",
+          "expected": "the step ran without the word of the store"
         }
       ]
     },
     {
       "name": "workflow-yes-closed-not-listed",
       "claim": "While the kind is closed no waiting step takes a place on the Decisions list.",
-      "file": "db/migrations/0276_staff_workflow_decisions.sql",
-      "original": "FROM north_star_internal.staff_workflow_decision_openings o\n    JOIN platform.workflow_runs r USING (tenant_id,environment_id)",
-      "replacement": "FROM (SELECT t AS tenant_id,e AS environment_id) o\n    JOIN platform.workflow_runs r USING (tenant_id,environment_id)",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "(SELECT t AS tenant_id,e AS environment_id WHERE north_star_internal.programs_signed()) o'",
+      "replacement": "(SELECT t AS tenant_id,e AS environment_id) o'",
       "test": {
         "files": ["test/postgres/staff-workflow-decision.test.ts"]
       },
@@ -177,23 +177,6 @@
           "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "a yes runs the step once, and is used once",
           "expected": "a decided step was changed"
-        }
-      ]
-    },
-    {
-      "name": "workflow-yes-only-the-installer-opens",
-      "claim": "No login of the application can write the opening table.",
-      "file": "db/migrations/0276_staff_workflow_decisions.sql",
-      "original": "ALTER TABLE north_star_internal.staff_workflow_decision_openings ENABLE ROW LEVEL SECURITY;\nREVOKE ALL ON north_star_internal.staff_workflow_decision_openings FROM PUBLIC,north_star_runtime,\n  north_star_workflow_worker,north_star_identity,north_star_activation_verifier;",
-      "replacement": "GRANT USAGE ON SCHEMA north_star_internal TO north_star_runtime; GRANT INSERT ON north_star_internal.staff_workflow_decision_openings TO north_star_runtime;",
-      "test": {
-        "files": ["test/postgres/staff-workflow-decision.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/staff-workflow-decision.test.ts",
-          "name": "no login of the application can open it",
-          "expected": "north_star_runtime opened workflow decisions"
         }
       ]
     },

@@ -146,7 +146,7 @@ export async function verifyWorkflowDefinitions(
       binding,
       author: bundle.authoredBy,
       executable: Buffer.from(compiled.executable),
-      sdkDeclarationDigest: sha256(compiled.sdk.declarations),
+      sdkWords: compiled.sdk.declarations,
       drawn: workflowTrace(compiled),
     });
   }
@@ -182,7 +182,7 @@ type VerifiedDefinition =
       readonly binding: WorkflowBinding;
       readonly author: string;
       readonly executable: Buffer;
-      readonly sdkDeclarationDigest: string;
+      readonly sdkWords: string;
       /** For its picture; null: too large for one. */
       readonly drawn: WorkflowTrace | null;
     };
@@ -235,7 +235,8 @@ export async function persistWorkflowDefinitions(
       );
       continue;
     }
-    const { author, executable, sdkDeclarationDigest } = one;
+    const { author, executable, sdkWords } = one;
+    const sdkDeclarationDigest = sha256(sdkWords);
     const executableDigest = sha256(executable);
     const source = workflowTriggerSource(binding.trigger);
     const principal = workflowAutomationPrincipal(
@@ -248,11 +249,11 @@ export async function persistWorkflowDefinitions(
         tenant_id, environment_id, release_id, workflow_id, event_type,
         body_digest, executable, executable_digest, sdk_digest, engine_build,
         host_version, sdk_version, automation_principal_id, authored_by, grants,
-        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn, mail
+        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn, mail, sdk_words
       ) SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text,
                $7::bytea, $8::text, $9::text, $10::text, $11::text, $12::text,
                $13::uuid, $14::uuid, $15::jsonb, $16::text, $17::text, $18::text, $19::text,
-               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb
+               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb, $26::text
         WHERE NOT EXISTS (
           SELECT 1 FROM platform.workflow_definitions
            WHERE (tenant_id, environment_id, release_id, workflow_id) = ($1, $2, $3, $4)
@@ -281,6 +282,7 @@ export async function persistWorkflowDefinitions(
         source.clock ? JSON.stringify(source.clock) : null,
         one.drawn && JSON.stringify(one.drawn),
         source.mail ? JSON.stringify(source.mail) : null,
+        sdkWords,
       ],
     );
     // Only the verifier's connection can read the authoritative digest.

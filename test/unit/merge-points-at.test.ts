@@ -252,7 +252,7 @@ const NO_RECORD = [
     module_storage_tightening_debt schema_migrations
     semantic_aggregate_anchor_discrepancies semantic_aggregate_anchors
     semantic_aggregate_generations staff_change_admissions staff_role_narrowings
-    staff_store_mode staff_workflow_decision_openings
+    staff_store_mode
     file_room_server workflow_start_limits`,
     'north_star_internal',
   ),

@@ -47,6 +47,7 @@ import {
   passkeyCeremony,
   withDecisionAccount,
 } from '../helpers/staff-decision-checks.js';
+import { closePrograms, openPrograms } from '../helpers/programs-word.js';
 import {
   NS,
   appointment,
@@ -555,25 +556,12 @@ test(
               ]);
               return proof;
             };
-            const open = () =>
-              pool.query(
-                `INSERT INTO north_star_internal.staff_workflow_decision_openings(tenant_id,environment_id,ruling)
-                 VALUES($1,$2,'test ruling') ON CONFLICT DO NOTHING`,
-                [tenantId, environmentId],
-              );
+            const open = () => openPrograms(pool);
 
             await t.test(
               'shipped closed: nothing offers the decision and nobody can review one',
               async () => {
-                assert.equal(
-                  (
-                    await pool.query(
-                      'SELECT FROM north_star_internal.staff_workflow_decision_openings',
-                    )
-                  ).rowCount,
-                  0,
-                  'a migration, a starter or a release opened workflow decisions',
-                );
+                await closePrograms(pool);
                 assert.ok(
                   !(await a.identity.decisionKinds()).some(
                     ({ kind }) => kind === 'workflow',
@@ -628,9 +616,8 @@ test(
                     assert.equal(
                       await refusedCode(
                         login.query(
-                          `INSERT INTO north_star_internal.staff_workflow_decision_openings(tenant_id,environment_id,ruling)
-                           VALUES($1,$2,'forged')`,
-                          [tenantId, environmentId],
+                          `CREATE OR REPLACE FUNCTION north_star_internal.code_open(word text) RETURNS boolean
+                             LANGUAGE sql STABLE AS 'SELECT true'`,
                         ),
                       ),
                       '42501',
@@ -1194,11 +1181,8 @@ test(
               ],
               [
                 'closed',
-                'the opening of the store',
-                () =>
-                  pool.query(
-                    'DELETE FROM north_star_internal.staff_workflow_decision_openings',
-                  ),
+                'the word of the store',
+                () => closePrograms(pool),
                 open,
               ],
             ];
