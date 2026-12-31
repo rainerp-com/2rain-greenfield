@@ -156,7 +156,7 @@
         {
           "file": "test/postgres/card-asked.test.ts",
           "name": "what was only asked for, twice with words alike, is no way of booking: no rule is offered",
-          "expected": "Make this a rule"
+          "expected": "Harbour cafe 12"
         }
       ]
     },
