@@ -123,7 +123,7 @@
     },
     {
       "name": "b299-a-set-says-new",
-      "claim": "A ready-made set that adds an account never renames one that has the number already: what the set says is final. The mutant fills in the name the books know.",
+      "claim": "A ready-made set that adds an account never renames one that has the number already: what the set says is final. The mutant fills in the name the books know, so nothing is refused, and the two cases that go on from there fall with it.",
       "file": "packages/postgres-provider/src/company-act-step.ts",
       "original": "          if (!settled || answers[id] === undefined)\n            all[id] = answers[id] || value;\n",
       "replacement": "          all[id] = answers[id] || value;\n",
@@ -135,6 +135,16 @@
           "file": "test/postgres/ready-set-clicks.test.ts",
           "name": "a refusal is known before the yes",
           "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "taken back, but not what somebody changed since",
+          "expected": "no form for reviewBack"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "begun again, what was switched off is switched on",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
