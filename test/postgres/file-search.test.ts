@@ -713,7 +713,11 @@ test(
             Promise.reject(new Error('no room')),
           );
           for (let i = 0; i < 4; i += 1) {
-            await assert.rejects(ill(), /no room/u);
+            await assert.rejects(
+              ill(),
+              /no room/u,
+              'a good picture was given up',
+            );
             await over();
           }
           const take = () =>
