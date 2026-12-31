@@ -36,8 +36,14 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
+import { pageSetRead, readPageRows } from './charge-page.js';
 import { designWords } from './design-words.js';
-import { readRecordLabels } from './record-labels.js';
+import { linkOfLineCost } from './line-cost-for.js';
+import {
+  readRecordLabels,
+  recordLabel,
+  recordLabelFields,
+} from './record-labels.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -49,7 +55,10 @@ import type {
   StepThing,
   StepValue,
 } from './step-engines.js';
-import { stepRecord } from './step-record.js';
+import { stepRecord, stepRecords } from './step-record.js';
+
+/** So many lines ask at a time what their values would start as. */
+const LINES_AT_ONCE = 4;
 
 /** What the press said of records it left alone. */
 const saidBy = (result: unknown): readonly string[] => {
@@ -209,6 +218,10 @@ export function fillLinesEngine(options: {
    * found, and why; `null`: something is; `undefined`: it cannot be told from
    * here (a mark-up table, a price of a list, a value that is hidden from
    * them), and the write alone decides.
+   *
+   * KIND-1-CURE-2: the write fills the values of a line one after another, so
+   * what is still empty on it is nothing only where no one but a person fills
+   * it in. A line is refused here only where the write refuses it for certain.
    */
   const startsOf = (
     view: RequestRuntimeView,
@@ -219,23 +232,37 @@ export function fillLinesEngine(options: {
     type Row = LineFillPreview['rows'][number];
     /** `undefined`: not known; `null`: there is nothing. */
     type Found = unknown;
-    const reads = new Map<string, ReturnType<typeof stepRecord>>();
+    const started = startedLinks(view, fill);
+    const contract = contractOf(view, fill);
+    const typed = new Set<string>([
+      ...(contract?.fields ?? []).map(({ fieldId }) => fieldId),
+      ...(contract?.relationInputs ?? []).map(({ relationId }) => relationId),
+    ]);
+    // The write itself says what the parts of a line are for, also where the
+    // copied one no longer fits.
+    const costFor = linkOfLineCost(view, fill.targetLineEntity);
+    /** Whether the write may still put something in an empty value of a line. */
+    const fillsItself = (id: string) =>
+      id === costFor || started.has(id) || !typed.has(id);
     const linkOf = (id: string) =>
       relations.find(({ relationId }) => relationId === id);
-    /** A record a value starts from, with this one link of it. */
-    const open = (entityId: string, recordId: string, link?: string) => {
-      const key = `${entityId} ${recordId} ${link ?? ''}`;
-      const known =
-        reads.get(key) ??
-        stepRecord(
-          queryGateway,
-          view,
-          { ...thing, entityId, recordId },
-          link === undefined ? [] : [link],
-        );
-      reads.set(key, known);
-      return known;
-    };
+    /** A record a value starts from, with this one link of it: all lines that
+     * start from this type are answered by one question. */
+    const open = async (entityId: string, recordId: string, link?: string) =>
+      (
+        await pageSetRead(
+          JSON.stringify(['line-fill', thing.company, entityId, link ?? null]),
+          [recordId],
+          (ids) =>
+            stepRecords(
+              queryGateway,
+              view,
+              { ...thing, entityId },
+              ids,
+              link === undefined ? [] : [link],
+            ),
+        )
+      ).get(recordId);
     const holds = async (
       entityId: string,
       recordId: string,
@@ -244,11 +271,22 @@ export function fillLinesEngine(options: {
       const link = linkOf(id);
       const record = await open(entityId, recordId, link && id);
       if (!record) return undefined;
-      if (link) return record.relationLabels?.[id]?.recordId ?? null;
+      if (link) {
+        const linked = record.relationLabels?.[id];
+        // There is one, and it is not theirs to know of: the write may follow it.
+        return !linked || (linked.recordId === null && linked.label !== null)
+          ? undefined
+          : linked.recordId;
+      }
       return record.withheldFieldIds?.includes(id) || !(id in record.values)
         ? undefined
         : (record.values[id] ?? null);
     };
+    /** A value of the line as the write will find it, whatever it fills first. */
+    const onLine = (value: unknown, { fieldId }: { fieldId: string }): Found =>
+      fieldId === costFor || (isEmpty(value) && fillsItself(fieldId))
+        ? undefined
+        : (value ?? null);
     return async (
       rule: CompiledStartingValue,
       row: Row,
@@ -262,18 +300,29 @@ export function fillLinesEngine(options: {
         for (const one of rule.remembers.same) {
           const value =
             one.via === undefined
-              ? (row.relations[one.fieldId] ?? row.values[one.fieldId] ?? null)
+              ? onLine(
+                  row.relations[one.fieldId] ?? row.values[one.fieldId],
+                  one,
+                )
               : await holds(thing.entityId!, thing.recordId!, one.fieldId);
           if (value === undefined) return undefined;
           if (value !== null) same[one.fieldId] = value as never;
         }
-        const [before] = await operationGateway.proposeChoices(view, {
-          entityId: fill.targetLineEntity,
-          fieldId,
-          company: thing.company,
-          same: [same],
-        });
-        if (before) return null;
+        const key = JSON.stringify(same);
+        const before = await pageSetRead(
+          JSON.stringify(['line-fill-choices', thing.company, fieldId]),
+          [key],
+          async (asked) => {
+            const chosen = await operationGateway.proposeChoices(view, {
+              entityId: fill.targetLineEntity,
+              fieldId,
+              company: thing.company,
+              same: asked.map((one) => JSON.parse(one) as typeof same),
+            });
+            return new Map(asked.map((one, at) => [one, !!chosen[at]]));
+          },
+        );
+        if (before.get(key)) return null;
       }
       const at = async (
         relationId: string | undefined,
@@ -282,7 +331,10 @@ export function fillLinesEngine(options: {
       ): Promise<Found> => {
         // On the line itself: only what is copied is known by now.
         if (relationId === undefined)
-          return row.values[id] === undefined ? undefined : row.values[id];
+          return row.values[id] === undefined
+            ? undefined
+            : onLine(row.values[id], { fieldId: id });
+        if (relationId === costFor) return undefined;
         const first = linkOf(relationId);
         const linked =
           relationId === fill.targetLines
@@ -290,8 +342,7 @@ export function fillLinesEngine(options: {
             : row.relations[relationId];
         if (!first) return undefined;
         // A link that starts by itself is not followed.
-        if (!linked)
-          return startedLinks(view, fill).has(relationId) ? undefined : null;
+        if (!linked) return fillsItself(relationId) ? undefined : null;
         if (through === undefined)
           return holds(first.targetEntityId, linked, id);
         const next = await holds(first.targetEntityId, linked, through);
@@ -299,6 +350,17 @@ export function fillLinesEngine(options: {
         return typeof next === 'string' && further
           ? holds(further.targetEntityId, next, id)
           : (next as null | undefined);
+      };
+      /** Something is there; one too large for the field the write refuses. */
+      const fits = (value: Found) => {
+        if (!rule.decimal) return null;
+        try {
+          startingValueOf(rule, { source: value as string });
+          return null;
+        } catch (error) {
+          if (error instanceof StartingValueRefusal) return undefined;
+          throw error;
+        }
       };
       const { otherwise, places } = rule;
       if (places) {
@@ -318,7 +380,7 @@ export function fillLinesEngine(options: {
             typeof value === 'string' &&
             rule.longest !== undefined &&
             [...value].length > rule.longest;
-          if (!isEmpty(value) && !long) return null;
+          if (!isEmpty(value) && !long) return fits(value);
           asked.push({ name: place.name, ...(long && { why: 'long' }) });
         }
         return otherwise?.kind === 'fixed'
@@ -337,10 +399,13 @@ export function fillLinesEngine(options: {
             : await at(otherwise.relationId, undefined, otherwise.fieldId),
       ];
       if ([source, atLeast, other].includes(undefined)) return undefined;
-      // The table and the two currencies are read by the write itself.
+      // The table and the currencies are read by the write itself.
       if (
         (rule.bands && source !== null) ||
-        (rule.currencies && (source !== null || atLeast !== null))
+        (rule.currencies &&
+          (source !== null ||
+            atLeast !== null ||
+            (otherwise?.kind === 'linked' && other !== null)))
       )
         return undefined;
       try {
@@ -445,13 +510,27 @@ export function fillLinesEngine(options: {
     const whyNot = startsOf(view, thing, fill, relations);
     const said: string[] = [];
     const told: string[] = [];
-    for (const rule of rules) {
-      const { empty } = musts.find(({ id }) => id === rule.fieldId)!;
+    // All lines ask together: the records they start from are read at once.
+    const whys = await readPageRows(
+      rules.flatMap((_, of) =>
+        rows.map((_, at) => `${String(of)} ${String(at)}`),
+      ),
+      LINES_AT_ONCE,
+      (key) => {
+        const [of, at] = key.split(' ').map(Number) as [number, number];
+        const rule = rules[of]!;
+        const { empty } = musts.find(({ id }) => id === rule.fieldId)!;
+        return empty(rows[at]!)
+          ? whyNot(rule, rows[at]!)
+          : Promise.resolve(null);
+      },
+    );
+    for (const [of, rule] of rules.entries()) {
       /** The rows by why it would stay empty; they stand in no order. */
       const lines = new Map<string, LineFillPreview['rows'][number][]>();
       let unknown = false;
-      for (const row of rows) {
-        const why = empty(row) ? await whyNot(rule, row) : null;
+      for (const [at, row] of rows.entries()) {
+        const why = whys.get(`${String(of)} ${String(at)}`);
         if (why === undefined) unknown = true;
         else if (why !== null) lines.set(why, [...(lines.get(why) ?? []), row]);
       }
@@ -470,14 +549,17 @@ export function fillLinesEngine(options: {
                 ...new Set(
                   [
                     ...(
-                      await named(
+                      await stepRecords(
+                        queryGateway,
                         view,
-                        target.targetEntityId,
+                        { ...thing, entityId: target.targetEntityId },
                         [...new Set(ids)],
-                        thing.company,
                       )
                     ).values(),
-                  ].map(({ label }) => `“${label}”`),
+                  ].map(
+                    (record) =>
+                      `“${recordLabel(record, recordLabelFields(view, target.targetEntityId))}”`,
+                  ),
                 ),
               ].sort()
             : [];

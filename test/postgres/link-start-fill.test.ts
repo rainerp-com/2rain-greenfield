@@ -6,6 +6,9 @@
  * KIND-1-CURE: and where a must of a line starts from another record and nothing
  * is found there, the page says so before the yes, by its line and with what to
  * do. Every type is made up.
+ *
+ * KIND-1-CURE-2: and it refuses nothing that the write can do: what a line
+ * fills in by itself first is not known yet, whatever comes after it.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +20,15 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { placeButtons } from '../helpers/as-saved.js';
 import { memberFillId, memberFixture } from '../helpers/bom-fill-fixture.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
-import { ALONE, filled, priced } from '../helpers/config-alone.js';
+import {
+  ALONE,
+  filled,
+  fills,
+  lines as table,
+  number,
+  priced,
+  starts,
+} from '../helpers/config-alone.js';
 import {
   designOf,
   entity,
@@ -25,6 +36,8 @@ import {
   link,
   operation,
   relation,
+  stages,
+  type,
 } from '../helpers/config-made-up.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import { placedButton } from '../helpers/engine-press.js';
@@ -79,7 +92,112 @@ const TABLE = filled('tarn', 'a must from a table', (n) => [
     markUp: `${entity(`${n}_mark`)} ${own(`${n}_mark_up_to`)} ${own(`${n}_mark_percent`)}`,
   }),
 ]).wrong;
-const PAGES = [ALONE.fillNumber.wrong, ALONE.fillLink.wrong, FAR, SET, TABLE];
+/** A hamper is woven after a pattern. Its price is its own cost and a quarter
+ * more. The cost is copied; with `reed` it starts from there where that is empty. */
+const hamper = (n: string, reed: boolean) => ({
+  types: [`${n}_hamper`],
+  patches: () => [
+    type(`${n} reed`, [number('Cost')]),
+    type(`${n} pattern`),
+    table(`${n}_pattern`, 'Weaves', [number('Rods', true), number('Cost')]),
+    link(`${n}_pattern_lines`, 'Reed', `${n}_reed`, true),
+    type(`${n} hamper`, [number('How many', true)]),
+    table(`${n}_hamper`, 'Weaves', [
+      ...[number('Rods', true), number('Cost'), number('Price', true)],
+    ]),
+    link(`${n}_hamper_lines`, 'Reed', `${n}_reed`, true),
+    link(`${n}_hamper`, 'Pattern', `${n}_pattern`, true),
+    stages(`${n}_hamper`, ['Planned', 'Woven', 'Weave']),
+    ...(reed
+      ? [
+          starts(
+            `${n}_hamper_lines`,
+            own(`${n}_hamper_lines_cost`),
+            'reed',
+            own(`${n}_reed_cost`),
+          ),
+        ]
+      : []),
+    {
+      ...{ kind: 'declareStartingValue', entity: entity(`${n}_hamper_lines`) },
+      fieldId: own(`${n}_hamper_lines_price`),
+      ...{ from: `this ${own(`${n}_hamper_lines_cost`)}`, percent: '25' },
+    },
+    fills(
+      `${n}_hamper`,
+      `${n}_pattern`,
+      'pattern',
+      [
+        ['rods', true],
+        ['cost', false],
+      ],
+      ['reed'],
+    ),
+  ],
+});
+/** A crate gets the bin that was chosen for its sort before, or else the usual
+ * one of the jam. Its sort is copied, or it starts as that of the jam. */
+const crate = (n: string, copied: boolean) => ({
+  types: [`${n}_crate`],
+  patches: () => [
+    ...['bin', 'sort', 'jam', 'menu'].map((one) => type(`${n} ${one}`)),
+    link(`${n}_jam`, 'Sort', `${n}_sort`, true),
+    link(`${n}_jam`, 'Usual bin', `${n}_bin`),
+    table(`${n}_menu`, 'Jars', [number('Jars', true)]),
+    link(`${n}_menu_lines`, 'Jam', `${n}_jam`, true),
+    link(`${n}_menu_lines`, 'Sort', `${n}_sort`),
+    type(`${n} crate`, [number('How many', true)]),
+    table(`${n}_crate`, 'Jars', [number('Jars', true)]),
+    link(`${n}_crate_lines`, 'Jam', `${n}_jam`, true),
+    link(`${n}_crate_lines`, 'Sort', `${n}_sort`),
+    link(`${n}_crate_lines`, 'Bin', `${n}_bin`, true),
+    link(`${n}_crate`, 'Menu', `${n}_menu`, true),
+    stages(`${n}_crate`, ['Planned', 'Packed', 'Pack']),
+    ...(copied
+      ? []
+      : [
+          starts(
+            `${n}_crate_lines`,
+            relation(`${n}_crate_lines_sort`),
+            'jam',
+            relation(`${n}_jam_sort`),
+          ),
+        ]),
+    {
+      ...{ kind: 'declareStartingValue', entity: entity(`${n}_crate_lines`) },
+      ...{ fieldId: relation(`${n}_crate_lines_bin`), from: 'chosenBefore' },
+      same: [relation(`${n}_crate_lines_sort`)],
+      otherwise: `${relation(`${n}_crate_lines_jam`)} ${relation(`${n}_jam_usual_bin`)}`,
+    },
+    fills(
+      `${n}_crate`,
+      `${n}_menu`,
+      'menu',
+      [['jars', true]],
+      copied ? ['jam', 'sort'] : ['jam'],
+    ),
+  ],
+});
+/** What the maker asks may have more figures than the price of a line holds. */
+const BIG = filled('dune', 'too large in a further place', (n) => [
+  {
+    ...{ kind: 'addRecordType', label: `${n.replaceAll('_', ' ')} maker` },
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Price', type: 'decimal', scale: 0 },
+    ],
+  },
+  link(`${n}_oil`, 'Maker', `${n}_maker`),
+  priced(n, 'lamp_lines', {
+    otherwise: `${relation(`${n}_lamp_lines_oil`)} ${relation(`${n}_oil_maker`)} ${own(`${n}_maker_price`)}`,
+  }),
+]).wrong;
+const PAGES = [
+  ...[ALONE.fillNumber.wrong, ALONE.fillLink.wrong, FAR, SET, TABLE, BIG],
+  ...[hamper('ivy', true), hamper('oak', false)],
+  ...[crate('plum', false), crate('pear', true)],
+];
 const FILL = memberFillId.split('.').at(-1)!;
 
 test(
@@ -106,7 +224,7 @@ test(
         placeButtons(
           ...PAGES.flatMap(({ types }) =>
             types
-              .filter((name) => /_(?:lamp|visit)$/u.test(name))
+              .filter((name) => /_(?:lamp|visit|hamper|crate)$/u.test(name))
               .map((name) => [`custom_${name}`, 'fillLines'] as const),
           ),
         )(authored);
@@ -408,6 +526,124 @@ test(
             ),
             [],
           );
+
+          // KIND-1-CURE-2: what the write fills in first is not known yet.
+          const lookedUp = (
+            on: Awaited<ReturnType<typeof page>>,
+            what: string,
+          ) => {
+            assert.ok(
+              JSON.stringify(on.seen).includes(
+                `“${what}” is looked up when the lines are added. If none is found for one of them, no line is added.`,
+              ),
+              JSON.stringify(on.seen),
+            );
+            return on;
+          };
+          const linesOf = (local: string) =>
+            world.list(`northstar.app:query.custom_${local}_lines_list`);
+          const refuses = { code: 'MODULE_STARTING_VALUE_REFUSED' };
+
+          const woven = async (n: string, reed: string, mine?: string) => {
+            const pattern = await make(`${n}_pattern`);
+            await make(
+              `${n}_pattern_lines`,
+              {
+                ...{ line_number: '1', rods: '2' },
+                ...(mine === undefined ? {} : { cost: mine }),
+              },
+              { parent: pattern, reed },
+            );
+            return page(
+              `${n}_hamper`,
+              'pattern',
+              await make(`${n}_hamper`, { how_many: '3' }, { pattern }),
+            );
+          };
+          const willow = await make('ivy_reed', { cost: '4' });
+          await added(
+            lookedUp(await woven('ivy', willow), 'Price'),
+            /1 line was added/u,
+          );
+          const [basket] = await linesOf('ivy_hamper');
+          assert.deepEqual(
+            ['cost', 'price'].map(
+              (one) => basket!.values[own(`ivy_hamper_lines_${one}`)],
+            ),
+            ['4.00', '5.00'],
+          );
+          // The reed has none either: the page cannot tell, and the write does.
+          const bare = lookedUp(
+            await woven('ivy', await make('ivy_reed')),
+            'Price',
+          );
+          await assert.rejects(bare.yes(), refuses);
+          assert.equal((await linesOf('ivy_hamper')).length, 1);
+          // Nothing fills this cost in: that is certain, and the page says so.
+          const stiff = await make('oak_reed', { cost: '4' });
+          assert.match(
+            refused((await woven('oak', stiff)).seen),
+            /^“Price” has to be filled in on every line, and 1 of 1 would have none\. Nothing in “Cost”\. Nothing was added\./u,
+          );
+          await added(await woven('oak', stiff, '8'), /1 line was added/u);
+
+          /** A crate that is not filled yet, and what its lines go by. */
+          const packing = async (n: string) => {
+            const sort = await make(`${n}_sort`);
+            const jam = await make(`${n}_jam`, {}, { sort });
+            const menu = await make(`${n}_menu`);
+            await make(
+              `${n}_menu_lines`,
+              { line_number: '1', jars: '2' },
+              { parent: menu, jam, sort },
+            );
+            const next = () => make(`${n}_crate`, { how_many: '1' }, { menu });
+            return {
+              open: async () => page(`${n}_crate`, 'menu', await next()),
+              // Somebody chooses a bin for this sort by hand.
+              choose: async () =>
+                make(
+                  `${n}_crate_lines`,
+                  { line_number: '9', jars: '1' },
+                  {
+                    ...{ parent: await next(), jam, sort },
+                    bin: await make(`${n}_bin`),
+                  },
+                ),
+            };
+          };
+          const plums = await packing('plum');
+          await assert.rejects(
+            lookedUp(await plums.open(), 'Bin').yes(),
+            refuses,
+          );
+          await plums.choose();
+          await added(lookedUp(await plums.open(), 'Bin'), /1 line was added/u);
+          // Its sort is copied: what was chosen for it is known on the page.
+          const pears = await packing('pear');
+          assert.match(
+            refused((await pears.open()).seen),
+            /^“Bin” has to be filled in on every line, and 1 of 1 would have none\. Nothing in “Usual bin of [^”]+”: “pear_jam”\. Nothing was added\./u,
+          );
+          await pears.choose();
+          await added(await pears.open(), /1 line was added/u);
+
+          // A price with more figures than fit here, in a further place.
+          const costly = await make('dune_b_maker', {
+            price: '99999999999999999',
+          });
+          const heavy = lookedUp(
+            await page(
+              'dune_b_lamp',
+              'recipe',
+              await lamp('dune_b', [
+                await make('dune_b_oil', {}, { maker: costly }),
+              ]),
+            ),
+            'Price',
+          );
+          await assert.rejects(heavy.yes(), refuses);
+          assert.deepEqual(await linesOf('dune_b_lamp'), []);
         } finally {
           await runtime.close();
         }

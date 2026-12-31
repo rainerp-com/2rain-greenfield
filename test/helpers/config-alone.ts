@@ -21,17 +21,17 @@ import {
 } from './config-made-up.js';
 
 const V6 = { schemaVersion: 'v6' } as const;
-const number = (label: string, required = false): Row => ({
+export const number = (label: string, required = false): Row => ({
   ...{ label, type: 'decimal', precision: 12, scale: 2 },
   ...(required ? { required: true } : {}),
 });
 /** A line has to have a text of its own. */
-const lines = (owner: string, label: string, fields: readonly Row[]) =>
+export const lines = (owner: string, label: string, fields: readonly Row[]) =>
   table(owner, label, [{ label: 'Note', type: 'text' }, ...fields]);
 const at = (owner: string, label: string) =>
   id(`state.custom_${owner}_${label}`);
 /** `on.what` starts as `from` of the record that its link `over` names. */
-const starts = (
+export const starts = (
   on: string,
   what: string,
   over: string,
@@ -45,7 +45,7 @@ const starts = (
   ...more,
 });
 /** “Fill lines” of `on` from the lines of what its link names. */
-const fills = (
+export const fills = (
   on: string,
   from: string,
   over: string,
