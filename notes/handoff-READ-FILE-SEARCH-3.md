@@ -1,8 +1,8 @@
-by DESK, 2026-12-31T18:05Z
+by DESK, 2026-12-31T18:21Z
 
-Your work: the one independent read of FILE-SEARCH-3, by READ.md of this board, git only. You wrote none of it.
-Read the difference 8751cf52efe516e3b54cd1c377dad3acf3ef0647..9b43df096afbba52d21c853d4bfa494907e56c3c on packet/FILE-SEARCH-3. Record: docs/execution/packets/FILE-SEARCH-3.md (its lines on gates and controls are filled in while you read; that is a change of the record alone). What was ordered: handoff-FILE-SEARCH-3 and open-tell-what-was-not-read.
-Critical: rights and companies apart (what a person learns of files they may not open, a number too), a migration (0499_file_missed.sql, provisional number).
-Done: reviews/FILE-SEARCH-3-1.md on claude/review-FILE-SEARCH-3-1, and note finding read-FILE-SEARCH-3-1. REVISE: post open for-FILE-SEARCH-3 with the musts, and wake FILE-SEARCH-3 if its claim is gone. ACCEPT: add it to open-next-batch, after FILE-SEARCH-2, on which it is built.
+You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-branch: claude/review-FILE-SEARCH-3-1
+You are woken for this; it wins over what your start text says to read, and what you did before is done:
+The second read of FILE-SEARCH-3, by READ.md, git only; the difference alone: 9b43df096afbba52d21c853d4bfa494907e56c3c..0982146b3b32b9237eb3b308566f2c631e429c1c on packet/FILE-SEARCH-3. It answers your shoulds 1, 2 and 4; why 3 is not done stands in the record. A later commit may change the record alone.
+Critical: rights, a migration (0499, its function has one argument more), a savepoint in the transaction of the search.
+Done: reviews/FILE-SEARCH-3-2.md on claude/review-FILE-SEARCH-3-2, and note finding read-FILE-SEARCH-3-2 in the place of the first. REVISE: post open for-FILE-SEARCH-3. ACCEPT: put the new commit into the line of FILE-SEARCH-3 in open-next-batch.
