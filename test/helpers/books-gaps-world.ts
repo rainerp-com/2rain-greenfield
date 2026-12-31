@@ -166,8 +166,8 @@ export function booksGaps(w: MonthlyBooksWorld) {
     );
     const scope = [w.tenantId, w.environmentId];
     const { rows: all } = await w.pool.query<{ p: string; r: string }>(
-      `SELECT DISTINCT permission_id AS p, resource_id AS r FROM platform.current_policy_permission_grants
-        WHERE revoked_at IS NULL AND tenant_id = $1`,
+      `SELECT DISTINCT ON (permission_id) permission_id AS p, resource_id AS r FROM platform.current_policy_permission_grants
+        WHERE revoked_at IS NULL AND tenant_id = $1 ORDER BY permission_id, resource_id`,
       [w.tenantId],
     );
     for (const one of left)
@@ -215,5 +215,50 @@ export function booksGaps(w: MonthlyBooksWorld) {
     });
     return recordId;
   };
-  return { at, posted, entries, holds, log, done };
+  /** Gives a person these rights of the application and ticks of a role, and nothing else: the
+   * grants the platform's own functions derive from them. In one company alone, or in all (null). */
+  const holdsOnly = async (
+    actor: string,
+    company: string | null,
+    rights: readonly string[],
+    ticks: readonly string[] = [],
+  ) => {
+    const principal = await w.app.runtime.entry.run(
+      { headers: { cookie: `northstar-demo-actor=${actor}` } },
+      (view) =>
+        Promise.resolve(trustedContextForRequestRuntimeView(view).principalId),
+    );
+    const scope = [w.tenantId, w.environmentId];
+    const role = randomUUID();
+    await w.pool.query(
+      'UPDATE platform.current_policy_memberships SET revoked_at = now() WHERE principal_id = $1 AND revoked_at IS NULL',
+      [principal],
+    );
+    await w.pool.query(
+      'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+      [...scope, role, `only-${role.slice(0, 8)}`],
+    );
+    const { rowCount } = await w.pool.query(
+      `WITH app AS (SELECT platform.document_app($1,$2,release_id) AS d FROM platform.active_release_pointers
+           WHERE (tenant_id,environment_id)=($1,$2))
+       INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       SELECT DISTINCT $1::uuid,$2::uuid,$3::uuid,pair->>0,pair->>1 FROM app, LATERAL (
+         SELECT value AS pair FROM jsonb_array_elements(north_star_internal.staff_selected_grants(d,$4::jsonb,false))
+         UNION ALL SELECT value FROM jsonb_array_elements(north_star_internal.staff_choice_grants(d,
+           jsonb_build_object('applicationPermissions',$4::jsonb,'choices',$5::jsonb)))) x`,
+      [
+        ...scope,
+        role,
+        JSON.stringify(rights.map((one) => `${NS}:permission.${one}`)),
+        JSON.stringify([...ticks].sort()),
+      ],
+    );
+    assert.ok(rowCount && rowCount >= rights.length, 'a right is not there');
+    await w.pool.query(
+      'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+      [...scope, principal, role, company],
+    );
+    return principal;
+  };
+  return { at, posted, entries, holds, holdsOnly, log, done };
 }

@@ -142,7 +142,7 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'operations[].booking.links[].relationId': {
     class: 'emit',
     reason:
-      'what a role of a set books is compared with the link when it is held, confirmed or moved; Cancel is always there (migration 0459)',
+      'what a role of a set books is compared with the link when it is held, confirmed or moved; Cancel is always there (migration 0478)',
   },
   'operations[].booking.resourceEligibility.relationId': {
     class: 'never',
@@ -805,6 +805,12 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'surfaces[].documentEditor.parentRelationId': {
     class: 'emit',
     reason: 'the line editor reads its header link live',
+  },
+  // RECORD-TREE-4: once a company arranges a page, its sections name the fields
+  // and links they show; without it no part could be placed beside such a link.
+  'surfaces[].layouts[].body.sections[].fields[].id': {
+    class: 'emit',
+    reason: 'an arranged page shows the link live',
   },
   'surfaces[].list.columns[].field': {
     class: 'emit',

@@ -20,6 +20,7 @@ import './papers.js';
 import './presses.js';
 import './price-of-time.js';
 import './readiness.js';
+import './record-tree.js';
 import './stock.js';
 import './supply.js';
 import './time.js';

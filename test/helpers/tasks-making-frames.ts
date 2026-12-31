@@ -296,7 +296,10 @@ export async function oneForOurselves(s: Shop, of: Things) {
   });
   const nextMonth = (() => {
     const d = new Date(`${dayOf(1)}T00:00:00Z`);
-    d.setUTCMonth(d.getUTCMonth() + 1);
+    // A month from 30 January is the last of February: a short month ends earlier.
+    const date = d.getUTCDate();
+    d.setUTCMonth(d.getUTCMonth() + 2, 0);
+    d.setUTCDate(Math.min(date, d.getUTCDate()));
     return d.toISOString().slice(0, 10);
   })();
   await task('accounts', {

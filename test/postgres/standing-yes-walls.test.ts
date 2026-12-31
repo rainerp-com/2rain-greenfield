@@ -1,4 +1,4 @@
-// postgres-suite: postgres-940 (estimate 240 s)
+// postgres-suite: postgres-960 (estimate 240 s)
 /**
  * STANDING-YES-1, slice 2, on PostgreSQL: whoever signed goes, the program changes,
  * the act changes; and the database is asked past the application, as a page server

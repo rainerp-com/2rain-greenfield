@@ -129,7 +129,7 @@
     {
       "name": "row-match-not-undone-alone",
       "claim": "Wrong books: the match of a booked line is undone only with its booking; without the check the entry stands and the line is open.",
-      "file": "db/migrations/0439_row_makes.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "AND m.live AND north_star_internal.bank_line_made(m.line_id, true)) THEN RAISE EXCEPTION 'bank.lineBooked'; END IF;",
       "replacement": "AND m.live AND north_star_internal.bank_line_made(m.line_id, true)) THEN NULL; END IF;",
       "test": {

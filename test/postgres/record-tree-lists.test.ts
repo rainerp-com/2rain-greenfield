@@ -241,6 +241,16 @@ test('a list keeps to what stands under a record', async (t) => {
         for (const name of ['Top', 'Mid', 'Low'])
           assert.ok(jobsUnder.includes(`"${name}"`), jobsUnder);
         assert.ok(!jobsUnder.includes('"Apart"'));
+        // The visits name their job alone, and the answer tells of the machine too.
+        const reader = session(ana);
+        await reader.call('erp_query', {
+          queryId: `${N}query.${VISIT}_list`,
+          arguments: { under: { type: MACHINE, recordId: loader } },
+        } as never);
+        assert.ok(
+          reader.used().includes(`${N}query.${MACHINE}_list`),
+          'BATCH-303 the list of the record at the top was not noted',
+        );
         const visitsUnder = await told(ana, VISIT, {
           type: JOB,
           recordId: mid,

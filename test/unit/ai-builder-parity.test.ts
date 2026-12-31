@@ -1695,6 +1695,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BOOKS-PARTS-1: the same form; parity is asserted in
   // declare-engine-part-customize.test.ts.
   'declareEnginePart',
+  // BOOKS-START-1: the same form; parity is asserted in
+  // declare-ready-set-customize.test.ts.
+  'declareReadySet',
   // SMALL-GAPS-271: the same form; parity is asserted in
   // declare-ordered-cost-customize.test.ts and case OC01.
   'declareOrderedCost',

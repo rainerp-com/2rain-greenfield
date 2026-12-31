@@ -1,4 +1,4 @@
-// postgres-suite: postgres-600 (estimate 80 s)
+// postgres-suite: postgres-603 (estimate 80 s)
 /**
  * FINISH-COST-1 on PostgreSQL: opening stock at a cost in a company where nothing
  * came in yet and no live record type brings goods in at a cost. Stock can be put

@@ -479,7 +479,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
       );
 
       // 6. A platform upgrade that carries a change of the owner which is not
-      // live: still refused (0462 allows one that replays the live design and
+      // live: still refused (0481 allows one that replays the live design and
       // nothing else, `staff-sole-owner-upgrade`).
       assert.equal(
         await rolledBack(async (client) => {

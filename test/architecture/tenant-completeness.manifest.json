@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 462,
+  "expectedTableCount": 485,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -9,20 +9,6 @@
       "classification": "tenant-independent",
       "reasonCode": "kernel-integrity-witness",
       "reason": "Fences analysis execution across the database by operator stop generation for the whole platform or a pinned image. The scope constraint excludes tenant identifiers, jobs and output."
-    },
-    {
-      "schema": "north_star_internal",
-      "table": "card_guard_registry",
-      "classification": "tenant-independent",
-      "reasonCode": "kernel-integrity-witness",
-      "reason": "Pins the physical tables whose funded receipt guard must remain installed across release rollback. Each row contains only a physical table name."
-    },
-    {
-      "schema": "north_star_internal",
-      "table": "file_room_server",
-      "classification": "tenant-independent",
-      "reasonCode": "kernel-integrity-witness",
-      "reason": "Holds how many bytes of files all companies of this server may keep together. The singleton contains one number, whose word it was and when."
     },
     {
       "schema": "north_star_internal",
@@ -162,42 +148,6 @@
     },
     {
       "schema": "platform",
-      "table": "card_collections",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "card_delivery_attempts",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "card_inbox",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "card_merchants",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "card_reviews",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "card_settlements",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
       "table": "choice_memory_forgotten",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -271,12 +221,6 @@
     {
       "schema": "platform",
       "table": "billing_charge_lines",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "business_calendar_changes",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -396,18 +340,6 @@
     },
     {
       "schema": "platform",
-      "table": "file_room",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "file_small_pictures",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
       "table": "list_files",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -457,19 +389,7 @@
     },
     {
       "schema": "platform",
-      "table": "outside_begun",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
       "table": "outside_doors",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "outside_guests",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -499,13 +419,31 @@
     },
     {
       "schema": "platform",
-      "table": "outside_sites",
+      "table": "progress_allocations",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
     {
       "schema": "platform",
-      "table": "progress_allocations",
+      "table": "ready_set_passed",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ready_set_runs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ready_set_stops",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ready_set_versions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1385,6 +1323,24 @@
     },
     {
       "schema": "platform",
+      "table": "currency_setups",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "currency_exchanges",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "currency_month_ends",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_chart_starter_accounts",
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
@@ -2064,48 +2020,6 @@
     },
     {
       "schema": "platform",
-      "table": "connection_keys",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "connection_calls",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "connection_refusals",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "connection_act_days",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "connection_acts",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "connection_program_rights",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "connection_programs",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
       "table": "connection_item_actions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2214,6 +2128,12 @@
     },
     {
       "schema": "platform",
+      "table": "open_item_settlements",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "document_emails",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2239,6 +2159,84 @@
     {
       "schema": "platform",
       "table": "document_email_signatures",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mailboxes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mailbox_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mailbox_days",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mail_stops",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mail_sign_ins",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_email_mailboxes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mailbox_readers",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mailbox_looks",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mail_received",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mail_received_files",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_readings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_starts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "mail_starts",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -2659,24 +2657,6 @@
     },
     {
       "schema": "platform",
-      "table": "agent_trail",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_trail_contents",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "agent_trail_ties",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
       "table": "ready_before_answers",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2687,6 +2667,60 @@
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
       "reason": "CLOSE-LIST-1: which action of the program closes which boundary; migration-only reference data that names no company, record or tenant."
+    },
+    {
+      "schema": "platform",
+      "table": "pay_knocks",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "pay_links",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "pay_payments",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "pay_payout_parts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "pay_payouts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "report_paper_sets",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "report_papers",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "tax_return_entries",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "tax_returns",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
     },
     {
       "schema": "platform",
@@ -2721,6 +2755,109 @@
     {
       "schema": "platform",
       "table": "row_rule_looks",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_trail",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_trail_contents",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_trail_ties",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_begun",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_guests",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_sites",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "connection_keys",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "connection_calls",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "connection_refusals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "connection_act_days",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "connection_acts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "connection_program_rights",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "connection_programs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "file_room_server",
+      "classification": "tenant-independent",
+      "reasonCode": "kernel-integrity-witness",
+      "reason": "Holds how many bytes of files all companies of this server may keep together. The singleton contains one number, whose word it was and when."
+    },
+    {
+      "schema": "platform",
+      "table": "business_calendar_changes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_room",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_small_pictures",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

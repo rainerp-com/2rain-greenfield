@@ -465,35 +465,6 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
   );
 });
 
-test('a Stop that comes before the call: the AI service is not asked, and nothing is paid', async () => {
-  let asked = 0;
-  // It hears of a Stop only while it works, and never answers.
-  const model: ModelAdapter = {
-    modelId: 'one',
-    next: () => {
-      asked += 1;
-      return new Promise(() => undefined);
-    },
-  };
-  const meter = new SpendMeter(
-    { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
-    1,
-  );
-  const step = await Promise.race([
-    askModel({
-      model,
-      meter,
-      system: 'You help.',
-      conversation: [{ role: 'user', text: 'go' }],
-      signal: AbortSignal.abort(),
-    }),
-    new Promise<null>((late) => setTimeout(late, 1_000, null)),
-  ]);
-  assert.equal(step?.next, 'stopped');
-  assert.equal(asked, 0);
-  assert.equal(meter.usd, 0);
-});
-
 test('BOOKS-HANDS-1: what a run wrote itself is known after a summary and a restart, however much it was', () => {
   const ids = (name: string, count: number) =>
     Array.from({ length: count }, (_, at) => `${name} ${String(at)}`);
@@ -591,4 +562,33 @@ test('SAY-ENTRY-1: what another chat wrote to open this one is not the word of t
     // What it is all about is still never summed up.
     assert.match(one.neverSummed(4_000), /Book rent 900\.00/u);
   }
+});
+
+test('a Stop that comes before the call: the AI service is not asked, and nothing is paid', async () => {
+  let asked = 0;
+  // It hears of a Stop only while it works, and never answers.
+  const model: ModelAdapter = {
+    modelId: 'one',
+    next: () => {
+      asked += 1;
+      return new Promise(() => undefined);
+    },
+  };
+  const meter = new SpendMeter(
+    { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
+    1,
+  );
+  const step = await Promise.race([
+    askModel({
+      model,
+      meter,
+      system: 'You help.',
+      conversation: [{ role: 'user', text: 'go' }],
+      signal: AbortSignal.abort(),
+    }),
+    new Promise<null>((late) => setTimeout(late, 1_000, null)),
+  ]);
+  assert.equal(step?.next, 'stopped');
+  assert.equal(asked, 0);
+  assert.equal(meter.usd, 0);
 });

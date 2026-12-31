@@ -1,0 +1,406 @@
+{
+  "version": 1,
+  "packet": "BATCH-301",
+  "entries": [
+    {
+      "name": "b301-list-of-keys-without-the-bank",
+      "claim": "The list of logins that open keys holds the services that bring rows and the mailboxes. The mutant leaves the first out, so the program of the bank opens no key of its own and anybody who may connect signs for it.",
+      "file": "db/migrations/0461_mail_received.sql",
+      "original": "::name FROM platform.outside_services s",
+      "replacement": "::name FROM platform.outside_services s WHERE false",
+      "test": {
+        "files": ["test/postgres/one-key-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "each login opens the keys of its own kind alone",
+          "expected": "rows"
+        },
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "the passkey says what this one connection does",
+          "expected": "Read all movements"
+        },
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "whoever filled them in signs both, and both stand",
+          "expected": "decision authority refused"
+        },
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "one guard stands on each table, and asks for the seat",
+          "expected": "connection.transitionRefused"
+        }
+      ]
+    },
+    {
+      "name": "b301-passkey-of-whoever-filled-it-in",
+      "claim": "Beside the mailboxes too, a connection that brings rows is signed by whoever filled it in and by nobody for them. The mutant lets another owner sign it.",
+      "file": "db/migrations/0461_mail_received.sql",
+      "original": "    IF f.made_by IS DISTINCT FROM p THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/one-key-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "the passkey says what this one connection does",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b301-online-compares-behind-the-locks",
+      "claim": "A payment online in another currency is booked, or taken back in part, at the rate that was read or not at all. The mutant books what the rate is by then.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        if (says && 'agreed' in says) requireWorthRead(says.agreed, said!);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "it is booked at the rate that was read, or not at all",
+          "expected": "a rate nobody read"
+        },
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "a part goes back: what stayed is booked anew at the rate that was read",
+          "expected": "a rate nobody read"
+        }
+      ]
+    },
+    {
+      "name": "b301-payout-compares-behind-the-locks",
+      "claim": "A payout in another currency is brought to the bank at the rate that was read or not at all. The mutant brings it at what the rate is by then.",
+      "file": "packages/postgres-provider/src/online-payout-step.ts",
+      "original": "? pressAtWorth(pool, view, requestKey, abroad, worth, bring)",
+      "replacement": "? bring(view)",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "the payout goes to an account in dollars, at the rate that was read; no other account takes it",
+          "expected": "a rate nobody read"
+        }
+      ]
+    },
+    {
+      "name": "b301-a-run-without-a-reader-goes-on",
+      "claim": "A run that stopped because papers are not read here yet may be let go on by a person, as its words say. The mutant offers the press and the database refuses it.",
+      "file": "db/migrations/0463_file_readings.sql",
+      "original": "'approval-no-longer-stands','no-reader-of-papers'))",
+      "replacement": "'approval-no-longer-stands'))",
+      "test": {
+        "files": ["test/postgres/workflow-wait-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-wait-day.test.ts",
+          "name": "the database and the table of words agree which run goes on",
+          "expected": "no-reader-of-papers"
+        }
+      ]
+    },
+    {
+      "name": "b301-gain-goes-back-unsaid",
+      "claim": "Where money in another currency goes back, the page says that what the exchange gained or lost with the payment is taken back too. The mutant leaves the sentence out.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        if (words) turned.push(words);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad-more.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad-more.test.ts",
+          "name": "all of it goes back: the page says that the gain goes too, at the rate it was booked at",
+          "expected": "made void today"
+        },
+        {
+          "file": "test/postgres/online-payment-abroad-more.test.ts",
+          "name": "it goes back after its payout was brought: off the paper at its own rate, off the bank at that of the day",
+          "expected": "made void today"
+        }
+      ]
+    },
+    {
+      "name": "b301-fee-of-a-payout-without-its-currency",
+      "claim": "What a payment service kept of a payout in another currency is written with that currency. The mutant writes the bare figure, which reads as money of the books.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "`${coded(size(apart))} is what the payment service kept of payout",
+      "replacement": "`${money(size(apart))} is what the payment service kept of payout",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad-more.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad-more.test.ts",
+          "name": "the fee is booked with the line of the bank, in dollars, by who may match and post no journal",
+          "expected": "what the payment service kept"
+        }
+      ]
+    },
+    {
+      "name": "b301-refused-inside-a-press-says-nothing",
+      "claim": "An act that is refused inside a press of several steps is told with its reason, whether the database or an engine refused it. The mutant asks a question about rights in the transaction that is over, and the person reads that the app is not available.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      this.executor?.insideSteps?.() ||\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/postgres/online-payment-abroad.test.ts",
+          "test/postgres/card-asked.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "the payout goes to an account in dollars, at the rate that was read; no other account takes it",
+          "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
+        },
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "an asked receipt that is posted is the booking of its line, and is undone step by step",
+          "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
+        },
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "a rule does not book a line whose paper posts, and says why before the yes",
+          "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
+        }
+      ]
+    },
+    {
+      "name": "b301-online-warning-unsaid",
+      "claim": "A warning of the company on the Issue of a payment stands before the yes to one that came online. The mutant forgets it, and nobody reads why the yes was refused.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        if (says && 'looks' in says) says.warned.push(...warned);\n",
+      "replacement": "        if (says && 'looks' in says) void warned;\n",
+      "test": {
+        "files": ["test/postgres/online-payment-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-warned.test.ts",
+          "name": "it stands before the yes, and the yes books",
+          "expected": "the form of a payment says no warning"
+        }
+      ]
+    },
+    {
+      "name": "b301-online-warning-came-late",
+      "claim": "The yes to a payment that came online is to the warnings that were read. The mutant books past one that came since.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        else if (JSON.stringify(warned) !== JSON.stringify(says?.warned ?? []))\n",
+      "replacement": "        else if (JSON.stringify(warned) === '')\n",
+      "test": {
+        "files": ["test/postgres/online-payment-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-warned.test.ts",
+          "name": "a warning that comes after the reading is read first",
+          "expected": "booked past a warning"
+        },
+        {
+          "file": "test/postgres/online-payment-warned.test.ts",
+          "name": "it stands before the yes, and the yes books",
+          "expected": "the form of a payment says no warning"
+        }
+      ]
+    },
+    {
+      "name": "b301-closed-word-lost-in-the-program",
+      "claim": "Every word closed since batch 293 stays closed in the program. The mutant loses the guess of a starting value from the list, as a join does.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    declareStartingValue: ['guess'],\n",
+      "replacement": "    declareStartingValue: [],\n",
+      "test": {
+        "files": ["test/unit/closed-words-301.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-words-301.test.ts",
+          "name": "every closed word is refused alone and in a set, whatever was opened",
+          "expected": "a closed word is let through"
+        }
+      ]
+    },
+    {
+      "name": "b301-closed-word-lost-in-the-database",
+      "claim": "Every word closed since batch 293 stays closed in the database. The mutant loses the paper for each row of a report from the last text of the list, as a join does.",
+      "file": "db/migrations/0470_try_it_closed.sql",
+      "original": "      ('addReportRevision','$.**.papers'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-words-301.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-words-301.test.ts",
+          "name": "each word, alone and in a set",
+          "expected": "a closed word is let through"
+        }
+      ]
+    },
+    {
+      "name": "b301-closing-box-on-another-act",
+      "claim": "The box that closes a month goes by what the press does in the ledger. The mutant binds it to the act that opens the month again.",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "original": "    capabilities: ['northstar.ledger:capability.ledger_books_close'],\n",
+      "replacement": "    capabilities: ['northstar.ledger:capability.ledger_books_reopen'],\n",
+      "test": {
+        "files": [
+          "test/unit/role-shared.test.ts",
+          "test/postgres/closing-by-name.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "a tick opens exactly its own presses",
+          "expected": "bookkeeping_books_reopen"
+        },
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the tick that closes the books goes by what the press does, not by what a design calls it",
+          "expected": "'closeMonth'"
+        },
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the form names every right that does nothing for a role of one company",
+          "expected": "bookkeeping_books_close"
+        },
+        {
+          "file": "test/postgres/closing-by-name.test.ts",
+          "name": "the box closes, and opens nothing again",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
+        }
+      ]
+    },
+    {
+      "name": "b301-closing-box-by-its-name",
+      "claim": "A press that only has the name of the closing gets no box. The mutant asks the name as well.",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "original": "    mark: 'closes_month',\n    presses: [],\n",
+      "replacement": "    mark: 'closes_month',\n    presses: ['bookkeeping_books_close'],\n",
+      "test": {
+        "files": [
+          "test/unit/role-shared.test.ts",
+          "test/postgres/closing-by-name.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the tick that closes the books goes by what the press does, not by what a design calls it",
+          "expected": "the name alone got the box"
+        },
+        {
+          "file": "test/postgres/closing-by-name.test.ts",
+          "name": "the box closes, and opens nothing again",
+          "expected": "the press that only has the name of the closing got the box"
+        }
+      ]
+    },
+    {
+      "name": "b301-database-closes-by-name",
+      "claim": "The database knows the closing by what it does, whatever a design calls it, and so whom it is not for. The mutant looks it up by its name.",
+      "file": "db/migrations/0457_look_only.sql",
+      "original": "o#>>'{effect,capability,targetId}' = 'northstar.ledger:capability.ledger_books_close'",
+      "replacement": "split_part(o->>'operationId', ':operation.', 2) = 'bookkeeping_books_close'",
+      "test": {
+        "files": ["test/postgres/closing-by-name.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closing-by-name.test.ts",
+          "name": "a role the closing is not for cannot close",
+          "expected": "the database closes for a role the closing is not for"
+        }
+      ]
+    },
+    {
+      "name": "b301-row-worth-unsaid",
+      "claim": "What a rule for rows books in another currency is read with its rate before the yes, and many rows at once leave it. The mutant says nothing.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "          if (worth) looked.push({ warnings: [worth] });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-301-rules-abroad.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "of many rows it is left out, with the rate, and nothing of it stays, with marks on its lines",
+          "expected": "One row is booked"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "at the row the worth stands before the yes, and another rate books nothing, with marks on its lines",
+          "expected": "This is matched already"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "of many rows it is left out, with the rate, and nothing of it stays, without marks",
+          "expected": "One row is booked"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "at the row the worth stands before the yes, and another rate books nothing, without marks",
+          "expected": "Fill in at least one line"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "a record that a posting rule posts says its worth too, and is booked at it alone",
+          "expected": "CANAL TOLL"
+        }
+      ]
+    },
+    {
+      "name": "b301-ready-role-reads-everyone",
+      "claim": "The ready roles do not read what rests on whose card something was paid with: its rows lead to records of any type. The mutant gives them that too.",
+      "file": "packages/customization/src/ready-role.ts",
+      "original": "      !ready.butNot?.includes(sourceId),\n",
+      "replacement": "      sourceId !== '',\n",
+      "test": {
+        "files": ["test/unit/ready-role.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-role.test.ts",
+          "name": "it reads what the books rest on in this design, and no act",
+          "expected": "harbour_diary_read"
+        }
+      ]
+    },
+    {
+      "name": "b301-an-older-company-keeps-its-list-of-rights",
+      "claim": "A company that stands on an older version can still change its design when a newer one brought a right: the list of rights no evaluator knows is cut to those of its own design. The mutant hands the whole list on, and the press that keeps its buttons is refused.",
+      "file": "packages/customization/src/candidate.ts",
+      "original": "  const acknowledgement = narrowAcknowledgementToDeclared(\n    input.acknowledgement,\n    known,\n  );\n",
+      "replacement": "  const acknowledgement = known.size ? input.acknowledgement : narrowAcknowledgementToDeclared(input.acknowledgement, known);\n",
+      "test": {
+        "files": ["test/postgres/books-parts-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-as-it-was: no button is lost, and the new version is taken after a yes",
+          "expected": "COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE"
+        },
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-changed: no button is lost, and the new version is taken after a yes",
+          "expected": "COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE"
+        }
+      ]
+    }
+  ]
+}

@@ -56,7 +56,7 @@
     {
       "name": "b302-files-row-read-in-place",
       "claim": "The row that closes the files of a button is in the last text, though its migration changes that text in place (permissions).",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "      ('declareDocumentGeneration','$.**.files'),\n",
       "replacement": "",
       "test": {

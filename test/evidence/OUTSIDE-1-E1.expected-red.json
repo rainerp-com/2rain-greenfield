@@ -5,7 +5,7 @@
     {
       "name": "erasing-date-set-back",
       "claim": "A record that falls due because its date was set back stands seven nights before it would go.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "l.nights > 7 AND at >= l.began_at + interval '7 days' AND l.due_at <= at",
       "replacement": "l.due_at <= at",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "erasing-there-and-back",
       "claim": "A date or stage changed and changed back between two nights begins the seven days anew.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "OR coalesce(bool_or(d.changes @> jsonb_build_array(jsonb_build_object('fieldId', v->'stateField'))",
       "replacement": "OR coalesce(false AND bool_or(d.changes @> jsonb_build_array(jsonb_build_object('fieldId', v->'stateField'))",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "erasing-seven-runs-in-one-day",
       "claim": "Several runs of one day count as one night.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "  IF EXISTS (SELECT FROM platform.erasing_nights x WHERE (x.tenant_id, x.environment_id, x.night_on) = (t, e, today) AND x.outcome <> 'unanswered') THEN RETURN 'already'; END IF;\n",
       "replacement": "",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "erasing-clock-ahead",
       "claim": "A night whose clock jumped a year ahead does nothing and waits for an owner.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "  IF at < since OR at > since + interval '2 days' THEN",
       "replacement": "  IF at < since THEN",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "erasing-many",
       "claim": "A rule stops when more would go in one night than was said at the yes and a fifth.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "    IF ready > greatest(20, ceil(r.at_yes * 1.2)) THEN",
       "replacement": "    IF false THEN",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "erasing-hold-ignored",
       "claim": "A record with “Do not erase” is not counted a night nearer to its day.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "CASE WHEN north_star_internal.erasing_on_hold(t, e, l.entity_id, l.item_id) THEN 'Do not erase' ELSE w.why END AS waits, h.why AS rests",
       "replacement": "w.why AS waits, h.why AS rests",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "erasing-right-to-hold",
       "claim": "Nobody presses “Do not erase” without the right a company ticked, or an owner’s seat.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "IF NOT north_star_internal.erasing_may_hold(t, e, p, at_place.company) THEN RAISE EXCEPTION 'erasing.mayNotHold'; END IF;",
       "replacement": "IF false THEN RAISE EXCEPTION 'erasing.mayNotHold'; END IF;",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "erasing-another-company",
       "claim": "A rule lists only records of the companies it names.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "CASE WHEN of_companies <> '{}' THEN format('AND x.%I = ANY ($8)', at_place->>'company') END,\n    CASE WHEN jsonb_typeof(rule->'stages')",
       "replacement": "NULL,\n    CASE WHEN jsonb_typeof(rule->'stages')",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "erasing-told-to-another-company",
       "claim": "The list tells a person only rows of companies and types they may read.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "x ON north_star_internal.erasing_reads(w.t, w.e, w.p, w.n, x.entity_id, x.company_id))",
       "replacement": "x ON true)",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "erasing-lines-rest",
       "claim": "What rests on a line rests on its record.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "  FOR l IN SELECT jsonb_array_elements(coalesce(rule->'lines', '[]')) LOOP",
       "replacement": "  FOR l IN SELECT jsonb_array_elements('[]') LOOP",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "erasing-unticked-file",
       "claim": "A file without the tick stays held once a bill was issued.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "ticked IS NOT TRUE THEN coalesce(",
       "replacement": "false THEN coalesce(",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "erasing-column-of-a-type",
       "claim": "A filled column of a record type that no live design ever had stops the night.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "    IF found_one THEN RETURN NEXT",
       "replacement": "    IF false THEN RETURN NEXT",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "erasing-table-unanswered",
       "claim": "A table without an answer is named and stops the night.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "  SELECT p.s || '.' || p.t FROM places p WHERE NOT EXISTS (",
       "replacement": "  SELECT p.s || '.' || p.t FROM places p WHERE false AND NOT EXISTS (",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "erasing-column-unanswered",
       "claim": "A column without an answer is named and stops the night.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "FROM parts p WHERE NOT north_star_internal.erasing_wordless(p.kind)",
       "replacement": "FROM parts p WHERE false AND NOT north_star_internal.erasing_wordless(p.kind)",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "erasing-no-login-more",
       "claim": "No login runs a function of the rules that is not named for it.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "      AND p.proname LIKE 'erasing\\_%' LOOP",
       "replacement": "      AND p.proname LIKE 'nothing\\_%' LOOP",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "erasing-one-of-two",
       "claim": "A rule one of two approvers signed stays a draft.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "SELECT count(*)::integer FROM north_star_internal.erasing_approvers(t, e, p)",
       "replacement": "SELECT 0",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "erasing-stopped-starts-again",
       "claim": "A stopped rule never holds again without a new yes.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "('half','stopped'),\n      ('live','live')",
       "replacement": "('half','stopped'), ('stopped','live'),\n      ('live','live')",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "erasing-changed-since",
       "claim": "What is signed is the rule as it stands in the design now.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "OR n.note #> ARRAY['rules', r.design_rule] IS DISTINCT FROM rule OR rule",
       "replacement": "OR rule",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "erasing-wider-waits",
       "claim": "A design that gives fewer days than were signed waits for a new yes.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "greatest((signed->>'days')::integer, (today->>'days')::integer)",
       "replacement": "(today->>'days')::integer",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "erasing-closed",
       "claim": "Without the installer’s word no rule is written down.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "  IF NOT north_star_internal.erasing_word(t, e) THEN RAISE EXCEPTION 'erasing.notOpenedHere'; END IF;\n  SELECT * INTO s",
       "replacement": "  SELECT * INTO s",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "erasing-hold-after-the-backup",
       "claim": "A hold pressed after the backup is there after the restore.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "    IF l->>'what' = 'hold' THEN",
       "replacement": "    IF false THEN",
       "test": {
@@ -383,7 +383,7 @@
     {
       "name": "erasing-stopped-after-the-backup",
       "claim": "A rule that was stopped after the backup stays stopped after the restore.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "DECLARE r uuid; many integer := 0; at timestamptz := clock_timestamp(); BEGIN\n  -- Nothing is written",
       "replacement": "DECLARE r uuid; many integer := 0; at timestamptz := clock_timestamp(); BEGIN RETURN 0;\n  -- Nothing is written",
       "test": {
@@ -401,7 +401,7 @@
     {
       "name": "erasing-restore-number",
       "claim": "A new restore number stops every rule.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "AND x.restore_generation IS DISTINCT FROM generation ORDER BY",
       "replacement": "AND false ORDER BY",
       "test": {
@@ -419,7 +419,7 @@
     {
       "name": "erasing-release-without-stages",
       "claim": "The next release is noted also while a rule of a type without stages holds.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "OR coalesce(jsonb_typeof(signed->'stages') = 'array' AND NOT coalesce(signed->'stages' @> (today->'stages'), false), false)",
       "replacement": "OR (jsonb_typeof(signed->'stages') = 'array' AND NOT coalesce(signed->'stages' @> (today->'stages'), false))",
       "test": {
@@ -437,7 +437,7 @@
     {
       "name": "erasing-type-gets-stages",
       "claim": "A type that gets stages after the yes stops its rule.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "WHEN signed->>'stateField' IS DISTINCT FROM today->>'stateField' THEN",
       "replacement": "WHEN false THEN",
       "test": {
@@ -455,7 +455,7 @@
     {
       "name": "erasing-one-rule-stops-alone",
       "claim": "A rule that cannot be read stops alone, and the night of the others runs.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "      IF SQLERRM NOT IN ('erasing.ruleUnreadable', 'erasing.companies') THEN RAISE; END IF;\n",
       "replacement": "      RAISE;\n",
       "test": {
@@ -473,7 +473,7 @@
     {
       "name": "erasing-later-lines",
       "claim": "What rests on a line made after the yes, or waits for it, is said of its record.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "north_star_internal.erasing_lines(t, e, n, v->>'entityId')",
       "replacement": "v",
       "test": {
@@ -491,7 +491,7 @@
     {
       "name": "erasing-cost-object",
       "claim": "A record that lines of the books are booked on keeps its values.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "('ledger_dimension_sets', 'a booking in the books',",
       "replacement": "('ledger_dimension_sets', NULL,",
       "test": {
@@ -509,7 +509,7 @@
     {
       "name": "erasing-number-is-a-place",
       "claim": "A new number with digits behind the point needs an answer, for it can be a place.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "smallint,boolean,xid8",
       "replacement": "smallint,boolean,numeric,xid8",
       "test": {
@@ -527,7 +527,7 @@
     {
       "name": "erasing-told-of-another-type",
       "claim": "Nobody but an owner is told of a rule for a type or a company they may not read.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "\n          AND (owner OR x.rule_id IS NULL OR north_star_internal.erasing_hears(t, e, p, n, r))",
       "replacement": "",
       "test": {
@@ -545,7 +545,7 @@
     {
       "name": "erasing-reason-of-another-company",
       "claim": "Of a record all companies share, nobody reads why it waits in a company that is not theirs.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "WHEN why IS NULL OR owner OR company IS NOT NULL THEN why",
       "replacement": "WHEN true THEN why",
       "test": {
@@ -563,7 +563,7 @@
     {
       "name": "erasing-line-held-alone",
       "claim": "“Do not erase” on a line is refused, for it would hold nothing.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "  IF north_star_internal.erasing_is_line(t, e, entity) THEN RAISE EXCEPTION 'erasing.holdTheRecord'; END IF;\n",
       "replacement": "",
       "test": {

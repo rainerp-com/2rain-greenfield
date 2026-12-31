@@ -23,8 +23,13 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  currencySentence,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
 import { booksRefused } from './books-refused.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import {
   journalRecordOf,
   ownMoneyJournal,
@@ -34,6 +39,7 @@ import {
 import { recordChoices } from './record-choices.js';
 import { commitConfirmedSteps } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { WorthChanged } from './worth-before-yes.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -60,7 +66,8 @@ export function moneyMoveEngine(options: {
   readonly receipts: FormReceipts;
 }): StepEngine {
   const { pool, queryGateway } = options;
-  const { journalOf, moneyOf, mayIn, write } = ownMoneyJournal(options);
+  const { journalOf, moneyOf, mayIn, worthOf, write } =
+    ownMoneyJournal(options);
   /** The companies this person sees by name, where they may do it. */
   const own = async (view: RequestRuntimeView, chosen: readonly string[]) => {
     const type = ledgerOwnerType(view);
@@ -105,7 +112,7 @@ export function moneyMoveEngine(options: {
     if (other.length)
       return refused(
         'currency',
-        `${list(other.map((one) => `${one.code} ${one.label} holds ${list(one.holds)}`))}, and this amount is in ${currency}. Money that changes its currency on the way is not booked here: that needs a rate and an account for the difference. Nothing was booked.`,
+        `${list(other.map((one) => `${one.code} ${one.label} holds ${list(one.holds)}`))}, and this amount is in ${currency}. Money that changes its currency on the way has an act of its own, “Change money into another currency”, of the part Other currencies. Nothing was booked.`,
       );
     if (money.places === null)
       return refused('amount', `The books know no currency “${currency}”.`);
@@ -235,6 +242,15 @@ export function moneyMoveEngine(options: {
       const shown = money.places
         ? `${whole}.${cents.padEnd(money.places, '0')}`
         : whole;
+      // CURRENCY-1: between two own accounts in another currency.
+      let worth: CurrencyWorth | null;
+      try {
+        worth = await worthOf(view, company, currency, day, amount);
+      } catch (error) {
+        const why = error instanceof Error && currencySentence(error.message);
+        if (why) return refused('refused', `${why} Nothing was booked.`);
+        throw error;
+      }
       const nameOf = (code: string) =>
         `${code} ${money.accounts.find((one) => one.code === code)!.label}`;
       const memo = words.trim() || `From ${nameOf(from)} to ${nameOf(to)}`;
@@ -264,6 +280,7 @@ export function moneyMoveEngine(options: {
           {
             kind: 'follows',
             sentences: [
+              ...(worth ? [worthWords(currency, worth)] : []),
               'It is one journal, posted at once. No bank is told: make the payment at your bank yourself.',
               'Each account finds its own side when it is reconciled. It is no income and no cost.',
               ...money.accounts
@@ -286,6 +303,8 @@ export function moneyMoveEngine(options: {
           day,
           memo,
           closedThrough: money.closedThrough,
+          // The yes covers the rate it was shown.
+          ...(worth && { worth: { ...worth } }),
         },
         locks: null,
         run: async ({ requestKey }) => {
@@ -301,6 +320,7 @@ export function moneyMoveEngine(options: {
                   day,
                   memo,
                   amount,
+                  worth,
                   lines: [
                     [to, 'debit'],
                     [from, 'credit'],
@@ -308,6 +328,8 @@ export function moneyMoveEngine(options: {
                 }),
             );
           } catch (error) {
+            if (error instanceof WorthChanged)
+              return refused('changed', error.sentence);
             // What moved since it was read; the ledger said no to all of it.
             const message = error instanceof Error ? error.message : '';
             if (message.startsWith('ledger.closedBooks'))

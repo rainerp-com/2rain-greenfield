@@ -94,7 +94,7 @@
     },
     {
       "name": "fod-links-closed-in-sign-in",
-      "file": "db/migrations/0451_try_it_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "claim": "Permissions: in the real sign-in no name opens a rule about a link.",
       "original": "      ('addValidation','$.**.whenThen'),\n",
       "replacement": "",

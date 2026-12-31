@@ -1,4 +1,4 @@
-// postgres-suite: postgres-942 (estimate 200 s)
+// postgres-suite: postgres-959 (estimate 200 s)
 /**
  * STANDING-YES-1, slice 2, on PostgreSQL: what the words of a program are worth, what
  * the list tells somebody from whom the company keeps the amount, what is written
@@ -107,6 +107,30 @@ test(
               assert.match(end.why, /after it was counted/u);
               assert.equal(await w.done(at), 0);
               assert.equal((await w.answer(lease)).kind, 'done');
+            },
+          );
+          await t.test(
+            'a rule that books at this step: the database never lets it be signed',
+            async () => {
+              const { rows } = await pool.query<{
+                now: string | null;
+                booked: string | null;
+              }>(
+                `SELECT north_star_internal.standing_yes_never(d,a.act,a.record_type,y) AS now,
+                        north_star_internal.standing_yes_never(d||jsonb_build_object('postingRules',jsonb_build_array(jsonb_build_object('postStepId',
+                          (SELECT m.move->>'transitionId' FROM north_star_internal.standing_act_of(d,a.act) m)))),a.act,a.record_type,y) AS booked
+                   FROM platform.standing_authorities a JOIN platform.standing_yes_terms y USING (tenant_id,environment_id,authority_id),
+                        LATERAL (SELECT platform.document_app(a.tenant_id,a.environment_id,NULL) AS d) x
+                  WHERE a.state='live' AND a.act=$1`,
+                [AGREE],
+              );
+              assert.deepEqual(rows, [
+                {
+                  now: null,
+                  booked:
+                    'another part of the application does something at this step',
+                },
+              ]);
             },
           );
           await t.test(

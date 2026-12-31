@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 
 import type { Page } from '@playwright/test';
 import {
+  ROLE_CHOICES_BESIDE,
   ROLE_CHOICES_CLOSED,
-  ROLE_CHOICE_LABELS,
 } from '../../packages/customization/src/index.js';
 import { openBuilder } from './owner-clicks-designs.js';
 import { setStaffPart } from './staff-parts.js';
@@ -26,7 +26,9 @@ export async function boxesOpenedByName({
   await o.reveal('Staff role');
   // Nothing about the boxes in a company that never had one.
   assert.ok(!(await o.text()).includes(ROLE_CHOICES_CLOSED));
-  assert.ok(!(await o.text()).includes(ROLE_CHOICE_LABELS.customers));
+  // A ready role names the boxes it comes without; the boxes themselves, and
+  // the words that always stand under them, are not there.
+  assert.ok(!(await o.text()).includes(ROLE_CHOICES_BESIDE));
   await setStaffPart(f, 'open-kinds', 'roleChoices');
   await o.home();
 }

@@ -669,7 +669,7 @@ export type OpenAccountsAnswer =
       /** Null when one counterparty was asked for: it has no account of its own. */
       readonly ledger:
         | null
-        | { readonly kind: 'notReadable' | 'notStarted' }
+        | { readonly kind: 'notReadable' | 'notStarted' | 'beforeBooks' }
         | {
             readonly kind: 'compared';
             readonly rows: readonly LedgerAgreement[];

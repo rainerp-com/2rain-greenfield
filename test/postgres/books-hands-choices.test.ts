@@ -13,6 +13,10 @@ import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
 import { saidIn } from '../../packages/operations-agent/src/review-asks.js';
 import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import { COMPANY } from '../agent/agent-world.js';
+import {
+  sayAccountCurrency,
+  useOtherCurrencies,
+} from '../helpers/other-currency.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import {
   assistantOf,
@@ -110,6 +114,17 @@ test('several currencies and accounts: what a paper rests on decides, else the p
       ['CAD', '1010'],
       ['USD', '1020'],
     ] as const) {
+      // Dollars are set up once the books have the money they are kept in.
+      if (currency === 'USD') {
+        await useOtherCurrencies(
+          w.pool,
+          COMPANY,
+          { USD: [[today(), '1.35']] },
+          { accounts: { '1020': [usBank, 'USD'] } },
+        );
+        await account('US bank');
+        w.accounts.set(`${COMPANY} 1020`, usBank);
+      }
       first.session.noteRequest(`Book the owner's money in ${currency}`);
       const [id] = await first.does(
         {
@@ -133,7 +148,19 @@ test('several currencies and accounts: what a paper rests on decides, else the p
         })),
       );
       await first.does({ operationId: op(`${DRAFT}_ready`), target: id });
-      await first.does({ operationId: op(`${DRAFT}_post`), target: id });
+      const post = { operationId: op(`${DRAFT}_post`), target: id! };
+      if (currency === 'CAD') {
+        await first.does(post);
+        continue;
+      }
+      // What it is worth in CAD is read on its page, so a person posts it there.
+      const { planId } = await first.plan(post);
+      const ran = await first.call('erp_execute', {
+        planId,
+        executionIdempotencyKey: 'dollars',
+      });
+      assert.match(JSON.stringify(ran), /"stopped".*press Post there/u);
+      await hand.payment(supplier, '90', '1020', { currency });
     }
 
     const order = async (name: string, currency: string) => {
@@ -232,6 +259,15 @@ test('several currencies and accounts: what a paper rests on decides, else the p
     await t.test(
       'an account under a new name is the same one; a closed one is none',
       async () => {
+        // A second account in dollars, so that there is something to choose.
+        const spare = randomUUID();
+        const other = (active: boolean) =>
+          w.asOwner(
+            "SELECT north_star_internal.ledger_put_account($1,$2,'1030','northstar.ledger:role.cash','Spare dollars',$3)",
+            [COMPANY, spare, active],
+          );
+        await other(true);
+        await sayAccountCurrency({ query: w.asOwner }, spare, 'USD');
         for (const kept of [false, true]) {
           const a = await ready({ kept });
           a.session.noteRequest('Pay it from the US bank');
@@ -250,6 +286,12 @@ test('several currencies and accounts: what a paper rests on decides, else the p
               /none of the choices/u,
               part,
             );
+          // One in the money of the books: the bank's own figure is typed on the
+          // page of the payment, never guessed here.
+          assert.match(
+            await a.refused(issue('1010')),
+            /1010 Bank is in CAD, and this is in USD/u,
+          );
           const run = async (planned: Json, key: string) =>
             JSON.stringify(
               kept
@@ -282,6 +324,7 @@ test('several currencies and accounts: what a paper rests on decides, else the p
           );
           await account('US bank');
         }
+        await other(false);
       },
     );
 

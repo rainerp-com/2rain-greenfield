@@ -1,3 +1,4 @@
+import { RULE_WORTH_SEEN } from '../../../packages/canonical-model/src/currency-words.js';
 import {
   createHmac,
   randomBytes,
@@ -467,6 +468,8 @@ export async function boardTask(
   asked: (operationId: string) => Promise<string>,
   /** OUTSIDE-1-A4: the words nobody has agreed to for this record yet. */
   wordsAsked: (operationId: string) => Promise<readonly WordsAsked[]>,
+  /** CURRENCY-1: what a posting rule books at home: said, and bound by the yes. */
+  worthOf: (operationId: string) => Promise<string | null>,
 ): Promise<BoardTaskResult> {
   const { body } = c.board;
   const stages = c.stages;
@@ -569,6 +572,7 @@ export async function boardTask(
   ) => {
     const elsewhere = await agreedElsewhere(move);
     if (elsewhere) return elsewhere;
+    const worth = await worthOf(operation.operationId);
     const grant =
       operation.confirmation === 'humanRequired'
         ? await c.gateways.operationMediation.renderConfirmationGrant(
@@ -576,14 +580,23 @@ export async function boardTask(
             c.gateways.operationMediation.issueOrdinaryGrant(
               c.view,
               operation.operationId,
-              { recordId, expectedRevision: revision },
+              {
+                recordId,
+                expectedRevision: revision,
+                ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
+              },
             ),
           )
         : null;
     const warning = await heldWarning(operation.operationId);
+    // CURRENCY-1: what the yes is bound to is said, also where it changed in between.
+    const words =
+      worth === null || warning?.includes(worth)
+        ? warning
+        : [warning, worth].filter(Boolean).join(' ');
     return task(
       `<p>${h(c.moveLabel(move))} moves ${title} from ${h(start)} to ${h(stages.find((s) => s.stateId === move.toStateId)!.label)}.</p>` +
-        (warning ? `<p role="alert" data-held-money>${h(warning)}</p>` : '') +
+        (words ? `<p role="alert" data-held-money>${h(words)}</p>` : '') +
         formStart(
           'confirm',
           reviewKey,
@@ -597,6 +610,7 @@ export async function boardTask(
         ) +
         hidden('operationId', operation.operationId) +
         (grant ? hidden('confirmationGrant', grant) : '') +
+        (worth === null ? '' : hidden(RULE_WORTH_SEEN, worth)) +
         (await asked(operation.operationId)) +
         `<button>Confirm ${h(c.moveLabel(move))}</button></form>`,
     );

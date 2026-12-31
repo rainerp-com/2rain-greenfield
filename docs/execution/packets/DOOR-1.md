@@ -3,7 +3,7 @@
 Status: CODE FINAL (slice 1a only, closed; its record is DOOR-1A.md; design accepted at 4220e59b2 with five changes, taken here)
 CI tier: pull request
 **For the join:** batch 289 (0408 to 0412) lands first and does not call `program_guard_tables()`, which only this branch has. This branch's own call has to run after those tables are there and cover them: `outside_doors`, `outside_notes`, `outside_plans`, `outside_pictures`, `outside_accesses`, `outside_sessions`.
-Branch `packet/DOOR-1` from `origin/packet/BATCH-286` d138775116. Critical: rights, company separation, keys, once only. Migration 0450 (provisional).
+Branch `packet/DOOR-1` from `origin/packet/BATCH-286` d138775116. Critical: rights, company separation, keys, once only. Migration 0469 (provisional).
 
 ## For the owner: new logins and grants (the lines of 1a are in migration 0404, closed; the rest is not written)
 No person or existing role gains a right. Two new logins, both closed: no password, nothing starts them but a test. Names are provisional; each comes back in one exact list before its slice merges.

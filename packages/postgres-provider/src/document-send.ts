@@ -71,8 +71,7 @@ import {
 } from './request-context.js';
 import { recordWriterAttempt } from './record-writer-transaction.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 const INVALID = 'openItem.sendInput';
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -186,7 +185,7 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
         (key) => !['recordId', 'expectedRevision', 'arguments'].includes(key),
       ) ||
       typeof input.recordId !== 'string' ||
-      !UUID.test(input.recordId) ||
+      !WHOLE_ID.test(input.recordId) ||
       !Number.isSafeInteger(input.expectedRevision) ||
       Number(input.expectedRevision) < 1 ||
       !this.press.accepts(request.definition, input.arguments)

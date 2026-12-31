@@ -18,6 +18,7 @@ import {
   madeCostWorld,
 } from '../helpers/made-cost-world.js';
 import { SETUP } from '../helpers/made-cost-designs.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { entity, JOB, ns } from '../helpers/part-for-record-designs.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { joinedOnce, thrownAway } from '../helpers/engine-joined.js';
@@ -138,6 +139,9 @@ test(
               await w.outside(id, '500');
               await w.put(id);
               assert.equal(await waits(), '500.00');
+              await useOtherCurrencies(pool, w.scope[2] as string, {
+                USD: [[companyDay(-1), '1.35']],
+              });
               await w.outsideBill(id, '80', 'USD');
               assert.match(
                 await waitText('costsWait', id),

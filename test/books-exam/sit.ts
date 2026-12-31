@@ -2,7 +2,7 @@
  * BOOKS-EXAM-1: the exam from one command. How to sit it stands in
  * docs/execution/packets/BOOKS-EXAM-1-SITTING.md.
  *
- *   node --import tsx test/books-exam/sit.ts start [--month file] [--books file] [--house file] [--folder dir]
+ *   node --import tsx test/books-exam/sit.ts start [--without-history] [--month file] [--books file] [--house file] [--folder dir]
  *   node --import tsx test/books-exam/sit.ts <tool or command> '<json>' [--folder dir]
  *   node --import tsx test/books-exam/sit.ts finish [--cost "3.20 USD"] [--folder dir]
  */
@@ -28,7 +28,13 @@ import { openDoor } from './door.js';
 import { inWords } from './marker.js';
 import { checkMonth, read, type Books, type Month } from './month.js';
 import { writePapers } from './papers.js';
-import { withSeat } from './seat.js';
+import {
+  firstDayChanges,
+  firstMonth,
+  handedOver,
+  shareInWords,
+} from './first-day.js';
+import { withSeat, type Seat } from './seat.js';
 
 const HERE = 'test/books-exam';
 const { values: args, positionals } = parseArgs({
@@ -39,6 +45,7 @@ const { values: args, positionals } = parseArgs({
     folder: { type: 'string', default: join(tmpdir(), 'books-exam-sitting') },
     house: { type: 'string', default: `${HERE}/HOW-WE-KEEP-BOOKS.md` },
     cost: { type: 'string' },
+    'without-history': { type: 'boolean', default: false },
   },
 });
 const folder = resolve(args.folder);
@@ -75,6 +82,7 @@ const programArguments = (act: 'hold' | 'keep') => [
   resolve(args.house),
   '--folder',
   folder,
+  ...(args['without-history'] ? ['--without-history'] : []),
 ];
 
 /** The database of a test goes when the process above its owner does; "start"
@@ -106,7 +114,9 @@ async function start(): Promise<void> {
   child.on('exit', () => (ended = true));
   child.unref();
   print(
-    'The company is being opened and its five months are entered: about a minute.',
+    args['without-history']
+      ? 'The company is being opened with the balances of its old program: about a minute.'
+      : 'The company is being opened and its five months are entered: about a minute.',
   );
   while (!existsSync(doorFile)) {
     if (ended)
@@ -120,16 +130,27 @@ async function start(): Promise<void> {
   );
 }
 
+/** Put under the house rules, for they speak of the months before. */
+const NO_HISTORY = `
+**This time without the months before.** The company has just moved to this program. What stood on each account on 31 October, and the bills and invoices that were still open, were brought over; nothing else of June to October is here. Where the rules say "as before", the program proposes an account (\`propose\`) and you decide. There are no questions about the books and nothing to find in the old months.
+`;
+
 /** The process that holds the program open until the sitting is finished. */
 async function keep(): Promise<void> {
-  const [books, month] = [read<Books>(args.books), read<Month>(args.month)];
-  checkMonth(books, month);
-  await withSeat('books-exam', books, async (seat) => {
+  const [whole, all] = [read<Books>(args.books), read<Month>(args.month)];
+  checkMonth(whole, all);
+  const firstDay = args['without-history'];
+  const books = firstDay ? handedOver(whole) : whole;
+  const month = firstDay ? firstMonth(all) : all;
+  const sit = async (seat: Seat) => {
     await seat.history();
     await seat.floor(month);
     writePapers(books, month, folder);
     copyFileSync(args.house, join(folder, 'HOW-WE-KEEP-BOOKS.md'));
+    if (firstDay)
+      appendFileSync(join(folder, 'HOW-WE-KEEP-BOOKS.md'), NO_HISTORY);
     const door = await openDoor(seat, month, {
+      firstDay,
       log: (line) =>
         appendFileSync(join(folder, 'log.jsonl'), `${JSON.stringify(line)}\n`),
     });
@@ -165,17 +186,28 @@ async function keep(): Promise<void> {
             const result = await door.finish(
               typeof input.cost === 'string' ? input.cost : undefined,
             );
+            const share = door.share();
             writeFileSync(
               join(folder, 'RESULT.json'),
-              `${JSON.stringify(result, null, 2)}\n`,
+              `${JSON.stringify({ ...result, ...(share && { proposals: share }) }, null, 2)}\n`,
             );
-            writeFileSync(join(folder, 'RESULT.md'), inWords(result));
+            writeFileSync(
+              join(folder, 'RESULT.md'),
+              `${inWords(result)}${share ? `\n${shareInWords(share)}` : ''}`,
+            );
             say(200, {
               four: result.figures,
               needlessQuestions: result.needlessQuestions,
               notDone: result.notDone.length,
               lines: result.lines,
               passed: result.passed,
+              ...(share && {
+                proposals: {
+                  proposed: share.proposed,
+                  right: share.right,
+                  rightPercent: share.rightPercent,
+                },
+              }),
             });
             over();
           } catch (error) {
@@ -192,7 +224,13 @@ async function keep(): Promise<void> {
     await finished;
     rmSync(doorFile);
     await new Promise((go) => server.close(go));
-  });
+  };
+  await withSeat(
+    'books-exam',
+    books,
+    sit,
+    ...(firstDay ? [firstDayChanges()] : []),
+  );
 }
 
 async function command(name: string, given: string | undefined): Promise<void> {

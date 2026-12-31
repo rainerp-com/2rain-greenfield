@@ -203,7 +203,7 @@
     {
       "name": "c6-without-a-page",
       "claim": "A form that no signed page shows goes out by nothing (outside access).",
-      "file": "db/migrations/0464_outside_form.sql",
+      "file": "db/migrations/0483_outside_form.sql",
       "original": "$b$OR o.now->>'kind' IN ('view','form') AND NOT EXISTS$b$",
       "replacement": "$b$OR o.now->>'kind' IN ('view') AND NOT EXISTS$b$",
       "test": {

@@ -531,7 +531,7 @@ test('framed-page-is-bare: a record in a frame of ours, and only there', async (
     'class="sidebar"',
     'class="topbar"',
     'data-assistant',
-    'shell-account',
+    'class="shell-account',
     'data-time-clock',
     'data-guide',
     'localDemoActAs',

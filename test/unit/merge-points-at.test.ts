@@ -101,6 +101,7 @@ const HISTORY: Answers = {
     open_item_line_accounts
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
+    report_papers
     stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
@@ -147,6 +148,8 @@ const HISTORY: Answers = {
     words('ready_before_answers'),
   'what an app did to a record, once: it keeps the name it had, and Undo leaves a record that somebody worked on since, as a merge does':
     words('connection_acts'),
+  'a ready-made set is filled in for a company, and names no record of any type':
+    words('ready_set_passed ready_set_runs ready_set_stops ready_set_versions'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
   'how much a company keeps in files and a small copy of a stored picture; both hang on the bytes, which a merge does not touch':
@@ -157,11 +160,13 @@ const HISTORY: Answers = {
     words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
-    document_email_events document_email_queue document_email_signatures
-    document_emails`),
+    document_email_events document_email_mailboxes document_email_queue
+    document_email_signatures document_emails`),
   'its document is asked: while it is not finished it blocks': words(`
-    card_collections progress_allocations signature_obligations
+    pay_links progress_allocations signature_obligations
     signature_outcomes`),
+  'which file was read into the record, or was handed in on it; the files stay with their records':
+    words('file_readings file_starts'),
   'what a credit note took back of a bill line; both are documents that are asked':
     words(`
     open_item_credited_claims`),
@@ -229,7 +234,7 @@ const UNUSED: Answers = {
 const NO_RECORD = [
   ...words(
     `
-    analysis_operator_controls card_guard_registry
+    analysis_operator_controls
     inventory_projection_discrepancies module_fold_function_ddl_witnesses
     module_storage_attempt_claims module_storage_backfill_checkpoints
     module_storage_catalog_receipts module_storage_element_applications
@@ -245,6 +250,8 @@ const NO_RECORD = [
   ),
   ...words(
     `
+    mail_received mail_received_files mail_sign_ins mail_starts mail_stops
+    mailbox_days mailbox_events mailbox_looks mailbox_readers mailboxes
     active_release_pointers address_installation_history
     address_installations address_quota agent_limits agent_messages
     agent_run_events agent_run_saves agent_runs
@@ -262,8 +269,7 @@ const NO_RECORD = [
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_changes business_calendar_versions
-    business_calendars capability_engine_grants card_delivery_attempts
-    card_inbox card_merchants card_reviews card_settlements
+    business_calendars capability_engine_grants
     communication_participant_channels connection_act_days connection_calls
     connection_inbox connection_keys connection_program_rights
     connection_programs connection_refusals
@@ -272,8 +278,9 @@ const NO_RECORD = [
     connections connections_history cost_ways consent_text_revisions
     contact_ceremonies contact_credentials contact_decision_challenges
     contact_realms contact_sessions contact_submissions
-    contact_upload_stages current_policy_epochs current_policy_memberships
+    contact_upload_stages pay_knocks pay_payments pay_payouts pay_payout_parts current_policy_epochs current_policy_memberships
     current_policy_permission_grants current_policy_roles
+    currency_exchanges currency_month_ends currency_setups open_item_settlements
     custody_grant_uses customer_statement_lines customization_patches
     customization_upgrade_refusals customization_upgrades dated_factors
     discussion_notice_occurrences document_attachment_audit
@@ -318,7 +325,7 @@ const NO_RECORD = [
     release_activation_write_guard release_approvals
     release_approver_eligibility_events release_artifact_blobs
     release_executor_authority_events release_verification_evidence
-    release_verification_results saved_master_filters schedule_actions
+    release_verification_results report_paper_sets saved_master_filters schedule_actions
     schedule_occurrences schedule_revisions schedules
     semantic_operation_receipts signature_challenges
     signature_receipt_seals staff_accounts staff_activation_give_ups
@@ -335,7 +342,8 @@ const NO_RECORD = [
     stock_document_routes stock_tracking_switches task_journal_steps
     tax_catalog_codes tax_catalog_receipts tax_catalog_reviews
     tax_catalog_version_components tax_catalog_versions tax_components
-    tax_jurisdictions tax_places tax_registrations tax_rules tax_starter_codes
+    tax_jurisdictions tax_places tax_registrations tax_return_entries
+    tax_returns tax_rules tax_starter_codes
     tax_starter_components tax_starter_rates tenant_fixture_records
     tenant_release_admissions tenant_release_artifact_links
     tenant_release_chunk_links tenant_release_projection_links
@@ -524,6 +532,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'postingRules',
       'quantityEntries',
       'queries',
+      'readySets',
       'resolvedValues',
       'roleReads',
       'schemaVersion',

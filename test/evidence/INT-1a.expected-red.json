@@ -117,7 +117,7 @@
     {
       "name": "int1a-wall-connection-secret-read",
       "claim": "platform.connection_secret_read reaches only rows of the trusted tenant and environment and the named company (I4).",
-      "file": "db/migrations/0433_outside_rows.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "   WHERE (o.tenant_id,o.environment_id,o.company_id,o.connection_id,o.slot) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection,scope_slot)",
       "replacement": "   WHERE (o.connection_id,o.slot) = (scope_connection,scope_slot) AND scope_company IS NOT NULL",
       "test": {
@@ -947,7 +947,7 @@
     {
       "name": "int1a-authority-permission",
       "claim": "Only the owner may decide a connection; who manages connections may not (DOOR-1, one ruling for every kind).",
-      "file": "db/migrations/0450_program_door.sql",
+      "file": "db/migrations/0469_program_door.sql",
       "original": "  SELECT c IS NOT NULL AND coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
       "replacement": "  SELECT c IS NOT NULL AND (coalesce(north_star_internal.standing_is_owner(t, e, p), false) OR EXISTS (SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.principal_id) = (t, e, p)))",
       "test": {
@@ -975,7 +975,7 @@
     {
       "name": "int1a-authority-company-required",
       "claim": "A connection decision with no company is refused, even for the owner (INT-1a-confirm item 6).",
-      "file": "db/migrations/0450_program_door.sql",
+      "file": "db/migrations/0469_program_door.sql",
       "original": "  SELECT c IS NOT NULL AND coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
       "replacement": "  SELECT coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
       "test": {

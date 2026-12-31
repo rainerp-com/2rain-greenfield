@@ -549,6 +549,7 @@ test('the part that draws the pages for people outside loads what is on this lis
     'node:zlib',
     'packages/canonical-model/src/brand-colour.ts',
     'packages/canonical-model/src/company-look.ts',
+    'packages/canonical-model/src/linear-text.ts',
     'packages/canonical-model/src/money-text.ts',
     'zod',
   ]);

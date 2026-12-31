@@ -61,7 +61,7 @@
     {
       "name": "bp1-answer-for-all",
       "claim": "An answer is told to who asked it, and to nobody else. The mutant tells it to the company.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "WHEN 'answer' THEN t.principal_id=who AND record IS NULL",
       "replacement": "WHEN 'answer' THEN record IS NULL",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "bp1-other-company",
       "claim": "A proof is told in its own company alone. The mutant tells it in every one.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "AND (t.company_id=c OR (t.company_id IS NULL",
       "replacement": "AND (true OR (t.company_id IS NULL",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "bp1-act-without",
       "claim": "An act that names a proof which is not there is not done. The mutant lets it pass without a word.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "      RAISE EXCEPTION 'agent.noProof' USING ERRCODE='55000'; END IF;",
       "replacement": "      RETURN NULL; END IF;",
       "test": {

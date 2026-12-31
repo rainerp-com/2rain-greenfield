@@ -256,7 +256,7 @@
     {
       "name": "sn-an-action-holds",
       "claim": "An action that waits for a signature holds it still; only a page that looks does not (signing).",
-      "file": "db/migrations/0456_signed_looked_at.sql",
+      "file": "db/migrations/0475_signed_looked_at.sql",
       "original": "IF current_setting('transaction_read_only') <> 'on' THEN",
       "replacement": "IF current_setting('transaction_read_only') = 'on' THEN",
       "test": {

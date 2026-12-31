@@ -46,11 +46,14 @@ import {
 } from '../helpers/three-in-one-setup.js';
 
 type Json = Record<string, unknown>;
+// Taken again with CURRENCY-1: the shipped application has six operations more, and
+// with BOOKS-PARTS-1 its acts of the books stand in parts. Over the application of
+// before, the bytes were the same.
 const PINS = {
-  budget: '7556c1428907d849f55978e19f09a3db9cc9504dd070ebac5ef3805440a3661c',
-  file: '5fd77e3acd257645696c12094e0e31b72952f76676ad227f39a6c58aa6394562',
-  oldest: 'ec08314729f70460bc426874fb52cd622a010e7c6dfc35fac6b592bced780f3a',
-  dueDate: '584059ee62410af17b3e212d68bdda3d7d2267f415793bb06955f2a95a45a394',
+  budget: '9fb65ef6557e3c1386dbd5b6b5e83824de615f1ad74b6bde0e3a48398a958f75',
+  file: '9f205b35cb3e25903e5470ec6f92dfd8f8aef698f616e23a8b92a3c9c4776320',
+  oldest: '70db3a93d58906354b7f6d3fd2e7d2735b3ee9dca95d31dd79baa0fe79b02a51',
+  dueDate: 'a59e5bb91d6bed9679f4c8f25589d3e7092695a635d59510c968798c5cc1602f',
 };
 const { authored: plain } = composeSteps(MOVE_IN_STEPS.slice(0, -2));
 const apply = (base: Json, ...patches: Json[]): Json => {
@@ -294,7 +297,17 @@ test('an engine says for itself what its rows start from; the block names none',
     budget
       .filter(({ starts }) => starts)
       .map(({ entityId, starts }) => [entityId, starts?.title]),
-    [[BUDGET, 'Paste rows']],
+    [
+      [BUDGET, 'Paste rows'],
+      // BOOKS-IN-1: the journal engine says it for every type it posts.
+      ['northstar.app:entity.bookkeeping_draft', 'Entries from a file'],
+      [
+        'northstar.app:entity.bookkeeping_draft',
+        'Balances when the books start',
+      ],
+      ['northstar.app:entity.bookkeeping_draft', 'Old books by month'],
+      ['northstar.app:entity.legal_entity', 'Accounts from a file'],
+    ],
   );
   for (const file of [
     'customization/src/change-kinds/declare-file-import.ts',

@@ -46,7 +46,6 @@ test('the checked manifest classifies every current table exactly once', () => {
       .sort(),
     [
       'north_star_internal.analysis_operator_controls',
-      'north_star_internal.card_guard_registry',
       'north_star_internal.erasing_columns',
       'north_star_internal.erasing_tables',
       'north_star_internal.file_room_server',

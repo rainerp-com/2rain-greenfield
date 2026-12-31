@@ -199,6 +199,10 @@ import {
   printsCodes,
 } from '../../canonical-model/src/label-paper.js';
 import {
+  isRowPaper,
+  ROW_PAPER_SURFACE_READER,
+} from '../../canonical-model/src/row-papers.js';
+import {
   DocumentsProjectionSchema,
   WorkflowProjectionSchema,
 } from '../../canonical-model/src/schemas.js';
@@ -1309,6 +1313,10 @@ function definitionFromSnapshotRows(
       (parsed.data.templates?.revisions.some(printsAmountInWords) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           AMOUNT_WORDS_SURFACE_READER) ||
+      // YEAR-SLIPS-1: and a layout for the rows of a report.
+      (parsed.data.templates?.revisions.some(isRowPaper) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          ROW_PAPER_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',

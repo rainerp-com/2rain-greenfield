@@ -58,7 +58,7 @@ export const SQL_RECORD_WRITERS: Readonly<Record<string, Writer>> =
         'custody_project installs the read image of a confirmed custody fact (an event or position row) from the approved grant mapping; the platform.custody_events journal row, checked against its receipt at commit, is the fact. It records no creation, so a recordCreated workflow on a custody history type is owed until a later slice names these rows.',
     },
     // DOOR-2: the one new record of an app's act.
-    'db/migrations/0450_program_door.sql': { inserts: 1, records: 1 },
+    'db/migrations/0469_program_door.sql': { inserts: 1, records: 1 },
   });
 
 export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =

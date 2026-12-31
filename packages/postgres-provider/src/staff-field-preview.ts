@@ -18,19 +18,14 @@ import {
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { AssistantSpendingStop } from './assistant-spending.js';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type {
   PostgresCustomizationService,
   StaffReviewRequestStatus,
   StaffReviewSubmit,
   StaffReviewWithheld,
 } from './customization-service.js';
-import {
-  staffReviewNotSent,
-  staffReviewOffer,
-  staffSaveWaits,
-  submitConfirmed,
-} from './staff-refund-draft.js';
+import { submitConfirmed } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   parseNormalizedApplicationPackageJson,
@@ -93,6 +88,7 @@ import {
 import { servingPointersSql } from './verified-release-generation.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
 import { starterChanges, staffStarter } from './staff-starter.js';
+import { staffDraftSteps, staffPreviewBase } from './staff-draft-steps.js';
 
 // The active, verified release an environment author may build on: the
 // pointer, fence and content the issued view pins, under the same snapshot.
@@ -143,9 +139,11 @@ export const PINNED_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
             AND release.release_id = $3 AND release.content_hash = $4
             AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
 
-async function staffPageDefinition(
+/** That release's design, or null: not live, not this view's, or no right to
+ * propose changes. */
+export async function activeStaffDefinition(
   client: Pick<PoolClient, 'query'>,
-  context: { tenantId: string; environmentId: string },
+  context: { readonly tenantId: string; readonly environmentId: string },
   view: RequestRuntimeView,
 ): Promise<Buffer | null> {
   const { rows } = await client.query<{ desired_state: Buffer }>(
@@ -159,7 +157,16 @@ async function staffPageDefinition(
       view.release.contentHash,
     ],
   );
-  if (rows.length === 1) return rows[0]!.desired_state;
+  return rows.length === 1 ? rows[0]!.desired_state : null;
+}
+
+async function staffPageDefinition(
+  client: Pick<PoolClient, 'query'>,
+  context: { tenantId: string; environmentId: string },
+  view: RequestRuntimeView,
+): Promise<Buffer | null> {
+  const active = await activeStaffDefinition(client, context, view);
+  if (active) return active;
   const pinned = await client.query<{ desired_state: Buffer }>(
     PINNED_STAFF_DEFINITION_SQL,
     [
@@ -1412,149 +1419,57 @@ export function staffFieldPreview(
       // server-built change and the record/read generation across replicas.
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.
-      const generation = {
-        ...((headerReference ||
+      const generation = staffPreviewBase(
+        view,
+        headerReference ||
           reference ||
           target.receipt ||
           target.charge ||
           target.booking ||
           target.chain ||
-          target.payable) && {
-          policyEpoch: source.policyEpoch,
-        }),
-        ...(target.additions && { policyEpoch: source.policyEpoch }),
-        pointerId: view.pointer.pointerId,
-        releaseId: view.release.releaseId,
-        fence: view.pointer.fence,
-      };
-      const digest = createHmac('sha256', drafts.key)
-        .update('northstar.staff-field-preview/v1\0')
-        .update(
-          JSON.stringify([
-            context.tenantId,
-            context.environmentId,
-            context.principalId,
-            generation,
-            target.previewBase,
-            parsed.patch,
-          ]),
-        )
-        .digest();
-      // Saving and submitting are two different decisions. Only an actual
-      // saved patch gets a submission token. A caller cannot change its ID,
-      // the reviewed field, principal, release, or record on the second POST.
-      const submit = drafts.submit;
-      const signature = (patchId: string) =>
-        createHmac('sha256', drafts.key)
-          .update('northstar.staff-field-review/v1\0')
-          .update(digest)
-          .update(patchId)
-          .digest();
+          target.payable ||
+          target.additions
+          ? source.policyEpoch
+          : undefined,
+      );
+      const { submit } = drafts;
       return {
         ...preview,
-        draft: {
-          token: digest.toString('hex'),
-          async save(supplied: string) {
-            if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
-            if (!timingSafeEqual(Buffer.from(supplied, 'hex'), digest))
-              return 'stale' as const;
-            let outcome: Awaited<ReturnType<typeof drafts.write>>;
-            try {
-              outcome = await drafts.write(parsed.patch, context, {
-                ...generation,
-                ...(target.assisted && { assistantHelped: true as const }),
-              });
-            } catch (error) {
-              // BATCH-250: a save pressed while a change is going live is
-              // refused under the release lock. Nothing was saved, and it is
-              // no permission matter: the page shows the service's sentence.
-              // GO-LIVE-WAIT-1: so is one that waited 10 s for that lock.
-              const waits = submit && staffSaveWaits(error);
-              if (waits) return waits;
-              throw error;
-            }
-            if (outcome.status === 'drafted') {
-              const status = outcome.reused
-                ? ('reused' as const)
-                : ('saved' as const);
-              if (!submit) return status;
-              return staffReviewOffer(
-                status,
-                outcome.patchId,
-                context,
-                drafts.withheld,
-                () =>
-                  outcome.patchId +
-                  '.' +
-                  signature(outcome.patchId).toString('hex'),
-              );
-            }
-            // FIELD-ID-CHOICE-1 (review F4): the one plain sentence is shown
-            // on the page; nothing was saved.
-            if (submit && outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS')
-              return Object.freeze({
-                status: 'notSent' as const,
-                message: outcome.message,
-              });
-            return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
-              ? ('stale' as const)
-              : ('refused' as const);
+        draft: staffDraftSteps({
+          key: drafts.key,
+          signedAs: {
+            draft: 'northstar.staff-field-preview/v1',
+            review: 'northstar.staff-field-review/v1',
           },
-          ...(submit && {
-            async submit(supplied: string) {
-              const parts =
-                /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([a-f0-9]{64})$/u.exec(
-                  supplied,
-                );
-              if (!parts) return 'refused' as const;
-              const patchId = parts[1]!;
-              if (
-                !timingSafeEqual(
-                  Buffer.from(parts[2]!, 'hex'),
-                  signature(patchId),
-                )
-              )
-                return 'stale' as const;
-              try {
-                // BUILDER-SUPPLIER-CONFIRM-1: only a supplier settlement,
-                // and only now that this request's review token verified
-                // for this patch, confirms the change it rebuilt; the
-                // service proves it is the saved patch byte for byte. A
-                // field, charge, chain, receipt or document never does.
-                if (target.payable)
-                  await submitConfirmed(
+          context,
+          generation,
+          previewed: [target.previewBase, parsed.patch],
+          write: () =>
+            drafts.write(parsed.patch, context, {
+              ...generation,
+              ...(target.assisted && { assistantHelped: true as const }),
+            }),
+          // BUILDER-SUPPLIER-CONFIRM-1: only a supplier settlement confirms the
+          // change this request rebuilt; the service proves it is the saved
+          // patch byte for byte. A field, charge, chain, receipt or document
+          // never does. BUILDER-EXISTING-1: additions too, so a proposal the
+          // drafter saved can be sent once this author previewed it.
+          send:
+            submit &&
+            ((patchId) =>
+              target.payable || target.additions
+                ? submitConfirmed(
                     submit,
                     patchId,
                     context,
                     generation,
                     parsed.patch,
-                  );
-                // BUILDER-EXISTING-1: additions too, so a proposal the
-                // drafter saved can be sent once this author previewed it.
-                else if (target.additions)
-                  await submitConfirmed(
-                    submit,
-                    patchId,
-                    context,
-                    generation,
-                    parsed.patch,
-                  );
-                else await submit(patchId, context, generation);
-                return 'submitted' as const;
-              } catch (error) {
-                if (
-                  error instanceof Error &&
-                  'code' in error &&
-                  error.code === 'CUSTOMIZE_DRAFT_STALE'
-                )
-                  return 'stale' as const;
-                const notSent = staffReviewNotSent(error);
-                if (notSent) return notSent;
-                throw error;
-              }
-            },
-          }),
-        },
+                  )
+                : submit(patchId, context, generation)),
+          withheld: drafts.withheld,
+          // FIELD-ID-CHOICE-1 (review F4): the one plain sentence.
+          says: ({ code }) => code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+        }),
       };
     }
     return null;
@@ -1729,18 +1644,7 @@ export function staffRefundActivePreview(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        const { rows } = await client.query<{ desired_state: Buffer }>(
-          ACTIVE_STAFF_DEFINITION_SQL,
-          [
-            context.tenantId,
-            context.environmentId,
-            view.pointer.pointerId,
-            view.pointer.fence,
-            view.release.releaseId,
-            view.release.contentHash,
-          ],
-        );
-        return rows.length === 1 ? rows[0]!.desired_state : null;
+        return activeStaffDefinition(client, context, view);
       },
     );
     if (!bytes) return null;

@@ -70,7 +70,8 @@ test('census: every right the shipped application gives, and the check that bind
       inventory_transaction_line: 5,
       item: 5,
       item_alias: 5,
-      legal_entity: 22,
+      // BATCH-299: six more, one for each act of currencies.
+      legal_entity: 28,
       location: 5,
       party: 5,
       party_address: 5,
@@ -126,7 +127,8 @@ test('census: what the shipped application lets act at once, by the derivation a
     {
       'exact/internal': 21,
       'exact/record': 37,
-      'none/outward': 32,
+      // BATCH-299: the six acts of currencies book in the ledger.
+      'none/outward': 38,
       'residue/record': 18,
     },
   );

@@ -1,3 +1,5 @@
+import { WHOLE_ID } from './record-id.js';
+
 /**
  * CODE-FLOW-1: what a workflow's body may do besides reading and making a
  * record: PROPOSE an act to a person, take a proposal back, and wait until the
@@ -18,8 +20,6 @@ export const FLOW_BRANCHES = 8;
 export const FLOW_SAYS_LENGTH = 500;
 /** As `sleep`: nothing waits longer than 90 days in one call. */
 export const FLOW_LONGEST_WAIT_MS = 7_776_000_000;
-
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** One thing a run waits for. */
@@ -125,7 +125,7 @@ function branchProblem(
       !readable.has(branch.recordTypeId)
     )
       return 'a run waits only for records it is granted to read one by one';
-    if (typeof branch.recordId !== 'string' || !UUID.test(branch.recordId))
+    if (typeof branch.recordId !== 'string' || !WHOLE_ID.test(branch.recordId))
       return 'recordId must be a UUID';
     return whole(branch.after, 1) ? null : 'after is a revision of the record';
   }
@@ -290,7 +290,7 @@ export function flowResultProblem(
       return 'a ticket is open, done, declined, withdrawn or lapsed';
     if (
       answer === 'done'
-        ? typeof recordId !== 'string' || !UUID.test(recordId)
+        ? typeof recordId !== 'string' || !WHOLE_ID.test(recordId)
         : recordId !== null
     )
       return 'an act that is done names the record it changed or made, and no other does';

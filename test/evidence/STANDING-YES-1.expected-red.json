@@ -23,7 +23,7 @@
     {
       "name": "sy1-prepares-more-closed",
       "claim": "In a signed-in store no yes is taken to a prepared act that books, bills, sends or moves stock, by a word of its own in the database, also where answering a workflow were open there already.",
-      "file": "db/migrations/0469_prepared_acts.sql",
+      "file": "db/migrations/0489_prepared_acts.sql",
       "original": "    WHEN 'preparesMore' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')",
       "replacement": "    WHEN 'preparesMore' THEN true",
       "test": {
@@ -40,7 +40,7 @@
     {
       "name": "sy1-nothing-without-a-signature",
       "claim": "Ruling 1: what an owner only wrote down gives nothing. Without it a program acts by a yes that nobody signed.",
-      "file": "db/migrations/0470_standing_yes.sql",
+      "file": "db/migrations/0490_standing_yes.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'live') AND x.asker IS NOT NULL AND s.stopped_at IS NULL ORDER BY",
       "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.state IN ('live','prepared') AND x.asker IS NOT NULL AND s.stopped_at IS NULL ORDER BY",
       "test": {
@@ -62,7 +62,7 @@
     {
       "name": "sy1-one-currency",
       "claim": "Ruling 3: an amount in another currency than the signed one is a person’s. Without it 200 of any currency goes by a yes in CAD.",
-      "file": "db/migrations/0470_standing_yes.sql",
+      "file": "db/migrations/0490_standing_yes.sql",
       "original": "IS DISTINCT FROM y.currency\n    THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;",
       "replacement": "IS DISTINCT FROM y.currency\n    AND false THEN RAISE EXCEPTION 'standingYes.otherCurrency'; END IF;",
       "test": {
@@ -84,7 +84,7 @@
     {
       "name": "sy1-the-day-has-one-lock",
       "claim": "Ruling 4: two acts at once come to the counter of the day one after the other. Without the lock both read the old sum and pass the limit together.",
-      "file": "db/migrations/0470_standing_yes.sql",
+      "file": "db/migrations/0490_standing_yes.sql",
       "original": "=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,today) FOR UPDATE;",
       "replacement": "=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,today);",
       "test": {
@@ -101,7 +101,7 @@
     {
       "name": "sy1-the-counter-only-grows",
       "claim": "Ruling 4, asked past the application: nobody sets the counter of a day back.",
-      "file": "db/migrations/0470_standing_yes.sql",
+      "file": "db/migrations/0490_standing_yes.sql",
       "original": "IF (to_jsonb(NEW)->>TG_ARGV[0])::bigint < (to_jsonb(OLD)->>TG_ARGV[0])::bigint OR to_jsonb(NEW)",
       "replacement": "IF false AND (to_jsonb(NEW)->>TG_ARGV[0])::bigint < (to_jsonb(OLD)->>TG_ARGV[0])::bigint OR to_jsonb(NEW)",
       "test": {
@@ -118,7 +118,7 @@
     {
       "name": "sy1-never-is-asked-in-the-database",
       "claim": "Ruling 6: what is on the closed list cannot even be written down for a signature.",
-      "file": "db/migrations/0470_standing_yes.sql",
+      "file": "db/migrations/0490_standing_yes.sql",
       "original": "IF no IS NOT NULL THEN RAISE EXCEPTION 'standingYes.never' USING DETAIL = no; END IF;",
       "replacement": "IF false THEN RAISE EXCEPTION 'standingYes.never' USING DETAIL = no; END IF;",
       "test": {
@@ -135,7 +135,7 @@
     {
       "name": "sy1-the-signed-program",
       "claim": "Ruling 7: a program that changed waits for a new yes. Without it a yes for one program is a yes for whatever stands under its name later.",
-      "file": "db/migrations/0470_standing_yes.sql",
+      "file": "db/migrations/0490_standing_yes.sql",
       "original": "WHEN north_star_internal.standing_program_digest(t,e,a.company_id,a.asker) IS DISTINCT FROM y.program_digest THEN 'The program",
       "replacement": "WHEN false THEN 'The program",
       "test": {

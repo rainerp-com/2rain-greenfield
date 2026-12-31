@@ -456,7 +456,7 @@ the company's designs is therefore refused the next platform upgrade, and a desi
 barred from upgrades. Only the authority layer and the release-approval insert trigger pass the
 owner; the decision path does not.
 
-Changed 2026-12-30 (owner: "Yes, allow it"; UPGRADE-REPAIR-1, migration 0462): somebody who
+Changed 2026-12-30 (owner: "Yes, allow it"; UPGRADE-REPAIR-1, migration 0481): somebody who
 holds the owner seat and is the only person who could approve it may approve an upgrade that
 replays the company's live changes, their own included. As soon as somebody else can approve,
 the paragraph above holds again. ADR-0006, amendment 2026-12-30, has the whole rule.

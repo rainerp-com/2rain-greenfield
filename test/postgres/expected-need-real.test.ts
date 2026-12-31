@@ -1,4 +1,4 @@
-// postgres-suite: postgres-915 (estimate 240 s)
+// postgres-suite: postgres-170 (estimate 240 s)
 /**
  * DEMAND-1 on PostgreSQL: what is real eats up what was expected, in a company
  * that said nothing else of what is enough. A finished order goes on eating; what

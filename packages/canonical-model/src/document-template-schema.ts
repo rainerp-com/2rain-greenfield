@@ -80,6 +80,8 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     'customerStatement',
     // SCAN-1: on a label size, and never kept, sent or signed.
     'label',
+    // YEAR-SLIPS-1: for a row of a report, made by that report alone.
+    'reportRow',
   ]),
   statementSource: z
     .strictObject({
@@ -146,6 +148,11 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           // `link`: a QR code that says it behind our own address.
           draw: z.enum(['qr', 'bars', 'link']),
         }),
+        // YEAR-SLIPS-1: where the figures of the row stand, by the names the
+        // report gives them; its further columns are a table under `label`.
+        z.strictObject({ kind: z.literal('row'), label }),
+        // YEAR-SLIPS-1: a field of the company the paper is of.
+        field.extend({ kind: z.literal('company') }),
         // PAPERS-LINKED-1: a figure the record's own read works out.
         field.extend({ kind: z.literal('worked') }),
         z.strictObject({
@@ -269,7 +276,9 @@ export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
         revision.identityFieldId,
         revision.currencyFieldId,
         ...revision.layout.flatMap((block) =>
-          block.kind === 'field' || block.kind === 'worked'
+          block.kind === 'field' ||
+          block.kind === 'worked' ||
+          block.kind === 'company'
             ? [block.fieldId]
             : block.kind === 'linkedTable'
               ? [...block.columns, ...(block.lines?.columns ?? [])].map(

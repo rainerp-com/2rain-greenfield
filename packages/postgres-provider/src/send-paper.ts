@@ -17,7 +17,9 @@ import {
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   emailGone,
+  emailInput,
   emailNamesIn,
+  emailOnItsWay,
   fillEmailNames,
   isEmailAddress,
   type DocumentEmailBinding,
@@ -36,13 +38,14 @@ import {
   addressSource,
   emailNotices,
   emailOutcome,
+  mailboxFacts,
+  mailboxRead,
   standingSend,
 } from '../../runtime/src/document-email-words.js';
 import {
   mayReadAddress,
   mayReadAddressee,
 } from '../../runtime/src/document-send-operations.js';
-import type { MailSender } from '../../runtime/src/mail-sender.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -61,7 +64,10 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { documentDefinition } from './document-attachments.js';
-import { documentEmailReader } from './document-email.js';
+import {
+  documentEmailReader,
+  type CompanySenderReader,
+} from './document-email.js';
 import { documentSendReader } from './document-send.js';
 import { withTrustedRequestRead } from './request-context.js';
 import type {
@@ -106,7 +112,7 @@ export function emailEngine(
       DocumentGateway,
       'generate' | 'read' | 'papersByTick'
     > | null;
-    readonly sender: Pick<MailSender, 'id' | 'nothingLeaves'>;
+    readonly senderOf: CompanySenderReader;
     readonly receipts: FormReceipts;
   },
 ): StepEngine {
@@ -351,11 +357,7 @@ export function emailEngine(
       return says('emailTyped');
     const emails =
       (await emailsOf(view, email, [company], [recordId])).get(recordId) ?? [];
-    if (
-      emails.some(
-        ({ outcome }) => outcome === 'waiting' || outcome === 'handing',
-      )
-    )
+    if (emails.some(({ outcome }) => emailOnItsWay(outcome)))
       return says('emailWaiting');
     const standing = standingSend(
       (await sendsOf(view, email.entityId, [company], [recordId])).get(recordId)
@@ -391,7 +393,8 @@ export function emailEngine(
         .slice(0, EMAIL_WORDS_MAXIMUM)
         .trim(),
     };
-    const notices = emailNotices({ emails, standing, sender: options.sender });
+    const sender = await options.senderOf(view, company);
+    const notices = emailNotices({ emails, standing, sender });
     if (!filled)
       return {
         kind: 'ask',
@@ -484,7 +487,8 @@ export function emailEngine(
       standingSend: standing?.sendNo ?? 0,
       reminder: due && { days: due.days },
       owed,
-      sender: options.sender.id,
+      sender: sender.id,
+      ...mailboxRead(sender.mailbox),
       ...(byRole && {
         customerRevision: addressShown ? null : customer.revision,
       }),
@@ -500,7 +504,7 @@ export function emailEngine(
     const input = {
       recordId,
       expectedRevision: record.revision,
-      arguments: { ...said.data },
+      arguments: emailInput(said.data),
     };
     const { operationId } = operation;
     return {
@@ -523,6 +527,7 @@ export function emailEngine(
             },
             { label: 'Subject', value: said.data.subject },
             { label: 'Words', value: said.data.words },
+            ...mailboxFacts(sender.mailbox),
             {
               label: 'Attached',
               value: {
@@ -608,9 +613,7 @@ export function emailEngine(
         return null;
       // One that is still on its way is waited for.
       const emails = await emailsOf(view, email, [company], [recordId]);
-      return emails
-        .get(recordId)
-        ?.some(({ outcome }) => outcome === 'waiting' || outcome === 'handing')
+      return emails.get(recordId)?.some(({ outcome }) => emailOnItsWay(outcome))
         ? null
         : {};
     },

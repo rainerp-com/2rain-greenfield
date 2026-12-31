@@ -1,4 +1,4 @@
-// postgres-suite: postgres-457 (estimate 60 s)
+// postgres-suite: postgres-612 (estimate 60 s)
 /**
  * OUTSIDE-1-A3 on PostgreSQL: an action that needs at least one record of a
  * type that names the linked record, or the record itself, in one of these

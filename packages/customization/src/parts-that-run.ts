@@ -1,7 +1,7 @@
 /**
  * UPGRADE-REPAIR-1: what of a design can be under way, by the act that ends it,
  * and what people call it there: the record type a clock is on, the role or the
- * set of a booking, the action that asks for a yes. `release_ends` (0461) reads
+ * set of a booking, the action that asks for a yes. `release_ends` (0480) reads
  * the same off a release. It names no kind of change.
  */
 type Row = Readonly<Record<string, unknown>>;

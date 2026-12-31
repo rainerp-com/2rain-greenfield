@@ -45,6 +45,72 @@ const saysIt = (label: string, searches: readonly string[]): boolean =>
     const typed = normalizeSearchText(search);
     return typed !== '' && normalizeSearchText(label).includes(typed);
   });
+/** The type's own list, where it has several, that shows this field. */
+function listOf(
+  view: RequestRuntimeView,
+  entityId: string,
+  name: string | undefined,
+): ListQuery | undefined {
+  const [, local] = entityId.split(':entity.');
+  const lists = (
+    view.projections.query.payload as unknown as {
+      readonly queries: readonly ListQuery[];
+    }
+  ).queries.filter(
+    (one) =>
+      one.queryType === 'list' &&
+      one.lifecycle === 'active' &&
+      one.sourceEntityId === entityId &&
+      one.readModel === undefined &&
+      one.selections?.some(({ fieldId }) => fieldId === name),
+  );
+  return (
+    lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
+    lists[0]
+  );
+}
+
+/** BOOKS-START-1: whether a type has any record in a company; null where this
+ * person may not know, so that nothing is told by an answer they lack. */
+export async function anyRecord(
+  queryGateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  entityId: string,
+  company: string,
+): Promise<boolean | null> {
+  const { title, code } = recordLabelFields(view, entityId);
+  const list = listOf(view, entityId, title ?? code);
+  if (!list) return null;
+  const scope = list.legalEntityScope;
+  try {
+    const { records } = requireSharedListResult(
+      await queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: list.queryId,
+        arguments: {
+          includeArchived: false,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            pageSize: 1,
+            search: '',
+            matchMode: 'substring',
+            sort: [],
+            relationLabels: [],
+          },
+        },
+      }),
+    );
+    return records.length > 0;
+  } catch (error) {
+    if (error instanceof SemanticQueryPolicyDeniedError) return null;
+    throw error;
+  }
+}
 
 /**
  * INTERCO-STOCK-1: the records of any type a person may choose from, by the
@@ -67,23 +133,7 @@ export async function recordChoices(
 ): Promise<readonly { readonly id: string; readonly label: string }[]> {
   const fields = recordLabelFields(view, entityId);
   const name = fields.title ?? fields.code;
-  const [, local] = entityId.split(':entity.');
-  const lists = (
-    view.projections.query.payload as unknown as {
-      readonly queries: readonly ListQuery[];
-    }
-  ).queries.filter(
-    (one) =>
-      one.queryType === 'list' &&
-      one.lifecycle === 'active' &&
-      one.sourceEntityId === entityId &&
-      one.readModel === undefined &&
-      one.selections?.some(({ fieldId }) => fieldId === name),
-  );
-  // The type's own list, where it has several.
-  const list =
-    lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
-    lists[0];
+  const list = listOf(view, entityId, name);
   const found = new Map<string, string>();
   /** Found by what a partner calls it: these stand first, each with whose. */
   const coded = new Map<string, string>();

@@ -78,6 +78,20 @@ const ONE_RECORD: ReadonlySet<string> = new Set([
 /** Sections that define, store or show; any other that names a stage goes by it. */
 const ONLY_SHOWS =
   /^(?:assertions|changeHistories|documentTemplate(?:Pointers|Revisions)|entities|fields|fileImports|firstPages|mapPlacements|menuCounts|modules|ownPages|permissions|queries|recordCodes|staffRoles|stateMachines|storageMappings|surfaces)$/u;
+/** Whether another part of the design names a move: it does something with it, as a
+ * rule that books does. A part that is new counts until somebody has looked. */
+const elsewhere = (design: unknown, transitionId: string): boolean =>
+  Object.entries(isRow(design) ? design : {}).some(
+    ([section, rows]) =>
+      !ONLY_SHOWS.test(section) &&
+      section !== 'operations' &&
+      section !== 'workflows' &&
+      Array.isArray(rows) &&
+      rows.some(
+        (one) =>
+          isRow(one) && one.lifecycle !== 'retired' && named(one, transitionId),
+      ),
+  );
 const OPENS: readonly (readonly [RegExp, string])[] = [
   [/^workflows$/u, 'a workflow starts when a record comes there'],
   [
@@ -187,6 +201,8 @@ export function standingActs(design: unknown): readonly StandingAct[] {
         holds.some((one) => named(one, String(found!.move.transitionId)))) ||
       // Somebody agrees to words before it, and no program does.
       (kind === 'move' && named(found!.move, 'wordsAgreed')) ||
+      (kind === 'move' &&
+        elsewhere(design, String(found!.move.transitionId))) ||
       (kind !== 'move' && [typeId, made].some((one) => heldLines.has(one))) ||
       // Lines, and what else a button may do, are counted by nothing yet.
       (kind === 'make' &&

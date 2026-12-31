@@ -207,6 +207,19 @@ test('finished goods are refused in words until the installer opens them by name
           kind: 'addDocumentTemplateRevision',
           revision: { layout: [{ kind: 'field', words: 'en' }] },
         },
+        // YEAR-SLIPS-1: a layout for the rows of a report, and its two blocks.
+        {
+          kind: 'addDocumentTemplateRevision',
+          revision: { documentKind: 'reportRow', layout: [] },
+        },
+        {
+          kind: 'addDocumentTemplateRevision',
+          revision: { layout: [{ kind: 'row' }] },
+        },
+        {
+          kind: 'addDocumentTemplateRevision',
+          revision: { layout: [{ kind: 'company' }] },
+        },
         { kind: 'guardMove', requires: { kind: 'unchangedFor' } },
         { kind: 'saveListView', fileLayout: {} },
         { kind: 'saveListView', fileOnce: 'yes' },

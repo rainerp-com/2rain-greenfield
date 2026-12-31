@@ -685,6 +685,28 @@ nightTest(
   },
 );
 
+nightTest('a paper that can still be paid online waits', async (w) => {
+  const [closed, open] = [await w.doneJob(AGO(100)), await w.doneJob(AGO(100))];
+  for (const [record_id, state] of [
+    [closed, 'closed'],
+    [open, 'waiting'],
+  ] as const)
+    await w.engineRow('pay_links', {
+      company_id: w.west,
+      record_id,
+      amount: 100,
+      state,
+      settled_at: state === 'closed' ? new Date().toISOString() : null,
+    });
+  const rule = await w.holds();
+  await w.nights(soon(), 1);
+  assert.deepEqual(
+    [(await w.row(rule, closed))!.waits, (await w.row(rule, open))!.waits],
+    [null, 'a customer’s link is open'],
+    'a page on which a customer can pay',
+  );
+});
+
 nightTest(
   'a record waits while a job over many has not come to it',
   async (w) => {

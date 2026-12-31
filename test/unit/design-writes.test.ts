@@ -112,16 +112,19 @@ const STEP_EXEMPT: Exempt = {
     'makeSlip moveLine moveToCompany takeMoveBack',
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
-  'it posts what is written already': 'issueBill settle',
+  'it posts what is written already':
+    'issueBill settle postJournal openBooks oldBooks',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
     'chooseCosts costsWait costsBack becomeEquipment backToStock chooseWear',
   'the engine’s own note that a choice is not proposed any more: it changes no record':
     'forgetChoice',
-  'it takes back what an earlier press did': 'takeBack turnBack',
+  'it takes back what an earlier press did': 'takeBack turnBack undoTaxReturn',
   'the lines of a journal stand ready again on another day, each in the same field of the same kind of record':
     'repeat',
+  'the engine’s own record of a tax return and its one entry: the boxes a person reads before the yes':
+    'fileTaxReturn',
   'a person types or chooses it, and reads it before the yes':
-    'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
+    'carryIn putAccounts correctTime removeTime orderItems nameOwnCompany moveMoney',
   // BOOKS-PARTS-1: every act on a company as a whole.
   'the ledger’s own record, as a person types it; a review shows what it comes to':
     BOOKS_ACTS.map(({ kind }) => kind).join(' '),
@@ -144,6 +147,10 @@ const STEP_EXEMPT: Exempt = {
     'addAiLimit liftAiLimit answerAsk send',
   'the time zone and the start of the day are kept by the calendar, never on a record':
     'setCalendar',
+  'the engine’s own row of a mailbox, an email or a stopped address: never a record':
+    'connectMailbox renewMailbox connectOutlook signInMailbox wordMailbox testMailbox seeSender takeOverMailbox endMailbox readMailbox readersOfMailbox keepMailbox emptyMailbox blankMail mailWent mailDidNotGo takeBackMail stopAddress allowAddress',
+  'at which mailbox a workflow begins; what it writes stands in its own acts':
+    'startAtMailbox',
   'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
     'draftNoBillYet',
   'what a person says of something expected is kept by the engine, never on a record':
@@ -166,6 +173,10 @@ const STEP_EXEMPT: Exempt = {
     'matchLine undoMatch',
   'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
     'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
+  'a link to pay is the engine’s own record beside the paper; no field of it is written':
+    'payOnline endPayLink',
+  'the amount a payment service confirmed, on the payment it became':
+    'bookPayment bookPayments takeBackPayment bringPayout',
   'whose an account is, and which record proves a line, is kept beside both; no field of a record is written':
     'sayHolder unsayHolder tieToLine takeOffLine',
   'every field it writes is named in the rule, and read before the yes; the undo writes none':
@@ -234,6 +245,8 @@ const SECTION_EXEMPT: Exempt = {
   'in what order work at a place is reached and what may stand on what: it is worked out and read; its three buttons are ruled on as steps':
     'placePlans',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',
+  'what a ready-made set asks and which acts it does; the acts write, not it':
+    'readySets',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'what a match with the bank may miss: days, an amount and an account':
     'amountMatching',
@@ -1175,7 +1188,7 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareErasing declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOtherNames declareOutsideForm declareOutsidePage declareOutsideView declarePartnerCodes declareRecordTree declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareErasing declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOtherNames declareOutsideForm declareOutsidePage declareOutsideView declarePartnerCodes declareReadySet declareRecordTree declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

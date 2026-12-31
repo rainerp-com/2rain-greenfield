@@ -15,6 +15,10 @@ import {
   OUTSIDE_FEEDS_SOURCE,
   OUTSIDE_ROWS_SOURCE,
 } from '../../packages/canonical-model/src/outside-source-ids.js';
+import {
+  PAY_SOURCE,
+  PAYOUTS_SOURCE,
+} from '../../packages/canonical-model/src/online-payment-types.js';
 import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
 import { RENT } from '../helpers/row-rule-designs.js';
 import { readyList } from '../helpers/source-lists.js';
@@ -43,6 +47,7 @@ import {
   readStepSubmission,
   stepPage,
 } from '../../apps/web/src/step-button.js';
+import { cameBackPage } from '../../apps/web/src/surface-runtime.js';
 import {
   allPopupOptions,
   buttonContract,
@@ -75,6 +80,7 @@ import {
 import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
 import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
 import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
+import { TAX_RETURNS_SOURCE } from '../../packages/canonical-model/src/tax-sources.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
@@ -120,7 +126,13 @@ import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored, repeats } from '../helpers/monthly-books-designs.js';
-import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
+import { supplierTaxApplication } from '../helpers/supplier-tax-design.js';
+import { mailedAuthored } from '../helpers/mailbox-lists.js';
+import {
+  mooringInvoice,
+  mooringPayment,
+  neverPaid,
+} from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
 import { withOrderingFor } from '../helpers/part-for-record-designs.js';
 import { timeBillingAuthored } from '../helpers/time-billing-fixture.js';
@@ -237,6 +249,14 @@ const writtenOff = () => {
   chain.push(neverPaid(chain));
   return booksAuthored(chain) as Row;
 };
+/** PAY-ONLINE-1: invoices that can be paid online, and the list of what was asked for. */
+const paidOnline = () => {
+  const chain = [mooringInvoice()];
+  chain.push(mooringPayment(chain, null));
+  for (const source of [PAY_SOURCE, PAYOUTS_SOURCE])
+    chain.push(readyList(source)(booksAuthored(chain) as never) as never);
+  return booksAuthored(chain) as Row;
+};
 /** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
 const flows = (started: unknown = levyOver250().trigger) => {
   const { workflowId, grants } = levyOver250();
@@ -315,6 +335,7 @@ const DESIGNS = [
   preparedAuthored(),
   remindersAuthored(),
   writtenOff(),
+  paidOnline(),
   flows(),
   design([
     ...firings,
@@ -343,6 +364,7 @@ const DESIGNS = [
     changeTimes(true),
     ...fittedPlan,
   ]),
+  mailedAuthored() as Row,
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
   for (const [authored, source, wanted] of [
@@ -511,6 +533,18 @@ for (const source of [
       )!.ofSource!.ready![0]!.patches,
     ),
   );
+// TAX-BOXES-1: books with tax, and the list of the returns that were filed.
+const taxed = supplierTaxApplication().authored;
+DESIGNS.push(
+  applied(
+    taxed,
+    ...customizationTargets(taxed as never)
+      .lists.find(({ surfaceId }) => surfaceId === TAX_RETURNS_SOURCE)!
+      .ofSource!.ready![0]!.patches.filter(
+        (one) => (one as Row).kind === 'saveListView',
+      ),
+  ),
+);
 
 // BANK-RULES-1: a rule for the lines of the bank, and what was made by it.
 const ruled = applied(kilns, RENT);
@@ -878,6 +912,8 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
         'tryAgain',
         // START-1: what a person does with a clock and with a run that failed.
         'setClock',
+        // MAIL-2: at which mailbox an email starts it.
+        'startAtMailbox',
         'startNow',
         'holdClock',
         'giveWorkflow',
@@ -1173,6 +1209,60 @@ test('a secret is sealed before anything is done with it, and no page draws it',
     assert.equal(wrong?.kind, 'ask');
     assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
   }
+});
+
+test('MAIL-1: a secret is sealed before anything is done with it, and no page draws it', async () => {
+  const entry = buttonEntry('connectMailbox')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, revision);
+  const typed = { ...goodAnswers(entry), password: 'made up words' };
+  for (const [seal, kept] of [
+    [
+      (_view: unknown, _thing: unknown, ask: string) =>
+        Promise.resolve(`sealed.${ask}`),
+      'sealed.password',
+    ],
+    // An engine without a seal gets nothing of it.
+    [undefined, 'x'],
+  ] as const) {
+    const gateway = gatewayOf(
+      engineOf(entry, [], {
+        did: () => Promise.resolve(null),
+        ...(seal && { seal }),
+      }),
+    );
+    const answers = await gateway.sealed(view, press, typed);
+    assert.deepEqual(answers, { ...typed, password: kept });
+    const wrong = await gateway.read(view, press, {
+      answers: { ...answers, address: '' },
+      search: {},
+    });
+    assert.equal(wrong?.kind, 'ask');
+    assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
+  }
+});
+
+test('MAIL-1: what an act came to at an outside service stands on the page of any act', () => {
+  const told = { title: 'Fetch a <kiln>', ok: true, says: 'The kiln is here.' };
+  const done = cameBackPage(told);
+  assert.equal(done.statusCode, 200);
+  assert.match(done.html!, /<h1>Fetch a &lt;kiln&gt;<\/h1>/u);
+  assert.match(done.html!, /data-step-done>The kiln is here\./u);
+  const not = cameBackPage({ ...told, ok: false, says: 'Not yours.' });
+  assert.equal(not.statusCode, 403);
+  assert.match(not.html!, /data-step-refused="notAllowed">Not yours\./u);
+  // Nothing to press again, and nobody is told more than that it was not done.
+  assert.doesNotMatch(not.html!, /<form/u);
+  assert.match(cameBackPage(null).html!, /Nothing was changed/u);
+  // Only what is not known yet is asked again, and by a link too.
+  assert.doesNotMatch(done.html!, /http-equiv/u);
+  const asks = cameBackPage({ ...told, lookAgain: '?state=a&b' }).html!;
+  assert.match(asks, /http-equiv="refresh" content="5;url=\?state=a&amp;b"/u);
+  assert.match(asks, /data-step-look-again href="\?state=a&amp;b"/u);
 });
 
 /** Every kind of ask, lines, and a right in a second company. */
@@ -2868,6 +2958,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
   'send.to': 'person-tell-clicks',
+  'bookPayment.customer': 'online-payment-book',
   'makeFromRow.parts.beside': 'row-make-beside',
 };
 test('every ask for a record has a test that forges its answer', () => {

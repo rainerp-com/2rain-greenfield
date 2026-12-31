@@ -119,6 +119,24 @@ test('nor one before which somebody agrees to words', () => {
   assert.equal(signable(asked).has(act('action_agree')), false);
 });
 
+test('nor one at which a rule books, or any other part of the design does something', () => {
+  const free = designOf(TYPE, STAGES);
+  const [move] = (free.stateMachines as { transitions: Row[] }[])
+    .flatMap(({ transitions }) => transitions)
+    .filter(({ transitionId }) =>
+      String(transitionId).startsWith('northstar.app:transition.custom_zarf'),
+    );
+  assert.ok(move, JSON.stringify(free.stateMachines).slice(0, 400));
+  for (const part of ['postingRules', 'somethingNew'])
+    assert.equal(
+      signable({ ...free, [part]: [{ postStepId: move.transitionId }] }).has(
+        act('action_agree'),
+      ),
+      false,
+      part,
+    );
+});
+
 test('what a stage opens is said in words', () => {
   const design = designOf(TYPE, STAGES);
   const before = signable(design).get(act('action_agree'))!;

@@ -454,6 +454,7 @@ test('a query hands on every member of what stands under it', () => {
     nameFieldIds: ['f:name'],
     names: [{ queryId: 'q:name', fieldIds: ['f:called'] }],
     operationIds: ['o:do'],
+    readBy: ['p:read'],
     permissionIds: ['p:send'],
   };
   const other = { queryIds: ['q:other', 'q:list'], fieldIds: [] };

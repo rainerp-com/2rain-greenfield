@@ -2,6 +2,7 @@
 // the AI drafter and this form share one sanitiser.
 export {
   DEFAULT_TEMPLATE_DATE_STYLE,
+  ROW_LABEL,
   canReviseTemplateInForm,
   printedToken,
   templatePatchFromForm,
