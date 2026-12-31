@@ -8,8 +8,19 @@
 6. Nobody gets an easier way: who may end a thing, and who approves it, is as it was for adding it, never less.
 7. It stays closed in the real sign-in until you open it. No question is yours today: the rules that stand answer them all.
 
-Status: DESIGN, with a trial on the branch (not for release). RUN = tried here; READ = read in the code; NOT CHECKED = neither.
+Status: DESIGN CORRECTED by its read (`reviews/CHANGE-1-design.md`, REVISE, thirteen musts). Section 0 wins over every sentence below it. RUN = tried in the trial; READ = read in the code; NOT CHECKED = neither.
 Which blocks make this? None: it is Customize itself. It names no kind, record type, field or trade.
+
+## 0. What the read corrected
+**What stands is worked out from the last change back, once** (musts 1 to 3). `whatStands(chain)`: an ending that ended itself says nothing; then, for each part of each change, the last thing said about it counts: made as recorded, in another form, or ended. A whole set that ends is said of each of its parts. The list of changes, a new ending, the upgrade and the check of a set-up all ask this one function; the answers of a company to a new version of ours are in it as well, the later one counts.
+**A chain is played in one way** (must 2): the replay of the upgrade. A new ending is the difference between two plays, the changes that stand today and those that stand with it, both by the code of today, so no newer word of ours is in the difference. Section 2 read it off the two designs stored before and after the change; that gave a value back that had ended itself, and lost whatever a later change had put on it. What comes back is therefore made with the words of today. A later change that cannot be made without the part stands on it, and is named. The play begins at the first change that an ending is about, not at the first of all, and runs in the isolated worker.
+**The difference is only ever the server's** (must 4): one that is sent along is refused, and `declareLiveChange` is refused in a set until slice 4.
+**A stage, or a choice, keeps its way on** (must 5): the play asks `stays`, as the upgrade does. What holds values is put away at the place where it was made, so that what was made later has the same place in the order today and on our next version.
+**Kinds** (must 6). The table judges every FORM of a kind. `declareNumbering` ends by its own `remove`, so the numbers stay on the records, and a new start asks the number fields that were put away too. `declareTimeCorrections` with `credit` holds money.
+**`ends` only for what stands** (must 7): where a later change would be ended by the same `ends`, that one is named and nothing ends. A change that made no difference is refused in words, never "ended". One whose words a later change wrote over does end: the later one stands.
+**A right that comes back, or an approval that goes or changes, is refused until slice 5**, by the two designs and whatever the kind: `design-loss.ts` knows what only shows.
+**For slice 5** (must 13): whoever ends holds what comes back; an approval that goes or changes needs the owner's seat; the kind of the change that is named decides only whether it is open; the worker works the difference out again and compares. The checks by kind that have to look at the two designs. Worker: `touchesCompanyRule`, `#countedAtZero`, role delegation and ticks, `draftedRoleMissingRead`, buttons and `popupGrants`, workflow, own code, narrowing, `mayLoosenApproval`, the exact form of an approval, `everyKindOpened` with closed parts, report indexes. Database: `staff_change_admitted`, `staff_member_opened`, `staff_member_closed_part`, `staff_approvals_kept`, `staff_set_approvals_told`, the role clauses of `staff_review_refusal`, and in `staff_release_terms` those for approval, role, ticks and "by name only".
+**Changing what holds money, stock or a signature** (`instead`) is opened by slices 7 to 9 too, kind by kind, with its ending.
 
 ## 1. What cannot be changed today
 The table: `test/fixtures/live-changes.json`, made and held by `test/helpers/live-table.ts` from the worked cases of every kind. It sends everything that is one step away from a change by the kind's own schema, then the kinds that name the same thing, and keeps what Customize says. A new kind that is not in it, or that neither ends by the general change nor says why not, is red.
@@ -117,16 +128,16 @@ A cure is then a filled-in `declareLiveChange`, shown with its words of section 
 Hours are of a building lane like this one, gates included, estimated from this trial (it took this lane an hour and a half; each database test runs 4 to 7 minutes). Each slice: a test on a made-up type, pressed at the gateway, and a combination that hurts.
 | | What | Files | Tests | Hours | Areas |
 |---|---|---|---|---|---|
-| 1 | The general change, for all kinds that hold no money and no stock; the table | `live-edits`, `live-change`, `put-away`, `customization-service` | `live-table` in `reworded-kinds-*`, `live-change` (unit, PostgreSQL) | 4 | permissions |
+| 1 | The general change, for every form that holds no money, stock or signature; what stands; the table | `what-stands`, `live-edits`, `live-change`, `upgrade-replay`, `put-away`, `customization-service` | `live-table` in `reworded-kinds-*`, `live-change`, chains made by chance (unit, PostgreSQL) | 7 | permissions |
 | 2 | A must, three answers, for fields and links; the run; the count | `storage.ts`, `schemas.ts`, `module-runtime-interpreter`, `bulk-jobs` | import, workflow, own code, outside form, each pressed | 5 | company separation |
 | 3 | An action asks one more value and demands it; a waiting yes is taken back and told | `lifecycle.ts`, one migration | a yes given before and after; two people at once | 3 | permissions, migrations |
 | 4 | What goes with it, in one press; words before the yes | `live-change`, `customize-screen` | five examples of section 9, clicked | 4 | none |
-| 5 | Who may; the two walls of the sign-in | `staff-review-kinds`, one migration | each closed kind stays closed by both walls | 3 | permissions, migrations |
+| 5 | Who may, by the two designs (section 0); the two walls of the sign-in | `staff-review-kinds`, one migration | each closed kind stays closed by both walls; each check of the list | 3 | permissions, migrations |
 | 6 | Buttons, calculations, looked-up values: what a stored value is after its formula ends | `document-generation`, `derived-value` | a value stays as last worked out, then typed; a button with drafts it made | 4 | money |
-| 7 | `ends` for money: posting, tax, open papers, price plans, bills (about 30 kinds) | `taken-off`, `under_way` (one migration) | posted, paid in part, credited, then ended; turned back after | 12 | money, migrations |
-| 8 | `ends` for stock and bookings, stock by a line first | the same | taken, held, half returned, then ended | 8 | stock |
-| 9 | Signatures; the rest by the table | `documents` | signed, asked, then ended | 3 | none |
-Order: 1, 2, 3, 5, 4, then 6 to 9. Nothing opens before 5.
+| 7 | First the counting for 7 to 9; then `ends` and `instead` for money: posting, tax, open papers, price plans, bills (about 30 kinds), after a table: what stays, what is counted, what turns it back | `under_way` (one migration), a file of its own for each `ends` | posted, paid in part, credited, then ended; turned back after | 12 | money, migrations |
+| 8 | `ends` and `instead` for stock and bookings, stock by a line first | a file of its own for each | taken, held, half returned, then ended | 8 | stock |
+| 9 | Signatures, `ends` and `instead`; the rest by the table | `documents`, a file of its own for each | signed, asked, then ended | 3 | none |
+Order: 3 and the check of 2 beside 1; then 5 beside 4 and 6; then 7; 8 and 9 beside each other. Nothing opens before 5.
 
 ## 13. The trial: what it proved and what it taught
 **RUN on PostgreSQL**, through the Customize service, the compiler, a go-live and a press at the gateway, on a made-up type (`test/postgres/live-change.test.ts`, four tests, all green):
