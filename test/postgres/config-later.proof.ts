@@ -14,9 +14,13 @@ import { pressWay, sayWay } from '../helpers/config-ways.js';
 import { ConfigDriver, withConfigWorld } from '../helpers/config-world.js';
 
 const GRIND = operation('sack_action_grind');
-for (const told of [true, false])
+for (const [name, told, settled] of [
+  ['a sack says where it goes', true, false],
+  ['and the same press settles it', true, true],
+  ['that may stay empty', false, false],
+] as const)
   test(
-    told ? 'a sack says where it goes' : 'that may stay empty',
+    name,
     {
       timeout: 500_000,
     },
