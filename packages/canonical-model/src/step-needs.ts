@@ -33,6 +33,7 @@ export const NEED_KINDS: Readonly<
   filledWhen: { outside: 'filledIn' },
   filesGiven: { outside: 'file' },
   hasLine: { outside: 'line' },
+  wordsAgreed: { outside: 'words' },
   linkedIn: {},
   notBooked: {},
   linesIn: {},

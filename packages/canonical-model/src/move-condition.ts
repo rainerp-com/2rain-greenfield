@@ -48,6 +48,8 @@ export {
  * - `partsBack` (JOB-RIGHT-1): nothing its slips took is still out;
  * - `partsBilled` (JOB-RIGHT-1): nothing its slips took and that is still out is
  *   missing from an issued invoice;
+ * - `wordsAgreed` (OUTSIDE-1-A4): a person agreed to these words for this
+ *   record;
  * - `countedInFull` (FACTS-1): nothing is left of what a count of the record's
  *   lines measures;
  * - `creditLimit` (CREDIT-LIMIT-2): what the customer owes, what is agreed and
@@ -102,6 +104,9 @@ export const BANK_MATCHED_OPERATION_READER = 314;
 /** BILL-FIRST-1: no other record says the same. Provisional: renumbered at
  * merge. */
 export const NO_OTHER_OPERATION_READER = 289;
+
+/** OUTSIDE-1-A4: words a person agrees to. Provisional: renumbered at merge. */
+export const WORDS_AGREED_OPERATION_READER = 413;
 
 const conditionsOf = (transition: Json) =>
   rows(transition, 'conditions') as unknown as MoveConditionDefinition[];
@@ -191,6 +196,16 @@ export const declaresGivenText = (revision: unknown): boolean =>
       ),
   );
 
+/** OUTSIDE-1-A4: does any move ask a person to agree to words? */
+export const declaresWordsAgreed = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'wordsAgreed'),
+      ),
+  );
+
 /** BILL-FIRST-1: does any move look for another record that says the same? */
 export const declaresNoOther = (revision: unknown): boolean =>
   rows(revision, 'stateMachines').some(
@@ -260,17 +275,19 @@ export function moveConditionProblem(
                         ? c.measureId
                         : c.kind === 'textGiven'
                           ? c.fieldId
-                          : c.kind === 'hasLine'
-                            ? `any:${c.relationId}`
-                            : c.kind === 'bankMatched'
-                              ? `bank:${c.relationId}`
-                              : c.kind === 'unchangedFor'
-                                ? `changed:${c.relationId ?? ''}:${c.fieldId}`
-                                : // OUTSIDE-1-A1: "nothing has it" of some
-                                  // records beside "not booked" of every one.
-                                  c.kind === 'notBooked' && c.nobodyHas
-                                  ? 'nobodyHas'
-                                  : c.kind,
+                          : c.kind === 'wordsAgreed'
+                            ? `words:${c.consent.title.toLowerCase()}`
+                            : c.kind === 'hasLine'
+                              ? `any:${c.relationId}`
+                              : c.kind === 'bankMatched'
+                                ? `bank:${c.relationId}`
+                                : c.kind === 'unchangedFor'
+                                  ? `changed:${c.relationId ?? ''}:${c.fieldId}`
+                                  : // OUTSIDE-1-A1: "nothing has it" of some
+                                    // records beside "not booked" of every one.
+                                    c.kind === 'notBooked' && c.nobodyHas
+                                    ? 'nobodyHas'
+                                    : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -718,6 +735,14 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** FORM-GAPS-1: the text this action asks for is not written yet. */
   textGiven: (subject: string, field: string) =>
     `“${field}” on ${subject} is empty. Write it there first.`,
+  /** OUTSIDE-1-A4: nobody agreed to these words yet. It says the same to a
+   * person, a workflow, the clock, the assistant and a press on many records:
+   * only the page of the record asks. */
+  wordsNotAgreed: (subject: string, title: string) =>
+    `Nobody has agreed to “${title}” for ${subject} yet. A person does that on the page of the record, by pressing the action there; nothing can do it for them.`,
+  /** The text changed between the page and the press. */
+  wordsChanged: (title: string) =>
+    `“${title}” is not the text you were shown any more: it was changed in the meantime. Nothing was agreed to. Read the new one and agree to that.`,
   /** SMALL-GAPS-275: the linked record was archived or merged away. */
   linkedGone: (words: string, name: string | null) =>
     `${name ? `${words} ${name}` : `The ${words} of this record`} is no longer active: it was archived or merged into another one.`,

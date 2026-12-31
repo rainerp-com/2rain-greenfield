@@ -64,8 +64,31 @@ const reported: readonly Json[] = [
       words: 'north',
     },
   },
+  // OUTSIDE-1-A4: and words, which only a person on its page agrees to.
+  {
+    kind: 'guardMove',
+    entity: typeOf(CHECK),
+    action: 'Report',
+    requires: {
+      kind: 'wordsAgreed',
+      title: 'Harbour rule',
+      text: 'Whoever reports a berth has been there.',
+    },
+    askedWhen: {
+      kind: 'hasWords',
+      schemaVersion: 'v6',
+      operand: {
+        kind: 'field',
+        schemaVersion: 'v6',
+        fieldId: `${NS}:field.${CHECK}_berth`,
+        select: 'value',
+      },
+      words: 'west',
+    },
+  },
 ];
 const WARNED = /Findings/u;
+const NOBODY = /Nobody has agreed to “Harbour rule”/u;
 
 test(
   'a rule does the move of a record that the warning is not asked of, and never past one that it is',
@@ -105,6 +128,7 @@ test(
         };
         const recordId = await log('North pier');
         await log('South pier');
+        const west = await log('West pier');
         const makes = async () =>
           Number(
             (
@@ -126,7 +150,23 @@ test(
             const said = await yes(at, html);
             assert.match(said, /A person has to read a warning first/u);
             assert.match(said, WARNED);
+            assert.match(said, NOBODY, said.slice(-1500));
             assert.equal(await makes(), 1, said.slice(-1500));
+          },
+        );
+
+        await t.test(
+          'where it asks to agree to words, the row says so and offers no yes',
+          async () => {
+            const at = await pathOf(`${NS}:surface.${LOG}_detail`, {
+              record: west,
+            });
+            const seen = await http().review(at, one.actionId, {
+              rule: `${NS}:rowrule.custom_loose_moorings`,
+            });
+            assert.match(text(seen.html), NOBODY);
+            assert.doesNotMatch(seen.html, /data-step-review/u);
+            assert.equal(await makes(), 1);
           },
         );
 

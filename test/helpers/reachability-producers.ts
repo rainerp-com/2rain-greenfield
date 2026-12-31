@@ -178,6 +178,7 @@ export const reachabilityProducers = [
     'test/unit/button-files.test.ts',
     'test/unit/linked-has.test.ts',
     'test/unit/step-needs.test.ts',
+    'test/unit/words-agreed.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

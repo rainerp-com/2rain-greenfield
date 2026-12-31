@@ -256,6 +256,15 @@ import type {
 import { changeWords, type RecordChangesGateway } from './record-changes.js';
 import { type DuePageGateway } from './due-again.js';
 import {
+  WORDS_READ,
+  wordsReadOf,
+} from '../../../packages/canonical-model/src/words-agreed.js';
+import {
+  isWordsTick,
+  wordsStillToRead,
+  wordsTicked,
+} from './words-agreed-page.js';
+import {
   BILLED_REST,
   BILLED_STANDS,
   REST_REASON_LENGTH,
@@ -11924,6 +11933,13 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         heldWarning,
         stillToComeFields,
+        (operationId) =>
+          gateways.operationGateway.previewWords(
+            view,
+            operationId,
+            submission.recordId ?? '',
+            context.company,
+          ),
       );
       if ('html' in task)
         return {
@@ -12737,6 +12753,36 @@ async function submitSurfaceRuntimeIntentInContext(
         };
     }
   }
+  /** OUTSIDE-1-A4: the words this action still asks a person to agree to, on a
+   * page of their own before the yes; null once each of them was ticked. */
+  let wordsYes: readonly string[] = operation.transition
+    ? wordsTicked(submission)
+    : [];
+  const wordsBefore = async (): Promise<SurfaceRuntimeResponse | null> => {
+    // A board shows no words and takes no yes to them: `boardTask` says where.
+    if (!operation.transition || boardOperation) return null;
+    const still = wordsStillToRead(
+      await gateways.operationGateway.previewWords(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0] ?? null,
+      ),
+      wordsYes,
+    );
+    return (
+      still && {
+        statusCode: 200,
+        html: standalonePage(
+          operation.label,
+          wordsQuestion(operation.label, submission, requestUrl, still),
+        ),
+      }
+    );
+  };
   /** RECORD-FOLLOWS-1: what the confirmation will do to records that follow,
    * read with everything else; the words of a refusal; or null. */
   const followsBefore = async (
@@ -12766,6 +12812,8 @@ async function submitSurfaceRuntimeIntentInContext(
     /** When its units really left or came back: already read, or as typed. */
     stated?: StatedMoment,
   ) => {
+    const words = await wordsBefore();
+    if (words) return words;
     const company = legalEntitySelectionForSurface(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
@@ -12807,6 +12855,7 @@ async function submitSurfaceRuntimeIntentInContext(
         drafts.describe,
         at,
         restYes,
+        wordsYes,
       );
     try {
       let prepared = await reviewAt(stated);
@@ -13608,6 +13657,7 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
     restYes = billedRestYes(input[BILLED_REST]) ?? undefined;
+    wordsYes = wordsReadOf(input[WORDS_READ]);
     // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
     // was reviewed only when that is what the page still says.
     const asked = linked && unreviewedTime(submission, input.linkedSteps);
@@ -13917,6 +13967,10 @@ async function submitSurfaceRuntimeIntentInContext(
       due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
     };
   }
+  // OUTSIDE-1-A4: also at the yes itself: words that changed since they were
+  // read are shown again, and nothing is agreed to.
+  const words = await wordsBefore();
+  if (words) return words;
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -13949,7 +14003,8 @@ async function submitSurfaceRuntimeIntentInContext(
         warned = await heldWarning(operation.operationId);
         credit = await figures();
       }
-      if (credit) {
+      // Figures this page does not show get no yes: the press asks for them.
+      if (credit && (!credit.sentence || warned?.includes(credit.sentence))) {
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }
@@ -16584,6 +16639,10 @@ function operationInput(
         typeof submission[FIGURES_SEEN] === 'string' &&
         submission[FIGURES_SEEN]
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
+          : {}),
+        // OUTSIDE-1-A4: the words that were ticked, by their digests.
+        ...(operation.transition && wordsTicked(submission).length
+          ? { [WORDS_READ]: wordsTicked(submission) }
           : {}),
       };
 }
@@ -26216,6 +26275,9 @@ const typedRestOf = (submission: SurfaceRuntimeSubmission) =>
     seen: submission[REST_SEEN_FIELD],
     reason: submission[REST_REASON_FIELD],
   });
+/** What is asked on a page of its own before the yes to an action. */
+const questionBeforeYes = (mark: string, label: string, asks: string) =>
+  `<main ${mark}><h1>${escapeHtml(label)}</h1>${asks}</main>`;
 function restQuestion(
   label: string,
   submission: SurfaceRuntimeSubmission,
@@ -26233,7 +26295,50 @@ function restQuestion(
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<main data-billed-rest><h1>${escapeHtml(label)}</h1><p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form></main>`;
+  return questionBeforeYes(
+    'data-billed-rest',
+    label,
+    `<p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form>`,
+  );
+}
+
+/** OUTSIDE-1-A4: the words an action asks a person to agree to, before its yes.
+ * Every box is empty, also when the page is shown again. */
+export function wordsQuestion(
+  label: string,
+  submission: Readonly<Record<string, string>>,
+  requestUrl: string,
+  { words, changed }: NonNullable<ReturnType<typeof wordsStillToRead>>,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const action = escapeHtml(pathname + search);
+  const kept = Object.entries(submission)
+    .filter(
+      ([name]) =>
+        !isWordsTick(name) &&
+        name !== 'confirmationGrant' &&
+        name !== 'confirmed',
+    )
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return questionBeforeYes(
+    'class="standalone__card" data-words-asked',
+    label,
+    `${changed ? '<p role="alert">The words were changed since you read them. Nothing was agreed to and nothing was changed. These are the new ones.</p>' : ''}<p>Read this first. Your name, the time and these very words are kept with the record.</p><form method="post" action="${action}">${kept}${words
+      .map(
+        ({ digest, title, text }) =>
+          `<section aria-labelledby="words_${digest}"><h2 id="words_${digest}">${escapeHtml(title)}</h2><p class="work-log-body">${escapeHtml(text)}</p><label><input type="checkbox" name="agree_${digest}" value="yes" required> I agree to “${escapeHtml(title)}”</label></section>`,
+      )
+      .join(
+        '',
+      )}<button class="primary-action" type="submit">Go on</button> <a class="secondary-action" href="${action}">Back to the record</a></form>`,
+  );
 }
 
 const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>

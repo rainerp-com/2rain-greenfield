@@ -111,6 +111,7 @@ test('a stranger may bring only what is filled in, a file, a line or words', () 
       ['filledWhen', 'filledIn'],
       ['filesGiven', 'file'],
       ['hasLine', 'line'],
+      ['wordsAgreed', 'words'],
     ],
     'OUTSIDE-1-A2 outside',
   );

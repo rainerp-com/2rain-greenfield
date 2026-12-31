@@ -15,11 +15,25 @@ import {
   type RecordFactRequirement,
 } from '../../../packages/customization/src/record-fact-draft.js';
 
+import {
+  WORDS_AGREED_WORDS,
+  wordsRequirement,
+  type WordsAgreedRequirement,
+} from '../../../packages/customization/src/words-agreed-draft.js';
+import { CONSENT_LOCALES } from '../../../packages/customization/src/signature-slot-draft.js';
+
 /** What was chosen on one of the forms, or null when it is not on offer. */
 export function recordFactSubmission(
   target: GuardMoveTarget,
   form: Readonly<Record<string, unknown>>,
-): RecordFactRequirement | null {
+): RecordFactRequirement | WordsAgreedRequirement | null {
+  // OUTSIDE-1-A4: throws the sentence that says what is wrong with the words.
+  if (form.requires === 'wordsAgreed')
+    return wordsRequirement({
+      title: form.wordsTitle,
+      text: form.wordsText,
+      locale: form.wordsLocale,
+    });
   if (form.requires === 'linkedHas') return linkedHasSubmission(target, form);
   if (form.requires === 'countedInFull') {
     const count = target.counts?.find((one) => one.measureId === form.count);
@@ -138,8 +152,10 @@ export const staysLabel = (type: string, linked: string) =>
 export interface RecordFactForm {
   readonly legend: string;
   readonly about: string;
-  readonly requires: RecordFactRequirement['kind'];
+  readonly requires: RecordFactRequirement['kind'] | 'wordsAgreed';
   readonly given: readonly [name: string, value: string];
+  /** OUTSIDE-1-A4: a text of the design that is typed here. */
+  readonly words?: { readonly languages: readonly string[] };
   /** What is ticked, after the sentence that asks for it. */
   readonly ask?: string;
   /** Asked by its one action, never by the others into the same stage, and
@@ -312,6 +328,20 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
       },
       boxes: [],
     })),
+    // Not of an act by which the books issue a document: there nobody asks it.
+    ...(target.askedBy
+      ? [
+          {
+            legend: `an action on ${target.label} asks to agree to your words`,
+            about: `For example your terms. ${WORDS_AGREED_WORDS} To change the words, give the same title again with the new text.`,
+            requires: 'wordsAgreed',
+            given: ['words', 'yes'],
+            alone: true,
+            words: { languages: CONSENT_LOCALES },
+            boxes: [],
+          } satisfies RecordFactForm,
+        ]
+      : []),
     ...(target.lists ?? []).map((list): RecordFactForm => ({
       legend: `an action on ${target.label} needs a line under “${list.label}”`,
       about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,

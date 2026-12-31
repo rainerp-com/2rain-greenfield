@@ -244,6 +244,28 @@ function changes(): Patch[] {
       operation: op(`${TRAILER}_action_${move}`),
       ...(keeps ? { keeps } : {}),
     })),
+    // OUTSIDE-1-A4: words before one of these is handed out.
+    {
+      kind: 'guardMove',
+      entity: entity(TRAILER),
+      action: 'Hand out',
+      requires: {
+        kind: 'wordsAgreed',
+        title: 'Heavy load',
+        text: 'Whoever hands it out has looked at its brakes.',
+      },
+      askedWhen: {
+        kind: 'hasWords',
+        schemaVersion: 'v6',
+        operand: {
+          kind: 'field',
+          schemaVersion: 'v6',
+          fieldId: `${NS}:field.${TRAILER}_name`,
+          select: 'value',
+        },
+        words: 'heavy',
+      },
+    },
   );
   return more;
 }
@@ -548,6 +570,25 @@ for (const [code, link, said] of [
     assert.equal(await w.state(TRAILER, second), 'available');
     assert.equal((await holds(w, first)).at(-1)!.until, null);
   });
+
+test('an exchange says beforehand that words have to be agreed to, and offers no yes', async () => {
+  const w = await shared();
+  const [first] = await trailers(w, 'W');
+  const { recordId: heavy } = await w.world.create(
+    TRAILER,
+    { name: 'Heavy loader' },
+    { insurance: await paper(w, 'Insurance heavy') },
+  );
+  const rent = await started(w, 'W', first);
+  const review = await exchangePage(w, rent.id, heavy).review();
+  assert.ok(
+    review.includes('data-task-review-refusal') &&
+      /Hand out asks a person to agree to “Heavy load” first/u.test(review),
+    `BATCH-302 the review did not say that words are asked: ${review}`,
+  );
+  assert.doesNotMatch(review, /value="confirm"/u);
+  assert.equal(await w.state(TRAILER, heavy), 'available');
+});
 
 /**
  * BATCH-262, with ONE-DOOR-1: an action of the rent that needs an approval.

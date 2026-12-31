@@ -376,7 +376,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
-    '<button class="primary-action" type="submit">': 9,
+    // OUTSIDE-1-A4: + Go on, after the words an action asks to agree to.
+    '<button class="primary-action" type="submit">': 10,
     '<button name="taskStage" value="retry">': 1,
     '<button name="templateAction" value="${value}">': 1,
     '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,

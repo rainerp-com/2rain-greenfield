@@ -61,6 +61,8 @@ function conditionWords(
   switch (one.kind) {
     case 'textGiven':
       return { about: one.fieldId, what: `“${one.fieldLabel}” is filled in` };
+    case 'wordsAgreed':
+      return { what: `Somebody agreed to “${one.consent.title}”` };
     case 'hasLine':
       return {
         about: one.relationId,

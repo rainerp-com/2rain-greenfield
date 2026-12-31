@@ -40,7 +40,8 @@ const TWELVE = [
   asks(PLAIN.textGiven![1]![0], TOTAL_ABOVE('1000')),
   // The two of later batches are compared in step-needs-random.
   ...PLAIN_KINDS.filter(
-    (kind) => !['textGiven', 'unchangedFor', 'linkedHas'].includes(kind),
+    (kind) =>
+      !['textGiven', 'unchangedFor', 'linkedHas', 'wordsAgreed'].includes(kind),
   ).map((kind) => asks(PLAIN[kind]![0]![0])),
 ].slice(0, 12);
 

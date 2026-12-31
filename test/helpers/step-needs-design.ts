@@ -187,6 +187,16 @@ export const PLAIN: Readonly<
       },
     ],
   ],
+  wordsAgreed: [
+    [
+      {
+        kind: 'wordsAgreed',
+        title: 'House rule',
+        text: 'Whoever sends it has looked at each of its lines.',
+        locale: 'en-CA',
+      },
+    ],
+  ],
   unchangedFor: [[{ kind: 'unchangedFor', field: 'Reason', days: 3 }]],
   linkedHas: [
     [

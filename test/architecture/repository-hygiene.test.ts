@@ -757,6 +757,7 @@ const suiteDefinitions = [
       'test/unit/when-then-design.test.ts',
       'test/unit/whole-shops-amounts.test.ts',
       'test/unit/withheld-list-names.test.ts',
+      'test/unit/words-agreed.test.ts',
       'test/unit/work-log-customize.test.ts',
       'test/unit/work-log-web.test.ts',
       'test/unit/work-plan-read.test.ts',
