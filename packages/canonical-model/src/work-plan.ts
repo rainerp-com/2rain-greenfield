@@ -568,15 +568,15 @@ export function planWork(input: {
   const inOrder = placer ? [...input.work].sort(compareWork) : [];
   if (placer)
     for (const w of inOrder) if (!refused.has(w.id)) placer.standIdle(w);
-  // A booking stands, so all that agreed work needs then is held for it first.
+  // A booking stands, so all that agreed work needs then is held for it first,
+  // and then the places in which it stands afterwards.
+  const promised: WorkItem[] = [];
   if (placer)
     for (const w of inOrder)
       if (w.phase !== 'quoted' && w.booked?.length && !refused.has(w.id))
-        placer.holdBooked(w);
-  if (placer)
-    for (const w of inOrder)
-      if (w.phase !== 'quoted' && w.booked?.length && !refused.has(w.id))
-        placer.standBooked(w);
+        promised.push(w);
+  for (const w of promised) placer!.holdBooked(w);
+  for (const w of promised) placer!.standBooked(w);
 
   const moment = (t: number): Moment => ({
     at: dayIn(input.midnights!, t),

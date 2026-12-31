@@ -42,8 +42,8 @@
       "name": "pd-hidden-end-unsaid",
       "claim": "Permissions: the day on which work ends that the reader may not read is not told by what waits for it. Red: it is.",
       "file": "packages/postgres-provider/src/work-plan-read.ts",
-      "original": "        (w.visible && rows.get(w.afterId!)?.visible === true)",
-      "replacement": "        w.visible",
+      "original": "            : rows.get(w.afterId!)?.visible === true))",
+      "replacement": "            : true))",
       "test": {
         "files": ["test/unit/plan-dates.test.ts"],
         "namePattern": "^the day on which hidden work ends is not told, for work alone and in a pair$"
