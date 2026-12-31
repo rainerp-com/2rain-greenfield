@@ -114,6 +114,8 @@ export function stepWords(
       if (step.milliseconds === null)
         return 'It waited. How long is not shown to you.';
       return `It waited ${flowBranchWords({ milliseconds: step.milliseconds }, type, proposal).replace(/ to pass$/u, '')}.`;
+    case 'readPaper':
+      return step.finished ? 'It read a file.' : 'It began to read a file.';
     default:
       return 'It looked at the time.';
   }
@@ -208,7 +210,7 @@ export function workflowEngines(
   const onOf = async (view: RequestRuntimeView, one: FlowProposalShown) =>
     one.record
       ? named(view, one.record, one.company)
-      : 'No record: the clock started it';
+      : 'No record: the clock started it, or an email';
   const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
     thing.rowId && UUID.test(thing.rowId.split('.')[0]!)
       ? answers.told(view, thing.rowId)
@@ -273,6 +275,9 @@ export function workflowEngines(
           ],
         },
         saidOf(proposal.says),
+        ...(does.warnings
+          ? [{ kind: 'follows' as const, sentences: does.warnings }]
+          : []),
       ];
       // What changed comes before what would be done.
       for (const { record, changes } of moved) {
@@ -412,7 +417,9 @@ export function workflowEngines(
             ? await named(view, run.record, run.company)
             : run.kept
               ? 'A record that is not shown to you'
-              : 'The clock',
+              : run.byMail
+                ? 'An email'
+                : 'The clock',
         },
         ...(run.clock?.late
           ? [
@@ -457,7 +464,13 @@ export function workflowEngines(
           trace,
           {
             label: (id) => actLabel(view, id),
-            starts: run.clock ? 'The clock starts it.' : 'A record starts it.',
+            starts: run.clock
+              ? 'The clock starts it.'
+              : run.byFile
+                ? 'A file that is handed in starts it.'
+                : run.byMail
+                  ? 'An email starts it.'
+                  : 'A record starts it.',
           },
           marks,
         ),

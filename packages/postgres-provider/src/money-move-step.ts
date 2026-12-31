@@ -29,7 +29,7 @@ import {
   type CurrencyWorth,
 } from '../../canonical-model/src/currency-words.js';
 import { booksRefused } from './books-refused.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import {
   journalRecordOf,
   ownMoneyJournal,
@@ -59,7 +59,7 @@ export function moneyMoveEngine(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;

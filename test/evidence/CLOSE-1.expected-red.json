@@ -54,7 +54,7 @@
     {
       "name": "close-coverage-unknown",
       "claim": "C5 (amendment 5, D11; review 9): unknown coverage (the count absent, refused or unanswered) is never taken as none; taken as known-empty, a close the count did not answer commits.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
       "replacement": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n  known := true;\n",
       "test": {
@@ -193,7 +193,7 @@
     {
       "name": "close-projection",
       "claim": "C10 (design section 6): a balance projection that differs from its lines refuses close.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "  ELSIF EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1) AS month,\n",
       "replacement": "  ELSIF false AND EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1) AS month,\n",
       "test": {
@@ -232,7 +232,7 @@
     {
       "name": "close-company-scope",
       "claim": "C10 (crossed company, review 2): the boundary access checks the target company against the member's company; checked against the member's own company instead, a reopener of one company reopens another's books.",
-      "file": "db/migrations/0152_ledger_books_close.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, permission, 'northstar.ledger:capability.books')\n",
       "replacement": "  IF NOT north_star_internal.ledger_may(coalesce((SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE m.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid LIMIT 1), company), permission, 'northstar.ledger:capability.books')\n",
       "test": {
@@ -266,7 +266,7 @@
     {
       "name": "close-real-lines",
       "claim": "C7 (review 4): the projection check compares each account's debits and credits per month; with credits dropped from the line side, books holding real journal lines can never close.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "sum(l.amount) FILTER (WHERE l.side = 'C') AS credits",
       "replacement": "sum(l.amount) FILTER (WHERE l.side = 'C' AND l.line_number < 0) AS credits",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "close-route-writer",
       "claim": "C11 (route table, review 6): after a real Close every kind and date basis the one writer accepts is refused at the closed date; refused for manual entries only, an opening, posting or reversal posts into the closed date. TRAIN-10: exercise the current ledger_write_entry after the carry-in changes.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "replacement": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through AND kind = 'manual' THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "test": {
@@ -310,7 +310,7 @@
     {
       "name": "close-too-large",
       "claim": "C7 (review 10, 14): over 50,000 journal lines in the months closed refuses by name with its limit rather than scanning on; past the cap the check runs unbounded and refuses for another reason.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "  IF scanned > 50000 THEN projection := 'tooLarge';\n",
       "replacement": "  IF scanned > 500000 THEN projection := 'tooLarge';\n",
       "test": {
@@ -327,7 +327,7 @@
     {
       "name": "close-narrow-coverage",
       "claim": "C5 (review 10): a coverage answer that lists fewer documents than it counts is unknown; taken as known, close binds a digest over part of the missing set.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
       "replacement": "    known := missing >= jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
       "test": {
@@ -412,7 +412,7 @@
     {
       "name": "close-real-coverage-seek",
       "claim": "CLOSE-1 landing 5 (TRAIN-8): Close binds the real count's rows[].seek keys as its exceptions; read under another name they are lost.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "SELECT coalesce(jsonb_agg(r->'seek' ORDER BY n), '[]') INTO exceptions",
       "replacement": "SELECT coalesce(jsonb_agg(r->'key' ORDER BY n), '[]') INTO exceptions",
       "test": {
@@ -429,7 +429,7 @@
     {
       "name": "close-real-coverage-count",
       "claim": "CLOSE-1 landing 5 (TRAIN-8): Close reads the real count's missing[].count; read under another name the count is unknown and Close never works.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "SELECT coalesce(sum((m->>'count')::bigint), 0) INTO missing",
       "replacement": "SELECT coalesce(sum((m->>'total')::bigint), 0) INTO missing",
       "test": {

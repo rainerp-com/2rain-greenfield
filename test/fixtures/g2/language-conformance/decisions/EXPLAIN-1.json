@@ -1,0 +1,28 @@
+{
+  "packet": "EXPLAIN-1",
+  "rationale": {
+    "unobserved": "EXPLAIN-1 adds oddRules, the rules for entries that are worth a look. No first-party package declares one, so the coverage packages do not observe them. oddRuleProblem is their one check, called by Customize apply and the compiler; test/unit/declare-odd-rule-customize.test.ts declares, changes and refuses every kind, and test/postgres/odd-entries.test.ts and odd-entries-books.test.ts what they find on PostgreSQL. It also adds a choice of a report over an engine's source: to say what changed (`engine.explain`). It is written only by a report that a company makes; explainProblem is its one check. test/unit/source-explain.test.ts writes and refuses it by the form, and test/postgres/report-explain*.test.ts read such reports."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.oddRules.$presence",
+    "authoredLanguage:$.oddRules[].is.kind",
+    "authoredLanguage:$.oddRules[].is.must",
+    "authoredLanguage:$.oddRules[].keep.$presence",
+    "authoredLanguage:$.oddRules[].keep.currencies.$presence",
+    "authoredLanguage:$.oddRules[].keep.links.$presence",
+    "authoredLanguage:$.oddRules[].right.$presence",
+    "authoredLanguage:$.oddRules[].right.whyFieldId.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.by.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.limits[].more.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.limits[].over",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.limits[].percent.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.limits[].show",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.on.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.on[].by",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.on[].by.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.on[].loose",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.on[].loose.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.explain.try.$presence"
+  ]
+}

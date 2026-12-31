@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "ONE-COPY-1",
+  "entries": [
+    {
+      "name": "one-copy-minus-kept",
+      "claim": "An amount below zero keeps its minus. Without the sign, 0.05 owed back is said and stored as 0.05 owed.",
+      "file": "packages/canonical-model/src/money-text.ts",
+      "original": "return `${minor < 0n ? '-' : ''}${digits.slice(0, at)}",
+      "replacement": "return `${digits.slice(0, at)}",
+      "test": {
+        "files": ["test/unit/money-text.test.ts"],
+        "namePattern": "^(?:minor units as text keep their sign, their zeros and their places)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-text.test.ts",
+          "name": "minor units as text keep their sign, their zeros and their places",
+          "expected": "-0\\.05"
+        }
+      ]
+    },
+    {
+      "name": "one-copy-never-rounded",
+      "claim": "An amount finer than the currency is not read. Without the check, 12.345 is read as 12.34 and a cent part is lost without a word.",
+      "file": "packages/canonical-model/src/money-text.ts",
+      "original": "if (/[^0]/u.test(fraction.slice(places))) return null;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/money-text.test.ts"],
+        "namePattern": "^(?:an amount that cannot be read exactly is null, never zero)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-text.test.ts",
+          "name": "an amount that cannot be read exactly is null, never zero",
+          "expected": "12\\.345"
+        }
+      ]
+    },
+    {
+      "name": "one-copy-agreed-stops",
+      "claim": "An agreed deposit that cannot be read in cents stops the press. Read as nothing, the deposit is left out of every bill.",
+      "file": "packages/canonical-model/src/bill-rules.ts",
+      "original": "if (cents === null) throw new Error('bill rules: not an amount in cents');",
+      "replacement": "if (cents === null) return 0n;",
+      "test": {
+        "files": ["test/unit/bill-rules.test.ts"],
+        "namePattern": "^(?:an agreed amount that cannot be read in cents stops, and is never counted as nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-rules.test.ts",
+          "name": "an agreed amount that cannot be read in cents stops, and is never counted as nothing",
+          "expected": "Missing expected exception: 12\\.345"
+        }
+      ]
+    }
+  ]
+}

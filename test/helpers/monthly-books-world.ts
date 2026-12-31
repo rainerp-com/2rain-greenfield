@@ -90,7 +90,11 @@ export async function withMonthlyBooks(
     ...more
   }: Pick<
     ComposedApplicationServerOptions,
-    'assistantModel' | 'assistantRunsAtOnce' | 'formFill'
+    | 'assistantModel'
+    | 'assistantRunsAtOnce'
+    | 'formFill'
+    | 'documentDemoScanner'
+    | 'paymentServices'
   > & {
     /** The same company on another base, as it is before its changes. */
     authored?: ReturnType<typeof booksAuthored>;
@@ -104,6 +108,10 @@ export async function withMonthlyBooks(
     slug,
     async ({ connection: c, pool }) => {
       const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
+      if (more.documentDemoScanner)
+        await pool.query(
+          `ALTER DATABASE "${String(c.database)}" SET north_star.isolated_document_demo = 'on'`,
+        );
       const app = await startComposedApplication({
         compiledApplication,
         databaseUrl,

@@ -617,8 +617,8 @@
       "name": "chart-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose a chart until it is opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],\n",
-      "replacement": "    addReportRevision: ['raised', 'booked', 'sourceId'],\n",
+      "original": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'sourceId',\n      'explain',\n      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.\n      'papers',\n    ],\n",
+      "replacement": "    addReportRevision: [\n      'raised',\n      'booked',\n      'sourceId',\n      'explain',\n      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.\n      'papers',\n    ],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -638,7 +638,7 @@
     {
       "name": "chart-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0432_files_made.sql",
+      "file": "db/migrations/0458_first_guess.sql",
       "original": "      ('addReportRevision','$.**.kind ? (@ == \"chart\")'),\n",
       "replacement": "",
       "test": {

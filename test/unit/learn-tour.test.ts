@@ -226,7 +226,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SMART-LIST-1 takes two away: Show, on the pages Late and Due, which are
     // ordinary lists now. TICK-ACT-1 takes one: Send, on the page Reminders.
     // SCREENS-UPGRADE-1: + Show, on a list's Display menu.
-    '<button type="submit">': 44,
+    // LOOK-ONLY-1: one more, “Fill in” of a role that is ready.
+    '<button type="submit">': 45,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -266,7 +267,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
     // BATCH-295: to look again whether a list is empty now, or to edit.
-    '<button class="secondary-action">': 7,
+    // BANK-RULES-1: to draft the rule that a booking by hand suggests.
+    '<button class="secondary-action">': 8,
     // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
     '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
     // AI-BASE-1: “Update the choices below”, beside an ask others depend on.
@@ -303,6 +305,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="way">': 1,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    '<button type="button" class="link-action" data-fill-here>': 1,
+    // CARD-1: the same with the camera of a phone.
+    '<button type="button" class="secondary-action" data-fill-photo hidden>': 1,
+    '<button type="button" class="secondary-action" data-fill-again>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
     '<button type="button" class="form-fill__mark" data-fill-mark>': 1,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
@@ -356,10 +362,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
-    '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
-    '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
-    '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     // Review the selected balance and amount before the separate confirmation.
     // CREDIT-PART-1: + Review held money, one per held amount.
     '<button type="submit" class="primary-action">': 2,
@@ -384,13 +387,16 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     // SCAN-1: + Undo, of the last scan. No step of a declared Task.
-    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 2,
+    // BILL-IN-1: + Undo fill, of the last paper.
+    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 3,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
     // PARTNER-CODES-1: + Remember a code. No step of a declared Task.
     '<button form="draft-editor-form" class="secondary-action" name="draftAct': 6,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
+    // BILL-IN-1: the page presses it itself once a paper was read.
+    '<button class="sr-only" name="draftAction" value="${TAKE_PAPER}" tabinde': 1,
   },
   'apps/web/src/editor-controls.ts': {
     '<button class="link-action reference-clear" ${action(\'clear\')} data-refe': 1,
@@ -521,8 +527,14 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     [...role.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
       (match) => match[1],
     ),
-    ['Preview role', 'Save draft', 'Send for review'],
-    'the Builder must list three distinct staff role decisions',
+    // LOOK-ONLY-1: filling in a role that is ready previews it, no more.
+    [
+      'Preview role',
+      'Fill in “${escapeHtml(one.label)}”',
+      'Save draft',
+      'Send for review',
+    ],
+    'the Builder must list each distinct staff role decision',
   );
   // APPROVAL-FORM-2: preview, save and review are separate decisions.
   const approval = registry.slice(

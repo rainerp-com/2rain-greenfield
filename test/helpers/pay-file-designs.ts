@@ -19,6 +19,7 @@ import {
   OPEN_DOCUMENTS_SOURCE,
 } from '../../packages/canonical-model/src/open-document-source.js';
 import { NS, type Json } from './monthly-books-designs.js';
+import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 
 export const PAID_TO = relation('custom_office_payment_supplier');
 /** Who pays is told that the account of the supplier was changed lately. */
@@ -36,6 +37,35 @@ export const changedAccount = (
     days,
   },
   otherwise,
+});
+
+export const REED_FEE = 'custom_reed_fee';
+/** AI-WARNS-1: a made-up type that the books post, warned of on its Issue when
+ * the account of its customer was changed lately. */
+export const reedFee = (): Json[] => [
+  {
+    kind: 'changeSet',
+    patches: openDocument(`${NS}:entity.${REED_FEE}`, 'Reed fee', PARTY, 'RF'),
+  },
+  warnedIssue(REED_FEE, 'customer'),
+];
+export const partyAccount = (): Json => ({
+  kind: 'addField',
+  entity: PARTY,
+  field: { label: 'Bank account', type: 'text' },
+});
+/** Who issues this is told that the account of its party was changed lately. */
+export const warnedIssue = (type: string, party: string): Json => ({
+  kind: 'guardMove',
+  entity: `${NS}:entity.${type}`,
+  action: 'Issue',
+  requires: {
+    kind: 'unchangedFor',
+    link: relation(`${type}_${party}`),
+    field: 'Bank account',
+    days: 14,
+  },
+  otherwise: 'warn',
 });
 
 export const REED = `${NS}:entity.custom_reed_dues`;

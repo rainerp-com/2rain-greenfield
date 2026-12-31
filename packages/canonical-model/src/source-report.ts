@@ -21,6 +21,8 @@ import {
   besideSide,
   sidesProblem,
 } from './source-beside.js';
+import { explainedReport, explainProblem } from './source-explain.js';
+import { explainSchema } from './source-explain-schema.js';
 import {
   isFigureColumn,
   perOf,
@@ -145,11 +147,34 @@ export const SourceReportChoicesSchema = z.strictObject({
     })
     .optional(),
   compare: z.enum(['before', 'yearBefore']).optional(),
+  /** YEAR-SLIPS-1: a paper for each record of the first column, by a layout of
+   * the company. The further columns are a table on that record's paper. */
+  papers: z
+    .strictObject({
+      layout: canonicalId,
+      /** No paper where this figure of the record, over the whole time, is
+       * smaller than the amount: by size, so money paid back counts too. For
+       * money with several currencies it says which; a record that has any
+       * other one is not left out. */
+      least: z
+        .strictObject({
+          figure: z.number().int().min(0).max(5),
+          amount: z.string().regex(/^\d{1,20}(?:\.\d{1,6})?$/u),
+          currency: z
+            .string()
+            .regex(/^[A-Z]{3}$/u)
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
   /** The time that is shown first; absent: this month up to today. */
   opens: z.enum(['today', 'thisYear']).optional(),
   csv: z.boolean(),
   /** REPORT-TWO-1: a second source set against the rows, row by row. */
   beside: besideSchema({ canonicalId, label, condition }).optional(),
+  /** EXPLAIN-1: which lines changed by more than a limit, and by what. */
+  explain: explainSchema(columnId).optional(),
 });
 export type SourceReportChoices = z.infer<typeof SourceReportChoicesSchema>;
 
@@ -229,6 +254,18 @@ export function unsaidChoice(
     ? `“${source.label}” does not ask for a choice this report makes.`
     : null;
 }
+/** YEAR-SLIPS-1: why no papers are made over this source, or null. One that
+ * leaves rows out by who is looking gives a sum that is too small without a
+ * word, and no right that is kept with a paper could say so. */
+export const noPapersOver = ({
+  label: name,
+  judged,
+  rows,
+}: Pick<EngineSourceDeclaration, 'label' | 'judged' | 'rows'>):
+  string | null =>
+  judged || rows === 'mine'
+    ? `“${name}” shows each person only what is theirs, so its sums are not the same for everybody and no papers are made from it.`
+    : null;
 /** The same of a report that may have two sides: one of them is enough. */
 export const asksTime = ({
   source,
@@ -260,7 +297,15 @@ export function sourceReportProblem(
   const theirs = choices.beside && sourceOf(choices.beside.sourceId);
   return (
     (source && unsaidChoice(source, choices, theirs)) ??
-    sourceReportMisfit(choices, sourceOf)
+    sourceReportMisfit(choices, sourceOf) ??
+    // A report whose causes are not there any more still stands: it says so.
+    (source && choices.explain
+      ? explainProblem(
+          source,
+          choices.explain,
+          explainedReport(choices, theirs),
+        )
+      : null)
   );
 }
 /** The same without a choice that is still to be made: such a report is there,
@@ -369,6 +414,37 @@ export function oneSideMisfit(
     return `“${source.label}” says what is there now: there is no other time to set beside it.`;
   if (choices.opens && !hasPeriod(source, choices))
     return `“${source.label}” says what is there now: no time is chosen for it.`;
+  if (choices.papers) {
+    const first = rows.kind === 'by' ? rows.columns[0]!.columnId : undefined;
+    if (columns.get(first ?? '')?.value.kind !== 'record')
+      return 'A paper for each row needs a list whose first column is a record: a customer, an item, any record of your own.';
+    const kept = noPapersOver(source);
+    if (kept) return kept;
+    if (choices.beside)
+      return 'A paper is of one list, and this report sets two beside each other. Take the second one away from this report, or make a second report for the papers.';
+    if (choices.balance)
+      return 'A paper has no place for a start and an end. Take them away from this report, or make a second report for the papers.';
+    if (choices.compare)
+      return 'A paper is made of one period. Take the other period away from this report, or make a second report for the papers.';
+    const { least } = choices.papers;
+    if (least) {
+      const figure = choices.figures[least.figure];
+      if (!figure)
+        return 'Say of which figure of this report a paper is left out when it is small.';
+      const { value } = columns.get(figure.columnId)!;
+      if (value.kind === 'quantity' && typeof value.unit !== 'string')
+        return `“${figure.label}” can be in several units, and 5 of one is not 5 of another: no paper can be left out by it.`;
+      const fixed =
+        value.kind === 'money' && typeof value.currency === 'string';
+      if (value.kind === 'money' && !fixed && !least.currency)
+        return `“${figure.label}” can be in several currencies: say in which one the amount is, such as CAD.`;
+      if (
+        least.currency &&
+        (value.kind !== 'money' || (fixed && value.currency !== least.currency))
+      )
+        return `“${figure.label}” is not in ${least.currency}, so no paper can be left out by it.`;
+    }
+  }
   if (choices.balance) {
     const stood =
       source.speaksOf === 'period' && source.stoodAt !== undefined

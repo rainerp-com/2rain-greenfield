@@ -172,7 +172,7 @@
     {
       "name": "as-closed-sql",
       "claim": "And in the database (rights).",
-      "file": "db/migrations/0419_approval_steps.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "('approvalSteps',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").inOrder')),",
       "replacement": "('approvalSteps',false),",
       "test": {

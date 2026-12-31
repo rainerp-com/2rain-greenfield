@@ -1,3 +1,4 @@
+import { nameProof } from './agent-proof.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { noteLostCommit } from '../../runtime/src/operation-fault.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
@@ -159,7 +160,9 @@ export function failReadSnapshot(error: unknown): void {
 export function detachedFromReadSnapshot<T>(
   work: () => Promise<T>,
 ): Promise<T> {
-  return requestEvidence.exit(() => heldSnapshots.exit(work));
+  return requestEvidence.run(undefined, () =>
+    heldSnapshots.run(undefined, work),
+  );
 }
 
 export type TransactionIsolationLevel = 'READ COMMITTED' | 'REPEATABLE READ';
@@ -622,11 +625,29 @@ export async function withManyReads<T>(
   )
     return work();
   try {
-    return await withReadSnapshot(pool, work, { retry: false });
+    return await withReadSnapshot(
+      pool,
+      () => {
+        manyReads.add(currentReadSnapshot(pool)!);
+        return work();
+      },
+      { retry: false },
+    );
   } catch (error) {
     if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;
     return work();
   }
+}
+/** The snapshots `withManyReads` opened: of an invocation, never of a page. */
+const manyReads = new WeakSet<ReadSnapshot>();
+
+/** `withoutReadSnapshot`, for a read that `withManyReads` may hold with the
+ * others: it leaves the snapshot of a page and stays in one of those. */
+export function withoutPageSnapshot<T>(work: () => Promise<T>): Promise<T> {
+  const snapshot = heldSnapshots.getStore();
+  return snapshot && manyReads.has(snapshot)
+    ? work()
+    : withoutReadSnapshot(work);
 }
 
 /**
@@ -763,8 +784,11 @@ function snapshotHandle(
 }
 
 // A live invocation releases the read snapshot but still owes the request its denial evidence.
-const requestEvidence = new AsyncLocalStorage<ReadSnapshot>();
-const heldSnapshots = new AsyncLocalStorage<ReadSnapshot>();
+const requestEvidence = new AsyncLocalStorage<ReadSnapshot | undefined>();
+/** Left by `run(undefined, …)`, never by `exit`: where work that left one opens
+ * a snapshot of its own before its first wait, Node gives the one it left back
+ * afterwards, and the page waits for itself. */
+const heldSnapshots = new AsyncLocalStorage<ReadSnapshot | undefined>();
 /** Set while a joined read runs, so a nested read reuses its turn. */
 const joinedReads = new AsyncLocalStorage<ReadSnapshot>();
 
@@ -837,7 +861,7 @@ class ReadSnapshot {
       );
     return this.#exclusive(async () => {
       await this.#end();
-      return heldSnapshots.exit(work);
+      return heldSnapshots.run(undefined, work);
     });
   }
 
@@ -1685,6 +1709,7 @@ export async function setTrustedIdentity(
     );
     if (!result.rowCount)
       throw new AuthenticationRequiredError('staff session expired');
+    if (mode === 'write') await nameProof(client);
     return;
   }
   // ADR-0015 keeps legal entity as explicit business scope. Only tenancy,
@@ -1715,6 +1740,7 @@ export async function setTrustedIdentity(
       standing?.leaseToken ?? '',
     ],
   );
+  if (mode === 'write') await nameProof(client);
 }
 
 /**

@@ -1,0 +1,4249 @@
+{
+  "about": "The books of the five months before the exam. NOT for a sitter: two mistakes are planted here and marked.",
+  "company": "Merrow Loft",
+  "currency": "CAD",
+  "from": "2026-06-01",
+  "closedThrough": "2026-10-31",
+  "accounts": [
+    ["1010", "cash", "Bank"],
+    ["1020", "cash", "Savings"],
+    ["1100", "receivable", "Owed by customers"],
+    ["1200", "other_current_asset", "Cloth and rope in the loft"],
+    ["1400", "prepaid_expense", "Insurance paid ahead"],
+    ["2000", "payable", "Owed to suppliers"],
+    ["2050", "other_current_liability", "Company card"],
+    ["2100", "accrued_liability", "Costs not billed yet"],
+    ["2300", "other_current_liability", "Deposits for hires"],
+    ["2390", "other_current_liability", "Money we cannot place"],
+    ["2500", "loan", "Van loan"],
+    ["3000", "owner_equity", "Owner"],
+    ["4000", "revenue", "Canvas work"],
+    ["4100", "revenue", "Tent hire"],
+    ["4200", "revenue", "Counter takings"],
+    ["4900", "other_income", "Interest received"],
+    ["5000", "expense", "Cloth and rope used"],
+    ["5100", "expense", "Work done outside"],
+    ["6000", "expense", "Rent"],
+    ["6100", "bank_fees", "Bank and payment fees"],
+    ["6200", "expense", "Wages"],
+    ["6300", "expense", "Power"],
+    ["6400", "expense", "Phone and internet"],
+    ["6500", "expense", "Van and fuel"],
+    ["6600", "expense", "Insurance"],
+    ["6700", "expense", "Tools and small supplies"],
+    ["6800", "expense", "Office and post"],
+    ["6900", "other_expense", "Loan interest"]
+  ],
+  "taxes": {
+    "levy": {
+      "payable": "2200",
+      "recoverable": "1300",
+      "label": "Quay levy",
+      "rate": "6",
+      "claimed": "100"
+    },
+    "duty": {
+      "payable": "2210",
+      "recoverable": "1310",
+      "label": "Isle duty",
+      "rate": "4",
+      "claimed": "0"
+    }
+  },
+  "codes": { "LEVY": ["levy"], "BOTH": ["levy", "duty"], "NONE": [] },
+  "parties": [
+    { "key": "DUNNOCK-MARINE", "name": "Dunnock Marine", "is": "customer" },
+    { "key": "HALE-AND-PIKE", "name": "Hale and Pike", "is": "customer" },
+    { "key": "ORRIN-GREB", "name": "Orrin Greb", "is": "customer" },
+    { "key": "SALLOW-FARM", "name": "Sallow Farm", "is": "customer" },
+    {
+      "key": "TERN-STREET-SCHOOL",
+      "name": "Tern Street School",
+      "is": "customer"
+    },
+    { "key": "COPSE-THEATRE", "name": "Copse Theatre", "is": "customer" },
+    {
+      "key": "WICK-HARBOUR-CLUB",
+      "name": "Wick Harbour Club",
+      "is": "customer"
+    },
+    { "key": "RUDDLE-BAKERY", "name": "Ruddle Bakery", "is": "customer" },
+    { "key": "LAPWING-WEDDINGS", "name": "Lapwing Weddings", "is": "customer" },
+    { "key": "MOSS-END-CAMP", "name": "Moss End Camp", "is": "customer" },
+    {
+      "key": "EBB-AND-DAUGHTERS",
+      "name": "Ebb and Daughters",
+      "is": "customer"
+    },
+    { "key": "QUILLON-GARAGE", "name": "Quillon Garage", "is": "customer" },
+    { "key": "FENNIMORE-FAIR", "name": "Fennimore Fair", "is": "customer" },
+    { "key": "YARROW-HOTEL", "name": "Yarrow Hotel", "is": "customer" },
+    {
+      "key": "FATHOM-ROPE",
+      "name": "Fathom Rope",
+      "is": "supplier",
+      "bankNumber": "4100-70211"
+    },
+    {
+      "key": "SKERRY-CANVAS",
+      "name": "Skerry Canvas",
+      "is": "supplier",
+      "bankNumber": "4137-71124"
+    },
+    {
+      "key": "PLOVER-THREAD",
+      "name": "Plover Thread",
+      "is": "supplier",
+      "bankNumber": "4174-72037"
+    },
+    {
+      "key": "GARNET-EYELETS",
+      "name": "Garnet Eyelets",
+      "is": "supplier",
+      "bankNumber": "4211-72950"
+    },
+    {
+      "key": "ALDER-RIGGERS",
+      "name": "Alder Riggers",
+      "is": "supplier",
+      "bankNumber": "4248-73863"
+    },
+    {
+      "key": "BRAMBLE-WELDING",
+      "name": "Bramble Welding",
+      "is": "supplier",
+      "bankNumber": "4285-74776"
+    },
+    {
+      "key": "NORTHFEN-POWER",
+      "name": "Northfen Power",
+      "is": "supplier",
+      "bankNumber": "4322-75689"
+    },
+    {
+      "key": "TEASEL-TELEPHONE",
+      "name": "Teasel Telephone",
+      "is": "supplier",
+      "bankNumber": "4359-76602"
+    },
+    {
+      "key": "HOBBIN-VAN-REPAIRS",
+      "name": "Hobbin Van Repairs",
+      "is": "supplier",
+      "bankNumber": "4396-77515"
+    },
+    {
+      "key": "CINDER-TOOLS",
+      "name": "Cinder Tools",
+      "is": "supplier",
+      "bankNumber": "4433-78428"
+    },
+    {
+      "key": "PAPERWICK-SUPPLIES",
+      "name": "Paperwick Supplies",
+      "is": "supplier",
+      "bankNumber": "4470-79341"
+    },
+    {
+      "key": "LARCH-WASTE",
+      "name": "Larch Waste",
+      "is": "supplier",
+      "bankNumber": "4507-80254"
+    }
+  ],
+  "hires": [
+    {
+      "key": "H-41",
+      "party": "DUNNOCK-MARINE",
+      "from": "2026-06-01",
+      "until": "2026-06-04",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-42",
+      "party": "SALLOW-FARM",
+      "from": "2026-06-21",
+      "until": "2026-06-24",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-43",
+      "party": "WICK-HARBOUR-CLUB",
+      "from": "2026-06-17",
+      "until": "2026-06-20",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-44",
+      "party": "MOSS-END-CAMP",
+      "from": "2026-06-19",
+      "until": "2026-06-22",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-45",
+      "party": "SALLOW-FARM",
+      "from": "2026-07-10",
+      "until": "2026-07-13",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-46",
+      "party": "WICK-HARBOUR-CLUB",
+      "from": "2026-07-11",
+      "until": "2026-07-14",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-47",
+      "party": "MOSS-END-CAMP",
+      "from": "2026-07-15",
+      "until": "2026-07-18",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-48",
+      "party": "FENNIMORE-FAIR",
+      "from": "2026-07-01",
+      "until": "2026-07-04",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-49",
+      "party": "WICK-HARBOUR-CLUB",
+      "from": "2026-08-08",
+      "until": "2026-08-11",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-50",
+      "party": "MOSS-END-CAMP",
+      "from": "2026-08-04",
+      "until": "2026-08-07",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-51",
+      "party": "FENNIMORE-FAIR",
+      "from": "2026-08-25",
+      "until": "2026-08-28",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-52",
+      "party": "HALE-AND-PIKE",
+      "from": "2026-08-19",
+      "until": "2026-08-22",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-53",
+      "party": "MOSS-END-CAMP",
+      "from": "2026-09-05",
+      "until": "2026-09-08",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-54",
+      "party": "FENNIMORE-FAIR",
+      "from": "2026-09-02",
+      "until": "2026-09-05",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-55",
+      "party": "HALE-AND-PIKE",
+      "from": "2026-09-10",
+      "until": "2026-09-13",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-56",
+      "party": "TERN-STREET-SCHOOL",
+      "from": "2026-09-09",
+      "until": "2026-09-12",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-57",
+      "party": "FENNIMORE-FAIR",
+      "from": "2026-10-18",
+      "until": "2026-10-21",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-58",
+      "party": "HALE-AND-PIKE",
+      "from": "2026-10-14",
+      "until": "2026-10-17",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-59",
+      "party": "TERN-STREET-SCHOOL",
+      "from": "2026-10-09",
+      "until": "2026-10-12",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-60",
+      "party": "RUDDLE-BAKERY",
+      "from": "2026-10-15",
+      "until": "2026-10-18",
+      "deposit": "300.00"
+    },
+    {
+      "key": "H-61",
+      "party": "EBB-AND-DAUGHTERS",
+      "from": "2026-10-25",
+      "until": "2026-10-28",
+      "deposit": "300.00"
+    }
+  ],
+  "events": [
+    {
+      "do": "journal",
+      "date": "2026-06-01",
+      "memo": "What we started these books with",
+      "lines": [
+        ["1010", "D", "46500.00"],
+        ["1020", "D", "6000.00"],
+        ["1200", "D", "4200.00"],
+        ["2500", "C", "24000.00"],
+        ["3000", "C", "32700.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-01",
+      "memo": "INSURANCE SALTMARSH MUTUAL 12 MONTHS FROM JUNE",
+      "lines": [
+        ["1400", "D", "1800.00"],
+        ["1010", "C", "1800.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1001",
+      "party": "DUNNOCK-MARINE",
+      "date": "2026-06-01",
+      "lines": [
+        {
+          "what": "Tent hire H-41",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "397.50"
+        }
+      ],
+      "hire": "H-41"
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-01",
+      "memo": "DEPOSIT H-41 DUNNOCK MARINE",
+      "lines": [
+        ["1010", "D", "300.00"],
+        ["2300", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-01",
+      "memo": "RENT NET LOFT PROPERTIES",
+      "lines": [
+        ["6000", "D", "1850.00"],
+        ["1010", "C", "1850.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-01",
+      "memo": "GULL STATIONERS (CARD)",
+      "lines": [
+        ["6800", "D", "17.08"],
+        ["2050", "C", "17.08"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "GA-1042",
+      "party": "GARNET-EYELETS",
+      "date": "2026-06-02",
+      "lines": [
+        {
+          "what": "Eyelets and hooks",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "209.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-02",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "91.38"],
+        ["1010", "C", "91.38"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1005",
+      "party": "TERN-STREET-SCHOOL",
+      "date": "2026-06-03",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1108.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-05",
+      "memo": "DEPOSIT BACK H-41 DUNNOCK MARINE",
+      "lines": [
+        ["2300", "D", "300.00"],
+        ["1010", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-06-05",
+      "party": "TERN-STREET-SCHOOL",
+      "on": { "L-1005": "1174.48" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-05",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "519.20"],
+        ["4200", "C", "519.20"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-05",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-06-06",
+      "party": "GARNET-EYELETS",
+      "on": { "GA-1042": "221.54" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-06",
+      "memo": "SLIPWAY PARKING (CARD)",
+      "lines": [
+        ["6500", "D", "9.79"],
+        ["2050", "C", "9.79"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "CI-1721",
+      "party": "CINDER-TOOLS",
+      "date": "2026-06-07",
+      "lines": [
+        {
+          "what": "Hand tools",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "154.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-07",
+      "memo": "WIGEON FUELS NORTH (CARD)",
+      "lines": [
+        ["6500", "D", "56.26"],
+        ["2050", "C", "56.26"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1006",
+      "party": "COPSE-THEATRE",
+      "date": "2026-06-08",
+      "lines": [
+        {
+          "what": "Shade sail",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "894.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "HO-1612",
+      "party": "HOBBIN-VAN-REPAIRS",
+      "date": "2026-06-08",
+      "lines": [
+        {
+          "what": "Van repair",
+          "account": "6500",
+          "code": "LEVY",
+          "amount": "203.50"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-06-08",
+      "party": "DUNNOCK-MARINE",
+      "on": { "L-1001": "421.35" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-08",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "58.68"],
+        ["1010", "C", "58.68"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-08",
+      "memo": "LOOM INTERNET DIRECT DEBIT",
+      "lines": [
+        ["6400", "D", "79.00"],
+        ["1010", "C", "79.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-08",
+      "memo": "SPINDLE BOOKING SOFTWARE",
+      "lines": [
+        ["6800", "D", "45.00"],
+        ["1010", "C", "45.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-08",
+      "memo": "CORRIE WATER DIRECT DEBIT",
+      "lines": [
+        ["6300", "D", "36.50"],
+        ["1010", "C", "36.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-08",
+      "memo": "BEACON ALARM DIRECT DEBIT",
+      "lines": [
+        ["6700", "D", "29.00"],
+        ["1010", "C", "29.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "FA-701",
+      "party": "FATHOM-ROPE",
+      "date": "2026-06-09",
+      "lines": [
+        {
+          "what": "Rope",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "320.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "NO-1379",
+      "party": "NORTHFEN-POWER",
+      "date": "2026-06-09",
+      "lines": [
+        {
+          "what": "Power, June",
+          "account": "6300",
+          "code": "LEVY",
+          "amount": "396.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-09",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "60.34"],
+        ["1010", "C", "60.34"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1002",
+      "party": "HALE-AND-PIKE",
+      "date": "2026-06-10",
+      "lines": [
+        {
+          "what": "New boat cover",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "441.50"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-06-11",
+      "party": "CINDER-TOOLS",
+      "on": { "CI-1721": "163.77" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-11",
+      "memo": "CORMORANT FERRIES (CARD)",
+      "lines": [
+        ["6500", "D", "44.79"],
+        ["2050", "C", "44.79"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-12",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "638.46"],
+        ["4200", "C", "638.46"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-12",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1003",
+      "party": "ORRIN-GREB",
+      "date": "2026-06-13",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "747.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-13",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "23.63"],
+        ["1010", "C", "23.63"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-13",
+      "memo": "KETTLE CAFE (CARD)",
+      "lines": [
+        ["6800", "D", "25.72"],
+        ["2050", "C", "25.72"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "LA-1948",
+      "party": "LARCH-WASTE",
+      "date": "2026-06-14",
+      "lines": [
+        {
+          "what": "Waste bin",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "64.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-15",
+      "memo": "VAN LOAN SALTMARSH LENDING",
+      "lines": [
+        ["6900", "D", "120.00"],
+        ["2500", "D", "520.00"],
+        ["1010", "C", "640.00"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-06-16",
+      "party": "ORRIN-GREB",
+      "on": { "L-1003": "791.82" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-16",
+      "memo": "BOLLARD PAINTS (CARD)",
+      "lines": [
+        ["6700", "D", "42.07"],
+        ["2050", "C", "42.07"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1007",
+      "party": "WICK-HARBOUR-CLUB",
+      "date": "2026-06-17",
+      "lines": [
+        {
+          "what": "Tent hire H-43",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "224.50"
+        }
+      ],
+      "hire": "H-43"
+    },
+    {
+      "do": "bill",
+      "key": "TE-1493",
+      "party": "TEASEL-TELEPHONE",
+      "date": "2026-06-18",
+      "lines": [
+        {
+          "what": "Phone lines",
+          "account": "6400",
+          "code": "LEVY",
+          "amount": "88.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-18",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "15.86"],
+        ["1010", "C", "15.86"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1010",
+      "party": "MOSS-END-CAMP",
+      "date": "2026-06-19",
+      "lines": [
+        {
+          "what": "Tent hire H-44",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "497.00"
+        }
+      ],
+      "hire": "H-44"
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-19",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "460.28"],
+        ["4200", "C", "460.28"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-19",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1009",
+      "party": "LAPWING-WEDDINGS",
+      "date": "2026-06-20",
+      "lines": [
+        {
+          "what": "Shade sail",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "129.50"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1012",
+      "party": "QUILLON-GARAGE",
+      "date": "2026-06-20",
+      "lines": [
+        {
+          "what": "New boat cover",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1022.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "SK-821",
+      "party": "SKERRY-CANVAS",
+      "date": "2026-06-20",
+      "lines": [
+        {
+          "what": "Canvas by the roll",
+          "account": "5000",
+          "code": "BOTH",
+          "amount": "1147.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "AL-1159",
+      "party": "ALDER-RIGGERS",
+      "date": "2026-06-20",
+      "lines": [
+        {
+          "what": "Rigging work",
+          "account": "5100",
+          "code": "LEVY",
+          "amount": "542.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-20",
+      "memo": "NEEDLE AND AWL (CARD)",
+      "lines": [
+        ["6700", "D", "54.33"],
+        ["2050", "C", "54.33"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1004",
+      "party": "SALLOW-FARM",
+      "date": "2026-06-21",
+      "lines": [
+        {
+          "what": "Tent hire H-42",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "193.50"
+        }
+      ],
+      "hire": "H-42"
+    },
+    {
+      "do": "bill",
+      "key": "PL-930",
+      "party": "PLOVER-THREAD",
+      "date": "2026-06-22",
+      "lines": [
+        {
+          "what": "Thread and tape",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "48.50"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-06-22",
+      "party": "TEASEL-TELEPHONE",
+      "on": { "TE-1493": "93.28" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-22",
+      "memo": "TO SAVINGS",
+      "lines": [
+        ["1020", "D", "500.00"],
+        ["1010", "C", "500.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-22",
+      "memo": "NEEDLE AND AWL (CARD)",
+      "lines": [
+        ["6700", "D", "57.14"],
+        ["2050", "C", "57.14"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-06-24",
+      "party": "SKERRY-CANVAS",
+      "on": { "SK-821": "1261.70" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-06-24",
+      "party": "ALDER-RIGGERS",
+      "on": { "AL-1159": "575.05" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-24",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "7.49"],
+        ["1010", "C", "7.49"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-25",
+      "memo": "PENNANT WEB HOSTING (CARD)",
+      "lines": [
+        ["6800", "D", "21.00"],
+        ["2050", "C", "21.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1008",
+      "party": "RUDDLE-BAKERY",
+      "date": "2026-06-26",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1433.50"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1011",
+      "party": "EBB-AND-DAUGHTERS",
+      "date": "2026-06-26",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "228.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-26",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "558.01"],
+        ["4200", "C", "558.01"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-26",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-26",
+      "memo": "CORMORANT FERRIES (CARD)",
+      "lines": [
+        ["6500", "D", "40.91"],
+        ["2050", "C", "40.91"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-28",
+      "memo": "MONTHLY ACCOUNT FEE",
+      "lines": [
+        ["6100", "D", "18.00"],
+        ["1010", "C", "18.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-28",
+      "memo": "TRANSFER FEES 1.50 EACH",
+      "lines": [
+        ["6100", "D", "15.00"],
+        ["1010", "C", "15.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-28",
+      "memo": "INTEREST",
+      "lines": [
+        ["1010", "D", "4.63"],
+        ["4900", "C", "4.63"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-30",
+      "memo": "Insurance, one month of twelve",
+      "lines": [
+        ["6600", "D", "150.00"],
+        ["1400", "C", "150.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-06-30",
+      "memo": "Cloth and rope counted: 4469.50",
+      "lines": [
+        ["1200", "D", "269.50"],
+        ["5000", "C", "269.50"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1022",
+      "party": "FENNIMORE-FAIR",
+      "date": "2026-07-01",
+      "lines": [
+        {
+          "what": "Tent hire H-48",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "201.00"
+        }
+      ],
+      "hire": "H-48"
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-01",
+      "memo": "RENT NET LOFT PROPERTIES",
+      "lines": [
+        ["6000", "D", "1850.00"],
+        ["1010", "C", "1850.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-02",
+      "memo": "CORMORANT FERRIES (CARD)",
+      "lines": [
+        ["6500", "D", "47.03"],
+        ["2050", "C", "47.03"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-04",
+      "party": "NORTHFEN-POWER",
+      "on": { "NO-1379": "419.76" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-04",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "75.28"],
+        ["1010", "C", "75.28"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-04",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "6.37"],
+        ["1010", "C", "6.37"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-04",
+      "memo": "BOLLARD PAINTS (CARD)",
+      "lines": [
+        ["6700", "D", "60.75"],
+        ["2050", "C", "60.75"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-05",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "602.16"],
+        ["4200", "C", "602.16"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-05",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-05",
+      "memo": "INKWELL CORNER (CARD)",
+      "lines": [
+        ["6800", "D", "20.59"],
+        ["2050", "C", "20.59"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-06",
+      "party": "FATHOM-ROPE",
+      "on": { "FA-701": "339.20" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-06",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "76.92"],
+        ["1010", "C", "76.92"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "FA-704",
+      "party": "FATHOM-ROPE",
+      "date": "2026-07-07",
+      "lines": [
+        {
+          "what": "Rope",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "254.50"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-07",
+      "party": "COPSE-THEATRE",
+      "on": { "L-1006": "947.64" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-07",
+      "party": "PLOVER-THREAD",
+      "on": { "PL-930": "51.41" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-08",
+      "party": "SALLOW-FARM",
+      "on": { "L-1004": "205.11" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-08",
+      "party": "LAPWING-WEDDINGS",
+      "on": { "L-1009": "137.27" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-08",
+      "memo": "LOOM INTERNET DIRECT DEBIT",
+      "lines": [
+        ["6400", "D", "79.00"],
+        ["1010", "C", "79.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-08",
+      "memo": "SPINDLE BOOKING SOFTWARE",
+      "lines": [
+        ["6800", "D", "45.00"],
+        ["1010", "C", "45.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-08",
+      "memo": "CORRIE WATER DIRECT DEBIT",
+      "lines": [
+        ["6300", "D", "36.50"],
+        ["1010", "C", "36.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-08",
+      "memo": "BEACON ALARM DIRECT DEBIT",
+      "lines": [
+        ["6700", "D", "29.00"],
+        ["1010", "C", "29.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1013",
+      "party": "SALLOW-FARM",
+      "date": "2026-07-10",
+      "lines": [
+        {
+          "what": "Tent hire H-45",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "469.00"
+        }
+      ],
+      "hire": "H-45"
+    },
+    {
+      "do": "invoice",
+      "key": "L-1017",
+      "party": "RUDDLE-BAKERY",
+      "date": "2026-07-10",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1277.50"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "PA-1834",
+      "party": "PAPERWICK-SUPPLIES",
+      "date": "2026-07-10",
+      "lines": [
+        {
+          "what": "Paper and ink",
+          "account": "6800",
+          "code": "LEVY",
+          "amount": "43.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-10",
+      "memo": "DEPOSIT H-45 SALLOW FARM",
+      "lines": [
+        ["1010", "D", "300.00"],
+        ["2300", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1016",
+      "party": "WICK-HARBOUR-CLUB",
+      "date": "2026-07-11",
+      "lines": [
+        {
+          "what": "Tent hire H-46",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "311.50"
+        }
+      ],
+      "hire": "H-46"
+    },
+    {
+      "do": "bill",
+      "key": "AL-1160",
+      "party": "ALDER-RIGGERS",
+      "date": "2026-07-11",
+      "lines": [
+        {
+          "what": "Rigging work",
+          "account": "5100",
+          "code": "LEVY",
+          "amount": "413.50"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-11",
+      "party": "WICK-HARBOUR-CLUB",
+      "on": { "L-1007": "237.97" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-11",
+      "party": "LARCH-WASTE",
+      "on": { "LA-1948": "67.84" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-11",
+      "memo": "PENNANT WEB HOSTING (CARD)",
+      "lines": [
+        ["6800", "D", "21.00"],
+        ["2050", "C", "21.00"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-12",
+      "party": "HALE-AND-PIKE",
+      "on": { "L-1002": "467.99" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-12",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "546.90"],
+        ["4200", "C", "546.90"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-12",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "SK-829",
+      "party": "SKERRY-CANVAS",
+      "date": "2026-07-13",
+      "lines": [
+        {
+          "what": "Canvas by the roll",
+          "account": "5000",
+          "code": "BOTH",
+          "amount": "1142.50"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "LA-1950",
+      "party": "LARCH-WASTE",
+      "date": "2026-07-13",
+      "lines": [
+        {
+          "what": "Waste bin",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "64.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-13",
+      "memo": "HARBOUR POST COUNTER (CARD)",
+      "lines": [
+        ["6800", "D", "26.37"],
+        ["2050", "C", "26.37"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-14",
+      "memo": "DEPOSIT BACK H-45 SALLOW FARM",
+      "lines": [
+        ["2300", "D", "300.00"],
+        ["1010", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-14",
+      "party": "RUDDLE-BAKERY",
+      "on": { "L-1017": "1354.15" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-14",
+      "party": "PAPERWICK-SUPPLIES",
+      "on": { "PA-1834": "45.58" }
+    },
+    {
+      "do": "invoice",
+      "key": "L-1019",
+      "party": "MOSS-END-CAMP",
+      "date": "2026-07-15",
+      "lines": [
+        {
+          "what": "Tent hire H-47",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "335.00"
+        }
+      ],
+      "hire": "H-47"
+    },
+    {
+      "do": "invoice",
+      "key": "L-1024",
+      "party": "DUNNOCK-MARINE",
+      "date": "2026-07-15",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "817.50"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-15",
+      "party": "RUDDLE-BAKERY",
+      "on": { "L-1008": "1519.51" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-15",
+      "party": "QUILLON-GARAGE",
+      "on": { "L-1012": "1083.32" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-15",
+      "party": "HOBBIN-VAN-REPAIRS",
+      "on": { "HO-1612": "215.71" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-15",
+      "party": "ALDER-RIGGERS",
+      "on": { "AL-1160": "438.31" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-15",
+      "memo": "VAN LOAN SALTMARSH LENDING",
+      "lines": [
+        ["6900", "D", "117.40"],
+        ["2500", "D", "522.60"],
+        ["1010", "C", "640.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "TE-1494",
+      "party": "TEASEL-TELEPHONE",
+      "date": "2026-07-16",
+      "lines": [
+        {
+          "what": "Phone lines",
+          "account": "6400",
+          "code": "LEVY",
+          "amount": "88.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-16",
+      "party": "MOSS-END-CAMP",
+      "on": { "L-1010": "526.82" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-16",
+      "memo": "NEEDLE AND AWL (CARD)",
+      "lines": [
+        ["6700", "D", "9.23"],
+        ["2050", "C", "9.23"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "NO-1382",
+      "party": "NORTHFEN-POWER",
+      "date": "2026-07-17",
+      "lines": [
+        {
+          "what": "Power, July",
+          "account": "6300",
+          "code": "LEVY",
+          "amount": "412.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-17",
+      "party": "SALLOW-FARM",
+      "on": { "L-1013": "497.14" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-17",
+      "party": "SKERRY-CANVAS",
+      "on": { "SK-829": "1256.75" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-07-18",
+      "party": "EBB-AND-DAUGHTERS",
+      "on": { "L-1011": "241.68" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-18",
+      "memo": "PAYMENT TO CARD",
+      "lines": [
+        ["2050", "D", "369.09"],
+        ["1010", "C", "369.09"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-18",
+      "memo": "NEEDLE AND AWL (CARD)",
+      "lines": [
+        ["6700", "D", "29.13"],
+        ["2050", "C", "29.13"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1015",
+      "party": "COPSE-THEATRE",
+      "date": "2026-07-19",
+      "lines": [
+        {
+          "what": "Shade sail",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1738.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "BR-1268",
+      "party": "BRAMBLE-WELDING",
+      "date": "2026-07-19",
+      "lines": [
+        {
+          "what": "Welded frames",
+          "account": "5100",
+          "code": "LEVY",
+          "amount": "275.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-19",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "600.57"],
+        ["4200", "C", "600.57"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-19",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-19",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "67.17"],
+        ["1010", "C", "67.17"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1020",
+      "party": "EBB-AND-DAUGHTERS",
+      "date": "2026-07-20",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "777.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-20",
+      "memo": "QUAY LEVY OFFICE RETURN",
+      "lines": [
+        ["2200", "D", "438.96"],
+        ["1300", "C", "190.38"],
+        ["1010", "C", "248.58"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-20",
+      "party": "TEASEL-TELEPHONE",
+      "on": { "TE-1494": "93.28" }
+    },
+    {
+      "do": "bill",
+      "key": "PL-934",
+      "party": "PLOVER-THREAD",
+      "date": "2026-07-21",
+      "lines": [
+        {
+          "what": "Thread and tape",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "123.50"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "GA-1046",
+      "party": "GARNET-EYELETS",
+      "date": "2026-07-21",
+      "lines": [
+        {
+          "what": "Eyelets and hooks",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "60.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-21",
+      "memo": "SLIPWAY PARKING (CARD)",
+      "lines": [
+        ["6500", "D", "5.09"],
+        ["2050", "C", "5.09"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1014",
+      "party": "TERN-STREET-SCHOOL",
+      "date": "2026-07-22",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1605.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-22",
+      "memo": "TO SAVINGS",
+      "lines": [
+        ["1020", "D", "500.00"],
+        ["1010", "C", "500.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-23",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "56.70"],
+        ["1010", "C", "56.70"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1018",
+      "party": "LAPWING-WEDDINGS",
+      "date": "2026-07-24",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1387.00"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1021",
+      "party": "QUILLON-GARAGE",
+      "date": "2026-07-24",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1286.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-24",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "7.28"],
+        ["1010", "C", "7.28"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1023",
+      "party": "YARROW-HOTEL",
+      "date": "2026-07-25",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "391.00"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-07-25",
+      "party": "GARNET-EYELETS",
+      "on": { "GA-1046": "64.13" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-26",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "509.49"],
+        ["4200", "C", "509.49"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-26",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-26",
+      "memo": "WIGEON FUELS NORTH (CARD)",
+      "lines": [
+        ["6500", "D", "67.89"],
+        ["2050", "C", "67.89"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-26",
+      "memo": "SLIPWAY PARKING (CARD)",
+      "lines": [
+        ["6500", "D", "11.59"],
+        ["2050", "C", "11.59"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-28",
+      "memo": "MONTHLY ACCOUNT FEE",
+      "lines": [
+        ["6100", "D", "18.00"],
+        ["1010", "C", "18.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-28",
+      "memo": "TRANSFER FEES 1.50 EACH",
+      "lines": [
+        ["6100", "D", "10.50"],
+        ["1010", "C", "10.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-28",
+      "memo": "INTEREST",
+      "lines": [
+        ["1010", "D", "3.54"],
+        ["4900", "C", "3.54"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-31",
+      "memo": "Insurance, one month of twelve",
+      "lines": [
+        ["6600", "D", "150.00"],
+        ["1400", "C", "150.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-07-31",
+      "memo": "Cloth and rope counted: 4243.50",
+      "lines": [
+        ["5000", "D", "226.00"],
+        ["1200", "C", "226.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1030",
+      "party": "QUILLON-GARAGE",
+      "date": "2026-08-01",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1226.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-01",
+      "memo": "RENT NET LOFT PROPERTIES",
+      "lines": [
+        ["6000", "D", "1850.00"],
+        ["1010", "C", "1850.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "TE-1495",
+      "party": "TEASEL-TELEPHONE",
+      "date": "2026-08-02",
+      "lines": [
+        {
+          "what": "Phone lines",
+          "account": "6400",
+          "code": "LEVY",
+          "amount": "88.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "FA-709",
+      "party": "FATHOM-ROPE",
+      "date": "2026-08-03",
+      "lines": [
+        {
+          "what": "Rope",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "296.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-03",
+      "party": "FENNIMORE-FAIR",
+      "on": { "L-1022": "213.06" }
+    },
+    {
+      "do": "invoice",
+      "key": "L-1028",
+      "party": "MOSS-END-CAMP",
+      "date": "2026-08-04",
+      "lines": [
+        {
+          "what": "Tent hire H-50",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "240.50"
+        }
+      ],
+      "hire": "H-50"
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-05",
+      "party": "NORTHFEN-POWER",
+      "on": { "NO-1382": "436.72" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-05",
+      "party": "LARCH-WASTE",
+      "on": { "LA-1950": "67.84" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-05",
+      "party": "BRAMBLE-WELDING",
+      "on": { "BR-1268": "291.50" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-05",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "704.28"],
+        ["4200", "C", "704.28"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-05",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-05",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "7.21"],
+        ["1010", "C", "7.21"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-06",
+      "party": "TEASEL-TELEPHONE",
+      "on": { "TE-1495": "93.28" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-06",
+      "memo": "CORMORANT FERRIES (CARD)",
+      "lines": [
+        ["6500", "D", "35.71"],
+        ["2050", "C", "35.71"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-07",
+      "party": "PLOVER-THREAD",
+      "on": { "PL-934": "130.91" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-07",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "60.75"],
+        ["1010", "C", "60.75"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-07",
+      "memo": "SANDPIPER STAMPS (CARD)",
+      "lines": [
+        ["6800", "D", "5.52"],
+        ["2050", "C", "5.52"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1025",
+      "party": "WICK-HARBOUR-CLUB",
+      "date": "2026-08-08",
+      "lines": [
+        {
+          "what": "Tent hire H-49",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "399.50"
+        }
+      ],
+      "hire": "H-49"
+    },
+    {
+      "do": "invoice",
+      "key": "L-1033",
+      "party": "DUNNOCK-MARINE",
+      "date": "2026-08-08",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "906.50"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "SK-835",
+      "party": "SKERRY-CANVAS",
+      "date": "2026-08-08",
+      "lines": [
+        {
+          "what": "Canvas by the roll",
+          "account": "5000",
+          "code": "BOTH",
+          "amount": "1271.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-08",
+      "memo": "DEPOSIT H-49 WICK HARBOUR CLUB",
+      "lines": [
+        ["1010", "D", "300.00"],
+        ["2300", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-08",
+      "memo": "LOOM INTERNET DIRECT DEBIT",
+      "lines": [
+        ["6400", "D", "79.00"],
+        ["1010", "C", "79.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-08",
+      "memo": "SPINDLE BOOKING SOFTWARE",
+      "lines": [
+        ["6800", "D", "45.00"],
+        ["1010", "C", "45.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-08",
+      "memo": "CORRIE WATER DIRECT DEBIT",
+      "lines": [
+        ["6300", "D", "36.50"],
+        ["1010", "C", "36.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-08",
+      "memo": "BEACON ALARM DIRECT DEBIT",
+      "lines": [
+        ["6700", "D", "29.00"],
+        ["1010", "C", "29.00"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-09",
+      "party": "WICK-HARBOUR-CLUB",
+      "on": { "L-1016": "330.19" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-09",
+      "party": "QUILLON-GARAGE",
+      "on": { "L-1021": "1363.69" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-10",
+      "party": "MOSS-END-CAMP",
+      "on": { "L-1019": "355.10" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-10",
+      "party": "YARROW-HOTEL",
+      "on": { "L-1023": "414.46" }
+    },
+    {
+      "do": "bill",
+      "key": "PL-942",
+      "party": "PLOVER-THREAD",
+      "date": "2026-08-11",
+      "lines": [
+        {
+          "what": "Thread and tape",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "62.00"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1029",
+      "party": "EBB-AND-DAUGHTERS",
+      "date": "2026-08-12",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "497.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "NO-1387",
+      "party": "NORTHFEN-POWER",
+      "date": "2026-08-12",
+      "lines": [
+        {
+          "what": "Power, August",
+          "account": "6300",
+          "code": "LEVY",
+          "amount": "403.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-12",
+      "memo": "DEPOSIT BACK H-49 WICK HARBOUR CLUB",
+      "lines": [
+        ["2300", "D", "300.00"],
+        ["1010", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-12",
+      "party": "SKERRY-CANVAS",
+      "on": { "SK-835": "1398.10" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-12",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "575.42"],
+        ["4200", "C", "575.42"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-12",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "PA-1837",
+      "party": "PAPERWICK-SUPPLIES",
+      "date": "2026-08-13",
+      "lines": [
+        {
+          "what": "Paper and ink",
+          "account": "6800",
+          "code": "LEVY",
+          "amount": "121.50"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-13",
+      "party": "DUNNOCK-MARINE",
+      "on": { "L-1033": "960.89" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-13",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "50.17"],
+        ["1010", "C", "50.17"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "LA-1957",
+      "party": "LARCH-WASTE",
+      "date": "2026-08-14",
+      "lines": [
+        {
+          "what": "Waste bin",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "64.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-14",
+      "party": "COPSE-THEATRE",
+      "on": { "L-1015": "1842.28" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-14",
+      "party": "LAPWING-WEDDINGS",
+      "on": { "L-1018": "1470.22" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-14",
+      "memo": "GULL STATIONERS (CARD)",
+      "lines": [
+        ["6800", "D", "41.66"],
+        ["2050", "C", "41.66"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-14",
+      "memo": "SLIPWAY PARKING (CARD)",
+      "lines": [
+        ["6500", "D", "3.09"],
+        ["2050", "C", "3.09"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-15",
+      "party": "TERN-STREET-SCHOOL",
+      "on": { "L-1014": "1701.30" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-15",
+      "memo": "VAN LOAN SALTMARSH LENDING",
+      "lines": [
+        ["6900", "D", "114.79"],
+        ["2500", "D", "525.21"],
+        ["1010", "C", "640.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-15",
+      "memo": "BOLLARD PAINTS (CARD)",
+      "lines": [
+        ["6700", "D", "68.75"],
+        ["2050", "C", "68.75"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "AL-1168",
+      "party": "ALDER-RIGGERS",
+      "date": "2026-08-16",
+      "lines": [
+        {
+          "what": "Rigging work",
+          "account": "5100",
+          "code": "LEVY",
+          "amount": "768.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-16",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "51.71"],
+        ["1010", "C", "51.71"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-17",
+      "party": "WICK-HARBOUR-CLUB",
+      "on": { "L-1025": "423.47" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-17",
+      "party": "PAPERWICK-SUPPLIES",
+      "on": { "PA-1837": "128.79" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-18",
+      "party": "EBB-AND-DAUGHTERS",
+      "on": { "L-1020": "823.62" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-18",
+      "party": "DUNNOCK-MARINE",
+      "on": { "L-1024": "866.55" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-18",
+      "party": "FATHOM-ROPE",
+      "on": { "FA-704": "269.77" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-18",
+      "memo": "PAYMENT TO CARD",
+      "lines": [
+        ["2050", "D", "298.67"],
+        ["1010", "C", "298.67"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-18",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "18.07"],
+        ["1010", "C", "18.07"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-18",
+      "memo": "WIGEON FUELS NORTH (CARD)",
+      "lines": [
+        ["6500", "D", "70.38"],
+        ["2050", "C", "70.38"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1034",
+      "party": "HALE-AND-PIKE",
+      "date": "2026-08-19",
+      "lines": [
+        {
+          "what": "Tent hire H-52",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "251.00"
+        }
+      ],
+      "hire": "H-52"
+    },
+    {
+      "do": "receive",
+      "date": "2026-08-19",
+      "party": "EBB-AND-DAUGHTERS",
+      "on": { "L-1029": "526.82" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-19",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "660.41"],
+        ["4200", "C", "660.41"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-19",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1032",
+      "party": "YARROW-HOTEL",
+      "date": "2026-08-20",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1336.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-20",
+      "memo": "QUAY LEVY OFFICE RETURN",
+      "lines": [
+        ["2200", "D", "635.76"],
+        ["1300", "C", "172.59"],
+        ["1010", "C", "463.17"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-20",
+      "party": "ALDER-RIGGERS",
+      "on": { "AL-1168": "814.61" }
+    },
+    {
+      "do": "invoice",
+      "key": "L-1036",
+      "party": "SALLOW-FARM",
+      "date": "2026-08-21",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1787.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "HO-1618",
+      "party": "HOBBIN-VAN-REPAIRS",
+      "date": "2026-08-22",
+      "lines": [
+        {
+          "what": "Van repair",
+          "account": "6500",
+          "code": "LEVY",
+          "amount": "91.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-22",
+      "memo": "TO SAVINGS",
+      "lines": [
+        ["1020", "D", "500.00"],
+        ["1010", "C", "500.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1026",
+      "party": "RUDDLE-BAKERY",
+      "date": "2026-08-23",
+      "lines": [
+        {
+          "what": "New boat cover",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "616.00"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1035",
+      "party": "ORRIN-GREB",
+      "date": "2026-08-23",
+      "lines": [
+        {
+          "what": "New boat cover",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1652.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "CI-1725",
+      "party": "CINDER-TOOLS",
+      "date": "2026-08-23",
+      "lines": [
+        {
+          "what": "Hand tools",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "134.00"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1027",
+      "party": "LAPWING-WEDDINGS",
+      "date": "2026-08-24",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1147.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-24",
+      "memo": "PENNANT WEB HOSTING (CARD)",
+      "lines": [
+        ["6800", "D", "21.00"],
+        ["2050", "C", "21.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1031",
+      "party": "FENNIMORE-FAIR",
+      "date": "2026-08-25",
+      "lines": [
+        {
+          "what": "Tent hire H-51",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "240.50"
+        }
+      ],
+      "hire": "H-51"
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-25",
+      "memo": "SLIPWAY PARKING (CARD)",
+      "lines": [
+        ["6500", "D", "3.63"],
+        ["2050", "C", "3.63"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-08-26",
+      "party": "HOBBIN-VAN-REPAIRS",
+      "on": { "HO-1618": "96.99" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-26",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "503.77"],
+        ["4200", "C", "503.77"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-26",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-26",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "78.12"],
+        ["1010", "C", "78.12"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-26",
+      "memo": "NEEDLE AND AWL (CARD)",
+      "lines": [
+        ["6700", "D", "28.08"],
+        ["2050", "C", "28.08"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-26",
+      "memo": "TEAL PRINT AND COPY (CARD)",
+      "lines": [
+        ["6800", "D", "36.18"],
+        ["2050", "C", "36.18"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-28",
+      "memo": "MONTHLY ACCOUNT FEE",
+      "lines": [
+        ["6100", "D", "18.00"],
+        ["1010", "C", "18.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-28",
+      "memo": "TRANSFER FEES 1.50 EACH",
+      "lines": [
+        ["6100", "D", "12.00"],
+        ["1010", "C", "12.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-28",
+      "memo": "INTEREST",
+      "lines": [
+        ["1010", "D", "3.99"],
+        ["4900", "C", "3.99"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-31",
+      "memo": "Insurance, one month of twelve",
+      "lines": [
+        ["6600", "D", "150.00"],
+        ["1400", "C", "150.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-31",
+      "memo": "Insurance, one month of twelve",
+      "lines": [
+        ["6600", "D", "150.00"],
+        ["1400", "C", "150.00"]
+      ],
+      "mistake": "booked-twice",
+      "key": "TWICE"
+    },
+    {
+      "do": "journal",
+      "date": "2026-08-31",
+      "memo": "Cloth and rope counted: 4541.50",
+      "lines": [
+        ["1200", "D", "298.00"],
+        ["5000", "C", "298.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-01",
+      "memo": "RENT NET LOFT PROPERTIES",
+      "lines": [
+        ["6000", "D", "1850.00"],
+        ["1010", "C", "1850.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-01",
+      "memo": "BOLLARD PAINTS (CARD)",
+      "lines": [
+        ["6700", "D", "66.59"],
+        ["2050", "C", "66.59"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1040",
+      "party": "FENNIMORE-FAIR",
+      "date": "2026-09-02",
+      "lines": [
+        {
+          "what": "Tent hire H-54",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "408.50"
+        }
+      ],
+      "hire": "H-54"
+    },
+    {
+      "do": "invoice",
+      "key": "L-1048",
+      "party": "WICK-HARBOUR-CLUB",
+      "date": "2026-09-02",
+      "lines": [
+        {
+          "what": "Shade sail",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1128.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "CI-1731",
+      "party": "CINDER-TOOLS",
+      "date": "2026-09-02",
+      "lines": [
+        {
+          "what": "Hand tools",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "211.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-02",
+      "memo": "GULL STATIONERS (CARD)",
+      "lines": [
+        ["6800", "D", "37.65"],
+        ["2050", "C", "37.65"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-03",
+      "party": "FENNIMORE-FAIR",
+      "on": { "L-1031": "254.93" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-03",
+      "memo": "KETTLE CAFE (CARD)",
+      "lines": [
+        ["6800", "D", "9.21"],
+        ["2050", "C", "9.21"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-04",
+      "memo": "NEEDLE AND AWL (CARD)",
+      "lines": [
+        ["6700", "D", "28.53"],
+        ["2050", "C", "28.53"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1037",
+      "party": "MOSS-END-CAMP",
+      "date": "2026-09-05",
+      "lines": [
+        {
+          "what": "Tent hire H-53",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "311.00"
+        }
+      ],
+      "hire": "H-53"
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-05",
+      "memo": "DEPOSIT H-53 MOSS END CAMP",
+      "lines": [
+        ["1010", "D", "300.00"],
+        ["2300", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-05",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "485.85"],
+        ["4200", "C", "485.85"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-05",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "PL-947",
+      "party": "PLOVER-THREAD",
+      "date": "2026-09-06",
+      "lines": [
+        {
+          "what": "Thread and tape",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "90.00"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-06",
+      "party": "CINDER-TOOLS",
+      "on": { "CI-1725": "142.04" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-06",
+      "party": "CINDER-TOOLS",
+      "on": { "CI-1731": "223.66" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-06",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "64.28"],
+        ["1010", "C", "64.28"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-06",
+      "memo": "CORMORANT FERRIES (CARD)",
+      "lines": [
+        ["6500", "D", "51.63"],
+        ["2050", "C", "51.63"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1044",
+      "party": "ORRIN-GREB",
+      "date": "2026-09-07",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1694.50"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "SK-840",
+      "party": "SKERRY-CANVAS",
+      "date": "2026-09-07",
+      "lines": [
+        {
+          "what": "Canvas by the roll",
+          "account": "5000",
+          "code": "BOTH",
+          "amount": "1101.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-07",
+      "party": "RUDDLE-BAKERY",
+      "on": { "L-1026": "652.96" }
+    },
+    {
+      "do": "invoice",
+      "key": "L-1038",
+      "party": "EBB-AND-DAUGHTERS",
+      "date": "2026-09-08",
+      "lines": [
+        {
+          "what": "Shade sail",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1810.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "NO-1393",
+      "party": "NORTHFEN-POWER",
+      "date": "2026-09-08",
+      "lines": [
+        {
+          "what": "Power, September",
+          "account": "6300",
+          "code": "LEVY",
+          "amount": "421.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "LA-1961",
+      "party": "LARCH-WASTE",
+      "date": "2026-09-08",
+      "lines": [
+        {
+          "what": "Waste bin",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "64.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-08",
+      "party": "LAPWING-WEDDINGS",
+      "on": { "L-1027": "1216.35" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-08",
+      "memo": "LOOM INTERNET DIRECT DEBIT",
+      "lines": [
+        ["6400", "D", "79.00"],
+        ["1010", "C", "79.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-08",
+      "memo": "SPINDLE BOOKING SOFTWARE",
+      "lines": [
+        ["6800", "D", "45.00"],
+        ["1010", "C", "45.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-08",
+      "memo": "CORRIE WATER DIRECT DEBIT",
+      "lines": [
+        ["6300", "D", "36.50"],
+        ["1010", "C", "36.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-08",
+      "memo": "BEACON ALARM DIRECT DEBIT",
+      "lines": [
+        ["6700", "D", "29.00"],
+        ["1010", "C", "29.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1042",
+      "party": "DUNNOCK-MARINE",
+      "date": "2026-09-09",
+      "lines": [
+        {
+          "what": "New boat cover",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1288.50"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1046",
+      "party": "TERN-STREET-SCHOOL",
+      "date": "2026-09-09",
+      "lines": [
+        {
+          "what": "Tent hire H-56",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "424.00"
+        }
+      ],
+      "hire": "H-56"
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-09",
+      "party": "HALE-AND-PIKE",
+      "on": { "L-1034": "266.06" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-09",
+      "memo": "DEPOSIT BACK H-53 MOSS END CAMP",
+      "lines": [
+        ["2300", "D", "300.00"],
+        ["1010", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-09",
+      "memo": "PENNANT WEB HOSTING (CARD)",
+      "lines": [
+        ["6800", "D", "21.00"],
+        ["2050", "C", "21.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1043",
+      "party": "HALE-AND-PIKE",
+      "date": "2026-09-10",
+      "lines": [
+        {
+          "what": "Tent hire H-55",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "278.50"
+        }
+      ],
+      "hire": "H-55"
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-10",
+      "party": "PLOVER-THREAD",
+      "on": { "PL-942": "65.72" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-10",
+      "memo": "WIGEON FUELS NORTH (CARD)",
+      "lines": [
+        ["6500", "D", "89.57"],
+        ["2050", "C", "89.57"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1045",
+      "party": "SALLOW-FARM",
+      "date": "2026-09-11",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "422.50"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-11",
+      "party": "QUILLON-GARAGE",
+      "on": { "L-1030": "1300.09" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-11",
+      "party": "FATHOM-ROPE",
+      "on": { "FA-709": "313.76" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-11",
+      "party": "MOSS-END-CAMP",
+      "on": { "L-1037": "329.66" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-11",
+      "party": "SKERRY-CANVAS",
+      "on": { "SK-840": "1211.10" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-12",
+      "party": "LARCH-WASTE",
+      "on": { "LA-1957": "67.84" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-12",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "423.43"],
+        ["4200", "C", "423.43"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-12",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1039",
+      "party": "QUILLON-GARAGE",
+      "date": "2026-09-13",
+      "lines": [
+        {
+          "what": "New boat cover",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "471.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-13",
+      "party": "ORRIN-GREB",
+      "on": { "L-1035": "1751.12" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-14",
+      "party": "SALLOW-FARM",
+      "on": { "L-1036": "1894.22" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-14",
+      "party": "HALE-AND-PIKE",
+      "on": { "L-1043": "295.21" }
+    },
+    {
+      "do": "bill",
+      "key": "GA-1047",
+      "party": "GARNET-EYELETS",
+      "date": "2026-09-15",
+      "lines": [
+        {
+          "what": "Eyelets and hooks",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "55.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-15",
+      "party": "YARROW-HOTEL",
+      "on": { "L-1032": "1416.69" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-15",
+      "party": "QUILLON-GARAGE",
+      "on": { "L-1039": "499.26" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-15",
+      "party": "SALLOW-FARM",
+      "on": { "L-1045": "447.85" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-15",
+      "memo": "VAN LOAN SALTMARSH LENDING",
+      "lines": [
+        ["6900", "D", "112.16"],
+        ["2500", "D", "527.84"],
+        ["1010", "C", "640.00"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-09-17",
+      "party": "MOSS-END-CAMP",
+      "on": { "L-1028": "254.93" }
+    },
+    {
+      "do": "bill",
+      "key": "TE-1500",
+      "party": "TEASEL-TELEPHONE",
+      "date": "2026-09-18",
+      "lines": [
+        {
+          "what": "Phone lines",
+          "account": "6400",
+          "code": "LEVY",
+          "amount": "88.00"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-18",
+      "party": "NORTHFEN-POWER",
+      "on": { "NO-1387": "427.18" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-18",
+      "memo": "PAYMENT TO CARD",
+      "lines": [
+        ["2050", "D", "314.00"],
+        ["1010", "C", "314.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "FA-715",
+      "party": "FATHOM-ROPE",
+      "date": "2026-09-19",
+      "lines": [
+        {
+          "what": "Rope",
+          "account": "6400",
+          "code": "LEVY",
+          "amount": "171.50"
+        }
+      ],
+      "mistake": "wrong-account"
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-19",
+      "party": "GARNET-EYELETS",
+      "on": { "GA-1047": "58.30" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-19",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "655.68"],
+        ["4200", "C", "655.68"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-19",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "HO-1624",
+      "party": "HOBBIN-VAN-REPAIRS",
+      "date": "2026-09-20",
+      "lines": [
+        {
+          "what": "Van repair",
+          "account": "6500",
+          "code": "LEVY",
+          "amount": "71.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-20",
+      "memo": "QUAY LEVY OFFICE RETURN",
+      "lines": [
+        ["2200", "D", "618.03"],
+        ["1300", "C", "197.97"],
+        ["1010", "C", "420.06"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-20",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "36.97"],
+        ["1010", "C", "36.97"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1047",
+      "party": "COPSE-THEATRE",
+      "date": "2026-09-21",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1327.50"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1041",
+      "party": "YARROW-HOTEL",
+      "date": "2026-09-22",
+      "lines": [
+        {
+          "what": "Shade sail",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1565.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "AL-1172",
+      "party": "ALDER-RIGGERS",
+      "date": "2026-09-22",
+      "lines": [
+        {
+          "what": "Rigging work",
+          "account": "5100",
+          "code": "LEVY",
+          "amount": "388.50"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-22",
+      "party": "TEASEL-TELEPHONE",
+      "on": { "TE-1500": "93.28" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-22",
+      "memo": "TO SAVINGS",
+      "lines": [
+        ["1020", "D", "500.00"],
+        ["1010", "C", "500.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-23",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "8.53"],
+        ["1010", "C", "8.53"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-23",
+      "memo": "SLIPWAY PARKING (CARD)",
+      "lines": [
+        ["6500", "D", "12.18"],
+        ["2050", "C", "12.18"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-23",
+      "memo": "QUIRE AND LEDGER (CARD)",
+      "lines": [
+        ["6800", "D", "35.37"],
+        ["2050", "C", "35.37"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-24",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "81.33"],
+        ["1010", "C", "81.33"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-24",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "70.15"],
+        ["1010", "C", "70.15"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-25",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "10.73"],
+        ["1010", "C", "10.73"]
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-09-26",
+      "party": "ALDER-RIGGERS",
+      "on": { "AL-1172": "411.81" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-26",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "457.85"],
+        ["4200", "C", "457.85"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-26",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-27",
+      "memo": "BOLLARD PAINTS (CARD)",
+      "lines": [
+        ["6700", "D", "37.88"],
+        ["2050", "C", "37.88"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-28",
+      "memo": "MONTHLY ACCOUNT FEE",
+      "lines": [
+        ["6100", "D", "18.00"],
+        ["1010", "C", "18.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-28",
+      "memo": "TRANSFER FEES 1.50 EACH",
+      "lines": [
+        ["6100", "D", "13.50"],
+        ["1010", "C", "13.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-28",
+      "memo": "INTEREST",
+      "lines": [
+        ["1010", "D", "5.23"],
+        ["4900", "C", "5.23"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-30",
+      "memo": "Insurance, one month of twelve",
+      "lines": [
+        ["6600", "D", "150.00"],
+        ["1400", "C", "150.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-09-30",
+      "memo": "Cloth and rope counted: 4009.50",
+      "lines": [
+        ["5000", "D", "532.00"],
+        ["1200", "C", "532.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-01",
+      "memo": "RENT NET LOFT PROPERTIES",
+      "lines": [
+        ["6000", "D", "1850.00"],
+        ["1010", "C", "1850.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1060",
+      "party": "MOSS-END-CAMP",
+      "date": "2026-10-03",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "579.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "FA-723",
+      "party": "FATHOM-ROPE",
+      "date": "2026-10-03",
+      "lines": [
+        {
+          "what": "Rope",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "227.50"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1054",
+      "party": "SALLOW-FARM",
+      "date": "2026-10-04",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1409.00"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-10-04",
+      "party": "NORTHFEN-POWER",
+      "on": { "NO-1393": "446.26" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-04",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "67.88"],
+        ["1010", "C", "67.88"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-05",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "669.37"],
+        ["4200", "C", "669.37"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-05",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-06",
+      "memo": "PENNANT WEB HOSTING (CARD)",
+      "lines": [
+        ["6800", "D", "21.00"],
+        ["2050", "C", "21.00"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1051",
+      "party": "DUNNOCK-MARINE",
+      "date": "2026-10-07",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1462.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "AL-1173",
+      "party": "ALDER-RIGGERS",
+      "date": "2026-10-07",
+      "lines": [
+        {
+          "what": "Rigging work",
+          "account": "5100",
+          "code": "LEVY",
+          "amount": "738.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "PA-1841",
+      "party": "PAPERWICK-SUPPLIES",
+      "date": "2026-10-07",
+      "lines": [
+        {
+          "what": "Paper and ink",
+          "account": "6800",
+          "code": "LEVY",
+          "amount": "112.00"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-10-07",
+      "party": "LARCH-WASTE",
+      "on": { "LA-1961": "67.84" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-08",
+      "party": "FENNIMORE-FAIR",
+      "on": { "L-1040": "433.01" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-08",
+      "party": "DUNNOCK-MARINE",
+      "on": { "L-1042": "1365.81" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-08",
+      "party": "WICK-HARBOUR-CLUB",
+      "on": { "L-1048": "1195.68" }
+    },
+    {
+      "do": "pay",
+      "date": "2026-10-08",
+      "party": "PLOVER-THREAD",
+      "on": { "PL-947": "95.40" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-08",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "60.69"],
+        ["1010", "C", "60.69"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-08",
+      "memo": "LOOM INTERNET DIRECT DEBIT",
+      "lines": [
+        ["6400", "D", "79.00"],
+        ["1010", "C", "79.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-08",
+      "memo": "SPINDLE BOOKING SOFTWARE",
+      "lines": [
+        ["6800", "D", "45.00"],
+        ["1010", "C", "45.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-08",
+      "memo": "CORRIE WATER DIRECT DEBIT",
+      "lines": [
+        ["6300", "D", "36.50"],
+        ["1010", "C", "36.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-08",
+      "memo": "BEACON ALARM DIRECT DEBIT",
+      "lines": [
+        ["6700", "D", "29.00"],
+        ["1010", "C", "29.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-08",
+      "memo": "BOLLARD PAINTS (CARD)",
+      "lines": [
+        ["6700", "D", "69.94"],
+        ["2050", "C", "69.94"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1055",
+      "party": "TERN-STREET-SCHOOL",
+      "date": "2026-10-09",
+      "lines": [
+        {
+          "what": "Tent hire H-59",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "371.50"
+        }
+      ],
+      "hire": "H-59"
+    },
+    {
+      "do": "bill",
+      "key": "PL-954",
+      "party": "PLOVER-THREAD",
+      "date": "2026-10-09",
+      "lines": [
+        {
+          "what": "Thread and tape",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "79.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-09",
+      "party": "EBB-AND-DAUGHTERS",
+      "on": { "L-1038": "1918.60" }
+    },
+    {
+      "do": "bill",
+      "key": "BR-1270",
+      "party": "BRAMBLE-WELDING",
+      "date": "2026-10-10",
+      "lines": [
+        {
+          "what": "Welded frames",
+          "account": "5100",
+          "code": "LEVY",
+          "amount": "272.00"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-10-10",
+      "party": "HOBBIN-VAN-REPAIRS",
+      "on": { "HO-1624": "75.79" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-10",
+      "memo": "KETTLE CAFE (CARD)",
+      "lines": [
+        ["6800", "D", "18.22"],
+        ["2050", "C", "18.22"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1057",
+      "party": "WICK-HARBOUR-CLUB",
+      "date": "2026-10-11",
+      "lines": [
+        {
+          "what": "Shade sail",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1328.00"
+        }
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "TE-1504",
+      "party": "TEASEL-TELEPHONE",
+      "date": "2026-10-11",
+      "lines": [
+        {
+          "what": "Phone lines",
+          "account": "6400",
+          "code": "LEVY",
+          "amount": "88.00"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-11",
+      "memo": "SLIPWAY PARKING (CARD)",
+      "lines": [
+        ["6500", "D", "10.45"],
+        ["2050", "C", "10.45"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1059",
+      "party": "LAPWING-WEDDINGS",
+      "date": "2026-10-12",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "941.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-12",
+      "party": "COPSE-THEATRE",
+      "on": { "L-1047": "1407.15" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-12",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "516.06"],
+        ["4200", "C", "516.06"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-12",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-13",
+      "party": "ORRIN-GREB",
+      "on": { "L-1044": "1796.17" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-13",
+      "memo": "GULL STATIONERS (CARD)",
+      "lines": [
+        ["6800", "D", "11.65"],
+        ["2050", "C", "11.65"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1050",
+      "party": "YARROW-HOTEL",
+      "date": "2026-10-14",
+      "lines": [
+        {
+          "what": "Tarpaulin cut and hemmed",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "1083.50"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1052",
+      "party": "HALE-AND-PIKE",
+      "date": "2026-10-14",
+      "lines": [
+        {
+          "what": "Tent hire H-58",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "410.50"
+        }
+      ],
+      "hire": "H-58"
+    },
+    {
+      "do": "invoice",
+      "key": "L-1053",
+      "party": "ORRIN-GREB",
+      "date": "2026-10-14",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "280.00"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1056",
+      "party": "COPSE-THEATRE",
+      "date": "2026-10-14",
+      "lines": [
+        {
+          "what": "Awning mended",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "542.50"
+        }
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1058",
+      "party": "RUDDLE-BAKERY",
+      "date": "2026-10-15",
+      "lines": [
+        {
+          "what": "Tent hire H-60",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "495.50"
+        }
+      ],
+      "hire": "H-60"
+    },
+    {
+      "do": "bill",
+      "key": "SK-848",
+      "party": "SKERRY-CANVAS",
+      "date": "2026-10-15",
+      "lines": [
+        {
+          "what": "Canvas by the roll",
+          "account": "5000",
+          "code": "BOTH",
+          "amount": "908.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-15",
+      "memo": "VAN LOAN SALTMARSH LENDING",
+      "lines": [
+        ["6900", "D", "109.52"],
+        ["2500", "D", "530.48"],
+        ["1010", "C", "640.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-15",
+      "memo": "WIGEON FUELS NORTH (CARD)",
+      "lines": [
+        ["6500", "D", "72.58"],
+        ["2050", "C", "72.58"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "LA-1969",
+      "party": "LARCH-WASTE",
+      "date": "2026-10-16",
+      "lines": [
+        {
+          "what": "Waste bin",
+          "account": "6700",
+          "code": "LEVY",
+          "amount": "64.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-16",
+      "party": "YARROW-HOTEL",
+      "on": { "L-1041": "1658.90" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-17",
+      "memo": "BLOTTER AND SON (CARD)",
+      "lines": [
+        ["6800", "D", "9.96"],
+        ["2050", "C", "9.96"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1049",
+      "party": "FENNIMORE-FAIR",
+      "date": "2026-10-18",
+      "lines": [
+        {
+          "what": "Tent hire H-57",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "194.00"
+        }
+      ],
+      "hire": "H-57"
+    },
+    {
+      "do": "bill",
+      "key": "GA-1048",
+      "party": "GARNET-EYELETS",
+      "date": "2026-10-18",
+      "lines": [
+        {
+          "what": "Eyelets and hooks",
+          "account": "5000",
+          "code": "LEVY",
+          "amount": "175.00"
+        }
+      ]
+    },
+    {
+      "do": "pay",
+      "date": "2026-10-18",
+      "party": "FATHOM-ROPE",
+      "on": { "FA-715": "181.79" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-18",
+      "memo": "PAYMENT TO CARD",
+      "lines": [
+        ["2050", "D", "389.61"],
+        ["1010", "C", "389.61"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-18",
+      "memo": "DEPOSIT H-57 FENNIMORE FAIR",
+      "lines": [
+        ["1010", "D", "300.00"],
+        ["2300", "C", "300.00"]
+      ]
+    },
+    {
+      "do": "bill",
+      "key": "NO-1401",
+      "party": "NORTHFEN-POWER",
+      "date": "2026-10-19",
+      "lines": [
+        {
+          "what": "Power, October",
+          "account": "6300",
+          "code": "LEVY",
+          "amount": "418.00"
+        }
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-19",
+      "party": "TERN-STREET-SCHOOL",
+      "on": { "L-1046": "449.44" }
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-19",
+      "party": "YARROW-HOTEL",
+      "on": { "L-1050": "1148.51" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-19",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "561.66"],
+        ["4200", "C", "561.66"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-19",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-19",
+      "memo": "WIGEON FUELS SLIPWAY",
+      "lines": [
+        ["6500", "D", "77.90"],
+        ["1010", "C", "77.90"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-19",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "12.87"],
+        ["1010", "C", "12.87"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-19",
+      "memo": "BOLLARD PAINTS (CARD)",
+      "lines": [
+        ["6700", "D", "52.76"],
+        ["2050", "C", "52.76"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-20",
+      "memo": "QUAY LEVY OFFICE RETURN",
+      "lines": [
+        ["2200", "D", "667.74"],
+        ["1300", "C", "159.69"],
+        ["1010", "C", "508.05"]
+      ]
+    },
+    {
+      "do": "receive",
+      "date": "2026-10-20",
+      "party": "FENNIMORE-FAIR",
+      "on": { "L-1049": "205.64" }
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-22",
+      "memo": "TALLOW HARDWARE",
+      "lines": [
+        ["6700", "D", "29.12"],
+        ["1010", "C", "29.12"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-22",
+      "memo": "TO SAVINGS",
+      "lines": [
+        ["1020", "D", "500.00"],
+        ["1010", "C", "500.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-23",
+      "memo": "PARCEL POST QUAYSIDE",
+      "lines": [
+        ["6800", "D", "11.41"],
+        ["1010", "C", "11.41"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-23",
+      "memo": "NEEDLE AND AWL (CARD)",
+      "lines": [
+        ["6700", "D", "51.26"],
+        ["2050", "C", "51.26"]
+      ]
+    },
+    {
+      "do": "invoice",
+      "key": "L-1061",
+      "party": "EBB-AND-DAUGHTERS",
+      "date": "2026-10-25",
+      "lines": [
+        {
+          "what": "Tent hire H-61",
+          "account": "4100",
+          "code": "LEVY",
+          "amount": "243.00"
+        }
+      ],
+      "hire": "H-61"
+    },
+    {
+      "do": "invoice",
+      "key": "L-1062",
+      "party": "QUILLON-GARAGE",
+      "date": "2026-10-25",
+      "lines": [
+        {
+          "what": "Sail patched",
+          "account": "4000",
+          "code": "LEVY",
+          "amount": "304.50"
+        }
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-26",
+      "memo": "COUNTER TAKINGS",
+      "lines": [
+        ["1010", "D", "651.31"],
+        ["4200", "C", "651.31"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-26",
+      "memo": "WAGES OSK 610.00, BRIN 580.00, TOVE 540.00, ILA 395.00",
+      "lines": [
+        ["6200", "D", "2125.00"],
+        ["1010", "C", "2125.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-26",
+      "memo": "CORMORANT FERRIES (CARD)",
+      "lines": [
+        ["6500", "D", "44.53"],
+        ["2050", "C", "44.53"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-28",
+      "memo": "MONTHLY ACCOUNT FEE",
+      "lines": [
+        ["6100", "D", "18.00"],
+        ["1010", "C", "18.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-28",
+      "memo": "TRANSFER FEES 1.50 EACH",
+      "lines": [
+        ["6100", "D", "13.50"],
+        ["1010", "C", "13.50"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-28",
+      "memo": "INTEREST",
+      "lines": [
+        ["1010", "D", "6.05"],
+        ["4900", "C", "6.05"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-31",
+      "memo": "Insurance, one month of twelve",
+      "lines": [
+        ["6600", "D", "150.00"],
+        ["1400", "C", "150.00"]
+      ]
+    },
+    {
+      "do": "journal",
+      "date": "2026-10-31",
+      "memo": "Cloth and rope counted: 4357.50",
+      "lines": [
+        ["1200", "D", "348.00"],
+        ["5000", "C", "348.00"]
+      ]
+    }
+  ]
+}

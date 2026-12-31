@@ -166,7 +166,7 @@
     {
       "name": "rt-marks-without-their-right",
       "claim": "The database tells which record a posted line is marked with only to who may read its list. The mutant tells everybody who may read the statements.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "WHERE north_star_internal.ledger_may(company, k#>>'{read,permissionId}', k#>>'{read,resourceId}');",
       "replacement": "WHERE true;",
       "test": {

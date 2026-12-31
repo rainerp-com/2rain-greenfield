@@ -14,12 +14,15 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
+import { startedForPerson, type MailOfRun } from './workflow-person-run.js';
 import type { Pool, PoolClient } from 'pg';
 
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/retired-order-bindings.js';
 import {
   CanonicalIdSchema,
   ClockTriggerSchema,
+  FileTriggerSchema,
+  MailTriggerSchema,
   ConditionOnRecordTriggerSchema,
   ScheduledOnFieldTriggerSchema,
   type WorkflowTrigger,
@@ -69,7 +72,10 @@ export const WORKFLOW_ENGINE_BUILD = 'quickjs-emscripten@0.32.0';
 export const WORKFLOW_HOST_VERSION = 'northstar.workflow-host/v1';
 export { WORKFLOW_SDK_VERSION } from './workflow-sdk-version.js';
 
-type EffectCall = Extract<WorkflowCall, { kind: 'query' | 'operation' }>;
+type EffectCall = Extract<
+  WorkflowCall,
+  { kind: 'query' | 'operation' | 'readPaper' }
+>;
 type FlowWorkflowCall = Extract<
   WorkflowCall,
   { kind: 'propose' | 'withdraw' | 'waitFor' }
@@ -90,6 +96,8 @@ const PASS_MS = 10_000;
 export const MOST_TRIES = 10;
 /** Whose clock began a run may not do any more what it needs. */
 export const CLOCK_NO_RIGHT = 'clock-person-no-right';
+/** WAIT-DAY-1: it waits for a day, and nobody can say which day it is there. */
+export const NO_CALENDAR = 'WAITS_FOR_DAY_NO_CALENDAR';
 const LONGEST_PAUSE_S = 900;
 const TRY_FAILED = 'try-failed';
 /** Of the run `r`: the failed tries since its last step, or since a person let it
@@ -177,6 +185,11 @@ interface Run extends Omit<WorkflowRunPin, keyof TriggerScope> {
     readonly rearm: unknown;
   } | null;
   readonly definition_clock: { readonly each?: unknown } | null;
+  readonly definition_mail: { readonly where?: unknown } | null;
+  /** MAIL-2: read anew at every look, and never written down here. */
+  readonly mail: MailOfRun | null;
+  /** BILL-IN-1: why the file it began with is not to be had; null: no such run. */
+  readonly file: { readonly why?: string } | null;
   readonly retry_authorized: boolean;
   readonly workflow_id: string;
   readonly status:
@@ -421,7 +434,24 @@ export class PostgresWorkflowExecution {
     const scopedRun = run.trigger_scope && { ...run, ...run.trigger_scope };
     // START-1: asked before every step of a run by the clock, whatever it is.
     const personGone =
-      scopedRun?.kind === 'clock' && scopedRun.to_state !== null;
+      scopedRun !== null &&
+      startedForPerson(scopedRun) &&
+      scopedRun.to_state !== null;
+    // MAIL-2: so is the email it began with: its words may be taken away, its
+    // mailbox ended, or the right to read it lost.
+    const mailGone =
+      scopedRun?.kind === 'mail'
+        ? !run.mail
+          ? 'mail-gone'
+          : 'why' in run.mail
+            ? run.mail.why
+            : null
+        : // BILL-IN-1: so is the file it began with.
+          scopedRun?.kind === 'file'
+          ? run.file
+            ? (run.file.why ?? null)
+            : 'file-gone'
+          : null;
     const pending = run.retry_authorized ? pendingDispatch(run, journal) : null;
     const recovered = pending && (await this.#readReceipt(pending));
     const attempts: string[] = [];
@@ -431,6 +461,7 @@ export class PostgresWorkflowExecution {
       recovered ||
       !scopedRun ||
       personGone ||
+      mailGone !== null ||
       !matchesPin(run, snapshot.pointer)
         ? null
         : await this.#replay(scopedRun, journal, attempts);
@@ -471,6 +502,10 @@ export class PostgresWorkflowExecution {
         }
         if (personGone) {
           await setStatus(client, current, 'SUSPENDED', CLOCK_NO_RIGHT);
+          return null;
+        }
+        if (mailGone !== null) {
+          await setStatus(client, current, 'SUSPENDED', mailGone);
           return null;
         }
         if (!decision) return null;
@@ -718,7 +753,11 @@ export class PostgresWorkflowExecution {
       }),
     );
     if (!met) {
-      await setStatus(client, run, 'WAITING', null);
+      // A day that nobody can name never comes. Where something else is waited
+      // for too, that still can: such a run waits on, and can be answered.
+      if (began.today === null && call.branches.every((one) => 'day' in one))
+        await setStatus(client, run, 'SUSPENDED', NO_CALENDAR);
+      else await setStatus(client, run, 'WAITING', null);
       return;
     }
     await answer(met);
@@ -757,7 +796,7 @@ export class PostgresWorkflowExecution {
         .dispatch(run, read, workflowEffectId(run.instance_id, cursor))
         .catch((error: unknown) => {
           // For a run by the clock a lost right is no "not yet": it stops.
-          if (error instanceof WorkflowEffectRefusal && run.kind !== 'clock')
+          if (error instanceof WorkflowEffectRefusal && !startedForPerson(run))
             return null;
           throw error;
         });
@@ -1083,63 +1122,80 @@ export class PostgresWorkflowExecution {
               recordId,
               legalEntityId: run.legal_entity_id,
             }
-          : run.record_type
-            ? run.kind === 'condition'
-              ? {
-                  type: 'conditionOnRecord',
-                  eventId: run.event_id,
-                  recordTypeId: run.record_type,
-                  recordId,
-                  edgeGeneration: String(run.edge_generation),
-                  revision: String(run.edge_revision),
-                  legalEntityId: run.legal_entity_id,
-                }
-              : run.kind === 'scheduled'
-                ? {
-                    type: 'scheduledOnField',
-                    eventId: run.event_id,
-                    recordTypeId: run.record_type,
-                    recordId,
-                    fieldId: run.field_id!,
-                    anchor: run.anchor!,
-                    dueAt: new Date(run.due_at!).toISOString(),
-                    legalEntityId: run.legal_entity_id,
-                  }
-                : run.kind === 'engineFact'
-                  ? {
-                      type: 'engineFactChanged',
-                      eventId: run.event_id,
-                      factId: run.fact_id!,
-                      recordTypeId: run.record_type,
-                      recordId,
-                      subjectId: run.subject_id!,
-                      fromValueId: run.from_state!,
-                      toValueId: run.to_state!,
-                      legalEntityId: run.legal_entity_id,
-                    }
-                  : run.kind === 'transitioned'
-                    ? {
-                        type: 'recordTransitioned',
-                        eventId: run.event_id,
-                        recordTypeId: run.record_type,
-                        recordId,
-                        fromStateId: run.from_state!,
-                        toStateId: run.to_state!,
-                        legalEntityId: run.legal_entity_id,
-                      }
-                    : {
-                        type: 'recordCreated',
-                        eventId: run.event_id,
-                        recordTypeId: run.record_type,
-                        recordId,
-                        legalEntityId: run.legal_entity_id,
-                      }
-            : {
-                type: 'goodsReceiptPosted',
+          : run.kind === 'mail'
+            ? {
+                ...(run.mail as Exclude<MailOfRun, { readonly why: string }>),
+                type: 'mail',
                 eventId: run.event_id,
                 legalEntityId: run.legal_entity_id,
-                receiptId: recordId,
-              };
+              }
+            : run.kind === 'file'
+              ? {
+                  type: 'file',
+                  eventId: run.event_id,
+                  recordTypeId: run.record_type!,
+                  recordId,
+                  fieldId: run.field_id!,
+                  handedInAt: new Date(run.due_at!).toISOString(),
+                  legalEntityId: run.legal_entity_id,
+                }
+              : run.record_type
+                ? run.kind === 'condition'
+                  ? {
+                      type: 'conditionOnRecord',
+                      eventId: run.event_id,
+                      recordTypeId: run.record_type,
+                      recordId,
+                      edgeGeneration: String(run.edge_generation),
+                      revision: String(run.edge_revision),
+                      legalEntityId: run.legal_entity_id,
+                    }
+                  : run.kind === 'scheduled'
+                    ? {
+                        type: 'scheduledOnField',
+                        eventId: run.event_id,
+                        recordTypeId: run.record_type,
+                        recordId,
+                        fieldId: run.field_id!,
+                        anchor: run.anchor!,
+                        dueAt: new Date(run.due_at!).toISOString(),
+                        legalEntityId: run.legal_entity_id,
+                      }
+                    : run.kind === 'engineFact'
+                      ? {
+                          type: 'engineFactChanged',
+                          eventId: run.event_id,
+                          factId: run.fact_id!,
+                          recordTypeId: run.record_type,
+                          recordId,
+                          subjectId: run.subject_id!,
+                          fromValueId: run.from_state!,
+                          toValueId: run.to_state!,
+                          legalEntityId: run.legal_entity_id,
+                        }
+                      : run.kind === 'transitioned'
+                        ? {
+                            type: 'recordTransitioned',
+                            eventId: run.event_id,
+                            recordTypeId: run.record_type,
+                            recordId,
+                            fromStateId: run.from_state!,
+                            toStateId: run.to_state!,
+                            legalEntityId: run.legal_entity_id,
+                          }
+                        : {
+                            type: 'recordCreated',
+                            eventId: run.event_id,
+                            recordTypeId: run.record_type,
+                            recordId,
+                            legalEntityId: run.legal_entity_id,
+                          }
+                : {
+                    type: 'goodsReceiptPosted',
+                    eventId: run.event_id,
+                    legalEntityId: run.legal_entity_id,
+                    receiptId: recordId,
+                  };
       const workflow = { executable: run.executable.toString(), sdk };
       const room = { company: run.tenant_id };
       const base = new InMemoryWorkflowRun(workflow, event, undefined, room);
@@ -1332,6 +1388,7 @@ function runTrigger(
     | 'definition_schedule'
     | 'definition_condition'
     | 'definition_clock'
+    | 'definition_mail'
   >,
 ): WorkflowTrigger {
   if (run.definition_clock)
@@ -1339,6 +1396,12 @@ function runTrigger(
       kind: 'clock',
       triggerVersion: 'v1',
       ...run.definition_clock,
+    });
+  if (run.definition_mail)
+    return MailTriggerSchema.parse({
+      kind: 'mail',
+      triggerVersion: 'v1',
+      ...run.definition_mail,
     });
   if (!run.definition_record_type) return 'goodsReceiptPosted';
   const recordTypeId = CanonicalIdSchema.parse(run.definition_record_type);
@@ -1349,6 +1412,13 @@ function runTrigger(
       recordTypeId,
       condition: run.definition_condition.condition,
       rearm: run.definition_condition.rearm,
+    });
+  if (run.definition_field_id !== null && run.definition_schedule === null)
+    return FileTriggerSchema.parse({
+      kind: 'file',
+      triggerVersion: 'v1',
+      recordTypeId,
+      fieldId: run.definition_field_id,
     });
   if (run.definition_field_id !== null)
     return ScheduledOnFieldTriggerSchema.parse({
@@ -1397,7 +1467,9 @@ async function loadRun(
         `SELECT r.*, d.record_type AS definition_record_type, d.to_state AS definition_to_state,
              d.from_state AS definition_from_state, d.fact_id AS definition_fact_id,
              d.field_id AS definition_field_id, d.schedule AS definition_schedule,
-             d.condition AS definition_condition, d.clock AS definition_clock, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
+             d.condition AS definition_condition, d.clock AS definition_clock, d.mail AS definition_mail,
+             CASE WHEN i.mail_id IS NOT NULL THEN platform.mail_of_run(r.run_id) END AS mail,
+             CASE WHEN i.file_id IS NOT NULL THEN platform.file_of_run(r.run_id) END AS file, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
              d.automation_principal_id,
              (r.execution_fence = r.initial_fence OR retry.fence IS NOT NULL) AS retry_authorized,
              CASE WHEN change.record_id IS NOT NULL THEN jsonb_build_object(
@@ -1618,7 +1690,7 @@ function pendingDispatch(run: Run, journal: Journal): Dispatch | null {
 }
 
 function isEffect(call: WorkflowCall): call is EffectCall {
-  return call.kind === 'query' || call.kind === 'operation';
+  return ['query', 'operation', 'readPaper'].includes(call.kind);
 }
 
 async function insertJournal(

@@ -127,7 +127,7 @@
     {
       "name": "rc-closed-in-sql",
       "claim": "Nor by the database, through a worker that does not ask.",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "@.kind == \"addRatePlanVersion\").**.rhythm')",
       "replacement": "@.kind == \"addRatePlanVersion\").**.rhythm_')",
       "test": {

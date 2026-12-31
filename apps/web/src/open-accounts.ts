@@ -2,6 +2,7 @@ import {
   parseAgeingDays,
   type OpenAccountsAnswer,
 } from '../../../packages/canonical-model/src/open-item-history.js';
+import { groupedText } from '../../../packages/canonical-model/src/money-text.js';
 
 /**
  * AGEING-STATEMENTS-1: who owes what, and since when, and one account's
@@ -95,12 +96,7 @@ export function openAccountsHref(
 }
 
 /** 1234567.50 as 1,234,567.50; the digits are never rounded. */
-export function groupedAmount(value: string): string {
-  const [, sign, whole, rest] = /^(-?)(\d+)(\.\d+)?$/u.exec(value) ?? [];
-  // A figure that is no plain number, such as a day, is said as it is.
-  if (whole === undefined) return value;
-  return sign! + whole.replace(/\B(?=(\d{3})+$)/gu, ',') + (rest ?? '');
-}
+export const groupedAmount = groupedText;
 export const zeroAmount = (value: string) => !/[1-9]/u.test(value);
 export const currencyName = (currency: string | null) =>
   currency ?? 'No currency';

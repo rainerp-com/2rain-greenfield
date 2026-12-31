@@ -494,6 +494,13 @@ function normalizeParsed(
               ...(workflow.grants.reads && {
                 reads: sortedStrings(workflow.grants.reads),
               }),
+              ...(workflow.grants.papers && {
+                papers: workflow.grants.papers
+                  .map((one) => ({ ...one, fills: sortedStrings(one.fills) }))
+                  .sort((left, right) =>
+                    compareCodeUnits(left.recordTypeId, right.recordTypeId),
+                  ),
+              }),
             },
           }))
           .sort((left, right) =>
@@ -731,6 +738,13 @@ function normalizeParsed(
           ),
         ),
       }),
+    // ACCRUE-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.noBillYetRules && {
+        noBillYetRules: [...authored.noBillYetRules].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
+        ),
+      }),
     // BOOKS-PARTS-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.placedThings && {
@@ -850,6 +864,13 @@ function normalizeParsed(
           compareCodeUnits(left.account ?? '', right.account ?? ''),
         ),
       }),
+    // BANK-RULES-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.rowRules && {
+        rowRules: [...authored.rowRules].sort((left, right) =>
+          compareCodeUnits(left.ruleId, right.ruleId),
+        ),
+      }),
     // BILL-FIRST-1: the same.
     ...(authored.languageVersion === 'v6' &&
       authored.stockBack && {
@@ -871,6 +892,13 @@ function normalizeParsed(
       authored.recordCodes && {
         recordCodes: [...authored.recordCodes].sort((left, right) =>
           compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // EXPLAIN-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.oddRules && {
+        oddRules: [...authored.oddRules].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
         ),
       }),
     // COPY-RECORD-1: emitted only when declared; what goes along is a set.

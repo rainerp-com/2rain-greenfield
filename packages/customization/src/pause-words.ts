@@ -1,6 +1,7 @@
 import type { PauseReason } from '../../canonical-model/src/service-evidence.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
+import { centsText, moneyText } from '@north-star/canonical-model';
 
 /**
  * PAUSE-RENT-1: time that is not charged, in one wording for the page, the
@@ -80,10 +81,7 @@ export function notChargedWords(told: readonly Told[], zone: string): string {
     .join(' ');
 }
 
-const money = (cents: bigint) => {
-  const digits = cents.toString().padStart(3, '0');
-  return `${digits.slice(0, -2).replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${digits.slice(-2)}`;
-};
+const money = (cents: bigint) => moneyText(centsText(cents));
 /** More is billed than the time costs because of time that is not charged. While
  * the time goes on the next bills give it back, so nobody has to credit it; not
  * so what was charged for use in a period that is over (`ended`). */

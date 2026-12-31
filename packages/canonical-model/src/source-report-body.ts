@@ -12,6 +12,7 @@ import {
 } from './engine-sources.js';
 import { ReportBodyV5Schema, type ReportBodyV5 } from './schemas.js';
 import {
+  isFigureColumn,
   oneSideMisfit,
   perOf,
   SOURCE_REPORT_VERSION,
@@ -20,8 +21,17 @@ import {
   theirChoices,
   type SourceReportChoices,
 } from './source-report.js';
+import { bindCondition, type Condition } from './condition.js';
 import { meetingColumns, meetingsOf } from './source-beside.js';
-import { conditionColumns } from './source-condition.js';
+import { takingColumns, type SourceTaking } from './source-ask.js';
+import { conditionColumns, sourceValues } from './source-condition.js';
+import {
+  paperColumn,
+  rowPaperLayoutProblem,
+  rowPaperLayouts,
+  type RowPaperLayout,
+} from './row-papers.js';
+import { causeColumns, causesMeet } from './source-explain.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
@@ -40,6 +50,8 @@ export interface SourceReport {
   readonly stood?: ProvidedSource;
   /** REPORT-TWO-1: what the second side reads, when there is one. */
   readonly theirs?: ProvidedSource;
+  /** TAX-BOXES-1: these are the rows behind this one line of the report. */
+  readonly behind?: { readonly label: string; readonly turned: boolean };
 }
 
 /** The body, or what the author has to change, in words. */
@@ -47,12 +59,28 @@ export function resolveSourceReport(
   sources: EngineSourceIndex,
   host: ReportBodyV5['source'],
   choices: SourceReportChoices,
+  /** The layouts in use that are for a row of a report. */
+  layouts: readonly RowPaperLayout[] = [],
 ): ReportBodyV5 | string {
   return (
     sourceReportProblem(choices, (id) => sources.of(id)) ??
+    layoutProblem(layouts, sources, choices) ??
     ReportBodyV5Schema.parse(bodyOf(host, choices))
   );
 }
+const layoutProblem = (
+  layouts: readonly RowPaperLayout[],
+  sources: EngineSourceIndex,
+  choices: SourceReportChoices,
+) => {
+  if (!choices.papers) return null;
+  const source = sources.of(choices.sourceId);
+  return rowPaperLayoutProblem(
+    layouts,
+    choices,
+    source && paperColumn(source, choices)?.value.typeIds,
+  );
+};
 /** The body holds the choices and nothing that was read for them. */
 const bodyOf = (
   host: ReportBodyV5['source'],
@@ -92,7 +120,12 @@ export function sourceReportBindingProblem(
   const of = (id: string) => sources.of(id);
   const theirs = theirChoices(body.engine);
   const own = sources.ofCompany(body.engine.sourceId);
-  if (!theirs) return own ? sourceReportProblem(body.engine, of) : null;
+  // The layout is the company's own, whoever the rows come from.
+  if (!theirs)
+    return (
+      (own ? sourceReportProblem(body.engine, of) : null) ??
+      layoutProblem(rowPaperLayouts(definition), sources, body.engine)
+    );
   const other = sources.ofCompany(theirs.sourceId);
   return own && other
     ? sourceReportProblem(body.engine, of)
@@ -106,9 +139,10 @@ export function sourceReportBindingProblem(
 /** The columns a report uses, and those their figures cannot do without. */
 export function usedSourceColumns(
   source: ProvidedSource,
-  { keep, rows, figures, balance, day }: SourceReportChoices,
+  { keep, rows, figures, balance, day, explain }: SourceReportChoices,
 ): ReadonlySet<string> {
   const used = new Set([
+    ...(explain ? causeColumns(explain) : []),
     ...conditionColumns(keep),
     ...figures.map((one) => one.columnId),
     ...(balance?.by ?? []),
@@ -153,32 +187,51 @@ export const opensBy = (
 const only = (
   source: ProvidedSource,
   choices: SourceReportChoices,
-  /** A figure of two sides opens its rows: what names one is kept too. */
-  opens = false,
-  /** What its rows meet the other side by. */
-  meets: readonly string[] = [],
+  /** Columns to keep beside those the report uses itself. */
+  also: Iterable<string> = [],
 ): ProvidedSource => {
-  const used = new Set([
-    ...usedSourceColumns(source, choices),
-    ...(opens ? opensBy(source) : []),
-    ...meets,
-  ]);
+  const used = new Set([...usedSourceColumns(source, choices), ...also]);
+  for (const { columnId, value } of source.columns)
+    if (used.has(columnId) && value.kind === 'record' && value.title)
+      used.add(value.title.columnId);
   return {
     ...source,
     columns: source.columns.filter((c) => used.has(c.columnId)),
   };
 };
 
+const schemaVersion = 'v6' as const;
+const everyOf = (terms: readonly Condition[]): Condition =>
+  terms.length === 1
+    ? terms[0]!
+    : { kind: 'all', schemaVersion, terms: [...terms] };
+
 /** The report with its source as it is today, no more of it than the report
  * uses; null: what it reads is not there any more. The release itself holds
  * nothing of a source, so that a name of ours can change without it. */
 export function openedSourceReport(
   sources: EngineSourceIndex,
-  choices: SourceReportChoices,
+  said: SourceReportChoices,
+  /** The rows behind one named line, in place of the report. */
+  lineId?: string,
+  /** Of the rows it keeps, only these: asked by an engine of ours. */
+  within?: Condition,
 ): SourceReport | null {
-  const source = sources.of(choices.sourceId);
-  if (!source || sourceReportMisfit(choices, (id) => sources.of(id)) !== null)
-    return null;
+  const source = sources.of(said.sourceId);
+  if (!source) return null;
+  const choices: SourceReportChoices = within
+    ? {
+        ...said,
+        keep: bindCondition(
+          everyOf([...(said.keep ? [said.keep.where] : []), within]),
+          sourceValues(source),
+        ),
+      }
+    : said;
+  if (sourceReportMisfit(choices, (id) => sources.of(id)) !== null) return null;
+  const behind =
+    lineId === undefined ? null : behindLine(source, choices, lineId);
+  if (behind) return behind;
   const stood =
     choices.balance && source.stoodAt !== undefined
       ? sources.of(source.stoodAt)
@@ -186,23 +239,135 @@ export function openedSourceReport(
   const beside = theirChoices(choices);
   const theirs = beside && sources.of(beside.sourceId);
   const met = (theirs && meetingsOf(choices, source, theirs)) ?? [];
+  const causes = theirs ? causesMeet(choices, source, theirs) : [];
   return {
     choices,
+    // A figure of two sides opens its rows: what names one is kept too, and
+    // what its rows meet the other side by.
     source: only(
       source,
       choices,
-      beside !== undefined,
-      meetingColumns(source, met, 'ours'),
+      // A figure of two sides opens its rows: what names one is kept too, and
+      // what its rows meet the other side by.
+      beside && [
+        ...opensBy(source),
+        ...meetingColumns(source, met, 'ours'),
+        ...causes.flatMap((one) => one.ours),
+      ],
     ),
     ...(stood && { stood: only(stood, choices) }),
     ...(beside &&
       theirs && {
-        theirs: only(
-          theirs,
-          beside,
-          true,
-          meetingColumns(theirs, met, 'theirs'),
-        ),
+        theirs: only(theirs, beside, [
+          ...opensBy(theirs),
+          ...meetingColumns(theirs, met, 'theirs'),
+          ...causes.flatMap((one) => one.theirs),
+        ]),
       }),
+  };
+}
+
+/** What stands in no line, as the address of the rows behind it. */
+export const REST_LINE = 'rest_of_it';
+/** Whether the lines of a report open their rows: not where a row is sorted by
+ * what stands against it, for then no row belongs to one line. */
+export const opensLines = ({ rows }: SourceReportChoices): boolean =>
+  rows.kind === 'lines' && !rows.against;
+/**
+ * TAX-BOXES-1: the rows behind one line of a statement, as a report of its own:
+ * the same rows that line adds up, each with its days and words, and their sum.
+ * The first line a row fits takes it, so a line leaves out what an earlier one
+ * takes. Null: there is no such line here.
+ */
+function behindLine(
+  source: ProvidedSource,
+  whole: SourceReportChoices,
+  lineId: string,
+): SourceReport | null {
+  const { keep, rows, figures } = whole;
+  if (rows.kind !== 'lines' || rows.against) return null;
+  const line = rows.lines.find((one) => one.lineId === lineId);
+  if (!line && lineId !== REST_LINE) return null;
+  const not = (term: Condition): Condition => ({
+    kind: 'not',
+    schemaVersion,
+    term,
+  });
+  const before: Condition[] = [];
+  const takes: Condition[] = [];
+  const wanted = new Set(line?.kind === 'sum' ? line.of : [lineId]);
+  for (const one of rows.lines) {
+    if (one.kind !== 'sorted') continue;
+    if (wanted.has(one.lineId))
+      takes.push(everyOf([...before, one.when.where]));
+    before.push(not(one.when.where));
+  }
+  const mine: Condition = !line
+    ? everyOf(before)
+    : takes.length === 1
+      ? takes[0]!
+      : { kind: 'any', schemaVersion, terms: takes };
+  // A currency or unit stands beside its figure already.
+  const beside = new Set(
+    source.columns.flatMap((column) => {
+      const per = perOf(column);
+      return per !== null && typeof per !== 'string' ? [per.columnId] : [];
+    }),
+  );
+  const shown = source.columns.filter(
+    (column) =>
+      column.known !== 'shown' &&
+      !isFigureColumn(column) &&
+      !beside.has(column.columnId),
+  );
+  if (!shown.length) return null;
+  const choices: SourceReportChoices = {
+    ...whole,
+    compare: undefined,
+    balance: undefined,
+    keep: bindCondition(
+      everyOf([...(keep ? [keep.where] : []), mine]),
+      sourceValues(source),
+    ),
+    rows: {
+      kind: 'by',
+      columns: shown.map(({ columnId }) => ({ columnId })),
+    },
+    figures,
+    total: 'Together',
+  };
+  return {
+    choices,
+    source: only(source, choices),
+    behind: {
+      label: line?.label ?? rows.rest,
+      turned: line?.turned === true,
+    },
+  };
+}
+
+/** BOOKS-ASK-1: a source as somebody asks it, with no more of it than that. */
+export function askedSourceReport(
+  sources: EngineSourceIndex,
+  choices: SourceReportChoices,
+  taking: SourceTaking,
+): SourceReport | null {
+  const source = sources.of(choices.sourceId);
+  if (!source) return null;
+  const stood =
+    choices.balance && source.stoodAt !== undefined
+      ? sources.of(source.stoodAt)
+      : undefined;
+  return {
+    choices,
+    source: taking.rows
+      ? {
+          ...source,
+          columns: source.columns.filter(
+            ({ known, value }) => known !== 'shown' && value.kind !== 'page',
+          ),
+        }
+      : only(source, choices, takingColumns(taking, conditionColumns)),
+    ...(stood && { stood: only(stood, choices) }),
   };
 }

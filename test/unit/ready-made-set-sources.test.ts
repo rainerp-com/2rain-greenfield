@@ -24,6 +24,10 @@ const engineButtons = (design: unknown) =>
     ),
   );
 
+/** CARD-1: they stand on a type with a link to a person. The design ships without
+ * one now, so there they come with the first a company makes; a set has some. */
+const NEED_A_LINK_TO_A_PERSON = ['sayHolder', 'unsayHolder'];
+
 test('no engine source and no engine button went with the built-in orders', () => {
   const was = [...engineCatalogue(before).sources.keys()];
   assert.ok(was.length > 5);
@@ -43,7 +47,7 @@ test('no engine source and no engine button went with the built-in orders', () =
     const buttons = engineButtons(design);
     assert.deepEqual(
       wasButtons.filter((kind) => !buttons.has(kind)),
-      [],
+      design === shipped ? NEED_A_LINK_TO_A_PERSON : [],
       `${name}: an engine offers less than before`,
     );
   }

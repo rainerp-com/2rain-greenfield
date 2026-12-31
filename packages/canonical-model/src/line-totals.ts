@@ -6,6 +6,7 @@ import {
   pricedValues,
   startingValueFields,
   type StartingCurrency,
+  MAXIMUM_TOLD,
   startingValues,
   startsByPlaces,
   startingEvidence,
@@ -25,7 +26,7 @@ import {
   moreThanAName,
   startingLinksInOrder,
 } from './link-start.js';
-import { givesTimeBack } from './document-generation-schema.js';
+import { createdLists, givesTimeBack } from './document-generation-schema.js';
 import {
   displayArithmeticType,
   type DisplayArithmetic,
@@ -3310,6 +3311,14 @@ export function readsRollups(query: {
 /** ROLLUPS-S1 fix round 1: most lines one total of totals may visit per read. */
 export const NESTED_LINE_CEILING = 1_000_000;
 
+/** What the query says that finds a record by its name or number. */
+interface NamingQuery {
+  readonly sourceEntity?: { readonly targetId: string };
+  readonly resolveMatchKeys?: readonly {
+    readonly field: { readonly targetId: string };
+  }[];
+}
+
 export function bindLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): LineTotalsBinding {
@@ -3434,7 +3443,9 @@ export function bindLineTotals(
             generation.target.kind !== 'takeBack' &&
             generation.target.kind !== 'moveLines' &&
             !givesTimeBack(generation.target) &&
-            generation.target.lines?.toRelationId === total.relationId),
+            createdLists(generation.target).some(
+              ({ toRelationId }) => toRelationId === total.relationId,
+            )),
       ) ||
       v6.surfaces.some(
         (surface) =>
@@ -4772,10 +4783,90 @@ export function bindLineTotals(
     };
   };
 
+  /** FIRST-GUESS-1: what is restricted or confidential goes to no model. */
+  const open = (one: Pick<Field, 'classification'> | undefined) =>
+    one?.classification === 'public' || one?.classification === 'internal';
+  /** The same of what records of a type are called by. */
+  const openNames = (entityId: string) =>
+    (v6.queries as readonly NamingQuery[]).every(
+      ({ sourceEntity, resolveMatchKeys }) =>
+        sourceEntity?.targetId !== entityId ||
+        (resolveMatchKeys ?? []).every((key) =>
+          open(fields.get(key.field.targetId)),
+        ),
+    );
+  /** FIRST-GUESS-1: what of a record, and of the one its lines stand on, may be
+   * told for a guess: what its form asks and nothing that is restricted. */
+  const toldFor = (
+    entityId: string,
+    fieldId: string,
+    evidence: ReadonlySet<string>,
+  ): NonNullable<CompiledMemory['guess']> => {
+    const parent = v6.relations.find(
+      (one) =>
+        one.lifecycle === 'active' &&
+        one.ownership === 'parentScopedChild' &&
+        one.sourceEntity.targetId === entityId,
+    )?.targetEntity.targetId;
+    return [entityId, ...(parent === undefined ? [] : [parent])]
+      .flatMap((on) => {
+        const above = on === entityId ? {} : { above: true as const };
+        return [
+          ...v6.relations
+            .filter(
+              (one) =>
+                one.lifecycle === 'active' &&
+                one.ownership === 'reference' &&
+                one.cardinality === 'manyToOne' &&
+                one.sourceEntity.targetId === on &&
+                openNames(one.targetEntity.targetId),
+            )
+            .map((one) => ({
+              ...above,
+              fieldId: one.relationId as string,
+              name: String(
+                entities.get(one.targetEntity.targetId)?.label ?? 'Link',
+              ),
+              linkTo: one.targetEntity.targetId as string,
+            })),
+          ...v6.fields
+            .filter(
+              (one) =>
+                one.lifecycle === 'active' &&
+                one.entity.targetId === on &&
+                open(one) &&
+                !numbered(one),
+            )
+            .map((one) => ({
+              ...above,
+              fieldId: one.fieldId as string,
+              name: String(one.label),
+              ...(one.fieldType.kind === 'enumFieldType'
+                ? {
+                    options: Object.fromEntries(
+                      one.fieldType.options.map(({ optionId, label }) => [
+                        optionId,
+                        label,
+                      ]),
+                    ),
+                  }
+                : {}),
+            })),
+        ];
+      })
+      .filter((one) => one.fieldId !== fieldId && !evidence.has(one.fieldId))
+      .slice(0, MAXIMUM_TOLD);
+  };
+
   /** CHOICE-MEMORY-1: by which fields a choice is remembered, or why not. */
   const memoryOf = (
     start: StartingValueDeclaration,
-    { same, notIn }: NonNullable<StartingValueDeclaration['remembers']>,
+    {
+      same,
+      notIn,
+      day,
+      guess,
+    }: NonNullable<StartingValueDeclaration['remembers']>,
     owner: PackageV6['entities'][number],
   ): string | CompiledMemory => {
     const { entityId, fieldId, names } = start;
@@ -4881,7 +4972,62 @@ export function bindLineTotals(
         : allowed
           ? { choices: Object.fromEntries(allowed.map((one) => [one, one])) }
           : {};
-    if (!notIn) return { same: found, ...choices };
+    // FIRST-GUESS-1: a value is only ever guessed from a list.
+    if (
+      guess &&
+      (target
+        ? !choices.choices &&
+          (target.fieldType.kind !== 'textFieldType' ||
+            v6.logicalFields?.some(
+              (one) =>
+                one.fieldId === fieldId &&
+                String(one.logicalType) === 'longText',
+            ))
+        : false)
+    )
+      return `No guess is made for ${String(target!.label)}: only a link, a choice, a currency or one line of text has a list to guess from. An amount, a number, a day or a yes/no is never guessed.`;
+    const chosenLink = v6.relations.find((one) => one.relationId === fieldId);
+    if (
+      guess &&
+      !(target
+        ? open(target)
+        : chosenLink && openNames(chosenLink.targetEntity.targetId))
+    )
+      return `No guess is made for “${String(target?.label ?? entities.get(chosenLink?.targetEntity.targetId ?? '')?.label ?? 'this link')}”: it is restricted, and for a guess its values would be sent to the AI provider.`;
+    const [onLine] = day?.via ?? [];
+    const dayOn =
+      onLine === undefined
+        ? entityId
+        : v6.relations.find(
+            (one) =>
+              one.relationId === onLine &&
+              one.lifecycle === 'active' &&
+              one.ownership === 'parentScopedChild' &&
+              one.sourceEntity.targetId === entityId,
+          )?.targetEntity.targetId;
+    if (
+      day &&
+      (dayOn === undefined ||
+        day.fieldId === fieldId ||
+        ((one) =>
+          one?.fieldType.kind !== 'dateFieldType' ||
+          (one.classification !== 'public' &&
+            one.classification !== 'internal'))(fieldOf(dayOn, day.fieldId)))
+    )
+      return `The day a record of ${String(owner.label)} was is a date of it, or of the record its lines belong to.`;
+    const more = {
+      ...(day
+        ? {
+            day: {
+              ...(onLine === undefined ? {} : { via: onLine }),
+              entityId: dayOn!,
+              fieldId: day.fieldId,
+            },
+          }
+        : {}),
+      ...(guess ? { guess: toldFor(entityId, fieldId, evidence) } : {}),
+    };
+    if (!notIn) return { same: found, ...choices, ...more };
     const machine = v6.stateMachines.find(
       (one) => one.entity.targetId === entityId,
     );
@@ -4895,6 +5041,7 @@ export function bindLineTotals(
       same: found,
       ...choices,
       notIn: { fieldId: machine.stateField.fieldId, stateIds: [...notIn] },
+      ...more,
     };
   };
 

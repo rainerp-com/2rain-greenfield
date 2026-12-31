@@ -42,19 +42,36 @@ export const RUN_ENDS: Readonly<Record<string, RunEnd>> = Object.freeze({
   'kept-failing': again(
     'A step was tried ten times and did not get through, for a reason that is not the workflow’s own.',
   ),
+  // Capitals, so that the database lets it go on; no act gives this code.
+  WAITS_FOR_DAY_NO_CALENDAR: again(
+    'It waited for a day while this company had no calendar, so nobody could say which day it was there. Whoever runs this system sets the company’s time zone and the start of its day.',
+  ),
   'host-watchdog-expired': again('Its program did not answer in time.'),
   'current-policy-refused': again(
     'The workflow, or who approved it, no longer has a right it needs.',
   ),
   'clock-person-no-right': again(
-    'Whose clock began it does not have a right it needs, or is no longer in this company.',
+    'Whose clock or start began it does not have a right it needs, may not read the mailbox or open the file it began at, or is no longer in this company.',
   ),
   'company-query-gave-no-rows': again(
     'A query of your own that it reads gave no rows. Open it under “Your calculations and queries” to see why.',
   ),
+  'no-reader-of-papers': again(
+    'Papers are not read here yet: nobody has set up a reader of files.',
+  ),
   'approval-no-longer-stands': again(
     'The yes it had for this step no longer stands.',
   ),
+
+  // MAIL-2: what an email began.
+  'mail-gone': inner(
+    'The words of the email it began with were taken away, or their time was over.',
+  ),
+  // BILL-IN-1: what a handed-in file began.
+  'file-gone': inner(
+    'The file it began with was taken off, or its record is not there any more.',
+  ),
+  'mailbox-ended': inner('The mailbox it began at was ended.'),
 
   'permanent-guest-failure': program('Its program failed.'),
   'cpu-limit-exceeded': program('Its program took too long.'),
@@ -98,7 +115,7 @@ export const NOBODY = 'Nobody looks after this workflow; name somebody';
 
 /** Added where whose rights a run has is no longer in the company. */
 export const begunForGone = (name: string) =>
-  `It has the rights of ${name || 'somebody'}, who is not in this company any more, so it cannot go on, whoever lets it. Put it away, and somebody else can set the clock. A new start begins at the first step: what this one made already may then be made twice.`;
+  `It has the rights of ${name || 'somebody'}, who is not in this company any more, so it cannot go on, whoever lets it. Put it away, and somebody else can set the clock, or let it begin. A new start begins at the first step: what this one made already may then be made twice.`;
 
 export const runEnd = (reason: string): RunEnd =>
   Object.hasOwn(RUN_ENDS, reason)

@@ -1686,6 +1686,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BOOKS-MONTH-1: the same form; parity is asserted in
   // declare-monthly-books-customize.test.ts.
   'declareMonthlyBooks',
+  // ACCRUE-1: the same form; parity is asserted in
+  // declare-no-bill-yet-customize.test.ts.
+  'declareNoBillYet',
   // INTERCO-BILL-1: the same form; parity is asserted in
   // declare-own-company-bills-customize.test.ts.
   'declareOwnCompanyBills',
@@ -1736,12 +1739,18 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // declare-taken-limit-customize.test.ts.
   'declareTakenLimit',
   'declareMatching',
+  // BANK-RULES-1: the same form; parity is asserted in
+  // declare-row-rule-customize.test.ts.
+  'declareRowRule',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
   // SCAN-1: the same form; parity is asserted in
   // declare-record-codes-customize.test.ts.
   'declareRecordCodes',
+  // EXPLAIN-1: the same form; parity is asserted in
+  // declare-odd-rule-customize.test.ts.
+  'declareOddRule',
   // COPY-RECORD-1: the same form; parity is asserted in
   // declare-record-copy-customize.test.ts.
   'declareRecordCopy',

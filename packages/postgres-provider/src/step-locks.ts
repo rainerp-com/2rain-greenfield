@@ -41,7 +41,10 @@ import {
   actsOnTarget,
   stepFamily,
 } from '../../canonical-model/src/step-catalog.js';
-import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
+import {
+  createdLists,
+  documentGenerationSchemas,
+} from '../../canonical-model/src/document-generation.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -196,9 +199,12 @@ export function stepKeyTexts(
       );
     seriesOf([
       target.entityId,
-      storage.relations.find(
-        ({ relationId }) => relationId === target.lines?.toRelationId,
-      )?.sourceEntityId,
+      ...createdLists(target).map(
+        ({ toRelationId }) =>
+          storage.relations.find(
+            ({ relationId }) => relationId === toRelationId,
+          )?.sourceEntityId,
+      ),
     ]);
   }
   return {
@@ -346,8 +352,11 @@ async function sharePlaceOf(
   const entity = storage.entities.find(
     ({ entityId }) => entityId === generation!.sourceEntityId,
   );
+  // TOGETHER-1: where each line says its customer, no draft is shared.
   const customer = storage.relations.find(
-    ({ relationId }) => relationId === target.counterpartyRelationId,
+    ({ relationId, sourceEntityId }) =>
+      relationId === target.counterpartyRelationId &&
+      sourceEntityId === generation!.sourceEntityId,
   )?.relationColumn.physicalName;
   const { currency } = target;
   const stored =

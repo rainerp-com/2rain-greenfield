@@ -25,6 +25,8 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
+import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -528,8 +530,10 @@ export function issueEngine(options: Acting): StepEngine {
           // The caller's one yes covers it: no token of its own leaves here.
           false,
         );
+      const warnings = readByAPerson(review);
       const agreed = {
         operation: found.operationId,
+        ...(warnings && { warnings }),
         columns: review.columns,
         rows: review.rows,
       };
@@ -586,6 +590,21 @@ export function moveEngine(options: Acting): StepEngine {
     async read(view, thing, answers, { filled }) {
       const move = moveOf(view, thing, answers.operation);
       if (!move) return UNAVAILABLE;
+      // AI-WARNS-1: whoever says yes here reads them here.
+      const warnings =
+        filled &&
+        thing.recordId &&
+        warnsBeforeMove(
+          parsePinnedOperationCatalog(view.projections.operation.payload),
+          move,
+        )
+          ? await options.operationGateway.previewMoveWarnings(
+              view as OperationView,
+              move.operationId,
+              thing.recordId,
+              thing.company,
+            )
+          : [];
       // CURRENCY-1: what a posting rule books at home on this step.
       const worth =
         filled && thing.recordId
@@ -596,32 +615,35 @@ export function moveEngine(options: Acting): StepEngine {
               thing.company,
             )
           : null;
+      const sentences = [...warnings, ...(worth === null ? [] : [worth])];
       const agreed = {
         operation: move.operationId,
+        ...(warnings.length && { warnings }),
         ...(worth !== null && { worth }),
       };
       return filled
         ? {
             kind: 'review' as const,
-            parts:
-              worth === null
-                ? []
-                : [{ kind: 'follows' as const, sentences: [worth] }],
+            parts: sentences.length
+              ? [{ kind: 'follows' as const, sentences }]
+              : [],
             agreed,
             locks: null,
-            run: (yes: StepYes) =>
-              press(
-                options,
-                view,
-                thing,
-                move.operationId,
-                {
-                  recordId: thing.recordId,
-                  expectedRevision: Number(answers.revision),
-                  ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
-                },
-                yes,
-              ),
+            run: async (yes: StepYes) =>
+              !yes.stillAgreed(agreed)
+                ? CHANGED
+                : press(
+                    options,
+                    view,
+                    thing,
+                    move.operationId,
+                    {
+                      recordId: thing.recordId,
+                      expectedRevision: Number(answers.revision),
+                      ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
+                    },
+                    yes,
+                  ),
           }
         : { kind: 'ask' as const, parts: [], starts: {}, problem: null };
     },

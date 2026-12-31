@@ -166,8 +166,8 @@ export function booksGaps(w: MonthlyBooksWorld) {
     );
     const scope = [w.tenantId, w.environmentId];
     const { rows: all } = await w.pool.query<{ p: string; r: string }>(
-      `SELECT DISTINCT permission_id AS p, resource_id AS r FROM platform.current_policy_permission_grants
-        WHERE revoked_at IS NULL AND tenant_id = $1`,
+      `SELECT DISTINCT ON (permission_id) permission_id AS p, resource_id AS r FROM platform.current_policy_permission_grants
+        WHERE revoked_at IS NULL AND tenant_id = $1 ORDER BY permission_id, resource_id`,
       [w.tenantId],
     );
     for (const one of left)

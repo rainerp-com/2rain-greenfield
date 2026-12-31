@@ -75,6 +75,12 @@ import {
 import { clockedJobs, COST_LINES } from '../helpers/made-cost-designs.js';
 import { HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
+import {
+  CASK,
+  CASK_RULES,
+  CASKS,
+  withCasks,
+} from '../helpers/odd-entries-design.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
@@ -159,6 +165,19 @@ function applied(source: Base, changes: unknown[]) {
   );
   return result.authored;
 }
+/** BANK-RULES-1: rent, once a month, from a line of the bank. */
+const ROW_RULE = {
+  kind: 'declareRowRule',
+  label: 'Rent',
+  source: 'northstar.bank:source.lines',
+  make: 'northstar.app:entity.bookkeeping_draft',
+  direction: 'out',
+  words: 'RENT',
+  exactly: '850.00',
+  currency: 'CAD',
+  once: 'month',
+  parts: '6050',
+};
 const id = (s: string) => 'northstar.app:' + s;
 const equipment = id('entity.custom_equipment');
 const record = {
@@ -796,6 +815,10 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// EXPLAIN-1: casks by litres, and the same retired.
+const casks = withCasks(base as never) as unknown as Base;
+const retiredCasks = structuredClone(casks);
+declaration(retiredCasks, 'entities', 'entityId', CASK).lifecycle = 'retired';
 // MADE-COST-1: jobs whose hours have a cost rate, and the same retired.
 const clockedBase = clockedJobs() as Base;
 const retiredClockedBase = structuredClone(clockedBase);
@@ -2216,6 +2239,19 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.bookkeeping_draft'),
   },
+  // ACCRUE-1: a record type that is looked at identifies it.
+  declareNoBillYet: {
+    source: base,
+    conflict: retiredJournal,
+    change: {
+      kind: 'declareNoBillYet',
+      label: 'Monthly journals',
+      entity: id('entity.bookkeeping_draft'),
+      day: id('field.bookkeeping_draft_date'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.bookkeeping_draft'),
+  },
   // SMALL-GAPS-271: the record type whose cost is told identifies it.
   declareOrderedCost: {
     source: assemblies,
@@ -2386,6 +2422,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
   },
+  // EXPLAIN-1: the list a rule goes over identifies it; here its type retired.
+  declareOddRule: {
+    source: casks,
+    conflict: retiredCasks,
+    change: CASK_RULES.twice,
+    code: 'RETIRED_TARGET',
+    subject: CASKS,
+  },
   // DEMAND-1: a retired record type of expected numbers identifies it.
   declareExpectedNeed: {
     source: kilnLists,
@@ -2474,6 +2518,13 @@ const cases = {
     change: YARD_SET,
     code: 'ID_COLLISION',
     subject: id('ready_set.custom_open_the_berth_yard'),
+  },
+  // BANK-RULES-1: another rule of that name stands in the new base.
+  declareRowRule: {
+    conflict: applied(base, [ROW_RULE]) as Base,
+    change: ROW_RULE,
+    code: 'RETIRED_TARGET',
+    subject: 'declareRowRule',
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

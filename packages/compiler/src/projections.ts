@@ -1,3 +1,9 @@
+import { declaresCreatedLists } from '../../canonical-model/src/created-lists.js';
+import { createdLists } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  EXPLAIN_SURFACE_READER,
+  saysWhatChanged,
+} from '../../canonical-model/src/source-explain-schema.js';
 import { askedOperations } from '../../canonical-model/src/books-acts.js';
 import {
   READY_SETS_AGENT_READER,
@@ -13,6 +19,11 @@ import {
   usesTwoSides,
 } from '../../canonical-model/src/source-beside.js';
 import {
+  isRowPaper,
+  makesRowPapers,
+  ROW_PAPER_SURFACE_READER,
+} from '../../canonical-model/src/row-papers.js';
+import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
   SOURCE_REPORT_SURFACE_READER,
@@ -24,6 +35,10 @@ import {
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
+import {
+  bindNoBillYet,
+  declaresNoBillYet,
+} from '../../canonical-model/src/no-bill-yet.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
@@ -180,9 +195,12 @@ import {
   DOCGEN_RATED_SURFACE_READER,
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
+  customerOnLine,
+  DOCGEN_LINE_CUSTOMER_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
+  DOCGEN_LISTS_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
@@ -1101,6 +1119,13 @@ export function lowerBaseProjectionPayloads(
       )
         ? BESIDE_SURFACE_READER
         : 0,
+      surfaces.some((s) => makesRowPapers(s.report?.body))
+        ? ROW_PAPER_SURFACE_READER
+        : 0,
+      // EXPLAIN-1: so it does the choice to say what changed.
+      surfaces.some((s) => saysWhatChanged(s.report?.body))
+        ? EXPLAIN_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1309,6 +1334,10 @@ export function lowerBaseProjectionPayloads(
               // PAY-FILE-1: nor an amount in words.
               documents.templates?.revisions.some(printsAmountInWords)
                 ? AMOUNT_WORDS_SURFACE_READER
+                : 0,
+              // YEAR-SLIPS-1: nor a layout for the rows of a report.
+              documents.templates?.revisions.some(isRowPaper)
+                ? ROW_PAPER_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates
@@ -1719,6 +1748,16 @@ export function lowerBaseProjectionPayloads(
       ...bindMonthlyBooks(verificationPackageRevision),
     };
   }
+  // ACCRUE-1: what is expected, with everything it goes by.
+  if (declaresNoBillYet(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      noBillYet: bindNoBillYet(verificationPackageRevision),
+    };
+  }
   // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
   if (declaresOwnCompanyBills(verificationPackageRevision)) {
     const surface = plans.find(
@@ -1773,13 +1812,17 @@ export function lowerBaseProjectionPayloads(
           : DOCGEN_SURFACE_READER,
         // DOCUMENT-FROM-SOURCE-1: copying only the short lines.
         generations.some(
-          (g) => g.target.kind === 'create' && g.target.lines?.shortfall,
+          (g) =>
+            g.target.kind === 'create' &&
+            createdLists(g.target).some((one) => one.shortfall),
         )
           ? DOCGEN_SHORTFALL_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // BUILTIN-LINKS-2: the press checks each copied line's unit.
         generations.some(
-          (g) => g.target.kind === 'create' && g.target.lines?.unit,
+          (g) =>
+            g.target.kind === 'create' &&
+            createdLists(g.target).some((one) => one.unit),
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
@@ -1788,6 +1831,15 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.ownLine !== undefined,
         )
           ? DOCGEN_OWN_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.
+        declaresCreatedLists(
+          verificationPackageRevision as Parameters<
+            typeof declaresCreatedLists
+          >[0],
+          generations,
+        )
+          ? DOCGEN_LISTS_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // SUPPLIER-CREDIT-1: each new line links to the line it came from.
         declaresGenerationLineLink(generations)
@@ -1873,6 +1925,20 @@ export function lowerBaseProjectionPayloads(
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
           ? DOCGEN_WORDS_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // TOGETHER-1: a customer of each line.
+        generations.some(
+          ({ target }) =>
+            target.kind === 'bill' &&
+            customerOnLine(
+              verificationPackageRevision.relations.map((one) => ({
+                relationId: one.relationId,
+                sourceEntityId: one.sourceEntity.targetId,
+              })),
+              target,
+            ),
+        )
+          ? DOCGEN_LINE_CUSTOMER_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

@@ -6,7 +6,8 @@ import {
 import { requireAmountAsApproved } from './approved-amount.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { dateWrite } from '../../canonical-model/src/copied-moment.js';
-import { copiedMoment, dateTimeCheck } from './date-time-storage.js';
+import { addressWrite, hasAddress } from './address-storage.js';
+import { dateTimeCheck } from './date-time-storage.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
@@ -82,8 +83,15 @@ import {
   type RaisedFrom,
 } from './docgen-per-linked.js';
 import {
-  copiedInto,
+  becomes,
+  copiedCell,
   copiedLines,
+  type CopiedLine,
+  lineOf,
+  linesAsTheyStand,
+  linesLeft,
+  madeLists,
+  NO_PARTNER,
   ownButton,
   conditionHolds,
   withCopies,
@@ -187,6 +195,11 @@ export function inputValue(
 
 const tooManyLines = (button: string, name: string, cap = DOCGEN_LINE_CAP) =>
   `${name} has more than ${String(cap)} lines; ${button} copies up to ${String(cap)}.`;
+
+const leftBehindWords = (count: number) =>
+  count === 1
+    ? '1 line was left behind: its answer is in none of the lists.'
+    : `${String(count)} lines were left behind: their answer is in none of the lists.`;
 
 /** The deterministic target ID of one press (a retry replays its receipt, P5). */
 function pressRecordId(operationId: string, idempotencyKey: string): string {
@@ -573,40 +586,49 @@ function docgenExecutor(
       const scope = [r.context.tenantId, r.context.environmentId] as const;
       // X5-DOCGEN-3b: a built-in target (admitted by its module at apply).
       const builtIn = !/:entity\.custom_/u.test(target.entityId);
-      const lineCreateOp =
-        target.lines &&
+      // OUTSIDE-1-A5: every list it copies, its first one first.
+      const lists = madeLists(storage, target);
+      const lineCreateOps = lists.map(({ toRelationId }) =>
         catalog.find(
           (op) =>
             op.lifecycle === 'active' &&
             op.effect.kind === 'createRecordEffect' &&
             op.effect.entity.targetId ===
-              storage.relations.find(
-                (x) => x.relationId === target.lines!.toRelationId,
-              )?.sourceEntityId,
-        );
-      if (builtIn && target.lines && !lineCreateOp) throw unbound();
+              storage.relations.find((x) => x.relationId === toRelationId)
+                ?.sourceEntityId,
+        ),
+      );
+      if (builtIn && lineCreateOps.some((op) => !op)) throw unbound();
       const targetGrants: (readonly [string, string])[] = [
         [createOp.permissionId, target.entityId],
-        ...(lineCreateOp && lineCreateOp.effect.kind === 'createRecordEffect'
-          ? [
-              [
-                lineCreateOp.permissionId,
-                lineCreateOp.effect.entity.targetId,
-              ] as const,
-            ]
-          : []),
+        ...lineCreateOps.flatMap((op) =>
+          op?.effect.kind === 'createRecordEffect'
+            ? [[op.permissionId, op.effect.entity.targetId] as const]
+            : [],
+        ),
       ];
       // MANY-MAKERS-1: or one record per record that names the source.
       const linked = linkedMaking(storage, r.view, generation, unbound);
       // SECTIONS-ONE-BILL-1: made as the linked record's own button makes it.
       const own = linked && ownButton(r.view, generations, linked, target);
       const mapped = [...target.header, ...(own?.header ?? [])];
-      const lineInto = target.lines ?? target.ownLine ?? own?.buttons[0]?.lines;
-      const lineTarget =
-        lineInto &&
-        storage.relations.find((x) => x.relationId === lineInto.toRelationId);
-      if (lineInto && !lineTarget) throw unbound();
-      const targetLines = lineTarget && entityOf(lineTarget.sourceEntityId);
+      const lineTables = new Map(
+        [
+          ...lists,
+          ...(target.ownLine ? [target.ownLine] : []),
+          ...(own?.buttons.map(({ lines }) => lines) ?? []),
+        ].map(({ toRelationId }) => {
+          const relation = storage.relations.find(
+            (x) => x.relationId === toRelationId,
+          );
+          if (!relation) throw unbound();
+          return [toRelationId, entityOf(relation.sourceEntityId)] as const;
+        }),
+      );
+      // What is copied line by line, read again under the lock.
+      const readLists = linked
+        ? (own?.buttons.map(({ lines }) => lines) ?? [])
+        : lists;
       // X5-DOCGEN-3a: one record per live line of `perLine` (line -> source).
       const perLineRelation =
         target.perLine &&
@@ -734,17 +756,10 @@ function docgenExecutor(
                 ).rows
               : [];
           const plan = await withModuleRuntimeRole(client, async () => {
-            const headerColumns = mapped.map(({ from, to }) =>
-              onLine(from)
+            const headerColumns = mapped.map((pair) =>
+              onLine(pair.from)
                 ? 'NULL'
-                : isRelation(from)
-                  ? relationColumn(from)
-                  : (copiedMoment(
-                      source,
-                      from,
-                      dateTimeCheck(created, to) !== undefined,
-                      identifier,
-                    ) ?? column(source, from)),
+                : copiedCell(storage, source, created, pair),
             );
             // The lifecycle state is the column its moves write (a
             // Customize lifecycle stores it as a plain field).
@@ -781,13 +796,24 @@ function docgenExecutor(
               refused(
                 `${generation.label} is not available in this record's current state.`,
               );
-            let lines: (string | null)[][] = [];
-            if (target.lines) {
+            // Before any of them is read, so that nothing slips between.
+            const stood = replay
+              ? undefined
+              : await linesAsTheyStand(
+                  client,
+                  storage,
+                  linked ? [] : readLists,
+                  scope,
+                  company,
+                  [sourceId],
+                );
+            let lines: CopiedLine[] = [];
+            for (const list of lists) {
               const copied = (
                 await copiedLines(
                   client,
                   storage,
-                  target.lines,
+                  list,
                   scope,
                   company,
                   [sourceId],
@@ -795,8 +821,16 @@ function docgenExecutor(
                 )
               ).get(sourceId);
               if (copied?.problem) refused(copied.problem);
-              lines = (copied?.cells ?? []).map((cells) => [...cells]);
+              lines.push(
+                ...(copied?.cells ?? []).map((cells) => lineOf(list, cells)),
+              );
             }
+            // Not of a press that was made: today's lines say nothing of it.
+            const leftBehind = replay
+              ? new Map<string, number>()
+              : await linesLeft(client, storage, lists, scope, company, [
+                  sourceId,
+                ]);
             // MAKE-STOCK-1: one line from the record itself, in its item's
             // own unit. The person changes it before anything is confirmed.
             const ownLine = target.ownLine;
@@ -828,7 +862,13 @@ function docgenExecutor(
                     WHERE s.tenant_id=$1 AND s.environment_id=$2 AND s.record_id=$3`,
                   [...scope, sourceId],
                 )
-              ).rows.map((x) => x.values);
+              ).rows.map((x) => ({
+                toRelationId: ownLine.toRelationId,
+                cells: [
+                  ...ownLine.map.map(({ to }) => to),
+                  ...(ownLine.unit ? [ownLine.unit.toFieldId] : []),
+                ].map((to, k) => [to, x.values[k] ?? null] as const),
+              }));
             }
             // X5-DOCGEN-3a: every live line of the per-line table, in line
             // order, with its revision (re-read under the key) and the
@@ -852,23 +892,19 @@ function docgenExecutor(
                   scope,
                   sourceId,
                   company,
-                  mapped.map(({ from }) =>
-                    !onLine(from)
-                      ? 'NULL'
-                      : isRelation(from)
-                        ? relationColumn(from)
-                        : column(linked.entity, from),
+                  mapped.map((pair) =>
+                    onLine(pair.from)
+                      ? copiedCell(storage, linked.entity, created, pair)
+                      : 'NULL',
                   ),
                   replay ? madeByPress.map((x) => x.source) : undefined,
                 )
               ).map((row) => ({ ...row, number: null }));
             else if (perLine && perLineRelation) {
-              const cells = mapped.map(({ from }) =>
-                !onLine(from)
-                  ? 'NULL'
-                  : isRelation(from)
-                    ? relationColumn(from)
-                    : column(perLine, from),
+              const cells = mapped.map((pair) =>
+                onLine(pair.from)
+                  ? copiedCell(storage, perLine, created, pair)
+                  : 'NULL',
               );
               const numberField = docgenLineNumberFieldId(perLine.entityId);
               const numbered = perLine.columns.some(
@@ -896,7 +932,7 @@ function docgenExecutor(
                 )
               ).rows;
             }
-            return { values: row.values, lines, each };
+            return { values: row.values, lines, each, stood, leftBehind };
           });
           if (!perLine)
             return {
@@ -942,6 +978,27 @@ function docgenExecutor(
           if (linked)
             return {
               ...plan,
+              // OUTSIDE-1-A5: read before the lines, as for the record itself.
+              stood: await withModuleRuntimeRole(client, () =>
+                linesAsTheyStand(
+                  client,
+                  storage,
+                  readLists,
+                  scope,
+                  company,
+                  open.map(({ id }) => id),
+                ),
+              ),
+              leftBehind: await withModuleRuntimeRole(client, () =>
+                linesLeft(
+                  client,
+                  storage,
+                  readLists,
+                  scope,
+                  company,
+                  open.map(({ id }) => id),
+                ),
+              ),
               each: await withCopies(
                 client,
                 storage,
@@ -992,12 +1049,16 @@ function docgenExecutor(
       const planned: readonly ((typeof read.each)[number] & {
         readonly label?: string;
       })[] = chosen?.planned ?? read.planned;
-      if (!read.replay && target.lines?.shortfall && read.lines.length === 0)
+      if (
+        !read.replay &&
+        lists.some(({ shortfall }) => shortfall) &&
+        read.lines.length === 0
+      )
         refused(`${generation.label}: no line of this record is short.`);
       if (
         !read.replay &&
         target.ownLine &&
-        read.lines.some((cells) => cells.some((cell) => cell === null))
+        read.lines.some(({ cells }) => cells.some(([, cell]) => cell === null))
       )
         refused(
           `${generation.label}: this record leaves something empty that the new line is made from. Fill it in first, then press again.`,
@@ -1015,7 +1076,30 @@ function docgenExecutor(
         : DOCGEN_LINE_CAP;
       if (!read.replay && read.lines.length > cap)
         refused(tooManyLines(generation.label, 'This record', cap));
+      // OUTSIDE-1-A5: what stands in none of the lists, of all it is made from.
+      const leftBehind = (
+        linked ? planned.map(({ id }) => id) : [sourceId]
+      ).reduce((sum, id) => sum + (read.leftBehind.get(id) ?? 0), 0);
       const pressInstant = ctx.currentInstant();
+      /** One copied value in the create input it belongs to. */
+      const put = (
+        entity: Entity,
+        to: string,
+        raw: string | null,
+        values: Record<string, ImmutableJsonValue>,
+        relations: Record<string, string>,
+      ) => {
+        if (raw === null) return;
+        if (isRelation(to)) relations[to] = raw;
+        else {
+          const value = dateTimeCheck(entity, to)
+            ? (dateWrite(raw) as unknown as ImmutableJsonValue)
+            : hasAddress(entity, to)
+              ? (addressWrite(raw) as unknown as ImmutableJsonValue)
+              : inputValue(entity, to, raw);
+          if (value !== undefined) values[to] = value;
+        }
+      };
       /** The create input of one target record (per line: that line's). */
       const inputFor = (
         recordId: string,
@@ -1034,55 +1118,30 @@ function docgenExecutor(
             ? (dateTimeWriteAt(pressInstant, read.zone) as ImmutableJsonValue)
             : pressInstant;
         if (target.mark) values[target.mark.fieldId] = target.mark.optionId;
-        mapped.forEach(({ from, to }, k) => {
-          const raw = (onLine(from) ? lineValues?.[k] : read.values[k]) ?? null;
-          if (raw === null) return;
-          if (isRelation(to)) relations[to] = raw;
-          else {
-            const value = inputValue(created, to, raw);
-            if (value !== undefined)
-              values[to] = dateTimeCheck(created, to)
-                ? (dateWrite(raw) as unknown as ImmutableJsonValue)
-                : value;
-          }
+        mapped.forEach((pair, k) => {
+          const raw =
+            (onLine(pair.from) ? lineValues?.[k] : read.values[k]) ?? null;
+          const value = becomes(pair, raw, read.replay);
+          if (value === undefined)
+            refused(`${generation.label}: this record ${NO_PARTNER}`);
+          put(created, pair.to, value, values, relations);
         });
         return { recordId, legalEntityId: company, values, relations };
       };
       // Fix round 1 (P2): a line link is copied into the line's own create
       // input, where the line create's relation checks apply as for a person.
-      const lineRow = (cells: Copies['copies'][number]) => {
+      const lineRow = ({ toRelationId, cells }: Copies['copies'][number]) => {
         const row: Record<string, ImmutableJsonValue> = {};
         const links: Record<string, string> = {};
-        for (const [to, raw] of cells) {
-          if (raw === null) continue;
-          if (isRelation(to)) links[to] = raw;
-          else {
-            const value = inputValue(targetLines!, to, raw);
-            if (value !== undefined) row[to] = value;
-          }
-        }
-        return { values: row, relations: links };
+        for (const [to, raw] of cells)
+          put(lineTables.get(toRelationId)!, to, raw, row, links);
+        return {
+          parentRelationId: toRelationId,
+          values: row,
+          relations: links,
+        };
       };
-      const into = target.lines
-        ? copiedInto(target.lines)
-        : [
-            ...(target.ownLine?.map.map(({ to }) => to) ?? []),
-            ...(target.ownLine?.unit ? [target.ownLine.unit.toFieldId] : []),
-          ];
-      const rows = targetLines
-        ? read.lines.map((cells) =>
-            lineRow(into.map((to, k) => [to, cells[k] ?? null])),
-          )
-        : [];
-      const lineNumberFieldId =
-        targetLines &&
-        targetLines.columns.some(
-          (c) =>
-            c.canonicalFieldId ===
-            docgenLineNumberFieldId(targetLines.entityId),
-        )
-          ? docgenLineNumberFieldId(targetLines.entityId)
-          : undefined;
+      const rows = read.lines.map(lineRow);
       const requestFor = (
         input: ReturnType<typeof inputFor>,
         idempotencyKey: string,
@@ -1223,6 +1282,18 @@ function docgenExecutor(
             if (planned.some((x) => at.get(x.id) !== x.revision))
               refused(STALE);
           }
+          // OUTSIDE-1-A5: and every line the lists were read from.
+          const from = linked ? planned.map(({ id }) => id) : [sourceId];
+          const stand = await linesAsTheyStand(
+            client,
+            storage,
+            readLists,
+            scope,
+            company,
+            from,
+          );
+          if (from.some((id) => stand.get(id) !== read.stood?.get(id)))
+            refused(linked ? LINKED_STALE : STALE);
         });
         // X5-DOCGEN-3b (am. 7): into a built-in record type the person must
         // also hold its own create grant (and its line create grant when
@@ -1303,15 +1374,17 @@ function docgenExecutor(
           }
         : undefined;
       const result = await raisedCreate(request, {
-        lines:
-          targetLines && lineTarget
-            ? {
-                lineEntityId: targetLines.entityId,
-                ...(target.ownLine && { readsLinks: true as const }),
-                parentRelationId: lineTarget.relationId,
-                lineNumberFieldId,
-              }
+        tables: [...lineTables].map(([parentRelationId, entity]) => ({
+          lineEntityId: entity.entityId,
+          ...(target.ownLine && { readsLinks: true as const }),
+          parentRelationId,
+          lineNumberFieldId: entity.columns.some(
+            (c) =>
+              c.canonicalFieldId === docgenLineNumberFieldId(entity.entityId),
+          )
+            ? docgenLineNumberFieldId(entity.entityId)
             : undefined,
+        })),
         rows: first!.line?.copies?.map(lineRow) ?? rows,
         serialize,
         further,
@@ -1351,7 +1424,20 @@ function docgenExecutor(
             capabilityResult: {
               raised: made.map((x) => x.recordId),
               left: 0,
-              notes: [`Raised ${raisedNumber(result.readBack)}.`],
+              notes: [
+                `Raised ${raisedNumber(result.readBack)}.`,
+                ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
+              ],
+            },
+          }),
+        // OUTSIDE-1-A5: a line that is in none of the lists is said.
+        ...(!perLine &&
+          !builtIn &&
+          leftBehind > 0 && {
+            capabilityResult: {
+              raised: made.map((x) => x.recordId),
+              left: 0,
+              notes: [leftBehindWords(leftBehind)],
             },
           }),
         ...(perLine && {
@@ -1364,6 +1450,7 @@ function docgenExecutor(
                   ...leftOutWords(chosen?.leftOut ?? []),
                   ...notCopiedWords(own?.notCopied ?? []),
                   ...unseenWords(chosen?.unseen ?? 0),
+                  ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
                 ]
               : [
                   read.left > 0

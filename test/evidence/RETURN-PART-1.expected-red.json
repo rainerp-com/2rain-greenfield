@@ -171,7 +171,7 @@
     {
       "name": "return-part-job-count",
       "claim": "The page of a record keeps saying that parts are out while any still is.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "        AND coalesce((SELECT sum(r.quantity_delta) FROM platform.inventory_movement_facts r\n          WHERE (r.tenant_id,r.environment_id,r.company_id,r.reversal_of_movement_id)=(t,e,company,m.movement_id)),0)<-m.quantity_delta\n",
       "replacement": "        AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts r\n          WHERE (r.tenant_id,r.environment_id,r.company_id,r.reversal_of_movement_id)=(t,e,company,m.movement_id))\n",
       "test": {

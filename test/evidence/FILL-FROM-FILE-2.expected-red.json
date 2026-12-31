@@ -6,8 +6,8 @@
       "name": "fill-page-never-saves",
       "claim": "Nothing is saved without the person: the page only marks values; the Save is theirs.",
       "file": "apps/web/src/surface-client.ts",
-      "original": "        undo.hidden = ours.size === 0;\n      } catch",
-      "replacement": "        undo.hidden = ours.size === 0;\n        form.requestSubmit();\n      } catch",
+      "original": "        undo.hidden = ours.size === 0 && !keeps;\n      } catch",
+      "replacement": "        undo.hidden = ours.size === 0 && !keeps;\n        form.requestSubmit();\n      } catch",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
@@ -547,8 +547,8 @@
       "name": "fill-one-of-several-rows",
       "claim": "A number that could be another row’s says \"Check this\" and names its row.",
       "file": "packages/runtime/src/file-proof.ts",
-      "original": "    ...(records > 1\n",
-      "replacement": "    ...(records > 1_000\n",
+      "original": "    ...(records > 1 && !line\n",
+      "replacement": "    ...(records > 1_000 && !line\n",
       "test": {
         "files": ["test/unit/form-fill-sheet.test.ts"],
         "namePattern": "^(a number that could come from another row names its row)$"
@@ -860,7 +860,7 @@
       "name": "fill-one-place-only",
       "claim": "With more than one file, sheet or page nothing is certain (d).",
       "file": "packages/runtime/src/file-read.ts",
-      "original": "    ...placeNotes(files, file, { table }),\n",
+      "original": "    ...placeNotes(files, file, { table }, line),\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/form-fill-proof.test.ts"],

@@ -195,7 +195,7 @@
     {
       "name": "paper-names-closed-for-staff",
       "claim": "A signed-in owner cannot open fields of linked records on a paper before their own review.",
-      "file": "db/migrations/0432_files_made.sql",
+      "file": "db/migrations/0458_first_guess.sql",
       "original": "      ('addDocumentTemplateRevision','$.**.via'),\n",
       "replacement": "",
       "test": {

@@ -19,7 +19,14 @@ const POSTED = 'follows a posting or a movement, which is asked';
 const AUTOMATION = 'an automation; what it did leaves its own change';
 /** Left out, each with its reason. */
 const NOT_ASKED: Readonly<Record<string, string>> = {
+  agent_trail:
+    'the proof of what the assistant did; the change it left is asked',
+  agent_trail_ties: 'which change a proof is of, and that change is asked',
   address_geocodes: 'where an address is on the map, worked out by itself',
+  bank_account_holders:
+    'who may see the lines of an account: where the record is removed nobody does, until it is said of another one',
+  bank_line_papers:
+    'which line a record proves: a removed record proves none, and its line says that its paper is missing',
   bank_lines:
     'a line that a bank wrote: its key is its own, and names no record',
   bank_statement_lines: 'which of those lines a reconciliation holds',
@@ -41,6 +48,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'who holds goods, a party of the program itself; its events are asked',
   daily_items: 'a day’s work list; what it did leaves its own change',
   discussion_notice_source: 'comes with a message, which is asked',
+  document_email_mailboxes:
+    'from which mailbox an email goes, written with the email, which is asked',
   document_match_evaluations: AMOUNTS,
   document_tax_assessments: AMOUNTS,
   document_tax_line_components: AMOUNTS,
@@ -48,11 +57,15 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   document_tax_lines: AMOUNTS,
   document_upload_staging:
     'a file nobody attached yet; an attached one is asked',
+  no_bill_yet_takes:
+    'which draft was made for something missing; the draft itself is a journal, and is asked',
   file_import_changes:
     'what stood on a record before a row replaced it; the change itself is asked',
   file_import_records:
     'which file a record came from; what happened with it since is asked',
   file_import_returns: 'an archive, which leaves its own change',
+  file_readings:
+    'which paper a record was made from; what happened with it since is asked',
   intercompany_bills: AMOUNTS,
   intercompany_parties:
     'which of the own companies a customer or supplier is; a record that was removed stands for none any more',
@@ -79,6 +92,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'what is matched of a line of the bank; such a line is no record',
   bank_reconciliation_matches:
     'names an entry of the books, and a matched one refuses its undo itself (bank.entryMatched)',
+  row_makes:
+    'what was made from a row: the record leaves its own change, and once it is taken back the make lets its row go',
   open_item_post_dispositions: AMOUNTS,
   open_item_send_withdrawals: AMOUNTS,
   open_item_sends: AMOUNTS,
@@ -87,6 +102,9 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_void_undos: AMOUNTS,
   open_item_voids: AMOUNTS,
   outside_pictures: 'a small copy of a file, made by itself; the file is asked',
+  pay_links:
+    'where a paper can be paid online: asked for only on a paper that stands in the books, whose undo its posting answers',
+  pay_payments: POSTED,
   personal_inbox: 'a notice to a person about something that is asked',
   ready_before_answers:
     'what a press waited for, kept for good with the change it made, which is asked',
@@ -94,6 +112,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'the name of a record on a label: it stays on it, also on one that was removed, until a person takes it off',
   record_template_creations:
     'the lines a template brought are lines of the record, which are asked',
+  report_papers:
+    'every word of a paper is kept with it; when its record goes, the next papers say that nothing is reported any more',
   staff_authentication_audit: 'signing in, not a record',
   staff_record_links: 'the sign-in of a worker, a record of the program itself',
   stock_clearing_entitlements: POSTED,

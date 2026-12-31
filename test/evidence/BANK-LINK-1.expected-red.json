@@ -88,7 +88,7 @@
     {
       "name": "rows-key-of-its-own-kind",
       "claim": "The rows login opens the keys of its own kind and no other (keys).",
-      "file": "db/migrations/0433_outside_rows.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
       "replacement": "",
       "test": {
@@ -373,7 +373,7 @@
     {
       "name": "rows-second-equal-payment",
       "claim": "A row that has its line names it, so a second equal payment comes in (money; silent harm: it is taken for the first).",
-      "file": "db/migrations/0433_outside_rows.sql",
+      "file": "db/migrations/0439_row_makes.sql",
       "original": "(l->>'lineId')::uuid AS tied,",
       "replacement": "NULL::uuid AS tied,",
       "test": {

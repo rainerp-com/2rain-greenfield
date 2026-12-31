@@ -5,7 +5,7 @@
     {
       "name": "fx-rates-stale-refused",
       "claim": "A rate older than five days before the day is refused (ledger.rateStale), never returned to convert with (control 29).",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "LIMIT 1), 5) THEN RAISE EXCEPTION 'ledger.rateStale'; END IF;",
       "replacement": "LIMIT 1), 5) THEN NULL; END IF;",
       "test": {
@@ -28,7 +28,7 @@
     {
       "name": "fx-rates-no-future-rate",
       "claim": "A day before any published rate is refused (ledger.rateMissing); a later rate never answers an earlier day (control 29).",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "      AND f.factor_date <= day\n",
       "replacement": "",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "fx-rates-missing-refused",
       "claim": "No row is a refusal, never an empty answer a caller could treat as 1 (control 29).",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.rateMissing'; END IF;\n  -- CURRENCY-1: 5 days",
       "replacement": "  -- CURRENCY-1: 5 days",
       "test": {
@@ -99,7 +99,7 @@
     {
       "name": "fx-rates-latest-revision",
       "claim": "A correction (next revision) answers the lookup instead of the corrected row.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "f.revision DESC\n    LIMIT 1;",
       "replacement": "f.revision\n    LIMIT 1;",
       "test": {
@@ -140,7 +140,7 @@
     {
       "name": "fx-rates-company-boundary",
       "claim": "A company reads only its own rows and the environment-wide rows, never another company's.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "      AND (f.company_id = company OR f.company_id IS NULL)\n",
       "replacement": "      AND (f.company_id = company OR true)\n",
       "test": {
@@ -158,7 +158,7 @@
     {
       "name": "fx-rates-environment-boundary",
       "claim": "The lookup reads only the trusted tenant and environment.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "    WHERE (f.tenant_id, f.environment_id) = (t, e)\n",
       "replacement": "    WHERE f.tenant_id = t AND e IS NOT NULL\n",
       "test": {
@@ -230,7 +230,7 @@
     {
       "name": "fx-rates-company-precedence",
       "claim": "On one date a company's own row precedes the environment-wide row, even a later revision of it (review finding 2).",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "(f.company_id IS NULL), f.revision DESC\n    LIMIT 1;",
       "replacement": "f.revision DESC\n    LIMIT 1;",
       "test": {
@@ -248,7 +248,7 @@
     {
       "name": "fx-rates-tenant-boundary",
       "claim": "The lookup never answers another tenant's row, even in an environment with the same ID (review finding 3).",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "    WHERE (f.tenant_id, f.environment_id) = (t, e)\n",
       "replacement": "    WHERE f.environment_id = e AND t IS NOT NULL\n",
       "test": {

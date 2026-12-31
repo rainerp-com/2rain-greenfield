@@ -22,7 +22,7 @@
     {
       "name": "lf-balances-gate",
       "claim": "The database gives the balances of the file only to a person who may read the books of that company.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "  held bigint; fits date; answer jsonb; BEGIN\n  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n",
       "replacement": "  held bigint; fits date; answer jsonb; BEGIN\n",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "lf-lines-gate",
       "claim": "The database gives the lines of the file only to a person who may read the books of that company.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n  IF since_day IS NULL",
       "replacement": "  IF since_day IS NULL",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "lf-too-many-refused",
       "claim": "A period with more lines than one file holds is refused before the first byte.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "  IF held>most THEN\n",
       "replacement": "  IF held<0 THEN\n",
       "test": {

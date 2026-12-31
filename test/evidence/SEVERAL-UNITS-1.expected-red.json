@@ -258,7 +258,7 @@
     {
       "name": "su-closed-in-sql",
       "claim": "Nor by the database (silent harm: the same, through a worker that does not ask).",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": " || @.kind == \"addRatePlanVersion\").**.within')",
       "replacement": " || @.kind == \"addRatePlanVersion\").**.within_')",
       "test": {

@@ -89,8 +89,9 @@ export type EngineValue =
     }
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
-   * opening it does nothing yet, and nothing goes by it. */
-  | { readonly kind: 'page'; readonly label: string };
+   * opening it does nothing yet, and nothing goes by it. With `here` it is an
+   * address of this application itself, `/page?values`, that shows or prints. */
+  | { readonly kind: 'page'; readonly label: string; readonly here?: true };
 
 export interface EngineOption {
   readonly optionId: string;
@@ -139,6 +140,10 @@ export interface EngineRests {
   }[];
   /** Acts: only who may do them is told ("may send", "may decide"). */
   readonly operationIds?: readonly string[];
+  /** LOOK-ONLY-1: rights to read alone. Whoever holds one is told without being
+   * allowed the acts of `operationIds`; it is asked in their place, never
+   * beside another member. */
+  readonly readBy?: readonly string[];
   /** Permissions of the platform that are no act of the design (sending a
    * customer a link). */
   readonly permissionIds?: readonly string[];
@@ -175,6 +180,18 @@ export function restsTogether(all: readonly EngineRests[]): EngineRests {
     nameFieldIds: every((one) => one.nameFieldIds),
     names: every((one) => one.names),
     operationIds: every((one) => one.operationIds),
+    // It stands for the acts of its own part alone: together with another
+    // part that asks an act, it would open that one's acts too.
+    readBy: every((one) =>
+      all.every(
+        (other) =>
+          !other.operationIds?.length ||
+          JSON.stringify(other.readBy ?? []) ===
+            JSON.stringify(one.readBy ?? []),
+      )
+        ? one.readBy
+        : [],
+    ),
     permissionIds: every((one) => one.permissionIds),
   } satisfies { readonly [K in keyof Required<EngineRests>]: EngineRests[K] };
   return {
@@ -195,6 +212,7 @@ const LISTS_OF = {
   fieldIds: () => [],
   nameFieldIds: () => [],
   operationIds: () => [],
+  readBy: () => [],
   permissionIds: () => [],
 } satisfies {
   readonly [K in keyof Required<EngineRests>]: (
@@ -205,6 +223,80 @@ const LISTS_OF = {
 export const listsTold = (rests: EngineRests): readonly string[] => [
   ...new Set(Object.values(LISTS_OF).flatMap((of) => of(rests))),
 ];
+
+const standingIds = new WeakMap<
+  object,
+  Readonly<Record<string, ReadonlySet<string>>>
+>();
+/** What stands in a design and is in use, by what it is. */
+function idsStanding(
+  revision: object,
+): Readonly<Record<string, ReadonlySet<string>>> {
+  const known = standingIds.get(revision);
+  if (known) return known;
+  type Row = Readonly<Record<string, unknown>>;
+  const rows = (key: string): readonly Row[] => {
+    const found = (revision as Row)[key];
+    return Array.isArray(found) ? (found as Row[]) : [];
+  };
+  const active = (key: string, id: string) =>
+    rows(key).flatMap((one) =>
+      one.lifecycle === 'retired' ? [] : [String(one[id])],
+    );
+  const fields = new Set(rows('fields').map((one) => String(one.fieldId)));
+  const found = {
+    queries: new Set(active('queries', 'queryId')),
+    relations: new Set(active('relations', 'relationId')),
+    operations: new Set(active('operations', 'operationId')),
+    permissions: new Set(active('permissions', 'permissionId')),
+    fields: new Set([
+      ...active('fields', 'fieldId'),
+      // A stage, or a figure that is worked out, stands where a list reads it.
+      ...active('calculatedDisplayFields', 'fieldId'),
+      ...rows('queries').flatMap((query) =>
+        query.lifecycle === 'retired' || !Array.isArray(query.selections)
+          ? []
+          : (query.selections as readonly Row[]).flatMap(({ field }) => {
+              const id = String((field as Row | undefined)?.targetId);
+              return fields.has(id) ? [] : [id];
+            }),
+      ),
+    ]),
+  };
+  standingIds.set(revision, found);
+  return found;
+}
+/**
+ * YEAR-SLIPS-1: whether everything these rights name still stands in a design.
+ * To ask a right to a field or a link that is gone is no question at all: what
+ * nobody hides counts as allowed. So whoever kept rights asks this first. What
+ * is no part of any design, a permission of the platform, always stands.
+ */
+export function restsStand(revision: unknown, rests: EngineRests): boolean {
+  if (typeof revision !== 'object' || revision === null) return false;
+  const ids = idsStanding(revision);
+  const spaces = new Set(
+    [...ids.queries!, ...ids.permissions!].map((id) => id.split(':')[0]),
+  );
+  const own = (id: string) => spaces.has(id.split(':')[0]);
+  return (
+    listsTold(rests).every((id) => ids.queries!.has(id)) &&
+    [
+      ...rests.fieldIds,
+      ...(rests.nameFieldIds ?? []),
+      ...(rests.names ?? []).flatMap(({ fieldIds }) => fieldIds),
+    ].every((id) => ids.fields!.has(id)) &&
+    (rests.links ?? []).every(({ relationId }) =>
+      ids.relations!.has(relationId),
+    ) &&
+    (rests.operationIds ?? []).every(
+      (id) => !own(id) || ids.operations!.has(id),
+    ) &&
+    (rests.permissionIds ?? []).every(
+      (id) => !own(id) || ids.permissions!.has(id),
+    )
+  );
+}
 
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
@@ -329,6 +421,12 @@ export interface EngineSourceDeclaration {
    * is done by itself. Without it two rows of one record are one box. Its rows
    * are known by a UUID. */
   readonly eachRow?: true;
+  /** EXPLAIN-1: the column, of kind `record`, that names what a row came from,
+   * where it stands for no record itself: it says what the row is called. */
+  readonly cameFrom?: EngineColumnRef;
+  /** BOOKS-ASK-1: each row IS a record of this type, and the row's own ID is the
+   * record's: no column names it. */
+  readonly rowOf?: string;
   /** TICK-ACT-1: a yes-or-no column. No act over ticked rows takes a row that
    * says no here: it has no box, and another column says why. */
   readonly actsWhen?: EngineColumnRef;
@@ -426,6 +524,27 @@ export interface EngineSourceDeclaration {
   /** BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
    * the design that chose the source. No block looks into it. */
   readonly detail?: Readonly<Record<string, unknown>>;
+  /**
+   * BANK-RULES-1: what its rows ARE, so that a company may say what is made of
+   * one (`row-rule.ts`). The row's own ID is then a lasting key of that thing: a
+   * thing that two sources list is one under both, and is booked once. A source
+   * that says nothing here carries no rule.
+   */
+  readonly carries?: {
+    /** One name for the thing, whichever source shows it. */
+    readonly thing: string;
+    /** What one is called in a sentence: "line". */
+    readonly called: string;
+    readonly day?: EngineColumnRef;
+    /** Its amount; below nothing it goes out, above nothing it comes in. */
+    readonly amount?: EngineColumnRef;
+    /** The words a person knows it by. */
+    readonly words?: EngineColumnRef;
+    /** The number of the account of the books it stands on. */
+    readonly account?: EngineColumnRef;
+    /** What it is done with when this column has this value. */
+    readonly done?: EngineColumnRef & { readonly value: string };
+  };
   /** BOOKS-EASE-1: the fields of record types that hold a value of a column of
    * it as plain text (the account number of a line that is posted), found by what
    * the design declares. A form lets a person pick it, by what `says` tells. */
@@ -443,7 +562,11 @@ export interface EngineSourceDeclaration {
     readonly several?: string;
   };
   /** The column that names, by its `together`, what a row takes back. */
-  readonly takesBack?: EngineColumnRef;
+  readonly takesBack?: EngineColumnRef & {
+    /** EXPLAIN-1: columns in which such a row is like the one it takes back; its
+     * figure is the opposite. The books say that it does, not which one. */
+    readonly alike?: readonly string[];
+  };
   /** The columns the rows stand in order by; the row's own ID ends every
    * order, so two reads of the same rows never differ. */
   readonly order: readonly {
@@ -583,6 +706,11 @@ export const NOT_ALL_SHOWN = 'Not everything is shown to you';
 /** The same where figures are added up. */
 export const NOT_ALL_COUNTED = `${NOT_ALL_SHOWN}. Something else can count here too: you may not see all it is worked out from.`;
 
+/** EXPLAIN-1: of parts whose engine keeps nothing here yet, such as books that
+ * have not started: nothing is missing, and trying again would not help. */
+export const nothingYetWords = (parts: readonly string[]): string =>
+  `There is nothing to ask here yet: ${parts.join(', ')}. What this goes by has not begun in this company.`;
+
 /** A declaration, and the provider whose reading half answers it. */
 export type ProvidedFigure = EngineFigureDeclaration & {
   readonly provider: string;
@@ -706,7 +834,11 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     return 'rests on no right';
   const kindOf = (columnId: string) =>
     columns.find((column) => column.columnId === columnId)?.value.kind;
-  if (standsFor && kindOf(standsFor.columnId) !== 'record')
+  if (
+    [standsFor, source.cameFrom].some(
+      (one) => one && kindOf(one.columnId) !== 'record',
+    )
+  )
     return 'stands for a record that no column names';
   if (source.actsWhen && kindOf(source.actsWhen.columnId) !== 'yesNo')
     return 'keeps acts from rows by a column that says neither yes nor no';
@@ -745,11 +877,22 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
       source.chooses.some(
         ({ choiceId, options }) =>
           !sound(choiceId) ||
-          options.length < 2 ||
+          // One answer is still said by whoever makes the report.
+          options.length < 1 ||
           !distinct(options.map(({ optionId }) => optionId)),
       ))
   )
     return 'offers a choice that is none, or one twice';
+  const { carries } = source;
+  if (
+    carries &&
+    ((carries.day && kindOf(carries.day.columnId) !== 'date') ||
+      (carries.amount && kindOf(carries.amount.columnId) !== 'money') ||
+      [carries.words, carries.account, carries.done].some(
+        (one) => one && kindOf(one.columnId) === undefined,
+      ))
+  )
+    return 'says what its rows are by a column it does not have';
   if (
     order.some(
       ({ columnId }) =>
@@ -811,7 +954,12 @@ export interface EngineCatalogue {
   readonly problems: readonly string[];
 }
 
-export function engineCatalogue(revision: unknown): EngineCatalogue {
+export function engineCatalogue(
+  revision: unknown,
+  /** BANK-RULES-1: all but this provider, for itself: its rows say something of
+   * the rows of the others, whichever those are. */
+  without?: string,
+): EngineCatalogue {
   const problems: string[] = [];
   const collected = <T extends { readonly label: string }>(
     what: string,
@@ -821,6 +969,7 @@ export function engineCatalogue(revision: unknown): EngineCatalogue {
   ) => {
     const found = new Map<string, T & { readonly provider: string }>();
     const all = [...providers.values()]
+      .filter(({ provider }) => provider !== without)
       .flatMap((provider) =>
         (read(provider) ?? []).map((one) => ({
           ...one,
@@ -995,11 +1144,36 @@ export class EngineSourceIndex {
     }
     return undefined;
   }
+  /** YEAR-SLIPS-1: whether everything this names still stands in the design. */
+  stands(rests: EngineRests): boolean {
+    return restsStand(this.#revision, rests);
+  }
   /** What it offers, by name. */
   toJSON() {
     return { names: this.names };
   }
 }
+/** ACCRUE-1: what the OTHER engines let a design list, for an engine that adds up
+ * a list a company chose. It names none of them, and asks itself for nothing. */
+export const sourcesBeside = (
+  revision: unknown,
+  asking: string,
+): readonly ProvidedSource[] =>
+  [...providers.values()]
+    .filter(({ provider }) => provider !== asking)
+    .flatMap(({ provider, sources }) =>
+      (sources?.(revision) ?? []).flatMap((source) =>
+        source.speaksOf === 'now' &&
+        source.rows !== 'mine' &&
+        source.companies !== 'several' &&
+        !source.ofOneRecord &&
+        !source.ownStep &&
+        !source.judged &&
+        sourceProblem(source) === null
+          ? [{ ...source, provider }]
+          : [],
+      ),
+    );
 export const engineSourceIndex = (
   revision: unknown,
   catalogue: () => EngineCatalogue = () => engineCatalogue(revision),

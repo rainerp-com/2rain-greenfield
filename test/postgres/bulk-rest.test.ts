@@ -1,4 +1,4 @@
-// postgres-suite: postgres-807 (estimate 200 s)
+// postgres-suite: postgres-905 (estimate 200 s)
 // BULK-1, after its read: a yes counts for what was shown and for nothing else,
 // what a stopped job did not do is done once, what it did comes back whole, and
 // an owner sees what runs. On the real database and the running application,
@@ -24,6 +24,7 @@ import {
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import { stopChangeButton, STOP_CHANGE } from '../helpers/bulk-stop-button.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import {
@@ -102,6 +103,7 @@ const types: readonly Json[] = [
 const chain = (): readonly Json[] => {
   const authored = booksAuthored(types);
   return [
+    NO_OTHER_CURRENCIES as unknown as Json,
     ...types,
     tickedButton(authored, {
       list: at('surface', `${CRATE}_list`),
@@ -268,6 +270,13 @@ test(
         assert.ok(some.done > 0 && some.done < some.total, name);
         await turn(job.jobId, 'stop');
         return some;
+      };
+      /** The application's own worker sweeps too, twice a second, and a sweep
+       * leaves out a job that another one has: that one is waited for here. */
+      const sweep = async (worker: Parameters<typeof bulkJobsDue>[0]) => {
+        const jobs = await bulkJobsDue(worker, runtime.agentRuns!.scope);
+        await w.pool.query('SELECT FROM platform.bulk_jobs FOR UPDATE');
+        return jobs;
       };
       /** What the database keeps never changes; only here it is set back. */
       const setBack = async (sql: string, values: readonly unknown[]) => {
@@ -959,7 +968,7 @@ test(
             'north_star_workflow_worker',
             1,
           );
-          const due = () => bulkJobsDue(worker, runtime.agentRuns!.scope);
+          const due = () => sweep(worker);
           const kept = async (jobId: string) =>
             (
               await w.pool.query<{ state: string; why: string; days: number }>(
@@ -1067,7 +1076,7 @@ test(
             'north_star_workflow_worker',
             1,
           );
-          const due = () => bulkJobsDue(worker, runtime.agentRuns!.scope);
+          const due = () => sweep(worker);
           const kept = async (jobId: string) =>
             (
               await w.pool.query<{ days: number; emptied: boolean }>(

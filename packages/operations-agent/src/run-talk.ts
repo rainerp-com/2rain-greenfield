@@ -320,6 +320,7 @@ function newest(all: readonly SessionNews[]): SessionNews {
     touched: [...touched.values()].slice(-LAST_RECORDS),
     // All of them: what is forgotten here would count as never seen.
     used: [...new Set(all.flatMap(({ used = [] }) => used))],
+    trail: all.findLast(({ trail }) => trail !== undefined)?.trail ?? null,
   };
 }
 
@@ -854,7 +855,10 @@ export class RunTalk {
         verified: plan.verified,
       });
     }
-    session.noteRequest(this.request);
+    session.noteRequest(
+      this.request,
+      this.#news.findLast(({ trail }) => trail !== undefined)?.trail ?? null,
+    );
   }
 
   /** What it said last, for the chat that opened it. */

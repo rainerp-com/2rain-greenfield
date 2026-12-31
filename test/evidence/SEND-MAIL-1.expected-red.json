@@ -73,7 +73,7 @@
     {
       "name": "email-of-a-voided-document",
       "claim": "A document voided between the yes and the handing over is not sent.",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "THEN 'documentStage'",
       "replacement": "AND false THEN 'documentStage'",
       "test": {
@@ -95,8 +95,8 @@
     {
       "name": "email-to-an-old-address",
       "claim": "An address that changed on the customer after the yes stops the email.",
-      "file": "db/migrations/0379_role_sends.sql",
-      "original": "        OR party.address IS DISTINCT FROM m.to_address) THEN 'addressChanged'",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "      OR party.address IS DISTINCT FROM m.to_address) THEN 'addressChanged'",
       "replacement": "        ) THEN 'addressChanged'",
       "test": {
         "files": ["test/postgres/document-emails.test.ts"]
@@ -112,9 +112,9 @@
     {
       "name": "email-through-another-service",
       "claim": "An email goes only through the sender the person was told of.",
-      "file": "db/migrations/0379_role_sends.sql",
-      "original": "  ELSIF with_sender IS DISTINCT FROM m.sender THEN",
-      "replacement": "  ELSIF false THEN",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "      AND m.sender = with_sender\n",
+      "replacement": "\n",
       "test": {
         "files": ["test/postgres/document-emails.test.ts"]
       },
@@ -180,7 +180,7 @@
     {
       "name": "email-old-amount-sent",
       "claim": "A line that changed after the yes stops the email.",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "ELSE platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,true) END",
       "replacement": "ELSE platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,false) END",
       "test": {
@@ -219,7 +219,7 @@
     {
       "name": "reminder-of-an-old-amount",
       "claim": "A reminder whose amount was paid or part paid after the yes is not sent.",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "doc.owed IS DISTINCT FROM m.owed THEN",
       "replacement": "false THEN",
       "test": {
@@ -297,8 +297,8 @@
     {
       "name": "reminder-used-up-by-nothing",
       "claim": "A reminder that surely sent nothing does not use up its day.",
-      "file": "db/migrations/0284_document_emails.sql",
-      "original": "v.state IN ('handing','sent','unknown')",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "v.state IN ('handing','sent','unknown','later')",
       "replacement": "v.state <> 'stopped'",
       "test": {
         "files": ["test/postgres/document-email-reminders.test.ts"]
@@ -331,7 +331,7 @@
     {
       "name": "email-of-a-paid-amount",
       "claim": "An ordinary email that names what is still to pay is stopped once that amount changed.",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "WHEN m.owed IS NOT NULL AND doc.owed",
       "replacement": "WHEN m.reminder_days IS NOT NULL AND doc.owed",
       "test": {

@@ -47,6 +47,9 @@ void test('every list a source rests on is asked whole', () => {
       ...source.columns.flatMap((column) => column.rests ?? []),
     ];
     assert.ok(source.parts.length, sourceId);
+    // BOOKS-PROOF-1: one that asks each record as whoever looks may be read by
+    // who sees a part of a list: a row that is not theirs is not in it.
+    if (source.judged) continue;
     for (const { queryIds, wholeQueryIds = [] } of rests)
       assert.deepEqual(
         [...wholeQueryIds],
@@ -55,15 +58,19 @@ void test('every list a source rests on is asked whole', () => {
       );
   }
   assert.deepEqual([...seen].sort(), [
+    'northstar.aitrail',
     'northstar.bank',
     'northstar.currency',
     'northstar.ledger',
     'northstar.ledger.accounts',
+    // MAIL-2: the mailboxes and what came to them, in every design with a type.
+    'northstar.mail',
     'northstar.outside',
     'northstar.records',
     'northstar.start',
     'northstar.stock',
     'northstar.stockworth',
+    'northstar.taxbooks',
     'northstar.unposted',
     // ASK-PERSON-1: what is asked of the person looking rests on no list.
     'northstar.workflow',
@@ -173,6 +180,7 @@ void test('a change that is applied again asks no engine what it lists today', (
   const patch = draftSourceReport(
     {
       sources,
+      layouts: [],
       hosts: [{ source: host, label: 'Stock', reports: [] }] as never,
     },
     'northstar.app:surface.item_stock_list',

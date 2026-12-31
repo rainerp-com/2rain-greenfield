@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "packet": "TAX-BOXES-1",
+  "entries": [
+    {
+      "name": "tb-untaxed-row-not-held",
+      "claim": "A return holds every entry its boxes count, also a sale without tax. The mutant holds the taxed ones alone, so the untaxed sale counts again in the next return.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "bool_or(r.late_since IS NOT NULL) FROM unnest(kept) r GROUP BY r.entry_id",
+      "replacement": "bool_or(r.late_since IS NOT NULL) FROM unnest(kept) r WHERE r.owes GROUP BY r.entry_id",
+      "test": {
+        "files": ["test/postgres/tax-boxes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "a bill that comes late stands in the next return, by name",
+          "expected": "4100 filed 1"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "taken back by the one who may file, the last one first, and filed again",
+          "expected": "4100 undone 1"
+        }
+      ]
+    },
+    {
+      "name": "tb-late-paper-lost",
+      "claim": "A paper that comes late, with a day in a filed return, counts in the next one. The mutant loses it: its tax is in no return and nobody is told.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "AND o.through + 1 BETWEEN since_day AND through_day AND h.entry_id IS NULL",
+      "replacement": "AND false AND h.entry_id IS NULL",
+      "test": {
+        "files": ["test/postgres/tax-boxes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "a bill that comes late stands in the next return, by name",
+          "expected": "'0\\.00' !== '1\\.00'"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "taken back by the one who may file, the last one first, and filed again",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "refused in words: days that are filed, a gap, a wrong box, a day to come",
+          "expected": "starts on 2026-07-01"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "something posted since the review: nothing is filed",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "tb-payment-by-hand-unsaid",
+      "claim": "Money paid by hand on a tax account that no box counts is named on the review. The mutant leaves it on the account and says nothing.",
+      "file": "packages/postgres-provider/src/tax-return-step.ts",
+      "original": "          byHand,\n        ),",
+      "replacement": "          hand ? byHand : { ...byHand, count: 0, rows: [] },\n        ),",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "money paid by hand stays where it is, unless the box counts it",
+          "expected": "it stays on the tax account"
+        }
+      ]
+    },
+    {
+      "name": "tb-changed-since-the-review",
+      "claim": "What is filed is what the person read: the rows are worked out again under the lock. The mutant files something else than was shown.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "IF plan->>'digest' IS DISTINCT FROM said->>'digest' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "under the lock the rows are worked out again: another answer files nothing",
+          "expected": "it files what nobody read"
+        }
+      ]
+    },
+    {
+      "name": "tb-another-office",
+      "claim": "A form over several tax offices is filed for one with that one’s rows alone. The mutant keeps boxes that hold another office.",
+      "file": "packages/postgres-provider/src/tax-return-step.ts",
+      "original": "      within: isOneOf(TAX_COLUMNS.office, [officeLabel]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "one paper with the taxes of two offices stands in a return of each",
+          "expected": "'200\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "tb-rows-without-the-right",
+      "claim": "The tax of a company is told to whoever may read its ledger reports, and to nobody else.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "seen text[]; BEGIN\n  IF platform.tax_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN",
+      "replacement": "seen text[]; BEGIN\n  IF false THEN",
+      "test": {
+        "files": ["test/postgres/tax-boxes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "without a right to this company nothing is told",
+          "expected": "the tax of a company is told without the right"
+        }
+      ]
+    },
+    {
+      "name": "tb-owed-called-sales-tax",
+      "claim": "On the tax report, tax the company owes itself on a purchase is a figure of its own. The mutant calls it tax on sales.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "CASE WHEN collects AND b.entry_id IS NULL THEN amount ELSE 0 END,\n        CASE WHEN collects AND b.entry_id IS NOT NULL THEN amount ELSE 0 END",
+      "replacement": "CASE WHEN collects THEN amount ELSE 0 END,\n        0",
+      "test": {
+        "files": ["test/postgres/tax-boxes-sides.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-sides.test.ts",
+          "name": "the tax report ties, and never calls it tax on sales",
+          "expected": "Tax the company owes itself on purchases"
+        }
+      ]
+    },
+    {
+      "name": "tb-credit-gives-owed-tax-back",
+      "claim": "A supplier’s credit never gives back tax the supplier did not charge. The mutant takes the tax the company owed itself off what the supplier is owed.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "          'overBill', before.unrounded + g.unrounded > k.unrounded) END\n        || CASE WHEN k.self_assessed THEN",
+      "replacement": "          'overBill', before.unrounded + g.unrounded > k.unrounded) END\n        || CASE WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/tax-boxes-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-goods.test.ts",
+          "name": "half goes back: the credit turns half of both sides, the second the rest",
+          "expected": "Total CAD 52\\.50"
+        },
+        {
+          "file": "test/postgres/tax-boxes-goods.test.ts",
+          "name": "beside a tax that is charged, and claimed by 0: 105.00, with its credit",
+          "expected": "payable: 5750"
+        },
+        {
+          "file": "test/postgres/tax-boxes-goods.test.ts",
+          "name": "without a number there nothing is claimed: 105.00, with its credit",
+          "expected": "payable: 5250"
+        }
+      ]
+    },
+    {
+      "name": "tb-other-currency-tax-lost",
+      "claim": "Tax in another currency than the return stops the filing by name. The mutant files without it, and nothing says that its tax is in no return.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "IF held.named IS NOT NULL THEN RAISE",
+      "replacement": "IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "tax in another currency is refused by name, and stops nothing once it is taken back",
+          "expected": "tax in another currency is left out and nobody is told"
+        },
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "an invoice in another currency and its credit are named together, and the way out is the return before",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "tb-bare-purchase-lost",
+      "claim": "A purchase on a paper without tax settings is counted. The mutant leaves it out, and no box and no name says so.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "AND l.role_id = 'northstar.ledger:role.payable'\n      AND x.source_type_id <> ALL (moving) GROUP BY 1),",
+      "replacement": "AND false GROUP BY 1),",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "a purchase on a paper without tax settings is counted, and late as any other",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "to pay a supplier is no purchase, whatever account the money goes by; a credit lowers the box",
+          "expected": "!== '2020\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "tb-payment-is-a-purchase",
+      "claim": "To pay a supplier is no purchase. The mutant takes the payment off what was bought, and the box that is handed in is too low.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "AND l.role_id = 'northstar.ledger:role.payable'\n      AND x.source_type_id <> ALL (moving) GROUP BY 1),",
+      "replacement": "AND l.role_id = 'northstar.ledger:role.payable' GROUP BY 1),",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "to pay a supplier is no purchase, whatever account the money goes by; a credit lowers the box",
+          "expected": "'20\\.00' !== '2020\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "tb-older-payment-is-asked",
+      "claim": "A payment from before the first return is no paper that a tax return may have missed. The mutant counts it among them.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "(h.traded AND x.source_type_id <> ALL (moving) OR",
+      "replacement": "(h.traded OR",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "to pay a supplier is no purchase, whatever account the money goes by; a credit lowers the box",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}

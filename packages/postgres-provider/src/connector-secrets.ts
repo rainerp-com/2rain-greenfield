@@ -84,6 +84,27 @@ export class SecretValue {
   }
 }
 
+/** MAIL-1: keys that just arrived, readable only while `fn` runs, as a stored one
+ * is inside `SecretResolver.use`; what `fn` throws carries none of them. */
+export async function endingSecrets(
+  plain: Readonly<Record<string, string>>,
+  fn: (values: Readonly<Record<string, SecretValue>>) => Promise<void> | void,
+): Promise<void> {
+  const values = Object.fromEntries(
+    Object.entries(plain).map(([name, value]) => [
+      name,
+      new SecretValue(value),
+    ]),
+  );
+  try {
+    await fn(values);
+  } catch (error) {
+    throw Object.values(plain).reduce<unknown>(redact, error);
+  } finally {
+    Object.values(values).forEach(endSecretScope);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Keyring: the KEK file. Lines `kek-id=<base64 of 32 bytes>`; the last line is
 // the active key for sealing, every line opens. Same file checks as the
@@ -371,7 +392,7 @@ export class MemorySecretSlotStore implements SecretSlotStore {
 }
 
 export type SecretPurpose =
-  'provider-request' | 'oauth-refresh' | 'webhook-signing';
+  'provider-request' | 'oauth-refresh' | 'oauth-code' | 'webhook-signing';
 
 /** What a use leaves behind for audit: never the value. */
 export interface SecretUseEvent {

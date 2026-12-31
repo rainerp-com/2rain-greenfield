@@ -29,7 +29,7 @@ export const bookingSet = defineChangeKind({
   drafter: {
     input: BookingSetDraft,
     guidance:
-      'Book several scheduled roles of one owner record together: Hold, Confirm and Cancel all or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
+      'Hold, Confirm and Cancel several scheduled roles of one owner record together, all or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
     toMembers: ({ input, definitionAfter, prior }) => [
       draftBookingSet(
         definitionAfter?.(prior) ??

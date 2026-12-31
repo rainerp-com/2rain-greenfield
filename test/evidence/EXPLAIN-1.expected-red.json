@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "packet": "EXPLAIN-1",
+  "entries": [
+    {
+      "name": "xp1-kept-column",
+      "claim": "A rule tells nothing to who may not read a column it goes by. The mutant asks the rights of the source alone.",
+      "file": "packages/canonical-model/src/odd-source.ts",
+      "original": "rests && used.has(columnId) ? [rests] : [],",
+      "replacement": "rests && used.has(columnId) && false ? [rests] : [],",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "who may not read what a rule goes by is told nothing of it",
+          "expected": "a rule was told by a column that is kept"
+        }
+      ]
+    },
+    {
+      "name": "xp1-part-of-a-list",
+      "claim": "A rule never judges from a part: whoever is kept to their own records gets nothing of it. The mutant lets it judge from those.",
+      "file": "packages/canonical-model/src/odd-source.ts",
+      "original": "return { ...rests, wholeQueryIds: rests.queryIds };",
+      "replacement": "return { ...rests, wholeQueryIds: [] };",
+      "test": {
+        "files": ["test/unit/declare-odd-rule-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-odd-rule-customize.test.ts",
+          "name": "the source is there with its first rule, rests on whole lists, and never on itself",
+          "expected": "a rule judges from a part of a list"
+        }
+      ]
+    },
+    {
+      "name": "xp1-old-mark",
+      "claim": "An entry that changed after somebody said that it is right is worth a look again. The mutant leaves the figure out of the mark.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "              plainNumber(line.figure),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "an entry that changed is worth a look again",
+          "expected": "a changed entry was kept away by an old mark"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "who may not read what a rule goes by is told nothing of it",
+          "expected": "a rule was told by a column that is kept"
+        }
+      ]
+    },
+    {
+      "name": "xp1-said-in-silence",
+      "claim": "What is said to be right is counted beside the list and never dropped in silence. The mutant drops it.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "  return marked.map(({ one, mark }) => {",
+      "replacement": "  return marked.filter(({ mark }) => !said.has(mark)).map(({ one, mark }) => {",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "said to be right, it stands in its own view with name and reason",
+          "expected": "what was left out is not counted beside the list"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "a mark made by hand is counted, not hidden",
+          "expected": "what was said by hand is not counted"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "a day that changed is worth a look again",
+          "expected": "what was said to be right is not shown"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "every entry of the first day of a new pair, each with its own yes",
+          "expected": "what was said to be right is not shown"
+        }
+      ]
+    },
+    {
+      "name": "xp1-taken-back",
+      "claim": "What was taken back does not count as booked. The mutant counts it.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": " AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`",
+      "replacement": ")`",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "taken back and booked again is neither twice nor below zero",
+          "expected": "what was taken back counts as booked"
+        },
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "what is taken back is first what the rule keeps to alike",
+          "expected": "one that was taken back still counts"
+        }
+      ]
+    },
+    {
+      "name": "xp1-hidden-is-same",
+      "claim": "Two names that are hidden from a person are not the same thing. The mutant compares them.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "coalesce(${text(id)}=ANY(${kept()}::text[]),false)`",
+      "replacement": "coalesce(${text(id)}=ANY(${kept()}::text[]) AND false,false)`",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "a name that is hidden in a row is not compared",
+          "expected": "two hidden names were taken for one"
+        }
+      ]
+    },
+    {
+      "name": "xp1-rest-loses-a-cause",
+      "claim": "The causes and the rest make the change to the last place, or nothing of them is told. The mutant loses the largest cause of the rest.",
+      "file": "packages/postgres-provider/src/source-explain-sql.ts",
+      "original": "coalesce(sum(d) FILTER (WHERE place>${String(most)}),0)",
+      "replacement": "coalesce(sum(d) FILTER (WHERE place>${String(most + 1)}),0)",
+      "test": {
+        "files": ["test/postgres/report-explain-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "worked out by hand",
+          "expected": "the causes do not make the change"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two of one name stay two, and columns go together",
+          "expected": "the causes do not make the change"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "drawn loads agree with a model of each row",
+          "expected": "a line is not taken apart: doNotAddUp"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two lists: drawn loads against the same model",
+          "expected": "a line is not taken apart: doNotAddUp"
+        }
+      ]
+    },
+    {
+      "name": "xp1-cause-without-a-right",
+      "claim": "A line is never taken apart by a column that is kept from the reader; it is said that one was passed over. The mutant asks nobody.",
+      "file": "packages/canonical-model/src/source-explain.ts",
+      "original": "no: kept(id, at) }));",
+      "replacement": "no: kept(id, at) && false }));",
+      "test": {
+        "files": ["test/postgres/report-explain-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "a column that is kept is passed over, and said",
+          "expected": "a cause was told without its right"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "it never costs the report",
+          "expected": "a column that is kept is named"
+        }
+      ]
+    },
+    {
+      "name": "xp1-one-currency",
+      "claim": "Every currency or unit of a line of two lists is asked for its limit. The mutant asks the first alone.",
+      "file": "packages/canonical-model/src/source-explain.ts",
+      "original": "amounts: difference.amounts.map(",
+      "replacement": "amounts: difference.amounts.slice(0, 1).map(",
+      "test": {
+        "files": ["test/postgres/report-explain-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two lists: each currency of a line is asked",
+          "expected": "the second currency of a line is not asked"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two lists: drawn loads against the same model",
+          "expected": "a line over the limit is not told"
+        }
+      ]
+    },
+    {
+      "name": "xp1-one-of-a-day",
+      "claim": "Every entry of the first day of a new pair stands there by itself. The mutant shows one for all of them.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "let finding = ['thing', 'day', ...names].join(',');",
+      "replacement": "let finding = ['day', ...names].join(',');",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "every entry of the first day of a new pair, each with its own yes",
+          "expected": "an entry of that day is not told"
+        }
+      ]
+    },
+    {
+      "name": "xp1-day-not-read",
+      "claim": "An entry whose own day is changed after somebody said that it is right is worth a look again. The mutant keeps the other day alone in the mark.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": ": [rule.day, ...(rule.is.kind === 'month' ? [rule.is.other] : [])];",
+      "replacement": ": [...(rule.is.kind === 'month' ? [rule.is.other] : [])];",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "a day that changed is worth a look again",
+          "expected": "a day nobody read was said to be right"
+        }
+      ]
+    },
+    {
+      "name": "xp1-takes-back-another",
+      "claim": "What takes a row back first closes one that the rule keeps to alike, so a row nothing took back is not left out in silence. The mutant closes the last of any.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "all ? `${same},keeps` : same",
+      "replacement": "all ? same : same",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "what is taken back is first what the rule keeps to alike",
+          "expected": "a row that nothing took back was left out without a word"
+        }
+      ]
+    },
+    {
+      "name": "xp1-started-without-a-right",
+      "claim": "Whether the books of a company have started is told only to who passes the gate of the statements. The mutant tells everybody.",
+      "file": "packages/postgres-provider/src/books-source-read.ts",
+      "original": "    return rows[0]!.may;\n",
+      "replacement": "    return rows.length > 0;\n",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "books that have not started",
+          "expected": "it is told whether they started"
+        }
+      ]
+    },
+    {
+      "name": "xp1-every-pair",
+      "claim": "The lines of the books are joined by their keys, also while the database has no statistics. The mutant takes the setting away.",
+      "file": "db/migrations/0449_home_readers.sql",
+      "original": "home_currency text, booked_with text)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET enable_nestloop TO 'off'\n",
+      "replacement": "home_currency text, booked_with text)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n",
+      "test": {
+        "files": ["test/postgres/report-explain-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-books.test.ts",
+          "name": "of books without statistics, in time",
+          "expected": "canceling statement due to statement timeout"
+        }
+      ]
+    }
+  ]
+}

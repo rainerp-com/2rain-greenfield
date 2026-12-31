@@ -132,10 +132,13 @@ const KIND_EFFECTS: Readonly<
   // TOTALS-RULE-1: a rule about what may be saved; nobody may do more.
   declareTakenLimit: NONE,
   declareMatching: NONE,
+  declareRowRule: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
   declareRecordCodes: NONE,
+  // EXPLAIN-1: a rule only finds rows; it gives and changes nothing.
+  declareOddRule: NONE,
   // COPY-RECORD-1: whoever may add a record may start from one that is there.
   declareRecordCopy: NONE,
   // PARTNER-CODES-1: how records of a type are found, under its own rights.
@@ -159,6 +162,7 @@ const KIND_EFFECTS: Readonly<
   declareResultMark: POSTING,
   // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
   // the rights they have.
+  declareNoBillYet: NONE,
   declareMonthlyBooks: NONE,
   declareEnginePart: NONE,
   // BOOKS-START-1: it does nothing until a person who may do each act says yes.
@@ -284,6 +288,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareBuyingOrders: 'Makes orders from the buying list',
   declareJournalTax: 'Names the tax of a journal line',
   declareResultMark: 'Keeps income and costs apart by a list of your own',
+  declareNoBillYet: 'Says what is expected',
   declareMonthlyBooks: 'Adds a part to the monthly books',
   declareEnginePart: 'Adds a part to a page, or takes it off',
   declareReadySet: 'Saves a ready-made set, or takes it off',
@@ -309,8 +314,10 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareFarDates: 'Says how far away a date may be',
   declareTakenLimit: 'Limits what other records take from a record',
   declareMatching: 'Says what a match with the bank may miss',
+  declareRowRule: 'Says what is made of a row of a list',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
+  declareOddRule: 'Says which entries are worth a look',
   declareRecordCopy: 'Lets a record be copied with its lines',
   declarePartnerCodes: 'Finds things by the codes of a partner',
   declareNewBeside: 'Lets a record be added from the form that links to it',
@@ -516,6 +523,9 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     return (target as { readonly facts?: readonly unknown[] }).facts?.length
       ? 'Says when a button is there on'
       : 'Takes the condition off a button on';
+  // OUTSIDE-1-A5: nor does saying what the answers it copies become.
+  if (target?.kind === 'answers')
+    return 'Says what the choices become that a button copies from';
   // STAGE-BILLS-1: nor does saying what its lines are.
   if (target?.kind === 'rules') return 'Says how the lines are billed of';
   if (target?.kind === 'takeBack')

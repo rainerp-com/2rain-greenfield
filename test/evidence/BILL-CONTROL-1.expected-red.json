@@ -105,7 +105,7 @@
     {
       "name": "bc-lines-closed-in-sql",
       "claim": "Approval by lines waits in the real sign-in for its own name (wider rights).",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "      ('approvalLines',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").lines')),",
       "replacement": "      ('approvalLines',false),",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "sm-closed-in-sql",
       "claim": "Money of a supplier waits in the real sign-in for its own name (money).",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "      ('supplierMoney',jsonb_path_exists(change,'$.**.supplierMoney')),",
       "replacement": "      ('supplierMoney',false),",
       "test": {

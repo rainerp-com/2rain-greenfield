@@ -132,8 +132,11 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareFarDates',
   // BANK-MATCH-1: what is booked with a match.
   'declareMatching',
+  // BANK-RULES-1: what is made, and booked, of a row.
+  'declareRowRule',
   'declareFileImport',
   'declareRecordCodes',
+  'declareOddRule',
   'declareRecordCopy',
   'declarePartnerCodes',
   'declareNewBeside',
@@ -164,6 +167,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  // ACCRUE-1: what is expected and not here.
+  'declareNoBillYet',
   'declareOwnCompanyBills',
   // BOOKS-PARTS-1: a part of an engine on a page.
   'declareEnginePart',
@@ -261,6 +266,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareBudget: ['step'],
     // BANK-MATCH-1: what is booked with nobody asked.
     declareMatching: ['byItself'],
+    // BANK-RULES-1: a rule that goes with nobody asked.
+    declareRowRule: ['alone'],
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
@@ -273,6 +280,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'documentKind=label',
       // PAY-FILE-1: an amount in words.
       'words',
+      // YEAR-SLIPS-1: a layout for the rows of a report, its figures and
+      // fields of the company.
+      'documentKind=reportRow',
+      'kind=row',
+      'kind=company',
     ],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
@@ -313,6 +325,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareDocumentGeneration: [
       'perLinked',
       'share',
+      // TOGETHER-1: a customer of each line, one draft for each.
+      'eachCustomer',
       'kind=unusedTime',
       'mark',
       'moments',
@@ -326,6 +340,13 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=moveLines',
       // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
       'kind=rules',
+      // OUTSIDE-1-A5: several lists, chosen lines, and copied choices and
+      // addresses.
+      'moreLines',
+      'only',
+      'answers',
+      'kind=answers',
+      'addresses',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     // FORMULAS-1: and a rule with a formula.
@@ -376,7 +397,16 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
+    // EXPLAIN-1: a report over a source may open while “say what changed” waits.
+    addReportRevision: [
+      'kind=chart',
+      'raised',
+      'booked',
+      'sourceId',
+      'explain',
+      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.
+      'papers',
+    ],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
@@ -396,6 +426,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'moments',
     ],
     declareFollower: ['stopOf'],
+    // FIRST-GUESS-1: words of a record go to the AI service at a save.
+    declareStartingValue: ['guess'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     // SMART-LIST-1: or by the values it compares.
     // And a list of its own over rows an engine gives, a view that is changed
@@ -485,6 +517,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0401), beside `roleChoices`:
  *   rolePartiesAdd the tick by which it adds customers and suppliers
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and LOOK-ONLY-1 (migration 0408), beside `roleChoices`:
+ *   roleBankRead   the tick by which it reads the bank lists and presses nothing
+ *   roleCompanyPage the tick by which it opens the page of its own company
+ *   roleMonthClose the tick by which it closes the books of its own company
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
@@ -518,6 +554,9 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'rolePapers',
   'ownResult',
   'roleMonthPrepare',
+  'roleBankRead',
+  'roleCompanyPage',
+  'roleMonthClose',
   'rolePartiesAdd',
   'roleSends',
   'lotExpiry',
@@ -538,12 +577,15 @@ type TickPart = StaffPart | 'stockRelease';
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    closeMonth: 'roleMonthClose',
     holdStock: 'stockHold',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    readBank: 'roleBankRead',
     // Open with `stockHold`, and while anything is held (`stock_holds`).
     releaseStock: 'stockRelease',
+    seeCompany: 'roleCompanyPage',
     sendPapers: 'roleSends',
   });
 const tickParts = (change: unknown): readonly TickPart[] => {
@@ -621,6 +663,16 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
   ];
 };
 
+/** The kinds of the forms of which no form writes a part that is closed for
+ * good. The others do: a signature, and people shared by all companies. */
+const CLOSED_FOR_GOOD_IN_SETS: readonly string[] = [
+  'addDocumentTemplateRevision',
+  'addRatePlanVersion',
+  'bindRatePlan',
+  'declareDocumentGeneration',
+  'requireApproval',
+];
+
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
@@ -631,7 +683,9 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276). No name opens them
- * inside a set.
+ * inside a set. A part closed for a kind on `STAFF_FORM_KINDS` belongs here and
+ * in `staff_part_waits` too, or on the short list of `closed-parts-kept.test.ts`
+ * with its reason (OUTSIDE-1-A5).
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -656,6 +710,14 @@ const onNoForm = (change: unknown): boolean => {
             'kind=moveLines',
             // STAGE-BILLS-1: what the lines of a bill button are.
             'kind=rules',
+            // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.
+            'moreLines',
+            'only',
+            'answers',
+            'kind=answers',
+            'addresses',
+            // TOGETHER-1: a customer of each line.
+            'eachCustomer',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -670,10 +732,27 @@ const onNoForm = (change: unknown): boolean => {
             // KIND-COUNT-1: what is booked by name asked for by kind too.
             'byKind',
             'moments',
+            // GOING-OUT-1: what goes out after its booked end.
+            'late',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
+        // OUTSIDE-1-A5: what is closed for good is so inside a set as well.
+        (CLOSED_FOR_GOOD_IN_SETS.includes(String(one.kind)) &&
+          STAFF_PARTS_CLOSED.forGood[String(one.kind)]!.some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addDocumentTemplateRevision' &&
+          [
+            'via',
+            'kind=linkedTable',
+            'kind=worked',
+            'kind=code',
+            'documentKind=label',
+          ].some((part) => carries(one, part))) ||
+        (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
+        (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
         (one.kind === 'addRatePlanVersion' &&
           (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
@@ -693,7 +772,11 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, 'kind=unchangedFor'))) ||
         (one.kind === 'saveListView' &&
           (carries(one, 'fileLayout') || carries(one, 'fileOnce'))) ||
-        (one.kind === 'addDocumentTemplateRevision' && carries(one, 'words')) ||
+        (one.kind === 'addDocumentTemplateRevision' &&
+          // YEAR-SLIPS-1: and a layout for the rows of a report.
+          ['words', 'documentKind=reportRow', 'kind=row', 'kind=company'].some(
+            (part) => carries(one, part),
+          )) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&

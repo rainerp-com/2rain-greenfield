@@ -54,9 +54,16 @@ export interface UnsortedBundle {
 }
 export interface SourceReportRow {
   readonly kind: 'line' | 'sum' | 'own' | 'rest' | 'total' | 'group';
+  /** Of a named line: its ID, by which its rows are asked for. */
+  readonly lineId?: string;
   /** The names of a row; one for a line, one for each column of a group. A sum
    * after some rows has those they share, the rest are empty. */
   readonly keys: readonly (string | null)[];
+  /** EXPLAIN-1: what the database knows the row by, where its changes are taken
+   * apart: the answers of a group, else the line and the name it stands under. */
+  readonly raw?: readonly (string | null)[];
+  /** Shown with the other sign. */
+  readonly turned?: true;
   /** The records that names of the row stand for. */
   readonly opens?: readonly (SourceRecord | null)[];
   /** For each time, for each figure. */
@@ -422,6 +429,7 @@ function composeGroups({
       {
         kind: 'group',
         keys: names(keys),
+        ...(choices.explain && { raw: keys }),
         ...(opens.some(Boolean) && { opens }),
         cells: cells((other) => keyOf(other) === id),
       },
@@ -521,7 +529,13 @@ function composeStatement({
       )
       .map((line) => ({
         kind: line.kind === 'sum' ? ('sum' as const) : ('line' as const),
+        lineId: line.lineId,
         keys: [line.label],
+        ...(choices.explain &&
+          line.kind === 'sorted' && {
+            raw: [line.lineId, null],
+            ...(line.turned && { turned: true as const }),
+          }),
         cells: cells(
           (one) => one.line !== null && members(line).includes(one.line),
           line.turned,
@@ -538,12 +552,14 @@ function composeStatement({
       out.push({
         kind: 'own',
         keys: [named(rows.restBy!, own)],
+        ...(choices.explain && { raw: [null, own] }),
         cells: cells((o) => o.line === null && o.own === own),
       });
     if (entries.some((o) => o.line === null && o.own === null))
       out.push({
         kind: 'rest',
         keys: [rows.rest],
+        ...(choices.explain && { raw: [null, null] }),
         cells: cells((o) => o.line === null && o.own === null),
         bundles: readings.map(({ sorted }) => ({
           listed: hidden?.has(figures[0]!.columnId)

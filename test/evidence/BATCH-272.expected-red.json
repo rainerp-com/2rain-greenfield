@@ -5,7 +5,7 @@
     {
       "name": "b272-payment-told-from-claimed-back",
       "claim": "A payment to the tax office is never shown as tax claimed back by hand.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "h.tax_use IS NOT DISTINCT FROM 'claimedBack' AS by_hand",
       "replacement": "h.tax_use IS NOT NULL AS by_hand",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "b272-reversal-means-its-entry",
       "claim": "The reversal of tax claimed back by hand takes that figure back.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "coalesce(x.reverses_entry_id,x.entry_id),l.line_number",
       "replacement": "x.entry_id,l.line_number",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "b272-income-months-open-in-sql",
       "claim": "Rights: income over months waits for its own review in the real sign-in, and the database asks for itself.",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").recognizeOverTime')\n",
       "replacement": "",
       "test": {

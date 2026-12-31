@@ -5,7 +5,7 @@
     {
       "name": "own-result-one-only",
       "claim": "The page and the entries hold the lines of the shop that names the person and of no other. Without it a manager reads what other shops earn, as if it were theirs.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": " AND m->>'dimensionId'=wanted AND m->>'recordId'=own::text",
       "replacement": " AND m->>'dimensionId'=wanted",
       "test": {
@@ -169,7 +169,7 @@
     {
       "name": "own-result-goods-by-their-door",
       "claim": "Goods are known by the door that booked them, whatever account the company put them on.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "(l.stock OR a.kind_role_id IN",
       "replacement": "(a.kind_role_id IN",
       "test": {
@@ -220,7 +220,7 @@
     {
       "name": "own-result-its-own-yes",
       "claim": "Where people sign in the database waits for a yes to exactly this, also when the other boxes and the kind are open.",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"ownResult\")')",
       "replacement": "false",
       "test": {

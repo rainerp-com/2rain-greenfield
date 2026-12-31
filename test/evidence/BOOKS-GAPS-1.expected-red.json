@@ -71,7 +71,7 @@
     {
       "name": "bg1-bank-lines-of-another-company",
       "claim": "The bank lines that wait are those of the company asked about (company separation; silent harm: the money of one company is told on the page of another).",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)\n        AND (a.kind_role_id",
       "replacement": "      WHERE (a.tenant_id, a.environment_id) = (t, e)\n        AND (a.kind_role_id",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "bg1-matched-line-still-waits",
       "claim": "A line of a statement that was matched is not told as waiting (money; silent harm: it is booked a second time).",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "        AND k.matched IS DISTINCT FROM l.amount\n",
       "replacement": "",
       "test": {

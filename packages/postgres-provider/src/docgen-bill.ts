@@ -8,6 +8,7 @@ import { chooseItemFirst, linesWithoutItem } from './line-item-later.js';
 import {
   billDeclarationDigest,
   billFenceKeys,
+  customerOnLine,
   DOCGEN_CAPABILITY,
   docgenLineNumberFieldId,
   type DocumentGenerationBillTarget,
@@ -109,13 +110,15 @@ import {
   type ClaimCredit,
 } from './docgen-open-drafts.js';
 import {
-  fulfillmentTable,
+  fulfillmentTable as tableOf,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { boundOwnCompanyBills } from '../../canonical-model/src/own-company-bills.js';
+import { ownCompanyStop } from './own-company-stop.js';
 import { recordsAbove } from './record-above.js';
 import {
   actionLineOwner,
@@ -269,7 +272,7 @@ export function oneSentenceEach(
   }
   return [...said, `${String(left)} more like this.`, last].join(' ');
 }
-const REFUSAL_CHARACTERS = 600;
+export const REFUSAL_CHARACTERS = 600;
 const BRIEFEST_NAME = 24;
 const cut = (text: string, length: number): string =>
   text.length > length
@@ -528,7 +531,7 @@ export async function executeBill(
   const item = issue.item;
   const document = entityOf(item.entityId);
   const share = bill.lines.kind === 'relation' ? bill.lines.share : undefined;
-  const typed = share && typedShares(r.input);
+  const typedAll = share && typedShares(r.input);
   const describeFieldId =
     bill.lines.kind === 'taken'
       ? bill.lines.describeFieldId
@@ -621,11 +624,14 @@ export async function executeBill(
     taxFieldId !== undefined &&
     lineEntity.columns.some((c) => c.canonicalFieldId === taxFieldId);
   // Fix round 1: a header tax code is fenced like a header earned day.
+  // TOGETHER-1: a customer of each line is fenced with the line itself, whose
+  // revision issue compares.
+  const perLine = customerOnLine(storage.relations, bill);
   const fenceKeys = billFenceKeys(
     bill,
     earnedOnHeader,
     taxFieldId !== undefined && !taxOnLine,
-  );
+  ).filter((key) => !perLine || key !== bill.counterpartyRelationId);
   const earnedFieldId =
     bill.earned.kind === 'field' ? bill.earned.fieldId : undefined;
   // PRICED-SUPPLY-1: the document's own pricing (run once by this press), and
@@ -648,6 +654,9 @@ export async function executeBill(
   // STAGE-BILLS-1: what the owner says of these lines.
   const { rules } = generation;
   const lineCells: readonly (readonly [string, string])[] = [
+    ...(perLine
+      ? [['party', column(lineEntity, bill.counterpartyRelationId)] as const]
+      : []),
     ...(rules?.marks
       ? [['mark', column(lineEntity, rules.marks.fieldId)] as const]
       : []),
@@ -707,7 +716,7 @@ export async function executeBill(
         ? column(source, bill.currency.fieldId)
         : 'NULL',
     ],
-    ['party', column(source, bill.counterpartyRelationId)],
+    ['party', perLine ? 'NULL' : column(source, bill.counterpartyRelationId)],
     // The currency of a compared amount, when a field of the record names it.
     ...compared.amounts.flatMap(({ currency }, k) =>
       currency && 'fieldId' in currency && currency.on === 'record'
@@ -780,21 +789,14 @@ export async function executeBill(
     lineEntity,
     lineSays,
   );
-  const mutation = new PostgresTrustService(
-    ctx.pool,
-  ).executeIdempotentAcceptedMutation(
-    r.context,
-    await ctx.actorIssuer.issue(r.context),
-    {
-      actionId: r.definition.operationId,
-      idempotencyKey: r.idempotencyKey,
-      inputDigest: r.inputDigest,
-      releaseContentHash: r.view.release.contentHash,
-      releaseId: r.view.release.releaseId,
-      pointerId: r.view.pointer.pointerId,
-      fence: r.view.pointer.fence,
-    },
-    async (client: PoolClient) => {
+  /** One press for the record, or for one of the customers its lines name. */
+  const pressed = {
+    one: async (
+      client: PoolClient,
+      only?: string,
+      /** Every ID this customer had before it was merged, with its own. */
+      same: ReadonlySet<string | null> = new Set([only ?? null]),
+    ) => {
       if (
         !(await holdBusinessWriteFence(client, {
           ...r.view.pointer,
@@ -835,7 +837,7 @@ export async function executeBill(
           cells: Record<string, string | null>;
         }>(
           `SELECT revision::text AS revision, ${json(headerCells)} AS cells
-             FROM ${fulfillmentTable(source)}
+             FROM ${tableOf(source)}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
               AND ${identifier(source.legalEntity!.column)}=$4 AND archived_at IS NULL`,
           [...scope, sourceId, company],
@@ -851,7 +853,7 @@ export async function executeBill(
                   ${lineName ? `${identifier(lineName)}::text` : 'NULL::text'} AS name,
                   ${lineNumber ? `${identifier(lineNumber)}::text` : 'NULL::text'} AS number,
                   ${json(lineCells)} AS cells
-             FROM ${fulfillmentTable(lineEntity)}
+             FROM ${tableOf(lineEntity)}
             WHERE tenant_id=$1 AND environment_id=$2
               AND ${identifier(lineRelation.relationColumn.physicalName)}=$3
               AND archived_at IS NULL
@@ -878,6 +880,26 @@ export async function executeBill(
       });
       const head = read.header;
       if (!head || Number(head.revision) !== expectedRevision) refused(STALE);
+      const everyLine = new Set(read.lines.map((line) => line.record_id));
+      if (only !== undefined) {
+        head.cells.party = only;
+        read.lines = read.lines.filter((line) =>
+          same.has(line.cells.party ?? null),
+        );
+        const its = new Set(read.lines.map((line) => line.record_id));
+        for (const id of [...read.unchosen.keys()])
+          if (!its.has(id)) read.unchosen.delete(id);
+      }
+      /** What was typed for the lines of this customer. */
+      const typed =
+        typedAll &&
+        new Map(
+          [...typedAll].filter(
+            ([id]) =>
+              !everyLine.has(id) ||
+              read.lines.some((line) => line.record_id === id),
+          ),
+        );
       const blank = (v: string | null | undefined) =>
         v === null || v === undefined || v === '' ? null : v;
       const recordName = briefName(blank(head.cells.name) ?? generation.label);
@@ -941,7 +963,7 @@ export async function executeBill(
         read.lines.map((line) => line.record_id),
       );
       // The supplied rows of this source (A7, W2c): live and released.
-      const everyRow = (
+      const standingRows = (
         await client.query<SuppliedRow>(
           `SELECT line_id::text, item_id::text, line_revision::text, supply_key, counterparty_id::text, currency,
                   sources, header_fence, hold, declaration_digest, issued, released,
@@ -957,6 +979,10 @@ export async function executeBill(
           ],
         )
       ).rows.filter((row) => !row.released);
+      const everyRow =
+        only === undefined
+          ? standingRows
+          : standingRows.filter((row) => same.has(row.counterparty_id));
       // STAGE-BILLS-1: a difference is billed beside its line, never as it.
       const differences = everyRow.filter((row) => row.sources[0]?.difference);
       const supplied = everyRow.filter((row) => !row.sources[0]?.difference);
@@ -1014,7 +1040,7 @@ export async function executeBill(
         const found = await withModuleRuntimeRole(client, () =>
           client.query<{ number: string | null }>(
             `SELECT ${column(document, item.numberFieldId)}::text AS number
-               FROM ${fulfillmentTable(document)}
+               FROM ${tableOf(document)}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
             [...scope, documentId],
           ),
@@ -2604,6 +2630,9 @@ export async function executeBill(
             'What was billed before stays on its open invoice as it was. That invoice cannot be issued until this is corrected and the button is pressed again.',
           ),
         );
+      // TOGETHER-1: all of the customers or none, also when something of this one
+      // could still be taken back.
+      if (only !== undefined && refusals.length) refuseWith(...refusals);
       if (!lines.length && !withdraw.length) {
         notes.push(...(await editedLines([], [])));
         if (party === null && refusals.length === 1 && refusals[0] === nobody)
@@ -2621,7 +2650,14 @@ export async function executeBill(
             nothingLeft: [BILL_RULE_WORDS.noPercent(generation.label)],
           });
         // N6: every live line is zero or blank.
-        if (!taken && skipped && skipped === read.lines.length)
+        // TOGETHER-1: of one of several customers that is nothing to bill, and
+        // each line of it is named among the notes.
+        if (
+          only === undefined &&
+          !taken &&
+          skipped &&
+          skipped === read.lines.length
+        )
           refuseWith(
             ofLine(
               `Every line on ${recordName} is 0.00 or blank; nothing was billed.`,
@@ -2691,7 +2727,7 @@ export async function executeBill(
           )
         ).get(sourceId);
       const above =
-        share && lines.length && ownDraft === undefined
+        share && !perLine && lines.length && ownDraft === undefined
           ? await aboveNow()
           : undefined;
       if (above !== undefined) {
@@ -2830,7 +2866,7 @@ export async function executeBill(
           record_id: string;
           revision: string;
         }>(
-          `SELECT record_id::text, revision::text FROM ${fulfillmentTable(lineEntity)}
+          `SELECT record_id::text, revision::text FROM ${tableOf(lineEntity)}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
               AND archived_at IS NULL ORDER BY record_id FOR SHARE`,
           [...scope, ids],
@@ -2843,7 +2879,7 @@ export async function executeBill(
         )
           refused(STALE);
         const header = await client.query(
-          `SELECT 1 FROM ${fulfillmentTable(source)}
+          `SELECT 1 FROM ${tableOf(source)}
             WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
               AND ${identifier(source.legalEntity!.column)}=$4 AND revision=$5
               AND archived_at IS NULL FOR SHARE`,
@@ -2958,21 +2994,202 @@ export async function executeBill(
           throw error;
         });
       };
-      const outcome = {
+      return {
         documentId: written.documentId,
         drafted: lines.length,
         withdrawn: withdraw.length,
-        ...storedPressNotes(sayFor([...notes, ...refusals], readable)),
+        said: [...notes, ...refusals],
+        afterReceipt,
+      };
+    },
+  };
+  /**
+   * TOGETHER-1: a draft for each customer the lines name, all in this one
+   * transaction: a refusal of one takes back the others. A line without a
+   * customer is billed to nobody and said.
+   */
+  const pressForEach = async (client: PoolClient) => {
+    const { lines, rows } = await withModuleRuntimeRole(client, async () => ({
+      lines: (
+        await client.query<{ id: string; party: string | null; name: string }>(
+          `SELECT record_id::text AS id,${column(lineEntity, bill.counterpartyRelationId)}::text AS party,
+                  coalesce(${lineName ? `${identifier(lineName)}::text` : 'NULL::text'},'') AS name
+             FROM ${tableOf(lineEntity)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(lineRelation.relationColumn.physicalName)}=$3
+              AND ${identifier(lineEntity.legalEntity!.column)}=$4 AND archived_at IS NULL
+            ORDER BY record_id`,
+          [...scope, sourceId, company],
+        )
+      ).rows,
+      rows: [] as SuppliedRow[],
+    }));
+    rows.push(
+      ...(
+        await client.query<SuppliedRow>(
+          'SELECT * FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)',
+          [
+            DOCGEN_CAPABILITY,
+            company,
+            billKeyPrefix(generation, bill, sourceId),
+          ],
+        )
+      ).rows.filter((row) => !row.released),
+    );
+    const named = ({ name }: (typeof lines)[number]) =>
+      briefName(name.trim() === '' ? 'A line' : name);
+    // A customer that was merged into another is that one since.
+    const parties = [
+      ...new Set([
+        ...lines.flatMap((line) => line.party ?? []),
+        ...rows.map((row) => row.counterparty_id),
+      ]),
+    ];
+    const party = storage.relations.find(
+      ({ relationId }) => relationId === bill.counterpartyRelationId,
+    )!.targetEntityId;
+    const merged = parties.length
+      ? await mergedInto(client, storage, party, parties, (run) =>
+          withModuleRuntimeRole(client, run),
+        )
+      : new Map<string, string>();
+    const today = (id: string | null) => (id && merged.get(id)) ?? id;
+    // What stands on a bill of one customer is never billed to another as well.
+    const moved = lines.filter((line) =>
+      rows.some(
+        (row) =>
+          row.sources[0]?.recordId === line.id &&
+          today(row.counterparty_id) !== today(line.party),
+      ),
+    );
+    if (moved.length)
+      refused(
+        readable.has(lineEntity.entityId) && readable.has(document.entityId)
+          ? `${moved.map(named).join(' and ')} ${moved.length === 1 ? 'stands' : 'stand'} on a bill of another customer. Void that bill, or remove the line from its draft, before ${moved.length === 1 ? 'it goes' : 'they go'} to somebody else. Nothing was billed.`
+          : 'A line of this record stands on a bill of another customer. Nothing was billed.',
+      );
+    const customers = [...new Set(parties.map((id) => today(id)!))].sort();
+    const presses: Awaited<ReturnType<typeof pressed.one>>[] = [];
+    const nothing: string[] = [];
+    for (const customer of customers)
+      try {
+        presses.push(
+          await pressed.one(
+            client,
+            customer,
+            new Set(parties.filter((id) => today(id) === customer)),
+          ),
+        );
+      } catch (error) {
+        const { nothingLeft } = error as { nothingLeft?: readonly string[] };
+        if (!nothingLeft) throw error;
+        nothing.push(...nothingLeft);
+      }
+    if (!presses.length)
+      throw Object.assign(
+        new Error(
+          customers.length
+            ? [...new Set(nothing)].join(' ')
+            : 'No line of this record names a customer, so there is nothing to bill.',
+        ),
+        {
+          code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+          nothingLeft: customers.length
+            ? [...new Set(nothing)]
+            : [
+                'No line of this record names a customer, so there is nothing to bill.',
+              ],
+        },
+      );
+    for (const one of presses)
+      if (one.drafted && one.documentId) {
+        const stop = await ownCompanyStop(
+          client,
+          r.view,
+          company,
+          document.entityId,
+          one.documentId,
+        );
+        if (stop) refused(`${stop} Nothing was billed.`);
+      }
+    const nobody = lines.filter((line) => line.party === null);
+    const about = [source.entityId, lineEntity.entityId];
+    const drafts = presses.filter((one) => one.drafted).length;
+    presses[0]!.said.unshift(
+      {
+        text: `${String(drafts)} ${drafts === 1 ? 'draft was' : 'drafts were'} made, one for each customer. Nothing is posted before each is issued.`,
+        plain: 'Drafts were made, one for each customer.',
+        about: [source.entityId],
+      },
+      ...(nobody.length
+        ? [
+            {
+              text: `Billed to nobody, because no customer stands on the line: ${nobody.map(named).join(', ')}.`,
+              plain: 'A line of this record names no customer.',
+              about,
+            },
+          ]
+        : []),
+      ...(boundOwnCompanyBills(r.view.projections.surface.payload).some(
+        ({ invoiceEntityId }) => invoiceEntityId === document.entityId,
+      )
+        ? [
+            {
+              text: 'Where a customer is one of your own companies, its bill is made there after the invoice is issued, by somebody who may make bills there. Whether sales tax stands in the way was looked at only where you may make them.',
+              plain:
+                'A customer that is one of your own companies gets its bill there.',
+              about: [source.entityId],
+            },
+          ]
+        : []),
+    );
+    // What a customer with nothing to bill had to say is said beside the drafts.
+    const nothingNew = `Nothing new to bill on `;
+    presses[0]!.said.push(
+      ...[...new Set(nothing)]
+        .filter((text) => !text.startsWith(nothingNew))
+        .map((text) => ({
+          text,
+          plain: 'Something of this record was not billed.',
+          about,
+        })),
+    );
+    return presses;
+  };
+  /** What a press comes to: one receipt and one event, however many drafts. */
+  const finish = {
+    all: (presses: readonly Awaited<ReturnType<typeof pressed.one>>[]) => {
+      const sum = (of: 'drafted' | 'withdrawn') =>
+        presses.reduce((all, one) => all + one[of], 0);
+      const [drafted, withdrawn] = [sum('drafted'), sum('withdrawn')];
+      const drafts = presses.filter((one) => one.drafted && one.documentId);
+      const written = {
+        // Several drafts have no one page to open.
+        documentId:
+          drafts.length > 1 ? undefined : (drafts[0] ?? presses[0])?.documentId,
+      };
+      const afterReceipt = async (transaction: PoolClient) => {
+        for (const one of presses) await one.afterReceipt(transaction);
+      };
+      const outcome = {
+        documentId: written.documentId,
+        drafted,
+        withdrawn,
+        ...storedPressNotes(
+          sayFor(
+            presses.flatMap(({ said }) => said),
+            readable,
+          ),
+        ),
       };
       const metadata = {
         companyId: { classification: 'INTERNAL' as const, value: company },
         drafted: {
           classification: 'INTERNAL' as const,
-          value: String(lines.length),
+          value: String(drafted),
         },
         withdrawn: {
           classification: 'INTERNAL' as const,
-          value: String(withdraw.length),
+          value: String(withdrawn),
         },
         ...(written.documentId && {
           documentId: {
@@ -3012,7 +3229,7 @@ export async function executeBill(
                 oldState: { state: 'ABSENT' as const },
                 newState: {
                   state: 'VALUE' as const,
-                  value: `${String(lines.length)} drafted, ${String(withdraw.length)} withdrawn`,
+                  value: `${String(drafted)} drafted, ${String(withdrawn)} withdrawn`,
                 },
               },
             ],
@@ -3034,6 +3251,25 @@ export async function executeBill(
           },
         },
       };
+    },
+  };
+  const mutation = new PostgresTrustService(
+    ctx.pool,
+  ).executeIdempotentAcceptedMutation(
+    r.context,
+    await ctx.actorIssuer.issue(r.context),
+    {
+      actionId: r.definition.operationId,
+      idempotencyKey: r.idempotencyKey,
+      inputDigest: r.inputDigest,
+      releaseContentHash: r.view.release.contentHash,
+      releaseId: r.view.release.releaseId,
+      pointerId: r.view.pointer.pointerId,
+      fence: r.view.pointer.fence,
+    },
+    async (client: PoolClient) => {
+      if (!perLine) return finish.all([await pressed.one(client)]);
+      return finish.all(await pressForEach(client));
     },
   );
   const trust = await mutation;

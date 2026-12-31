@@ -7,6 +7,7 @@
  */
 import { SavedDateTimeSchema } from '@north-star/canonical-model';
 import type { LineOver } from '../../canonical-model/src/approval-lines.js';
+import { moneyText } from '../../canonical-model/src/money-text.js';
 import {
   NAME_NOT_SHOWN,
   NOT_SHOWN_FOR_ROLE,
@@ -185,12 +186,7 @@ export const approvalTargetRows = (
       : [];
 
 /** An exact amount with cents and thousands, never through a float. */
-export function groupedAmount(value: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const fraction = (match[3] ?? '').replace(/0+$/u, '').padEnd(2, '0');
-  return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${fraction}`;
-}
+export const groupedAmount = moneyText;
 
 /** APPROVAL-STEPS-1: said instead of what a step goes by. */
 export const STEP_NOT_SHOWN = 'This step goes by something you may not see.';

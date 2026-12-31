@@ -43,6 +43,8 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
+import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -69,7 +71,11 @@ import {
 
 type Operations = Pick<
   SemanticOperationGateway,
-  'invoke' | 'previewRuleWorth' | 'previewTaskEligibility' | 'mayTouchRecord'
+  | 'invoke'
+  | 'previewRuleWorth'
+  | 'previewTaskEligibility'
+  | 'mayTouchRecord'
+  | 'previewMoveWarnings'
 >;
 type Queries = Pick<
   SemanticQueryGateway,
@@ -135,6 +141,8 @@ export interface FlowProposalShown {
 export interface FlowDoes {
   /** CURRENCY-1: what a posting rule books at home on it, with the rate; bound by the yes. */
   readonly worth?: string;
+  /** AI-WARNS-1: what the company wants read before this act. */
+  readonly warnings?: readonly string[];
   /** The record itself: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
   /** What the act makes, with its values. */
@@ -269,6 +277,10 @@ export interface FlowRunTold {
   readonly record: FlowRecordNamed | null;
   /** For a run by the clock: the moment it was for, and whether it came late. */
   readonly clock: { readonly plannedAt: string; readonly late: boolean } | null;
+  /** MAIL-2: an email began it. Which one is told only where it stands. */
+  readonly byMail: boolean;
+  /** BILL-IN-1: a file that was handed in on its record began it. */
+  readonly byFile: boolean;
   /** A record began it that this person may not open: it is said, not named. */
   readonly kept: boolean;
   /** It is this person's to look after. */
@@ -349,6 +361,15 @@ const namedOf = ({
   record_type === null || record_id === null
     ? null
     : { recordTypeId: record_type, recordId: record_id };
+/** An email or a file: the moment it came, and no lateness as a clock has. */
+const beganByWhatCame = ({
+  planned_at,
+  late,
+}: Pick<RunRow, 'planned_at' | 'late'>) => planned_at !== null && late === null;
+/** A file stands on a record; an email on none. */
+const beganByFile = (
+  row: Pick<RunRow, 'planned_at' | 'late' | 'record_type'>,
+) => beganByWhatCame(row) && row.record_type !== null;
 /** The steps that say more than what kind they are: words, a reason, a time. */
 const SAYS_MORE: ReadonlySet<string> = new Set([
   'propose',
@@ -978,6 +999,26 @@ export function createWorkflowAnswers(options: {
     return over.includes(String(values?.[stage]));
   };
 
+  /** AI-WARNS-1: the company's warnings before this act, read apart from the
+   * press: the yes is bound to them. */
+  const warnedOf = async (view: RequestRuntimeView, row: Row) => {
+    const definition = definitionOf(view, row.act);
+    return definition &&
+      warnsBeforeMove(
+        parsePinnedOperationCatalog(view.projections.operation.payload),
+        definition,
+      )
+      ? readByAPerson({
+          warnings: await operations.previewMoveWarnings(
+            view as OwnView,
+            row.act,
+            row.record_id,
+            row.company_id,
+          ),
+        })
+      : null;
+  };
+
   /** What stands before any reading of the act, or null: it may be read. */
   const stopped = async (
     view: RequestRuntimeView,
@@ -1081,6 +1122,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const moved = await movedOf(view, row);
       try {
+        const warnings = await warnedOf(view, row);
         const { does, agreed } = await rehearseConfirmedSteps(
           pool,
           trustedContextForRequestRuntimeView(view),
@@ -1090,9 +1132,12 @@ export function createWorkflowAnswers(options: {
         return {
           status: 'review',
           proposal: shown,
-          does,
+          does: warnings ? { ...does, warnings } : does,
           moved,
-          digest: digestOf(view, row, row.seen_now, agreed),
+          digest: digestOf(view, row, row.seen_now, [
+            ...agreed,
+            ...(warnings ?? []),
+          ]),
         };
       } catch (error) {
         if (error instanceof Unseen)
@@ -1115,6 +1160,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const context = trustedContextForRequestRuntimeView(view);
       try {
+        const warnings = await warnedOf(view, row);
         const does = await commitConfirmedSteps(
           pool,
           context,
@@ -1136,7 +1182,8 @@ export function createWorkflowAnswers(options: {
             );
             if (taken.answer !== 'taken') throw new Standing(taken.answer);
             const done = await pressed(view, row);
-            if (digestOf(view, row, taken.seen, done.agreed) !== digest)
+            const agreed = [...done.agreed, ...(warnings ?? [])];
+            if (digestOf(view, row, taken.seen, agreed) !== digest)
               throw new FiguresChanged();
             return done.does;
           },
@@ -1263,10 +1310,16 @@ export function createWorkflowAnswers(options: {
         company: row.company_id,
         record: namedOf(row),
         kept: false,
-        clock: row.planned_at && {
-          plannedAt: row.planned_at.toISOString(),
-          late: row.late === true,
-        },
+        // A run by an email names no lateness: it began when it came (0462).
+        clock:
+          row.planned_at && row.late !== null
+            ? {
+                plannedAt: row.planned_at.toISOString(),
+                late: row.late,
+              }
+            : null,
+        byMail: beganByWhatCame(row) && row.record_type === null,
+        byFile: beganByFile(row),
         mine: row.mine === true,
         ownerName: row.owner_name,
         mayGoOn: row.may_go_on === true,
@@ -1282,6 +1335,9 @@ export function createWorkflowAnswers(options: {
       });
       for (const row of rows.slice(0, FLOW_ROWS)) {
         const own = mayStop || row.mine === true;
+        // Whoever may hand in a file reads its record, and is told nothing of
+        // what is made of it: as of a run by an email.
+        if (beganByFile(row) && !own) continue;
         const reads: { call: { id: string } }[] = [];
         /** Of the run, or of what a step of it does on its record. */
         const told = (step?: RunRow['steps'][number]) =>

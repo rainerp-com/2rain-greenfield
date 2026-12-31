@@ -34,6 +34,7 @@ import type {
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { CompanyDay } from './condition-sql.js';
+import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { StepEngine } from './step-engines.js';
 
 export interface EngineReadAt {
@@ -74,6 +75,9 @@ export interface EngineShownAt {
   readonly company: string;
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
+  /** BANK-RULES-1: the rows of any other source, as this person reads them: for a
+   * source that says something of the rows of others. */
+  readonly rowsOf?: SourceRowsOfRecord;
   /** BANK-MATCH-1: the acts this process serves, by their kind in the catalogue:
    * a column that says what an act would find on a row is told by that act. */
   readonly acts?: (kind: string) => Pick<StepEngine, 'tells'> | null;
@@ -92,6 +96,11 @@ export interface EnginePrepareAsk
   readonly text?: string;
   /** What the person answered to the questions a source asks, if it has any. */
   readonly answers?: Readonly<Record<string, string>>;
+  readonly chosen?: Readonly<Record<string, string>>;
+  /** TOGETHER-1: for a source of several companies: each one in which this person
+   * was asked for everything the source rests on, and has it. The block says
+   * itself that there is another one; an engine never looks for it. */
+  readonly companies?: readonly string[];
 }
 
 /** Values by column ID, as the declared kind writes them; null is empty. A
@@ -103,6 +112,9 @@ export type EngineRow = Readonly<Record<string, string | null>>;
  * since when they are kept, up to when they are closed, what is not on it. */
 interface Said {
   readonly said?: readonly string[];
+  /** It could not tell all: a part of it goes by what is not this person's to
+   * see. That is said, never what. */
+  readonly partly?: true;
 }
 
 export type EngineRelation =
@@ -122,6 +134,9 @@ export type EngineRelation =
        * refuses, each in words for whoever reads: nothing is told then. */
       readonly refusals?: Readonly<Record<string, string>>;
       readonly versioned?: true;
+      /** EXPLAIN-1: the words that stand in a row in place of a name this person
+       * may not read. Two of them are not the same thing. */
+      readonly keptAs?: readonly string[];
       /** It has the column `company`: always, where several were asked for. */
       readonly byCompany?: true;
     })
@@ -130,9 +145,6 @@ export type EngineRelation =
       /** FIND-AND-NOTICE-1: the best of more, for a source that answers typed
        * words; any other gives all there is or `tooMany`. */
       readonly more?: true;
-      /** It could not tell all: a part of it goes by what is not this person's
-       * to see. That is said, never what. */
-      readonly partly?: true;
       /** It was read in portions before the block opened its snapshot, for as
        * long as so many took: the block's own time starts after it, so a large
        * company gets its whole list and no refusal. */
@@ -142,6 +154,8 @@ export type EngineRelation =
       /** Of `partIds`, those that could not be read just now. The rows of the
        * others are told, and the block says by name what is missing. */
       readonly unread?: readonly string[];
+      /** EXPLAIN-1: of `partIds`, those whose engine keeps nothing here yet. */
+      readonly notYet?: readonly string[];
       readonly rows: readonly {
         /** The same for the same row in every read. */
         readonly rowId: string;
@@ -157,8 +171,13 @@ export type EngineRelation =
   /** BOOKS-REPORT-1: nothing of it is told: the engine keeps nothing here yet,
    * or its own gate says no; with `why`, in the engine's own words. Every block
    * shows them as they are, and it is then no missing right: they name nothing
-   * that this person may not read. */
-  | { readonly kind: 'refused'; readonly why?: string };
+   * that this person may not read. `notYet`: this person may read it, and it
+   * keeps nothing in this company yet. */
+  | {
+      readonly kind: 'refused';
+      readonly why?: string;
+      readonly notYet?: true;
+    };
 
 /**
  * RECORD-PARTS-1: one record, as the page of a signed-in person asks for it.
@@ -282,9 +301,10 @@ export interface EngineSourceReader {
    * Instead of `source`, for an engine that needs a step of its own first: its
    * rows, worked out BEFORE the block opens its snapshot and while nobody holds
    * a connection; the block then joins them. It is asked once for the same
-   * question within one page. Null: this source has no such step.
+   * question within one page. Null: this source has no such step, or the step
+   * only asked something, and `source` reads the rows.
    */
-  prepare?(ask: EnginePrepareAsk): Promise<EngineRelation> | null;
+  prepare?(ask: EnginePrepareAsk): Promise<EngineRelation | null> | null;
   /** How many rows one part has for this person, for a source whose number stands
    * on every page: a count, never the records. Null: the part goes by what is not
    * theirs to see. The block holds it to a short time of its own. */

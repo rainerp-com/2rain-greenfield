@@ -46,7 +46,7 @@ export interface RecordWithLinesRequest extends GivenRecord {
   readonly lines: readonly GivenLines[];
   /** What it is made from; one source gives one record. */
   readonly source?: { readonly kind: string; readonly id: string };
-  readonly channel: 'UI' | 'AGENT' | 'IMPORT';
+  readonly channel: 'UI' | 'AGENT' | 'IMPORT' | 'WORKFLOW';
   /** So many lines it may have, where the step that follows takes more. */
   readonly mostLines?: number;
 }

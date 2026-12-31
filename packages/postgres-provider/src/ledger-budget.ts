@@ -1,6 +1,7 @@
 import type { BoundCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import { groupLines, groupOf } from './ledger-groups.js';
 import type { StatementPage } from './ledger-statement-read.js';
+import { minorText, readMinor } from '../../canonical-model/src/money-text.js';
 
 /**
  * BUDGET-CHARTS-1: a company's budget beside its income statement. The rows
@@ -79,24 +80,12 @@ export function wholeMonths(from: string, through: string): string[] | null {
 
 /** A stored decimal in minor units, or null when a digit would be lost. */
 export function minorOf(value: string, exponent: number): string | null {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return null;
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
-  if (fraction.length > exponent) return null;
-  const units = BigInt(match[2]! + fraction.padEnd(exponent, '0'));
-  return (match[1] ? -units : units).toString();
+  return readMinor(value, exponent)?.toString() ?? null;
 }
 
 export function formatMinor(value: string, exponent: number): string {
   if (!/^-?\d+$/u.test(value)) throw new Error('Whole minor units expected.');
-  const n = BigInt(value);
-  const digits = (n < 0n ? -n : n).toString().padStart(exponent + 1, '0');
-  return (
-    (n < 0n ? '-' : '') +
-    (exponent
-      ? digits.slice(0, -exponent) + '.' + digits.slice(-exponent)
-      : digits)
-  );
+  return minorText(BigInt(value), exponent);
 }
 
 const plus = (a: string, b: string) => (BigInt(a) + BigInt(b)).toString();

@@ -576,6 +576,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
+| declareOddRule | yes (schema) | yes | - |
 | declareExpectedNeed | yes (schema) | yes | - |
 | declareRecordCopy | yes (schema) | yes | - |
 | declareTakenLimit | yes (schema) | yes | - |
@@ -585,6 +586,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareEnginePart | yes (schema) | yes | - |
 | declareReadyBefore | yes (schema) | yes | - |
 | declareMatching | yes (schema) | yes | - |
+| declareRowRule | yes (schema) | yes | - |
 | declareFarDates | yes (schema) | yes | - |
 | declareCompanyLook | yes (schema) | yes | - |
 | declareOwnCompanyBills | yes (schema) | yes | - |
@@ -607,6 +609,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declarePartnerCodes | yes (schema) | yes | - |
 | declareBuyingOrders | yes (schema) | yes | - |
 | declareMonthlyBooks | yes (schema) | yes | - |
+| declareNoBillYet | yes (schema) | yes | - |
 | declareMadePlan | yes (schema) | yes | - |
 | declareCostPlan | yes (schema) | yes | - |
 | declareNumbering | yes (schema) | yes | - |

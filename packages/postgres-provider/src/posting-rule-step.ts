@@ -174,6 +174,8 @@ export function postingRuleRefusalMessage(
     // asset's number stands there only for who may read the register.
     case 'bank.receiptDeposited':
       return "This record's money is in a bank deposit. Void the deposit first, then take this step.";
+    case 'bank.paperLineBooked':
+      return 'This record is on a line of the bank that something else booked already, so it would count twice. Ask who matches the bank: they undo that match, or take the record off the line.';
     case 'fixedAsset.sourceCapitalized':
     case 'fixedAsset.sourceDisposed':
       return detail;

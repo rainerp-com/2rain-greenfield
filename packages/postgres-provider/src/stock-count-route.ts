@@ -31,6 +31,8 @@ import {
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
+import { exactText } from './exact-quantity.js';
+import { VERSIONED_ID } from '../../canonical-model/src/record-id.js';
 
 /**
  * STOCK-COUNTS: the stock count's route on the posting capability. A count
@@ -1391,14 +1393,7 @@ function scaled(value: string): bigint {
   return match[1] === '-' ? -magnitude : magnitude;
 }
 
-function decimal(value: bigint): string {
-  const negative = value < 0n;
-  const digits = (negative ? -value : value).toString().padStart(19, '0');
-  const whole = digits.slice(0, -18).replace(/^0+(?=\d)/u, '');
-  const fraction = digits.slice(-18).replace(/0+$/u, '');
-  const text = fraction ? `${whole}.${fraction}` : whole;
-  return negative && text !== '0' ? `-${text}` : text;
-}
+const decimal = exactText;
 
 function canonicalDecimal(value: unknown): string {
   return decimal(scaled(requiredText(value, 'quantity')));
@@ -1459,11 +1454,7 @@ function requiredText(value: unknown, name: string): string {
 
 function requiredUuid(value: unknown, name: string): string {
   const text = requiredText(value, name).toLowerCase();
-  if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-      text,
-    )
-  ) {
+  if (!VERSIONED_ID.test(text)) {
     throw inputError(`${name} must be a UUID`);
   }
   return text;

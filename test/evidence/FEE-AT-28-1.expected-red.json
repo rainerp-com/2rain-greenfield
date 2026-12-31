@@ -100,7 +100,7 @@
     {
       "name": "fat-closed-in-sign-in",
       "claim": "The word is closed in the real sign-in by the database, also for a change of one member.",
-      "file": "db/migrations/0432_files_made.sql",
+      "file": "db/migrations/0458_first_guess.sql",
       "original": "      ('addRatePlanVersion','$.**.orWith'),\n",
       "replacement": "",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "fat-set-waits-in-sql",
       "claim": "Nor does a set of a ready form carry it through the database, whatever was opened.",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "@.kind == \"addRatePlanVersion\").**.orWith')",
       "replacement": "@.kind == \"addRatePlanVersion\").**.orWith_')",
       "test": {

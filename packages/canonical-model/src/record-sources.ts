@@ -21,14 +21,10 @@ import {
 import { active, rows } from './record-fact.js';
 import { nameFieldsOf } from './record-name-fields.js';
 import { titlesOf } from './step-deadline.js';
+import { recordSourceId, recordSourceList } from './record-source-id.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
-const LIST = ':surface.';
-const SOURCE = ':source.records_of_';
-export const recordSourceId = (listSurfaceId: string) =>
-  listSurfaceId.replace(LIST, SOURCE);
-export const recordSourceList = (sourceId: string): string | null =>
-  sourceId.includes(SOURCE) ? sourceId.replace(SOURCE, LIST) : null;
+export { recordSourceId, recordSourceList };
 
 /** A field of a linked record as one column: its link, then the field. */
 const LINKED = ':linked.';
@@ -62,6 +58,12 @@ const itselfId = (entityId: string) =>
   `${entityId.split(':')[0]!}${ITSELF}${local(entityId)}`;
 const ledToId = (via: readonly string[]) =>
   `${via[0]!.split(':')[0]!}${LED_TO}${via.map(local).join(TO)}`;
+/** The record a list is of, or the one its links lead to, as one column: two of
+ * one name stay two. */
+export const recordColumnId = (
+  entityId: string,
+  via: readonly string[] = [],
+): string => (via.length ? ledToId(via) : itselfId(entityId));
 /** The links a column of a record goes by; null for every other column. */
 export function recordColumnLinks(columnId: string): readonly string[] | null {
   if (columnId.includes(ITSELF)) return [];
@@ -283,6 +285,7 @@ export function recordSource(
       offer.grain === 'line'
         ? `one line of “${parent?.label ?? typeLabel}”${offer.voidPapers ? ', void ones left out' : ''}`
         : `one record of “${typeLabel}”${offer.voidPapers ? ', void ones left out' : ''}`,
+    rowOf: offer.source.entityId,
     // Money whose currency is not offered is not offered either.
     columns: columns.filter(
       ({ value }) =>
@@ -305,6 +308,11 @@ export function recordSource(
     speaksOf: 'now',
     order: [],
     limits: { rows: 200_000 },
+    // BANK-RULES-1: a record is itself, whichever of its lists shows it.
+    carries: {
+      thing: offer.source.entityId,
+      called: offer.grain === 'line' ? 'line' : typeLabel,
+    },
     detail: {
       entityId: offer.source.entityId,
       ...(parent && { parentRelationId: parent.link.via[0] }),

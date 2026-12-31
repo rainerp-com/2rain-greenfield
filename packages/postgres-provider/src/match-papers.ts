@@ -63,6 +63,7 @@ export interface PayingShape {
       readonly entityId: string;
       readonly sourceRelationId: string;
       readonly targetRelationId: string;
+      readonly amountFieldId: string;
     };
   }[];
   readonly partyEntityId: string;
@@ -81,6 +82,8 @@ export interface OpenPaper {
   readonly number: string;
   readonly day: string;
   readonly left: bigint;
+  /** What came for it online and is not booked yet, as an amount; else nothing. */
+  readonly came?: string | null;
 }
 
 /** The nearest that are asked about; more than these is said, and is never exact. */
@@ -131,12 +134,15 @@ export const payingShapes = (
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
   into: boolean,
-): readonly PayingShape[] => payingOf(view, target, into).shapes;
+  /** Where the payment stands until it is used up: on a bank account, or not banked yet. */
+  role: string = LEDGER_CASH_ROLE,
+): readonly PayingShape[] => payingOf(view, target, into, role).shapes;
 
 function payingOf(
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
   into: boolean,
+  role: string = LEDGER_CASH_ROLE,
 ): {
   readonly shapes: readonly PayingShape[];
   readonly notOffered: readonly NotOffered[];
@@ -193,7 +199,7 @@ function payingOf(
       if (
         !issue ||
         !pays?.amountFieldId ||
-        !pays.posting?.counterRole.allowedRoleIds.includes(LEDGER_CASH_ROLE) ||
+        !pays.posting?.counterRole.allowedRoleIds.includes(role) ||
         !create ||
         !party ||
         asksMore(target, pays)
@@ -223,6 +229,7 @@ function payingOf(
               entityId: application.entityId,
               sourceRelationId: application.sourceRelationId,
               targetRelationId: application.targetRelationId,
+              amountFieldId: application.amountFieldId,
             },
           },
         ];
@@ -322,8 +329,10 @@ export async function readPapers(
         readonly currency: string;
         readonly minorUnit: number;
         readonly near: string;
+        /** So many at once; one more says that there are more. */
+        readonly most?: number;
       }
-    | { readonly only: readonly string[] },
+    | { readonly only: readonly string[]; readonly most?: number },
 ): Promise<readonly OpenPaper[]> {
   const storage = new LineStockStorage(target);
   const party = target.entities.find((one) => one.entityId === partyEntityId)!;
@@ -348,10 +357,11 @@ export async function readPapers(
       `SELECT $2::text AS "entityId", x.${storage.id(entity)}::text AS "recordId", x.${storage.revision(entity)}::int AS revision,
               p."${party.recordIdentity.column}"::text AS "partyId", p."${nameColumn}"::text AS party,
               coalesce(${column(item.numberFieldId)}::text, '') AS number, to_char(${day}, 'YYYY-MM-DD') AS day,
-              trim_scale(${column(item.balanceFieldId)} * 10::numeric ^ $3::int)::text AS "left"
+              trim_scale(${column(item.balanceFieldId)} * 10::numeric ^ $3::int)::text AS "left"${'only' in wanted ? '' : ', o.came::text AS came'}
          FROM ${storage.table(entity)} x
          JOIN north_star_module."${party.physicalTableName}" p ON p.tenant_id = x.tenant_id AND p.environment_id = x.environment_id
           AND p."${party.recordIdentity.column}" = x.${storage.relation(entity, item.counterpartyRelationId)}
+         ${'only' in wanted ? '' : `LEFT JOIN north_star_internal.pay_source_papers($1::uuid, $2::text) o ON o.record = x.${storage.id(entity)}`}
         WHERE x.tenant_id = north_star_internal.trusted_tenant_id() AND x.environment_id = north_star_internal.trusted_environment_id()
           AND x.${storage.company(entity)} = $1::uuid AND x.${storage.archived(entity)} IS NULL
           AND ${
@@ -359,7 +369,7 @@ export async function readPapers(
               ? `x.${storage.id(entity)} = ANY($4::uuid[])`
               : `${column(item.currencyFieldId)}::text = $4 AND ${column(item.stateFieldId)}::text = ANY($5::text[]) AND ${column(item.balanceFieldId)} > 0`
           }
-        ORDER BY ${'only' in wanted ? '2' : `abs(${day} - $6::date), 2`} LIMIT ${String(PAPERS_READ + 1)}`,
+        ORDER BY ${'only' in wanted ? '2' : `abs(${day} - $6::date), 2`} LIMIT ${String((wanted.most ?? PAPERS_READ) + 1)}`,
       'only' in wanted
         ? [company, item.entityId, 0, wanted.only]
         : [
@@ -755,6 +765,25 @@ export async function answersFor(
     line.open > line.entries.length ||
     mirrorsKept ||
     line.mirrorsOpen > line.mirrors.length;
+  const found = findParts(
+    { amount: Number(amount), day: line.day, text: line.words },
+    open,
+    {
+      allowedDifference: Number(line.most),
+      otherLines: line.others.map((one) => ({
+        amount: Number(one.amount),
+        day: one.day,
+      })),
+      knownNames,
+      ownNames: line.accounts ?? [],
+      notAllGiven: notAll,
+    },
+  );
+  // Money that came online for a paper arrives at the bank too: never sure that this is another.
+  const cameFor = new Set(
+    papers.filter(({ came }) => came).map((paper) => paperKey(paper)),
+  );
+  const came = found.answers[0]?.parts.some(({ id }) => cameFor.has(id));
   return {
     mirrors,
     mirrorsKept,
@@ -764,20 +793,9 @@ export async function answersFor(
     kept,
     notOffered,
     whose,
-    found: findParts(
-      { amount: Number(amount), day: line.day, text: line.words },
-      open,
-      {
-        allowedDifference: Number(line.most),
-        otherLines: line.others.map((one) => ({
-          amount: Number(one.amount),
-          day: one.day,
-        })),
-        knownNames,
-        ownNames: line.accounts ?? [],
-        notAllGiven: notAll,
-      },
-    ),
+    found: came
+      ? { ...found, sure: 'ask', unsure: { why: 'cameOnline' } }
+      : found,
   };
 }
 /** The name a payment gets, a field of every such type. */

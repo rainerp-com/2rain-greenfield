@@ -8,6 +8,8 @@ import {
   type CurrencyWorth,
 } from '../../canonical-model/src/currency-words.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { storageOf } from './charge-so-far.js';
+import { noBillYetPostProblem } from './no-bill-yet-post.js';
 import { randomUUID } from 'node:crypto';
 import {
   resultKinds,
@@ -86,6 +88,8 @@ import {
   reviewedReversal,
   TURNED_BACK_ON,
 } from './journal-reversals.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
+import { APPLY_TAX_RETURN, TAX_RETURN } from './tax-return-apply.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
   parseConfirmedAccount,
@@ -305,6 +309,7 @@ interface LedgerAction {
     client: PoolClient,
     request: Execution,
     company: string,
+    service: PostgresCapabilityOperationExecutorContext,
   ) => Promise<void>;
   /** The page's text arguments made into the apply's (bank steps only). */
   readonly bankStep?: BankStep;
@@ -338,7 +343,15 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
   bankAction(
     'deposit',
     'platform.bank_apply_deposit',
-    ['depositId', 'date', 'bankAccountId', 'receipts', 'expectedTotal'],
+    [
+      'depositId',
+      'date',
+      'bankAccountId',
+      'receipts',
+      'expectedTotal',
+      // PAY-ONLINE-1: a payout of a payment service, whose parts the database reads.
+      'payout',
+    ],
     LEDGER_BANK_DEPOSIT_GRANT,
   ),
   bankAction(
@@ -375,6 +388,14 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
       'rows',
       'reason',
       'takes',
+      // CARD-1: whose the account is.
+      'entityId',
+      'recordId',
+      'relationId',
+      'fromDay',
+      'personId',
+      'holderId',
+      'noBalances',
     ],
     LEDGER_BANK_RECONCILE_GRANT,
   ),
@@ -793,12 +814,39 @@ const RECOGNITION_REVERSE: LedgerAction = Object.freeze({
  * (DOCUMENT-POSTING slice 1): the target is the draft, the ledger resolves its
  * company, tables and columns from the released binding and storage plan.
  */
+/** ACCRUE-1: a draft made for something missing is asked again at its Post; a
+ * way back, which the same operation posts, never is. */
+async function reviewNoBillYetDraft(
+  client: PoolClient,
+  request: Execution,
+  company: string,
+  service: PostgresCapabilityOperationExecutorContext,
+): Promise<void> {
+  const { recordId, arguments: given } = request.input as {
+    readonly recordId: string;
+    readonly arguments?: unknown;
+  };
+  if (object(given) && (REVERSAL_DIGEST in given || TURNED_BACK_ON in given))
+    return;
+  const { view } = request;
+  const problem = await noBillYetPostProblem(client, {
+    view,
+    company,
+    recordId,
+    storage: () => storageOf(service.pool, view),
+    queryGateway: service.queryGateway,
+    policy: service.policy,
+  });
+  if (problem) refused(`noBillYet.notNow: ${problem}`);
+}
+
 const DOCUMENT_POST: LedgerAction = Object.freeze({
   capabilityId: LEDGER_GENERAL_LEDGER_CAPABILITY,
   apply: 'platform.ledger_apply_document_post',
   argumentKeys: Object.freeze([]),
   engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
   target: 'document',
+  review: reviewNoBillYetDraft,
 });
 
 /**
@@ -983,6 +1031,10 @@ function confirmsReversal(definition: object, args: unknown): boolean {
 /** BOOKS-GAPS-1: the same on a day the person named, for any journal. */
 const turnsBack = (action: LedgerAction, args: unknown): boolean =>
   action === DOCUMENT_POST && object(args) && TURNED_BACK_ON in args;
+/** TAX-BOXES-1: a tax return filed, or taken back, by the same Post: its right,
+ * its confirmation and its receipt. The record it is about is the company. */
+const filesReturn = (action: LedgerAction, args: unknown): boolean =>
+  action === DOCUMENT_POST && object(args) && TAX_RETURN in args;
 
 interface ManualPlan {
   readonly revision: number;
@@ -1057,6 +1109,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
+      ...(plan.worth && { worth: worthWords(plan.currency, plan.worth) }),
       summary: manualJournalSummary(
         plan,
         plan.reverseOn !== undefined &&
@@ -1105,6 +1158,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
             arguments: { postingDigest: plan.postingDigest },
           },
           summary: manualJournalSummary(plan),
+          worth: worthWords(plan.currency, plan.worth),
           columns: [],
           rows: [],
         }
@@ -1325,18 +1379,21 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
+    const files = filesReturn(this.action, args);
     const opening = opensBooks(this.action, args);
-    const argumentKeys = opening
-      ? [opening, ...(opening === 'openingDigest' ? ['stood', 'held'] : [])]
-      : turnsBack(this.action, args)
-        ? [REVERSAL_DIGEST, TURNED_BACK_ON]
-        : declaresJournalCostObject(request.definition)
-          ? [
-              confirmsReversal(request.definition, args)
-                ? REVERSAL_DIGEST
-                : 'postingDigest',
-            ]
-          : this.action.argumentKeys;
+    const argumentKeys = files
+      ? [TAX_RETURN]
+      : opening
+        ? [opening, ...(opening === 'openingDigest' ? ['stood', 'held'] : [])]
+        : turnsBack(this.action, args)
+          ? [REVERSAL_DIGEST, TURNED_BACK_ON]
+          : declaresJournalCostObject(request.definition)
+            ? [
+                confirmsReversal(request.definition, args)
+                  ? REVERSAL_DIGEST
+                  : 'postingDigest',
+              ]
+            : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -1369,7 +1426,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     // binding (missing, archived and foreign drafts are one refusal); the
     // apply re-derives it under the header lock.
     const company =
-      this.action.target === 'company'
+      this.action.target === 'company' || files
         ? record
         : await this.#documentCompany(request, record);
     const scope = request.readBackDefinition.legalEntityScope;
@@ -1540,13 +1597,16 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         arguments: page.arguments as unknown as typeof ledgerInput,
       };
     }
-    const apply = opensBooks(this.action, request.input.arguments)
-      ? APPLY_OPENING
-      : turnsBack(this.action, request.input.arguments)
-        ? APPLY_TURN_BACK
-        : confirmsReversal(request.definition, request.input.arguments)
-          ? APPLY_REVERSAL
-          : this.action.apply;
+    const files = filesReturn(this.action, request.input.arguments);
+    const apply = files
+      ? APPLY_TAX_RETURN
+      : opensBooks(this.action, request.input.arguments)
+        ? APPLY_OPENING
+        : turnsBack(this.action, request.input.arguments)
+          ? APPLY_TURN_BACK
+          : confirmsReversal(request.definition, request.input.arguments)
+            ? APPLY_REVERSAL
+            : this.action.apply;
     // BOOKS-GAPS-1: as one of several steps it holds for that transaction alone.
     const attempt = recordWriterAttempt(this.service.pool, request.context);
     await this.service.approvalPool.query(
@@ -1584,7 +1644,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           fence: request.view.pointer.fence,
         },
         async (client) => {
-          await this.action.review?.(client, request, company);
+          if (!files)
+            await this.action.review?.(client, request, company, this.service);
           const applied = appliedFacts(
             (
               await client
@@ -1650,7 +1711,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
                 changeDocumentId: randomUUID(),
                 // The receipt check binds this to the grant's input.recordId.
                 recordId: record,
-                recordType: request.readBackDefinition.sourceEntityId,
+                recordType: files
+                  ? (ledgerOwnerType(request.view) ??
+                    request.readBackDefinition.sourceEntityId)
+                  : request.readBackDefinition.sourceEntityId,
                 // A company operation: the company record's revision as the
                 // apply read it under its lock, equal to the one confirmed. A
                 // document post: the draft's revision after its state flip.

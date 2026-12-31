@@ -50,6 +50,7 @@ const report = (over: Partial<TaxReport> = {}): TaxReport => ({
       taxed: '-99.99',
       untaxed: '0.00',
       collected: '-10.00',
+      owed: '0.00',
       claimed: '0.00',
       claimedByHand: '0.00',
       difference: '-10.00',
@@ -89,6 +90,7 @@ const broken: TaxReport['broken'][number] = {
   label: 'Tax A',
   account: '2100',
   collects: true,
+  owed: false,
   stored: '10.00',
   booked: '9.00',
   document: null,
@@ -171,6 +173,22 @@ test('the spreadsheet says that the books do not agree, and names what', () => {
   );
 });
 
+test('tax the company owes itself has a column only where there is some', () => {
+  const head = (owed: string) =>
+    taxReportCsv(
+      report({ taxes: [{ ...report().taxes[0]!, owed }] }),
+      'Company',
+      () => 'Bill',
+      null,
+    );
+  assert.doesNotMatch(head('0.00'), /owes itself/u);
+  assert.match(
+    head('5.00'),
+    /Tax on sales,Tax the company owes itself on purchases,"Tax on purchases, to claim back"/u,
+  );
+  assert.match(head('5.00'), /,-10\.00,5\.00,0\.00,/u);
+});
+
 test('the rows behind a figure are exported with their total', () => {
   const csv = taxReportCsv(
     report({
@@ -206,6 +224,10 @@ test('each way not to tie has its own sentence', () => {
   assert.equal(
     say('differs'),
     'Invoice IN-1 holds CAD 10.00 of Tax A, on sales, but the books hold 9.00 on account 2100.',
+  );
+  assert.match(
+    brokenSentence({ ...broken, owed: true }, 'Bill SB-1'),
+    /Tax A, owed by the company itself, but/u,
   );
   assert.match(say('noStoredTax'), /no such tax is stored with it/u);
   assert.match(say('noEntry'), /it is not in the books/u);

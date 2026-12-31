@@ -1,7 +1,15 @@
 import {
+  EXPLAIN_SURFACE_READER,
+  saysWhatChanged,
+} from '../../canonical-model/src/source-explain-schema.js';
+import {
   BESIDE_SURFACE_READER,
   usesTwoSides,
 } from '../../canonical-model/src/source-beside.js';
+import {
+  makesRowPapers,
+  ROW_PAPER_SURFACE_READER,
+} from '../../canonical-model/src/row-papers.js';
 import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
@@ -1117,6 +1125,18 @@ function verifyCompiledRelease(
   if (
     declaredSurfaces.some(
       (s) =>
+        isRecord(s) && isRecord(s.report) && saysWhatChanged(s.report.body),
+    )
+      ? surfaceFloor < EXPLAIN_SURFACE_READER
+      : surfaceFloor === EXPLAIN_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports that say what changed and the surface reader floor disagree.',
+    );
+  if (
+    declaredSurfaces.some(
+      (s) =>
         isRecord(s) && isRecord(s.report) && makesSourceChoice(s.report.body),
     )
       ? surfaceFloor < SOURCE_CHOICE_SURFACE_READER
@@ -1125,6 +1145,16 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Reports that make a choice of their source and the surface reader floor disagree.',
+    );
+  if (
+    declaredSurfaces.some(
+      (s) => isRecord(s) && isRecord(s.report) && makesRowPapers(s.report.body),
+    ) &&
+    surfaceFloor < ROW_PAPER_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports that make papers and the surface reader floor disagree.',
     );
   if (
     readsPapers(declaredSurfaces)

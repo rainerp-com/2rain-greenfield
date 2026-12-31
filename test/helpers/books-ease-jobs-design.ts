@@ -17,6 +17,7 @@ import {
 import { tickedButtonOffers } from '../../packages/customization/src/ticked-button.js';
 import { asDrafted } from './as-drafted.js';
 import { asSaved } from './as-saved.js';
+import { NO_OTHER_CURRENCIES } from './books-design.js';
 import { budgetType, isBudget } from './company-budget-fixture.js';
 import { BILL, moveInDesign } from './move-in-design.js';
 import { repeats, type Json } from './monthly-books-designs.js';
@@ -57,6 +58,7 @@ export const JOB_BUTTONS = {
 
 export function jobsDesign(): Json {
   const adds: ((authored: Json) => Json)[] = [
+    () => NO_OTHER_CURRENCIES,
     () => repeats(),
     (authored) => {
       const list = page(BILL, 'list');

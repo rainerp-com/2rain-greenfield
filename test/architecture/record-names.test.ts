@@ -22,7 +22,10 @@ const ADMITTED: readonly {
   {
     why: 'The shared namer itself, the title of the pressed record, the record a limit is about, which asks the total, the names and whose the record is before it (TOTALS-RULE-1), and timelines, which a type kept to own records cannot have.',
     files: {
-      'module-runtime-interpreter.ts': 7,
+      // FIRST-GUESS-1: the eighth is the list a guess is made from: whose each
+      // record is stands in the statement, after the read of its type and of
+      // its title was asked (`guessListOf`; control first-guess-records-of-others).
+      'module-runtime-interpreter.ts': 8,
     },
   },
   {
@@ -42,13 +45,20 @@ const ADMITTED: readonly {
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // `typedRecords`, as above: the emails, and the papers that were read.
+      'mail-read.ts': 5,
       // Many at once only for who may read the whole list, not only their own.
       'many-record-labels.ts': 1,
       // Its papers, and the names of all parties of the type, are read only for who may
       // read every one of them (`readsPapers`).
       'match-papers.ts': 2,
+      // Payments online: each joined with its paper through `typedRecords`.
+      'online-payment-read.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
+      // EXPLAIN-1: what an odd entry is called, told to who may read its whole
+      // list; and who said that it is right, by the function of the history.
+      'odd-source-read.ts': 2,
       'open-item-detail.ts': 2,
       'paper-read.ts': 1,
       'pick-sheet-read.ts': 3,
@@ -67,11 +77,15 @@ const ADMITTED: readonly {
       'lines-moved.ts': 1,
       // The payment that is taken back, and the papers it comes off: told only to
       // who may do both.
-      'match-steps.ts': 2,
+      'paper-payment.ts': 2,
       'move-approval-service.ts': 1,
       'record-facts.ts': 3,
       'starting-prices.ts': 2,
     },
+  },
+  {
+    why: 'What is expected asks every list it reads, whole: who is kept from one, or to their own records, is told nothing of it (`restsOfNoBillYet`). One asks only which of its own journal drafts are archived; one the name of the supplier that others were merged into, whose list is asked whole as well; one a bill that names no work, whose list and whose supplier are asked too (ACCRUE-2).',
+    files: { 'no-bill-yet-read.ts': 4 },
   },
   {
     why: 'No record of a company: columns, constraints, files, the person themself.',
@@ -79,6 +93,9 @@ const ADMITTED: readonly {
       // The accounts this program proposes for a place, the same for everybody.
       'books-start-read.ts': 1,
       'document-attachments.ts': 1,
+      'mail-files.ts': 1,
+      // The names of the person's own companies, told only where they passed.
+      'grouped-report.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
@@ -105,8 +122,11 @@ const ADMITTED: readonly {
       'buying-orders.ts': 1,
       'credit-exposure.ts': 2,
       'direct-delivery.ts': 4,
-      'docgen-bill.ts': 3,
+      // One of them: the lines a press cannot bill, told only to who reads them.
+      'docgen-bill.ts': 4,
       'docgen-capability-executor.ts': 1,
+      // COLLECT-SAYS-1: of types that Collect bills, for who may read them.
+      'docgen-collect-blank.ts': 1,
       'docgen-collect.ts': 2,
       'docgen-hand-typed.ts': 1,
       'docgen-invoiced-guard.ts': 1,

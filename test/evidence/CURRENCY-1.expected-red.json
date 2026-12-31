@@ -5,7 +5,7 @@
     {
       "name": "currency-both-sums-agree",
       "claim": "An entry in another currency is never stored whose two sides differ in the currency of the books.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "  IF debits <> credits THEN RAISE EXCEPTION 'ledger.homeUnbalanced'; END IF;\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "currency-home-follows-from-the-rate",
       "claim": "What an entry says it is worth at home follows from the rate it names, worked out again at commit.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "OR debits <> north_star_internal.currency_home_total(whole, x.rate, x.currency_code, home)",
       "replacement": "OR false",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "currency-caller-sends-no-home-amount",
       "claim": "No caller hands the writer a home amount.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "'costObject','dimensions','expectedRoleId']",
       "replacement": "'costObject','dimensions','expectedRoleId','converted']",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "currency-missing-rate-refused",
       "claim": "Without a rate nothing is booked in another currency, never at 1.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "    IF SQLERRM = 'ledger.rateMissing' THEN RAISE EXCEPTION 'ledger.rateMissing: %, %', currency, to_char(day, 'YYYY-MM-DD'); END IF;",
       "replacement": "    IF SQLERRM = 'ledger.rateMissing' THEN SELECT * INTO found_row FROM platform.dated_factors f WHERE f.from_unit = currency LIMIT 1; RETURN found_row; END IF;",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "currency-tax-refused",
       "claim": "No tax is booked in another currency before the accountant named its rate.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "    RAISE EXCEPTION 'ledger.currencyTax'; END IF;\n  IF kind_role IN",
       "replacement": "    RETURN; END IF;\n  IF kind_role IN",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "currency-closed-list",
       "claim": "A kind of entry nobody thought about is refused in another currency.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "IN ('', 'bank.deposit', 'bank.fee', 'bank.interest', 'bank.difference')",
       "replacement": "IS NOT NULL",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "currency-taken-back-at-its-own-cents",
       "claim": "What takes an entry back carries that entry's home cents, whatever the rate says since.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "jsonb_build_object('converted', copied->((a->>'n')::integer-1))",
       "replacement": "jsonb_build_object('converted', a->'amount')",
       "test": {
@@ -134,7 +134,7 @@
     {
       "name": "currency-rate-of-one-company",
       "claim": "A rate of one company is never used in another.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "      AND (f.company_id = company OR f.company_id IS NULL)\n      AND (f.unit_kind",
       "replacement": "      AND (f.unit_kind",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "currency-home-stays",
       "claim": "The currency of books that hold an entry never changes.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "    RAISE EXCEPTION 'ledger.homeCurrencyFrozen: %', coalesce(OLD.home_currency, 'none'); END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "currency-rate-needs-its-right",
       "claim": "Nobody types a rate without the right to.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, permission, resource) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;\n",
       "replacement": "",
       "test": {
@@ -195,7 +195,7 @@
     {
       "name": "currency-second-setup-is-told",
       "claim": "Of two people who set up currencies at once the second is told, and nothing of theirs is written.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "  IF coalesce(prior.revision::text, '') <> coalesce(args->>'expectedSetup', '') THEN RAISE EXCEPTION 'ledger.priorChanged'; END IF;\n",
       "replacement": "",
       "test": {
@@ -212,7 +212,7 @@
     {
       "name": "currency-exchange-never-half",
       "claim": "Money that changes its currency is never booked on one side only.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "  IF r.from_entry IS NULL OR r.to_entry IS NULL OR",
       "replacement": "  IF false AND r.to_entry IS NULL OR",
       "test": {
@@ -229,7 +229,7 @@
     {
       "name": "currency-exchange-is-what-its-row-says",
       "claim": "No entry of changed money is written that its own act did not store in the same transaction.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "THEN RAISE EXCEPTION 'ledger.exchangeUnbound'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -246,7 +246,7 @@
     {
       "name": "currency-account-takes-one",
       "claim": "A bank account holds one currency.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "  IF NOT north_star_internal.currency_fits(a, home, currency) THEN\n",
       "replacement": "  IF false THEN\n",
       "test": {
@@ -263,7 +263,7 @@
     {
       "name": "currency-exchange-rate-as-shown",
       "claim": "Money that changes between two other currencies is booked at the rate the person saw, or not at all.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "IF rate.factor_id::text IS DISTINCT FROM nullif(args->>'expectedRate', '') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -280,7 +280,7 @@
     {
       "name": "currency-last-use-takes-the-rest",
       "claim": "A paper that is settled in parts carries nothing at the end, not even a cent.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "CASE WHEN used = open_amount THEN carried ELSE north_star_internal.currency_round(carried * used, open_amount) END",
       "replacement": "trunc(carried * used / open_amount * 0.999)",
       "test": {
@@ -302,7 +302,7 @@
     {
       "name": "currency-loan-is-not-turned-back",
       "claim": "A loan is worked out once for each change of its rate, not every month again.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "WHERE NOT back OR r->>'word' = 'turnedBack'),",
       "replacement": "WHERE true),",
       "test": {
@@ -339,7 +339,7 @@
     {
       "name": "currency-between-is-never-worked-out",
       "claim": "The account in between shows no gain that nobody made.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "AND r.month_end <> 'never'",
       "replacement": "AND (r.month_end <> 'never' OR r.role_id = 'northstar.ledger:role.currency_clearing')",
       "test": {
@@ -356,7 +356,7 @@
     {
       "name": "currency-close-asks-for-the-month-end",
       "claim": "Books are not closed through a day whose open amounts are not worked out.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "IF FOUND THEN RAISE EXCEPTION 'ledger.closeCurrencyDue:",
       "replacement": "IF false THEN RAISE EXCEPTION 'ledger.closeCurrencyDue:",
       "test": {
@@ -388,7 +388,7 @@
     {
       "name": "currency-month-end-as-shown",
       "claim": "The month's end books the figures the person saw, or nothing.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "IF encode(sha256(convert_to(told::text, 'UTF8')), 'hex') IS DISTINCT FROM args->>'expectedRows' THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -405,7 +405,7 @@
     {
       "name": "currency-use-has-its-row",
       "claim": "No payment is put on a paper in another currency without the row that says what both let go of.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "AND d.entry_id IS NOT NULL AND c.home_currency <> d.currency_code)",
       "replacement": "AND d.entry_id IS NOT NULL AND false)",
       "test": {
@@ -427,7 +427,7 @@
     {
       "name": "currency-difference-once",
       "claim": "The gain or loss of a use is booked once, whoever names that use again.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "ELSE (s.grant_id, s.settled_xact) = (granted, pg_current_xact_id()) AND s.consequence_entry IS NULL END)",
       "replacement": "ELSE s.grant_id = granted END)",
       "test": {
@@ -444,7 +444,7 @@
     {
       "name": "currency-credit-rate-not-borrowed",
       "claim": "A credit has the rate of a paper only where its link or its use in the same press names that paper.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "  IF x.rate_from = 'credited' AND (NOT EXISTS",
       "replacement": "  IF false AND (NOT EXISTS",
       "test": {
@@ -461,7 +461,7 @@
     {
       "name": "currency-preview-asks-the-right",
       "claim": "Who may not use a payment is not told what it would gain or lose.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "AND north_star_internal.ledger_may(company, op->>'permissionId', r.id)) THEN",
       "replacement": "AND true) THEN",
       "test": {
@@ -478,7 +478,7 @@
     {
       "name": "currency-open-papers-asks-the-right",
       "claim": "The list of open amounts in other currencies is read by who may read the books.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;",
       "replacement": "    IF only_asks THEN RETURN; END IF; END IF;",
       "test": {
@@ -495,7 +495,7 @@
     {
       "name": "currency-taken-back-turned-round",
       "claim": "A use taken back books the opposite of what it booked.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "CASE WHEN (m.net > 0) <> $3 THEN",
       "replacement": "CASE WHEN (m.net > 0) THEN",
       "test": {
@@ -542,7 +542,7 @@
     {
       "name": "currency-credit-takes-what-the-paper-carries",
       "claim": "What is written off takes the home cents its paper still carries, not a rate of its own.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "      IF p.entry IS NOT NULL AND p.currency = currency_paper_worth.currency THEN",
       "replacement": "      IF false THEN",
       "test": {
@@ -574,7 +574,7 @@
     {
       "name": "currency-bank-amount-is-asked",
       "claim": "A payment through an account in the money of the books says what the bank shows, or is not posted.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "  IF typed IS NULL THEN RAISE EXCEPTION",
       "replacement": "  IF false THEN RAISE EXCEPTION",
       "test": {
@@ -596,7 +596,7 @@
     {
       "name": "currency-pair-of-a-payment",
       "claim": "The two entries of a payment are taken back with that payment, never by themselves.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "  IF x.paper_id IS NOT NULL THEN RAISE EXCEPTION 'ledger.exchangeOfPaper",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.exchangeOfPaper",
       "test": {
@@ -613,7 +613,7 @@
     {
       "name": "currency-use-after-close",
       "claim": "The difference of a use is never written into a closed month.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "greatest(day, books.books_start, books.closed_through + 1)",
       "replacement": "greatest(day, books.books_start)",
       "test": {
@@ -630,7 +630,7 @@
     {
       "name": "currency-card-home-money",
       "claim": "The card takes no money where the books are not in its currency.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "AND c.home_currency <> 'CAD') THEN",
       "replacement": "AND false) THEN",
       "test": {
@@ -647,7 +647,7 @@
     {
       "name": "currency-bank-difference-names-its-entry",
       "claim": "A difference the bank took back carries the home cents it was booked with.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "        || north_star_internal.currency_takes_back(s.company_id, s.currency_code, s.difference_entry), NULL); END IF;",
       "replacement": ", NULL); END IF;",
       "test": {
@@ -664,7 +664,7 @@
     {
       "name": "currency-matched-half-stays",
       "claim": "Changed money of which the bank has a half is not taken back.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal', 'currency.exchangeVoid')",
       "replacement": "WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal')",
       "test": {
@@ -681,7 +681,7 @@
     {
       "name": "currency-taken-back-nets",
       "claim": "Changed money taken back is open on neither of its two accounts.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0448_currency_accounts.sql",
       "original": "AND half.undo_id IS NOT NULL",
       "replacement": "AND half.undo_id IS NOT NULL AND false",
       "test": {
@@ -698,7 +698,7 @@
     {
       "name": "currency-goods-beside-bill",
       "claim": "A list that takes goods in and issues their bill is booked as before once another currency is set up.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": " AND slips = 0 AND EXISTS",
       "replacement": " AND EXISTS",
       "test": {
@@ -776,7 +776,7 @@
     {
       "name": "currency-journal-binds-its-rate",
       "claim": "A journal in another currency is posted at the rate its page showed, or not at all.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "      rate_said)::text,'UTF8')),'hex'); END IF;",
       "replacement": "      '[]'::jsonb)::text,'UTF8')),'hex'); END IF;",
       "test": {
@@ -793,7 +793,7 @@
     {
       "name": "currency-journal-is-reviewed",
       "claim": "No door posts a journal in another currency that showed nobody its rate.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "  IF doc.posting_digest IS NOT NULL THEN\n    -- CURRENCY-1: nobody was shown",
       "replacement": "  IF doc.posting_digest IS NOT NULL AND coalesce(input->'arguments', '{}') <> '{}' THEN\n    -- CURRENCY-1: nobody was shown",
       "test": {
@@ -810,7 +810,7 @@
     {
       "name": "currency-worth-asks-the-right",
       "claim": "Only who may post a journal reads what an amount is worth.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "  IF NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n",
       "replacement": "  IF operation IS NOT NULL AND NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n",
       "test": {
@@ -827,7 +827,7 @@
     {
       "name": "currency-rule-worth-asks-the-step",
       "claim": "Only who may take the step reads what a posting rule would book.",
-      "file": "db/migrations/0442_currency_uses.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": " OR NOT north_star_internal.ledger_may(doc.company, op->>'permissionId', rule->>'sourceTypeId')",
       "replacement": "",
       "test": {
@@ -861,7 +861,7 @@
     {
       "name": "currency-paid-ahead-in-one-press",
       "claim": "Money paid ahead on an account of the kind other current asset is booked with its use.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": ",\n                'northstar.ledger:role.other_current_asset')))",
       "replacement": ")))",
       "test": {
@@ -895,7 +895,7 @@
     {
       "name": "currency-linked-credit-worked-out-again",
       "claim": "A credit that a link names is worth no more than its paper let go of.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "IF x.rate_from = 'credited' AND debits > north_star_internal.currency_credit_most(x.company_id, x.follows_entry, x.record_id, whole, x.rate, x.currency_code, home) THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -912,8 +912,8 @@
     {
       "name": "currency-matched-line-says-its-loss",
       "claim": "A line of the bank matched with a paper in dollars says before the yes what the paper gains or loses.",
-      "file": "packages/postgres-provider/src/match-steps.ts",
-      "original": "            if (words) said.push(words);\n",
+      "file": "packages/postgres-provider/src/paper-payment.ts",
+      "original": "        if (words) said.push(words);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/bank-match-papers.test.ts"]
@@ -951,7 +951,7 @@
     {
       "name": "currency-worth-asks-the-operation",
       "claim": "An operation that is named opens what an amount is worth only to who may press it.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "          AND (north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId', o#>>'{openItem,item,entityId}')\n",
       "replacement": "          AND (true OR north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId', o#>>'{openItem,item,entityId}')\n",
       "test": {
@@ -1081,7 +1081,7 @@
     {
       "name": "currency-worth-asks-what-the-act-asks",
       "claim": "Who holds the bank's own right, and no right to post a journal, books a fee and a deposit, also in a company of one currency.",
-      "file": "db/migrations/0438_home_currency.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "AND north_star_internal.ledger_may(currency_worth_read.company, g.permission_id, g.resource_id))",
       "replacement": "AND north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId', g.resource_id))",
       "test": {
@@ -1116,8 +1116,8 @@
       "name": "currency-answers-go-along",
       "claim": "What a step fills in is in the worth that is read before its yes.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          await this.#asAnswered(client, request, null, request.answers),\n",
-      "replacement": "          null,\n",
+      "original": "        await this.#asAnswered(client, request, null, request.answers),\n",
+      "replacement": "        null,\n",
       "test": {
         "files": ["test/postgres/currency-said.test.ts"]
       },

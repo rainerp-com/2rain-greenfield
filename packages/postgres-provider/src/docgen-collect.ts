@@ -63,6 +63,7 @@ import type { PostgresCapabilityOperationExecutorContext } from './capability-op
 import {
   briefName,
   oneSentenceEach,
+  REFUSAL_CHARACTERS,
   sourceStateFieldId,
 } from './docgen-bill.js';
 import {
@@ -99,6 +100,12 @@ import {
   wordlessNote,
   wordsOfRows,
 } from './supplied-line-words.js';
+import {
+  type BlankSaid,
+  blankBillables,
+  IN_FULL,
+  NOTHING_BLANK,
+} from './docgen-collect-blank.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -121,7 +128,9 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    moved, left the candidates, or whose line or digest moved is withdrawn
  *    (and re-drafted while still a candidate);
  * 4. a press always commits its withdrawals (as Bill): when the draft part
- *    refuses, nothing is drafted and the refusals are named;
+ *    refuses, nothing is drafted and the refusals are named. A record that
+ *    can be billed but has no day, customer or currency is found by no press:
+ *    it is not billed, and said (`docgen-collect-blank.ts`);
  * 5. write: the lines onto this invoice (the core refuses a non-draft, or a
  *    changed customer, currency or company), then each collected record FOR
  *    SHARE at the revision read and the invoice at the reviewed revision,
@@ -753,13 +762,34 @@ export async function executeCollect(
           text,
           'A record of this customer cannot be billed as it stands.',
         );
-      const refuseWith = (sentences: readonly PressSentence[]): never =>
-        refused(
-          oneSentenceEach(
-            sayFor(sentences, readable).map(({ text }) => text),
-            candidates.map((c) => briefName(blank(c.name) ?? 'A record')),
-          ),
+      /** COLLECT-SAYS-1: what can be billed and no press finds. */
+      let unfound: BlankSaid = NOTHING_BLANK;
+      /** The reasons, then what no press finds, then what stays elsewhere. A
+       * refusal is short: fewer are told in full before the sentences that
+       * count them would be cut, and if nothing helps those come first. */
+      const refuseWith = (
+        reasons: readonly PressSentence[],
+        elsewhere: readonly PressSentence[] = [],
+      ): never => {
+        const said = (inFull: number, counted = false) => {
+          const blanks = unfound.sentences(inFull);
+          return sayFor(
+            counted
+              ? [...blanks, ...reasons, ...elsewhere]
+              : [...reasons, ...blanks, ...elsewhere],
+            readable,
+          ).map(({ text }) => text);
+        };
+        const fits = Array.from({ length: IN_FULL + 1 }, (_, n) =>
+          said(IN_FULL - n),
+        ).find((all) => all.join(' ').length <= REFUSAL_CHARACTERS);
+        return refused(
+          oneSentenceEach(fits ?? said(0, true), [
+            ...candidates.map((c) => briefName(blank(c.name) ?? 'A record')),
+            ...unfound.names,
+          ]),
         );
+      };
 
       /**
        * RATED-SOURCES-1: the price of one candidate: as read, or its formula
@@ -1284,6 +1314,25 @@ export async function executeCollect(
             'Released a record of this customer from an invoice that was archived.',
           ),
         );
+      // COLLECT-SAYS-1: once it is known which lines stand on a bill.
+      const billed = supplied
+        .filter((row) => !withdraw.includes(row.line_id))
+        .flatMap((row) => row.sources[0] ?? []);
+      unfound = await blankBillables(client, {
+        view: r.view,
+        ...tenantScope,
+        company,
+        party,
+        currency,
+        sources: plans.map((plan) => ({
+          ...plan,
+          company: identifier(plan.entity.legalEntity!.column),
+          billed: billed
+            .filter(({ entityId }) => entityId === plan.entity.entityId)
+            .map(({ recordId }) => recordId),
+        })),
+        readable,
+      });
       if (!lines.length && !withdraw.length) {
         if (refusals.length) refuseWith(refusals);
         if (skipped && skipped === pending.length)
@@ -1296,7 +1345,12 @@ export async function executeCollect(
             },
           ]);
         const none = 'Nothing new to collect for this customer and period.';
-        refuseWith([{ text: none, plain: none, about: [] }, ...held]);
+        refuseWith(
+          unfound.sentences(IN_FULL).length
+            ? []
+            : [{ text: none, plain: none, about: [] }],
+          held,
+        );
       }
       // The core writes one line set per call: copied cells must agree, so
       // lines of types that copy different fields go in separate calls.
@@ -1515,7 +1569,12 @@ export async function executeCollect(
         documentId: invoiceId,
         drafted: lines.length,
         withdrawn: withdraw.length,
-        ...storedPressNotes(sayFor([...notes, ...held, ...refusals], readable)),
+        ...storedPressNotes(
+          sayFor(
+            [...notes, ...held, ...refusals, ...unfound.sentences(IN_FULL)],
+            readable,
+          ),
+        ),
       };
       const metadata = {
         companyId: { classification: 'INTERNAL' as const, value: company },

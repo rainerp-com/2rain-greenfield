@@ -350,7 +350,7 @@
     },
     {
       "name": "role-shared-adding-needs-seeing",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "claim": "The tick to add contacts brings nothing to a role that may not see them.",
       "original": "FROM ticks WHERE t ? 'addParties' AND t ? 'customers'",
       "replacement": "FROM ticks WHERE t ? 'addParties'",
@@ -368,7 +368,7 @@
     },
     {
       "name": "role-shared-waits-in-sql",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "claim": "Where people sign in, the database keeps each of the two ticks closed until its own name is opened.",
       "original": "      ('rolePartiesAdd',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"addParties\")')),\n",
       "replacement": "",

@@ -112,6 +112,8 @@ const STANDS = new Set([
   'stock.receipt',
   'stock.release',
   'stock.shipment',
+  // TAX-BOXES-1: taken back by a reversal, which names its entry.
+  'tax.returnFiled',
 ]);
 
 const root = join(__dirname, '../..');

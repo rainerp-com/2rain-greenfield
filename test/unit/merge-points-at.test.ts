@@ -56,6 +56,9 @@ const ASKED: Answers = {
     open_item_supplied_lines`),
   "a supplier's credit still expected: `require_record_archivable`": words(`
     bill_clearing_claims stock_return_credit_uses stock_return_credits_due`),
+  'what is expected of a supplier and was drafted for it, which counts for the one that stayed: `mergedParties`':
+    words(`
+    no_bill_yet_takes no_bill_yet_words`),
   'a record that has another one, or that another one has: `record_holds_among`, `require_record_archivable`':
     words(`
     record_holds`),
@@ -98,6 +101,7 @@ const HISTORY: Answers = {
     open_item_line_accounts
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
+    report_papers
     stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
@@ -123,6 +127,10 @@ const HISTORY: Answers = {
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
+  'what was made from a row: its undo lets the row go also when the record is archived, as a merge leaves it':
+    words('row_makes'),
+  'that a rule was looked at before anybody agreed to it, word for word as it was then':
+    words('row_rule_looks'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,
@@ -146,11 +154,13 @@ const HISTORY: Answers = {
     words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
-    document_email_events document_email_queue document_email_signatures
-    document_emails`),
+    document_email_events document_email_mailboxes document_email_queue
+    document_email_signatures document_emails`),
   'its document is asked: while it is not finished it blocks': words(`
-    card_collections progress_allocations signature_obligations
+    pay_links progress_allocations signature_obligations
     signature_outcomes`),
+  'which file was read into the record, or was handed in on it; the files stay with their records':
+    words('file_readings file_starts'),
   'what a credit note took back of a bill line; both are documents that are asked':
     words(`
     open_item_credited_claims`),
@@ -166,6 +176,9 @@ const HISTORY: Answers = {
 
 /** Not asked, and listed as a gap in the packet record. */
 const GAPS: Answers = {
+  'a choice that was forgotten stands under a fingerprint of its values and does not go along: for the record that stays, an earlier choice may be proposed until somebody forgets it there':
+    words(`
+    choice_memory_forgotten`),
   'an approval that waits for the record itself is not asked; it is stale after the merge':
     words(`
     record_move_approvals`),
@@ -179,6 +192,9 @@ const GAPS: Answers = {
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
     words(`
     agent_run_contents`),
+  'the proof of what the AI read and did: history of the record it was done on, which stays, archived, and can still be opened':
+    words(`
+    agent_trail agent_trail_contents agent_trail_ties`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
@@ -188,6 +204,12 @@ const GAPS: Answers = {
   'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
     words(`
     list_file_rows`),
+  'who may see the lines of an account: after the merge nobody does, until it is said of the record that stays':
+    words(`
+    bank_account_holders`),
+  'which line a record proves: after the merge the line says that its paper is missing, and the record that stays is put on it':
+    words(`
+    bank_line_papers`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -206,7 +228,7 @@ const UNUSED: Answers = {
 const NO_RECORD = [
   ...words(
     `
-    analysis_operator_controls card_guard_registry
+    analysis_operator_controls
     inventory_projection_discrepancies module_fold_function_ddl_witnesses
     module_storage_attempt_claims module_storage_backfill_checkpoints
     module_storage_catalog_receipts module_storage_element_applications
@@ -221,6 +243,8 @@ const NO_RECORD = [
   ),
   ...words(
     `
+    mail_received mail_received_files mail_sign_ins mail_starts mail_stops
+    mailbox_days mailbox_events mailbox_looks mailbox_readers mailboxes
     active_release_pointers address_installation_history
     address_installations address_quota agent_limits agent_messages
     agent_run_events agent_run_saves agent_runs
@@ -229,7 +253,6 @@ const NO_RECORD = [
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
-    choice_memory_forgotten
     bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
     bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
@@ -239,15 +262,14 @@ const NO_RECORD = [
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_versions
-    business_calendars capability_engine_grants card_delivery_attempts
-    card_inbox card_merchants card_reviews card_settlements
+    business_calendars capability_engine_grants
     communication_participant_channels connection_inbox
     connection_inbox_conflicts connection_mapping_confirmations
     connection_mappings connection_runs connection_secret_slots
     connections connections_history cost_ways consent_text_revisions
     contact_ceremonies contact_credentials contact_decision_challenges
     contact_realms contact_sessions contact_submissions
-    contact_upload_stages current_policy_epochs current_policy_memberships
+    contact_upload_stages pay_knocks pay_payments pay_payouts pay_payout_parts current_policy_epochs current_policy_memberships
     current_policy_permission_grants current_policy_roles
     currency_exchanges currency_month_ends currency_setups open_item_settlements
     custody_grant_uses customer_statement_lines customization_patches
@@ -291,7 +313,7 @@ const NO_RECORD = [
     release_activation_write_guard release_approvals
     release_approver_eligibility_events release_artifact_blobs
     release_executor_authority_events release_verification_evidence
-    release_verification_results saved_master_filters schedule_actions
+    release_verification_results report_paper_sets saved_master_filters schedule_actions
     schedule_occurrences schedule_revisions schedules
     semantic_operation_receipts signature_challenges
     signature_receipt_seals staff_accounts staff_activation_give_ups
@@ -308,7 +330,8 @@ const NO_RECORD = [
     stock_document_routes stock_tracking_switches task_journal_steps
     tax_catalog_codes tax_catalog_receipts tax_catalog_reviews
     tax_catalog_version_components tax_catalog_versions tax_components
-    tax_jurisdictions tax_places tax_registrations tax_rules tax_starter_codes
+    tax_jurisdictions tax_places tax_registrations tax_return_entries
+    tax_returns tax_rules tax_starter_codes
     tax_starter_components tax_starter_rates tenant_fixture_records
     tenant_release_admissions tenant_release_artifact_links
     tenant_release_chunk_links tenant_release_projection_links
@@ -424,6 +447,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  rowRules:
+    'names sources, types, fields and values a person typed; what was made is in row_makes',
   amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:
@@ -437,6 +462,10 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type and its links; a code is a live record that links to the one that goes, and is asked as any other: it blocks',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+  noBillYetRules:
+    'rules: names record types; bills, words and entries of a merged supplier count for the one that stayed, `mergedParties`',
+  oddRules:
+    'names record types; what was said to be right stays with the entry it was said of',
   recordFollowers:
     'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
   workflows: 'gap: a workflow that waits for the record is not asked',

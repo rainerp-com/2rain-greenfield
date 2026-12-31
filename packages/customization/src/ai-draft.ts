@@ -1,3 +1,4 @@
+import { oddRuleOfferTold } from './change-kinds/declare-odd-rule.js';
 import { formulaFields } from './formula-fields.js';
 import { formulaText, parseFormula } from './formula-text.js';
 import { readySetLines } from './change-kinds/declare-ready-set.js';
@@ -79,6 +80,7 @@ import { WorkflowDefinitionSchema } from '../../canonical-model/src/schemas.js';
 import {
   workflowTriggerDrafterLines,
   type WorkflowEngineFactTarget,
+  type WorkflowFileFieldTarget,
   type WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
@@ -899,6 +901,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Live buttons that can be there only while something holds of their record (declareDocumentGeneration with kind, the listed label and buttonWhen: {button, facts}; facts are up to three, all must hold: {kind: "choice", field, options}, {kind: "link", link, is: "filled" | "empty"}, {kind: "field", field, is} or {kind: "yes", field}, listed IDs only; none takes the condition off):',
           ...targets.conditionButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // OUTSIDE-1-A5: what the answers of a copied choice become.
+    ...(targets.answerButtons?.length
+      ? [
+          'Live buttons that copy a choice (declareDocumentGeneration with kind, the listed label and buttonAnswers: {button, to, map: [{from, to}]}, one pair for every listed answer; an answer without now was added since and has no partner yet):',
+          ...targets.answerButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
     // STAGE-BILLS-1: what the lines of a live billing button are.
@@ -1753,6 +1762,7 @@ export function workflowPromptSection(
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
   oldStart = false,
   clockViews: readonly ClockViewTarget[] = [],
+  fileFields: readonly WorkflowFileFieldTarget[] = [],
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
@@ -1764,12 +1774,14 @@ export function workflowPromptSection(
       conditionFields,
       oldStart,
       clockViews,
+      fileFields,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
     'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for something outside this application (a reply, a payment provider, a delivery company), return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
     'First ask whether a button, an action that also does other steps, a reminder rule, a list or a report does it: then answer with that and write no workflow.',
     'A body itself only makes records (sdk.operation on a create). Every other act (a move, an edit, a bill, a posting, a record made by a button) it proposes: list the act in grants.proposes and call sdk.propose(act, input, says), which gives a ticket at once and goes on; a person who may do it reads the figures and says yes or no, each proposal by itself. A proposal is a prepared press and NOT an approval: "done" says the act was done, never that somebody agreed to what it rests on; when a person has to approve something, the approval belongs on the act itself. sdk.waitFor([...]) gives {branch, tickets}: the first ticket that is answered, else the first other branch that is met (milliseconds, a day of the company, or a record saved after a revision that was read before), and how every ticket it names stands. Wait for or withdraw every proposal before the body ends; an open one lapses with the run. Set grants.proposes (it may be empty) to use waitFor. In a fixture propose yields the number of its own place among the effects, counted from 0 (or the ticket of the same proposal that is still open), withdraw "withdrawn" or the answer that came first, and a ticket is {ticket, answer:"open"|"done"|"declined"|"withdrawn"|"lapsed", recordId}: recordId is the record of a done act and null otherwise.',
+    'grants.papers lets a workflow that an email or a file starts read it into DRAFTS with all their lines: sdk.readPaper({file, as}), file counted from 1 and as a record type, yields {outcome:"made"|"there"|"refused", recordId, reason, doubts}; doubts counts the places of a draft that a person has to look at, so tell somebody when it is not 0. Each entry is {recordTypeId, fills, mostADay, sharePercent, file?:{fieldId,categoryId}, sender?:{relationId,fieldId}, account?:{relationId,fieldId}}: fills lists the fields and links a paper may fill, also of its lines; mostADay papers and sharePercent of the monthly limit bound the cost; sender (only where an email starts it) and account name the field of the linked record that holds their address or account number, for comparing. Put a bank field in fills only when it was asked for by name.',
     sdk,
   ].join('\n');
 }
@@ -2347,6 +2359,10 @@ function draftContext(
         : { reports: [] }),
       ...(sourceReports &&
         selected.has('addReportRevision') && { sourceReports }),
+      // EXPLAIN-1: long, and only a rule for odd entries needs it.
+      oddRuleOffers: selected.has('declareOddRule')
+        ? (targets.oddRuleOffers ?? []).map(oddRuleOfferTold)
+        : [],
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       // BOOKS-PARTS-1: every part on every page; only its own kind needs it.
       ...(selected.has('declareEnginePart') ? {} : { enginePartOffers: [] }),
@@ -2468,6 +2484,9 @@ async function draftWithKinds<T>(
                 entityId === recordTypeId &&
                 (targets.workflowRecordTypeIds ?? []).includes(entityId),
             ),
+          ),
+          (targets.workflowFileFieldTargets ?? []).filter(({ recordTypeId }) =>
+            (targets.workflowRecordTypeIds ?? []).includes(recordTypeId),
           ),
         )}${workflowOffLine(targets.workflowIds)}`
       : '');
@@ -4249,17 +4268,26 @@ export function documentTemplatePromptLines(
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'
                     ? `linked records ${block.relationId} [${block.columns.map(placeToken).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map(placeToken).join(', ')}] under each` : ''}`
-                    : block.kind === 'code'
-                      ? `the code as ${block.draw === 'bars' ? 'bars' : block.draw === 'link' ? 'a QR code with an address' : 'a QR code'}`
-                      : `${block.kind} ${JSON.stringify(block.text)}`,
+                    : block.kind === 'row'
+                      ? `the figures of the row, ${JSON.stringify(block.label)}`
+                      : block.kind === 'company'
+                        ? `company field ${block.fieldId}`
+                        : block.kind === 'code'
+                          ? `the code as ${block.draw === 'bars' ? 'bars' : block.draw === 'link' ? 'a QR code with an address' : 'a QR code'}`
+                          : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
         return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
       }),
     ]),
   ];
+  // One list: a paper of any type prints the same company.
+  const company = listed.find((one) => one.company)?.company;
   return [
     ...targetsLines,
+    ...(company
+      ? [`Company fields, for documentKind reportRow only: ${fields(company)}`]
+      : []),
     ...(links.size
       ? [
           `A paper may print a field of a linked record: write link>field, or link>link>field, where a header field or a column is asked for; never an amount. The fields are those listed with the record type the link leads to. Links: ${[...links].map(([relation, query]) => `${relation} → ${query}`).join(', ')}`,

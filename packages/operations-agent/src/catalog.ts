@@ -55,6 +55,7 @@ export interface QueryCatalogEntry {
   /** Present on a Q2 read model; only these are read here. */
   readonly readModel?: {
     readonly capability: { readonly targetId: string };
+    readonly queries?: { readonly inquiryOwner?: unknown };
     readonly resultFields?: Readonly<Record<string, string>>;
   };
 }
@@ -530,7 +531,9 @@ export function queryContract(
     entity: query.sourceEntityId,
     arguments: isAvailabilityQuery(query)
       ? '{"recordId": "<uuid>", "availability": {"from": "<ISO instant>", "until": "<ISO instant>", "quantity"?: "<decimal, default 1>", "work"?: {"operationId": "<hold operation>", "recordId": "<work record UUID>", "companyId"?: "<work read scope UUID>"}, "among"?: ["<uuid of another record of this type>", ... up to 15]}} — answers which of these records are free, or how much of a pool remains, for [from, until); a snapshot, not a promise. Include work when the slot declares eligibility.'
-      : (argumentsHelp[query.queryType] ?? '{}'),
+      : query.readModel?.queries?.inquiryOwner !== undefined
+        ? '{"recordId": "<uuid of the company>", "inquiry"?: {"from"?: "2026-05-01", "asOf"?: "2026-05-31" (its last day), "currency"?, "account"?: "<account uuid, in the detail of the ledger>"}} — without inquiry it opens as its page does'
+        : (argumentsHelp[query.queryType] ?? '{}'),
     fields: query.selections.map((selection) => selection.fieldId),
     ...(calculatedFields?.length
       ? {

@@ -91,6 +91,7 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { withWarnings } from '../../runtime/src/review-warnings.js';
 import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
 import { openingBillSentence } from './opening-bill-words.js';
@@ -2521,15 +2522,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ),
         ),
     );
-    const words: string[] = [];
+    const facts: string[] = [];
     for (const one of unmet) {
       const sentence = one.say(await this.#nameToTell(request, one));
       if (one.stops) this.#refuseIssue(request.definition.label, sentence);
-      words.push(MOVE_CONDITION_SENTENCES.warned(sentence));
+      facts.push(sentence);
     }
-    return words.length
-      ? { ...review, summary: [review.summary, ...words].join(' ') }
-      : review;
+    return withWarnings(review, facts);
   }
   #refuseIssue(label: string | undefined, sentence: string): never {
     return refusedInWords(
@@ -3444,6 +3443,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
           if (plan.homeRate)
             detail += homeWords(currency, total, plan.homeRate);
+          // TAX-BOXES-1: tax to pay in the entry of a purchase is on no
+          // supplier's paper; the company owes it itself.
+          if (binding.item.direction === 'payable')
+            for (const leg of plan.legs)
+              if (leg.roleId === 'northstar.ledger:role.tax_payable')
+                detail += ` ${leg.taxName ?? leg.qualifier ?? 'A tax'} of ${currency} ${decimal(BigInt(leg.amount), plan.minorUnit)} is not on this paper: the company ${leg.side === 'C' ? 'owes it itself' : 'owed it itself, and it is taken back'}.`;
           if (plan.taxInCost !== undefined)
             detail += ` ${taxInCostSentence(plan.taxInCost, currency, plan.minorUnit)}`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
@@ -3505,6 +3510,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   componentId: string;
                   tax: string;
                   recoverable: string;
+                  self?: true;
                 }[];
               };
             }>(
@@ -3539,7 +3545,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             `Recoverable ${currency}`,
           ];
           rows = assessment.components.map((c) => [
-            c.componentId,
+            c.self
+              ? `${c.componentId}, owed by the company itself`
+              : c.componentId,
             decimal(units(c.tax, scale)!, scale),
             decimal(units(c.recoverable, scale)!, scale),
           ]);

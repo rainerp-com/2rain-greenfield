@@ -22,7 +22,7 @@
     {
       "name": "ledger-instant-offset",
       "claim": "An instant without Z or a numeric offset is refused, never read in the session time zone (review R2).",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "IF date_basis ? 'instant' AND (jsonb_typeof(date_basis->'instant') IS DISTINCT FROM 'string'",
       "replacement": "IF false AND date_basis ? 'instant' AND (jsonb_typeof(date_basis->'instant') IS DISTINCT FROM 'string'",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "ledger-entry-tripwire",
       "claim": "A second writer call in one transaction refuses by name instead of risking the R4 deadlock.",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "(planned IS NULL AND current_setting('north_star.ledger_entry_written', true) = 'yes')",
       "replacement": "(planned IS NULL AND current_setting('north_star.ledger_entry_written', true) = 'never')",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "ledger-line-read-lock",
       "claim": "The writer's per-line account read holds the account FOR SHARE, so a deactivation cannot commit under it (review R6).",
-      "file": "db/migrations/0441_currency_month_end.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "\n      FOR SHARE OF a;",
       "replacement": ";",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "ledger-books-start-locked",
       "claim": "Books start never moves once the company has an entry.",
-      "file": "db/migrations/0446_ready_set_lists.sql",
+      "file": "db/migrations/0466_ready_set_lists.sql",
       "original": "    THEN RETURN 'ledger.booksStartLocked'; END IF;",
       "replacement": "    THEN RETURN NULL; END IF;",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "ledger-op-prior",
       "claim": "Books start replaces only the value the person expected.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF to_char(prior, 'YYYY-MM-DD') IS DISTINCT FROM nullif(args->>'expectedPrior', '') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -456,7 +456,7 @@
     {
       "name": "ledger-op-revision",
       "claim": "The person's expectedRevision is compared with the company record under its FOR SHARE (trust read amendment 6).",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -473,7 +473,7 @@
     {
       "name": "ledger-op-policy",
       "claim": "The apply refuses unless the gateway decided under the policy epoch it holds locked (trust read amendment 7).",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -639,7 +639,7 @@
     {
       "name": "ledger-put-capability",
       "claim": "The account put consumes under its own capability constant, never the grant's: a grant attested for books start never applies in it (skeleton check note a).",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_account_put',",
       "replacement": "invocation := north_star_internal.ledger_consume_grant(grant_key, (SELECT g.capability_id FROM platform.ledger_approval_grants g WHERE g.grant_id = grant_key),",
       "test": {
@@ -656,7 +656,7 @@
     {
       "name": "ledger-put-access",
       "claim": "The account put runs the access checks (fence, ledger permission, live company); without them a journal reader puts an account.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "    FROM north_star_internal.ledger_operation_access(company, released, expected_fence, true) put_access;",
       "replacement": "    FROM (SELECT platform.lock_current_policy_epoch(tenant, environment) AS policy_epoch, north_star_internal.ledger_company_live(company, true) AS revision) put_access;",
       "test": {
@@ -673,7 +673,7 @@
     {
       "name": "ledger-put-revision",
       "claim": "The account put compares the person's expectedRevision with the company record under its FOR SHARE.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF put_revision IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -690,7 +690,7 @@
     {
       "name": "ledger-put-policy",
       "claim": "The account put refuses unless the gateway decided under the policy epoch it holds locked.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || put_epoch THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -707,7 +707,7 @@
     {
       "name": "ledger-put-prior",
       "claim": "The account put replaces only the account facts the person expected, compared under the account row lock.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "  IF (was.label, CASE WHEN was.active",
       "replacement": "  IF false AND (was.label, CASE WHEN was.active",
       "test": {
@@ -724,7 +724,7 @@
     {
       "name": "ledger-put-books-started",
       "claim": "An account put before books start refuses by name, never by a raw foreign key.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
       "test": {
@@ -741,7 +741,7 @@
     {
       "name": "ledger-put-kind",
       "claim": "An account of a kind that is not a core role refuses by name, never by a raw foreign key.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "    RAISE EXCEPTION 'ledger.unknownAccountKind'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {

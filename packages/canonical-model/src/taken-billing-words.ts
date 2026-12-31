@@ -1,6 +1,9 @@
 import { withoutTrailing } from './linear-text.js';
 import { billableCents } from './document-generation.js';
 import { decimalUnits } from './line-stock.js';
+import { centsText } from './money-text.js';
+
+export { centsText };
 
 /**
  * BILL-TAKEN-1: what a person is told about a line that is billed by what was
@@ -157,12 +160,6 @@ const blank = (value: string | null) => value === null || value.trim() === '';
 export const plainDecimal = (value: string) => {
   const kept = value.includes('.') ? withoutTrailing(value, '0') : value;
   return kept !== value && kept.endsWith('.') ? kept.slice(0, -1) : kept;
-};
-
-/** "35.00" from 3500. */
-export const centsText = (cents: bigint) => {
-  const digits = (cents < 0n ? -cents : cents).toString().padStart(3, '0');
-  return `${cents < 0n ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
 };
 
 const whole = (line: TakenBillLine) =>

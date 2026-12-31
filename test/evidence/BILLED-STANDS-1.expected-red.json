@@ -413,8 +413,8 @@
       "name": "bst-let-go-in-silence",
       "claim": "Money: what an unmarked design lets go is said before the yes: 1,200.00 of 2,000.00 not billed, or the bill that stays.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "            if (said) warnings.push(said);\n",
-      "replacement": "            if (said && !told) warnings.push(said);\n",
+      "original": "          if (said) warnings.push(said);\n",
+      "replacement": "          if (said && !told) warnings.push(said);\n",
       "test": {
         "files": ["test/postgres/billed-stands-free.test.ts"]
       },

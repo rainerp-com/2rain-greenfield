@@ -220,13 +220,16 @@ export const BLOCKS = {
       'declareChangeHistory',
       'declareFarDates',
       'declareMatching',
+      'declareRowRule',
       'declareFileImport',
       'declareRecordCodes',
+      'declareOddRule',
       'declarePartnerCodes',
       'declareNewBeside',
       'declareReadyBefore',
       'declareBudget',
       'declareMonthlyBooks',
+      'declareNoBillYet',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.
       'declareCompanyLook',
       // MENU-COUNT-1: how many a view holds, beside an entry of the menu.
@@ -284,7 +287,7 @@ const GUARD_KINDS = [
 ] as const;
 const CREATE_ONLY = [
   PG + 'workflow-gateway.ts',
-  "operation.effect.kind !== 'createRecordEffect'",
+  "operation.effect.kind === 'createRecordEffect'",
 ] as const;
 const ONE_FACT = [CM + 'booking.ts', 'registerEngineFactProvider({'] as const;
 const PRINTED = [
@@ -1662,9 +1665,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'paper',
       'together',
-      'Invoices print and are paid by card. Limit: card payment only for the declared receipt type.',
-      T + 'hosted-card-collection.test.ts',
-      'hosted card collection settles a declared invoice',
+      'An invoice asks for money online at whatever service is connected. Limit: a person books what came.',
+      T + 'online-payments.test.ts',
+      'a payment is asked for online, heard and confirmed',
     ],
     [
       'auto',
@@ -2299,6 +2302,10 @@ export const CHOICES = {
     conditionOnRecord: ['auto+calc', 'link+auto', 'count+auto'],
     // Once for each record that a saved view finds, or for none at all.
     clock: ['record+auto'],
+    // An email that came: it makes a record, and a file of it is read into one.
+    mail: ['record+auto', 'paper+auto'],
+    // A file that somebody puts on a record, which is read into another one.
+    file: ['record+auto', 'paper+auto'],
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {
@@ -2326,6 +2333,8 @@ export const CHOICES = {
     // The page of what a button has not billed yet.
     ready: ['stage+raise', 'raise+view'],
     condition: ['rule+raise', 'link+raise'],
+    // OUTSIDE-1-A5: what the answers of a copied choice become.
+    answers: ['record+raise', 'line+raise'],
   },
   /** What a total reads. */
   'total reads': {

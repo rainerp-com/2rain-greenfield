@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { ByHand, LineCredits } from './taken-billing-words.js';
 import route from './line-stock-route.json' with { type: 'json' };
+import { trimmedText } from './money-text.js';
 
 /**
  * PARTS-FROM-STOCK slice 1 (`docs/design-notes/PARTS-FROM-STOCK.md` §5): the
@@ -2421,14 +2422,7 @@ export function decimalUnits(value: string): bigint {
   return sign === '-' ? -units : units;
 }
 export function unitsDecimal(units: bigint): string {
-  const negative = units < 0n;
-  const abs = negative ? -units : units;
-  const whole = abs / FACTOR;
-  const fraction = (abs % FACTOR)
-    .toString()
-    .padStart(SCALE, '0')
-    .replace(/0+$/u, '');
-  return `${negative ? '-' : ''}${whole.toString()}${fraction ? `.${fraction}` : ''}`;
+  return trimmedText(units, SCALE);
 }
 
 /** Apply the line's limit only to the next draft. Its unissued balance

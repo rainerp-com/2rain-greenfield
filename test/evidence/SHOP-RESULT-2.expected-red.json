@@ -177,7 +177,7 @@
     {
       "name": "goods-credit-by-shop",
       "claim": "The price difference of a credit stands on the shop each of its goods came in for, also where two of them cancel out.",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "CASE WHEN apart IS NOT NULL THEN apart WHEN difference=0",
       "replacement": "CASE WHEN false THEN apart WHEN difference=0",
       "test": {

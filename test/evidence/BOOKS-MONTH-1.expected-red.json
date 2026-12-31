@@ -335,7 +335,7 @@
     {
       "name": "bm1-plan-takes-a-credit",
       "claim": "A plan takes a supplier payment only: payable against cash and no third line. A supplier’s credit locks rows the plan does not name.",
-      "file": "db/migrations/0439_currency_accounts.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "'northstar.ledger:role.cash' AND l->>'side' = 'C'))",
       "replacement": "'northstar.ledger:role.cash' AND l->>'side' = 'C') OR lines IS NOT NULL)",
       "test": {
