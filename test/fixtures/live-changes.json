@@ -1,2708 +1,2646 @@
 {
- "addAddressField": {
-  "kind": "addAddressField",
-  "changed": {
-   "says": "Choose a unique tenant Address field ID."
+  "addAddressField": {
+    "kind": "addAddressField",
+    "changed": {
+      "says": "Choose a unique tenant Address field ID."
+    },
+    "takenOff": {
+      "says": "Choose a unique tenant Address field ID."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: Choose a unique tenant Address field ID.",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "Choose a unique tenant Address field ID."
+  "addBoardViewRevision": {
+    "kind": "addBoardViewRevision",
+    "changed": {
+      "says": "This Board revision ID has already been used."
+    },
+    "takenOff": {
+      "says": "This Board revision ID has already been used."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addBookingSlotTasks": {
+    "kind": "addBookingSlotTasks",
+    "changed": {
+      "says": "The Visit page already has every booking button for Equipment. (northstar.app:action.custom_visit_equipment_hold)"
+    },
+    "takenOff": {
+      "says": "The Visit page already has every booking button for Equipment. (northstar.app:action.custom_visit_equipment_hold)"
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: Choose a unique tenant Address field ID.",
-  "stays": "nothing has to"
- },
- "addBoardViewRevision": {
-  "kind": "addBoardViewRevision",
-  "changed": {
-   "says": "This Board revision ID has already been used."
+  "addCalculatedDisplayField": {
+    "kind": "addCalculatedDisplayField",
+    "changed": {
+      "says": "A calculated display field already uses that ID."
+    },
+    "takenOff": {
+      "says": "A calculated display field already uses that ID."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "This Board revision ID has already been used."
+  "addCalendarResourceRowsRevision": {
+    "kind": "addCalendarResourceRowsRevision",
+    "changed": {
+      "says": "This calendar was drafted against an older version; draft it again. (<own>)"
+    },
+    "takenOff": {
+      "says": "This calendar was drafted against an older version; draft it again. (<own>)"
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addCalendarViewRevision": {
+    "kind": "addCalendarViewRevision",
+    "changed": {
+      "says": "This Calendar revision ID has already been used."
+    },
+    "takenOff": {
+      "says": "This Calendar revision ID has already been used."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addBookingSlotTasks": {
-  "kind": "addBookingSlotTasks",
-  "changed": {
-   "says": "The Visit page already has every booking button for Equipment. (northstar.app:action.custom_visit_equipment_hold)"
+  "addChoice": {
+    "kind": "addChoice",
+    "changed": {
+      "says": "Status already offers \"Loaned\"."
+    },
+    "takenOff": {
+      "says": "Status already offers \"Loaned\"."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: Status already offers \"Loaned\".",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "The Visit page already has every booking button for Equipment. (northstar.app:action.custom_visit_equipment_hold)"
+  "addDateTimeField": {
+    "kind": "addDateTimeField",
+    "changed": {
+      "says": "Choose a unique tenant date-time field ID."
+    },
+    "takenOff": {
+      "says": "Choose a unique tenant date-time field ID."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: Choose a unique tenant date-time field ID.",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addDerivedValue": {
+    "kind": "addDerivedValue",
+    "changed": {
+      "says": "That field is already computed."
+    },
+    "takenOff": {
+      "says": "That field is already computed."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "addCalculatedDisplayField": {
-  "kind": "addCalculatedDisplayField",
-  "changed": {
-   "says": "A calculated display field already uses that ID."
+  "addDocumentField": {
+    "kind": "addDocumentField",
+    "changed": {
+      "says": "This document declaration already exists."
+    },
+    "takenOff": {
+      "says": "This document declaration already exists."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "A calculated display field already uses that ID."
+  "addDocumentTemplateRevision": {
+    "kind": "addDocumentTemplateRevision",
+    "changed": {
+      "says": "Choose the current active template revision."
+    },
+    "takenOff": {
+      "says": "Choose the current active template revision."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addField": {
+    "kind": "addField",
+    "changed": {
+      "says": "Item already has a field called \"Bay\"."
+    },
+    "takenOff": {
+      "says": "Item already has a field called \"Bay\"."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: Item had a field called \"Bay\" that was put away with what is saved in it. Choose another name.",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addCalendarResourceRowsRevision": {
-  "kind": "addCalendarResourceRowsRevision",
-  "changed": {
-   "says": "This calendar was drafted against an older version; draft it again. (ee60e452-19df-4343-adcc-6f013851fb2f)"
+  "addLayoutRevision": {
+    "kind": "addLayoutRevision",
+    "changed": {
+      "says": "This revision ID has already been used."
+    },
+    "takenOff": {
+      "says": "This revision ID has already been used."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "This calendar was drafted against an older version; draft it again. (ee60e452-19df-4343-adcc-6f013851fb2f)"
+  "addLineTable": {
+    "kind": "addLineTable",
+    "changed": {
+      "says": "\"Equipment\" already has a line table called \"Parts\"."
+    },
+    "takenOff": {
+      "says": "\"Equipment\" already has a line table called \"Parts\"."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: \"Equipment\" already has a line table called \"Parts\".",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addLink": {
+    "kind": "addLink",
+    "changed": {
+      "says": "This record type already has a link with that name."
+    },
+    "takenOff": {
+      "says": "This record type already has a link with that name."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: This record type already has a link with that name.",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addCalendarViewRevision": {
-  "kind": "addCalendarViewRevision",
-  "changed": {
-   "says": "This Calendar revision ID has already been used."
-  },
-  "takenOff": {
-   "says": "This Calendar revision ID has already been used."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addChoice": {
-  "kind": "addChoice",
-  "changed": {
-   "says": "Status already offers \"Loaned\"."
-  },
-  "takenOff": {
-   "says": "Status already offers \"Loaned\"."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: Status already offers \"Loaned\".",
-  "stays": "nothing has to"
- },
- "addDateTimeField": {
-  "kind": "addDateTimeField",
-  "changed": {
-   "says": "Choose a unique tenant date-time field ID."
-  },
-  "takenOff": {
-   "says": "Choose a unique tenant date-time field ID."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: Choose a unique tenant date-time field ID.",
-  "stays": "nothing has to"
- },
- "addDerivedValue": {
-  "kind": "addDerivedValue",
-  "changed": {
-   "says": "That field is already computed."
-  },
-  "takenOff": {
-   "says": "That field is already computed."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "addDocumentField": {
-  "kind": "addDocumentField",
-  "changed": {
-   "says": "This document declaration already exists."
-  },
-  "takenOff": {
-   "says": "This document declaration already exists."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addDocumentTemplateRevision": {
-  "kind": "addDocumentTemplateRevision",
-  "changed": {
-   "says": "Choose the current active template revision."
-  },
-  "takenOff": {
-   "says": "Choose the current active template revision."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addField": {
-  "kind": "addField",
-  "changed": {
-   "says": "Item already has a field called \"Bay\"."
-  },
-  "takenOff": {
-   "says": "Item already has a field called \"Bay\"."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: Item had a field called \"Bay\" that was put away with what is saved in it. Choose another name.",
-  "stays": "nothing has to"
- },
- "addLayoutRevision": {
-  "kind": "addLayoutRevision",
-  "changed": {
-   "says": "This revision ID has already been used."
-  },
-  "takenOff": {
-   "says": "This revision ID has already been used."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addLineTable": {
-  "kind": "addLineTable",
-  "changed": {
-   "says": "\"Equipment\" already has a line table called \"Parts\"."
-  },
-  "takenOff": {
-   "says": "\"Equipment\" already has a line table called \"Parts\"."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: \"Equipment\" already has a line table called \"Parts\".",
-  "stays": "nothing has to"
- },
- "addLink": {
-  "kind": "addLink",
-  "changed": {
-   "says": "This record type already has a link with that name."
-  },
-  "takenOff": {
-   "says": "This record type already has a link with that name."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: This record type already has a link with that name.",
-  "stays": "nothing has to"
- },
- "addLinkedStep": {
-  "kind": "addLinkedStep",
-  "changed": {
-   "says": "This action already does this linked step; take it off first to change it."
-  },
-  "takenOff": {
-   "by": "addLinkedStep with remove: true",
-   "sends": {
+  "addLinkedStep": {
     "kind": "addLinkedStep",
-    "entity": "northstar.app:entity.custom_delivery",
-    "action": "Complete",
-    "link": "northstar.app:relation.custom_delivery_visit",
-    "operation": "northstar.app:operation.custom_visit_rental_start",
-    "remove": true
-   }
+    "changed": {
+      "says": "This action already does this linked step; take it off first to change it."
+    },
+    "takenOff": {
+      "by": "addLinkedStep with remove: true",
+      "sends": {
+        "kind": "addLinkedStep",
+        "entity": "northstar.app:entity.custom_delivery",
+        "action": "Complete",
+        "link": "northstar.app:relation.custom_delivery_visit",
+        "operation": "northstar.app:operation.custom_visit_rental_start",
+        "remove": true
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
+  "addMapPlacement": {
+    "kind": "addMapPlacement",
+    "changed": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "addMapPlacement": {
-  "kind": "addMapPlacement",
-  "changed": {
-   "says": "Sent once more it is taken, and nothing of it is another."
+  "addMapViewRevision": {
+    "kind": "addMapViewRevision",
+    "changed": {
+      "says": "This Map revision ID has already been used."
+    },
+    "takenOff": {
+      "says": "This Map revision ID has already been used."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
+  "addMeasureRevision": {
+    "kind": "addMeasureRevision",
+    "changed": {
+      "says": "This measure revision ID has already been used."
+    },
+    "takenOff": {
+      "says": "This measure revision ID has already been used."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addMeterReading": {
+    "kind": "addMeterReading",
+    "changed": {
+      "says": "Job already records a reading of Hours."
+    },
+    "takenOff": {
+      "says": "Job already records a reading of Hours."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addMapViewRevision": {
-  "kind": "addMapViewRevision",
-  "changed": {
-   "says": "This Map revision ID has already been used."
+  "addMetricCard": {
+    "kind": "addMetricCard",
+    "changed": {
+      "says": "Today already has a metric card with that name."
+    },
+    "takenOff": {
+      "says": "Today already has a metric card with that name."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "This Map revision ID has already been used."
+  "addPopupActionRevision": {
+    "kind": "addPopupActionRevision",
+    "changed": {
+      "says": "The button revision is stale or its ID is already in use."
+    },
+    "takenOff": {
+      "says": "The button revision is stale or its ID is already in use."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addMeasureRevision": {
-  "kind": "addMeasureRevision",
-  "changed": {
-   "says": "This measure revision ID has already been used."
-  },
-  "takenOff": {
-   "says": "This measure revision ID has already been used."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addMeterReading": {
-  "kind": "addMeterReading",
-  "changed": {
-   "says": "Job already records a reading of Hours."
-  },
-  "takenOff": {
-   "says": "Job already records a reading of Hours."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addMetricCard": {
-  "kind": "addMetricCard",
-  "changed": {
-   "says": "Today already has a metric card with that name."
-  },
-  "takenOff": {
-   "says": "Today already has a metric card with that name."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addPopupActionRevision": {
-  "kind": "addPopupActionRevision",
-  "changed": {
-   "says": "The button revision is stale or its ID is already in use."
-  },
-  "takenOff": {
-   "says": "The button revision is stale or its ID is already in use."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addPostingRule": {
-  "kind": "addPostingRule",
-  "changed": {
-   "by": "addPostingRule with replace: true",
-   "sends": {
+  "addPostingRule": {
     "kind": "addPostingRule",
-    "schemaVersion": "v6",
-    "entity": "northstar.app:entity.custom_deposit",
-    "postStep": "northstar.app:transition.custom_deposit_forfeit",
-    "reverseStep": "northstar.app:transition.custom_deposit_restore",
-    "dateField": "northstar.app:field.custom_deposit_received_on",
-    "currencyField": "northstar.app:field.custom_deposit_currency",
-    "legs": [
-     {
-      "legId": "kept_from_deposit",
-      "side": "debit",
-      "roleId": "northstar.ledger:role.other_current_liability",
-      "scope": "header",
-      "amount": {
-       "kind": "field",
-       "fieldId": "northstar.app:field.custom_deposit_kept"
+    "changed": {
+      "by": "addPostingRule with replace: true",
+      "sends": {
+        "kind": "addPostingRule",
+        "schemaVersion": "v6",
+        "entity": "northstar.app:entity.custom_deposit",
+        "postStep": "northstar.app:transition.custom_deposit_forfeit",
+        "reverseStep": "northstar.app:transition.custom_deposit_restore",
+        "dateField": "northstar.app:field.custom_deposit_received_on",
+        "currencyField": "northstar.app:field.custom_deposit_currency",
+        "legs": [
+          {
+            "legId": "kept_from_deposit",
+            "side": "debit",
+            "roleId": "northstar.ledger:role.other_current_liability",
+            "scope": "header",
+            "amount": {
+              "kind": "field",
+              "fieldId": "northstar.app:field.custom_deposit_kept"
+            }
+          },
+          {
+            "legId": "forfeit_income",
+            "side": "credit",
+            "roleId": "northstar.ledger:role.other_income",
+            "scope": "header",
+            "amount": {
+              "kind": "field",
+              "fieldId": "northstar.app:field.custom_deposit_kept"
+            }
+          }
+        ],
+        "replace": true
       }
-     },
-     {
-      "legId": "forfeit_income",
-      "side": "credit",
-      "roleId": "northstar.ledger:role.other_income",
-      "scope": "header",
-      "amount": {
-       "kind": "field",
-       "fieldId": "northstar.app:field.custom_deposit_kept"
-      }
-     }
-    ],
-    "replace": true
-   }
+    },
+    "takenOff": {
+      "says": "northstar.app:entity.custom_deposit — This type already has a posting rule: replace it or end it first."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "said"
   },
-  "takenOff": {
-   "says": "northstar.app:entity.custom_deposit — This type already has a posting rule: replace it or end it first."
+  "addPresentationRevision": {
+    "kind": "addPresentationRevision",
+    "changed": {
+      "says": "The presentation revision is stale or its ID is already in use."
+    },
+    "takenOff": {
+      "says": "The presentation revision is stale or its ID is already in use."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addRatePlanVersion": {
+    "kind": "addRatePlanVersion",
+    "changed": {
+      "says": "Rate plan service-fee version 1 already exists."
+    },
+    "takenOff": {
+      "says": "Rate plan service-fee version 1 already exists."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "said"
- },
- "addPresentationRevision": {
-  "kind": "addPresentationRevision",
-  "changed": {
-   "says": "The presentation revision is stale or its ID is already in use."
+  "addRecordTemplateBindingRevision": {
+    "kind": "addRecordTemplateBindingRevision",
+    "changed": {
+      "says": "The record template predecessor, identity or choices changed."
+    },
+    "takenOff": {
+      "says": "The record template predecessor, identity or choices changed."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "The presentation revision is stale or its ID is already in use."
+  "addRecordType": {
+    "kind": "addRecordType",
+    "changed": {
+      "says": "A record type called \"Equipment\" already exists."
+    },
+    "takenOff": {
+      "says": "A record type called \"Equipment\" already exists."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: A record type called \"Equipment\" already exists.",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addReportRevision": {
+    "kind": "addReportRevision",
+    "changed": {
+      "says": "This report revision ID has already been used."
+    },
+    "takenOff": {
+      "says": "This report revision ID has already been used."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addRatePlanVersion": {
-  "kind": "addRatePlanVersion",
-  "changed": {
-   "says": "Rate plan service-fee version 1 already exists."
+  "addTimeEntries": {
+    "kind": "addTimeEntries",
+    "changed": {
+      "says": "Repair order already records time."
+    },
+    "takenOff": {
+      "says": "Repair order already records time."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Rate plan service-fee version 1 already exists."
+  "addTimelineViewRevision": {
+    "kind": "addTimelineViewRevision",
+    "changed": {
+      "says": "This timeline was drafted against an older version; draft it again. (<own>)"
+    },
+    "takenOff": {
+      "says": "This timeline was drafted against an older version; draft it again. (<own>)"
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addUploadCategory": {
+    "kind": "addUploadCategory",
+    "changed": {
+      "says": "This document declaration already exists."
+    },
+    "takenOff": {
+      "says": "This document declaration already exists."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "addRecordTemplateBindingRevision": {
-  "kind": "addRecordTemplateBindingRevision",
-  "changed": {
-   "says": "The record template predecessor, identity or choices changed."
+  "addValidation": {
+    "kind": "addValidation",
+    "changed": {
+      "says": "A validation rule already uses that ID."
+    },
+    "takenOff": {
+      "says": "A validation rule already uses that ID."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "The record template predecessor, identity or choices changed."
+  "addWorkLog": {
+    "kind": "addWorkLog",
+    "changed": {
+      "says": "Repair order already has a work log."
+    },
+    "takenOff": {
+      "says": "Repair order already has a work log."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "addWorkPlan": {
+    "kind": "addWorkPlan",
+    "changed": {
+      "says": "This work plan was drafted against an older version; draft it again. (<own>)"
+    },
+    "takenOff": {
+      "says": "This work plan was drafted against an older version; draft it again. (<own>)"
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addRecordType": {
-  "kind": "addRecordType",
-  "changed": {
-   "says": "A record type called \"Equipment\" already exists."
+  "amendSignatureConsent": {
+    "kind": "amendSignatureConsent",
+    "changed": {
+      "says": "The consent of “Recipient signature” changed while this form was open (it is now revision 2); open Change consent wording again."
+    },
+    "takenOff": {
+      "says": "The consent of “Recipient signature” changed while this form was open (it is now revision 2); open Change consent wording again."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "A record type called \"Equipment\" already exists."
+  "arrangeLayout": {
+    "kind": "arrangeLayout",
+    "changed": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "bindRatePlan": {
+    "kind": "bindRatePlan",
+    "changed": {
+      "says": "Timing is part of the plan's price; add a new version of the plan with it."
+    },
+    "takenOff": {
+      "says": "Timing is part of the plan's price; add a new version of the plan with it."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: A record type called \"Equipment\" already exists.",
-  "stays": "nothing has to"
- },
- "addReportRevision": {
-  "kind": "addReportRevision",
-  "changed": {
-   "says": "This report revision ID has already been used."
-  },
-  "takenOff": {
-   "says": "This report revision ID has already been used."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addTimeEntries": {
-  "kind": "addTimeEntries",
-  "changed": {
-   "says": "Repair order already records time."
-  },
-  "takenOff": {
-   "says": "Repair order already records time."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "addTimelineViewRevision": {
-  "kind": "addTimelineViewRevision",
-  "changed": {
-   "says": "This timeline was drafted against an older version; draft it again. (dd0de74d-32cc-4564-bc0a-9945bd704ca1)"
-  },
-  "takenOff": {
-   "says": "This timeline was drafted against an older version; draft it again. (dd0de74d-32cc-4564-bc0a-9945bd704ca1)"
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addUploadCategory": {
-  "kind": "addUploadCategory",
-  "changed": {
-   "says": "This document declaration already exists."
-  },
-  "takenOff": {
-   "says": "This document declaration already exists."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addValidation": {
-  "kind": "addValidation",
-  "changed": {
-   "says": "A validation rule already uses that ID."
-  },
-  "takenOff": {
-   "says": "A validation rule already uses that ID."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addWorkLog": {
-  "kind": "addWorkLog",
-  "changed": {
-   "says": "Repair order already has a work log."
-  },
-  "takenOff": {
-   "says": "Repair order already has a work log."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "addWorkPlan": {
-  "kind": "addWorkPlan",
-  "changed": {
-   "says": "This work plan was drafted against an older version; draft it again. (b1325123-bee4-49a7-abd9-315cd2b2fded)"
-  },
-  "takenOff": {
-   "says": "This work plan was drafted against an older version; draft it again. (b1325123-bee4-49a7-abd9-315cd2b2fded)"
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "amendSignatureConsent": {
-  "kind": "amendSignatureConsent",
-  "changed": {
-   "says": "The consent of “Recipient signature” changed while this form was open (it is now revision 2); open Change consent wording again."
-  },
-  "takenOff": {
-   "says": "The consent of “Recipient signature” changed while this form was open (it is now revision 2); open Change consent wording again."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "arrangeLayout": {
-  "kind": "arrangeLayout",
-  "changed": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "bindRatePlan": {
-  "kind": "bindRatePlan",
-  "changed": {
-   "says": "Timing is part of the plan's price; add a new version of the plan with it."
-  },
-  "takenOff": {
-   "says": "Timing is part of the plan's price; add a new version of the plan with it."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareBookingClass": {
-  "kind": "declareBookingClass",
-  "changed": {
-   "says": "northstar.app:revision.bc_c08cdebf94c484c787c90de58cf69f875aef53b411ec440717c016f52e08e92d"
-  },
-  "takenOff": {
-   "by": "declareBookingClass with choices: null",
-   "sends": {
+  "declareBookingClass": {
     "kind": "declareBookingClass",
-    "classEntity": "northstar.app:entity.custom_equipment",
-    "choices": null,
-    "declarationRevision": "northstar.app:revision.bc_c08cdebf94c484c787c90de58cf69f875aef53b411ec440717c016f52e08e92d"
-   }
+    "changed": {
+      "says": "northstar.app:revision.bc_c08cdebf94c484c787c90de58cf69f875aef53b411ec440717c016f52e08e92d"
+    },
+    "takenOff": {
+      "by": "declareBookingClass with choices: null",
+      "sends": {
+        "kind": "declareBookingClass",
+        "classEntity": "northstar.app:entity.custom_equipment",
+        "choices": null,
+        "declarationRevision": "northstar.app:revision.bc_c08cdebf94c484c787c90de58cf69f875aef53b411ec440717c016f52e08e92d"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareBookingSet": {
-  "kind": "declareBookingSet",
-  "changed": {
-   "by": "declareBookingSet with predecessor: \"northstar.app:revision.set_60cc539ce902a50b762fae412ca1bc7e, choices: null",
-   "sends": {
+  "declareBookingSet": {
     "kind": "declareBookingSet",
-    "setId": "northstar.app:set.custom_delivery_work_order_crew",
-    "setRevision": "northstar.app:revision.set_60cc539ce902a50b762fae412ca1bc7e654c7d03140e79f8493c1fc6f927172e",
-    "predecessor": "northstar.app:revision.set_60cc539ce902a50b762fae412ca1bc7e654c7d03140e79f8493c1fc6f927172e",
-    "choices": null
-   }
+    "changed": {
+      "by": "declareBookingSet with predecessor: \"northstar.app:revision.set_60cc539ce902a50b762fae412ca1bc7e, choices: null",
+      "sends": {
+        "kind": "declareBookingSet",
+        "setId": "northstar.app:set.custom_delivery_work_order_crew",
+        "setRevision": "northstar.app:revision.set_60cc539ce902a50b762fae412ca1bc7e654c7d03140e79f8493c1fc6f927172e",
+        "predecessor": "northstar.app:revision.set_60cc539ce902a50b762fae412ca1bc7e654c7d03140e79f8493c1fc6f927172e",
+        "choices": null
+      }
+    },
+    "takenOff": {
+      "says": "Delivery work order already has a set “Delivery crew”; choose a new name. (northstar.app:set.custom_delivery_work_order_crew)"
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Delivery work order already has a set “Delivery crew”; choose a new name. (northstar.app:set.custom_delivery_work_order_crew)"
+  "declareBookingSlot": {
+    "kind": "declareBookingSlot",
+    "changed": {
+      "says": "Visit already books a “Equipment”; choose a new role name. (northstar.app:slot.custom_visit_equipment)"
+    },
+    "takenOff": {
+      "says": "Visit already books a “Equipment”; choose a new role name. (northstar.app:slot.custom_visit_equipment)"
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareBookingSlot": {
-  "kind": "declareBookingSlot",
-  "changed": {
-   "says": "Visit already books a “Equipment”; choose a new role name. (northstar.app:slot.custom_visit_equipment)"
-  },
-  "takenOff": {
-   "says": "Visit already books a “Equipment”; choose a new role name. (northstar.app:slot.custom_visit_equipment)"
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareBudget": {
-  "kind": "declareBudget",
-  "changed": {
-   "says": "“Budget row” is your budget already. To choose other fields, take it off first."
-  },
-  "takenOff": {
-   "by": "declareBudget with remove: \"yes\"",
-   "sends": {
+  "declareBudget": {
     "kind": "declareBudget",
-    "entity": "northstar.app:entity.custom_budget_row",
-    "account": "northstar.app:field.custom_budget_row_account",
-    "month": "northstar.app:field.custom_budget_row_month",
-    "amountField": "northstar.app:field.custom_budget_row_amount",
-    "remove": "yes"
-   }
+    "changed": {
+      "says": "“Budget row” is your budget already. To choose other fields, take it off first."
+    },
+    "takenOff": {
+      "by": "declareBudget with remove: \"yes\"",
+      "sends": {
+        "kind": "declareBudget",
+        "entity": "northstar.app:entity.custom_budget_row",
+        "account": "northstar.app:field.custom_budget_row_account",
+        "month": "northstar.app:field.custom_budget_row_month",
+        "amountField": "northstar.app:field.custom_budget_row_amount",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareBuyingOrders": {
-  "kind": "declareBuyingOrders",
-  "changed": {
-   "says": "The Buying worklist orders into Orders in this way already."
-  },
-  "takenOff": {
-   "by": "declareBuyingOrders with ordering: \"no\"",
-   "sends": {
+  "declareBuyingOrders": {
     "kind": "declareBuyingOrders",
-    "entity": "northstar.app:entity.custom_orders",
-    "ordering": "no",
-    "supplier": "northstar.app:relation.custom_orders_supplier",
-    "price": "northstar.app:field.custom_orders_lines_unit_rate",
-    "lineAmount": "northstar.app:field.custom_orders_lines_amount"
-   }
+    "changed": {
+      "says": "The Buying worklist orders into Orders in this way already."
+    },
+    "takenOff": {
+      "by": "declareBuyingOrders with ordering: \"no\"",
+      "sends": {
+        "kind": "declareBuyingOrders",
+        "entity": "northstar.app:entity.custom_orders",
+        "ordering": "no",
+        "supplier": "northstar.app:relation.custom_orders_supplier",
+        "price": "northstar.app:field.custom_orders_lines_unit_rate",
+        "lineAmount": "northstar.app:field.custom_orders_lines_amount"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareChangeHistory": {
-  "kind": "declareChangeHistory",
-  "changed": {
-   "says": "The page of “Repair order” already lists its changes."
-  },
-  "takenOff": {
-   "by": "declareChangeHistory with show: false",
-   "sends": {
+  "declareChangeHistory": {
     "kind": "declareChangeHistory",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "show": false
-   }
+    "changed": {
+      "says": "The page of “Repair order” already lists its changes."
+    },
+    "takenOff": {
+      "by": "declareChangeHistory with show: false",
+      "sends": {
+        "kind": "declareChangeHistory",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "show": false
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareClockAsks": {
-  "kind": "declareClockAsks",
-  "changed": {
-   "by": "declareClockAsks with breakPressed: \"yes\"",
-   "sends": {
+  "declareClockAsks": {
     "kind": "declareClockAsks",
-    "entity": "northstar.app:entity.custom_work_day",
-    "breakAfter": "5.00",
-    "breakOff": "0.50",
-    "breakPressed": "yes"
-   }
+    "changed": {
+      "by": "declareClockAsks with breakPressed: \"yes\"",
+      "sends": {
+        "kind": "declareClockAsks",
+        "entity": "northstar.app:entity.custom_work_day",
+        "breakAfter": "5.00",
+        "breakOff": "0.50",
+        "breakPressed": "yes"
+      }
+    },
+    "takenOff": {
+      "says": "The clock of Work day asks this already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "The clock of Work day asks this already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareClockStages": {
-  "kind": "declareClockStages",
-  "changed": {
-   "says": "People can already clock in on Repair order only at these stages."
-  },
-  "takenOff": {
-   "by": "declareClockStages with states: []",
-   "sends": {
+  "declareClockStages": {
     "kind": "declareClockStages",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "of": "northstar.app:entity.custom_repair_order",
-    "states": []
-   }
+    "changed": {
+      "says": "People can already clock in on Repair order only at these stages."
+    },
+    "takenOff": {
+      "by": "declareClockStages with states: []",
+      "sends": {
+        "kind": "declareClockStages",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "of": "northstar.app:entity.custom_repair_order",
+        "states": []
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareClockStart": {
-  "kind": "declareClockStart",
-  "changed": {
-   "by": "declareClockStart with jobAtEnd: \"asks\"",
-   "sends": {
+  "declareClockStart": {
     "kind": "declareClockStart",
-    "entity": "northstar.app:entity.custom_work_day",
-    "wordsField": "northstar.app:field.custom_work_day_name",
-    "jobAtEnd": "asks"
-   }
+    "changed": {
+      "by": "declareClockStart with jobAtEnd: \"asks\"",
+      "sends": {
+        "kind": "declareClockStart",
+        "entity": "northstar.app:entity.custom_work_day",
+        "wordsField": "northstar.app:field.custom_work_day_name",
+        "jobAtEnd": "asks"
+      }
+    },
+    "takenOff": {
+      "says": "Work day has this choice already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "Work day has this choice already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareCompanyLook": {
-  "kind": "declareCompanyLook",
-  "changed": {
-   "by": "declareCompanyLook with accent: \"teal\"",
-   "sends": {
+  "declareCompanyLook": {
     "kind": "declareCompanyLook",
-    "accent": "teal",
-    "ground": "grey",
-    "corners": "round",
-    "rows": "compact",
-    "mode": "dark"
-   }
+    "changed": {
+      "by": "declareCompanyLook with accent: \"teal\"",
+      "sends": {
+        "kind": "declareCompanyLook",
+        "accent": "teal",
+        "ground": "grey",
+        "corners": "round",
+        "rows": "compact",
+        "mode": "dark"
+      }
+    },
+    "takenOff": {
+      "says": "The application looks exactly like this already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "The application looks exactly like this already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareCostLines": {
-  "kind": "declareCostLines",
-  "changed": {
-   "by": "declareCostLines with hours: left out",
-   "sends": {
+  "declareCostLines": {
     "kind": "declareCostLines",
-    "entity": "northstar.app:entity.custom_jobs",
-    "perHour": "Overhead",
-    "percent": "Small material",
-    "percentOf": [
-     "parts"
-    ],
-    "fields": [
-     "northstar.app:field.custom_jobs_setup_cost"
-    ]
-   }
+    "changed": {
+      "by": "declareCostLines with hours: left out",
+      "sends": {
+        "kind": "declareCostLines",
+        "entity": "northstar.app:entity.custom_jobs",
+        "perHour": "Overhead",
+        "percent": "Small material",
+        "percentOf": ["parts"],
+        "fields": ["northstar.app:field.custom_jobs_setup_cost"]
+      }
+    },
+    "takenOff": {
+      "says": "Jobs gathers exactly these costs already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Jobs gathers exactly these costs already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareCostPlan": {
-  "kind": "declareCostPlan",
-  "changed": {
-   "says": "The plan of Jobs is kept at that stage already."
-  },
-  "takenOff": {
-   "by": "declareCostPlan with keeping: \"no\"",
-   "sends": {
+  "declareCostPlan": {
     "kind": "declareCostPlan",
-    "entity": "northstar.app:entity.custom_jobs",
-    "keeping": "no",
-    "stage": "northstar.app:state.custom_jobs_open"
-   }
+    "changed": {
+      "says": "The plan of Jobs is kept at that stage already."
+    },
+    "takenOff": {
+      "by": "declareCostPlan with keeping: \"no\"",
+      "sends": {
+        "kind": "declareCostPlan",
+        "entity": "northstar.app:entity.custom_jobs",
+        "keeping": "no",
+        "stage": "northstar.app:state.custom_jobs_open"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
+  "declareCustomerLink": {
+    "kind": "declareCustomerLink",
+    "changed": {
+      "says": "This customer link already exists."
+    },
+    "takenOff": {
+      "says": "This customer link already exists."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareCustomerLink": {
-  "kind": "declareCustomerLink",
-  "changed": {
-   "says": "This customer link already exists."
+  "declareDayClock": {
+    "kind": "declareDayClock",
+    "changed": {
+      "says": "Choose a record type you built that is not a line of another and has no time entries yet (northstar.app:entity.custom_work_day)."
+    },
+    "takenOff": {
+      "says": "Choose a record type you built that is not a line of another and has no time entries yet (northstar.app:entity.custom_work_day)."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "This customer link already exists."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareDayClock": {
-  "kind": "declareDayClock",
-  "changed": {
-   "says": "Choose a record type you built that is not a line of another and has no time entries yet (northstar.app:entity.custom_work_day)."
-  },
-  "takenOff": {
-   "says": "Choose a record type you built that is not a line of another and has no time entries yet (northstar.app:entity.custom_work_day)."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareDocumentEmail": {
-  "kind": "declareDocumentEmail",
-  "changed": {
-   "by": "declareDocumentEmail with address: left out",
-   "sends": {
+  "declareDocumentEmail": {
     "kind": "declareDocumentEmail",
-    "entity": "northstar.app:entity.custom_quote",
-    "template": "northstar.app:template.custom_quote_pdf",
-    "customer": "northstar.app:relation.custom_quote_client",
-    "finalAction": "northstar.app:operation.custom_quote_action_offer",
-    "stages": [
-     "northstar.app:state.custom_quote_offered"
-    ],
-    "subject": "Quote {number}",
-    "words": "Hello {customer},\n\nYour quote {number} is attached."
-   }
+    "changed": {
+      "by": "declareDocumentEmail with address: left out",
+      "sends": {
+        "kind": "declareDocumentEmail",
+        "entity": "northstar.app:entity.custom_quote",
+        "template": "northstar.app:template.custom_quote_pdf",
+        "customer": "northstar.app:relation.custom_quote_client",
+        "finalAction": "northstar.app:operation.custom_quote_action_offer",
+        "stages": ["northstar.app:state.custom_quote_offered"],
+        "subject": "Quote {number}",
+        "words": "Hello {customer},\n\nYour quote {number} is attached."
+      }
+    },
+    "takenOff": {
+      "by": "declareDocumentEmail with remove: \"yes\"",
+      "sends": {
+        "kind": "declareDocumentEmail",
+        "entity": "northstar.app:entity.custom_quote",
+        "template": "northstar.app:template.custom_quote_pdf",
+        "customer": "northstar.app:relation.custom_quote_client",
+        "address": "northstar.app:field.custom_client_email",
+        "finalAction": "northstar.app:operation.custom_quote_action_offer",
+        "stages": ["northstar.app:state.custom_quote_offered"],
+        "subject": "Quote {number}",
+        "words": "Hello {customer},\n\nYour quote {number} is attached.",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareDocumentEmail with remove: \"yes\"",
-   "sends": {
-    "kind": "declareDocumentEmail",
-    "entity": "northstar.app:entity.custom_quote",
-    "template": "northstar.app:template.custom_quote_pdf",
-    "customer": "northstar.app:relation.custom_quote_client",
-    "address": "northstar.app:field.custom_client_email",
-    "finalAction": "northstar.app:operation.custom_quote_action_offer",
-    "stages": [
-     "northstar.app:state.custom_quote_offered"
-    ],
-    "subject": "Quote {number}",
-    "words": "Hello {customer},\n\nYour quote {number} is attached.",
-    "remove": "yes"
-   }
+  "declareDocumentGeneration": {
+    "kind": "declareDocumentGeneration",
+    "changed": {
+      "says": "Permission northstar.app:permission.custom_inspection_repair_order_generate already exists. Inspection already has a button that creates a Repair order."
+    },
+    "takenOff": {
+      "says": "Permission northstar.app:permission.custom_inspection_repair_order_generate already exists. Inspection already has a button that creates a Repair order."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
+  "declareDocumentMatch": {
+    "kind": "declareDocumentMatch",
+    "changed": {
+      "says": "Mill bill already declares a match rule."
+    },
+    "takenOff": {
+      "says": "Mill bill already declares a match rule."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareDocumentGeneration": {
-  "kind": "declareDocumentGeneration",
-  "changed": {
-   "says": "Permission northstar.app:permission.custom_inspection_repair_order_generate already exists. Inspection already has a button that creates a Repair order."
+  "declareDocumentTax": {
+    "kind": "declareDocumentTax",
+    "changed": {
+      "says": "Fee note already declares tax."
+    },
+    "takenOff": {
+      "says": "Fee note already declares tax."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: Fee note had a field called \"Tax\" that was put away with what is saved in it. Choose another name.",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Permission northstar.app:permission.custom_inspection_repair_order_generate already exists. Inspection already has a button that creates a Repair order."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareDocumentMatch": {
-  "kind": "declareDocumentMatch",
-  "changed": {
-   "says": "Mill bill already declares a match rule."
-  },
-  "takenOff": {
-   "says": "Mill bill already declares a match rule."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareDocumentTax": {
-  "kind": "declareDocumentTax",
-  "changed": {
-   "says": "Fee note already declares tax."
-  },
-  "takenOff": {
-   "says": "Fee note already declares tax."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: Fee note had a field called \"Tax\" that was put away with what is saved in it. Choose another name.",
-  "stays": "not said yet"
- },
- "declareDue": {
-  "kind": "declareDue",
-  "changed": {
-   "by": "declareDue with unit: \"day\"",
-   "sends": {
+  "declareDue": {
     "kind": "declareDue",
-    "entity": "northstar.app:entity.custom_plan",
-    "followUp": "northstar.app:relation.custom_job_plan",
-    "label": "Service",
-    "about": "northstar.app:relation.custom_plan_machine",
-    "everyField": "northstar.app:field.custom_plan_months",
-    "unit": "day",
-    "soonDays": "14",
-    "meter": "Hours",
-    "useField": "northstar.app:field.custom_plan_every_hours",
-    "useSoon": "25",
-    "doneStates": [
-     "northstar.app:state.custom_job_done"
-    ],
-    "doneDay": "northstar.app:field.custom_job_done_on",
-    "startDay": "northstar.app:field.custom_plan_last_done",
-    "startReading": "northstar.app:field.custom_plan_last_hours"
-   }
+    "changed": {
+      "by": "declareDue with unit: \"day\"",
+      "sends": {
+        "kind": "declareDue",
+        "entity": "northstar.app:entity.custom_plan",
+        "followUp": "northstar.app:relation.custom_job_plan",
+        "label": "Service",
+        "about": "northstar.app:relation.custom_plan_machine",
+        "everyField": "northstar.app:field.custom_plan_months",
+        "unit": "day",
+        "soonDays": "14",
+        "meter": "Hours",
+        "useField": "northstar.app:field.custom_plan_every_hours",
+        "useSoon": "25",
+        "doneStates": ["northstar.app:state.custom_job_done"],
+        "doneDay": "northstar.app:field.custom_job_done_on",
+        "startDay": "northstar.app:field.custom_plan_last_done",
+        "startReading": "northstar.app:field.custom_plan_last_hours"
+      }
+    },
+    "takenOff": {
+      "by": "declareDue with remove: \"yes\"",
+      "sends": {
+        "kind": "declareDue",
+        "entity": "northstar.app:entity.custom_plan",
+        "followUp": "northstar.app:relation.custom_job_plan",
+        "label": "Service",
+        "about": "northstar.app:relation.custom_plan_machine",
+        "everyField": "northstar.app:field.custom_plan_months",
+        "unit": "month",
+        "soonDays": "14",
+        "meter": "Hours",
+        "useField": "northstar.app:field.custom_plan_every_hours",
+        "useSoon": "25",
+        "doneStates": ["northstar.app:state.custom_job_done"],
+        "doneDay": "northstar.app:field.custom_job_done_on",
+        "startDay": "northstar.app:field.custom_plan_last_done",
+        "startReading": "northstar.app:field.custom_plan_last_hours",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareDue with remove: \"yes\"",
-   "sends": {
-    "kind": "declareDue",
-    "entity": "northstar.app:entity.custom_plan",
-    "followUp": "northstar.app:relation.custom_job_plan",
-    "label": "Service",
-    "about": "northstar.app:relation.custom_plan_machine",
-    "everyField": "northstar.app:field.custom_plan_months",
-    "unit": "month",
-    "soonDays": "14",
-    "meter": "Hours",
-    "useField": "northstar.app:field.custom_plan_every_hours",
-    "useSoon": "25",
-    "doneStates": [
-     "northstar.app:state.custom_job_done"
-    ],
-    "doneDay": "northstar.app:field.custom_job_done_on",
-    "startDay": "northstar.app:field.custom_plan_last_done",
-    "startReading": "northstar.app:field.custom_plan_last_hours",
-    "remove": "yes"
-   }
+  "declareDueTerms": {
+    "kind": "declareDueTerms",
+    "changed": {
+      "says": "“Fee note” is already due this way."
+    },
+    "takenOff": {
+      "says": "“Fee note” is already due this way."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: Fee note had a field called \"Due date\" that was put away with what is saved in it. Choose another name.",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareDueTerms": {
-  "kind": "declareDueTerms",
-  "changed": {
-   "says": "“Fee note” is already due this way."
-  },
-  "takenOff": {
-   "says": "“Fee note” is already due this way."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: Fee note had a field called \"Due date\" that was put away with what is saved in it. Choose another name.",
-  "stays": "not said yet"
- },
- "declareEnginePart": {
-  "kind": "declareEnginePart",
-  "changed": {
-   "by": "declareEnginePart with show: false",
-   "sends": {
+  "declareEnginePart": {
     "kind": "declareEnginePart",
-    "part": "northstar.ledger:part.bank",
-    "page": "northstar.app:surface.legal_entity_detail",
-    "show": false
-   }
+    "changed": {
+      "by": "declareEnginePart with show: false",
+      "sends": {
+        "kind": "declareEnginePart",
+        "part": "northstar.ledger:part.bank",
+        "page": "northstar.app:surface.legal_entity_detail",
+        "show": false
+      }
+    },
+    "takenOff": {
+      "says": "“Bank” is there already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "“Bank” is there already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareErasing": {
-  "kind": "declareErasing",
-  "changed": {
-   "by": "declareErasing with title: \"Old repairs two\", rule: \"northstar.app:erasing.custom_old_repairs\"",
-   "sends": {
+  "declareErasing": {
     "kind": "declareErasing",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "title": "Old repairs two",
-    "parts": [
-     "notes"
-    ],
-    "after": "stage northstar.app:state.custom_repair_order_done",
-    "days": "180",
-    "stages": [
-     "northstar.app:state.custom_repair_order_done"
-    ],
-    "rule": "northstar.app:erasing.custom_old_repairs"
-   }
+    "changed": {
+      "by": "declareErasing with title: \"Old repairs two\", rule: \"northstar.app:erasing.custom_old_repairs\"",
+      "sends": {
+        "kind": "declareErasing",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "title": "Old repairs two",
+        "parts": ["notes"],
+        "after": "stage northstar.app:state.custom_repair_order_done",
+        "days": "180",
+        "stages": ["northstar.app:state.custom_repair_order_done"],
+        "rule": "northstar.app:erasing.custom_old_repairs"
+      }
+    },
+    "takenOff": {
+      "by": "declareErasing with parts: [], rule: \"northstar.app:erasing.custom_old_repairs\"",
+      "sends": {
+        "kind": "declareErasing",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "title": "Old repairs",
+        "parts": [],
+        "after": "stage northstar.app:state.custom_repair_order_done",
+        "days": "180",
+        "stages": ["northstar.app:state.custom_repair_order_done"],
+        "rule": "northstar.app:erasing.custom_old_repairs"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareErasing with parts: [], rule: \"northstar.app:erasing.custom_old_repairs\"",
-   "sends": {
-    "kind": "declareErasing",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "title": "Old repairs",
-    "parts": [],
-    "after": "stage northstar.app:state.custom_repair_order_done",
-    "days": "180",
-    "stages": [
-     "northstar.app:state.custom_repair_order_done"
-    ],
-    "rule": "northstar.app:erasing.custom_old_repairs"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareExpectedNeed": {
-  "kind": "declareExpectedNeed",
-  "changed": {
-   "by": "declareExpectedNeed with ahead: left out",
-   "sends": {
+  "declareExpectedNeed": {
     "kind": "declareExpectedNeed",
-    "entity": "northstar.app:entity.custom_kiln_outlook",
-    "expecting": "fromPast",
-    "every": "week",
-    "thing": "northstar.app:relation.custom_kiln_outlook_what",
-    "day": "northstar.app:field.custom_kiln_outlook_from",
-    "until": "northstar.app:field.custom_kiln_outlook_up_to",
-    "likely": "northstar.app:field.custom_kiln_outlook_maybe",
-    "low": "northstar.app:field.custom_kiln_outlook_at_least",
-    "high": "northstar.app:field.custom_kiln_outlook_at_most",
-    "reason": "northstar.app:field.custom_kiln_outlook_because",
-    "madeBy": "northstar.app:field.custom_kiln_outlook_how",
-    "past": "northstar.app:relation.custom_kiln_firings_what",
-    "pastAmount": "northstar.app:field.custom_kiln_firings_so_many",
-    "pastDay": "northstar.app:field.custom_kiln_firings_fired",
-    "eats": [
-     "northstar.app:entity.custom_client_orders"
-    ],
-    "eatsNot": [
-     "northstar.app:state.custom_client_orders_draft",
-     "northstar.app:state.custom_client_orders_cancelled"
-    ],
-    "standsFor": "orders"
-   }
+    "changed": {
+      "by": "declareExpectedNeed with ahead: left out",
+      "sends": {
+        "kind": "declareExpectedNeed",
+        "entity": "northstar.app:entity.custom_kiln_outlook",
+        "expecting": "fromPast",
+        "every": "week",
+        "thing": "northstar.app:relation.custom_kiln_outlook_what",
+        "day": "northstar.app:field.custom_kiln_outlook_from",
+        "until": "northstar.app:field.custom_kiln_outlook_up_to",
+        "likely": "northstar.app:field.custom_kiln_outlook_maybe",
+        "low": "northstar.app:field.custom_kiln_outlook_at_least",
+        "high": "northstar.app:field.custom_kiln_outlook_at_most",
+        "reason": "northstar.app:field.custom_kiln_outlook_because",
+        "madeBy": "northstar.app:field.custom_kiln_outlook_how",
+        "past": "northstar.app:relation.custom_kiln_firings_what",
+        "pastAmount": "northstar.app:field.custom_kiln_firings_so_many",
+        "pastDay": "northstar.app:field.custom_kiln_firings_fired",
+        "eats": ["northstar.app:entity.custom_client_orders"],
+        "eatsNot": [
+          "northstar.app:state.custom_client_orders_draft",
+          "northstar.app:state.custom_client_orders_cancelled"
+        ],
+        "standsFor": "orders"
+      }
+    },
+    "takenOff": {
+      "by": "declareExpectedNeed with expecting: \"no\"",
+      "sends": {
+        "kind": "declareExpectedNeed",
+        "entity": "northstar.app:entity.custom_kiln_outlook",
+        "expecting": "no",
+        "every": "week",
+        "ahead": "12",
+        "thing": "northstar.app:relation.custom_kiln_outlook_what",
+        "day": "northstar.app:field.custom_kiln_outlook_from",
+        "until": "northstar.app:field.custom_kiln_outlook_up_to",
+        "likely": "northstar.app:field.custom_kiln_outlook_maybe",
+        "low": "northstar.app:field.custom_kiln_outlook_at_least",
+        "high": "northstar.app:field.custom_kiln_outlook_at_most",
+        "reason": "northstar.app:field.custom_kiln_outlook_because",
+        "madeBy": "northstar.app:field.custom_kiln_outlook_how",
+        "past": "northstar.app:relation.custom_kiln_firings_what",
+        "pastAmount": "northstar.app:field.custom_kiln_firings_so_many",
+        "pastDay": "northstar.app:field.custom_kiln_firings_fired",
+        "eats": ["northstar.app:entity.custom_client_orders"],
+        "eatsNot": [
+          "northstar.app:state.custom_client_orders_draft",
+          "northstar.app:state.custom_client_orders_cancelled"
+        ],
+        "standsFor": "orders"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "by": "declareExpectedNeed with expecting: \"no\"",
-   "sends": {
-    "kind": "declareExpectedNeed",
-    "entity": "northstar.app:entity.custom_kiln_outlook",
-    "expecting": "no",
-    "every": "week",
-    "ahead": "12",
-    "thing": "northstar.app:relation.custom_kiln_outlook_what",
-    "day": "northstar.app:field.custom_kiln_outlook_from",
-    "until": "northstar.app:field.custom_kiln_outlook_up_to",
-    "likely": "northstar.app:field.custom_kiln_outlook_maybe",
-    "low": "northstar.app:field.custom_kiln_outlook_at_least",
-    "high": "northstar.app:field.custom_kiln_outlook_at_most",
-    "reason": "northstar.app:field.custom_kiln_outlook_because",
-    "madeBy": "northstar.app:field.custom_kiln_outlook_how",
-    "past": "northstar.app:relation.custom_kiln_firings_what",
-    "pastAmount": "northstar.app:field.custom_kiln_firings_so_many",
-    "pastDay": "northstar.app:field.custom_kiln_firings_fired",
-    "eats": [
-     "northstar.app:entity.custom_client_orders"
-    ],
-    "eatsNot": [
-     "northstar.app:state.custom_client_orders_draft",
-     "northstar.app:state.custom_client_orders_cancelled"
-    ],
-    "standsFor": "orders"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareFarDates": {
-  "kind": "declareFarDates",
-  "changed": {
-   "says": "“Repair order” already says so after 90 days."
-  },
-  "takenOff": {
-   "by": "declareFarDates with days: left out",
-   "sends": {
+  "declareFarDates": {
     "kind": "declareFarDates",
-    "entity": "northstar.app:entity.custom_repair_order"
-   }
+    "changed": {
+      "says": "“Repair order” already says so after 90 days."
+    },
+    "takenOff": {
+      "by": "declareFarDates with days: left out",
+      "sends": {
+        "kind": "declareFarDates",
+        "entity": "northstar.app:entity.custom_repair_order"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareFileImport": {
-  "kind": "declareFileImport",
-  "changed": {
-   "says": "The list of “Repair order” already takes a file of records. Give another page a name of its own."
-  },
-  "takenOff": {
-   "by": "declareFileImport with take: false",
-   "sends": {
+  "declareFileImport": {
     "kind": "declareFileImport",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "take": false
-   }
+    "changed": {
+      "says": "The list of “Repair order” already takes a file of records. Give another page a name of its own."
+    },
+    "takenOff": {
+      "by": "declareFileImport with take: false",
+      "sends": {
+        "kind": "declareFileImport",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "take": false
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareFirstPage": {
-  "kind": "declareFirstPage",
-  "changed": {
-   "says": "The first page of “Mechanic/Driver” is exactly this already."
-  },
-  "takenOff": {
-   "by": "declareFirstPage with parts: []",
-   "sends": {
+  "declareFirstPage": {
     "kind": "declareFirstPage",
-    "roleKey": "mechanic-driver",
-    "parts": []
-   }
+    "changed": {
+      "says": "The first page of “Mechanic/Driver” is exactly this already."
+    },
+    "takenOff": {
+      "by": "declareFirstPage with parts: []",
+      "sends": {
+        "kind": "declareFirstPage",
+        "roleKey": "mechanic-driver",
+        "parts": []
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareFollower": {
-  "kind": "declareFollower",
-  "changed": {
-   "by": "declareFollower with callOff: left out",
-   "sends": {
+  "declareFollower": {
     "kind": "declareFollower",
-    "entity": "northstar.app:entity.custom_unit",
-    "madeBy": "northstar.app:operation.custom_unit_assembly_generate",
-    "stages": [
-     "northstar.app:state.custom_unit_painting"
-    ]
-   }
+    "changed": {
+      "by": "declareFollower with callOff: left out",
+      "sends": {
+        "kind": "declareFollower",
+        "entity": "northstar.app:entity.custom_unit",
+        "madeBy": "northstar.app:operation.custom_unit_assembly_generate",
+        "stages": ["northstar.app:state.custom_unit_painting"]
+      }
+    },
+    "takenOff": {
+      "by": "declareFollower with remove: \"yes\"",
+      "sends": {
+        "kind": "declareFollower",
+        "entity": "northstar.app:entity.custom_unit",
+        "madeBy": "northstar.app:operation.custom_unit_assembly_generate",
+        "stages": ["northstar.app:state.custom_unit_painting"],
+        "callOff": ["northstar.app:operation.custom_assembly_action_call_off"],
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareFollower with remove: \"yes\"",
-   "sends": {
-    "kind": "declareFollower",
-    "entity": "northstar.app:entity.custom_unit",
-    "madeBy": "northstar.app:operation.custom_unit_assembly_generate",
-    "stages": [
-     "northstar.app:state.custom_unit_painting"
-    ],
-    "callOff": [
-     "northstar.app:operation.custom_assembly_action_call_off"
-    ],
-    "remove": "yes"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareHeldMoney": {
-  "kind": "declareHeldMoney",
-  "changed": {
-   "says": "“Deposits held” is already a part of the price."
-  },
-  "takenOff": {
-   "by": "declareHeldMoney with partOfPrice: false",
-   "sends": {
+  "declareHeldMoney": {
     "kind": "declareHeldMoney",
-    "entity": "northstar.app:entity.custom_deposits_held",
-    "partOfPrice": false
-   }
+    "changed": {
+      "says": "“Deposits held” is already a part of the price."
+    },
+    "takenOff": {
+      "by": "declareHeldMoney with partOfPrice: false",
+      "sends": {
+        "kind": "declareHeldMoney",
+        "entity": "northstar.app:entity.custom_deposits_held",
+        "partOfPrice": false
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareItemFlow": {
-  "kind": "declareItemFlow",
-  "changed": {
-   "by": "declareItemFlow with states: [\"northstar.app:state.custom_repair_order_parts_used\"]",
-   "sends": {
+  "declareItemFlow": {
     "kind": "declareItemFlow",
-    "schemaVersion": "v6",
-    "label": "Repair orders",
-    "direction": "demand",
-    "recordType": "northstar.app:entity.custom_repair_order",
-    "lines": "northstar.app:relation.custom_repair_order_lines_parent",
-    "item": "northstar.app:relation.custom_repair_order_lines_item",
-    "quantity": "northstar.app:field.custom_repair_order_lines_qty",
-    "settled": {
-     "kind": "none"
+    "changed": {
+      "by": "declareItemFlow with states: [\"northstar.app:state.custom_repair_order_parts_used\"]",
+      "sends": {
+        "kind": "declareItemFlow",
+        "schemaVersion": "v6",
+        "label": "Repair orders",
+        "direction": "demand",
+        "recordType": "northstar.app:entity.custom_repair_order",
+        "lines": "northstar.app:relation.custom_repair_order_lines_parent",
+        "item": "northstar.app:relation.custom_repair_order_lines_item",
+        "quantity": "northstar.app:field.custom_repair_order_lines_qty",
+        "settled": {
+          "kind": "none"
+        },
+        "states": ["northstar.app:state.custom_repair_order_parts_used"]
+      }
     },
-    "states": [
-     "northstar.app:state.custom_repair_order_parts_used"
-    ]
-   }
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
+  "declareJournalCostObject": {
+    "kind": "declareJournalCostObject",
+    "changed": {
+      "says": "Choose a manual journal without a cost-object binding."
+    },
+    "takenOff": {
+      "says": "Choose a manual journal without a cost-object binding."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: The recorded relation has a different source or target.",
+    "stays": "not said yet"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "declareJournalTax": {
+    "kind": "declareJournalTax",
+    "changed": {
+      "says": "Choose a journal that is posted by hand and does not name the tax of its lines yet (northstar.app:entity.bookkeeping_draft)."
+    },
+    "takenOff": {
+      "says": "Choose a journal that is posted by hand and does not name the tax of its lines yet (northstar.app:entity.bookkeeping_draft)."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: stops: CANON_ID_DUPLICATE, CANON_ID_DUPLICATE, CANON_ID_DUPLICATE, CANON_ID_DUPLICATE",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareJournalCostObject": {
-  "kind": "declareJournalCostObject",
-  "changed": {
-   "says": "Choose a manual journal without a cost-object binding."
-  },
-  "takenOff": {
-   "says": "Choose a manual journal without a cost-object binding."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: The recorded relation has a different source or target.",
-  "stays": "not said yet"
- },
- "declareJournalTax": {
-  "kind": "declareJournalTax",
-  "changed": {
-   "says": "Choose a journal that is posted by hand and does not name the tax of its lines yet (northstar.app:entity.bookkeeping_draft)."
-  },
-  "takenOff": {
-   "says": "Choose a journal that is posted by hand and does not name the tax of its lines yet (northstar.app:entity.bookkeeping_draft)."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: stops: CANON_ID_DUPLICATE, CANON_ID_DUPLICATE, CANON_ID_DUPLICATE, CANON_ID_DUPLICATE",
-  "stays": "not said yet"
- },
- "declareKeptLinks": {
-  "kind": "declareKeptLinks",
-  "changed": {
-   "says": "Kinds of work can already be archived while these still name it."
-  },
-  "takenOff": {
-   "by": "declareKeptLinks with links: []",
-   "sends": {
+  "declareKeptLinks": {
     "kind": "declareKeptLinks",
-    "entity": "northstar.app:entity.custom_kinds_of_work",
-    "links": []
-   }
+    "changed": {
+      "says": "Kinds of work can already be archived while these still name it."
+    },
+    "takenOff": {
+      "by": "declareKeptLinks with links: []",
+      "sends": {
+        "kind": "declareKeptLinks",
+        "entity": "northstar.app:entity.custom_kinds_of_work",
+        "links": []
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareKeptWhile": {
-  "kind": "declareKeptWhile",
-  "changed": {
-   "by": "declareKeptWhile with linkedStates: [\"northstar.app:state.custom_jobs_agreed\"]",
-   "sends": {
+  "declareKeptWhile": {
     "kind": "declareKeptWhile",
-    "entity": "northstar.app:entity.custom_sections",
-    "link": "northstar.app:relation.custom_sections_job",
-    "linkedStates": [
-     "northstar.app:state.custom_jobs_agreed"
-    ],
-    "states": [
-     "northstar.app:state.custom_sections_included"
-    ],
-    "actions": []
-   }
+    "changed": {
+      "by": "declareKeptWhile with linkedStates: [\"northstar.app:state.custom_jobs_agreed\"]",
+      "sends": {
+        "kind": "declareKeptWhile",
+        "entity": "northstar.app:entity.custom_sections",
+        "link": "northstar.app:relation.custom_sections_job",
+        "linkedStates": ["northstar.app:state.custom_jobs_agreed"],
+        "states": ["northstar.app:state.custom_sections_included"],
+        "actions": []
+      }
+    },
+    "takenOff": {
+      "says": "Sections already stays as it is in these stages."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "Sections already stays as it is in these stages."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareLabourCost": {
-  "kind": "declareLabourCost",
-  "changed": {
-   "by": "declareLabourCost with forWork: \"yes\"",
-   "sends": {
+  "declareLabourCost": {
     "kind": "declareLabourCost",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "worker": "northstar.app:entity.party",
-    "forWork": "yes"
-   }
+    "changed": {
+      "by": "declareLabourCost with forWork: \"yes\"",
+      "sends": {
+        "kind": "declareLabourCost",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "worker": "northstar.app:entity.party",
+        "forWork": "yes"
+      }
+    },
+    "takenOff": {
+      "says": "Repair order already has pay rates."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Repair order already has pay rates."
+  "declareLifecycle": {
+    "kind": "declareLifecycle",
+    "changed": {
+      "says": "This record type already has a lifecycle."
+    },
+    "takenOff": {
+      "says": "This record type already has a lifecycle."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
+  "declareLineFill": {
+    "kind": "declareLineFill",
+    "changed": {
+      "says": "This link already fills lines. Change that fill instead of adding another."
+    },
+    "takenOff": {
+      "says": "This link already fills lines. Change that fill instead of adding another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareLifecycle": {
-  "kind": "declareLifecycle",
-  "changed": {
-   "says": "This record type already has a lifecycle."
-  },
-  "takenOff": {
-   "says": "This record type already has a lifecycle."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareLineFill": {
-  "kind": "declareLineFill",
-  "changed": {
-   "says": "This link already fills lines. Change that fill instead of adding another."
-  },
-  "takenOff": {
-   "says": "This link already fills lines. Change that fill instead of adding another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareLineStock": {
-  "kind": "declareLineStock",
-  "changed": {
-   "by": "declareLineStock with partReturns: true",
-   "sends": {
+  "declareLineStock": {
     "kind": "declareLineStock",
-    "schemaVersion": "v6",
-    "recordType": "northstar.app:entity.custom_repair_order",
-    "lines": "northstar.app:relation.custom_repair_order_lines_parent",
-    "noun": "parts",
-    "item": "northstar.app:relation.custom_repair_order_lines_item",
-    "quantity": "northstar.app:field.custom_repair_order_lines_qty",
-    "location": {
-     "on": "header",
-     "link": "northstar.app:relation.custom_repair_order_take_from"
+    "changed": {
+      "by": "declareLineStock with partReturns: true",
+      "sends": {
+        "kind": "declareLineStock",
+        "schemaVersion": "v6",
+        "recordType": "northstar.app:entity.custom_repair_order",
+        "lines": "northstar.app:relation.custom_repair_order_lines_parent",
+        "noun": "parts",
+        "item": "northstar.app:relation.custom_repair_order_lines_item",
+        "quantity": "northstar.app:field.custom_repair_order_lines_qty",
+        "location": {
+          "on": "header",
+          "link": "northstar.app:relation.custom_repair_order_take_from"
+        },
+        "take": {
+          "when": "button"
+        },
+        "putBackOn": [],
+        "costing": "quantityOnly",
+        "ids": {
+          "stem": "repair_order_lines_stock",
+          "slipEntityId": "northstar.app:entity.custom_repair_order_lines_stock_slip",
+          "slipLineEntityId": "northstar.app:entity.custom_repair_order_lines_stock_slip_lines",
+          "returnEntityId": "northstar.app:entity.custom_repair_order_lines_stock_return",
+          "issueOperationId": "northstar.app:operation.custom_repair_order_lines_stock_slip_take",
+          "returnOperationId": "northstar.app:operation.custom_repair_order_lines_stock_return_put_back",
+          "takeOperationId": "northstar.app:operation.custom_repair_order_lines_stock_draft_take",
+          "putBackOperationId": "northstar.app:operation.custom_repair_order_lines_stock_draft_put_back",
+          "discardOperationIds": [
+            "northstar.app:operation.custom_repair_order_lines_stock_slip_action_discard",
+            "northstar.app:operation.custom_repair_order_lines_stock_return_action_discard"
+          ],
+          "issuePermissionId": "northstar.app:permission.custom_repair_order_lines_stock_slip_take",
+          "returnPermissionId": "northstar.app:permission.custom_repair_order_lines_stock_return_put_back",
+          "draftPermissionId": "northstar.app:permission.custom_repair_order_lines_stock_draft",
+          "guardRuleIds": [
+            "northstar.app:rule.custom_repair_order_lines_stock_reopen",
+            "northstar.app:rule.custom_repair_order_lines_stock_lines_wait"
+          ]
+        },
+        "partReturns": true
+      }
     },
-    "take": {
-     "when": "button"
+    "takenOff": {
+      "says": "These lines already take stock. Change that setting instead of adding another."
     },
-    "putBackOn": [],
-    "costing": "quantityOnly",
-    "ids": {
-     "stem": "repair_order_lines_stock",
-     "slipEntityId": "northstar.app:entity.custom_repair_order_lines_stock_slip",
-     "slipLineEntityId": "northstar.app:entity.custom_repair_order_lines_stock_slip_lines",
-     "returnEntityId": "northstar.app:entity.custom_repair_order_lines_stock_return",
-     "issueOperationId": "northstar.app:operation.custom_repair_order_lines_stock_slip_take",
-     "returnOperationId": "northstar.app:operation.custom_repair_order_lines_stock_return_put_back",
-     "takeOperationId": "northstar.app:operation.custom_repair_order_lines_stock_draft_take",
-     "putBackOperationId": "northstar.app:operation.custom_repair_order_lines_stock_draft_put_back",
-     "discardOperationIds": [
-      "northstar.app:operation.custom_repair_order_lines_stock_slip_action_discard",
-      "northstar.app:operation.custom_repair_order_lines_stock_return_action_discard"
-     ],
-     "issuePermissionId": "northstar.app:permission.custom_repair_order_lines_stock_slip_take",
-     "returnPermissionId": "northstar.app:permission.custom_repair_order_lines_stock_return_put_back",
-     "draftPermissionId": "northstar.app:permission.custom_repair_order_lines_stock_draft",
-     "guardRuleIds": [
-      "northstar.app:rule.custom_repair_order_lines_stock_reopen",
-      "northstar.app:rule.custom_repair_order_lines_stock_lines_wait"
-     ]
+    "again": {
+      "says": "It is there: nothing took it off."
     },
-    "partReturns": true
-   }
+    "general": "ends whole; again: northstar.app:entity.custom_repair_order_lines_stock_slip already exists.",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "These lines already take stock. Change that setting instead of adding another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: northstar.app:entity.custom_repair_order_lines_stock_slip already exists.",
-  "stays": "not said yet"
- },
- "declareLinkLater": {
-  "kind": "declareLinkLater",
-  "changed": {
-   "by": "declareLinkLater with change: \"no\"",
-   "sends": {
+  "declareLinkLater": {
     "kind": "declareLinkLater",
-    "entity": "northstar.app:entity.custom_sections",
-    "links": [
-     "northstar.app:relation.custom_sections_job"
-    ],
-    "change": "no"
-   }
+    "changed": {
+      "by": "declareLinkLater with change: \"no\"",
+      "sends": {
+        "kind": "declareLinkLater",
+        "entity": "northstar.app:entity.custom_sections",
+        "links": ["northstar.app:relation.custom_sections_job"],
+        "change": "no"
+      }
+    },
+    "takenOff": {
+      "says": "These links of Sections may change like that already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "These links of Sections may change like that already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareLoadLimits": {
-  "kind": "declareLoadLimits",
-  "changed": {
-   "by": "declareLoadLimits with brings: left out",
-   "sends": {
+  "declareLoadLimits": {
     "kind": "declareLoadLimits",
-    "entity": "northstar.app:entity.custom_drops",
-    "say": "does",
-    "collects": [
-     "northstar.app:option.custom_drops_what_pick_up"
-    ],
-    "reloads": [
-     "northstar.app:option.custom_drops_what_load_again"
-    ]
-   }
+    "changed": {
+      "by": "declareLoadLimits with brings: left out",
+      "sends": {
+        "kind": "declareLoadLimits",
+        "entity": "northstar.app:entity.custom_drops",
+        "say": "does",
+        "collects": ["northstar.app:option.custom_drops_what_pick_up"],
+        "reloads": ["northstar.app:option.custom_drops_what_load_again"]
+      }
+    },
+    "takenOff": {
+      "by": "declareLoadLimits with remove: \"yes\"",
+      "sends": {
+        "kind": "declareLoadLimits",
+        "entity": "northstar.app:entity.custom_drops",
+        "say": "does",
+        "brings": ["northstar.app:option.custom_drops_what_deliver"],
+        "collects": ["northstar.app:option.custom_drops_what_pick_up"],
+        "reloads": ["northstar.app:option.custom_drops_what_load_again"],
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareLoadLimits with remove: \"yes\"",
-   "sends": {
-    "kind": "declareLoadLimits",
-    "entity": "northstar.app:entity.custom_drops",
-    "say": "does",
-    "brings": [
-     "northstar.app:option.custom_drops_what_deliver"
-    ],
-    "collects": [
-     "northstar.app:option.custom_drops_what_pick_up"
-    ],
-    "reloads": [
-     "northstar.app:option.custom_drops_what_load_again"
-    ],
-    "remove": "yes"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareMadePlan": {
-  "kind": "declareMadePlan",
-  "changed": {
-   "by": "declareMadePlan with due: left out",
-   "sends": {
+  "declareMadePlan": {
     "kind": "declareMadePlan",
-    "entity": "northstar.app:entity.custom_jobs",
-    "planning": "fromOrders",
-    "makes": "northstar.app:relation.custom_jobs_makes",
-    "quantity": "northstar.app:field.custom_jobs_how_many",
-    "neededOn": "northstar.app:field.custom_client_orders_needed_on"
-   }
+    "changed": {
+      "by": "declareMadePlan with due: left out",
+      "sends": {
+        "kind": "declareMadePlan",
+        "entity": "northstar.app:entity.custom_jobs",
+        "planning": "fromOrders",
+        "makes": "northstar.app:relation.custom_jobs_makes",
+        "quantity": "northstar.app:field.custom_jobs_how_many",
+        "neededOn": "northstar.app:field.custom_client_orders_needed_on"
+      }
+    },
+    "takenOff": {
+      "by": "declareMadePlan with planning: \"no\"",
+      "sends": {
+        "kind": "declareMadePlan",
+        "entity": "northstar.app:entity.custom_jobs",
+        "planning": "no",
+        "makes": "northstar.app:relation.custom_jobs_makes",
+        "quantity": "northstar.app:field.custom_jobs_how_many",
+        "due": "northstar.app:field.custom_jobs_ready_by",
+        "neededOn": "northstar.app:field.custom_client_orders_needed_on"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "by": "declareMadePlan with planning: \"no\"",
-   "sends": {
-    "kind": "declareMadePlan",
-    "entity": "northstar.app:entity.custom_jobs",
-    "planning": "no",
-    "makes": "northstar.app:relation.custom_jobs_makes",
-    "quantity": "northstar.app:field.custom_jobs_how_many",
-    "due": "northstar.app:field.custom_jobs_ready_by",
-    "neededOn": "northstar.app:field.custom_client_orders_needed_on"
-   }
+  "declareMatching": {
+    "kind": "declareMatching",
+    "changed": {
+      "says": "Every account says so already."
+    },
+    "takenOff": {
+      "by": "declareMatching with days: left out",
+      "sends": {
+        "kind": "declareMatching"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareMatching": {
-  "kind": "declareMatching",
-  "changed": {
-   "says": "Every account says so already."
-  },
-  "takenOff": {
-   "by": "declareMatching with days: left out",
-   "sends": {
-    "kind": "declareMatching"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareMenuCount": {
-  "kind": "declareMenuCount",
-  "changed": {
-   "says": "The number beside “Items” is exactly this already."
-  },
-  "takenOff": {
-   "by": "declareMenuCount with counts: left out",
-   "sends": {
+  "declareMenuCount": {
     "kind": "declareMenuCount",
-    "entry": "northstar.app:surface.item_list"
-   }
+    "changed": {
+      "says": "The number beside “Items” is exactly this already."
+    },
+    "takenOff": {
+      "by": "declareMenuCount with counts: left out",
+      "sends": {
+        "kind": "declareMenuCount",
+        "entry": "northstar.app:surface.item_list"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareMonthlyBooks": {
-  "kind": "declareMonthlyBooks",
-  "changed": {
-   "by": "declareMonthlyBooks with show: false",
-   "sends": {
+  "declareMonthlyBooks": {
     "kind": "declareMonthlyBooks",
-    "part": "repeatingJournal",
-    "entity": "northstar.app:entity.bookkeeping_draft",
-    "show": false
-   }
+    "changed": {
+      "by": "declareMonthlyBooks with show: false",
+      "sends": {
+        "kind": "declareMonthlyBooks",
+        "part": "repeatingJournal",
+        "entity": "northstar.app:entity.bookkeeping_draft",
+        "show": false
+      }
+    },
+    "takenOff": {
+      "says": "“Journal draft” has this part already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "“Journal draft” has this part already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareNewBeside": {
-  "kind": "declareNewBeside",
-  "changed": {
-   "says": "“Repair order” can be added from other forms in this way already."
-  },
-  "takenOff": {
-   "by": "declareNewBeside with where: \"nowhere\"",
-   "sends": {
+  "declareNewBeside": {
     "kind": "declareNewBeside",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "where": "nowhere"
-   }
+    "changed": {
+      "says": "“Repair order” can be added from other forms in this way already."
+    },
+    "takenOff": {
+      "by": "declareNewBeside with where: \"nowhere\"",
+      "sends": {
+        "kind": "declareNewBeside",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "where": "nowhere"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareNoBillYet": {
-  "kind": "declareNoBillYet",
-  "changed": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "takenOff": {
-   "by": "declareNoBillYet with remove: \"yes\"",
-   "sends": {
+  "declareNoBillYet": {
     "kind": "declareNoBillYet",
-    "label": "Monthly journals",
-    "entity": "northstar.app:entity.bookkeeping_draft",
-    "day": "northstar.app:field.bookkeeping_draft_date",
-    "remove": "yes"
-   }
+    "changed": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "takenOff": {
+      "by": "declareNoBillYet with remove: \"yes\"",
+      "sends": {
+        "kind": "declareNoBillYet",
+        "label": "Monthly journals",
+        "entity": "northstar.app:entity.bookkeeping_draft",
+        "day": "northstar.app:field.bookkeeping_draft_date",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareNumbering": {
-  "kind": "declareNumbering",
-  "changed": {
-   "by": "declareNumbering with earlier: \"inOrder\"",
-   "sends": {
+  "declareNumbering": {
     "kind": "declareNumbering",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "label": "Order number",
-    "prefix": "R",
-    "start": "0101",
-    "earlier": "inOrder"
-   }
+    "changed": {
+      "by": "declareNumbering with earlier: \"inOrder\"",
+      "sends": {
+        "kind": "declareNumbering",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "label": "Order number",
+        "prefix": "R",
+        "start": "0101",
+        "earlier": "inOrder"
+      }
+    },
+    "takenOff": {
+      "says": "Repair order is already numbered by itself from R-0101."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: \"Order number\" already exists. Uniqueness can be declared when adding a new field.",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "Repair order is already numbered by itself from R-0101."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: \"Order number\" already exists. Uniqueness can be declared when adding a new field.",
-  "stays": "nothing has to"
- },
- "declareOddRule": {
-  "kind": "declareOddRule",
-  "changed": {
-   "by": "declareOddRule with label: \"Filled twice two\", rule: \"northstar.app:odd.filled_twice\"",
-   "sends": {
+  "declareOddRule": {
     "kind": "declareOddRule",
-    "source": "northstar.app:source.records_of_custom_cask_list",
-    "label": "Filled twice two",
-    "day": "northstar.app:field.custom_cask_filled_on",
-    "figure": "northstar.app:field.custom_cask_litres",
-    "right": "northstar.app:field.custom_checked_entry_mark",
-    "why": "northstar.app:field.custom_checked_entry_reason",
-    "how": "twice",
-    "by": [
-     "northstar.app:linked.relation.custom_cask_grower.to.field.custom_grower_name",
-     "northstar.app:field.custom_cask_cellar"
-    ],
-    "days": "1",
-    "rule": "northstar.app:odd.filled_twice"
-   }
+    "changed": {
+      "by": "declareOddRule with label: \"Filled twice two\", rule: \"northstar.app:odd.filled_twice\"",
+      "sends": {
+        "kind": "declareOddRule",
+        "source": "northstar.app:source.records_of_custom_cask_list",
+        "label": "Filled twice two",
+        "day": "northstar.app:field.custom_cask_filled_on",
+        "figure": "northstar.app:field.custom_cask_litres",
+        "right": "northstar.app:field.custom_checked_entry_mark",
+        "why": "northstar.app:field.custom_checked_entry_reason",
+        "how": "twice",
+        "by": [
+          "northstar.app:linked.relation.custom_cask_grower.to.field.custom_grower_name",
+          "northstar.app:field.custom_cask_cellar"
+        ],
+        "days": "1",
+        "rule": "northstar.app:odd.filled_twice"
+      }
+    },
+    "takenOff": {
+      "by": "declareOddRule with rule: \"northstar.app:odd.filled_twice\", remove: \"yes\"",
+      "sends": {
+        "kind": "declareOddRule",
+        "source": "northstar.app:source.records_of_custom_cask_list",
+        "label": "Filled twice",
+        "day": "northstar.app:field.custom_cask_filled_on",
+        "figure": "northstar.app:field.custom_cask_litres",
+        "right": "northstar.app:field.custom_checked_entry_mark",
+        "why": "northstar.app:field.custom_checked_entry_reason",
+        "how": "twice",
+        "by": [
+          "northstar.app:linked.relation.custom_cask_grower.to.field.custom_grower_name",
+          "northstar.app:field.custom_cask_cellar"
+        ],
+        "days": "1",
+        "rule": "northstar.app:odd.filled_twice",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareOddRule with rule: \"northstar.app:odd.filled_twice\", remove: \"yes\"",
-   "sends": {
-    "kind": "declareOddRule",
-    "source": "northstar.app:source.records_of_custom_cask_list",
-    "label": "Filled twice",
-    "day": "northstar.app:field.custom_cask_filled_on",
-    "figure": "northstar.app:field.custom_cask_litres",
-    "right": "northstar.app:field.custom_checked_entry_mark",
-    "why": "northstar.app:field.custom_checked_entry_reason",
-    "how": "twice",
-    "by": [
-     "northstar.app:linked.relation.custom_cask_grower.to.field.custom_grower_name",
-     "northstar.app:field.custom_cask_cellar"
-    ],
-    "days": "1",
-    "rule": "northstar.app:odd.filled_twice",
-    "remove": "yes"
-   }
+  "declareOpenItem": {
+    "kind": "declareOpenItem",
+    "changed": {
+      "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
+    },
+    "takenOff": {
+      "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
+  "declareOpenItemApplication": {
+    "kind": "declareOpenItemApplication",
+    "changed": {
+      "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
+    },
+    "takenOff": {
+      "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareOpenItem": {
-  "kind": "declareOpenItem",
-  "changed": {
-   "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
+  "declareOpenItemCarryIn": {
+    "kind": "declareOpenItemCarryIn",
+    "changed": {
+      "says": "This open-item type already has its carry-in."
+    },
+    "takenOff": {
+      "says": "This open-item type already has its carry-in."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
+  "declareOpenItemPosting": {
+    "kind": "declareOpenItemPosting",
+    "changed": {
+      "says": "northstar.app:entity.custom_fee_note — This type already declares a posting."
+    },
+    "takenOff": {
+      "says": "northstar.app:entity.custom_fee_note — This type already declares a posting."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareOpenItemApplication": {
-  "kind": "declareOpenItemApplication",
-  "changed": {
-   "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
-  },
-  "takenOff": {
-   "says": "This record type already has its open-item role: its direction, side and number series are fixed once declared."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareOpenItemCarryIn": {
-  "kind": "declareOpenItemCarryIn",
-  "changed": {
-   "says": "This open-item type already has its carry-in."
-  },
-  "takenOff": {
-   "says": "This open-item type already has its carry-in."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareOpenItemPosting": {
-  "kind": "declareOpenItemPosting",
-  "changed": {
-   "says": "northstar.app:entity.custom_fee_note — This type already declares a posting."
-  },
-  "takenOff": {
-   "says": "northstar.app:entity.custom_fee_note — This type already declares a posting."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareOrderedCost": {
-  "kind": "declareOrderedCost",
-  "changed": {
-   "by": "declareOrderedCost with stages: [\"northstar.app:state.custom_orders_open\"]",
-   "sends": {
+  "declareOrderedCost": {
     "kind": "declareOrderedCost",
-    "entity": "northstar.app:entity.custom_assembly",
-    "link": "northstar.app:relation.custom_orders_lines_for_assembly",
-    "amountField": "northstar.app:field.custom_orders_lines_amount",
-    "stages": [
-     "northstar.app:state.custom_orders_open"
-    ]
-   }
+    "changed": {
+      "by": "declareOrderedCost with stages: [\"northstar.app:state.custom_orders_open\"]",
+      "sends": {
+        "kind": "declareOrderedCost",
+        "entity": "northstar.app:entity.custom_assembly",
+        "link": "northstar.app:relation.custom_orders_lines_for_assembly",
+        "amountField": "northstar.app:field.custom_orders_lines_amount",
+        "stages": ["northstar.app:state.custom_orders_open"]
+      }
+    },
+    "takenOff": {
+      "by": "declareOrderedCost with remove: \"yes\"",
+      "sends": {
+        "kind": "declareOrderedCost",
+        "entity": "northstar.app:entity.custom_assembly",
+        "link": "northstar.app:relation.custom_orders_lines_for_assembly",
+        "amountField": "northstar.app:field.custom_orders_lines_amount",
+        "stages": [
+          "northstar.app:state.custom_orders_open",
+          "northstar.app:state.custom_orders_closed"
+        ],
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareOrderedCost with remove: \"yes\"",
-   "sends": {
-    "kind": "declareOrderedCost",
-    "entity": "northstar.app:entity.custom_assembly",
-    "link": "northstar.app:relation.custom_orders_lines_for_assembly",
-    "amountField": "northstar.app:field.custom_orders_lines_amount",
-    "stages": [
-     "northstar.app:state.custom_orders_open",
-     "northstar.app:state.custom_orders_closed"
-    ],
-    "remove": "yes"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareOtherNames": {
-  "kind": "declareOtherNames",
-  "changed": {
-   "by": "declareOtherNames with names: \"none\"",
-   "sends": {
+  "declareOtherNames": {
     "kind": "declareOtherNames",
-    "entity": "northstar.app:entity.custom_harness",
-    "names": "none"
-   }
+    "changed": {
+      "by": "declareOtherNames with names: \"none\"",
+      "sends": {
+        "kind": "declareOtherNames",
+        "entity": "northstar.app:entity.custom_harness",
+        "names": "none"
+      }
+    },
+    "takenOff": {
+      "says": "Records of “Harness” have other names already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: That list cannot hold the names: Its records are something else already.",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "Records of “Harness” have other names already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: That list cannot hold the names: Its records are something else already.",
-  "stays": "nothing has to"
- },
- "declareOutsideForm": {
-  "kind": "declareOutsideForm",
-  "changed": {
-   "says": "There is a form “Repair order” already. Change that one, or give this one another name."
-  },
-  "takenOff": {
-   "by": "declareOutsideForm with fields: [], form: \"northstar.app:outside_form.custom_repair_order_repair_order",
-   "sends": {
+  "declareOutsideForm": {
     "kind": "declareOutsideForm",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "fields": [],
-    "form": "northstar.app:outside_form.custom_repair_order_repair_order"
-   }
+    "changed": {
+      "says": "There is a form “Repair order” already. Change that one, or give this one another name."
+    },
+    "takenOff": {
+      "by": "declareOutsideForm with fields: [], form: \"northstar.app:outside_form.custom_repair_order_repair_order",
+      "sends": {
+        "kind": "declareOutsideForm",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "fields": [],
+        "form": "northstar.app:outside_form.custom_repair_order_repair_order"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareOutsidePage": {
-  "kind": "declareOutsidePage",
-  "changed": {
-   "by": "declareOutsidePage with audience: \"customer\", page: \"northstar.app:outside_page.custom_what_we_repaired\"",
-   "sends": {
+  "declareOutsidePage": {
     "kind": "declareOutsidePage",
-    "audience": "customer",
-    "title": "What we repaired",
-    "parts": [
-     "cards northstar.app:outside_view.custom_repair_order_everyone_repair_order"
-    ],
-    "page": "northstar.app:outside_page.custom_what_we_repaired"
-   }
+    "changed": {
+      "by": "declareOutsidePage with audience: \"customer\", page: \"northstar.app:outside_page.custom_what_we_repaired\"",
+      "sends": {
+        "kind": "declareOutsidePage",
+        "audience": "customer",
+        "title": "What we repaired",
+        "parts": [
+          "cards northstar.app:outside_view.custom_repair_order_everyone_repair_order"
+        ],
+        "page": "northstar.app:outside_page.custom_what_we_repaired"
+      }
+    },
+    "takenOff": {
+      "by": "declareOutsidePage with parts: [], page: \"northstar.app:outside_page.custom_what_we_repaired\"",
+      "sends": {
+        "kind": "declareOutsidePage",
+        "audience": "everyone",
+        "title": "What we repaired",
+        "parts": [],
+        "page": "northstar.app:outside_page.custom_what_we_repaired"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareOutsidePage with parts: [], page: \"northstar.app:outside_page.custom_what_we_repaired\"",
-   "sends": {
-    "kind": "declareOutsidePage",
-    "audience": "everyone",
-    "title": "What we repaired",
-    "parts": [],
-    "page": "northstar.app:outside_page.custom_what_we_repaired"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareOutsideView": {
-  "kind": "declareOutsideView",
-  "changed": {
-   "by": "declareOutsideView with lines: left out, view: \"northstar.app:outside_view.custom_repair_order_everyone_rep",
-   "sends": {
+  "declareOutsideView": {
     "kind": "declareOutsideView",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "audience": "everyone",
-    "fields": [
-     "northstar.app:field.custom_repair_order_name"
-    ],
-    "stages": [
-     "northstar.app:state.custom_repair_order_done"
-    ],
-    "view": "northstar.app:outside_view.custom_repair_order_everyone_repair_order"
-   }
+    "changed": {
+      "by": "declareOutsideView with lines: left out, view: \"northstar.app:outside_view.custom_repair_order_everyone_rep",
+      "sends": {
+        "kind": "declareOutsideView",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "audience": "everyone",
+        "fields": ["northstar.app:field.custom_repair_order_name"],
+        "stages": ["northstar.app:state.custom_repair_order_done"],
+        "view": "northstar.app:outside_view.custom_repair_order_everyone_repair_order"
+      }
+    },
+    "takenOff": {
+      "says": "“Repair order” shows “Repair order” already. Change that one, or give this one another name."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "“Repair order” shows “Repair order” already. Change that one, or give this one another name."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareOwnCompanyBills": {
-  "kind": "declareOwnCompanyBills",
-  "changed": {
-   "by": "declareOwnCompanyBills with show: false",
-   "sends": {
+  "declareOwnCompanyBills": {
     "kind": "declareOwnCompanyBills",
-    "invoice": "northstar.app:entity.custom_customer_invoices",
-    "bill": "northstar.app:entity.custom_office_bill",
-    "cells": [
-     "northstar.app:field.custom_customer_invoices_lines_item northstar.app:field.custom_office_bill_lines_item"
-    ],
-    "show": false
-   }
+    "changed": {
+      "by": "declareOwnCompanyBills with show: false",
+      "sends": {
+        "kind": "declareOwnCompanyBills",
+        "invoice": "northstar.app:entity.custom_customer_invoices",
+        "bill": "northstar.app:entity.custom_office_bill",
+        "cells": [
+          "northstar.app:field.custom_customer_invoices_lines_item northstar.app:field.custom_office_bill_lines_item"
+        ],
+        "show": false
+      }
+    },
+    "takenOff": {
+      "says": "“Customer invoices” becomes a bill in your other companies already. Take that off first."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "“Customer invoices” becomes a bill in your other companies already. Take that off first."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declarePartnerCodes": {
-  "kind": "declarePartnerCodes",
-  "changed": {
-   "by": "declarePartnerCodes with words: left out",
-   "sends": {
+  "declarePartnerCodes": {
     "kind": "declarePartnerCodes",
-    "entity": "northstar.app:entity.custom_tag",
-    "codes": "on",
-    "partner": "northstar.app:relation.custom_tag_grower",
-    "thing": "northstar.app:relation.custom_tag_bulb",
-    "code": "northstar.app:field.custom_tag_mark"
-   }
+    "changed": {
+      "by": "declarePartnerCodes with words: left out",
+      "sends": {
+        "kind": "declarePartnerCodes",
+        "entity": "northstar.app:entity.custom_tag",
+        "codes": "on",
+        "partner": "northstar.app:relation.custom_tag_grower",
+        "thing": "northstar.app:relation.custom_tag_bulb",
+        "code": "northstar.app:field.custom_tag_mark"
+      }
+    },
+    "takenOff": {
+      "by": "declarePartnerCodes with codes: \"none\"",
+      "sends": {
+        "kind": "declarePartnerCodes",
+        "entity": "northstar.app:entity.custom_tag",
+        "codes": "none",
+        "partner": "northstar.app:relation.custom_tag_grower",
+        "thing": "northstar.app:relation.custom_tag_bulb",
+        "code": "northstar.app:field.custom_tag_mark",
+        "words": "northstar.app:field.custom_tag_their_words"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declarePartnerCodes with codes: \"none\"",
-   "sends": {
-    "kind": "declarePartnerCodes",
-    "entity": "northstar.app:entity.custom_tag",
-    "codes": "none",
-    "partner": "northstar.app:relation.custom_tag_grower",
-    "thing": "northstar.app:relation.custom_tag_bulb",
-    "code": "northstar.app:field.custom_tag_mark",
-    "words": "northstar.app:field.custom_tag_their_words"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declarePermissionByName": {
-  "kind": "declarePermissionByName",
-  "changed": {
-   "says": "“Repair order read” is already given by name only."
-  },
-  "takenOff": {
-   "by": "declarePermissionByName with mark: \"all\"",
-   "sends": {
+  "declarePermissionByName": {
     "kind": "declarePermissionByName",
-    "permission": "northstar.app:permission.custom_repair_order_read",
-    "mark": "all"
-   }
+    "changed": {
+      "says": "“Repair order read” is already given by name only."
+    },
+    "takenOff": {
+      "by": "declarePermissionByName with mark: \"all\"",
+      "sends": {
+        "kind": "declarePermissionByName",
+        "permission": "northstar.app:permission.custom_repair_order_read",
+        "mark": "all"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declarePlacePlan": {
-  "kind": "declarePlacePlan",
-  "changed": {
-   "by": "declarePlacePlan with from: left out",
-   "sends": {
+  "declarePlacePlan": {
     "kind": "declarePlacePlan",
-    "entity": "northstar.app:entity.custom_drops",
-    "trip": "northstar.app:relation.custom_drops_goes_with",
-    "turn": "northstar.app:field.custom_drops_turn",
-    "place": "northstar.app:field.custom_drops_where",
-    "until": "northstar.app:field.custom_drops_shuts",
-    "within": "finish",
-    "minutes": "northstar.app:field.custom_drops_takes",
-    "leftOut": [
-     "northstar.app:state.custom_drops_called_off"
-    ],
-    "leaves": "northstar.app:field.custom_runs_leaves",
-    "back": "northstar.app:field.custom_runs_home_by",
-    "start": "northstar.app:field.custom_runs_base",
-    "ends": "start",
-    "speed": "100"
-   }
+    "changed": {
+      "by": "declarePlacePlan with from: left out",
+      "sends": {
+        "kind": "declarePlacePlan",
+        "entity": "northstar.app:entity.custom_drops",
+        "trip": "northstar.app:relation.custom_drops_goes_with",
+        "turn": "northstar.app:field.custom_drops_turn",
+        "place": "northstar.app:field.custom_drops_where",
+        "until": "northstar.app:field.custom_drops_shuts",
+        "within": "finish",
+        "minutes": "northstar.app:field.custom_drops_takes",
+        "leftOut": ["northstar.app:state.custom_drops_called_off"],
+        "leaves": "northstar.app:field.custom_runs_leaves",
+        "back": "northstar.app:field.custom_runs_home_by",
+        "start": "northstar.app:field.custom_runs_base",
+        "ends": "start",
+        "speed": "100"
+      }
+    },
+    "takenOff": {
+      "by": "declarePlacePlan with remove: \"yes\"",
+      "sends": {
+        "kind": "declarePlacePlan",
+        "entity": "northstar.app:entity.custom_drops",
+        "trip": "northstar.app:relation.custom_drops_goes_with",
+        "turn": "northstar.app:field.custom_drops_turn",
+        "place": "northstar.app:field.custom_drops_where",
+        "from": "northstar.app:field.custom_drops_opens",
+        "until": "northstar.app:field.custom_drops_shuts",
+        "within": "finish",
+        "minutes": "northstar.app:field.custom_drops_takes",
+        "leftOut": ["northstar.app:state.custom_drops_called_off"],
+        "leaves": "northstar.app:field.custom_runs_leaves",
+        "back": "northstar.app:field.custom_runs_home_by",
+        "start": "northstar.app:field.custom_runs_base",
+        "ends": "start",
+        "speed": "100",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declarePlacePlan with remove: \"yes\"",
-   "sends": {
-    "kind": "declarePlacePlan",
-    "entity": "northstar.app:entity.custom_drops",
-    "trip": "northstar.app:relation.custom_drops_goes_with",
-    "turn": "northstar.app:field.custom_drops_turn",
-    "place": "northstar.app:field.custom_drops_where",
-    "from": "northstar.app:field.custom_drops_opens",
-    "until": "northstar.app:field.custom_drops_shuts",
-    "within": "finish",
-    "minutes": "northstar.app:field.custom_drops_takes",
-    "leftOut": [
-     "northstar.app:state.custom_drops_called_off"
-    ],
-    "leaves": "northstar.app:field.custom_runs_leaves",
-    "back": "northstar.app:field.custom_runs_home_by",
-    "start": "northstar.app:field.custom_runs_base",
-    "ends": "start",
-    "speed": "100",
-    "remove": "yes"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declarePreparedBills": {
-  "kind": "declarePreparedBills",
-  "changed": {
-   "says": "The invoices of Agreements are prepared on the day they are due already."
-  },
-  "takenOff": {
-   "by": "declarePreparedBills with prepare: \"no\"",
-   "sends": {
+  "declarePreparedBills": {
     "kind": "declarePreparedBills",
-    "entity": "northstar.app:entity.custom_agreements",
-    "prepare": "no"
-   }
+    "changed": {
+      "says": "The invoices of Agreements are prepared on the day they are due already."
+    },
+    "takenOff": {
+      "by": "declarePreparedBills with prepare: \"no\"",
+      "sends": {
+        "kind": "declarePreparedBills",
+        "entity": "northstar.app:entity.custom_agreements",
+        "prepare": "no"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareReadyBefore": {
-  "kind": "declareReadyBefore",
-  "changed": {
-   "by": "declareReadyBefore with past: \"yes\"",
-   "sends": {
+  "declareReadyBefore": {
     "kind": "declareReadyBefore",
-    "step": "northstar.app:operation.custom_assembly_action_start",
-    "list": "northstar.app:surface.custom_assembly_list",
-    "past": "yes"
-   }
+    "changed": {
+      "by": "declareReadyBefore with past: \"yes\"",
+      "sends": {
+        "kind": "declareReadyBefore",
+        "step": "northstar.app:operation.custom_assembly_action_start",
+        "list": "northstar.app:surface.custom_assembly_list",
+        "past": "yes"
+      }
+    },
+    "takenOff": {
+      "by": "declareReadyBefore with remove: \"yes\"",
+      "sends": {
+        "kind": "declareReadyBefore",
+        "step": "northstar.app:operation.custom_assembly_action_start",
+        "list": "northstar.app:surface.custom_assembly_list",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareReadyBefore with remove: \"yes\"",
-   "sends": {
-    "kind": "declareReadyBefore",
-    "step": "northstar.app:operation.custom_assembly_action_start",
-    "list": "northstar.app:surface.custom_assembly_list",
-    "remove": "yes"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareReadySet": {
-  "kind": "declareReadySet",
-  "changed": {
-   "by": "declareReadySet with set: {\"setId\":\"northstar.app:ready_set.custom_open_the_berth_yard",
-   "sends": {
+  "declareReadySet": {
     "kind": "declareReadySet",
-    "show": true,
-    "set": {
-     "setId": "northstar.app:ready_set.custom_open_the_berth_yard",
-     "label": "Open the berth yard two",
-     "about": "The first day of a new yard.",
-     "status": "active",
-     "questions": [
-      {
-       "questionId": "day",
-       "label": "First day",
-       "type": "day",
-       "required": true
-      }
-     ],
-     "steps": [
-      {
-       "stepId": "start",
-       "label": "First day",
-       "act": "setBooksStart",
-       "answers": [
-        {
-         "ask": "date",
-         "answer": "day"
+    "changed": {
+      "by": "declareReadySet with set: {\"setId\":\"northstar.app:ready_set.custom_open_the_berth_yard",
+      "sends": {
+        "kind": "declareReadySet",
+        "show": true,
+        "set": {
+          "setId": "northstar.app:ready_set.custom_open_the_berth_yard",
+          "label": "Open the berth yard two",
+          "about": "The first day of a new yard.",
+          "status": "active",
+          "questions": [
+            {
+              "questionId": "day",
+              "label": "First day",
+              "type": "day",
+              "required": true
+            }
+          ],
+          "steps": [
+            {
+              "stepId": "start",
+              "label": "First day",
+              "act": "setBooksStart",
+              "answers": [
+                {
+                  "ask": "date",
+                  "answer": "day"
+                }
+              ]
+            }
+          ]
         }
-       ]
       }
-     ]
-    }
-   }
+    },
+    "takenOff": {
+      "says": "“Open the berth yard” is like this already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "“Open the berth yard” is like this already."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareRecordCodes": {
-  "kind": "declareRecordCodes",
-  "changed": {
-   "by": "declareRecordCodes with codes: \"add\"",
-   "sends": {
+  "declareRecordCodes": {
     "kind": "declareRecordCodes",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "codes": "add"
-   }
+    "changed": {
+      "by": "declareRecordCodes with codes: \"add\"",
+      "sends": {
+        "kind": "declareRecordCodes",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "codes": "add"
+      }
+    },
+    "takenOff": {
+      "by": "declareRecordCodes with codes: \"none\"",
+      "sends": {
+        "kind": "declareRecordCodes",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "codes": "none"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareRecordCodes with codes: \"none\"",
-   "sends": {
-    "kind": "declareRecordCodes",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "codes": "none"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareRecordCopy": {
-  "kind": "declareRecordCopy",
-  "changed": {
-   "by": "declareRecordCopy with name: \"Again two\", copy: \"northstar.app:copy.custom_repair_order_again\"",
-   "sends": {
+  "declareRecordCopy": {
     "kind": "declareRecordCopy",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "name": "Again two",
-    "along": [
-     "northstar.app:field.custom_repair_order_name",
-     "northstar.app:relation.custom_repair_order_take_from",
-     "northstar.app:field.custom_repair_order_lines_description",
-     "northstar.app:field.custom_repair_order_lines_qty",
-     "northstar.app:field.custom_repair_order_lines_price",
-     "northstar.app:relation.custom_repair_order_lines_item"
-    ],
-    "starts": "asTheyWere",
-    "copy": "northstar.app:copy.custom_repair_order_again"
-   }
+    "changed": {
+      "by": "declareRecordCopy with name: \"Again two\", copy: \"northstar.app:copy.custom_repair_order_again\"",
+      "sends": {
+        "kind": "declareRecordCopy",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "name": "Again two",
+        "along": [
+          "northstar.app:field.custom_repair_order_name",
+          "northstar.app:relation.custom_repair_order_take_from",
+          "northstar.app:field.custom_repair_order_lines_description",
+          "northstar.app:field.custom_repair_order_lines_qty",
+          "northstar.app:field.custom_repair_order_lines_price",
+          "northstar.app:relation.custom_repair_order_lines_item"
+        ],
+        "starts": "asTheyWere",
+        "copy": "northstar.app:copy.custom_repair_order_again"
+      }
+    },
+    "takenOff": {
+      "by": "declareRecordCopy with copy: \"northstar.app:copy.custom_repair_order_again\", off: true",
+      "sends": {
+        "kind": "declareRecordCopy",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "name": "Again",
+        "along": [
+          "northstar.app:field.custom_repair_order_name",
+          "northstar.app:relation.custom_repair_order_take_from",
+          "northstar.app:field.custom_repair_order_lines_description",
+          "northstar.app:field.custom_repair_order_lines_qty",
+          "northstar.app:field.custom_repair_order_lines_price",
+          "northstar.app:relation.custom_repair_order_lines_item"
+        ],
+        "starts": "asTheyWere",
+        "copy": "northstar.app:copy.custom_repair_order_again",
+        "off": true
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareRecordCopy with copy: \"northstar.app:copy.custom_repair_order_again\", off: true",
-   "sends": {
-    "kind": "declareRecordCopy",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "name": "Again",
-    "along": [
-     "northstar.app:field.custom_repair_order_name",
-     "northstar.app:relation.custom_repair_order_take_from",
-     "northstar.app:field.custom_repair_order_lines_description",
-     "northstar.app:field.custom_repair_order_lines_qty",
-     "northstar.app:field.custom_repair_order_lines_price",
-     "northstar.app:relation.custom_repair_order_lines_item"
-    ],
-    "starts": "asTheyWere",
-    "copy": "northstar.app:copy.custom_repair_order_again",
-    "off": true
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareRecordTree": {
-  "kind": "declareRecordTree",
-  "changed": {
-   "by": "declareRecordTree with name: \"Where it is two\", tree: \"northstar.app:record_tree.custom_where_it_is\"",
-   "sends": {
+  "declareRecordTree": {
     "kind": "declareRecordTree",
-    "stands": "yes",
-    "name": "Where it is two",
-    "links": [
-     "northstar.app:relation.location_parent"
-    ],
-    "tree": "northstar.app:record_tree.custom_where_it_is"
-   }
+    "changed": {
+      "by": "declareRecordTree with name: \"Where it is two\", tree: \"northstar.app:record_tree.custom_where_it_is\"",
+      "sends": {
+        "kind": "declareRecordTree",
+        "stands": "yes",
+        "name": "Where it is two",
+        "links": ["northstar.app:relation.location_parent"],
+        "tree": "northstar.app:record_tree.custom_where_it_is"
+      }
+    },
+    "takenOff": {
+      "by": "declareRecordTree with stands: \"no\", name: left out, links: left out, tree: \"northstar.app:record_tree.custom_where_it_is\"",
+      "sends": {
+        "kind": "declareRecordTree",
+        "tree": "northstar.app:record_tree.custom_where_it_is",
+        "stands": "no"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareRecordTree with stands: \"no\", name: left out, links: left out, tree: \"northstar.app:record_tree.custom_where_it_is\"",
-   "sends": {
-    "kind": "declareRecordTree",
-    "tree": "northstar.app:record_tree.custom_where_it_is",
-    "stands": "no"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareResourceBlock": {
-  "kind": "declareResourceBlock",
-  "changed": {
-   "says": "northstar.app:revision.booking_rule_2b4e188499229e9b2185a5ce5fa654736280fcaa7a34f3960258732baed18699"
-  },
-  "takenOff": {
-   "by": "declareResourceBlock with choices: null",
-   "sends": {
+  "declareResourceBlock": {
     "kind": "declareResourceBlock",
-    "targetId": "northstar.app:entity.custom_equipment",
-    "declarationRevision": "northstar.app:revision.booking_rule_2b4e188499229e9b2185a5ce5fa654736280fcaa7a34f3960258732baed18699",
-    "choices": null
-   }
+    "changed": {
+      "says": "northstar.app:revision.booking_rule_2b4e188499229e9b2185a5ce5fa654736280fcaa7a34f3960258732baed18699"
+    },
+    "takenOff": {
+      "by": "declareResourceBlock with choices: null",
+      "sends": {
+        "kind": "declareResourceBlock",
+        "targetId": "northstar.app:entity.custom_equipment",
+        "declarationRevision": "northstar.app:revision.booking_rule_2b4e188499229e9b2185a5ce5fa654736280fcaa7a34f3960258732baed18699",
+        "choices": null
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareResourceEligibility": {
-  "kind": "declareResourceEligibility",
-  "changed": {
-   "says": "northstar.app:revision.booking_rule_2d698f77d5d547cb703bd0e2d80e3dc5abaf028663120c34a01b12edeeff0eae"
-  },
-  "takenOff": {
-   "by": "declareResourceEligibility with choices: null",
-   "sends": {
+  "declareResourceEligibility": {
     "kind": "declareResourceEligibility",
-    "targetId": "northstar.app:operation.custom_visit_equipment_hold",
-    "declarationRevision": "northstar.app:revision.booking_rule_2d698f77d5d547cb703bd0e2d80e3dc5abaf028663120c34a01b12edeeff0eae",
-    "choices": null
-   }
+    "changed": {
+      "says": "northstar.app:revision.booking_rule_2d698f77d5d547cb703bd0e2d80e3dc5abaf028663120c34a01b12edeeff0eae"
+    },
+    "takenOff": {
+      "by": "declareResourceEligibility with choices: null",
+      "sends": {
+        "kind": "declareResourceEligibility",
+        "targetId": "northstar.app:operation.custom_visit_equipment_hold",
+        "declarationRevision": "northstar.app:revision.booking_rule_2d698f77d5d547cb703bd0e2d80e3dc5abaf028663120c34a01b12edeeff0eae",
+        "choices": null
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
+  "declareResultMark": {
+    "kind": "declareResultMark",
+    "changed": {
+      "says": "The lines of this journal already name the Shop."
+    },
+    "takenOff": {
+      "says": "The lines of this journal already name the Shop."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: This journal already has a link called “Shop”.",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareResultMark": {
-  "kind": "declareResultMark",
-  "changed": {
-   "says": "The lines of this journal already name the Shop."
-  },
-  "takenOff": {
-   "says": "The lines of this journal already name the Shop."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: This journal already has a link called “Shop”.",
-  "stays": "not said yet"
- },
- "declareRoleReads": {
-  "kind": "declareRoleReads",
-  "changed": {
-   "says": "“Mechanic/Driver” is already kept from exactly this on Sections."
-  },
-  "takenOff": {
-   "by": "declareRoleReads with hiddenFields: []",
-   "sends": {
+  "declareRoleReads": {
     "kind": "declareRoleReads",
-    "roleKey": "mechanic-driver",
-    "entity": "northstar.app:entity.custom_sections",
-    "hiddenFields": []
-   }
+    "changed": {
+      "says": "“Mechanic/Driver” is already kept from exactly this on Sections."
+    },
+    "takenOff": {
+      "by": "declareRoleReads with hiddenFields: []",
+      "sends": {
+        "kind": "declareRoleReads",
+        "roleKey": "mechanic-driver",
+        "entity": "northstar.app:entity.custom_sections",
+        "hiddenFields": []
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareRowRule": {
-  "kind": "declareRowRule",
-  "changed": {
-   "by": "declareRowRule with label: \"Rent two\", rule: \"northstar.app:rowrule.custom_rent\"",
-   "sends": {
+  "declareRowRule": {
     "kind": "declareRowRule",
-    "label": "Rent two",
-    "source": "northstar.bank:source.lines",
-    "make": "northstar.app:entity.bookkeeping_draft",
-    "direction": "out",
-    "words": "RENT",
-    "exactly": "850.00",
-    "currency": "CAD",
-    "once": "month",
-    "parts": "6050",
-    "rule": "northstar.app:rowrule.custom_rent"
-   }
+    "changed": {
+      "by": "declareRowRule with label: \"Rent two\", rule: \"northstar.app:rowrule.custom_rent\"",
+      "sends": {
+        "kind": "declareRowRule",
+        "label": "Rent two",
+        "source": "northstar.bank:source.lines",
+        "make": "northstar.app:entity.bookkeeping_draft",
+        "direction": "out",
+        "words": "RENT",
+        "exactly": "850.00",
+        "currency": "CAD",
+        "once": "month",
+        "parts": "6050",
+        "rule": "northstar.app:rowrule.custom_rent"
+      }
+    },
+    "takenOff": {
+      "by": "declareRowRule with label: left out, source: left out, make: left out, direction: left out, words: left out, exactly: left out, currency: left out, once: left out, parts: left out, rule: \"northstar.app:rowrule.custom_rent\"",
+      "sends": {
+        "kind": "declareRowRule",
+        "rule": "northstar.app:rowrule.custom_rent"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "by": "declareRowRule with label: left out, source: left out, make: left out, direction: left out, words: left out, exactly: left out, currency: left out, once: left out, parts: left out, rule: \"northstar.app:rowrule.custom_rent\"",
-   "sends": {
-    "kind": "declareRowRule",
-    "rule": "northstar.app:rowrule.custom_rent"
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareStartingValue": {
-  "kind": "declareStartingValue",
-  "changed": {
-   "by": "declareStartingValue with otherwiseAmount: left out",
-   "sends": {
+  "declareStartingValue": {
     "kind": "declareStartingValue",
-    "entity": "northstar.app:entity.custom_jobs",
-    "fieldId": "northstar.app:field.custom_jobs_hourly_price",
-    "from": "northstar.app:relation.custom_jobs_customer northstar.app:field.custom_party_hourly_price"
-   }
+    "changed": {
+      "by": "declareStartingValue with otherwiseAmount: left out",
+      "sends": {
+        "kind": "declareStartingValue",
+        "entity": "northstar.app:entity.custom_jobs",
+        "fieldId": "northstar.app:field.custom_jobs_hourly_price",
+        "from": "northstar.app:relation.custom_jobs_customer northstar.app:field.custom_party_hourly_price"
+      }
+    },
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: What was looked up is kept in an optional field of the same kind, and where it came from in an optional text field.",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: What was looked up is kept in an optional field of the same kind, and where it came from in an optional text field.",
-  "stays": "not said yet"
- },
- "declareStepDeadline": {
-  "kind": "declareStepDeadline",
-  "changed": {
-   "says": "This stage must be done by exactly that day already."
-  },
-  "takenOff": {
-   "by": "declareStepDeadline with remove: \"yes\"",
-   "sends": {
+  "declareStepDeadline": {
     "kind": "declareStepDeadline",
-    "entity": "northstar.app:entity.custom_repair_order",
-    "state": "northstar.app:state.custom_repair_order_open",
-    "days": "2",
-    "remove": "yes"
-   }
+    "changed": {
+      "says": "This stage must be done by exactly that day already."
+    },
+    "takenOff": {
+      "by": "declareStepDeadline with remove: \"yes\"",
+      "sends": {
+        "kind": "declareStepDeadline",
+        "entity": "northstar.app:entity.custom_repair_order",
+        "state": "northstar.app:state.custom_repair_order_open",
+        "days": "2",
+        "remove": "yes"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
+  "declareStockCosts": {
+    "kind": "declareStockCosts",
+    "changed": {
+      "says": "Other bill already adds its costs to stock."
+    },
+    "takenOff": {
+      "says": "Other bill already adds its costs to stock."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareStockCosts": {
-  "kind": "declareStockCosts",
-  "changed": {
-   "says": "Other bill already adds its costs to stock."
-  },
-  "takenOff": {
-   "says": "Other bill already adds its costs to stock."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareStructure": {
-  "kind": "declareStructure",
-  "changed": {
-   "by": "declareStructure with batch: left out",
-   "sends": {
+  "declareStructure": {
     "kind": "declareStructure",
-    "schemaVersion": "v6",
-    "recordType": "northstar.app:entity.custom_parts_list",
-    "lines": "northstar.app:relation.custom_parts_list_lines_parent",
-    "child": "northstar.app:relation.custom_parts_list_lines_sub_list",
-    "quantity": "northstar.app:field.custom_parts_list_lines_qty",
-    "item": "northstar.app:relation.custom_parts_list_lines_item",
-    "makes": "northstar.app:relation.custom_parts_list_makes_item",
-    "rollUp": []
-   }
+    "changed": {
+      "by": "declareStructure with batch: left out",
+      "sends": {
+        "kind": "declareStructure",
+        "schemaVersion": "v6",
+        "recordType": "northstar.app:entity.custom_parts_list",
+        "lines": "northstar.app:relation.custom_parts_list_lines_parent",
+        "child": "northstar.app:relation.custom_parts_list_lines_sub_list",
+        "quantity": "northstar.app:field.custom_parts_list_lines_qty",
+        "item": "northstar.app:relation.custom_parts_list_lines_item",
+        "makes": "northstar.app:relation.custom_parts_list_makes_item",
+        "rollUp": []
+      }
+    },
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "declareTakenLimit": {
-  "kind": "declareTakenLimit",
-  "changed": {
-   "by": "declareTakenLimit with message: \"northstar.app:rule.custom_taken_pool_drawn\"",
-   "sends": {
+  "declareTakenLimit": {
     "kind": "declareTakenLimit",
-    "entity": "northstar.app:entity.custom_pool",
-    "total": "northstar.app:field.custom_pool_drawn",
-    "atMost": "northstar.app:field.custom_pool_agreed",
-    "message": "northstar.app:rule.custom_taken_pool_drawn"
-   }
+    "changed": {
+      "by": "declareTakenLimit with message: \"northstar.app:rule.custom_taken_pool_drawn\"",
+      "sends": {
+        "kind": "declareTakenLimit",
+        "entity": "northstar.app:entity.custom_pool",
+        "total": "northstar.app:field.custom_pool_drawn",
+        "atMost": "northstar.app:field.custom_pool_agreed",
+        "message": "northstar.app:rule.custom_taken_pool_drawn"
+      }
+    },
+    "takenOff": {
+      "by": "declareTakenLimit with atMost: left out",
+      "sends": {
+        "kind": "declareTakenLimit",
+        "entity": "northstar.app:entity.custom_pool",
+        "total": "northstar.app:field.custom_pool_drawn"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "by": "declareTakenLimit with atMost: left out",
-   "sends": {
-    "kind": "declareTakenLimit",
-    "entity": "northstar.app:entity.custom_pool",
-    "total": "northstar.app:field.custom_pool_drawn"
-   }
+  "declareTimeCorrections": {
+    "kind": "declareTimeCorrections",
+    "changed": {
+      "says": "The time of Repair order can be corrected already."
+    },
+    "takenOff": {
+      "says": "The time of Repair order can be corrected already."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
+  "endPostingRule": {
+    "kind": "endPostingRule",
+    "changed": {
+      "says": "northstar.app:entity.custom_deposit — This type has no posting rule in force to end."
+    },
+    "takenOff": {
+      "says": "northstar.app:entity.custom_deposit — This type has no posting rule in force to end."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "declareTimeCorrections": {
-  "kind": "declareTimeCorrections",
-  "changed": {
-   "says": "The time of Repair order can be corrected already."
+  "extendLifecycle": {
+    "kind": "extendLifecycle",
+    "changed": {
+      "says": "Use names for the new states and actions that this lifecycle does not have yet."
+    },
+    "takenOff": {
+      "says": "Use names for the new states and actions that this lifecycle does not have yet."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: Use names for the new states and actions that this lifecycle does not have yet.",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "The time of Repair order can be corrected already."
+  "guardMove": {
+    "kind": "guardMove",
+    "changed": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "endPostingRule": {
-  "kind": "endPostingRule",
-  "changed": {
-   "says": "northstar.app:entity.custom_deposit — This type has no posting rule in force to end."
-  },
-  "takenOff": {
-   "says": "northstar.app:entity.custom_deposit — This type has no posting rule in force to end."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "extendLifecycle": {
-  "kind": "extendLifecycle",
-  "changed": {
-   "says": "Use names for the new states and actions that this lifecycle does not have yet."
-  },
-  "takenOff": {
-   "says": "Use names for the new states and actions that this lifecycle does not have yet."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: Use names for the new states and actions that this lifecycle does not have yet.",
-  "stays": "nothing has to"
- },
- "guardMove": {
-  "kind": "guardMove",
-  "changed": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "limitBookingStates": {
-  "kind": "limitBookingStates",
-  "changed": {
-   "says": "Equipment already has a booking rule; open it in the same change before setting a new one. (northstar.app:revision.bst_02d240ab1d2debe33e5cb03595bbed597341511417f4865894875805657fc55a)"
-  },
-  "takenOff": {
-   "by": "limitBookingStates with choices: null",
-   "sends": {
+  "limitBookingStates": {
     "kind": "limitBookingStates",
-    "slotId": "northstar.app:slot.custom_visit_equipment",
-    "revision": "northstar.app:revision.bst_02d240ab1d2debe33e5cb03595bbed597341511417f4865894875805657fc55a",
-    "choices": null
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "narrowPermission": {
-  "kind": "narrowPermission",
-  "changed": {
-   "by": "unNarrowPermission with kind: \"unNarrowPermission\"",
-   "sends": {
-    "kind": "unNarrowPermission",
-    "target": {
-     "kind": "operation",
-     "id": "northstar.app:operation.item_update"
+    "changed": {
+      "says": "Equipment already has a booking rule; open it in the same change before setting a new one. (northstar.app:revision.bst_02d240ab1d2debe33e5cb03595bbed597341511417f4865894875805657fc55a)"
     },
-    "roleKey": "viewer"
-   }
-  },
-  "takenOff": {
-   "says": "This action is already restricted for that role."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "removeCompanyRule": {
-  "kind": "removeCompanyRule",
-  "changed": {
-   "says": "There is no company rule, query or drawing cleaning-rule."
-  },
-  "takenOff": {
-   "says": "There is no company rule, query or drawing cleaning-rule."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "requireApproval": {
-  "kind": "requireApproval",
-  "changed": {
-   "by": "requireApproval with required: false",
-   "sends": {
-    "kind": "requireApproval",
-    "entity": "northstar.app:entity.custom_equipment",
-    "action": "Pass",
-    "required": false
-   }
-  },
-  "takenOff": {
-   "says": "This action already needs an approval; take it off first to change it."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "retireDocumentTemplate": {
-  "kind": "retireDocumentTemplate",
-  "changed": {
-   "says": "Choose the current active template revision."
-  },
-  "takenOff": {
-   "says": "Choose the current active template revision."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "retireSignatureSlot": {
-  "kind": "retireSignatureSlot",
-  "changed": {
-   "says": "The signature slot “Recipient signature” is already retired."
-  },
-  "takenOff": {
-   "says": "The signature slot “Recipient signature” is already retired."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "saveListView": {
-  "kind": "saveListView",
-  "changed": {
-   "by": "saveListView with label: \"Stock codes two\", view: \"northstar.app:list_view.custom_item_list_stock_codes\"",
-   "sends": {
-    "kind": "saveListView",
-    "surface": "northstar.app:surface.item_list",
-    "label": "Stock codes two",
-    "columns": [
-     "northstar.app:list_column.item_list_sku"
-    ],
-    "sort": [],
-    "filters": [],
-    "view": "northstar.app:list_view.custom_item_list_stock_codes"
-   }
-  },
-  "takenOff": {
-   "by": "saveListView with view: \"northstar.app:list_view.custom_item_list_stock_codes\", off: true",
-   "sends": {
-    "kind": "saveListView",
-    "surface": "northstar.app:surface.item_list",
-    "label": "Stock codes",
-    "columns": [
-     "northstar.app:list_column.item_list_sku"
-    ],
-    "sort": [],
-    "filters": [],
-    "view": "northstar.app:list_view.custom_item_list_stock_codes",
-    "off": true
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "saveLogicBlock": {
-  "kind": "saveLogicBlock",
-  "changed": {
-   "by": "saveLogicBlock with block: {\"logicBlockId\":\"weekend-rate\",\"label\":\"Weekend rate two\",\"d",
-   "sends": {
-    "kind": "saveLogicBlock",
-    "block": {
-     "logicBlockId": "weekend-rate",
-     "label": "Weekend rate two",
-     "description": "Doubles the day rate on a weekend.",
-     "inputs": [
-      {
-       "key": "rate",
-       "label": "Day rate",
-       "type": "integer"
+    "takenOff": {
+      "by": "limitBookingStates with choices: null",
+      "sends": {
+        "kind": "limitBookingStates",
+        "slotId": "northstar.app:slot.custom_visit_equipment",
+        "revision": "northstar.app:revision.bst_02d240ab1d2debe33e5cb03595bbed597341511417f4865894875805657fc55a",
+        "choices": null
       }
-     ],
-     "outputs": [
-      {
-       "key": "charge",
-       "label": "Charge",
-       "type": "integer"
-      }
-     ],
-     "body": "return { charge: input.rate * 2 };",
-     "examples": [
-      {
-       "label": "Saturday",
-       "input": {
-        "rate": 100
-       },
-       "output": {
-        "charge": 200
-       }
-      }
-     ]
-    }
-   }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "saveStaffRole": {
-  "kind": "saveStaffRole",
-  "changed": {
-   "says": "This role already has exactly these permissions."
-  },
-  "takenOff": {
-   "by": "saveStaffRole with role: {\"roleKey\":\"count-desk\",\"label\":\"Count desk two\",\"applicatio",
-   "sends": {
-    "kind": "saveStaffRole",
-    "role": {
-     "roleKey": "count-desk",
-     "label": "Count desk two",
-     "applicationPermissions": [
-      "northstar.app:permission.inventory_transaction_create",
-      "northstar.app:permission.inventory_transaction_read"
-     ]
-    }
-   }
-  },
-  "again": {
-   "by": "the same change"
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "saveWorkflow": {
-  "kind": "saveWorkflow",
-  "changed": {
-   "says": "There is no workflow after-receiving."
-  },
-  "takenOff": {
-   "says": "There is no workflow after-receiving."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- },
- "setTimeClockRules": {
-  "kind": "setTimeClockRules",
-  "changed": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "takenOff": {
-   "says": "Sent once more it is taken, and nothing of it is another."
-  },
-  "again": {
-   "says": "It is there: nothing took it off."
-  },
-  "general": "ends whole; again: yes",
-  "stays": "not said yet"
- },
- "unNarrowPermission": {
-  "kind": "unNarrowPermission",
-  "changed": {
-   "says": "Choose an existing action restriction to remove."
-  },
-  "takenOff": {
-   "by": "narrowPermission with kind: \"narrowPermission\"",
-   "sends": {
+  "narrowPermission": {
     "kind": "narrowPermission",
-    "target": {
-     "kind": "operation",
-     "id": "northstar.app:operation.item_update"
+    "changed": {
+      "by": "unNarrowPermission with kind: \"unNarrowPermission\"",
+      "sends": {
+        "kind": "unNarrowPermission",
+        "target": {
+          "kind": "operation",
+          "id": "northstar.app:operation.item_update"
+        },
+        "roleKey": "viewer"
+      }
     },
-    "roleKey": "viewer"
-   }
+    "takenOff": {
+      "says": "This action is already restricted for that role."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "again": {
-   "by": "the same change"
+  "removeCompanyRule": {
+    "kind": "removeCompanyRule",
+    "changed": {
+      "says": "There is no company rule, query or drawing cleaning-rule."
+    },
+    "takenOff": {
+      "says": "There is no company rule, query or drawing cleaning-rule."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
   },
-  "general": "ends whole; again: yes",
-  "stays": "nothing has to"
- }
+  "requireApproval": {
+    "kind": "requireApproval",
+    "changed": {
+      "by": "requireApproval with required: false",
+      "sends": {
+        "kind": "requireApproval",
+        "entity": "northstar.app:entity.custom_equipment",
+        "action": "Pass",
+        "required": false
+      }
+    },
+    "takenOff": {
+      "says": "This action already needs an approval; take it off first to change it."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  },
+  "retireDocumentTemplate": {
+    "kind": "retireDocumentTemplate",
+    "changed": {
+      "says": "Choose the current active template revision."
+    },
+    "takenOff": {
+      "says": "Choose the current active template revision."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  },
+  "retireSignatureSlot": {
+    "kind": "retireSignatureSlot",
+    "changed": {
+      "says": "The signature slot “Recipient signature” is already retired."
+    },
+    "takenOff": {
+      "says": "The signature slot “Recipient signature” is already retired."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
+  },
+  "saveListView": {
+    "kind": "saveListView",
+    "changed": {
+      "by": "saveListView with label: \"Stock codes two\", view: \"northstar.app:list_view.custom_item_list_stock_codes\"",
+      "sends": {
+        "kind": "saveListView",
+        "surface": "northstar.app:surface.item_list",
+        "label": "Stock codes two",
+        "columns": ["northstar.app:list_column.item_list_sku"],
+        "sort": [],
+        "filters": [],
+        "view": "northstar.app:list_view.custom_item_list_stock_codes"
+      }
+    },
+    "takenOff": {
+      "by": "saveListView with view: \"northstar.app:list_view.custom_item_list_stock_codes\", off: true",
+      "sends": {
+        "kind": "saveListView",
+        "surface": "northstar.app:surface.item_list",
+        "label": "Stock codes",
+        "columns": ["northstar.app:list_column.item_list_sku"],
+        "sort": [],
+        "filters": [],
+        "view": "northstar.app:list_view.custom_item_list_stock_codes",
+        "off": true
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  },
+  "saveLogicBlock": {
+    "kind": "saveLogicBlock",
+    "changed": {
+      "by": "saveLogicBlock with block: {\"logicBlockId\":\"weekend-rate\",\"label\":\"Weekend rate two\",\"d",
+      "sends": {
+        "kind": "saveLogicBlock",
+        "block": {
+          "logicBlockId": "weekend-rate",
+          "label": "Weekend rate two",
+          "description": "Doubles the day rate on a weekend.",
+          "inputs": [
+            {
+              "key": "rate",
+              "label": "Day rate",
+              "type": "integer"
+            }
+          ],
+          "outputs": [
+            {
+              "key": "charge",
+              "label": "Charge",
+              "type": "integer"
+            }
+          ],
+          "body": "return { charge: input.rate * 2 };",
+          "examples": [
+            {
+              "label": "Saturday",
+              "input": {
+                "rate": 100
+              },
+              "output": {
+                "charge": 200
+              }
+            }
+          ]
+        }
+      }
+    },
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  },
+  "saveStaffRole": {
+    "kind": "saveStaffRole",
+    "changed": {
+      "says": "This role already has exactly these permissions."
+    },
+    "takenOff": {
+      "by": "saveStaffRole with role: {\"roleKey\":\"count-desk\",\"label\":\"Count desk two\",\"applicatio",
+      "sends": {
+        "kind": "saveStaffRole",
+        "role": {
+          "roleKey": "count-desk",
+          "label": "Count desk two",
+          "applicationPermissions": [
+            "northstar.app:permission.inventory_transaction_create",
+            "northstar.app:permission.inventory_transaction_read"
+          ]
+        }
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  },
+  "saveWorkflow": {
+    "kind": "saveWorkflow",
+    "changed": {
+      "says": "There is no workflow after-receiving."
+    },
+    "takenOff": {
+      "says": "There is no workflow after-receiving."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  },
+  "setTimeClockRules": {
+    "kind": "setTimeClockRules",
+    "changed": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "takenOff": {
+      "says": "Sent once more it is taken, and nothing of it is another."
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "ends whole; again: yes",
+    "stays": "not said yet"
+  },
+  "unNarrowPermission": {
+    "kind": "unNarrowPermission",
+    "changed": {
+      "says": "Choose an existing action restriction to remove."
+    },
+    "takenOff": {
+      "by": "narrowPermission with kind: \"narrowPermission\"",
+      "sends": {
+        "kind": "narrowPermission",
+        "target": {
+          "kind": "operation",
+          "id": "northstar.app:operation.item_update"
+        },
+        "roleKey": "viewer"
+      }
+    },
+    "again": {
+      "by": "the same change"
+    },
+    "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  }
 }

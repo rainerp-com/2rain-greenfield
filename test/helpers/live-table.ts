@@ -248,7 +248,14 @@ export function rowOf(
         false,
         held.length,
       );
-      if (made.status !== 'applied') return { says: made.message };
+      if (made.status !== 'applied')
+        // A revision gets an ID of its own each time.
+        return {
+          says: made.message.replaceAll(
+            /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu,
+            '<own>',
+          ),
+        };
       return stored(made.authored);
     } catch (error) {
       return { says: `stops: ${String((error as Error).message)}` };
@@ -441,11 +448,12 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
   );
   for (const [index, [kind, one]] of cases.entries()) {
     if (index % 4 !== part - 1 || kind in WHY_NOT) continue;
-    const example = alone(kind, {
+    const whole = {
       source: one.source ?? (changeKindBase as Json),
       prefix: one.prefix ?? [],
       change: one.change,
-    });
+    };
+    const example = alone(kind, whole);
     if (process.env.UPDATE_LIVE_CHANGES === '1' && !pins[kind]) {
       pins[kind] = rowOf(kind, example);
       writeFileSync(PATH, `${JSON.stringify(pins, null, 1)}\n`);
@@ -463,6 +471,6 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
     );
     // What holds money, stock or a signature is not ended like this.
     if (pin.stays === 'nothing has to')
-      assert.equal(endedInCompiler(example), 'ends', kind);
+      assert.equal(endedInCompiler(whole), 'ends', kind);
   }
 }
