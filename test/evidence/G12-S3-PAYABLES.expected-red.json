@@ -33,8 +33,8 @@
       "name": "g12-s3-recoverable-component",
       "claim": "Positive input recovery needs a qualified component binding.",
       "file": "db/migrations/0498_rule_account.sql",
-      "original": "  IF NOT named AND component IS NULL THEN",
-      "replacement": "  IF NOT named THEN",
+      "original": "      AND b.qualifier IS NOT DISTINCT FROM component\n",
+      "replacement": "      AND b.qualifier IS NOT DISTINCT FROM CASE WHEN EXISTS (SELECT FROM platform.ledger_account_bindings x WHERE (x.tenant_id, x.environment_id, x.company_id, x.role_id, x.qualifier) = (t, e, company, kind, component)) OR kind <> 'northstar.ledger:role.tax_recoverable' THEN component END\n",
       "test": {
         "files": ["test/postgres/open-item-payable-posting.test.ts"]
       },
