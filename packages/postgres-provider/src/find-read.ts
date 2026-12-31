@@ -28,6 +28,7 @@ import {
 import { recordsNamed } from '../../runtime/src/named-records.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import {
+  otherNamesOfView,
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
@@ -117,11 +118,15 @@ async function listsToAsk({
       readonly surfaces: readonly ListPage[];
     }
   ).surfaces;
+  // OTHER-NAMES-1: a name, or a word that means the same, is no answer itself:
+  // what is called so is.
+  const names = new Set(otherNamesOfView(view).map((one) => one.entityId));
   const lists = (source?.parts ?? []).flatMap(({ partId, rests }) => {
     const type = types[partId];
     const query = registeredQueryFromPinnedView(view, rests.queryIds[0]!);
     return partIds.includes(partId) &&
       type &&
+      !names.has(type.entityId) &&
       query?.sourceEntityId === type.entityId
       ? [
           {

@@ -5,6 +5,7 @@
  * kennel's (`other-names-types.ts`); the program knows none.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
@@ -59,19 +60,44 @@ test('found by what people call it, wherever it is looked for', async (t) => {
           { harness: thing.recordId },
           'manager',
         );
+      /** A record that all companies share. */
+      const shared = async (
+        type: string,
+        values: Record<string, string>,
+        links: Record<string, string> = {},
+      ) => {
+        const named = (kind: string, of: Record<string, string>) =>
+          Object.fromEntries(
+            Object.entries(of).map(([key, value]) => [
+              `${NS}:${kind}.${type}_${key}`,
+              value,
+            ]),
+          );
+        const made = await w.f.invoke(
+          `${type}_create`,
+          {
+            recordId: randomUUID(),
+            values: named('field', values),
+            relations: named('relation', links),
+          },
+          randomUUID(),
+          'manager',
+        );
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        return made.readBack!;
+      };
       const red = await add('harness', 'Harness RX-1');
       const blue = await add('harness', 'Harness BX-2');
-      const loop = await add('trail', 'North loop');
+      const loop = await shared('custom_trail', { name: 'North loop' });
       await call(red, 'Old Betsy');
       await call(red, 'The big one');
       await call(blue, 'Tugger');
       await call(red, 'Shared');
       await call(blue, 'shared');
-      await w.add(
+      await shared(
         TRAIL_NAMES,
         { other_name: 'Dog hill' },
         { trail: loop.recordId },
-        'manager',
       );
       const page = await findPageOf(
         w.f.app.baseUrl,
@@ -199,12 +225,9 @@ test('found by what people call it, wherever it is looked for', async (t) => {
         const digger = await add('harness', 'Compact loader 12');
         await call(blue, 'Compact loader spare');
         assert.deepEqual(await names('skid steer'), []);
-        const row = await w.add(
-          WORDS,
-          { words: 'skid steer = skidsteer = compact loader' },
-          {},
-          'manager',
-        );
+        const row = await shared(WORDS, {
+          words: 'skid steer = skidsteer = compact loader',
+        });
         assert.deepEqual(
           [...(await names('skidsteer'))].sort(),
           ['Compact loader 12', 'Harness BX-2'],
@@ -253,14 +276,13 @@ test('found by what people call it, wherever it is looked for', async (t) => {
             }),
           );
           const item = records[0]!.recordId;
-          await w.add(
+          await shared(
             'item_alias',
             {
               value: 'Wobbler',
               kind: `${NS}:option.item_alias_kind_alternate_sku`,
             },
             { item },
-            'manager',
           );
           const choices = await w.as('manager', (view) =>
             recordChoices(
