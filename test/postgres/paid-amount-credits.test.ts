@@ -99,6 +99,26 @@ test('only money pays an amount', { timeout: 900_000 }, (t) =>
           );
       });
 
+      await t.test('a credit of a line of another bill', async () => {
+        // The older bill is never paid; its credit is used on the bill of two.
+        const older = await w.job('0', '100.00');
+        const { bill, visits } = await w.together(['100', '100'], '100');
+        await w.lineCredit(
+          older.bill,
+          await w.lineOf(older.bill),
+          '100',
+          '100',
+          bill,
+        );
+        await w.pay(bill, '100');
+        for (const id of visits)
+          assert.match(
+            await w.close(id),
+            /CAD 100\.00 is missing\..*CAD 100\.00 was taken off its bills by .*it stands against this one/u,
+            'a credit of another bill let one payment carry two records',
+          );
+      });
+
       await t.test('a credit that is held is no payment', async () => {
         const one = await w.job('500', '500.00');
         const id = await w.draftHold(HELD_CREDIT, one.id, '500');

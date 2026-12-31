@@ -91,11 +91,12 @@ export interface Bill {
   readonly currency: string;
   readonly total: bigint;
   readonly owes: bigint;
-  /** What credits of its lines that are used on it took off. */
+  /** What credits of its own lines that are used on it took off. */
   readonly credited: bigint;
   /** What money that came in paid on it; a write-off and a credit note are none. */
   readonly received: bigint;
-  /** What a write-off, or a credit that names none of its lines, took off. */
+  /** What a write-off, or a credit that names none of its lines, took off: a
+   * credit of the lines of another bill too. */
   readonly loose: bigint;
   /** Its lines that were made from the record, and what kind they are. */
   readonly own: readonly string[];
@@ -187,7 +188,8 @@ export async function readPaid(
     'openItem' in one && one.openItem ? [one.openItem] : [],
   );
   /** What stands used on some documents of a type: money that came in, credits
-   * that name the lines they take back, and everything else. */
+   * of the lines of that very document, and everything else. A credit of lines
+   * may be used on another bill of the customer; no line of that one is less. */
   const usesOn = async (item: OpenItemTypeBinding, ids: readonly string[]) => {
     const found = new Map<string, bigint>();
     const applies = new Map(
@@ -200,22 +202,31 @@ export async function readPaid(
       }),
     );
     for (const { application, source } of applies.values()) {
-      const kind = isMoneyReceived(source)
-        ? 'money'
-        : source.credits
-          ? 'byLine'
-          : 'loose';
+      const kind = isMoneyReceived(source) ? 'money' : 'loose';
       const used = entityOf(storage, application.entityId);
       const to = columnOf(storage, used, application.targetRelationId);
-      const { rows: uses } = await client.query<{ id: string; sum: string }>(
-        `SELECT ${to}::text AS id, sum(${columnOf(storage, used, application.amountFieldId)})::text AS sum
-           FROM ${recordTable(used)}
+      let ofItsLines = 'false';
+      if (source.credits) {
+        const note = entityOf(storage, source.entityId);
+        const from = columnOf(storage, used, application.sourceRelationId);
+        const bill = columnOf(storage, note, source.credits.invoiceRelationId);
+        ofItsLines = `EXISTS (SELECT 1 FROM ${recordTable(note)} note
+            WHERE ${HERE} AND note.record_id = used.${from} AND note.${bill} = used.${to})`;
+      }
+      const { rows: uses } = await client.query<{
+        id: string;
+        own: boolean;
+        sum: string;
+      }>(
+        `SELECT ${to}::text AS id, ${ofItsLines} AS own,
+                sum(${columnOf(storage, used, application.amountFieldId)})::text AS sum
+           FROM ${recordTable(used)} used
           WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY($1::uuid[])
-          GROUP BY 1`,
+          GROUP BY 1, 2`,
         [ids],
       );
-      for (const { id, sum } of uses) {
-        const key = `${kind} ${id}`;
+      for (const { id, own, sum } of uses) {
+        const key = `${own ? 'byLine' : kind} ${id}`;
         found.set(key, (found.get(key) ?? 0n) + units(sum));
       }
     }

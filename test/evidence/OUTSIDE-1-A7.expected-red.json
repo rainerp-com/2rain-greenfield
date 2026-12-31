@@ -255,6 +255,28 @@
           "file": "test/postgres/paid-amount-credits.test.ts",
           "name": "a credit that names no line",
           "expected": "one payment carried two records"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit of a line of another bill",
+          "expected": "a credit of another bill let one payment carry two records"
+        }
+      ]
+    },
+    {
+      "name": "pa-other-bill-credit",
+      "claim": "A credit of the lines of another bill lowers no line of this one, so with it one payment never carries two records (money).",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": " AND note.${bill} = used.${to})`;",
+      "replacement": ")`;",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit of a line of another bill",
+          "expected": "a credit of another bill let one payment carry two records"
         }
       ]
     },

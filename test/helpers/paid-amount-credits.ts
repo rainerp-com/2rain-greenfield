@@ -171,12 +171,14 @@ export async function takesOff(w: GoingWorld) {
   const goodwill = (amount: string) => issued(GOODWILL, amount);
   const ordinary = async (bill: string, amount: string) =>
     use(GOODWILL, await goodwill(amount), bill, amount);
-  /** Some of one line of a bill; used on it for `comesTo`, its tax with it. */
+  /** Some of one line of a bill; used for `comesTo`, its tax with it, on that
+   * bill or on another one of the same customer. */
   const lineCredit = async (
     bill: string,
     line: string,
     amount: string,
     comesTo: string | null = amount,
+    on = bill,
   ) => {
     const id = await issued(
       LINE_CREDIT,
@@ -184,7 +186,7 @@ export async function takesOff(w: GoingWorld) {
       { invoice: bill },
       { invoiceLine: line },
     );
-    if (comesTo) await use(LINE_CREDIT, id, bill, comesTo);
+    if (comesTo) await use(LINE_CREDIT, id, on, comesTo);
   };
   /** Visits of that price each on one issued bill, with the line of each. */
   const together = async (
