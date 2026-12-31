@@ -182,6 +182,7 @@ test(
       await t.test(
         'the payout goes to an account in dollars, at the rate that was read; no other account takes it',
         async () => {
+          await rate('1.60');
           const wrong = await look(paths.payouts, acts.bring, id, {
             account: p.bank,
           });

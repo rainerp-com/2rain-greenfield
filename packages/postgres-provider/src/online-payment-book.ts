@@ -87,7 +87,6 @@ interface Came {
   readonly record: string | null;
   readonly revision: number | null;
   readonly party: string | null;
-  readonly partyName?: string;
   readonly number: string | null;
   readonly left: string;
 }
@@ -278,7 +277,7 @@ export function onlinePaymentBooking(options: {
         !now ||
         now.refused ||
         (Object.keys(came) as (keyof Came)[]).some(
-          (name) => name !== 'partyName' && now[name] !== came[name],
+          (name) => now[name] !== came[name],
         )
       )
         throw new TickFiguresChanged();

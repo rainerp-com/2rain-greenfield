@@ -128,6 +128,7 @@ import {
   openCameraEngine,
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
+import type { PaperService } from '../../runtime/src/file-lines.js';
 import { paperService } from './paper-service.js';
 import { recordWithLines } from './record-with-lines.js';
 import { createListFiles } from './list-files.js';
@@ -1318,6 +1319,12 @@ export function composeServingGateways(
   // BANK-LINES-1: where a file of a button is held: with the jobs of files, so it
   // is open where they are.
   const heldFiles = (): StepFiles | null => filesOfButtons;
+  // Named, for the types this package gives out.
+  const papers: PaperService = paperService(
+    runtimePool,
+    queryGateway,
+    withLines,
+  );
   const paper = options.paperServices
     ? askedPaper(options.paperServices)
     : null;
@@ -1576,7 +1583,7 @@ export function composeServingGateways(
       policy,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
-    papers: paperService(runtimePool, queryGateway, withLines),
+    papers,
     pressTold,
     recordMerges,
     companyMoves,
