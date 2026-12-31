@@ -844,7 +844,7 @@ test('a stop in the full run or in the queue is the first one, so one in a small
   });
   const inFull = (...jobs: Job[]) => ({ conclusion: 'failure', jobs });
   const record = 'docs/execution/packets/BATCH-286.md';
-  const second = /the clock stopped "PostgreSQL .*" there/u;
+  const second = /the clock stopped "(?:PostgreSQL|Compiler, ).*" there/u;
   for (const [name, given] of [
     ['in the full run', { full: inFull(shard('cancelled')) }],
     ['told as timed out', { full: inFull(shard('timed_out')) }],
@@ -875,6 +875,15 @@ test('a stop in the full run or in the queue is the first one, so one in a small
     [
       'at its limit in a full run that a push then replaced',
       { full: { conclusion: 'cancelled', jobs: [shard('cancelled', 45)] } },
+    ],
+    [
+      'at the limit that a full run has, which is less than that of a small one',
+      {
+        full: {
+          conclusion: 'cancelled',
+          jobs: [{ ...shard('cancelled', 30), name: STOPPED }],
+        },
+      },
     ],
   ] as [string, Parameters<typeof afterStops>[1]][]) {
     const twice = await afterStops([heard()], given);
