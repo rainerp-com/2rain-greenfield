@@ -47,8 +47,7 @@ registerConfigBlock({
         editorInput id label(text) required tier=always|progressive
         visibility=shown) id label(text)) slotId surfaceId)
         placementRuleVersion resultLayoutDigest revisionId)
-        composition(actions(actionId conditions(compare
-        operator=equals|notEquals|positive value@given) datasetId description
+        composition(actions(actionId datasetId description
         inputs(defaultFrom(field query@ref source=record|selected
         valueField@ref) excludeRecord inputId label labelField@ref orderKey
         perRow(fillFrom(columnId datasetId)) periodFrom(end start)
@@ -64,8 +63,7 @@ registerConfigBlock({
         title unit(columnId datasetId)) summary(context(columnId datasetId)
         identity(columnId datasetId) quantity(label unit(columnId datasetId)
         value(columnId datasetId)) secondary(columnId datasetId))))
-        rows(conditions(compare operator=equals|notEquals|positive
-        value@given) datasetId fillLabel) steps(bindings(path value@given)
+        rows(datasetId fillLabel) steps(bindings(path value@given)
         each operation@ref stepId)) children(columns(columnId field
         format=money label orderKey presentation(priority
         role=detail|primary|quantity|secondary) reference(labelField@ref
@@ -269,6 +267,10 @@ registerConfigBlock({
       'what a part that an engine fills offers to do',
     'surfaces.popupActions':
       'a button of a page: what it asks, what it presses',
+    'surfaces.composition.actions.conditions':
+      'when a button of a page is there',
+    'surfaces.composition.actions.rows.conditions':
+      'which rows a button of a page takes',
     'surfaces.composition.actions.inputs.eligibility':
       'which records can be chosen there',
     'surfaces.composition.actions.stockImpacts':
@@ -399,8 +401,7 @@ asksNothing(
 asksNothing(
   'documentCategories',
   'names of kinds of files',
-  `categoryId contentTypes=application/pdf|image/jpeg|image/png
-    documentExpiryDate entityId fieldId label maxBytes retentionClass
+  `categoryId documentExpiryDate entityId fieldId label retentionClass
     visibility=customer|internal`,
   OURS,
 );
@@ -441,6 +442,8 @@ for (const [place, because] of [
   ['recordCodes.makes', 'a code that makes a record: its required values'],
   ['documentCategories.required', 'a file that has to be there, and when'],
   ['documentCategories.maxCount', 'more files than this are refused'],
+  ['documentCategories.maxBytes', 'a file larger than this is refused'],
+  ['documentCategories.contentTypes', 'a file of another kind is refused'],
   ['catalogPricing', 'which list a price is read from, and what if none fits'],
   ['documentTemplateRevisions.layout.empty=stop', 'EMPTY'],
   ['documentTemplateRevisions.layout.columns.empty=stop', 'EMPTY'],

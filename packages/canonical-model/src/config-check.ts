@@ -1246,11 +1246,12 @@ class Walk {
       if (need.want.kind !== 'holds') continue;
       for (const operand of operandsOf(need.want.predicate)) {
         if (operand.kind !== 'path') continue;
-        const [link, ...more] = operand.relationIds as string[];
-        const entityId = target(this.#relations.get(link!)?.targetEntity);
+        const links = operand.relationIds as string[];
+        const entityId = target(
+          this.#relations.get(links.at(-1)!)?.targetEntity,
+        );
         const machine = this.#machines.get(entityId);
-        if (more.length || !machine) continue;
-        if (stateFieldIdOf(machine) !== operand.fieldId) continue;
+        if (!machine || stateFieldIdOf(machine) !== operand.fieldId) continue;
         const all = this.whole.stages.get(entityId)?.states ?? [];
         const stateIds = all
           .map(({ stateId }) => stateId)
@@ -1271,7 +1272,8 @@ class Walk {
         if (stateIds.length < all.length)
           said.push({
             ...need,
-            where: { at: 'linked', relationId: link! },
+            // More than one link is no single record: `waitsForEver`.
+            where: { at: 'linked', relationId: links.join(' ') },
             want: { kind: 'stage', stateIds },
           });
       }
@@ -1748,7 +1750,7 @@ class Walk {
       return met('notAsked');
     if (where.relationId.includes(' '))
       return notKnown(
-        'It looks through the lines of others; whether it can wait for ever is not followed.',
+        'It looks at that through another record; whether it can wait for ever is not followed.',
       );
     const relation = this.#relations.get(where.relationId);
     if (!relation) return notKnown('The link it looks over is not there.');
@@ -3003,7 +3005,8 @@ class Walk {
         list &&
         !changes(key, stage),
     ) as (readonly [string, readonly ResolvedOperand[]])[];
-    if (!locked.length) return met('box');
+    const far = this.#fixedThere(act, stage, needs);
+    if (!locked.length) return far;
     const sets = this.#sets(locked, MAX_STUCK_SETS);
     if (!sets)
       return notKnown(
@@ -3034,7 +3037,35 @@ class Walk {
             `Nobody changes “${this.name(by)}” there but a step of another action; whether that helps in time is not followed.`,
           );
     }
-    return met('wayOut');
+    return far.can === 'yes' ? met('wayOut') : far;
+  }
+  /** A value of a linked record that nobody changes there, wherever it stands,
+   * while the link cannot be changed here: wrong once, it may stay wrong. */
+  #fixedThere(act: Act, stage: string, needs: readonly Need[]): Met | NotKnown {
+    for (const { want } of needs)
+      for (const { kind, relationIds, fieldId } of operandsOf(
+        (want as { predicate: unknown }).predicate,
+      )) {
+        if (kind !== 'path') continue;
+        const links = relationIds as string[];
+        const entityId = target(
+          this.#relations.get(links.at(-1)!)?.targetEntity,
+        );
+        const machine = this.#machines.get(entityId);
+        const id = String(fieldId);
+        if (
+          (machine && stateFieldIdOf(machine) === id) ||
+          this.#changers(act.entityId, links[0]!, stage).length ||
+          [...this.at(entityId)].every(
+            (at) => this.#changers(entityId, id, at).length > 0,
+          )
+        )
+          continue;
+        return notKnown(
+          `“${this.name(id)}” of ${this.name(entityId)} cannot be changed everywhere there; whether it stays wrong for ever is not followed.`,
+        );
+      }
+    return met('box');
   }
   /** Whether a record can come to stand in a stage with exactly these values. */
   #comesWith(
@@ -3106,6 +3137,7 @@ class Walk {
     readonly why: string;
   }> {
     if (!act.makes) return met('notAsked');
+    let unsure = false;
     const found = [...this.whole.programs].flatMap(([by, own]) => {
       const mine = [...own].filter(
         (value) =>
@@ -3146,11 +3178,15 @@ class Walk {
           ).can
         : 'surely';
       if (answer === 'tooMany') this.unsure.set(act.actId, act);
-      const stops = answer === 'never';
-      return stops
+      unsure ||= answer === 'maybe' || answer === 'tooMany';
+      return answer === 'never'
         ? [{ by, value: mine[0]!, why: 'and no check passes without it' }]
         : [];
     });
+    if (unsure && !found.length)
+      return notKnown(
+        'Whether its checks pass when a program is taken off is not followed.',
+      );
     return toldOr(found, 'box');
   }
   /** Steps a program may say yes to and that can never be done then. */
@@ -3182,7 +3218,9 @@ class Walk {
                 !other.from.some((one) => stands.has(one)) &&
                 !(other.to && stands.has(other.to))
               ? `No ${this.name(other.entityId)} ever stands where that begins.`
-              : null;
+              : step.sets || this.can(other)
+                ? null
+                : 'That can never be done.';
       return why === null ? [] : [{ by, label: other.label, why }];
     });
     return toldOr(
@@ -3818,7 +3856,7 @@ function walked(
     )
       hint(
         act.actId,
-        `“${act.label}”: ${need.says}. Until then it is refused.`,
+        `“${act.label}”: ${need.says}. ${need.want.kind === 'limit' ? 'Otherwise' : 'Until then'} it is refused.`,
       );
   };
   /** What nobody does in this company, and somebody does in another one. */
@@ -3910,9 +3948,6 @@ function walked(
               ? need.cure
               : `Let “${act.label}” ask for it itself, or make it a must.`,
           });
-        // Set up for the company or not: that is no guess about a program.
-        const setUp = whole.values.get(valueOf(need.want))?.is === 'setUp';
-        if (need.sometimes && !setUp) continue;
         if (stands && need.want.kind === 'line')
           add({
             answer: 'doesNotHold',
@@ -4326,6 +4361,7 @@ function walked(
 /** What an act waits for in a set-up that is right. */
 const WAITS: ReadonlySet<Want['kind']> = new Set([
   ...(['stage', 'some', 'answer', 'line', 'none', 'yes', 'settled'] as const),
+  'limit',
   'changed',
 ]);
 /** The same rule, whatever its message says. */

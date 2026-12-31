@@ -487,6 +487,20 @@ registerConfigBlock({
               otherwise: 'refuse',
               cure: `Let somebody make a ${labelOf(design, target(r.targetEntity))}, or make the link optional.`,
             });
+      // What every company shares a role sees only by a tick of its own.
+      if (making && rows(design, 'staffRoles').length)
+        for (const r of links.get(entityId) ?? []) {
+          const read = readOf(design, target(r.targetEntity));
+          if (r.required === true && read && !read.legalEntityScope)
+            needs.push({
+              block: 'record',
+              says: `whoever makes one has to be able to see a ${labelOf(design, target(r.targetEntity))}, which every company shares`,
+              where: OWN,
+              want: { kind: 'limit', values: [] },
+              otherwise: 'refuse',
+              cure: 'Give the role the tick that shows them.',
+            });
+        }
       // The stages in which the platform lets the record be edited; a line is
       // edited wherever its record is (`opened-stages.ts`).
       let from: string[] | undefined;
@@ -777,6 +791,11 @@ registerConfigBlock({
         });
     }
     for (const one of live(design, 'derivedDecimals')) {
+      ask(String(one.entityId), writing, {
+        says: `“${fieldLabel(design, String(one.fieldId))}” is worked out, and what comes of it has to fit its box`,
+        want: { kind: 'limit', values: [] },
+        cure: 'Make the box larger.',
+      });
       const { amountOffFieldId, percentOffFieldId } = (one.pricing ??
         {}) as Json;
       const values = [amountOffFieldId, percentOffFieldId]
@@ -1884,17 +1903,14 @@ registerConfigBlock({
   reads: {
     documentGenerations: `operationId label lifecycle sourceEntityId gateStateIds
       gateWhen(facts(kind=choice|field|link|yes field link is=empty|filled options))
-      target:create(entityId backLinkRelationId header(from to) stampFieldIds
+      target:create(entityId repeat=eachPress|once backLinkRelationId header(from to) stampFieldIds
         mark(fieldId optionId) perLinked(relationId stateIds) perLine(relationId)
         lines(fromRelationId toRelationId
           backLinkRelationId map(from to)))
 `,
   },
   quiet: {
-    'its words, and how often it may be pressed': {
-      documentGenerations: `gateWhen(message)
-        target:create(repeat=eachPress|once)`,
-    },
+    'its words': { documentGenerations: 'gateWhen(message)' },
   },
   open: {
     ...Object.fromEntries(
@@ -2013,6 +2029,18 @@ registerConfigBlock({
                   },
                   otherwise: 'refuse' as const,
                   cure: 'Change when the button is there, or let the record get those values.',
+                },
+              ]
+            : []),
+          ...(goal.repeat === 'once'
+            ? [
+                {
+                  block: 'button',
+                  says: `“${String(one.label)}” can be pressed once on one ${labelOf(design, entityId)}`,
+                  where: OWN,
+                  want: { kind: 'limit' as const, values: [] },
+                  otherwise: 'refuse' as const,
+                  cure: 'Let it be pressed as often as it is needed.',
                 },
               ]
             : []),
