@@ -6,7 +6,7 @@
 -- but none agreed on a record and none a record was billed at, for there is no record.
 --
 -- `things` are what the plan prices by: its items, or, of a plan by group alone, its groups. Each must
--- be a live record of that type in this company, by the check a price for it is published under
+-- be a record of that type in this company, by the check a price for it is published under
 -- (`billing_selector_fits`), or nothing is told. The group of an item is found, never taken from the
 -- caller: as `billing_priced` finds it for what was not handed over yet.
 CREATE FUNCTION platform.billing_quote_terms_of(released uuid, company uuid, canonical_plan text, things uuid[], customers text[], starts timestamptz[])

@@ -109,9 +109,13 @@ test('what a rule prices by is a box of each line; one box for one link or booki
     item: { source: { kind: 'link', relationId: 'r' }, ...named },
   } as const;
   const alone = { group: { relationId: 'g', ...named } } as const;
-  const rules = [linked, alone, {}, booked, linked].map((pricedBy) =>
-    'item' in pricedBy || 'group' in pricedBy ? { pricedBy } : {},
-  );
+  const rules = [
+    { pricedBy: linked },
+    { pricedBy: alone },
+    {},
+    { pricedBy: booked },
+    { pricedBy: linked },
+  ];
   const one = pricedAsks(rules);
   const other = pricedAsks([...rules].reverse());
   assert.deepEqual(one.asks, other.asks);
