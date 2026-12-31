@@ -1342,6 +1342,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A record that is named here is archived, or cannot be used here. Choose another one.',
   MODULE_REQUIRED_FIELD_CLEAR_FORBIDDEN:
     'A field that has to be filled was emptied. Fill it in.',
+  MODULE_REQUIRED_FIELD_EMPTIED:
+    'A field that has to be filled would be left empty by this. Nothing was changed.',
   MODULE_REQUIRED_FIELD_MISSING:
     'A field that has to be filled is empty. Fill it in, then save again.',
   MODULE_REQUIRED_RELATION_MISSING:
