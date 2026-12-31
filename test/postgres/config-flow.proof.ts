@@ -19,6 +19,7 @@ import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import {
   eachLine,
   eachLinked,
+  gathered,
   lampRoles,
   movedLines,
   oneOfItsOwn,
@@ -498,6 +499,120 @@ const backAndAway = async (desk: Desk) => {
     ...([shut.id, apart] as const),
   );
 };
+/** A draft bill gathers trips; read of the engine, which is changed by others. */
+const gathering = async (desk: Desk) => {
+  const { papers, met } = desk;
+  const gather = 'trip_bills_collect_generate';
+  let buyer = '';
+  /** Another buyer each time, so that no trip of before is found. */
+  const next = async () => {
+    buyer = await desk.make('wick_buyer');
+  };
+  const trip = async (values: Record<string, string> = {}, done = true) => {
+    const { recordId, said } = await papers.create(
+      operation('wick_trip_create'),
+      Object.fromEntries(
+        Object.entries({
+          ...{ name: 'A trip', currency: 'CAD', done_on: '2026-06-02' },
+          ...{ hours: '2', price: '5', ...values },
+        })
+          .filter(([, one]) => one !== '')
+          .map(([key, one]) => [field(`wick_trip_${key}`), one]),
+      ),
+      { [relation('wick_trip_buyer')]: buyer },
+    );
+    assert.equal(said, 'succeeded');
+    if (done) await desk.step('wick_trip', 'wick_trip_action_finish', recordId);
+    return recordId;
+  };
+  const DAYS = { from: '2026-06-01', until: '2026-06-30' };
+  const bill = async (values: Record<string, string> = DAYS) => {
+    const { recordId, said } = await papers.create(
+      operation('trip_bills_create'),
+      Object.fromEntries(
+        Object.entries({
+          ...{ name: 'A bill', currency: 'CAD', document_date: '2026-06-30' },
+          ...values,
+        }).map(([key, one]) => [field(`trip_bills_${key}`), one]),
+      ),
+      { [relation('trip_bills_customer')]: buyer },
+    );
+    assert.equal(said, 'succeeded');
+    return recordId;
+  };
+  const press = async (what: string, id: string, code: Code) => {
+    await desk.press(what, 'trip_bills', gather, id, code);
+    return (await papers.linesOf('trip_bills', id)).length;
+  };
+  const nothing = `${SAID}|othing new to collect|on no bill yet`;
+  await next();
+  await press('no days', await bill({}), `${SAID}|Set the period|“From”`);
+  await press(
+    ...([
+      'the days turned round',
+      await bill({ from: '2026-07-01', until: '2026-06-01' }),
+    ] as const),
+    `${SAID}|Set the period|may not be after`,
+  );
+  await press('no trip', await bill(), nothing);
+  await trip({}, false);
+  await press('one that is not done', await bill(), nothing);
+  const one = await trip();
+  const all = await bill();
+  assert.equal(await press('all there', all, null), 1);
+  await press(
+    'on another draft already',
+    await bill(),
+    `${SAID}|already on|on no bill yet`,
+  );
+  // It was changed while the bill was a draft.
+  const edit = (hours: string) =>
+    papers.act('wick_trip', 'update', one, { hours });
+  assert.equal(await edit('3'), 'succeeded');
+  const issue = (what: string, code: Code) =>
+    desk.press(what, 'trip_bills', 'trip_bills_action_issue', all, code);
+  await issue('a trip changed since', `${SAID}||put on it has to be`);
+  // The line it had is archived, and written again.
+  assert.equal(await press('and gathered once more', all, null), 2);
+  await issue('as it is again', null);
+  await press(
+    'an issued one',
+    all,
+    `${SAID}|only fills a draft|while it is a draft`,
+  );
+  const kept = 'DOCGEN_LINE_INVOICED|issued';
+  met('hours on an issued bill', 'wick_trip_update', await edit('4'), kept);
+  for (const [does, act] of [
+    ['out of its stage', 'action_reopen'],
+    ['archived', 'archive'],
+  ] as const)
+    met(
+      `${does}, on an issued bill`,
+      `wick_trip_${act}`,
+      await papers.act('wick_trip', act, one),
+      kept,
+    );
+  for (const [what, values, code] of [
+    ['no hours', { hours: '' }, `${SAID}|has no quantity|without a “Hours”`],
+    ['no price', { price: '' }, `${SAID}|has no price|without a “Price”`],
+    [
+      'less than nothing',
+      { hours: '-1' },
+      `${SAID}|negative amount|less than nothing`,
+    ],
+    ['no day', { done_on: '' }, `${SAID}|has no “Done on”|on no bill yet`],
+  ] as const) {
+    await next();
+    if (what !== 'no day') await trip();
+    await trip(values);
+    assert.equal(await press(what, await bill(), code), 0);
+  }
+  // Beside one that can be billed it is left out, and that is said.
+  await next();
+  await trip();
+  await trip({ done_on: '' });
+  assert.equal(await press('no day, beside another', await bill(), null), 1);
+};
 void describe('making records', { concurrency: 3 }, () => {
   at(
     'All there',
@@ -528,6 +643,7 @@ void describe('making records', { concurrency: 3 }, () => {
     () => designOf([...undone(), ...movedLines(), ...undoRoles()]),
     backAndAway,
   );
+  at('Gathered', () => designOf(gathered()), gathering);
   at(
     'Its own button elsewhere',
     () => designOf([...stamped(true), ...eachLinked(true, true, ['old'])]),

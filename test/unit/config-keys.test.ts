@@ -22,6 +22,7 @@ import type { Row } from '../helpers/company-rule-fixture.js';
 import {
   eachLine,
   eachLinked,
+  gathered,
   movedLines,
   oneOfItsOwn,
   stamped,
@@ -342,7 +343,7 @@ function everyKey(): Row {
   put('documentGenerations', {
     ...{ operationId: operation('boat_create'), label: 'Bill it' },
     sourceEntityId: entity('boat'),
-    target: { kind: 'collect', documentEntityId: entity('trip') },
+    target: { kind: 'credit', documentEntityId: entity('trip') },
   });
   put(
     'workflows',
@@ -526,6 +527,15 @@ const lamps = (): Row => {
     designOf([
       ...[...stamped(), ...eachLine(), ...whatIsShort(), ...oneOfItsOwn()],
       ...[...eachLinked(true), ...undone(), ...movedLines()],
+      ...gathered(true, {
+        copy: [
+          {
+            from: field('wick_trip_name'),
+            to: field('trip_bills_lines_item'),
+          },
+        ],
+        words: undefined,
+      }),
     ]),
   );
   const list = (one: string) => relation(`lamp_list_${one}`);
@@ -569,6 +579,7 @@ test('what is read is named, and what is named as read is read', () => {
   const unnamed = new Set<string>();
   for (const design of [
     ...[everyKey(), madeUpDesign(), lamps(), started()],
+    designOf(gathered()),
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

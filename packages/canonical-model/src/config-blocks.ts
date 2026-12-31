@@ -2070,7 +2070,7 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      [...['collect', 'correctedTime', 'credit', 'unusedTime']].map((kind) => [
+      [...['correctedTime', 'credit', 'unusedTime']].map((kind) => [
         `documentGenerations.target:${kind}`,
         'engine: what a document of the books, of hours or of stock needs',
       ]),
@@ -2298,7 +2298,9 @@ registerConfigBlock({
                 ...(make?.alsoMakes ?? []),
               ],
             }
-          : {}),
+          : make?.alsoMakes.length
+            ? { alsoMakes: make.alsoMakes }
+            : {}),
       });
       if (!make && !bill)
         open.push({

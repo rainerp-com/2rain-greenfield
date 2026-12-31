@@ -18,6 +18,7 @@ import type { Row } from '../helpers/company-rule-fixture.js';
 import {
   eachLine,
   eachLinked,
+  gathered,
   lampRoles,
   movedLines,
   oneOfItsOwn,
@@ -45,6 +46,7 @@ import {
   compare,
   designOf,
   entity,
+  field,
   fixed,
   operation,
   own,
@@ -388,4 +390,57 @@ test('lines that go to another record: nothing is found, but where something may
     found.some(({ story }) => /something stands on stays/u.test(story)),
     says(found).join('\n'),
   );
+});
+
+test('a bill that gathers: what it asks of itself is stated, and what it finds is not known', () => {
+  const button = 'trip_bills_collect';
+  const design = designOf(gathered(true));
+  const found = told(design, button);
+  assert.deepEqual(
+    found.map(({ answer }) => answer),
+    ['notKnown'],
+    says(found).join('\n'),
+  );
+  assert.match(found[0]!.story, /on no bill yet/u);
+  const says_ = (act: string, from = design) =>
+    together(from)
+      .acts.get(operation(act))!
+      .needs.map((need) => need.says)
+      .join('\n');
+  // One that may stay empty stops the press for all of them.
+  assert.doesNotMatch(says_(`${button}_generate`), /stops “Gather trips”/u);
+  assert.match(
+    says_(`${button}_generate`, designOf(gathered())),
+    /a Wick trip without a “Hours” stops “Gather trips” for all of them/u,
+  );
+  // And what it gathered is kept on both sides.
+  assert.match(says_('trip_bills_action_issue'), /has to be as it was then/u);
+  for (const act of ['update', 'archive', 'action_reopen'])
+    assert.match(says_(`wick_trip_${act}`), /keeps what it was billed by/u);
+  assert.doesNotMatch(says_('wick_trip_action_finish'), /was billed by/u);
+});
+
+test('planted faults: a bill that gathers and is none, and a day that no form of it shows', () => {
+  const button = 'trip_bills_collect';
+  const none = structuredClone(designOf(gathered(true)));
+  none.openItems = [];
+  const [is] = told(none, button);
+  assert.equal(is?.answer, 'doesNotHold');
+  assert.match(is.story, /is no bill/u);
+  const hidden = structuredClone(designOf(gathered(true)));
+  const query = (hidden.queries as Row[]).find(
+    ({ sourceEntity, queryType }) =>
+      (sourceEntity as Row).targetId === entity('trip_bills') &&
+      queryType === 'get',
+  )!;
+  for (const surface of hidden.surfaces as Row[])
+    if ((surface.dataSource as Row | undefined)?.targetId === query.queryId)
+      surface.form = {
+        ...(surface.form as Row),
+        omit: [field('trip_bills_from')],
+      };
+  const box = told(hidden, button).find(
+    ({ answer }) => answer === 'doesNotHold',
+  );
+  assert.match(String(box?.story), /“From” has to be filled in/u);
 });

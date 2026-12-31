@@ -3,6 +3,7 @@
  * keepers), for the statements of `config-blocks-flow.ts`. No code names their
  * types; every part is a change of Customize. Pressed in `config-flow.proof.ts`.
  */
+import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import type { Row } from './company-rule-fixture.js';
 import {
   entity,
@@ -427,3 +428,55 @@ export const undoRoles = (): readonly unknown[] => {
     ]),
   ];
 };
+
+/** Trips that are billed together: a bill gathers those of its buyer and of its
+ * days. `sure`: what a trip is billed by has to be filled in there; `more`: what
+ * else the button says of a trip. */
+export const gathered = (sure = false, more: Row = {}): readonly unknown[] => [
+  type('Wick buyer'),
+  ...openDocument(
+    entity('trip_bills'),
+    'Trip bills',
+    entity('wick_buyer'),
+    'TB',
+  ),
+  ...['From', 'Until'].map((label) => ({
+    ...{ kind: 'addField', entity: entity('trip_bills') },
+    field: { label, type: 'date' },
+  })),
+  type('Wick trip', [
+    { label: 'Currency', type: 'currency', required: sure },
+    { label: 'Done on', type: 'date', required: sure },
+    decimal('Hours', sure),
+    decimal('Price', sure),
+  ]),
+  link('wick_trip', 'Buyer', 'wick_buyer', sure),
+  stages('wick_trip', ['Open', 'Done', 'Finish'], ['Done', 'Open', 'Reopen']),
+  {
+    ...{ kind: 'declareDocumentGeneration', schemaVersion: 'v6' },
+    ...{ label: 'Gather trips', source: entity('trip_bills') },
+    target: {
+      kind: 'collect',
+      period: {
+        from: field('trip_bills_from'),
+        to: field('trip_bills_until'),
+      },
+      sources: [
+        {
+          entity: entity('wick_trip'),
+          counterparty: relation('wick_trip_buyer'),
+          currency: { fieldId: field('wick_trip_currency') },
+          states: [state('wick_trip_done')],
+          earned: field('wick_trip_done_on'),
+          quantity: { fieldId: field('wick_trip_hours') },
+          price: { fieldId: field('wick_trip_price') },
+          words: {
+            into: field('trip_bills_lines_item'),
+            own: field('wick_trip_name'),
+          },
+          ...more,
+        },
+      ],
+    },
+  },
+];

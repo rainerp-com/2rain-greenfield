@@ -125,11 +125,12 @@ export interface StatedMake {
 }
 
 /** What a button asks beside its own copies, that makes a record, undoes what a
- * press made, or moves lines; null: it is another kind of button. */
+ * press made, moves lines, or gathers what is billed; null: it is another kind. */
 export function statedMake(design: unknown, button: Json): StatedMake | null {
   const goal = button.target as Json;
   if (goal.kind === 'takeBack') return statedUndo(design, button);
   if (goal.kind === 'moveLines') return statedLineMove(design, button);
+  if (goal.kind === 'collect') return statedCollect(design, button);
   if (goal.kind !== 'create') return null;
   const label = `“${String(button.label)}”`;
   const source = String(button.sourceEntityId);
@@ -695,6 +696,227 @@ function statedLineMove(design: unknown, button: Json): StatedMake {
   );
 }
 
+/** What of a record type a button gathers by, as it was pressed. */
+const GATHERED = [
+  ...['entityId', 'counterpartyRelationId', 'currency', 'billableStateIds'],
+  ...['earnedFieldId', 'quantity', 'price', 'copy', 'words'],
+];
+/** Something of the program works it out, so no box asks for it. */
+const isWorked = (design: unknown, id: string) =>
+  [
+    'derivedDecimals',
+    'derivedTotals',
+    'rollups',
+    'calculatedDisplayFields',
+  ].some((section) =>
+    live(design, section).some(({ fieldId }) => fieldId === id),
+  );
+
+/**
+ * `packages/postgres-provider/src/docgen-collect.ts`, `executeCollect`, read and
+ * not changed: a draft bill gathers the records of its customer, in its currency
+ * and days, each once. Which records those are hangs on what other records say,
+ * and no statement can ask that: it stays “not known”, and what the bill itself
+ * has to say, and what stops the whole press, is stated.
+ */
+function statedCollect(design: unknown, button: Json): StatedMake {
+  const goal = button.target as Json;
+  const label = `“${String(button.label)}”`;
+  const paper = String(button.sourceEntityId);
+  const needs: Need[] = [];
+  const { ask, keeps } = asked(needs);
+  const open = (says: string, why: string) =>
+    ask(says, { kind: 'open', why }, 'Let the engine state it.');
+  const item = live(design, 'openItems').find(
+    ({ entityId }) => entityId === paper,
+  );
+  if (!item) {
+    ask(
+      `${label} fills a bill`,
+      { kind: 'never', why: `A ${labelOf(design, paper)} is no bill.` },
+      'Put the button on a bill.',
+    );
+    return beside(needs, [], []);
+  }
+  // “only fills a draft invoice”.
+  ask(
+    `${label} fills a ${labelOf(design, paper)} only while it is a draft`,
+    { kind: 'stage', stateIds: [String((item.states as Json).draft)] },
+    'Make a new one.',
+  );
+  // “Choose the customer and currency of this invoice first”, “Set the period”.
+  const [first, last] = [goal.periodFromFieldId, goal.periodToFieldId].map(
+    String,
+  ) as [string, string];
+  for (const value of [
+    ...[String(item.counterpartyRelationId), String(item.currencyFieldId)],
+    ...[first, last],
+  ])
+    ask(
+      `${nameOf(design, value)} has to be filled in, because ${label} gathers by it`,
+      { kind: 'filled', value },
+      `Let ${nameOf(design, value)} be filled in while the button is there.`,
+    );
+  ask(
+    `${nameOf(design, first)} may not be after ${nameOf(design, last)}`,
+    { kind: 'limit', values: [first, last] },
+    'Type a first day on or before the last one.',
+  );
+  keeps(`${label} gathers at most 200 records at once`, 'Take fewer days.');
+  if (item.dueTerms !== undefined)
+    open(
+      `the days to pay have to be known for all that ${label} gathers`,
+      'What a customer or an order says of them was not pressed.',
+    );
+  if (
+    live(design, 'documentTaxes').some((one) =>
+      [one.openItemEntityId, one.entityId].includes(paper),
+    )
+  )
+    open(
+      `each line that ${label} makes needs a tax that is set`,
+      'What is set for it was not pressed.',
+    );
+  const says = live(design, 'openItemPostings').find(
+    (one) => one.openItemEntityId === paper,
+  )?.counterRole as Json | undefined;
+  if (says?.lineRoleFieldId ?? says?.lineAccountFieldId)
+    open(
+      `each line that ${label} makes has to say what it is booked as`,
+      'What the button says of it was not pressed.',
+    );
+  for (const one of rows(goal, 'sources')) {
+    const type = String(one.entityId);
+    const of = labelOf(design, type);
+    const due = nameOf(design, one.earnedFieldId);
+    open(
+      `${label} needs a ${of} of the same customer, in the same currency, with a ${due.slice(1, -1)} in those days, and on no bill yet`,
+      `Which records those are is not followed. A ${of} without one of them is left out, and that is said.`,
+    );
+    if (amountOfYes(design, type))
+      open(
+        `the amount of each ${of} has to be the one that somebody said yes to`,
+        'What becomes of it when it changes afterwards was not pressed.',
+      );
+    const quantity = one.quantity as Json;
+    const price = one.price as Json;
+    const part =
+      // What stands there at all; to ask for it is not to read it.
+      Reflect.ownKeys(one)
+        .map(String)
+        .find((key) => !GATHERED.includes(key)) ??
+      (quantity.kind === 'field' ? undefined : 'quantity') ??
+      (price.kind === 'field' ? undefined : 'price');
+    if (part) {
+      open(
+        `${label} asks for more of a ${of} (“${part}”)`,
+        'What it needs for that was not pressed.',
+      );
+      continue;
+    }
+    // `priceOf`: one of them empty, and nothing is gathered at all.
+    for (const value of [quantity.fieldId, price.fieldId].map(String)) {
+      if (noBox(design, type, value) && !isWorked(design, value))
+        open(
+          `each ${of} needs a ${nameOf(design, value)}, or ${label} refuses them all`,
+          'A form leaves it out, and who else fills it in is not followed.',
+        );
+      else if (!isMust(design, value))
+        keeps(
+          `a ${of} without a ${nameOf(design, value)} stops ${label} for all of them`,
+          `Make ${nameOf(design, value)} a must on ${of}.`,
+        );
+    }
+    keeps(
+      `no ${of} may come to less than nothing`,
+      'What is given back is credited.',
+    );
+    for (const { from: id, to } of rows(one, 'copy').map(pairOf))
+      if (isMust(design, to) && !isMust(design, id))
+        open(
+          `${nameOf(design, id)} has to be filled in on each ${of}, because the line of the bill needs it`,
+          'It stands on another record, and was not pressed.',
+        );
+    const words = one.words as Json | undefined;
+    if (words && isMust(design, words.toFieldId))
+      keeps(
+        `each ${of} has to have words for the line of the bill`,
+        `Fill in what a ${of} is called.`,
+      );
+  }
+  const lines = (item.lines as Json | undefined)?.relationId;
+  return {
+    ...beside(needs, [], []),
+    // What it puts into them hangs on other records.
+    alsoMakes: lines ? [{ entityId: from(design, lines) }] : [],
+  };
+}
+
+/** What it gathered asks of the acts around it, and what its bill does. */
+function afterCollect(
+  design: unknown,
+  button: Json,
+): NonNullable<Statement['needs']>[number][] {
+  const paper = String(button.sourceEntityId);
+  const label = `“${String(button.label)}”`;
+  const issue = live(design, 'openItems').find(
+    ({ entityId }) => entityId === paper,
+  )?.issue as Json | undefined;
+  const about = (
+    actId: unknown,
+    refusal: string,
+    says: string,
+    cure: string,
+    want: Want = { kind: 'limit', values: [] },
+  ) => ({
+    actId: String(actId),
+    need: {
+      ...{ block: 'made record', says, cure, refusal, where: OWN, want },
+      otherwise: 'refuse',
+    } satisfies Need,
+  });
+  return [
+    // `suppliedLineRefusal`.
+    ...(issue
+      ? [
+          about(
+            issue.operationId,
+            SAID,
+            `what ${label} put on it has to be as it was then`,
+            `Press ${label} once more; it takes a line off or writes it again.`,
+          ),
+        ]
+      : []),
+    // `requireCollectedUnchanged`: on an issued bill it stays as it is.
+    ...rows(button.target, 'sources').flatMap((one) => {
+      const type = String(one.entityId);
+      const billable = ids(one.billableStateIds);
+      return live(design, 'operations').flatMap((op) => {
+        const effect = op.effect as Json;
+        const move = moveOf(design, op.operationId);
+        const leaves =
+          effect.kind === 'transitionStateEffect' &&
+          billable.includes(target(move?.fromState)) &&
+          !billable.includes(target(move?.toState));
+        return (['updateRecordEffect', 'archiveRecordEffect'].includes(
+          String(effect.kind),
+        ) &&
+          target(effect.entity) === type) ||
+          leaves
+          ? [
+              about(
+                op.operationId,
+                'DOCGEN_LINE_INVOICED',
+                `a ${labelOf(design, type)} on an issued ${labelOf(design, paper)} keeps what it was billed by`,
+                `Make the ${labelOf(design, paper)} void first, or credit it.`,
+              ),
+            ]
+          : [];
+      });
+    }),
+  ];
+}
+
 const MAKES: Nature = {
   ...{ money: true, stock: true, givesRight: true },
   changed: {
@@ -718,6 +940,9 @@ registerConfigBlock({
         ownLine(toRelationId map(from to)
           unit(toFieldId itemRelationId baseUnitFieldId)))
       target:takeBack(pressOperationId backOperationId)
+      target:collect(periodFromFieldId periodToFieldId
+        sources(entityId earnedFieldId billableStateIds quantity:field(fieldId)
+          price:field(fieldId) copy(from to) words(toFieldId)))
       target:moveLines(linesRelationId along(relationId byRelationId)
         sameIds)`,
     operations: 'operationId label lifecycle permission@ref',
@@ -731,6 +956,14 @@ registerConfigBlock({
       documentGenerations: `target:create(header(options(to))
         lines(map(options(to))) moreLines(map(options(to))))`,
     },
+    'how it finds what it gathers: that is said to be not known': {
+      documentGenerations: `target:collect(sources(counterpartyRelationId
+        currency(fieldId code)))`,
+    },
+    'what the line of the bill says; whether it has to is asked': {
+      documentGenerations: `target:collect(sources(words(ownFieldId
+        link(relationId nameFieldId codeFieldId))))`,
+    },
     'more that a new one takes over, where it is filled in': {
       documentGenerations: 'target:moveLines(copyIds)',
     },
@@ -740,6 +973,18 @@ registerConfigBlock({
     },
   },
   open: {
+    ...Object.fromEntries(
+      Object.entries({
+        'quantity:duration': 'engine: how long something took, as its number',
+        'price:linked': 'engine: a price that stands on another record',
+        'price:calculated': 'engine: a price that a formula or a table gives',
+        role: 'engine: which kind of income a gathered line is',
+        taxCode: 'engine: the tax that is set for a gathered line',
+      }).map(([key, why]) => [
+        `documentGenerations.target:collect.sources.${key}`,
+        why,
+      ]),
+    ),
     // Written by the compiler from what is read here.
     'documentGenerations.target:takeBack.made': 'what the compiler works out',
     'documentGenerations.target:moveLines.agreeIds':
@@ -749,7 +994,13 @@ registerConfigBlock({
     'documentGenerations.target:create.moreLines.unit':
       'engine: lines of a type of ours, counted in the unit of their ware',
   },
-  states: (): Statement => ({}),
+  states: (design): Statement => ({
+    needs: live(design, 'documentGenerations').flatMap((button) =>
+      (button.target as Json).kind === 'collect'
+        ? afterCollect(design, button)
+        : [],
+    ),
+  }),
 });
 
 // --------------------------------------------------------------- workflows
