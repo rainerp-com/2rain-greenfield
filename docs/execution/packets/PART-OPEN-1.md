@@ -12,7 +12,7 @@ Branch `packet/PART-OPEN-1` from main 19cfb859f3 (batches 293 to 295). Critical:
 
 **The yes is to six parts, by name, each with the acts it has today:** Books, Bank, Stock in the books, Fixed assets, Income and costs over time, Between own companies (`REVIEWED_PARTS`). A seventh, or an act or a list more in one of these, stays closed and is not offered, whatever is opened, until somebody read it for the real sign-in and named it there; a test fails until that is answered. The page and the staff worker hold this list; the database holds the kind alone, for its closed parts are stated in one function that every waiting batch states again.
 
-What the yes means: whoever may change the application there (today the owner alone) adds a ready part of ours, such as Books or Bank, to a page, and takes it off. It gives nobody a right and posts nothing: each button asks its own right, as before. A second person approves it, as every change. One single button of an engine (`engineAction`) stays closed; that is another question.
+What the yes means: whoever may change the application there (today the owner alone) adds a ready part of ours, such as Books or Bank, to a page, and takes it off. It gives nobody a right and posts nothing: each button asks its own right, as before. "Books" brings the pages of its journals and its statements too. A second person approves it, or the owner alone where nobody else can, as every change. One single button of an engine (`engineAction`) stays closed; that is another question.
 
 ## RULE ZERO
 No page and no kind is new. The form is the declarative one that Customize draws for every such kind, the press "Keep these buttons" is the one that stood there. No code names a part, a page or an engine.
@@ -30,6 +30,8 @@ No page and no kind is new. The form is the declarative one that Customize draws
 
 ## The read
 `claude/review-PART-OPEN-1-1` at 60563345d0: REVISE, one must, cured: the yes was to every part that is ever registered. Its five shoulds are in: a set is asked for what it says of itself; a part taken off whose words name what this person may not read answers as a type that is not there; `writes` that came from outside is dropped; the assistant gets no set; two tests more.
+
+`claude/review-PART-OPEN-1-2` at e5696c1ee4: ACCEPT, three shoulds. The unit test now asks also for what a part brings of another part, and for pages and statements; the question to the owner says that "Books" brings its pages, and that an owner approves alone where nobody else can. Left: the answer after drafting has no test of its own road (it reaches nobody today).
 
 **At the join:** a waiting batch still has `declareEnginePart` on the list "after its own review": take it out there. BATCH-301's seventh part goes into `PARTS_AFTER_OWN_REVIEW`.
 

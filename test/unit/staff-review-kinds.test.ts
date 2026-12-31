@@ -94,6 +94,22 @@ test('every part of an engine was reviewed for the real sign-in, act by act, or 
     REVIEWED_PARTS,
     'a new part, act or list of a part: does it post, pay, book, move stock, give access or reach the network? Read it for the real sign-in and name it in REVIEWED_PARTS, or put the part in PARTS_AFTER_OWN_REVIEW',
   );
+  // What a part brings beside its own acts and lists was read as well: buttons
+  // of another part, pages, statements.
+  const read = Object.values(REVIEWED_PARTS).flatMap(({ acts }) => acts);
+  for (const { partId, needs = [] } of known)
+    for (const act of needs)
+      assert.ok(
+        read.includes(act),
+        `${partId} brings ${act}, which nobody read`,
+      );
+  assert.deepEqual(
+    known
+      .filter(({ pages, statements }) => pages || statements)
+      .map(({ partId }) => partId),
+    ['northstar.ledger:part.books'],
+    'another part brings pages or statements: read them for the real sign-in',
+  );
   const open = (...parts: string[]) => {
     const members = parts.map((part) => ({
       kind: 'declareEnginePart',
