@@ -1,6 +1,6 @@
 # PROGRAMS-SIGNED-1: a company's own programs in the real sign-in, walked to the end, shut by one word
 
-Status: BUILDING
+Status: BUILDING (built and green; its independent read is asked for, and two parts join it: PROGRAMS-APPS-SIGNED-1, PROGRAMS-ROLE-1)
 CI tier: pull request
 Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Critical: rights, once only, who may start, answer and stop. One migration, `0499_programs_word.sql` (provisional).
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** No page, block, button or kind is new. The lists of what workflows ask and did, their buttons, and Customize are all there; this makes them work, and stay shut, behind the real sign-in.
@@ -52,3 +52,12 @@ Asked through `code_open('programs')`: clock, email and file starts (set, take, 
 3. The acts `sayYes`, `sayNo`, `stopRun`, `tryAgain`, `answerFailed`, `setClock`, `holdClock` on `STAFF_ACTS_OPENABLE` and `staff_act_opened`, each by its name.
 4. A part whose rows are a program's, placed on a page (`arrangeParts`, `placePart` in both lists), for these sources alone.
 5. Customize admits these kinds in a set (`openReviewKinds`).
+
+## Tests
+- `programs-signed` (new, 9 checks, real Chromium): drafted while shut and not to be sent; the owner signs on Decisions with a passkey after reading the program; a second owner signs, and the first may not sign alone any more; a record starts it, the yes is clicked, done once, also when the form is sent twice; a no; a person without the right is offered nothing and does nothing; stopped; a lost right, a signed Retry; a new version with a run open; shut again, each door also with the pages' and the worker's login by hand.
+- One check more in `workflow-clock`, `workflow-mail`, `workflow-file-starts`: with the real sign-in shut, with the word on they start once. `workflow-clock` has one for the words of the SDK. Unit: `staff-programs`.
+- **Looked at once, not kept:** the whole suites of clocks, files and proposals in a store with the real sign-in and the word on. All passed but what asks for the passkey there: going on after a failure, and the yes to a step that the workflow does itself.
+- The rooms are threads in these tests, for a PostgreSQL shard has no walls. `CODE_ROOM_REAL=1` takes the real keeper; run so once, as root, here.
+- **On GitHub, files mode** (run 53023105140, at 49289bc83e): 20 PostgreSQL files, 19 green: the older ones of workflows, standing yes, the door of apps, the sign-in, its decisions, rights and migrations. The 20th, `programs-signed`, pressed "Stop it" while the run was still at work and was told to look again; the test waits for the run now, and is green here at 10688c829a, with the real rooms too.
+- **Here:** both type checks, eslint and formatting of what changed, `regen-shared --check`, `check-expected-red.sh`, the architecture tests that need no Docker. Red before this and not of it: `merge-points-at` (the six tables of 0498 have no answer there).
+- **Controls** (`test/evidence/PROGRAMS-SIGNED-1.expected-red.json`), run red one by one: see the commit that says so. Three older ones moved to the live text (`code-flow-signed-in-rows-closed`, `workflow-yes-ships-closed`, `workflow-yes-closed-not-listed`), `wf3-created-binding-keys` too; `workflow-yes-only-the-installer-opens` went, for there is no row left that could open anything, and its test now tries to change the word itself.
