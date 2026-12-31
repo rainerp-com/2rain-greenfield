@@ -1,4 +1,4 @@
-// postgres-suite: postgres-891 (estimate 300 s)
+// postgres-suite: postgres-871 (estimate 240 s)
 /**
  * STANDING-YES-1, slice 3, on PostgreSQL: goods that come in, a slip and what it
  * takes out of stock, done by a company's own program under a standing yes. The
