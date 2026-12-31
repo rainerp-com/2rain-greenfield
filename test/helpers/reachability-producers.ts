@@ -175,7 +175,7 @@ export const reachabilityProducers = [
     'test/unit/button-lists.test.ts',
     'test/unit/row-rules.test.ts',
     'test/unit/batch-296-joined.test.ts',
-    'test/unit/numbers-part.test.ts',
+    'test/unit/hand-screens-parts.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
