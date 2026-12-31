@@ -277,8 +277,8 @@
       "name": "xp1-every-pair",
       "claim": "The lines of the books are joined by their keys, also while the database has no statistics. The mutant takes the setting away.",
       "file": "db/migrations/0449_home_readers.sql",
-      "original": " SET enable_nestloop TO 'off'\nAS $$\n#variable_conflict use_column\nDECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();\n",
-      "replacement": "AS $$\n#variable_conflict use_column\nDECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();\n",
+      "original": "home_currency text, booked_with text)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET enable_nestloop TO 'off'\n",
+      "replacement": "home_currency text, booked_with text)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n",
       "test": {
         "files": ["test/postgres/report-explain-books.test.ts"]
       },
