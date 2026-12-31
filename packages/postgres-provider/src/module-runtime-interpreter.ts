@@ -19643,12 +19643,12 @@ async function insertRecord(
   );
   await withinTaken();
   await amountKept();
-  if (linksJudged(mode)) {
+  if (linksJudged(mode))
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
+  if (linksJudged(mode))
     await requireTreePlace(client, { view, storage }, entity, input, {
       created: true,
     });
-  }
   await requireStays(
     client,
     storage,
@@ -21718,11 +21718,10 @@ async function setArchiveState(
   requireMutation(result.rowCount);
   await withinTaken();
   await amountKept();
-  if (!archive) {
+  if (!archive)
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
-    if (linksJudged(mode))
-      await requireTreePlace(client, { view, storage }, entity, input);
-  }
+  if (!archive && linksJudged(mode))
+    await requireTreePlace(client, { view, storage }, entity, input);
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */

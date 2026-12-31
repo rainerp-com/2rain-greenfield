@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "record-tree-loop-unchecked",
-      "claim": "A record never stands inside itself.",
+      "claim": "Contract 3: a record never stands inside itself.",
       "file": "packages/postgres-provider/src/record-tree-guard.ts",
       "original": "if (walk.met) return",
-      "replacement": "if (walk.met && false) return",
+      "replacement": "if (walk.met && walk.up < 0) return",
       "test": {
         "files": ["test/postgres/record-tree.test.ts"]
       },
@@ -15,7 +15,119 @@
         {
           "file": "test/postgres/record-tree.test.ts",
           "name": "a record never stands inside itself",
-          "expected": "succeeded"
+          "expected": "succeeded|did not match"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-two-places-unchecked",
+      "claim": "Contract 1: a record stands in one place of a tree at a time.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "if (filled.length > 1)",
+      "replacement": "if (filled.length > 99)",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a record never stands inside itself",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a new record stands in one place",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-depth-unchecked",
+      "claim": "Contract 5: no record stands deeper than the limit, counting what hangs under it.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "if (walk.up + 1 + walk.down > RECORD_TREE_LEVELS)",
+      "replacement": "if (walk.up + 1 + walk.down > 10 * RECORD_TREE_LEVELS)",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a tree goes twenty levels deep",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-other-company-walked",
+      "claim": "Rights 9: a walk never follows the records of another company, also under the same IDs.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "                   : ` AND ${companyOf(type)} = w.company`",
+      "replacement": "                   : ''",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "another company may use the same IDs",
+          "expected": "the records of another company were walked"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-switch-unchecked",
+      "claim": "Contract 8: records that do not fit a new tree refuse the switch, also when a move of the old release commits just before it.",
+      "file": "packages/postgres-provider/src/record-tree-swap.ts",
+      "original": "  if (!changed.length) return;",
+      "replacement": "  if (changed.length >= 0) return;",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a move of the old release that commits just before the switch is seen",
+          "expected": "did not match|never waited"
+        },
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "records from before the tree must fit it",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "record-tree-key-removed",
+      "claim": "Contract 4: of two who move two records into each other at once one is refused in words, and no loop is stored.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "`SELECT pg_advisory_xact_lock${",
+      "replacement": "`SELECT pg_try_advisory_xact_lock${",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "of two who move at once, one waits",
+          "expected": "strictly deep-equal|one of them moved"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-started-link-unchecked",
+      "claim": "Contract 3: a link that starts by itself is asked as a chosen one.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await requireTreePlace(client, scope, entity, input, {\n      written: started,\n    });",
+      "replacement": "    await Promise.resolve(started);",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "a link that starts by itself is asked too",
+          "expected": "no loop is stored"
         }
       ]
     }

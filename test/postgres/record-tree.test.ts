@@ -186,6 +186,20 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
           await w.move('nook', line[1]!, 'in_nook', top);
         });
 
+        await t.test('another company may use the same IDs', async () => {
+          const a = await w.add('nook', 'C1');
+          const b = await w.add('nook', 'C2');
+          await w.move('nook', a, 'in_nook', b);
+          // There the same two stand the other way round.
+          await w.elsewhere([a, b], [b, a]);
+          const c = await w.add('nook', 'C3');
+          assert.equal(
+            await refusalOf(w.put('nook', c, 'in_nook', a)),
+            'succeeded',
+            'the records of another company were walked',
+          );
+        });
+
         await t.test('a record brought back closes no loop', async () => {
           const a = await w.add('nook', 'R1');
           const b = await w.add('nook', 'R2', { in_nook: a });

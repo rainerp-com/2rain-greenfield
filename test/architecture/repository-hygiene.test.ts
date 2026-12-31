@@ -258,6 +258,7 @@ const suiteDefinitions = [
       'test/unit/declare-ready-before-customize.test.ts',
       'test/unit/declare-record-codes-customize.test.ts',
       'test/unit/declare-record-copy-customize.test.ts',
+      'test/unit/declare-record-tree-customize.test.ts',
       'test/unit/declare-result-mark-customize.test.ts',
       'test/unit/declare-row-rule-customize.test.ts',
       'test/unit/declare-stock-costs-customize.test.ts',
