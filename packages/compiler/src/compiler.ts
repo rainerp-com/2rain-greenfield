@@ -185,6 +185,7 @@ import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
+import { outsideFormProblem } from '../../canonical-model/src/outside-form.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { menuCountProblem } from '../../canonical-model/src/menu-count.js';
@@ -1147,7 +1148,9 @@ function compileApplicationInternal(
     );
   // OUTSIDE-1: the same check Customize apply calls.
   const outsideView = outsideViewProblem(packageRevision);
-  const outside = outsideView ?? outsidePageProblem(packageRevision);
+  const outsideForm = outsideView ? null : outsideFormProblem(packageRevision);
+  const outside =
+    outsideView ?? outsideForm ?? outsidePageProblem(packageRevision);
   if (outside)
     return failure(
       [
@@ -1155,7 +1158,11 @@ function compileApplicationInternal(
           ...compilerDiagnostic(
             'COMPILER_TYPE_INVALID',
             'typeCheck',
-            outsideView ? '$.outsideViews' : '$.outsidePages',
+            outsideView
+              ? '$.outsideViews'
+              : outsideForm
+                ? '$.outsideForms'
+                : '$.outsidePages',
             outside.subject,
           ),
           rule: outside.rule,

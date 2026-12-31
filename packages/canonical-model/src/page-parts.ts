@@ -30,6 +30,11 @@ export const PAGE_PART_READERS = Object.freeze({
   /** Stored only: see its schema. */
   late: ['staff'],
   records: OUTSIDE,
+  // OUTSIDE-1-C6: of a form of “Ask outside”. Who is signed in as a customer
+  // asks by pages of their own one day, so these stand before everyone alone.
+  form: ['everyone'],
+  dates: ['everyone'],
+  basket: ['everyone'],
 } as const satisfies Record<string, readonly PageReader[]>);
 export type PagePartKind = keyof typeof PAGE_PART_READERS;
 
@@ -78,6 +83,12 @@ export const pagePartSchemas = (id: z.ZodType<string>) => ({
     viewId: id,
     as: z.enum(RECORD_LAYOUTS),
   }),
+  /** A form of “Ask outside”, whole. */
+  form: z.strictObject({ kind: z.literal('form'), formId: id }),
+  /** Its two dates alone, so that they are chosen where things are looked at. */
+  dates: z.strictObject({ kind: z.literal('dates'), formId: id }),
+  /** Its lines that were kept and not sent yet. */
+  basket: z.strictObject({ kind: z.literal('basket'), formId: id }),
 });
 
 /** What may stand on a page of our own people. */
@@ -96,8 +107,15 @@ export const staffPartSchema = (id: z.ZodType<string>) => {
 };
 /** What may stand on a page for people outside the company. */
 export const outsidePartSchema = (id: z.ZodType<string>) => {
-  const { words, page, records } = pagePartSchemas(id);
-  return z.discriminatedUnion('kind', [words, records, page]);
+  const { words, page, records, form, dates, basket } = pagePartSchemas(id);
+  return z.discriminatedUnion('kind', [
+    words,
+    records,
+    page,
+    form,
+    dates,
+    basket,
+  ]);
 };
 export type StaffPagePart = z.infer<ReturnType<typeof staffPartSchema>>;
 export type OutsidePagePart = z.infer<ReturnType<typeof outsidePartSchema>>;
@@ -113,6 +131,8 @@ export function pagePartKey(one: ListedPagePart): string {
   if (one.kind === 'page') return `page ${one.pageId}`;
   if (one.kind === 'known') return `known ${one.source} as ${one.show}`;
   if (one.kind === 'records') return `${one.as} ${one.viewId}`;
+  if (one.kind === 'form' || one.kind === 'dates' || one.kind === 'basket')
+    return `${one.kind} ${one.formId}`;
   return [
     one.kind,
     one.surface,

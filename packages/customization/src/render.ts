@@ -316,6 +316,7 @@ import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
+import { outsideFormSentences } from './outside-form-words.js';
 import { outsidePageSentences } from './outside-page-words.js';
 import { outsideViewSentences } from './outside-view-words.js';
 import { menuCountSentences } from './menu-count-words.js';
@@ -1289,6 +1290,7 @@ export function renderReleaseDiff(input: {
   lines.push(...firstPageSentences(from, to));
   // OUTSIDE-1: what people outside the company may be shown.
   lines.push(...outsideViewSentences(from, to));
+  lines.push(...outsideFormSentences(from, to));
   lines.push(...outsidePageSentences(from, to));
   // MENU-COUNT-1: which entries of the menu say how many there are.
   lines.push(...menuCountSentences(from, to));

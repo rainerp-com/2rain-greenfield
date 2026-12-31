@@ -21,6 +21,7 @@ import { readyBeforeKind } from './declare-ready-before.js';
 import { matchingKind } from './declare-matching.js';
 import { rowRuleKind } from './declare-row-rule.js';
 import { farDatesKind } from './declare-far-dates.js';
+import { outsideFormKind } from './declare-outside-form.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
 import { companyLookKind } from './declare-company-look.js';
@@ -78,6 +79,7 @@ export { enginePartKind } from './declare-engine-part.js';
 export { readyBeforeKind } from './declare-ready-before.js';
 export { matchingKind } from './declare-matching.js';
 export { farDatesKind } from './declare-far-dates.js';
+export { outsideFormKind } from './declare-outside-form.js';
 export { outsidePageKind } from './declare-outside-page.js';
 export { outsideViewKind } from './declare-outside-view.js';
 export { companyLookKind } from './declare-company-look.js';
@@ -184,6 +186,7 @@ export const CHANGE_KINDS = Object.freeze([
   newBesideKind,
   outsideViewKind,
   outsidePageKind,
+  outsideFormKind,
   oddRuleKind,
   enginePartKind,
   readyBeforeKind,

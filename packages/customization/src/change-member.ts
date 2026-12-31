@@ -191,6 +191,7 @@ const KIND_EFFECTS: Readonly<
   // It opens nothing, but says what a customer may one day see.
   declareOutsideView: PRICE,
   declareOutsidePage: PRICE,
+  declareOutsideForm: PRICE,
   // MENU-COUNT-1: a number each person may read already.
   declareMenuCount: NONE,
   // SCREENS-UPGRADE-1: colours and spacing; no record, right or figure.
@@ -324,6 +325,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareFirstPage: 'Makes a page of your own',
   declareOutsideView: 'Says what outsiders may see of a record type',
   declareOutsidePage: 'Makes a page for people outside the company',
+  declareOutsideForm: 'Says what outsiders may ask for and send',
   declareMenuCount: 'Sets the number beside an entry of the menu',
   declareCompanyLook: 'Changes how the application looks',
   declareStepDeadline: 'Says by when a stage must be done',

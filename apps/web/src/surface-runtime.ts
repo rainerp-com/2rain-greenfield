@@ -289,6 +289,7 @@ import {
   type BoundOutsideLinks,
   type BoundOutsideView,
 } from '../../../packages/canonical-model/src/outside-binding.js';
+import { boundOutsideForms } from '../../../packages/canonical-model/src/outside-form.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
   formerCostsShown,
@@ -305,6 +306,7 @@ import {
   type OutsideDoorPress,
   type OutsideDoorsGateway,
 } from './outside-door.js';
+import { outsideFormPreview } from './outside-form-parts.js';
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
@@ -22086,12 +22088,20 @@ export async function renderOutsidePreview(
   const views = boundOutsideViews(payload);
   const pages = outsidePagesOf(payload);
   const alone = views.find(({ viewId }) => viewId === asked);
+  // OUTSIDE-1-C6: a form stands alone too, before a page shows it.
+  const forms = boundOutsideForms(payload);
+  const form = forms.find(({ formId }) => formId === asked);
   const page =
     pages.find(({ pageId }) => pageId === asked) ??
     (alone && {
       title: alone.title,
       audience: alone.audience.kind,
       parts: [{ kind: 'records', viewId: alone.viewId, as: 'cards' } as const],
+    }) ??
+    (form && {
+      title: form.title,
+      audience: 'everyone' as const,
+      parts: [{ kind: 'form', formId: form.formId } as const],
     });
   const { outsideRecords, queryGateway } = gateways;
   const companies = await openAccountsCompanies(view, queryGateway);
@@ -22471,6 +22481,11 @@ export async function renderOutsidePreview(
       const to = pages.find(({ pageId }) => pageId === part.pageId);
       if (to)
         shown.push({ kind: 'page', title: to.title, href: href(to.pageId) });
+      continue;
+    }
+    if ('formId' in part) {
+      const one = forms.find(({ formId }) => formId === part.formId);
+      if (one) shown.push(outsideFormPreview(one, part.kind));
       continue;
     }
     const one = views.find(({ viewId }) => viewId === part.viewId);

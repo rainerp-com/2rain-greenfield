@@ -9,6 +9,11 @@ import type {
 export type { OutsideLinked } from '../../../packages/postgres-provider/src/outside-records-read.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
 import type { OutsideDoorWords } from './outside-door.js';
+import {
+  drawOutsideForm,
+  OUTSIDE_FORM_STYLES,
+  type OutsideFormShown,
+} from './outside-form-parts.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 
@@ -81,6 +86,7 @@ export type OutsideShown =
       /** For staff who look at the preview: which lines do not go out. */
       readonly note?: string;
     }
+  | OutsideFormShown
   | { readonly kind: 'page'; readonly title: string; readonly href: string };
 
 export interface OutsidePreview {
@@ -162,7 +168,7 @@ export const OUTSIDE_STYLESHEET_HREF = registerStaticAsset(
   'outside-page',
   'css',
   'text/css; charset=utf-8',
-  Buffer.from(DESIGN_TOKENS + STYLES, 'utf8'),
+  Buffer.from(DESIGN_TOKENS + STYLES + OUTSIDE_FORM_STYLES, 'utf8'),
   true,
 );
 
@@ -312,7 +318,7 @@ export function outsideDocument(
     return `<h1>${text}</h1>`;
   };
   const drawn = parts
-    .map((part) => {
+    .map((part, at) => {
       switch (part.kind) {
         case 'words':
           return `<section class="outside-words" data-outside-part="words">${words(part.text, heading)}</section>`;
@@ -324,6 +330,10 @@ export function outsideDocument(
           return record(part);
         case 'lines':
           return lines(part);
+        case 'form':
+        case 'dates':
+        case 'basket':
+          return drawOutsideForm(h, part, at);
       }
     })
     .join('');

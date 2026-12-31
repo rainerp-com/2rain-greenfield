@@ -175,6 +175,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOrderedCost',
   'declareOutsideView',
   'declareOutsidePage',
+  // OUTSIDE-1-C6: what a stranger may fill in and send.
+  'declareOutsideForm',
   'declareMadePlan',
   'declareExpectedNeed',
   'declareCostPlan',
