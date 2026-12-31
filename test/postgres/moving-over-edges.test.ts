@@ -137,33 +137,37 @@ test('balances of ordinary old books', { timeout: 900_000 }, async (t) =>
             SELECT tenant_id,environment_id,company_id,$3,$2,entry_id,line_number,500000,gen_random_uuid() FROM x`,
         [COMPANY, line, set],
       );
-      const free = await w.back(JOURNAL, first);
-      assert.match(
-        free.text,
-        /A bank statement was matched with these balances: account 1010, a line of 2026-01-05 on no reconciliation yet\. Undo that match first\./u,
-        free.text,
-      );
-      await setClosedThroughAsOwner(
-        w.pool,
-        `WITH ${of},
+      try {
+        const free = await w.back(JOURNAL, first);
+        assert.match(
+          free.text,
+          /A bank statement was matched with these balances: account 1010, a line of 2026-01-05 on no reconciliation yet\. Undo that match first\./u,
+          free.text,
+        );
+        await setClosedThroughAsOwner(
+          w.pool,
+          `WITH ${of},
             r AS (INSERT INTO platform.bank_reconciliations SELECT tenant_id,environment_id,company_id,gen_random_uuid(),account_id,'CAD','2026-01-01','2026-01-31',0,500000,repeat('a',64),'completed',1,now()
               FROM x RETURNING *)
           INSERT INTO platform.bank_statement_lines (tenant_id,environment_id,company_id,reconciliation_id,line_number,statement_date,amount,description,line_id,held)
             SELECT tenant_id,environment_id,company_id,reconciliation_id,1,'2026-01-05',500000,'Came with it',$2,true FROM r`,
-        [COMPANY, line],
-      );
-      const held = await w.back(JOURNAL, first);
-      assert.match(
-        held.text,
-        /A bank statement was matched with these balances: account 1010, through 2026-01-31, which is finished\. Undo that match first\./u,
-        held.text,
-      );
-      await setClosedThroughAsOwner(
-        w.pool,
-        'UPDATE platform.bank_reconciliation_matches SET live=false,unmatch_invocation_id=gen_random_uuid() WHERE company_id=$1',
-        [COMPANY],
-      );
-      await w.back(JOURNAL, first);
+          [COMPANY, line],
+        );
+        const held = await w.back(JOURNAL, first);
+        assert.match(
+          held.text,
+          /A bank statement was matched with these balances: account 1010, through 2026-01-31, which is finished\. Undo that match first\./u,
+          held.text,
+        );
+      } finally {
+        // Also where it is told wrongly: what comes after begins without them.
+        await setClosedThroughAsOwner(
+          w.pool,
+          'UPDATE platform.bank_reconciliation_matches SET live=false,unmatch_invocation_id=gen_random_uuid() WHERE company_id=$1',
+          [COMPANY],
+        );
+        await w.back(JOURNAL, first);
+      }
       assert.deepEqual(await w.net(), {});
       const twice = [
         HEAD,
