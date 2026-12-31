@@ -1,4 +1,4 @@
-// postgres-suite: postgres-880 (estimate 80 s)
+// postgres-suite: postgres-881 (estimate 90 s)
 /**
  * OUTSIDE-1-A7 on PostgreSQL: a company's own workflow proposes the action that
  * waits for an amount, and a person says yes. Nothing goes through unpaid by
