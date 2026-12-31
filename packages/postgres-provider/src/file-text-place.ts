@@ -125,24 +125,23 @@ async function missedWords(
   if (!rows.length) return [];
   const own = ownOnly(at);
   const theirs = new Map<string, ReadonlySet<string>>();
-  try {
-    for (const type of new Set(rows.map((row) => row.entity_id)))
-      if (own.has(type))
-        theirs.set(
-          type,
-          await seen(type, [
-            ...new Set(
-              rows
-                .filter((row) => row.entity_id === type)
-                .slice(0, MISSED_OF_OWN)
-                .map((row) => row.record_id),
-            ),
-          ]),
-        );
-  } catch {
-    // What was found is told all the same.
-    return ['Whether every file was searched could not be read just now.'];
-  }
+  for (const type of new Set(rows.map((row) => row.entity_id)))
+    if (own.has(type))
+      theirs.set(
+        type,
+        await seen(type, [
+          ...new Set(
+            rows
+              .filter((row) => row.entity_id === type)
+              .slice(0, MISSED_OF_OWN)
+              .map((row) => row.record_id),
+          ),
+        ]).catch(
+          // Its list could not be read, which the search says itself. That there
+          // was something to ask of it is not said: it may be of others.
+          () => new Set<string>(),
+        ),
+      );
   const files = { waiting: 0, noProgram: 0, unread: 0 };
   let told = false;
   for (const row of rows)
@@ -192,14 +191,15 @@ async function filesWith(
     trustedContextForRequestRuntimeView(at.view),
     async (client) => {
       const { rows: first } = await find(client, entityIds, TOLD + 1);
-      missed?.(
-        (
-          await client.query<Missed>(
-            'SELECT * FROM platform.file_missed($1,$2)',
-            [at.company, entityIds],
-          )
-        ).rows,
-      );
+      if (missed)
+        missed(
+          (
+            await client.query<Missed>(
+              'SELECT * FROM platform.file_missed($1,$2)',
+              [at.company, entityIds],
+            )
+          ).rows,
+        );
       return first;
     },
   );

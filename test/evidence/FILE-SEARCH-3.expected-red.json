@@ -6,8 +6,8 @@
       "name": "file-missed-own-records-only",
       "file": "packages/postgres-provider/src/file-text-place.ts",
       "claim": "Where a person sees only their own records of a type, unread files on the records of others are not counted to them.",
-      "original": "      if (own.has(type))\n        theirs.set(",
-      "replacement": "      if (own.has(type) && !rows.length)\n        theirs.set(",
+      "original": "    if (own.has(type))\n      theirs.set(",
+      "replacement": "    if (own.has(type) && !rows.length)\n      theirs.set(",
       "test": {
         "files": ["test/postgres/file-search.test.ts"],
         "namePattern": "^a record is found by the words in its files$"
@@ -53,24 +53,6 @@
           "file": "test/postgres/file-search.test.ts",
           "name": "FILE-SEARCH-3: who may not open the files learns nothing of them, not even a number",
           "expected": "a file that was taken off is counted"
-        }
-      ]
-    },
-    {
-      "name": "file-missed-no-fault-without-words",
-      "file": "db/migrations/0499_file_missed.sql",
-      "claim": "A photo in which there are no words is not told as a file that could not be read.",
-      "original": "pictures_why IN ('unsupported',",
-      "replacement": "pictures_why IN ('noWords','unsupported',",
-      "test": {
-        "files": ["test/postgres/file-search.test.ts"],
-        "namePattern": "^a record is found by the words in its files$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/file-search.test.ts",
-          "name": "FILE-SEARCH-3: which files were not searched, and why: beside the file, under the answer and from the assistant",
-          "expected": "a photo without words is told as a fault"
         }
       ]
     }

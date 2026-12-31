@@ -92,6 +92,13 @@ test(
   { timeout: 900_000 },
   async (t) => {
     const release = keyedRoleReadsRelease(
+      // FILE-SEARCH-3: a type whose records every company shares.
+      {
+        kind: 'addRecordType',
+        label: 'Handbooks',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
       ownJobs,
       readyList(FIND_SOURCE) as never,
     );
@@ -962,9 +969,16 @@ test(
       await t.test(
         'FILE-SEARCH-3: on a shared record the right to open in one company alone is none',
         async () => {
+          const handbook = randomUUID();
+          const made = await w.invokeAs(w.ana, 'custom_handbooks_create', {
+            recordId: handbook,
+            values: { [`${NS}:field.custom_handbooks_name`]: 'Yard rules' },
+            relations: {},
+          });
+          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
           const shared = {
-            surfaceId: `${NS}:surface.party_detail`,
-            recordId: w.ben.worker,
+            surfaceId: `${NS}:surface.custom_handbooks_detail`,
+            recordId: handbook,
             companyId: null,
           } as DocumentTarget;
           await add(shared, 'shared.pdf', manual('Badge SHXJ-71'));
@@ -995,7 +1009,8 @@ test(
             'a file on a shared record is counted',
           );
           assert.deepEqual(
-            (await beside(w.ben.actor, 'party', w.ben.worker, null)).notes,
+            (await beside(w.ben.actor, 'custom_handbooks', handbook, null))
+              .notes,
             {},
           );
           await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
