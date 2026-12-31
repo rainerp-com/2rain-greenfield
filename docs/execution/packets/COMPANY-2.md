@@ -67,7 +67,7 @@ RUN in the cloud machine (Node 22.24, not the pinned 22.22.2; PostgreSQL 16 thro
 ## Filed
 
 - After a switch every company's stock row is moved, about 15 ms each in the read's run, and stock cannot be posted until it ends: `provision_inventory_scope` looks through all time zones for each row, though only the root has to move.
-- Copying the *main* company is refused and makes nothing (RUN): "Default entity" must go along and there can be one only. The person reads "module uniqueness contract rejected the value", which is no plain sentence. Older than this work. And `business_calendar_put` lets a change through that brings a day back; nobody can call it today, part 3 cures it.
+- Copying the *main* company is refused and makes nothing (RUN): "Default entity" must go along and there can be one only. The person reads "module uniqueness contract rejected the value", which is no plain sentence. Older than this work. And `business_calendar_put` lets a change through that brings a day back; since 0479 an owner reaches it by the button that sets the time zone, once the installer opened that; part 3 cures it.
 
 **Test it yourself:** start the application, make a second company under Contacts, Companies, choose it at the left, and take goods in under Inventory.
 
