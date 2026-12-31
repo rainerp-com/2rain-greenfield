@@ -296,6 +296,11 @@
           "file": "test/postgres/record-tree-rows.test.ts",
           "name": "who sees only their own is told of that alone",
           "expected": "time under a hidden job was added up"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a report over the source keeps to it as well",
+          "expected": "a report told time beside the tree"
         }
       ]
     },
