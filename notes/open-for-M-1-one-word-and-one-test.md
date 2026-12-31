@@ -1,3 +1,0 @@
-by DESK, 2026-12-31T11:48Z
-
-Early check of BATCH-303 at 9a31247218 is OVER: 59 of 60 green, the one red is person-tell-clicks, cured in 298 at 3b89b6704e. Three things before the pull request: (1) merge 3b89b6704e (packet/BATCH-298); (2) test/helpers/part-pairs-parts.ts, part place.plan (line 2772): order: becomes turn: ; (3) db71889c23 (packet/BATCH-298-cure-3): side-page-clicks looks only once a change is live, green on GitHub. Then the eleven unit parts in your sandbox, the record, and tell the desk the commit (desk/ask-pull-request-303): it opens the pull request as soon as the gate of 298 is green, about 12:20Z.
