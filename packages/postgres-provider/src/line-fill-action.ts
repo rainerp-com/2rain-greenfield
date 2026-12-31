@@ -26,7 +26,6 @@ import {
   RecordFollowsRefusal,
   RecordFollowsReview,
 } from '../../runtime/src/record-follows.js';
-import { linesWords } from '../../runtime/src/record-with-lines.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -448,14 +447,13 @@ export function fillLinesEngine(options: {
     const told: string[] = [];
     for (const rule of rules) {
       const { empty } = musts.find(({ id }) => id === rule.fieldId)!;
-      /** The lines by why they would stay empty, as they come. */
-      const lines = new Map<string, number[]>();
+      /** The rows by why it would stay empty; they stand in no order. */
+      const lines = new Map<string, LineFillPreview['rows'][number][]>();
       let unknown = false;
-      for (const [at, row] of rows.entries()) {
+      for (const row of rows) {
         const why = empty(row) ? await whyNot(rule, row) : null;
         if (why === undefined) unknown = true;
-        else if (why !== null)
-          lines.set(why, [...(lines.get(why) ?? []), at + 1]);
+        else if (why !== null) lines.set(why, [...(lines.get(why) ?? []), row]);
       }
       if (unknown)
         told.push(
@@ -464,8 +462,8 @@ export function fillLinesEngine(options: {
       // Which record to fill it in on, as far as this person may open it.
       const over = rule.places?.[0]?.relationId ?? rule.relationId ?? '';
       const target = relations.find(({ relationId }) => relationId === over);
-      for (const [why, at] of lines) {
-        const ids = at.flatMap((line) => rows[line - 1]!.relations[over] ?? []);
+      for (const [why, empties] of lines) {
+        const ids = empties.flatMap(({ relations: to }) => to[over] ?? []);
         const labels =
           target && ids.length
             ? [
@@ -481,11 +479,11 @@ export function fillLinesEngine(options: {
                     ).values(),
                   ].map(({ label }) => `“${label}”`),
                 ),
-              ]
+              ].sort()
             : [];
         const more = labels.length - 5;
         said.push(
-          `${name(rule.fieldId)} has to be filled in, and line ${linesWords(at)} would have none. ${why.replace(/\.$/u, '')}${labels.length ? `: ${labels.slice(0, 5).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}` : ''}.`,
+          `${name(rule.fieldId)} has to be filled in on every line, and ${String(empties.length)} of ${String(rows.length)} would have none. ${why.replace(/\.$/u, '')}${labels.length ? `: ${labels.slice(0, 5).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}` : ''}.`,
         );
       }
     }

@@ -100,7 +100,7 @@ const named = (n: string, name: string, fields: readonly Row[] = []) => ({
   ...type(`${n.replaceAll('_', ' ')} ${name}`, fields),
 });
 /** The price of a new `made` starts as that of the oil it names. */
-const priced = (n: string, made: string, more: Row = {}) =>
+export const priced = (n: string, made: string, more: Row = {}) =>
   starts(
     `${n}_${made}`,
     field(`${n}_${made}_price`),
@@ -168,7 +168,7 @@ const standsMakeJobs = (n: string, oil: boolean, stand: boolean) => [
 ];
 
 /** Lamps are made after a recipe, whose drops become the lines of the lamp. */
-const filled = (
+export const filled = (
   word: string,
   way: string,
   price: (n: string, right: boolean) => readonly unknown[],
@@ -398,6 +398,26 @@ export const ALONE = {
       along: [field(`${n}_job_name`), relation(`${n}_job_oil`)],
     },
   ]),
-  /** The bare create, as a workflow, a file, the assistant or an app sends it. */
-  sent: pair('what a workflow or a file sends', 'pike', ['oil', 'job'], jobs),
+  file: pair(
+    'a file with a row for each',
+    'loon',
+    ['oil', 'job'],
+    (n, right) => [
+      ...jobs(n, right),
+      { kind: 'declareFileImport', entity: entity(`${n}_job`), take: true },
+    ],
+  ),
+  /** Its workflow makes a job of each new oil (`jobOfEachOil`). */
+  workflow: pair('a workflow', 'pike', ['oil', 'job'], jobs),
 } as const satisfies Readonly<Record<string, AlonePair>>;
+
+/** What the workflow of that company is, but for its code. */
+export const jobOfEachOil = (n: string) => ({
+  schemaVersion: 'v6',
+  workflowId: `${n.replaceAll('_', '-')}-job-of-each-oil`,
+  trigger: {
+    ...{ kind: 'recordCreated', triggerVersion: 'v1' },
+    recordTypeId: entity(`${n}_oil`),
+  },
+  grants: { queries: [], operations: [operation(`${n}_job_create`)] },
+});

@@ -10,16 +10,41 @@ import test, { type TestContext } from 'node:test';
 
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { COMPANY } from '../agent/agent-world.js';
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import {
+  provisionLocalDemoAuthorization,
+  rolePool,
+  trustedContext,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
+import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
+import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
+import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { placeButtons } from '../helpers/as-saved.js';
 import { hireRelease } from '../helpers/company-rule-fixture.js';
-import { ALONE, type Alone } from '../helpers/config-alone.js';
+import { ALONE, jobOfEachOil, type Alone } from '../helpers/config-alone.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import {
   designOf,
   entity,
   field,
   id,
   operation,
+  permission,
+  relation,
 } from '../helpers/config-made-up.js';
 import { presses } from '../helpers/config-press.js';
 import { pressWay, sayWay } from '../helpers/config-ways.js';
@@ -34,7 +59,7 @@ type Name = keyof typeof ALONE;
 const GROUPS: readonly (readonly Name[])[] = [
   ['fillNumber', 'fillTable', 'fillLink'],
   ['button', 'buttonTable', 'buttonFound', 'buttonLinked', 'buttonEachLine'],
-  ['buttonLines', 'step', 'opens', 'copy', 'sent'],
+  ['buttonLines', 'step', 'opens', 'copy', 'file'],
 ];
 const { PART = '0', OF = '1' } = process.env;
 for (const [at, names] of GROUPS.entries()) {
@@ -233,37 +258,31 @@ async function run(t: TestContext, at: number, names: readonly Name[]) {
       const opened = (n: string, wish: string) =>
         driver
           .owner()(async (view) => {
-            const { operationGateway: gateway, operationMediation: asks } =
+            const { operationGateway, operationMediation: asks } =
               world.runtime;
-            const issue = () =>
-              asks.issueInvocation(view, 'UI', COMPANY, {
-                entityId: entity(`${n}_job`),
-                moves: [],
-              });
-            const agree = operation(`${n}_wish_action_agree`);
-            const { input, grant, review } = await gateway.prepareMoveReview(
-              view,
-              issue(),
-              agree,
-              wish,
-              COMPANY,
-            );
-            if (!input) return `review: ${JSON.stringify(review)}`;
-            const { outcome } = await gateway.invoke(
+            const operationId = operation(`${n}_wish_action_agree`);
+            const input = { recordId: wish, expectedRevision: 1 };
+            const { outcome } = await operationGateway.invoke(
               view,
               {
                 schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId: agree,
-                ...{ input, idempotencyKey: randomUUID() },
-                confirmationGrant: grant ?? null,
+                ...{ operationId, input, idempotencyKey: randomUUID() },
+                confirmationGrant: asks.issueConfirmationGrant(
+                  view,
+                  operationId,
+                  input,
+                ),
               },
-              issue(),
+              asks.issueInvocation(view, 'UI', COMPANY, {
+                entityId: entity(`${n}_job`),
+                moves: [],
+              }),
             );
             return String(outcome);
           })
           .catch(
             (error: unknown) =>
-              `${String((error as { code?: string }).code)}: ${(error as Error).message} ${JSON.stringify(error)} ${JSON.stringify((error as { cause?: object }).cause)}`,
+              `${String((error as { code?: string }).code)}: ${(error as Error).message} ${JSON.stringify(error)}`,
           );
       const press = (n: string, on: string, made: string, record: string) =>
         does.press(`${n}_${on}`, `${n}_${on}_${n}_${made}_generate`, record);
@@ -404,55 +423,58 @@ async function run(t: TestContext, at: number, names: readonly Name[]) {
           );
         }
       });
-      await part('sent', async () => {
+      await part('file', async () => {
         for (const [n, price, typed, expect] of [
-          ['pike_a', '2', '', /"refused":\[\]|succeeded|check/u],
-          ['pike_b', undefined, '', /Nothing in “Price of/u],
-          ['pike_b', undefined, '4', /check/u],
+          ['loon_a', '2', '', /"refused":\[\]|succeeded|check/u],
+          ['loon_b', undefined, '', /Nothing in “Price of/u],
+          ['loon_b', undefined, '4', /check/u],
         ] as const) {
           const { recordId } = await does.make(`${n}_oil`, {
             name: `Oil ${n} ${typed}`,
             ...own(price),
           });
           void recordId;
-          const said = await driver.owner()(async (view) => {
-            const target = {
-              company: COMPANY,
-              entityId: entity(`${n}_job`),
-              entityLabel: 'Job',
-              listQueryId: id(`query.custom_${n}_job_list`),
-              fields: [
-                {
-                  fieldId: field(`${n}_job_name`),
-                  label: 'Name',
-                  kind: 'textFieldType',
-                },
-                {
-                  fieldId: field(`${n}_job_price`),
-                  label: 'Price',
-                  kind: 'exactDecimalFieldType',
-                },
-                {
-                  fieldId: id(`relation.custom_${n}_job_oil`),
-                  label: 'Oil',
-                  kind: 'link',
-                },
-              ],
-            } as never;
-            return JSON.stringify(
-              await world.runtime.fileImport.check(view, target, {
-                bytes: Buffer.from(
-                  `Name,Price,Oil\nA job,${typed},Oil ${n} ${typed}\n`,
-                ),
-                name: 'jobs.csv',
-                choices: [
-                  field(`${n}_job_name`),
-                  field(`${n}_job_price`),
-                  id(`relation.custom_${n}_job_oil`),
+          const said = await world.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            async (view) => {
+              const target = {
+                company: COMPANY,
+                entityId: entity(`${n}_job`),
+                entityLabel: 'Job',
+                listQueryId: id(`query.custom_${n}_job_list`),
+                fields: [
+                  {
+                    fieldId: field(`${n}_job_name`),
+                    label: 'Name',
+                    kind: 'textFieldType',
+                  },
+                  {
+                    fieldId: field(`${n}_job_price`),
+                    label: 'Price',
+                    kind: 'exactDecimalFieldType',
+                  },
+                  {
+                    fieldId: id(`relation.custom_${n}_job_oil`),
+                    label: 'Oil',
+                    kind: 'link',
+                  },
                 ],
-              }),
-            );
-          });
+              } as never;
+              return JSON.stringify(
+                await world.runtime.fileImport.check(view, target, {
+                  bytes: Buffer.from(
+                    `Name,Price,Oil\nA job,${typed},Oil ${n} ${typed}\n`,
+                  ),
+                  name: 'jobs.csv',
+                  choices: [
+                    field(`${n}_job_name`),
+                    field(`${n}_job_price`),
+                    id(`relation.custom_${n}_job_oil`),
+                  ],
+                }),
+              );
+            },
+          );
           t.diagnostic(said.slice(0, 1500));
           say(`${n}, a file with “${typed}”`, said, expect);
         }
@@ -461,3 +483,197 @@ async function run(t: TestContext, at: number, names: readonly Name[]) {
   );
   assert.deepEqual(no, []);
 }
+
+/** The shipped worker makes the job, with nobody there: the run of the oil that
+ * has a price is done, and the other one ends with nothing made. */
+if (3 % Number(OF) === Number(PART))
+  test('workflow', { timeout: 600_000 }, async (t) => {
+    const { right, wrong } = ALONE.workflow;
+    const design = designOf([right, wrong].flatMap((one) => one.patches()));
+    await withEphemeralPostgres(
+      'config-alone-flow',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://postgres@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const at = {
+          compiledApplication: hireRelease(design) as never,
+          ...{ databaseUrl, tenantSlug: 'config-alone-flow' },
+        };
+        await (await startComposedApplication({ ...at, port: 0 })).close();
+        const runtime = await openComposedApplicationRuntime(at);
+        const { service, close } = await openCustomizeService(at);
+        const [workers, runners] = [
+          rolePool(databaseUrl, 'north_star_workflow_worker', 2),
+          rolePool(databaseUrl, 'north_star_runtime', 4),
+        ];
+        try {
+          const { tenantId, environmentId } = runtime.identity;
+          const scope = { tenant_id: tenantId, environment_id: environmentId };
+          const world = worldOver(runtime, String(connection.database));
+          // Whoever approves a release approves the workflow, with their rights.
+          const principalId = (
+            await pool.query<{ id: string }>(
+              'SELECT approving_human_id AS id FROM platform.release_approvals WHERE approving_human_id IS NOT NULL LIMIT 1',
+            )
+          ).rows[0]!.id;
+          const operator = await trustedContext({
+            ...{ tenantId, environmentId, principalId },
+          } as never);
+          const gateways = new PostgresWorkflowGateway(
+            runners,
+            INVENTORY_WRITE_INVARIANTS,
+          );
+          // The rights of whoever approves them, and of each: before either is
+          // approved, or what was approved no longer stands.
+          const rightsOf = (n: string) =>
+            [
+              ['job', 'create'],
+              ['job', 'read'],
+              ['oil', 'read'],
+            ].map(([name, action]) => ({
+              action,
+              permissionId: permission(`${n}_${name!}_${action!}`),
+              resourceId: entity(`${n}_${name!}`),
+            }));
+          for (const [who, principal, rights] of [
+            [
+              'approver',
+              principalId,
+              [...rightsOf('pike_a'), ...rightsOf('pike_b')],
+            ],
+            ...['pike_a', 'pike_b'].map(
+              (n) =>
+                [
+                  n,
+                  workflowAutomationPrincipal(
+                    tenantId,
+                    environmentId,
+                    jobOfEachOil(n).workflowId,
+                  ),
+                  rightsOf(n),
+                ] as const,
+            ),
+          ] as const)
+            await provisionLocalDemoAuthorization(
+              pool,
+              { tenantId, environmentId, principalId: principal } as never,
+              rights as never,
+              `alone-${who}`,
+            );
+          for (const n of ['pike_a', 'pike_b']) {
+            const flow = jobOfEachOil(n);
+            const [create] = flow.grants.operations as [string];
+            const event = {
+              ...{ type: 'recordCreated', eventId: randomUUID() },
+              recordTypeId: entity(`${n}_oil`),
+              ...{ recordId: randomUUID(), legalEntityId: COMPANY },
+            } as const;
+            const values = { [field(`${n}_job_name`)]: 'Made by itself' };
+            const body = `sdk.operation(${JSON.stringify(create)}, { recordId: event.eventId, legalEntityId: event.legalEntityId, values: ${JSON.stringify(values)}, relations: { ${JSON.stringify(relation(`${n}_job_oil`))}: event.recordId } });`;
+            const sdk = generateWorkflowSdk(
+              await gateways.loadView(operator),
+              flow.grants,
+              undefined,
+              undefined,
+              flow.trigger as never,
+            );
+            const recordId = event.eventId;
+            const bodyDigest = await withTrustedRequestTransaction(
+              runners,
+              operator,
+              (client) =>
+                storeWorkflowBundle(client, operator, {
+                  body,
+                  executable: compileWorkflowBody(body, sdk).executable,
+                  authoredBy: operator.principalId,
+                  fixtures: [
+                    {
+                      event,
+                      effects: [
+                        {
+                          call: {
+                            ...{ kind: 'operation', id: create },
+                            input: {
+                              ...{ recordId, legalEntityId: COMPANY, values },
+                              relations: {
+                                [relation(`${n}_job_oil`)]: event.recordId,
+                              },
+                            },
+                          },
+                          result: {
+                            outcome: 'succeeded',
+                            readBack: { recordId, revision: 1, values: {} },
+                          },
+                        },
+                      ],
+                    } as never,
+                  ],
+                }),
+            );
+            const draft = await service.draft(
+              {
+                kind: 'saveWorkflow',
+                workflow: { ...flow, bodyDigest },
+              } as never,
+              'conversationalAi',
+            );
+            assert.equal(draft.status, 'drafted', JSON.stringify(draft));
+            await service.approve(
+              draft.patchId,
+              (draft as { workflowReviewDigest?: string })
+                .workflowReviewDigest as never,
+            );
+            await service.activate(draft.patchId);
+          }
+          for (const [n, price] of [
+            ['pike_a', '2'],
+            ['pike_b', '2'],
+            ['pike_b', null],
+          ] as const) {
+            const { outcome } = await world.invoke(`custom_${n}_oil_create`, {
+              ...{ recordId: randomUUID(), legalEntityId: COMPANY },
+              values: {
+                [field(`${n}_oil_name`)]: `Oil at ${String(price)}`,
+                ...(price && { [field(`${n}_oil_price`)]: price }),
+              },
+            });
+            assert.equal(outcome, 'succeeded');
+          }
+          await new PostgresWorkflowConsumer(workers).claim(scope as never);
+          const execution = new PostgresWorkflowExecution(
+            ...([workers, runners, gateways] as const),
+          );
+          const runs = async () =>
+            (
+              await pool.query<{
+                run_id: string;
+                workflow_id: string;
+                status: string;
+                reason: string | null;
+              }>(
+                'SELECT run_id, workflow_id, status, reason FROM platform.workflow_runs ORDER BY workflow_id, status',
+              )
+            ).rows;
+          for (const { run_id } of await runs())
+            for (let n = 0; n < 4; n += 1)
+              await execution
+                .step(scope as never, run_id)
+                .catch((error: unknown) => t.diagnostic(String(error)));
+          const said = (await runs()).map(({ workflow_id, status, reason }) =>
+            [workflow_id.slice(0, 6), status, reason].join(' '),
+          );
+          t.diagnostic(said.join('; '));
+          assert.deepEqual(said, [
+            'pike-a COMPLETED ',
+            'pike-b COMPLETED ',
+            'pike-b QUARANTINED MODULE_STARTING_VALUE_REFUSED',
+          ]);
+        } finally {
+          await workers.end();
+          await runners.end();
+          await close();
+          await runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  });
