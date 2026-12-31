@@ -185,7 +185,7 @@
     {
       "name": "door-1-stands-in-its-company",
       "claim": "A program holds a role in its connection's company, never in another or in all.",
-      "file": "db/migrations/0469_program_door.sql",
+      "file": "db/migrations/0501_programs_role.sql",
       "original": "        = (NEW.tenant_id, NEW.environment_id, NEW.principal_id, NEW.legal_entity_id))",
       "replacement": "        = (NEW.tenant_id, NEW.environment_id, NEW.principal_id, c.company_id))",
       "test": {
@@ -731,7 +731,7 @@
     {
       "name": "door-1c-no-person-in-it",
       "claim": "No person holds a role for an app.",
-      "file": "db/migrations/0469_program_door.sql",
+      "file": "db/migrations/0501_programs_role.sql",
       "original": "      RAISE EXCEPTION 'program.roleForApps' USING ERRCODE = '42501'; END IF; END IF;",
       "replacement": "      NULL; END IF; END IF;",
       "test": {
@@ -748,9 +748,9 @@
     {
       "name": "door-1c-no-persons-role",
       "claim": "A role that is not for an app gives an app nothing.",
-      "file": "db/migrations/0469_program_door.sql",
-      "original": "NEW.role_id) THEN RETURN NULL; END IF;",
-      "replacement": "NEW.role_id) THEN NULL; END IF;",
+      "file": "db/migrations/0501_programs_role.sql",
+      "original": "AND r.staff_role_version) THEN RETURN NULL; END IF;",
+      "replacement": "AND r.staff_role_version) THEN NULL; END IF;",
       "test": {
         "files": ["test/postgres/program-app-rights.test.ts"]
       },
