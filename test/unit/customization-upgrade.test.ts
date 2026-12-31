@@ -2631,17 +2631,24 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('relation.location_parent'),
   },
-  // CHANGE-1: scaffolded; a retired record type identifies it.
+  // CHANGE-1 (TRIAL): on a newer version it is no change of its own, but the
+  // answer that the one it names was left out (`endedAsAnswers`). So this case
+  // only says that the kind is there; the tests that replay it alone are red.
   declareLiveChange: {
-    source: repairOrders,
-    conflict: retiredRepairOrders,
+    conflict: base,
     change: {
       kind: 'declareLiveChange',
-      entity: id('entity.custom_repair_order'),
-      label: 'Example',
+      of: '00000000-0000-4000-8000-000000000001',
+      edits: [
+        {
+          at: ['entities', { one: `entityId ${id('entity.item')}` }, 'label'],
+          was: 'Item',
+          now: 'Thing',
+        },
+      ],
     },
-    code: 'RETIRED_TARGET',
-    subject: id('entity.custom_repair_order'),
+    code: 'WHOLE_PACKAGE_FAILURE',
+    subject: id('entity.item'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

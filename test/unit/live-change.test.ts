@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -25,7 +26,13 @@ import { putAway } from '../../packages/customization/src/put-away.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
-import { entity, id, type Json, life, type } from '../helpers/record-follows-fixture.js';
+import {
+  entity,
+  id,
+  type Json,
+  life,
+  type,
+} from '../helpers/record-follows-fixture.js';
 
 type LiveChange = Extract<CustomizationPatch, { kind: 'declareLiveChange' }>;
 const ZORBLE = entity('zorble');
@@ -37,7 +44,12 @@ const store = (design: Json) =>
 
 /** A company, its stored designs, and Customize without its database. */
 function company() {
-  const chain: { id: string; change: CustomizationPatch; before: Uint8Array; after: Uint8Array }[] = [];
+  const chain: {
+    id: string;
+    change: CustomizationPatch;
+    before: Uint8Array;
+    after: Uint8Array;
+  }[] = [];
   let live = store(firstPartyAuthored as Json);
   const changes = () => chain.map(({ change }) => change);
   const save = (sent: unknown): string => {
@@ -111,9 +123,7 @@ const finish = (label = 'Finish', asks?: readonly string[]): Json => ({
   kind: 'extendLifecycle',
   entity: ZORBLE,
   states: [],
-  transitions: [
-    { label, from: 'Open', to: 'Done', ...(asks && { asks }) },
-  ],
+  transitions: [{ label, from: 'Open', to: 'Done', ...(asks && { asks }) }],
 });
 const rule = (design: Json, limit: string, fieldId = NOTE) =>
   literalValidationDraft(
@@ -207,5 +217,26 @@ test('on a newer version of ours an ended change is one that was left out', () =
   assert.equal(
     new TextDecoder().decode(store(made.authored)),
     new TextDecoder().decode(store(live)),
+  );
+});
+
+test('what holds money or stock is not ended until it says what stays of it', () => {
+  const { change } = JSON.parse(
+    readFileSync('test/fixtures/change-kinds.json', 'utf8'),
+  ).declareLineStock as { change: unknown };
+  const design = authoredOfStored(store(firstPartyAuthored as Json));
+  const said = withLiveEdits(
+    { kind: 'declareLiveChange', of: randomUUID() },
+    {
+      before: design,
+      after: design,
+      live: design,
+      change: CustomizationPatchSchema.parse(change),
+      history: [],
+    },
+  );
+  assert.match(
+    String(said),
+    /holds money, stock or a signature\. What stays of it/u,
   );
 });

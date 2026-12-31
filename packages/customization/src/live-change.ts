@@ -9,12 +9,15 @@ import {
   type AppliedCustomization,
 } from './apply.js';
 import type { Json } from './apply/shared.js';
+import { takenOffOf } from './change-kinds/index.js';
+import { changeMemberTitle } from './change-member.js';
 import { edits, onLive, type LiveEdit } from './live-edits.js';
 import {
   parseCustomizationPatch,
   type CustomizationPatch,
   type SingleCustomizationPatch,
 } from './patch.js';
+import { heldBy } from './taken-off.js';
 import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
 
 type LiveChange = Extract<
@@ -70,6 +73,25 @@ export function withLiveEdits(
   const at = patch.member ?? 0;
   const own = members[at];
   if (!own) return 'There is no such part in that change.';
+  const parts = whole ? members : [own];
+  const needs = parts.filter(
+    (one) =>
+      'cannot' in takenOffOf(one.kind) ||
+      heldBy(takenOffOf(one.kind), one).some(
+        (held) => held === 'money' || held === 'stock',
+      ),
+  );
+  const endOf = (one: SingleCustomizationPatch) =>
+    (
+      takenOffOf(one.kind) as {
+        readonly ends?: (patch: never) => SingleCustomizationPatch;
+      }
+    ).ends?.(one as never);
+  const silent = needs.find((one) => patch.instead || !endOf(one));
+  if (silent)
+    return `“${changeMemberTitle(silent)}” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.`;
+  if (needs.length && parts.length > 1)
+    return 'End the parts of this change that hold money or stock one by one.';
   const made = (
     design: Json,
     of: readonly SingleCustomizationPatch[],
@@ -94,6 +116,13 @@ export function withLiveEdits(
     );
     return result.status === 'applied' ? result : result.message;
   };
+  const ending = needs.length ? endOf(own) : undefined;
+  if (ending) {
+    const ended = made(recorded.live, [ending]);
+    return typeof ended === 'string'
+      ? ended
+      : { ...patch, edits: edits(recorded.live, ended.authored) };
+  }
   // Of a set, only this member: the ones before it stand on both sides.
   const before = made(recorded.before, whole ? [] : members.slice(0, at));
   if (typeof before === 'string') return before;

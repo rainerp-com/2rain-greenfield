@@ -40,7 +40,8 @@ export const LiveChangePatch = z.strictObject({
 export const liveChangeKind = defineChangeKind({
   kind: 'declareLiveChange',
   upgrade: true,
-  takenOff: { holds: ['right', 'check', 'money', 'stock'] },
+  // Money and stock are asked of the change that it ends, before it is made.
+  takenOff: { holds: ['right', 'check'] },
   refusal: {
     code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
     repairable: false,

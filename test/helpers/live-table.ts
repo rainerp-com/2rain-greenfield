@@ -12,6 +12,7 @@ import {
   canonicalizeNormalized,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { takenOffOf } from '../../packages/customization/src/change-kinds/index.js';
 import { putAway } from '../../packages/customization/src/put-away.js';
 import {
   applyCustomizationPatches,
@@ -19,6 +20,7 @@ import {
   CustomizationPatchSchema,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { heldBy } from '../../packages/customization/src/taken-off.js';
 import { edits, onLive } from '../../packages/customization/src/live-edits.js';
 
 export type Json = Record<string, unknown>;
@@ -37,6 +39,9 @@ export interface Row {
   readonly again: { readonly by: string } | { readonly says: string };
   /** With the one general change: whether the design is what it was before. */
   readonly general: string;
+  /** What stays of it for what happened with it (`taken-off.ts`, `ends`). Money,
+   * stock and signatures are not ended by the general change before it is said. */
+  readonly stays: 'nothing has to' | 'said' | 'not said yet';
 }
 
 interface Def {
@@ -255,7 +260,11 @@ export function rowOf(
         continue;
       }
       if (same(made.normal, live.normal)) continue;
-      if (same(made.normal, before.normal) || stands(made.authored) === 0) {
+      // Another kind takes it off only where nothing at all is left of it.
+      if (
+        same(made.normal, before.normal) ||
+        (next.kind === (change as Json).kind && stands(made.authored) === 0)
+      ) {
         if (takenOff) continue;
         takenOff = { by: short(change as Json, next), sends: next };
         const back = send(change, made.authored, [
@@ -289,6 +298,17 @@ export function rowOf(
       general = `stops: ${String((error as Error).message).slice(0, 200)}`;
     }
   }
+  const members = chain.at(-1)!;
+  const stated = (
+    members.kind === 'changeSet' ? members.patches : [members]
+  ).filter((one) => one.kind === kind);
+  const needs = stated.some(
+    (one) =>
+      'cannot' in takenOffOf(one.kind) ||
+      heldBy(takenOffOf(one.kind), one).some((held) =>
+        ['money', 'stock'].includes(held),
+      ),
+  );
   const none = { says: says[0] ?? 'No change of this kind says it.' };
   return {
     kind,
@@ -296,6 +316,11 @@ export function rowOf(
     takenOff: takenOff ?? none,
     again: again ?? { says: 'It is there: nothing took it off.' },
     general,
+    stays: !needs
+      ? 'nothing has to'
+      : stated.every((one) => 'ends' in takenOffOf(one.kind))
+        ? 'said'
+        : 'not said yet',
   };
 }
 
@@ -319,6 +344,7 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
   // Loaded late: the worked cases take their time, and only one file each asks.
   const { changeKindBase, changeKindCases } =
     await import('./change-kind-cases.js');
+  const { endedInCompiler } = await import('./live-compiled.js');
   const pins = JSON.parse(readFileSync(PATH, 'utf8')) as Record<string, Row>;
   const cases = Object.entries(
     changeKindCases as Record<string, Partial<Case>>,
@@ -345,5 +371,8 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
       /^ends whole;/u,
       `${kind} is not ended by the general change, and says no reason`,
     );
+    // What holds money, stock or a signature is not ended like this.
+    if (pin.stays === 'nothing has to')
+      assert.equal(endedInCompiler(example), 'ends', kind);
   }
 }

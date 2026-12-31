@@ -41,6 +41,10 @@ export type TakenOff<P = SingleCustomizationPatch> =
       /** What of it stays, where records can stand at what it made: the same
        * change with less in it, made in its place; null: nothing of it. */
       readonly stays?: (patch: P) => P | null;
+      /** CHANGE-1 (TRIAL): what ends it from today on a live design, where what
+       * happened needs something of it: the change that leaves that behind. A
+       * kind that holds money or stock and does not say is not ended. */
+      readonly ends?: (patch: P) => SingleCustomizationPatch;
       /** It holds a digest of its own choices: made again after somebody chose
        * others. */
       readonly seal?: (patch: P) => P;
@@ -210,7 +214,15 @@ const STATED = Object.freeze({
   declareOpenItem: holds('money'),
   declareOpenItemApplication: holds('money'),
   declareOpenItemPosting: holds('money'),
-  addPostingRule: holds('money'),
+  addPostingRule: {
+    holds: ['money'],
+    // What it posted keeps its record as it was, until its reverse step.
+    ends: ({ entity }) => ({
+      kind: 'endPostingRule',
+      schemaVersion: 'v6',
+      entity,
+    }),
+  },
   endPostingRule: holds('money'),
   declareLineStock: {
     cannot:

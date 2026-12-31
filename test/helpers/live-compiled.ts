@@ -9,13 +9,13 @@ import {
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
-  applyCustomizationPatches,
   authoredOfStored,
   compileCustomizationCandidate,
   CustomizationPatchSchema,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { withLiveEdits } from '../../packages/customization/src/live-change.js';
+import { edits } from '../../packages/customization/src/live-edits.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { acknowledgement, sandbox, tip } from './left-out.js';
 import type { Case, Json } from './live-table.js';
 
@@ -55,9 +55,16 @@ export function endedInCompiler(
     upgradeReplay: true,
   });
   if (typeof live === 'string') return `the case itself: ${live}`;
+  // An upgrade lies behind it: the design before a change and the one after it
+  // are those of the replay. What was stored before the upgrade says less, and
+  // the difference would take our own newer words for a later change.
   const design = (length: number): Json => {
     if (!length) return source;
-    const made = applyCustomizationPatches(source, chain.slice(0, length));
+    const made = replayCustomizationPatches(
+      source,
+      chain.slice(0, length),
+      origins,
+    );
     if (made.status !== 'applied') throw new Error(JSON.stringify(made));
     return made.authored;
   };
@@ -67,20 +74,15 @@ export function endedInCompiler(
         canonicalizeNormalized(normalizeApplicationPackage(one)),
       ),
     );
-  const ends = withLiveEdits(
-    { kind: 'declareLiveChange', of: patchIds[at]! },
-    {
-      before: stored(design(at)),
-      after: stored(design(at + 1)),
-      live: authoredOfStored(live.normalizedDefinitionBytes),
-      change: chain[at]!,
-      history: chain.slice(0, at),
-    },
-  );
-  if (typeof ends === 'string') return ends;
+  // What a kind says stays of it is asked elsewhere (`live-change.ts`).
+  const ends: CustomizationPatch = {
+    kind: 'declareLiveChange',
+    of: patchIds[at]!,
+    edits: edits(stored(design(at + 1)), stored(design(at))) as never,
+  };
   const made = compile({
     base: 'tip',
-    chain: [...chain, ends as CustomizationPatch],
+    chain: [...chain, ends],
     parent: live,
   });
   return typeof made === 'string' ? made : 'ends';
