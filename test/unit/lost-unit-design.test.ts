@@ -167,15 +167,27 @@ test('the page asks what an action asks, keeps what was typed, and sends a blank
       },
     },
   };
-  const asked = askedFields(
-    view as never,
-    [
-      { fieldId: 'a:field.day', kind: 'dateFieldType' },
-      { fieldId: 'a:field.sure', kind: 'booleanFieldType' },
-      { fieldId: 'a:field.why', kind: 'enumFieldType' },
-    ],
-    (id) => id.split('.')[1]!,
-  )!;
+  const asks = (fields: Readonly<Record<string, string>>) =>
+    ({
+      effect: { kind: 'transitionStateEffect' },
+      inputContract: {
+        fields: Object.entries(fields).map(([fieldId, fieldKind]) => ({
+          fieldId,
+          fieldKind,
+          required: false,
+          enumOptionIds:
+            fieldKind === 'enumFieldType' ? ['a:option.storm'] : [],
+          bounds: { maximumLength: null, precision: 12, scale: 2 },
+        })),
+      },
+    }) as never;
+  const act = asks({
+    'a:field.day': 'dateFieldType',
+    'a:field.sure': 'booleanFieldType',
+    'a:field.why': 'enumFieldType',
+    'a:field.worth': 'moneyFieldType',
+  });
+  const asked = askedFields(view as never, act)!;
   assert.equal(wasAsked(asked, { recordId: 'r' }), false);
   const typed = {
     recordId: 'r"',
@@ -186,10 +198,19 @@ test('the page asks what an action asks, keeps what was typed, and sends a blank
     'value:a:field.why': '',
   };
   assert.equal(wasAsked(asked, typed), true);
-  assert.deepEqual(askedArguments(asked, typed), {
-    'a:field.day': '2026-01-02',
-    'a:field.sure': false,
+  assert.deepEqual(askedArguments(act, asked, typed), {
+    values: { 'a:field.day': '2026-01-02', 'a:field.sure': false },
   });
+  const worth = (said: string) =>
+    askedArguments(act, asked, { ...typed, 'value:a:field.worth': said });
+  assert.deepEqual(worth('12.50'), {
+    values: {
+      'a:field.day': '2026-01-02',
+      'a:field.sure': false,
+      'a:field.worth': '12.5',
+    },
+  });
+  assert.ok('says' in worth('a lot'), 'words were taken for an amount');
   const html = moveQuestions(
     asked,
     { operationId: 'op', label: 'Report lost' },
@@ -202,11 +223,7 @@ test('the page asks what an action asks, keeps what was typed, and sends a blank
   assert.match(html, /action="\/\?a=1&amp;b=2"/u);
   // A kind it cannot show leaves the page as it was.
   assert.equal(
-    askedFields(
-      view as never,
-      [{ fieldId: 'a:field.total', kind: 'moneyFieldType' }],
-      String,
-    ),
+    askedFields(view as never, asks({ 'a:field.at': 'dateTimeFieldType' })),
     null,
   );
 });

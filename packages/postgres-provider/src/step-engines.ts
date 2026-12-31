@@ -432,6 +432,9 @@ export interface StepReading {
   /** AI-SEND-1: what it is to the limits of a company, and whom it tells what.
    * An entry that the AI may do has to say it. */
   readonly deed?: ActDeed;
+  /** STANDING-YES-1: the act of the design it does. The page says beside it what
+   * that act's own page says before the press, from the same place. */
+  readonly ordinary?: StepOrdinary;
   /** CLOSE-LIST-1: the press this act makes waits for lists, and what each says
    * now. What is still open is shown before any yes, and the press itself asks
    * everything again. */
@@ -442,6 +445,14 @@ export interface StepWaits {
   readonly operationId: string;
   readonly company: string;
   readonly ready: ReadyStanding;
+}
+export interface StepOrdinary {
+  readonly operationId: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly company: string;
+  /** The version of the record that was read. */
+  readonly revision: number;
 }
 /** Nothing is to be done here now. */
 export interface StepNothing {
@@ -565,6 +576,9 @@ export interface StepEngine {
       readonly ticked?: true;
       /** The asks answered by the button itself, and not by who presses it. */
       readonly byButton?: readonly string[];
+      /** STANDING-YES-1: the asks that still hold what a program stated: nobody
+       * typed them. */
+      readonly stated?: readonly string[];
       /** An act of a ready-made set: what it says is final, also where it says
        * nothing (an account that is new has no name yet), so what the act knows
        * is not filled in over it. */
@@ -947,6 +961,7 @@ export type StepAnswer =
       readonly digest: string;
       readonly proof: string | null;
       readonly givesFile?: true;
+      readonly ordinary?: StepOrdinary;
       /** CLOSE-LIST-1: what the yes goes past, by the name of its list. */
       readonly past?: readonly (GonePast & { readonly label: string })[];
     })
@@ -3019,6 +3034,7 @@ export function createStepButtonGateway(options: {
       }),
       proof: seen.proof?.() ?? null,
       ...(seen.givesFile && { givesFile: true as const }),
+      ...(seen.ordinary && { ordinary: seen.ordinary }),
     };
   }
 

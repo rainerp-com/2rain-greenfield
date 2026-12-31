@@ -18,9 +18,16 @@ import {
 } from './engine-sources.js';
 import { linkableAction } from './linked-step.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { issueOperations } from './move-approval.js';
 import { paperFillProblem, type PaperFill } from './paper-fill.js';
 import { keptFromRole } from './role-reads.js';
-import { STEP_CATALOG } from './step-catalog.js';
+import { isEngineAct, preparedEntry, preparedOffers } from './prepared-acts.js';
+import {
+  entryOfActId,
+  RECORD_ACTS,
+  STEP_CATALOG,
+  type ActNature,
+} from './step-catalog.js';
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -43,6 +50,17 @@ export function proposalProblem(
   design: unknown,
   operationId: string,
 ): string | null {
+  if (isEngineAct(operationId)) {
+    const entry = preparedEntry(operationId);
+    const named = entryOfActId(operationId);
+    if (!entry)
+      return named
+        ? `A workflow cannot propose “${named.button.label}”: a person does it on its own page.`
+        : 'It proposes an act that is not there any more.';
+    return preparedOffers(design).has(operationId)
+      ? null
+      : `No record type of this design has “${entry.button.label}”, so a workflow cannot propose it.`;
+  }
   const revision = design as Parameters<typeof linkableAction>[0];
   const operation = revision.operations.find(
     (one) => one.operationId === operationId && one.lifecycle !== 'retired',
@@ -68,7 +86,26 @@ export function proposalProblem(
       ({ transitionId }) =>
         transitionId === operation.effect.transition?.targetId,
     );
-  if (move?.approval !== undefined || operation.changeApproval !== undefined)
+  // An Issue makes its move itself, and the approval stands on that move.
+  const issues = [...issueOperations(revision as object)].flatMap(
+    ([transitionId, act]) => (act === operationId ? [transitionId] : []),
+  );
+  const waits =
+    issues.length > 0 &&
+    (
+      (merged as { readonly stateMachines?: readonly Row[] }).stateMachines ??
+      []
+    )
+      .flatMap(({ transitions }) => transitions as readonly Row[])
+      .some(
+        ({ transitionId, approval }) =>
+          approval !== undefined && issues.includes(String(transitionId)),
+      );
+  if (
+    waits ||
+    move?.approval !== undefined ||
+    operation.changeApproval !== undefined
+  )
     return `${act} needs an approval of its own, so a workflow cannot propose it: a person asks for it on the record.`;
   if (
     (move && stepsOfMove(merged, move as never).length > 0) ||
@@ -112,6 +149,38 @@ export function proposalProblem(
   return (button?.target as Row | undefined)?.repeat === 'once'
     ? null
     : `A workflow can propose only a button that makes its record once for each record; ${act} makes another at every press.`;
+}
+
+/** STANDING-YES-1: what an act is, by the one line of the catalogue it has. Null
+ * counts as money, as stock and as a right. */
+export function natureOfAct(design: unknown, actId: string): ActNature | null {
+  if (isEngineAct(actId)) return entryOfActId(actId)?.nature ?? null;
+  const revision = design as Parameters<typeof linkableAction>[0];
+  const effect = (
+    revision.operations.find((one) => one.operationId === actId) as
+      { readonly effect?: { readonly kind?: string } } | undefined
+  )?.effect?.kind;
+  switch (effect) {
+    case 'archiveRecordEffect':
+    case 'restoreRecordEffect':
+    case 'createRecordEffect':
+      return RECORD_ACTS[effect];
+    case 'transitionStateEffect':
+      return STEP_CATALOG.move.nature ?? null;
+    case 'updateRecordEffect':
+      return STEP_CATALOG.setField.nature ?? null;
+    default: {
+      const types = (
+        revision as unknown as { readonly entities: readonly Row[] }
+      ).entities;
+      const kind = types
+        .map(({ entityId }) =>
+          linkableAction(revision, actId, String(entityId)),
+        )
+        .find((one) => one?.kind)?.kind;
+      return (kind && STEP_CATALOG[kind].nature) ?? null;
+    }
+  }
 }
 
 /** BATCH-284: what the body of a workflow can be handed whole: what a query can

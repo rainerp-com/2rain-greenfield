@@ -547,6 +547,8 @@ const suiteDefinitions = [
       'test/unit/postgres-failure-log.test.ts',
       'test/unit/posting-rule.test.ts',
       'test/unit/prepaid-costs.test.ts',
+      'test/unit/prepared-closed-box.test.ts',
+      'test/unit/prepared-credit-words.test.ts',
       'test/unit/prepared-template.test.ts',
       'test/unit/press-undo.test.ts',
       'test/unit/pressed-words.test.ts',

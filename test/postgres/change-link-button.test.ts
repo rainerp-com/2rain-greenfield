@@ -27,6 +27,7 @@ import {
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { joinedOnce, thrownAway } from '../helpers/engine-joined.js';
 import { composeSteps, type Step } from '../helpers/three-in-one-setup.js';
 
 const N = 'northstar.app:';
@@ -236,6 +237,20 @@ test(
                 /North kiln.*South kiln/u,
               );
               assert.equal(await firing(), north, 'reading it wrote it');
+              // STANDING-YES-1: whole in one transaction, and gone with it.
+              await thrownAway(
+                {
+                  runtime,
+                  kind: 'changeLink',
+                  thing: {
+                    entityId: `${N}entity.${MOULDS}`,
+                    recordId: mould,
+                    company: COMPANY,
+                  },
+                  answers: { link: link('firing'), to: south },
+                },
+                firing,
+              );
               const key = randomUUID();
               const yes = () =>
                 run('manager', (view) =>
@@ -527,6 +542,30 @@ test(
                 elsewhere?.kind === 'refused',
                 JSON.stringify(elsewhere),
               );
+            },
+          );
+
+          await t.test(
+            'STANDING-YES-1: it is done once inside one transaction',
+            async () => {
+              await joinedOnce(
+                runtime,
+                'changeLink',
+                {
+                  entityId: `${N}entity.${MOULDS}`,
+                  recordId: mould,
+                  company: COMPANY,
+                },
+                { link: link('firing'), to: north },
+                async () =>
+                  (
+                    await pool.query<{ n: number }>(
+                      'SELECT count(*)::int AS n FROM platform.trust_business_change_documents WHERE record_id=$1',
+                      [mould],
+                    )
+                  ).rows[0]!.n,
+              );
+              assert.equal(await firing(), north);
             },
           );
         } finally {

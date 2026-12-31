@@ -60,6 +60,30 @@ test('a number is taken as the act takes it, or refused in words', () => {
   assert.match(String(taken(count, '7.5')), /whole number/u);
 });
 
+test('an amount and a quantity have a box, which says in what they are', () => {
+  const said = {
+    projections: {
+      surface: {
+        payload: {
+          surfaces: [],
+          logicalFieldBindings: [
+            {
+              fieldId: 'northstar.app:field.custom_glorp',
+              currency: { kind: 'fixed', currencyCode: 'EUR' },
+            },
+          ],
+        },
+      },
+    },
+  } as never;
+  for (const kind of ['moneyFieldType', 'quantityFieldType']) {
+    const act = asking(kind, { precision: 9, scale: 2 });
+    assert.equal(taken(act, '1250.50'), '1250.5');
+    assert.match(String(taken(act, '1,250')), /at most 7 figures before/u);
+    assert.match(actAsks(said, act)![0]!.ask.label, /\(EUR\)$/u);
+  }
+});
+
 test('a line that is longer than any number is refused at once', () => {
   const loss = asking('exactDecimalFieldType', { precision: 5, scale: 2 });
   const began = performance.now();

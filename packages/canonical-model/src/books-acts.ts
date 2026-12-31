@@ -107,6 +107,10 @@ export interface BooksAct {
   /** The ledger proposes the whole of it, and that is what is confirmed: no
    * answer is an argument (`ends` names a cost that is booked to its end). */
   readonly proposed?: true;
+  /** STANDING-YES-1: a company's own code may prepare it for a person's yes. */
+  readonly prepared?: true;
+  /** STANDING-YES-1: why no program ever does it by itself. */
+  readonly neverAlone?: string;
   /** What it makes, and the answer that names it: for whoever asks whether that
    * is in use by now. */
   readonly makes?: { readonly thing: 'account'; readonly by: string };
@@ -433,6 +437,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'postBankLine',
+    prepared: true,
     capabilityId: BANK_CAPABILITY_IDS.linePost,
     label: 'Book a bank fee or interest',
     does: 'It posts a statement line the books lack: money out as a bank fee, money in as interest. The entry is matched to the line.',
@@ -557,6 +562,8 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'disposeOfAsset',
+    prepared: true,
+    neverAlone: 'an asset that was disposed of is not taken back',
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.dispose,
     label: 'A thing is sold or gone (dispose of asset)',
     does: 'It takes an asset out of the books on a day, with any sale proceeds, once every earlier month is depreciated.',
@@ -577,6 +584,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'recognizeOverTime',
+    prepared: true,
     capabilityId: ledger('recognition_run'),
     label: 'Book the months that are due',
     does: 'It prepares one entry with every monthly share that is due: costs paid ahead go to their cost account, income over time to its income account, and credit notes are booked against it.',
@@ -594,6 +602,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'reverseRecognized',
+    prepared: true,
     capabilityId: ledger('recognition_reverse'),
     label: 'Take back the last months booked',
     does: 'It undoes the latest recognition run with its exact mirror on the run’s own day, so the months can be run again.',

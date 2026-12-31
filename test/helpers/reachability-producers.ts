@@ -414,6 +414,7 @@ export const reachabilityProducers = [
     'test/unit/payment-door.test.ts',
     'test/unit/taken-off-options.test.ts',
     'test/unit/upgrade-answers-again.test.ts',
+    'test/unit/prepared-credit-words.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -801,6 +802,7 @@ export const reachabilityProducers = [
     'test/unit/first-guess.test.ts',
     'test/unit/work-plan-waits.test.ts',
     'test/unit/upgrade-answer-holds.test.ts',
+    'test/unit/prepared-closed-box.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

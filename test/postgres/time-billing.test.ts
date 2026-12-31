@@ -552,3 +552,34 @@ test('INVOICE-WORDS-1: words typed for one day never stay on time of another day
     more.notes.join(),
   );
 });
+
+test('STANDING-YES-1: hours and lines are free again once the draft that billed them is archived, lines first', async () => {
+  const s = await shop();
+  const job = await s.job('Put away');
+  await s.clocked(s.w.ben, JOB, job, '2025-02-10T16:00:00Z', 60);
+  await s.move(JOB, job, 'approve_time');
+  const press = async () => {
+    await s.press(JOB, job);
+    return (await s.press(JOB, job, s.w.ana, `${JOB}_customer_bill_generate`))
+      .documentId!;
+  };
+  const archive = (type: string, recordId: string, expectedRevision: number) =>
+    s.invoke(`${type}_archive`, { recordId, expectedRevision });
+  const first = await press();
+  const was = await s.lines(first);
+  assert.deepEqual(was, [
+    ['Ben Okafor, 1 h at CAD 80.00 an hour, 10 Feb 2025', '80.00'],
+    ['Seal', '45.00'],
+  ]);
+  // The draft stays while lines are on it.
+  assert.match(
+    await outcome(archive(BILL, first, await s.revisionOf(BILL, first))),
+    /active dependent records/u,
+  );
+  for (const { recordId, revision } of await s.lineRecords(first))
+    await archive(`${BILL}_lines`, recordId, Number(revision));
+  await archive(BILL, first, await s.revisionOf(BILL, first));
+  const again = await press();
+  assert.notEqual(again, first);
+  assert.deepEqual(await s.lines(again), was, 'lost with the draft');
+});

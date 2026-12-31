@@ -126,6 +126,8 @@ const READERS: Readonly<
   'packages/runtime/semantic-operation-gateway.ts': 'shows',
   'packages/postgres-provider/serving-gateways.ts': 'shows',
   'packages/postgres-provider/company-act-step.ts': 'shows',
+  // STANDING-YES-1: what a program prepared, on the review of whoever says yes.
+  'packages/postgres-provider/workflow-answers.ts': 'shows',
   // Posts a journal, on which no condition can stand (the test below).
   'packages/postgres-provider/journal-post-step.ts': 'posts',
   // PAY-ONLINE-1: the one way to make a payment on papers. It hands each review to

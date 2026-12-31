@@ -145,6 +145,7 @@ import {
   type StepCameBack,
   type StepButtonGateway,
 } from './step-button.js';
+import type { StepOrdinary } from '../../../packages/postgres-provider/src/step-engines.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
 import { readLinkedStart } from './linked-start.js';
 import { pinnedRecordTrees } from '../../../packages/canonical-model/src/record-tree.js';
@@ -1052,6 +1053,7 @@ import {
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import {
+  askedAnswer,
   askedArguments,
   askedFields,
   askedName,
@@ -12124,54 +12126,23 @@ async function submitSurfaceRuntimeIntentInContext(
     : null;
   // BILL-LINES-STAGE-1: the records a draft bills that are not billed in the
   // stage they are in now, asked before its Issue and when that is refused.
-  const stoppedOfDraft = async (
+  const stoppedOfDraft = (
     company: string | undefined,
     refused = false,
     told = false,
-  ) => {
-    const issued = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    ).find((o) => o.operationId === operation.operationId);
-    const item = issued && 'openItem' in issued ? issued.openItem : undefined;
-    if (!isOpenItemIssue(item) || !company || !submission.recordId)
-      return undefined;
-    const invoice = {
-      entityId: item.item.entityId,
-      recordId: submission.recordId,
-    };
-    const drafted = await gateways.unbilledLines
-      ?.sources(view, company, invoice, refused)
-      .catch(() => undefined);
-    if (!drafted?.records.length) return undefined;
-    // Named only when this person may open it.
-    const raised = await gateways
-      .raisedFrom?.(view, company, invoice)
-      .catch(() => undefined);
-    const records = await Promise.all(
-      drafted.records.map(async (source) => ({
-        ...source,
-        name: raised?.records.some(
-          ({ record }) => record?.recordId === source.recordId,
-        )
-          ? await recordDisplayName(
-              view,
-              selection.surfaces,
-              gateways,
-              source.entityId,
-              source.recordId,
-              company,
-            ).then((name) => name ?? 'A record this bills')
-          : null,
-      })),
-    );
-    return stoppedSources(
+  ) =>
+    stoppedDraftWords(
       view,
-      invoice.entityId,
-      { ...drafted, records },
+      gateways,
+      selection.surfaces,
+      {
+        operationId: operation.operationId,
+        recordId: submission.recordId,
+        company,
+      },
       refused,
       told,
     );
-  };
   /**
    * LOST-UNIT-2: somebody did this, or something else, between the page the
    * person had and their press. Null: nothing is known of it.
@@ -12723,23 +12694,32 @@ async function submitSurfaceRuntimeIntentInContext(
       : undefined;
   // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
   // for an approval is asked for with its values by the approval's own page.
-  const asks =
+  const asking =
     operation.transition && !approvalMove
-      ? askedFields(view, operation.inputFields, stepFieldLabels(view))
-      : null;
+      ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          ({ operationId }) => operationId === operation.operationId,
+        )
+      : undefined;
+  const asks = asking && askedFields(view, asking);
   const questions = () =>
     asks
       ? moveQuestions(asks, operation, submission, backHere(requestUrl))
       : '';
+  const typed =
+    asks && wasAsked(asks, submission)
+      ? askedArguments(asking, asks, submission)
+      : null;
+  const wrong = typed && 'says' in typed ? typed.says : null;
   if (
     asks &&
     typeof submission.confirmationGrant !== 'string' &&
-    !wasAsked(asks, submission)
+    (!typed || wrong)
   )
     return {
-      statusCode: 200,
-      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${questions()}</main></body></html>`,
+      statusCode: wrong ? 422 : 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${wrong ? `<p role="alert">${escapeHtml(wrong)}</p>` : ''}${questions()}</main></body></html>`,
     };
+  const given = typed && 'values' in typed ? typed.values : {};
   const approvalCompany = approvalMove
     ? (legalEntitySelectionForSurface(
         binding,
@@ -13772,7 +13752,7 @@ async function submitSurfaceRuntimeIntentInContext(
       let moveArguments:
         | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
         | undefined;
-      if (asks) moveArguments = askedArguments(asks, submission);
+      if (asks) moveArguments = given;
       else if (operation.inputFields?.length) {
         try {
           const [company] = legalEntitySelectionForSurface(
@@ -13865,10 +13845,8 @@ async function submitSurfaceRuntimeIntentInContext(
     }
   }
   // LOST-UNIT-1B: what an action without steps asked goes with it.
-  if (asks && !linked) {
-    const given = askedArguments(asks, submission);
-    if (Object.keys(given).length) input = { ...input, arguments: given };
-  }
+  if (asks && !linked && Object.keys(given).length)
+    input = { ...input, arguments: given };
   // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
   // however it was typed.
   const ownCompany = companyOfForm(
@@ -15165,6 +15143,10 @@ async function submitStepButton(
     });
   }
   await loadShellMenu(view, gateways);
+  const ordinary =
+    answer.kind === 'review' && answer.ordinary
+      ? await ordinaryWords(view, gateways, selection.surfaces, answer.ordinary)
+      : [];
   // BANK-RULES-1: a change it calls for is asked of who may draft one.
   const drafts =
     answer.kind === 'done' &&
@@ -15172,6 +15154,7 @@ async function submitStepButton(
     ((await gateways.draftsChange?.(view, answer.suggests.change.kind)) ??
       false);
   const { title, html, status } = stepPage(answer, asked, {
+    ordinary,
     drafts,
     url: url.pathname + url.search,
     link: (entityId, recordId, own, archived) =>
@@ -18712,6 +18695,116 @@ export function heldMoneyWarning(
     : undefined;
 }
 
+/** What a draft bills that is not in a stage its bills are for, on its own page
+ * before the Issue and beside a yes to one that a program prepared. */
+async function stoppedDraftWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  {
+    operationId,
+    recordId,
+    company,
+  }: {
+    readonly operationId: string;
+    readonly recordId: string | undefined;
+    readonly company: string | undefined;
+  },
+  refused = false,
+  told = false,
+) {
+  const issued = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((o) => o.operationId === operationId);
+  const item = issued && 'openItem' in issued ? issued.openItem : undefined;
+  if (!isOpenItemIssue(item) || !company || !recordId) return undefined;
+  const invoice = {
+    entityId: item.item.entityId,
+    recordId: recordId,
+  };
+  const drafted = await gateways.unbilledLines
+    ?.sources(view, company, invoice, refused)
+    .catch(() => undefined);
+  if (!drafted?.records.length) return undefined;
+  // Named only when this person may open it.
+  const raised = await gateways
+    .raisedFrom?.(view, company, invoice)
+    .catch(() => undefined);
+  const records = await Promise.all(
+    drafted.records.map(async (source) => ({
+      ...source,
+      name: raised?.records.some(
+        ({ record }) => record?.recordId === source.recordId,
+      )
+        ? await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            source.entityId,
+            source.recordId,
+            company,
+          ).then((name) => name ?? 'A record this bills')
+        : null,
+    })),
+  );
+  return stoppedSources(
+    view,
+    invoice.entityId,
+    { ...drafted, records },
+    refused,
+    told,
+  );
+}
+
+/** STANDING-YES-1: what the own page of an act says before its press, for the page
+ * where a person says yes to it: the same words from the same place. */
+export async function ordinaryWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  { operationId, entityId, recordId, company, revision }: StepOrdinary,
+): Promise<readonly string[]> {
+  const lots = gateways.dailyStock
+    ? await gateways.dailyStock.arriving(view as never, company, {
+        operationIds: [operationId],
+        recordId,
+        typed: [],
+      })
+    : [];
+  const stopped = await stoppedDraftWords(view, gateways, surfaces, {
+    operationId,
+    recordId,
+    company,
+  });
+  const issued = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  const paper = issued && 'openItem' in issued ? issued.openItem : undefined;
+  return [
+    ...(await wordsBeforeMove(view, gateways, surfaces, {
+      operationId,
+      pressed: operationId,
+      entityId,
+      recordId,
+      revision,
+      company,
+      heldMoney: undefined,
+      // They stand before the act already, and the yes is bound to them.
+      warned: true,
+    })),
+    ...(stopped ? [stopped] : []),
+    // Its own page issues a credit and uses it in one press; here it is issued.
+    ...(isOpenItemIssue(paper) && paper.item.credits
+      ? [ofDirection(paper.item.direction, CREDIT_APART)]
+      : []),
+    ...lots.map(({ item, lot, expires }) =>
+      expires === null
+        ? `${item}, lot ${lot}, comes in without a last day. It can be entered on the page of the item.`
+        : `${item}, lot ${lot}, is good to ${expires}.`,
+    ),
+  ];
+}
+
 /** What a person has to read before one move of one record, whichever page asks
  * for the yes: the record's own, the board, or a list with ticked rows
  * (TICK-ACT-1). Under this person's own access. */
@@ -18728,6 +18821,8 @@ async function wordsBeforeMove(
     readonly revision: number;
     readonly company: string | undefined;
     readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
+    /** STANDING-YES-1: its warnings are on the page already. */
+    readonly warned?: true;
     /** COMPANY-RULES-1: the steps this press does not do. */
     readonly without?: readonly string[];
     /** CURRENCY-1: what the step fills in. */
@@ -18737,16 +18832,17 @@ async function wordsBeforeMove(
   },
 ): Promise<readonly string[]> {
   const { operationId, entityId, recordId, company } = move;
-  const looked = recordId
-    ? await gateways.operationGateway.previewMoveWarnings(
-        view,
-        operationId,
-        recordId,
-        company ?? null,
-        move.without ?? [],
-        move.answers,
-      )
-    : [];
+  const looked =
+    recordId && !move.warned
+      ? await gateways.operationGateway.previewMoveWarnings(
+          view,
+          operationId,
+          recordId,
+          company ?? null,
+          move.without ?? [],
+          move.answers,
+        )
+      : [];
   // JOB-RIGHT-1: a second action into the stage that posts, in an app that
   // has had one since before it was refused.
   const unposted = unpostedMoveSentence(
@@ -20403,6 +20499,8 @@ async function submitUnapply(
   }
 }
 
+const CREDIT_APART =
+  'This does not lower an invoice by itself: use the credit from its page afterwards, or refund it.';
 /** CURRENCY-1: the gain or loss in the currency of the books, after the
  * question; nothing in home money. */
 const useWords = async (
@@ -20456,7 +20554,11 @@ async function creditUse(
     ? '. Before you refund it or use it on another invoice, check the other credit named above: it may have been given for the same thing.'
     : ': refund it or use it on another invoice.';
   const apart = {
-    words: say(`This does not lower an invoice by itself: ${afterwards}`),
+    words: say(
+      otherCredit
+        ? `This does not lower an invoice by itself: ${afterwards}`
+        : CREDIT_APART,
+    ),
   };
   // Never "owes nothing" for an invoice whose balance was not read.
   const unread = {
@@ -27025,18 +27127,20 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
-function askedControl(field: AskedField, value: string): string {
+function askedControl(field: AskedField, submission: AskedSubmission): string {
+  const { ask, choices } = field;
+  const value = askedAnswer(field, submission);
   const name = ` name="${escapeHtml(askedName(field))}"`;
-  const choices =
-    field.kind === 'booleanFieldType'
+  const offered =
+    ask.type === 'yesNo'
       ? [
-          { id: 'true', label: 'Yes' },
-          { id: 'false', label: 'No' },
+          { id: 'yes', label: 'Yes' },
+          { id: 'no', label: 'No' },
         ]
-      : field.options;
-  if (field.kind === 'booleanFieldType' || field.kind === 'enumFieldType')
-    return `<select${name}><option value=""></option>${choices.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
-  return `<input${name} type="${field.kind === 'dateFieldType' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
+      : choices;
+  if (offered)
+    return `<select${name}><option value=""></option>${offered.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+  return `<input${name} type="${ask.type === 'day' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
 }
 
 /** The form alone: under a refusal, or on a page of its own. */
@@ -27062,7 +27166,7 @@ export function moveQuestions(
     )
     .join(
       '',
-    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.label)}</span>${askedControl(field, submission[askedName(field)] ?? '')}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
+    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.ask.label)}</span>${askedControl(field, submission)}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
 }
 
 /** The note a late hand-over or return needs, beside its time. */

@@ -331,6 +331,13 @@ const DOORS: Readonly<Record<keyof WorkflowAnswers, Door>> = {
   asks: (answers, view) => each((id) => answers.asks(view, id)),
   read: (answers, view) => each((id) => answers.read(view, id)),
   yes: (answers, view) => each((id) => answers.yes(view, id, digest)),
+  // STANDING-YES-1: the yes to an act of an engine; these are none.
+  press: (answers, view) =>
+    each((id) =>
+      answers.press(view, id, digest, () => {
+        throw new Error('an act was tried');
+      }),
+    ),
   no: (answers, view) => each((id) => answers.no(view, id, 'Not mine')),
   runs: (answers, view) => answers.runs(view),
   waiting: (answers, view) => answers.waiting(view),
@@ -364,7 +371,10 @@ const walked = (w: Shop, who: Person, one: Kept) =>
     assert.deepEqual(Object.keys(answers).sort(), Object.keys(DOORS).sort());
     for (const [name, door] of Object.entries(DOORS))
       told[name] = await said(door(answers, view, one));
-    for (const engine of workflowEngines(answers))
+    for (const engine of workflowEngines(answers, {
+      asks: () => [],
+      read: () => Promise.reject(new Error('an act was read')),
+    }))
       for (const rowId of [proposalId, askedId]) {
         const thing = {
           ...{ entityId: entity(one.type), recordId: one.record },

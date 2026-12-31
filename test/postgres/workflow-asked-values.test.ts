@@ -115,11 +115,12 @@ test(
                 ask.type !== 'lines' && ask.required,
               ]),
               [
-                ['Cause', 'choice', false],
-                ['Loss', 'text', false],
+                // As the company put them on the move.
                 ['Reason', 'text', true],
-                ['Safe', 'yesNo', false],
                 ['Stopped on', 'day', false],
+                ['Cause', 'choice', false],
+                ['Safe', 'yesNo', false],
+                ['Loss', 'text', false],
               ],
             );
             const cause = form.asks.find(({ label }) => label === 'Cause');

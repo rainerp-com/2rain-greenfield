@@ -453,6 +453,39 @@ test(
           );
 
           await t.test(
+            'STANDING-YES-1: a period is free again once the draft that billed it is archived',
+            async () => {
+              const s = await service('Archived Clinic');
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
+              const [first] = await s.lines();
+              for (const one of await liveLines(first!.note))
+                assert.equal(
+                  await outcome(
+                    world.invoke('custom_fee_note_lines_archive', {
+                      recordId: one.recordId,
+                      expectedRevision: one.revision,
+                    }),
+                  ),
+                  'succeeded',
+                );
+              assert.equal(
+                await outcome(
+                  world.invoke('custom_fee_note_archive', {
+                    recordId: first!.note,
+                    expectedRevision: await noteRevision(first!.note),
+                  }),
+                ),
+                'succeeded',
+              );
+              assert.equal(await generate(s.hire.recordId), 'succeeded');
+              const found = await s.lines();
+              const live = found.filter(({ note }) => note !== first!.note);
+              assert.equal(live.length, 1, JSON.stringify(found));
+              assert.equal(live[0]!.amount, first!.amount);
+            },
+          );
+
+          await t.test(
             'the supplied rows and coverage are not the serving role’s to write',
             async () => {
               const grants = await pool.query<{ table: string }>(

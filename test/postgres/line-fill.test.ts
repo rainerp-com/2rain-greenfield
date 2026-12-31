@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { placeButtons } from '../helpers/as-saved.js';
+import { joinedOnce } from '../helpers/engine-joined.js';
 import { engineForm, placedButton } from '../helpers/engine-press.js';
 import { escapeIdentifier } from 'pg';
 import {
@@ -309,6 +310,28 @@ test(
           await assert.rejects(preview(uiTarget), {
             code: 'lineFill.targetNotEmpty',
           });
+
+          // STANDING-YES-1: it is whole in one transaction.
+          const whole = await sheet(source);
+          await joinedOnce(
+            runtime,
+            'fillLines',
+            {
+              entityId: id('entity', 'sheet'),
+              recordId: whole,
+              company: COMPANY,
+            },
+            { from: fill.id },
+            async () => {
+              try {
+                await preview(whole);
+                return 0;
+              } catch (e) {
+                assert.ok(e instanceof LineFillRefusal, String(e));
+                return 1;
+              }
+            },
+          );
 
           const other = randomUUID();
           await world.invoke('legal_entity_create', {

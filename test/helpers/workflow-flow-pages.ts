@@ -64,8 +64,10 @@ export function flowPage(
   buttons: Readonly<Record<string, string>>,
   /** What this company has besides. */
   more: readonly unknown[] = [],
+  /** The design of a company that has another trade. */
+  release: (more: readonly unknown[]) => { authored: Row } = flowRelease,
 ): readonly unknown[] {
-  let authored = flowRelease([...more, saved]).authored;
+  let authored = release([...more, saved]).authored;
   const changes: unknown[] = [];
   const add = (change: unknown) => {
     changes.push(change);

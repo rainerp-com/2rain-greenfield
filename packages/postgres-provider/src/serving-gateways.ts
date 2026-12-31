@@ -233,6 +233,8 @@ import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { assistantActs, assistantStands } from './assistant-acts.js';
+import { preparedOffers } from '../../canonical-model/src/prepared-acts.js';
+import { preparedActGateway } from './prepared-act-gateway.js';
 import { journalRepeatEngine } from './journal-repeat-step.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { postJournalEngine } from './journal-post-step.js';
@@ -680,6 +682,7 @@ export function composeServingGateways(
     );
     let queries: CompanyQueryDesign | undefined;
     let acts: ReturnType<typeof assistantStands> | undefined;
+    let preparing: ReturnType<typeof preparedOffers> | undefined;
     const money = new Map<string, readonly NamedOwnMoney[]>();
     return Object.freeze({
       /** CODE-READ-1: walked once for a release, when somebody first asks. */
@@ -688,6 +691,9 @@ export function composeServingGateways(
       /** SAY-ENTRY-1: the same, for the acts the assistant may do. */
       assistantStands: () =>
         (acts ??= assistantStands(openAccounts().definition)),
+      /** STANDING-YES-1: and those a workflow may prepare. */
+      preparedOffers: () =>
+        (preparing ??= preparedOffers(openAccounts().definition)),
       /** AI-BASE-1: worked out for a type once, when somebody first asks. */
       ownMoney: (entityId: string): readonly NamedOwnMoney[] => {
         const known = money.get(entityId);
@@ -1449,7 +1455,13 @@ export function composeServingGateways(
     gateway: queryGateway,
     policy: (await servingFor(releaseId)).policy,
   });
+  const preparedActs = preparedActGateway({
+    offers: async (releaseId) => (await servingFor(releaseId)).preparedOffers(),
+    engines: () => engines,
+    operationGateway,
+  });
   const workflowAnswers = createWorkflowAnswers({
+    engineActs: preparedActs,
     pool: runtimePool,
     operations: operationGateway,
     mediation: operationMediation,
@@ -1550,7 +1562,7 @@ export function composeServingGateways(
       landing: (view, documents) =>
         recordMerges.landing(view as never, documents),
     }),
-    ...workflowEngines(workflowAnswers),
+    ...workflowEngines(workflowAnswers, preparedActs),
     ...workflowClockEngines(workflowClocks),
     answerAskEngine(runtimePool, queryGateway),
     // AI-SEND-1: the local demo only, as the list the messages stand in.
@@ -1887,6 +1899,7 @@ interface ReleaseServing {
   readonly openItems: () => OpenAccountsRelease;
   readonly companyQueries: () => CompanyQueryDesign;
   readonly assistantStands: () => ReturnType<typeof assistantStands>;
+  readonly preparedOffers: () => ReturnType<typeof preparedOffers>;
   readonly ownMoney: (entityId: string) => readonly NamedOwnMoney[];
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
