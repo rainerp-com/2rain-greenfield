@@ -294533,15 +294533,6 @@
     },
     {
       "schema": "platform",
-      "relation": "customization_upgrades",
-      "name": "upgrade_answers_closed",
-      "definition": "CREATE TRIGGER upgrade_answers_closed BEFORE INSERT ON platform.customization_upgrades FOR EACH ROW EXECUTE FUNCTION north_star_internal.upgrade_answers_closed()",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
       "relation": "daily_items",
       "name": "daily_items_final",
       "definition": "CREATE TRIGGER daily_items_final BEFORE UPDATE ON platform.daily_items FOR EACH ROW EXECUTE FUNCTION north_star_internal.daily_item_final()",
@@ -299018,15 +299009,6 @@
       "relation": "release_approvals",
       "name": "standing_never_a_person",
       "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF approving_human_id, initiating_human_id, issuing_actor_id ON platform.release_approvals FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('approving_human_id', 'initiating_human_id', 'issuing_actor_id')",
-      "enabled": "O",
-      "deferrable": false,
-      "initially_deferred": false
-    },
-    {
-      "schema": "platform",
-      "relation": "release_approvals",
-      "name": "upgrade_answers_closed",
-      "definition": "CREATE TRIGGER upgrade_answers_closed BEFORE INSERT ON platform.release_approvals FOR EACH ROW WHEN (new.customization_upgrade_id IS NOT NULL) EXECUTE FUNCTION north_star_internal.upgrade_answers_closed()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false

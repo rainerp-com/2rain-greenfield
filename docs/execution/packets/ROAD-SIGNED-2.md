@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: pull request
 Lane 2026-12-31, `packet/ROAD-SIGNED-2` from `packet/ROAD-SIGNED-1`. Critical: which version is live, and who says yes to it. Which blocks make this? None: it is Customize itself and the general "read it and say yes" step, the platform the blocks run on. Nothing here names a record type, a page or a trade.
-**This is part B of ROAD-SIGNED-1. BUILT SHUT:** the two triggers of 0490 stand, and with them nobody is asked anything new.
+**This is part B of ROAD-SIGNED-1, and it is OPEN** with migration 0501, which takes off the two triggers of 0490 and nothing else.
 
 ## FOR THE OWNER
 - **A company answers a new version of ours itself, also in the real sign-in.** Where a change of its own does not fit the new version any more, Customize asks about it: leave it out, or change it to fit. They answer all of it and press once. Our worker prepares the version with their answers, somebody reads it on Decisions and says yes with their passkey, and it is live. One step back shows again what was put away.
