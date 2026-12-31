@@ -8,6 +8,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  canonicalizeNormalized,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  applyCustomizationPatches,
   compileCustomizationCandidate,
   CustomizationPatchSchema,
 } from '../../packages/customization/src/index.js';
@@ -19,12 +24,13 @@ import {
 } from '../helpers/combined-business.js';
 
 const LOST = 'northstar.app:permission.custom_parcel_read';
-const type = CustomizationPatchSchema.parse({
-  kind: 'addRecordType',
-  label: 'Crate',
-  companyOwnership: 'entityOwned',
-  fields: [{ label: 'Name', type: 'text', required: true }],
-});
+const type = (label: string) =>
+  CustomizationPatchSchema.parse({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  });
 const listed = {
   ...acknowledgement,
   entries: [
@@ -32,29 +38,24 @@ const listed = {
     { permissionId: LOST, resource: 'northstar.app:entity.party' },
   ],
 };
-/** The design a company stands on, with one right more than the change keeps. */
+/** The design a company stands on has parcels; the change makes one without. */
 const standing = (() => {
-  const design = JSON.parse(
-    new TextDecoder().decode(tip.normalizedDefinitionBytes),
-  ) as { permissions: { permissionId: string }[] };
+  const applied = applyCustomizationPatches(base, [type('Parcel')]);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const bytes = canonicalizeNormalized(
+    normalizeApplicationPackage(applied.authored),
+  );
+  assert.ok(bytes.includes(LOST));
   return {
     ...tip,
-    normalizedDefinitionBytes: new TextEncoder().encode(
-      JSON.stringify({
-        ...design,
-        permissions: [
-          ...design.permissions,
-          { ...design.permissions[0]!, permissionId: LOST },
-        ],
-      }),
-    ),
+    normalizedDefinitionBytes: new TextEncoder().encode(bytes),
   };
 })();
 const made = (parent: typeof tip) =>
   compileCustomizationCandidate({
     acknowledgement: listed,
     base,
-    chain: [type],
+    chain: [type('Crate')],
     parent,
     sandbox: IN_PROCESS,
   });
