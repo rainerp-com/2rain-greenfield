@@ -21,6 +21,7 @@ import {
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from './books-gaps-world.js';
+import { giveOwnerSeat } from './mailbox-world.js';
 import {
   type Json,
   type MonthlyBooksWorld,
@@ -138,7 +139,7 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     try {
       await client.query("SET session_replication_role = 'replica'");
       await client.query(
-        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,recovery_contact,display_name,user_handle,status) VALUES ($1,$2,$3,$4,$5,$6,'active')",
+        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,recovery_contact,display_name,user_handle,status) VALUES ($1,$2,$3,$4,$5,$6,'active') ON CONFLICT (tenant_id,environment_id,principal_id) DO UPDATE SET display_name=excluded.display_name",
         [
           scope.tenantId,
           scope.environmentId,
@@ -160,11 +161,19 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
       actor,
       company,
     );
-  const mayConnect = () =>
-    may(
+  /** BATCH-298: whatever a connection is for, only an owner makes one. */
+  const mayConnect = async () => {
+    await may(
       'northstar.runtime:permission.connector_configure',
       'northstar.runtime:connector.connections',
     );
+    await giveOwnerSeat(
+      w.pool,
+      [scope.tenantId, scope.environmentId],
+      await principalOf('manager'),
+      'Olive Owner',
+    );
+  };
 
   const keyFor = async (
     connectionId: string,

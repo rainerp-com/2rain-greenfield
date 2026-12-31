@@ -281,6 +281,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "a connection whose keys another login opens takes no key of a program",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "BATCH-298: a connection that takes payments takes no key of a program",
+          "expected": "Missing expected rejection"
         }
       ]
     },
