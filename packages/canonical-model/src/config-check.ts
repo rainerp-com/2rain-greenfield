@@ -3334,7 +3334,26 @@ function walked(
       cure: 'Let the block state it.',
     });
   const bad = findings.some(({ answer }) => answer === 'doesNotHold');
-  const types = verdictsOf(design, whole, findings, new Set(follows.keys()));
+  const types = verdictsOf(
+    design,
+    whole,
+    findings,
+    new Set(follows.keys()),
+    // A person has to read why, on the type itself (KIND-1).
+    (entityId, other) => {
+      const why = findings.find(
+        (one) =>
+          one.answer === 'notKnown' &&
+          (one.entityId === other || one.entityIds?.includes(other)),
+      )?.story;
+      findings.push({
+        ...{ entityId, answer: 'notKnown', question: 'open' },
+        ...{ block: 'the check', subject: entityId, of: other },
+        story: `An action of ${real.name(entityId)} looks at ${real.name(other)} or does something there, and that is not known${why === undefined ? '.' : `: ${why}`}`,
+        cure: `See what is not known of ${real.name(other)}.`,
+      });
+    },
+  );
   return {
     verdict: bad ? 'doesNotHold' : findings.length ? 'notKnown' : 'holds',
     findings,
@@ -3658,6 +3677,8 @@ export function verdictsOf(
   whole: Whole,
   findings: readonly Finding[],
   waits: ReadonlySet<string>,
+  /** Told of each type that is “not known” for another one alone, and which. */
+  tell?: (entityId: string, other: string) => void,
 ): ReadonlyMap<string, ConfigReport['verdict']> {
   const said = new Map<string, ConfigReport['verdict']>(
     rows(design, 'entities')
@@ -3696,14 +3717,14 @@ export function verdictsOf(
   }
   for (let grew = true; grew;) {
     grew = false;
-    for (const [id, others] of touches)
-      if (
-        said.get(id) === 'holds' &&
-        [...others].some((one) => said.get(one) === 'notKnown')
-      ) {
-        said.set(id, 'notKnown');
-        grew = true;
-      }
+    for (const [id, others] of touches) {
+      if (said.get(id) !== 'holds') continue;
+      const other = [...others].find((one) => said.get(one) === 'notKnown');
+      if (other === undefined) continue;
+      said.set(id, 'notKnown');
+      tell?.(id, other);
+      grew = true;
+    }
   }
   return said;
 }

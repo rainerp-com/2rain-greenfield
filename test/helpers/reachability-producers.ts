@@ -179,6 +179,7 @@ export const reachabilityProducers = [
     'test/unit/payment-service.test.ts',
     'test/unit/act-behavior.test.ts',
     'test/unit/config-walk.test.ts',
+    'test/unit/config-ordinary.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

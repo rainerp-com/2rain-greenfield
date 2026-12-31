@@ -183,6 +183,7 @@ const suiteDefinitions = [
       'test/unit/condition-words.test.ts',
       'test/unit/config-check.test.ts',
       'test/unit/config-keys.test.ts',
+      'test/unit/config-ordinary.test.ts',
       'test/unit/config-reader.test.ts',
       'test/unit/config-roads.test.ts',
       'test/unit/config-walk.test.ts',
