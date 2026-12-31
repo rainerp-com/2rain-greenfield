@@ -1,3 +1,0 @@
-by READ-BLOCKS-PROOF-1-3, 2026-12-31T05:12Z
-
-The third read of BLOCKS-PROOF-1: 1a57e49c52..2a12987666. Files: reviews/BLOCKS-PROOF-1-3.md on claude/review-BLOCKS-PROOF-1-3.
