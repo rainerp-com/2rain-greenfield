@@ -78,7 +78,7 @@ export function endedInCompiler(
   const ends: CustomizationPatch = {
     kind: 'declareLiveChange',
     of: patchIds[at]!,
-    edits: edits(stored(design(at + 1)), stored(design(at))) as never,
+    difference: edits(stored(design(at + 1)), stored(design(at))) as never,
   };
   const made = compile({
     base: 'tip',

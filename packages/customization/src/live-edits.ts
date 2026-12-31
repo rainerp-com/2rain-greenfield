@@ -14,6 +14,7 @@ import type { Json } from './apply/shared.js';
 
 /** A key of an object, or the member of a list by what it is called there. */
 type Step = string | { readonly one: string };
+type Members = Map<string, { readonly one: unknown; readonly place: number }>;
 export interface LiveEdit {
   readonly at: readonly Step[];
   /** Absent: it was not there, or is not there any more. */
@@ -64,7 +65,7 @@ export function edits(
     const name = names(was, now);
     const [then, later] = [was, now].map(
       (of) => new Map(of.map((one, place) => [name(one), { one, place }])),
-    ) as [Map<string, { one: unknown; place: number }>, typeof then];
+    ) as [Members, Members];
     return [
       ...[...then].flatMap(([key, { one }]) => {
         const next = later.get(key);

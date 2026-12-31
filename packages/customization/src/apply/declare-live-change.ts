@@ -8,12 +8,15 @@ export function applyLiveChange(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareLiveChange' }>,
 ): Outcome | null {
-  if (!patch.edits)
+  if (!patch.difference)
     return refusal(
       'CUSTOMIZE_LIVE_CHANGE_INVALID',
       'Which change this is about was not looked up.',
     );
-  const { design, later, gone } = onLive(authored, patch.edits as LiveEdit[]);
+  const { design, later, gone } = onLive(
+    authored,
+    patch.difference as LiveEdit[],
+  );
   const on = later.find((one) => 'was' in one && !('now' in one));
   if (on)
     return refusal(

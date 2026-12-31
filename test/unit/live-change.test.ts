@@ -50,7 +50,7 @@ function company() {
     before: Uint8Array;
     after: Uint8Array;
   }[] = [];
-  let live = store(firstPartyAuthored as Json);
+  let live: Uint8Array = store(firstPartyAuthored as Json);
   const changes = () => chain.map(({ change }) => change);
   const save = (sent: unknown): string => {
     let change = CustomizationPatchSchema.parse(sent);

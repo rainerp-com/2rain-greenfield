@@ -10151,7 +10151,7 @@ export class PostgresCustomizationService {
     if (at < 0) return 'That change is not in your live design any more.';
     const row = rows[at]!;
     return withLiveEdits(
-      { ...change, edits: undefined },
+      { ...change, difference: undefined },
       {
         before: await this.#authoredOn(context, row),
         after: authoredOfStored(

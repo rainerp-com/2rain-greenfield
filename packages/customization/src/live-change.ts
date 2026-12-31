@@ -50,6 +50,9 @@ export const endedAsAnswers = (
     ),
   );
 
+const written = (was: unknown, now: unknown) =>
+  edits(was, now) as NonNullable<LiveChange['difference']>;
+
 const list = (design: Json, table: string) => (design[table] ?? []) as Json[];
 
 export function withLiveEdits(
@@ -121,7 +124,7 @@ export function withLiveEdits(
     const ended = made(recorded.live, [ending]);
     return typeof ended === 'string'
       ? ended
-      : { ...patch, edits: edits(recorded.live, ended.authored) };
+      : { ...patch, difference: written(recorded.live, ended.authored) };
   }
   // Of a set, only this member: the ones before it stand on both sides.
   const before = made(recorded.before, whole ? [] : members.slice(0, at));
@@ -133,10 +136,11 @@ export function withLiveEdits(
     after = one.authored as Json;
   }
   // Changed since: it stands in the form of the last of these.
-  for (const { edits: other = [] } of recorded.since ?? [])
+  for (const { difference: other = [] } of recorded.since ?? [])
     after = onLive(after, other as LiveEdit[]).design;
   const ends = edits(after, before.authored);
-  if (!patch.instead) return { ...patch, edits: ends };
+  if (!patch.instead)
+    return { ...patch, difference: written(after, before.authored) };
   const other = parseCustomizationPatch(patch.instead);
   if (other.status !== 'parsed' || other.patch.kind !== own.kind)
     return 'Another form of a change is a change of the same kind.';
@@ -161,5 +165,5 @@ export function withLiveEdits(
   // Asked of a new record by the must itself; of an old one by this word.
   if (patch.old === 'whenEdited')
     for (const field of asked) field.askedOfOld = true;
-  return { ...patch, edits: edits(again.authored, design) as LiveEdit[] };
+  return { ...patch, difference: written(again.authored, design) };
 }

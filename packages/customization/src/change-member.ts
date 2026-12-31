@@ -44,6 +44,7 @@ const PRICE = ['price'] as const;
 const KIND_EFFECTS: Readonly<
   Record<CustomizationPatchKind, readonly ChangeSetEffect[]>
 > = {
+  declareLiveChange: NONE,
   declareResourceBlock: NONE,
   declareResourceEligibility: NONE,
   declareBookingClass: NONE,
@@ -226,6 +227,7 @@ const KIND_EFFECTS: Readonly<
  * compile here.
  */
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
+  declareLiveChange: 'Changes, or ends from today, an earlier change',
   guardMove: 'Adds a rule on an action',
   addPopupActionRevision: 'Adds a button',
   declareJournalCostObject: 'Posts a cost object to the journal',

@@ -23,8 +23,9 @@ export const LiveChangePatch = z.strictObject({
   instead: z.record(z.string(), z.unknown()).optional(),
   /** Where the other form asks more: of whom. */
   old: z.enum(['newOnly', 'whenEdited']).optional(),
-  /** Worked out by the server when it is drafted, and only copied ever after. */
-  edits: z
+  /** Worked out by the server when it is drafted, and only copied ever after.
+   * Not called `edits`: the upgrade reads those as the places of a page. */
+  difference: z
     .array(
       z.strictObject({
         at: z.array(step).min(1).max(24),
@@ -51,10 +52,10 @@ export const liveChangeKind = defineChangeKind({
   },
   apply: applyLiveChange,
   drafter: {
-    input: LiveChangePatch.omit({ edits: true }),
+    input: LiveChangePatch.omit({ difference: true }),
     guidance:
       'End an earlier change of this company from today, or give it another form. Name it by its ID. Publishing adds no permissions.',
-    hidden: ['edits'],
+    hidden: ['difference'],
     examples: [
       {
         kind: 'declareLiveChange',

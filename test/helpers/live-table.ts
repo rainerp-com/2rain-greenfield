@@ -162,6 +162,44 @@ function elsewhere(change: Json): readonly Json[] {
   });
 }
 
+/** What names the thing by the ID it got, as the screen of a kind does: that
+ * alone, with one more word (take it off), and beside all that it said. */
+function byItsId(change: Json, ids: readonly string[]): readonly Json[] {
+  const out: Json[] = [];
+  for (const kind of KINDS) {
+    const { shape = {} } = def(kind);
+    if (!shape.kind || !others(undefined, shape.kind).includes(change.kind))
+      continue;
+    const keys = Object.keys(shape);
+    const words = keys.flatMap((key) =>
+      others(undefined, shape[key])
+        .filter((one) => one !== undefined && key !== 'kind')
+        .map((one) => ({ [key]: one })),
+    );
+    for (const id of ids)
+      for (const key of keys) {
+        if (change[key] !== undefined) continue;
+        const alone = { kind: change.kind, [key]: id };
+        const whole = { ...change, [key]: id };
+        out.push(
+          alone,
+          ...words.map((word) => ({ ...alone, ...word })),
+          ...(others(whole, kind).filter(
+            (one) => (one as Json)[key] === id,
+          ) as Json[]),
+        );
+      }
+  }
+  const seen = new Set<string>();
+  return out.filter((one) => {
+    const text = JSON.stringify(one);
+    if (seen.has(text) || !CustomizationPatchSchema.safeParse(one).success)
+      return false;
+    seen.add(text);
+    return true;
+  });
+}
+
 const same2 = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
 
@@ -219,6 +257,20 @@ export function rowOf(
   const same = (left: Uint8Array, right: Uint8Array) =>
     Buffer.from(left).equals(Buffer.from(right));
   const wrote = edits(live.authored, before.authored);
+  /** The IDs of the things it made, those of the design's own tables first. */
+  const own = wrote
+    .flatMap(({ at }) => {
+      const last = at.at(-1);
+      const id =
+        typeof last === 'object'
+          ? /^\w+ ([\w.]+:[\w.-]+)$/u.exec(last.one)
+          : null;
+      return id ? [{ id: id[1]!, deep: at.length }] : [];
+    })
+    .sort((left, right) => left.deep - right.deep)
+    .map(({ id }) => id)
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .slice(0, 4);
   /** How much of what the change wrote still stands. */
   const stands = (design: Json) => {
     const { later } = onLive(design, wrote);
@@ -233,26 +285,39 @@ export function rowOf(
       }).length + later.length
     );
   };
-  /** Whether what the change wrote says something else now; a second thing
-   * beside it is no change of the first. */
+  /** Whether what the change wrote says something else now. Where it made
+   * things of its own, one of those; a second thing beside them, on the same
+   * page or in the same list, is no change of the first. */
+  const things = wrote.filter(
+    (one) =>
+      'was' in one && !('now' in one) && typeof one.at.at(-1) === 'object',
+  );
   const other = (design: Json) =>
     edits(live.authored, design).some(({ at }) =>
-      wrote.some((own) =>
+      (things.length ? things : wrote).some((own) =>
         own.at.every((step, index) => same2(step, at[index])),
       ),
     );
+  // Of a set, the part that is of this kind.
+  const sent = (
+    (change as Json).kind === 'changeSet'
+      ? ((change as Json).patches as Json[]).findLast(
+          (one) => one.kind === kind,
+        )
+      : change
+  ) as Json;
   let changed: Row['changed'] | undefined;
   let takenOff: Row['takenOff'] | undefined;
   let again: Row['again'] | undefined;
   const says: string[] = [];
-  const twice = send(change);
+  const twice = send(sent);
   if ('says' in twice) says.push(twice.says);
   if (wrote.length)
     for (const next of pinned
       ? [pinned.changed, pinned.takenOff].flatMap((one) =>
           'sends' in one ? [one.sends] : [],
         )
-      : [...nextOf(change as Json), ...elsewhere(change as Json)]) {
+      : [...nextOf(sent), ...byItsId(sent, own), ...elsewhere(sent)]) {
       if (changed && takenOff) break;
       const made = send(next);
       if ('says' in made) {
@@ -263,17 +328,17 @@ export function rowOf(
       // Another kind takes it off only where nothing at all is left of it.
       if (
         same(made.normal, before.normal) ||
-        (next.kind === (change as Json).kind && stands(made.authored) === 0)
+        (next.kind === sent.kind && stands(made.authored) === 0)
       ) {
         if (takenOff) continue;
-        takenOff = { by: short(change as Json, next), sends: next };
-        const back = send(change, made.authored, [
+        takenOff = { by: short(sent, next), sends: next };
+        const back = send(sent, made.authored, [
           ...chain,
           CustomizationPatchSchema.parse(next),
         ]);
         again = 'says' in back ? back : { by: 'the same change' };
       } else if (other(made.authored))
-        changed ??= { by: short(change as Json, next), sends: next };
+        changed ??= { by: short(sent, next), sends: next };
     }
   // The one general change, by its own design rule and no list.
   let general: string;
@@ -334,6 +399,31 @@ const WHY_NOT: Readonly<Record<string, string>> = {
 };
 const PATH = 'test/fixtures/live-changes.json';
 
+/** A case that is a set, as the changes it is made of, up to the one of this
+ * kind; as the set where one of them does not stand alone. */
+export function alone(kind: string, example: Case): Case {
+  const { source, prefix, change } = example;
+  const set = change as Json;
+  if (set.kind !== 'changeSet' || kind === 'changeSet') return example;
+  const patches = set.patches as Json[];
+  const at = patches.findLastIndex((one) => one.kind === kind);
+  const chain = [...prefix, ...patches.slice(0, at + 1)].map((one) =>
+    CustomizationPatchSchema.safeParse(one),
+  );
+  if (!chain.every((one) => one.success)) return example;
+  const made = applyCustomizationPatches(
+    source,
+    chain.map((one) => one.data!),
+  );
+  return made.status === 'applied'
+    ? {
+        source,
+        prefix: [...prefix, ...patches.slice(0, at)],
+        change: patches[at],
+      }
+    : example;
+}
+
 /**
  * The table, a quarter of the kinds at a time. Red: a kind that is not in it, a
  * way that does not work any more, and a kind that neither ends whole by the
@@ -351,11 +441,11 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
   );
   for (const [index, [kind, one]] of cases.entries()) {
     if (index % 4 !== part - 1 || kind in WHY_NOT) continue;
-    const example = {
+    const example = alone(kind, {
       source: one.source ?? (changeKindBase as Json),
       prefix: one.prefix ?? [],
       change: one.change,
-    };
+    });
     if (process.env.UPDATE_LIVE_CHANGES === '1' && !pins[kind]) {
       pins[kind] = rowOf(kind, example);
       writeFileSync(PATH, `${JSON.stringify(pins, null, 1)}\n`);

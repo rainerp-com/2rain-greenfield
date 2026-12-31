@@ -1,6 +1,6 @@
 # CHANGE-1: whatever a company can add, it can change and take off again, on a live design
 
-**For the owner.** 1. Today a company can add nearly everything and take back little. We tried all 130 kinds of change on a live design: 64 can neither be changed nor taken off by a step of their own.
+**For the owner.** 1. Today a company can add nearly everything and take back little. We tried all 130 kinds of change on a live design: for 38 we found no way to change them or to take them off.
 2. One general way does it for all: *this earlier change ends from today*, or *it stands in another form from today*. No list of kinds, so what we add next month is in it.
 3. **Example.** A bakery added the rule "a note has at most 3 letters", then two boxes. It opens its list of changes, presses "End this from today" beside the rule, reads what goes, and somebody approves it. The two boxes stay, and what was saved stays.
 4. If a box becomes a must, the person chooses for the records that are there: nothing; each one when it is next edited; or one value for all that lack it, with their number shown first.
@@ -13,8 +13,10 @@ Which blocks make this? None: it is Customize itself. It names no kind, record t
 
 ## 1. What cannot be changed today
 The table: `test/fixtures/live-changes.json`, made and held by `test/helpers/live-table.ts` from the worked cases of every kind. It sends everything that is one step away from a change by the kind's own schema, then the kinds that name the same thing, and keeps what Customize says. A new kind that is not in it, or that neither ends by the general change nor says why not, is red.
-TABLE_NUMBERS
-- **What the brief expected, and what is so.** A live action CAN ask for one more text, number or file today, by a new check (`guardMove`: `textGiven`, `numberGiven`, `filesGiven`), and a text, number or date can be made a must by a rule (`addValidation`, `required`). What cannot be done: the action's own boxes (`asks`), a must on a choice or a link, and taking any of these off again.
+- **RUN, all 130 kinds.** 42 are changed by sending them again in another form, 46 are taken off, 19 of these both. For 61 the script found neither.
+- **Of those 61**, 18 get a new version by their own screen, which no single step makes (views, reports, measures, layouts, papers, price plans, time rules, consent, workflows: READ), 4 are endings themselves, and one (`declareDueTerms`) has a `remove` the script did not reach (READ). **38 stay as they were made:** a record type, a field, a link, a choice, lines, a calculation, a file box and its sort, a rule on a record, a check on an action, stages and actions, a button that makes a paper, tax, open amounts, time, a link for a customer.
+- What Customize says then is mostly "already has", which is true and helps nobody: the thing cannot be reached.
+- **What the brief expected, and what is so.** A live action CAN ask for one more text, number or file today, by a new check (`guardMove`: `textGiven`, `numberGiven`, `filesGiven`), and a text, number or date can be made a must by a rule (`addValidation`, `required`). What cannot be done: the action's own boxes (`asks`), a plain must on a choice or a link (only inside "When …, then …"), and taking any of these off again.
 - **Two traps.** `asks` gives an action a box but does not demand it (RUN: pressed without, saved). And several refusals show an ID where a sentence belongs (`declareBookingClass`, `declareResourceBlock` say `revision.…`).
 
 ## 2. One general change
@@ -23,7 +25,7 @@ TABLE_NUMBERS
 - **Ending** puts that difference, turned round, on the design of today. **Another form:** both forms are made on the live design without the change, and only THEIR difference is written. So the other form may name a field that came later (RUN), and what later changes wrote on it stands.
 - **It is worked out by the server when it is drafted, stored in the change, and copied ever after**; one that is sent along is refused. Then draft, compile, words, approval, go-live and step back are those of every change.
 - **RUN, design level:** of 130 kinds, 129 end to the very byte of the design before them. The other one, `declareBookableResource`, writes nothing into the design and ends by its own `choices: null`.
-COMPILER_NUMBERS
+- **RUN, compiler:** the release without it is taken on top of the live one, with what holds values put away, for 125 of 129. The four it refuses hold money, stock or a signature: the words of a signature, stock by a line (a quantity got its unit and cannot lose it again) and open amounts, twice (a field that is put away still counts up: one line in `put-away.ts`). So no kind that is free of these three breaks it.
 **Against a change for each kind:** 130 pairs to write and to keep right, and next month's would be missing. The general one was never wrong about the design. It is wrong about **what already happened**, in few kinds, and they say so in one word (section 6).
 
 **The same as `takenOff` of the upgrade, and not.**
@@ -68,7 +70,8 @@ The one question stays: **can it still be ended in the new design?** The trigger
 
 ## 6. Money, stock, a right, a check
 - **What stays.** `TakenOff` gets one more word, `ends`: the change that leaves behind what is needed for what happened. Trial: `addPostingRule` ends by the `endPostingRule` that is there. A kind that holds money or stock, or says `cannot`, and has no `ends`: refused in words (RUN).
-POSTING_RESULT
+- **RUN on PostgreSQL, both ways** (`live-change-posting`). Plain ending, a ticket posted at 30.00: its line could be changed, the total said 35.00, the books kept 30.00, and its Undo went through **without an opposite entry**. With `ends`: the line stays held, the total stays 30.00, Undo writes the opposite entry, and a later Post books nothing.
+- **45 of the 130 kinds hold money, stock or a signature and do not say what stays.** Slices 7 to 9 are theirs; until then they are refused. The other 84 are free with slice 1.
 - **Nothing happened yet?** Then nothing has to stay, and the plain ending is right for these too. It is asked of the database, inside the go-live as well, by the new sorts of section 4; "nothing" is said only where it was counted.
 - **Never a choice:** posted entries, movements, issued papers, signatures, the history, one bill for one thing, one company beside another. The go-live writes nothing into any of them.
 - **Who may, and who approves.** Three rules, and all three have to say yes: (a) whoever ends it needs what adding it needs: each check of a draft that looks at `change.kind` (roles, narrowed rights, workflows, own code, buttons: `#draft`, `#admitChange`) looks at the change that is named and at `instead`; (b) what makes somebody's right wider is read off the two designs (`openedByName`, `mayLoosenApproval`, today by kind) and asks the owner's seat; (c) nobody approves their own, but for the one who works alone, as today (0209, 0481).
@@ -82,7 +85,7 @@ POSTING_RESULT
 
 ## 8. Added again
 - What was put away comes back **by ending the ending**: with its ID, its values, its place and what went with it. RUN on PostgreSQL: a field ended, two changes later its ending ended, and the value was there.
-- Added anew by the old name, a field is refused today: "had a field that was put away … Choose another name" (RUN; 22 kinds, all that make something stored). Customize then offers the first way with one press, or a new field beside it, empty.
+- Added anew by the old name, a field is refused today: "had a field that was put away … Choose another name" (RUN; 17 kinds, those that make something stored). Customize then offers the first way with one press, or a new field beside it, empty.
 - A rule, a check, a button, a view: added again as if new (RUN).
 - Values that nobody saw meanwhile are said before the yes, with their number, as today (`withWhatReturns`).
 
@@ -105,7 +108,7 @@ waysOf(partId): // an ID or a rule the finding names
 A cure is then a filled-in `declareLiveChange`, shown with its words of section 9, and asked each time. It is never pressed by the check. `records` is counted when the cure is opened, not in the check.
 
 ## 11. What people notice, and what stays closed
-- Whoever works notices nothing until a change goes live. Then: a box more or less, a must with a star, a button that is gone; a form that was open is sent back once, with what was typed.
+- Whoever works notices nothing until a change goes live. Then: a box more or less, a must with a star, a button that is gone; a form that was open is refused once and sent again (NOT CHECKED: whether what was typed stays).
 - Customize gets "End this from today" and "Change this" beside each change in its list, and the words above. The page of the approver is the one of today.
 - Closed until the owner opens it, kind by kind: all of it in the real sign-in. Money, stock and signatures open last, each after its own read. The assistant may fill one in; a person presses.
 
@@ -119,15 +122,22 @@ Hours are of a building lane like this one, gates included, estimated from this 
 | 4 | What goes with it, in one press; words before the yes | `live-change`, `customize-screen` | five examples of section 9, clicked | 4 | none |
 | 5 | Who may; the two walls of the sign-in | `staff-review-kinds`, one migration | each closed kind stays closed by both walls | 3 | permissions, migrations |
 | 6 | Buttons, calculations, looked-up values: what a stored value is after its formula ends | `document-generation`, `derived-value` | a value stays as last worked out, then typed; a button with drafts it made | 4 | money |
-| 7 | `ends` for money: posting, tax, open papers, price plans, bills | `taken-off`, `under_way` (one migration) | posted, paid in part, credited, then ended; turned back after | 8 | money, migrations |
-| 8 | `ends` for stock and bookings, stock by a line first | the same | taken, held, half returned, then ended | 6 | stock |
+| 7 | `ends` for money: posting, tax, open papers, price plans, bills (about 30 kinds) | `taken-off`, `under_way` (one migration) | posted, paid in part, credited, then ended; turned back after | 12 | money, migrations |
+| 8 | `ends` for stock and bookings, stock by a line first | the same | taken, held, half returned, then ended | 8 | stock |
 | 9 | Signatures; the rest by the table | `documents` | signed, asked, then ended | 3 | none |
 Order: 1, 2, 3, 5, 4, then 6 to 9. Nothing opens before 5.
 
 ## 13. The trial: what it proved and what it taught
-TRIAL_RESULTS
+**RUN on PostgreSQL**, through the Customize service, the compiler, a go-live and a press at the gateway, on a made-up type (`test/postgres/live-change.test.ts`, four tests, all green on the last code but for what is said below):
+- An action that is live asks for one more value, a field that came after it. A check then demands it; the check ends; the action goes without.
+- A box becomes a must, "only new records": a new one without it is refused, an old one is edited and closed, a filled one is not emptied; then it is no must again.
+- The same, "when next edited": the old one is refused by the name of the box, its action goes, filled in it is saved.
+- A rule ends with a later change behind it, is added again, one step back shows the design between; a field ends, is put away, and comes back with its value.
+**RUN as units** (`test/unit/live-change.test.ts`): a later check or rule on what goes; changed and then ended, to the byte; the next version of ours, to the byte; stock refused.
+**Red, or not there, on purpose:** the trial has no screen, no set (one part at a time), no words of its own for the approver beyond the difference of the two designs, no migration, no AI case. The lists that ask every kind for a worked upgrade case and an AI case are red for `declareLiveChange` until slice 1. Links as a must (`relations.required`) are planned the same way and NOT CHECKED.
 Traps for whoever builds it:
 - **Size.** What a dropped row said is stored whole in the trial. Stock by a line gives 119 KB (RUN) and a change may hold 64 KB: store its SHA-256 instead; the live row must have it, which the bound parent revision already sees to.
+- **After an upgrade of ours** the stored designs of before say less than the live one (a layout has a new `placementRuleVersion`), and the difference took that for a later change (RUN: `addLayoutRevision`). Then "before" and "after" are those of the replay on the live version, which makes them anyway; with that it ends in the compiler too.
 - **An empty list is not "no list".** The design language refuses it; the list goes with its last part (RUN).
 - **Its place in the order may be taken** when something comes back: it goes to the end (RUN).
 - **The place in a set** counts in the recorded change. `#history` leaves ended parts out, so an index taken from there is off by one after the first: look it up in the recorded chain. The trial does not yet.
