@@ -67,17 +67,19 @@ export const bookings = (design: unknown) =>
 /** The acts that are stated. */
 const STATED = [
   ...(['hold', 'confirm', 'cancel', 'changeInterval'] as const),
-  ...(['start', 'return'] as const),
+  ...(['start', 'return', 'swap', 'correctActuals'] as const),
+  ...(['pause:pauses', 'resume:pauses', 'correctActuals:pauses'] as const),
+  ...(['pause:chargeStops', 'resume:chargeStops'] as const),
+  ...(['pause:moments', 'correctActuals:moments'] as const),
 ] as const;
 type Stated = (typeof STATED)[number];
+/** An act by its operation, and by what it records where that is one thing. */
+const doesOf = ({ operation, records }: Json) =>
+  `${String(operation)}${records === undefined ? '' : `:${String(records)}`}`;
 const LEFT: Readonly<Record<string, string>> = {
   setCapacity: 'engine: how many there are of what is booked by the amount',
-  swap: 'engine: another one in its place',
-  pause: 'engine: when it did not work, stopped being charged or was collected',
-  resume: 'engine: that it works, or is charged, again',
   noShow: 'engine: that nobody came',
   changeQuantity: 'engine: how much of it is booked',
-  correctActuals: 'engine: a hand-over or a return that is put right',
   recordExisting: 'engine: a booking of the time before',
   assignUnit: 'engine: which one of a kind it gets',
   releaseUnit: 'engine: which one of a kind it gets',
@@ -89,22 +91,25 @@ const LEFT: Readonly<Record<string, string>> = {
 };
 /** Why this act is not stated; null: it is, and nothing is left out. */
 function gapOf(booking: Json): string | null {
-  if (!(STATED as readonly string[]).includes(String(booking.operation)))
-    return LEFT[String(booking.operation)] ?? 'operation';
+  if (!(STATED as readonly string[]).includes(doesOf(booking)))
+    return LEFT[String(booking.operation)] ?? 'records';
   if (booking.kind !== 'unit') return 'kind';
   if (
     booking.bindingVersion !== 'booking.commitment/v1' &&
     booking.bindingVersion !== 'booking.fulfilment/v1'
   )
     return 'bindingVersion';
-  return (
-    ['stock', 'records', 'lateEnd', 'overbook'].find((key) => key in booking) ??
-    null
-  );
+  // An exchange that is written down makes a record of its own.
+  if ((booking.asks as Json | undefined)?.record !== undefined) return 'asks';
+  return ['stock', 'overbook'].find((key) => key in booking) ?? null;
 }
 
 /** The stages of a booking, as `platform.booking_commitments` keeps them. */
-const STAGES = ['none', 'held', 'confirmed', 'out', 'back', 'off'] as const;
+const STAGES = [
+  ...(['none', 'held', 'confirmed', 'out'] as const),
+  // Of one that is out, what was recorded of it last (`booking_use_revisions`).
+  ...(['down', 'stopped', 'collected', 'back', 'off'] as const),
+] as const;
 type Stage = (typeof STAGES)[number];
 const stageId = (slotId: unknown, stage: Stage) => `${String(slotId)} ${stage}`;
 /** One of these acts can always follow, or the work may end there. */
@@ -114,6 +119,9 @@ const SAID: Readonly<Record<Stage, string>> = {
   held: 'held',
   confirmed: 'confirmed',
   out: 'handed over',
+  down: 'down',
+  stopped: 'out without a charge',
+  collected: 'on its way back',
   back: 'back',
   off: 'cancelled',
 };
@@ -147,9 +155,31 @@ const MOVES: Readonly<
   cancel: { from: ['held', 'confirmed'], to: 'off' },
   changeInterval: { from: ['held', 'confirmed', 'out'] },
   start: { from: ['confirmed'], to: 'out' },
-  return: { from: ['out'], to: 'back' },
+  return: { from: ['out', 'down', 'stopped', 'collected'], to: 'back' },
+  // `booking_fulfil` (0356), as every line below.
+  swap: { from: ['held', 'confirmed', 'out', 'down', 'stopped'] },
+  'pause:pauses': { from: ['out'], to: 'down' },
+  'resume:pauses': { from: ['down'], to: 'out' },
+  'correctActuals:pauses': { from: ['down'], to: 'out' },
+  'pause:chargeStops': { from: ['out', 'down'], to: 'stopped' },
+  'resume:chargeStops': { from: ['stopped'], to: 'out' },
+  'pause:moments': { from: ['out', 'down', 'stopped'], to: 'collected' },
+  // Each may put one time right, or take it back: where it stands is the same.
+  'correctActuals:moments': { from: ['stopped', 'collected'] },
+  correctActuals: { from: ['out', 'back'] },
 };
 
+/** The stages that a booking in this role can come to. */
+const usedStages = (design: unknown, slotId: unknown) =>
+  STAGES.filter(
+    (stage) =>
+      stage === 'none' ||
+      bookings(design).some(
+        ({ booking }) =>
+          booking.slotId === slotId &&
+          MOVES[doesOf(booking) as Stated]?.to === stage,
+      ),
+  );
 /** The buttons of pages that press this act. */
 function buttonsOf(design: unknown, operationId: string) {
   return live(design, 'surfaces').flatMap((surface) =>
@@ -187,11 +217,31 @@ export function boxesOf(design: unknown, operationId: string) {
           ...{ value, with: 'the button', from: [], mayFail: false },
         });
     }
-  return { buttons, shows: [...shows.values()], fills: [...fills.values()] };
+  // What one of several buttons of an act leaves out is missing there.
+  const all = <T extends { readonly value: string }>(some: Map<string, T>) =>
+    [...some.values()].filter(({ value }) =>
+      buttons.every(({ step }) =>
+        rows(step, 'bindings').some(
+          ({ path }) => act(operationId, (path as string[])[1] ?? '') === value,
+        ),
+      ),
+    );
+  return { buttons, shows: all(shows), fills: all(fills) };
 }
 const PINNED = {
   bookingId: 'the booking it is about',
   bookingRevision: 'how that booking was read',
+} as const;
+const PAUSED = {
+  ...PINNED,
+  pauseReason: 'what is recorded of it',
+  reason: 'what happened',
+} as const;
+const ENTRY = {
+  ...PINNED,
+  evidenceId: 'which entry is put right',
+  evidenceRevision: 'how that entry was read',
+  reason: 'why it is put right',
 } as const;
 /** What a person gives an act, by the names of its engine. */
 const ARGUMENTS: Readonly<Record<Stated, Readonly<Record<string, string>>>> = {
@@ -205,6 +255,15 @@ const ARGUMENTS: Readonly<Record<Stated, Readonly<Record<string, string>>>> = {
   changeInterval: { ...PINNED, interval: 'from when until when' },
   start: { ...PINNED, reason: 'a note' },
   return: { ...PINNED, reason: 'a note' },
+  swap: { ...PINNED, replacementResourceId: 'the other one', reason: 'why' },
+  'pause:pauses': PAUSED,
+  'resume:pauses': { ...PINNED, reason: 'a note' },
+  'correctActuals:pauses': { ...ENTRY, void: 'that it is taken off' },
+  'pause:chargeStops': PAUSED,
+  'resume:chargeStops': { ...PINNED, reason: 'a note' },
+  'pause:moments': PAUSED,
+  'correctActuals:moments': ENTRY,
+  correctActuals: ENTRY,
 };
 
 type Ask = (
@@ -372,6 +431,14 @@ const followsDates = (design: unknown, operationId: string) =>
     ),
   );
 
+/** The act that changes the dates of this role. */
+const changeOf = (design: unknown, { slotId }: Json): string =>
+  String(
+    bookings(design).find(
+      ({ booking }) =>
+        booking.slotId === slotId && booking.operation === 'changeInterval',
+    )?.op.operationId,
+  );
 /** “From when until when”, wherever it is typed (W; `booking_boundary`). */
 function typedHours({ operationId, ask, keeps }: At, fixedStart: boolean) {
   const hours = act(operationId, 'interval');
@@ -432,6 +499,96 @@ function earlier({ booking, keeps }: At, note: string) {
     'Write in the note why it is entered later.',
     note,
   );
+}
+/** What is recorded of one that is out: the one word of its button. */
+function recorded(at: At) {
+  pinned(at);
+  at.ask(
+    'booking.invalidPause',
+    'the button has to say what it records',
+    { kind: 'filled', value: act(at.operationId, 'pauseReason') },
+    'Let the button give its one word.',
+  );
+}
+/** A: such a time may be entered as late as it may be corrected; later than a
+ * hand-over only by who may correct those. */
+function lately({ operationId, booking, keeps }: At) {
+  const note = act(operationId, 'reason');
+  keeps(
+    'booking.effectiveTimeOutsideBound',
+    `a time that is typed may not be more than ${String(booking.maxCorrectionAgeDays)} days back`,
+    'Type a later time, or let it stay empty: then it is now.',
+  );
+  keeps(
+    'booking.backdateReasonRequired',
+    'with an earlier time, the note has to say why',
+    'Write in the note why it is entered later.',
+    note,
+  );
+  keeps(
+    'booking.lateEntryNeedsCorrectionRight',
+    `a time more than ${String(booking.maxBackdateDays)} days back is entered only by who may correct hand-overs`,
+    'Let somebody with that right enter it.',
+  );
+  keeps(
+    'booking.inconsistentTimeline',
+    'the time has to lie between the hand-over and the return, and beside no other such time',
+    'Type a time that fits the others.',
+  );
+}
+/** An entry that is put right: which one, and why. */
+function entry(at: At) {
+  const { operationId, booking, ask, keeps } = at;
+  pinned(at);
+  for (const argument of ['evidenceId', 'evidenceRevision'] as const)
+    ask(
+      // One of these two moments may also be entered anew, without an entry.
+      argument === 'evidenceId' && booking.records === 'moments'
+        ? 'booking.invalidCorrection'
+        : 'booking.staleEvidence',
+      `the button has to say ${ENTRY[argument]}`,
+      { kind: 'filled', value: act(operationId, argument) },
+      'Let the button give the entry it stands beside.',
+    );
+  ask(
+    'booking.correctionReasonRequired',
+    'it has to be said why it is put right',
+    { kind: 'filled', value: act(operationId, 'reason') },
+    'Let the button ask why, as a must.',
+  );
+  keeps(
+    'booking.effectiveTimeOutsideBound',
+    `it may not be longer ago than ${String(booking.maxCorrectionAgeDays)} days, nor to come`,
+    'Type a later time; what is older stays as it is.',
+  );
+}
+/** Each button of the act says one of these, and no two buttons the same thing
+ * in one press. */
+function oneOf({ design, operationId, ask }: At, all: readonly string[]) {
+  for (const { action, step } of buttonsOf(design, operationId)) {
+    const given = rows(step, 'bindings').filter(({ path }) =>
+      all.includes((path as string[])[1] ?? ''),
+    );
+    const boxed = given.some(({ value }) =>
+      rows(action, 'inputs').some(
+        ({ inputId, required }) =>
+          inputId === (value as Json).inputId && required !== true,
+      ),
+    );
+    ask(
+      'booking.invalidCorrection',
+      `“${String(action.label)}” has to say what is put right`,
+      given.length !== 1 || boxed
+        ? {
+            kind: 'never',
+            why: boxed
+              ? 'Its box may stay empty.'
+              : 'It says none of it, or more than one thing.',
+          }
+        : { kind: 'met', because: 'box' },
+      'Let the button ask for one time, as a must.',
+    );
+  }
 }
 const BY: Readonly<Record<Stated, (at: At) => void>> = {
   hold: (at) => {
@@ -541,11 +698,29 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       'it can be handed over only inside its hours, and not before they begin',
       'Change the hours first, or wait until they begin.',
     );
-    keeps(
-      'booking.closed',
-      'its hours may not be over',
-      `Cancel nothing, and hold the ${thing} once more.`,
-    );
+    // GOING-OUT-1: up to 31 days after its hours the page asks for a new end.
+    if (at.booking.lateEnd) {
+      keeps(
+        'booking.newEndOnly',
+        'once its hours are over the hand-over asks for a new end, later than the old one',
+        'Type a later end; the start stays.',
+      );
+      if (followsDates(at.design, changeOf(at.design, at.booking)))
+        at.ask(
+          'booking.datesReviewRequired',
+          'the dates of the record are changed with a new end, and it is saved like an edit',
+          {
+            kind: 'open',
+            why: 'Whether the record can be saved with the new dates is not followed.',
+          },
+          'Let the dates of the record not follow.',
+        );
+    } else
+      keeps(
+        'booking.closed',
+        'its hours may not be over',
+        `Hold the ${thing} once more.`,
+      );
     // `booking_check_handover` (0059).
     keeps(
       'booking.capacityTaken',
@@ -566,6 +741,129 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
         'it may not come back before it was handed over',
         'Type a time after the hand-over.',
       );
+  },
+  swap: (at) => {
+    const { design, operationId, booking, thing, ask, keeps } = at;
+    pinned(at);
+    const other = act(operationId, 'replacementResourceId');
+    ask(
+      'booking.endpointUnavailable',
+      `another ${thing} has to be chosen`,
+      { kind: 'filled', value: other },
+      `Let the button ask for the other ${thing}, as a must.`,
+    );
+    keeps(
+      'booking.invalidSwap',
+      `it has to be another ${thing} than the one that is booked`,
+      `Choose another ${thing}.`,
+      other,
+    );
+    keeps(
+      'booking.collectedAlready',
+      `the ${thing} may not be on its way back already`,
+      `Return it, and hold another ${thing}.`,
+    );
+    unblocked(at, false);
+    alike(at);
+    planned(at);
+    const asks = booking.asks as Json | undefined;
+    if (asks?.reason === true)
+      ask(
+        'booking.exchangeReasonRequired',
+        'it has to be said why',
+        { kind: 'filled', value: act(operationId, 'reason') },
+        'Let the button ask why, as a must.',
+      );
+    // `booking_exchange_asks` (0343): one that has none is of no kind.
+    const link = live(design, 'relations').find(
+      ({ relationId }) => relationId === asks?.sameRelationId,
+    );
+    if (link) {
+      const kind = labelOf(design, target(link.targetEntity));
+      if (link.required === true)
+        keeps(
+          'booking.exchangeOtherKind',
+          `both have to be of the same ${kind}`,
+          `Choose a ${thing} of the same ${kind}.`,
+          other,
+        );
+      else
+        ask(
+          'booking.exchangeOtherKind',
+          `both have to have a ${kind}, and the same`,
+          { kind: 'open', why: `Whether a ${thing} says it is not followed.` },
+          `Make the ${kind} of a ${thing} a must.`,
+        );
+    }
+    earlier(at, act(operationId, 'reason'));
+  },
+  'pause:pauses': (at) => {
+    recorded(at);
+    lately(at);
+  },
+  'resume:pauses': (at) => {
+    pinned(at);
+    lately(at);
+  },
+  'correctActuals:pauses': (at) => {
+    entry(at);
+    at.ask(
+      'booking.invalidCorrection',
+      'the button has to say that it is taken off',
+      { kind: 'filled', value: act(at.operationId, 'void') },
+      'Let the button say so.',
+    );
+  },
+  'pause:chargeStops': (at) => {
+    recorded(at);
+    lately(at);
+  },
+  'resume:chargeStops': (at) => {
+    pinned(at);
+    lately(at);
+    at.keeps(
+      'booking.stopInvoiced',
+      'no invoice may have been issued for the time after the stop',
+      'Bill what is still to come by hand.',
+    );
+  },
+  'pause:moments': (at) => {
+    recorded(at);
+    lately(at);
+  },
+  'correctActuals:moments': (at) => {
+    entry(at);
+    oneOf(at, ['start', 'void']);
+    at.keeps(
+      'booking.momentOrder',
+      'the charge may not stop after it was collected',
+      'Type a time that fits the other one.',
+    );
+  },
+  correctActuals: (at) => {
+    const { thing, keeps } = at;
+    entry(at);
+    oneOf(at, ['start', 'end', 'takeBack', 'void', 'outcome']);
+    keeps(
+      'booking.inconsistentTimeline',
+      'the return may not be before the hand-over',
+      'Type a time that fits the other one.',
+    );
+    keeps(
+      'booking.correctionNotLast',
+      'only the last thing that happened can be taken back',
+      'Take back what came after it first.',
+    );
+    keeps(
+      'booking.capacityTaken',
+      `nobody else may have the ${thing} since`,
+      `Take the ${thing} back from there first.`,
+    );
+    keeps(
+      'booking.historicalOverlap',
+      `the ${thing} may not have been with somebody else then`,
+      'Type hours in which nobody else had it.',
+    );
   },
 };
 
@@ -626,13 +924,14 @@ function stagesOf(design: unknown, op: Json, booking: Json) {
 
 /** Where an act begins and ends: in the stages of the booking, or of the record. */
 function whereOf(design: unknown, op: Json, booking: Json) {
-  const does = booking.operation as Stated;
+  const does = doesOf(booking) as Stated;
   const { from, to } = MOVES[does];
   const at = (stage: Stage) => stageId(booking.slotId, stage);
+  const used = usedStages(design, booking.slotId);
   return {
     stages: followed(design, booking)
       ? {
-          from: from.map(at),
+          from: from.filter((one) => used.includes(one)).map(at),
           ...(to ? { to: at(to) } : {}),
           ...(does === 'cancel' ? { cancels: true as const } : {}),
         }
@@ -645,6 +944,7 @@ const LIMITED: ReadonlySet<Stated> = new Set([
   'hold',
   'confirm',
   'changeInterval',
+  'swap',
 ]);
 
 export type StatedBooking =
@@ -661,7 +961,7 @@ export function statedBookingAct(
   const booking = bindingOf(op);
   if (!booking || gapOf(booking) !== null) return undefined;
   const operationId = String(op.operationId);
-  const does = booking.operation as Stated;
+  const does = doesOf(booking) as Stated;
   const entityId = String(booking.ownerEntity);
   const needs: Need[] = [];
   const ask: Ask = (refusal, says, want, cure, where = OWN) =>
@@ -834,7 +1134,10 @@ registerConfigBlock({
       effect:transitionStateEffect(transition@ref)
       effect:registeredCapabilityEffect(transitions@ref)
       timeClock(entityId)
-      booking(operation=${STATED.join('|')} kind=unit
+      booking(
+      operation=${[...new Set(STATED.map((one) => one.split(':')[0]!))].join('|')}
+      records=pauses|chargeStops|moments asks(reason sameRelationId) lateEnd
+      maxCorrectionAgeDays kind=unit
       bindingVersion=booking.commitment/v1|booking.fulfilment/v1 slotId
       releaseOutsideStates holdSeconds maxBackdateDays
       resourceEntity ownerEntity ownerReadPermission resourceReadPermission
@@ -845,9 +1148,9 @@ registerConfigBlock({
     stateMachines: `entity@ref initialState@ref lifecycle=active|retired
       stateField(fieldId) states(stateId)
       transitions(transitionId toState@ref meaning=cancels)`,
-    surfaces: `lifecycle=active|retired composition(actions(
+    surfaces: `lifecycle=active|retired composition(actions(label
       inputs(inputId required periodOf(record)) steps(operation@ref bindings(path value@given))))`,
-    relations: `sourceEntity@ref targetEntity@ref
+    relations: `relationId required sourceEntity@ref targetEntity@ref
       ownership=parentScopedChild|reference lifecycle=active|retired`,
     entities: 'entityId label lifecycle=active|retired',
     fields: `fieldId label presence=optional|required lifecycle=active|retired
@@ -860,6 +1163,9 @@ registerConfigBlock({
       operations: `booking(declarationRevision slotRevision unit=each scale
         fulfilmentMode=scheduled|tracked)`,
     },
+    'how the places are called': {
+      operations: 'booking(places(out onTheWay home))',
+    },
     'it only says which days and hours those are': {
       operations: `booking(resourcePlan(calendar(days from to)
         timeOff(relationId fromFieldId)))`,
@@ -871,7 +1177,7 @@ registerConfigBlock({
         relationId queryId))`,
     },
     'a right that no act here takes': {
-      operations: 'booking(stewardPermission maxCorrectionAgeDays)',
+      operations: 'booking(stewardPermission)',
     },
   },
   open: {
@@ -885,7 +1191,11 @@ registerConfigBlock({
     'operations.booking.kind=class': 'engine: one of a kind that is booked',
     'operations.booking.overbook': 'engine: more than there is',
     'operations.booking.resourcePlan.overbook': 'engine: more than there is',
-    'operations.booking.lateEnd': 'engine: it goes out after its booked end',
+    'operations.booking.asks.record':
+      'engine: the record that an exchange is written down as',
+    'operations.booking.records=losses':
+      'engine: one that is lost, or found again',
+    'operations.booking.memberOperations': 'engine: several booked together',
     'operations.booking.stock': 'engine: a thing whose stock moves with it',
   },
   states: (design): Statement => {
@@ -897,7 +1207,7 @@ registerConfigBlock({
     for (const { op, booking } of all) {
       const entityId = String(booking.ownerEntity);
       for (const [argument, label] of Object.entries(
-        ARGUMENTS[booking.operation as Stated],
+        ARGUMENTS[doesOf(booking) as Stated],
       ))
         values.push({
           ...{ id: act(String(op.operationId), argument), label, entityId },
@@ -905,14 +1215,7 @@ registerConfigBlock({
         });
       if (!followed(design, booking) || stages.has(entityId)) continue;
       const thing = labelOf(design, String(booking.resourceEntity));
-      const used = STAGES.filter((stage) =>
-        all.some(({ booking: one }) => {
-          const { from, to } = MOVES[one.operation as Stated];
-          return (
-            one.slotId === booking.slotId && (to === stage || from[0] === stage)
-          );
-        }),
-      );
+      const used = usedStages(design, booking.slotId);
       const named = used.map((stage) => ({
         stateId: stageId(booking.slotId, stage),
         label: `${thing} ${SAID[stage]}`,

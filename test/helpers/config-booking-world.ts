@@ -118,8 +118,29 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
     const { bookingId, bookingRevision } = await booked(owner, type, role);
     return { bookingId, bookingRevision };
   };
+  /** What the button of an entry gives: the last one that stands, by its kind
+   * and by what it was about. */
+  const entry = async (
+    owner: string,
+    type: string,
+    role: string,
+    kind: 'use' | 'pause' = 'use',
+  ): Promise<Values> => {
+    const { bookingId, bookingRevision } = await booked(owner, type, role);
+    const { rows } = await at.pool.query<{ e: string; r: number }>(
+      `SELECT * FROM (SELECT DISTINCT ON (evidence_id) evidence_id::text AS e, revision AS r, voided, effective_start AS at
+           FROM platform.booking_use_revisions WHERE booking_id = $1 AND evidence_kind = $2
+          ORDER BY evidence_id, revision DESC) x WHERE NOT voided ORDER BY at DESC LIMIT 1`,
+      [bookingId, kind],
+    );
+    assert.ok(rows[0], `no ${kind} is recorded`);
+    return {
+      ...{ bookingId, bookingRevision },
+      ...{ evidenceId: rows[0].e, evidenceRevision: rows[0].r },
+    };
+  };
   return {
-    ...{ make, press, booked, pin },
+    ...{ make, press, booked, pin, entry },
     async edit(type: string, recordId: string, values: Values) {
       const said = await driver.invoke(
         driver.owner(),
@@ -156,8 +177,8 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
     /** Presses a way of the check: a thing is made where one is booked. */
     async walk(
       way: readonly WayStep[],
-      things: Readonly<Record<string, string>>,
-    ) {
+      thing: () => Promise<string>,
+    ): Promise<string | null> {
       const records = new Map<string, string>();
       for (const { act, record, entityId } of way) {
         const type = entityId.split('custom_')[1]!;
@@ -167,11 +188,49 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
         }
         const id = records.get(record)!;
         const [, role, does] =
-          /^([a-z]+)_(hold|confirm|cancel|change_interval|start|return)$/u.exec(
-            act.actId.split(`custom_${type}_`)[1]!,
-          ) ?? [];
+          /^([a-z]+)_(\w+)$/u.exec(act.actId.split(`custom_${type}_`)[1]!) ??
+          [];
+        const pinned = () => pin(id, type, role!);
+        const why = { reason: 'So it was' };
+        const given: Readonly<Record<string, () => Promise<Values>>> = {
+          hold: async () => ({
+            ...{ resourceId: await thing(), quantity: '1' },
+            interval: fromNow(),
+          }),
+          change_interval: async () => ({
+            ...(await pinned()),
+            interval: fromNow(4),
+          }),
+          exchange: async () => ({
+            ...{ ...(await pinned()), ...why },
+            replacementResourceId: await thing(),
+          }),
+          down: async () => ({
+            ...{ ...(await pinned()), ...why },
+            pauseReason: 'serviceInterrupted',
+          }),
+          charge_stop: async () => ({
+            ...{ ...(await pinned()), ...why },
+            pauseReason: 'operatorRequested',
+          }),
+          collected: async () => ({
+            ...{ ...(await pinned()), pauseReason: 'collected' },
+          }),
+          down_undo: async () => ({
+            ...{ ...(await entry(id, type, role!, 'pause')), ...why },
+            void: true,
+          }),
+          correct_moment: async () => ({
+            ...{ ...(await entry(id, type, role!, 'pause')), ...why },
+            void: true,
+          }),
+          correct: async () => ({
+            ...{ ...(await entry(id, type, role!)), ...why },
+            takeBack: true,
+          }),
+        };
         const said =
-          role === undefined
+          does === undefined
             ? await driver.invoke(
                 driver.owner(),
                 act.actId,
@@ -184,13 +243,12 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
                 },
                 false,
               )
-            : await press(type, `${role}_${does!}`, id, {
-                ...(does === 'hold'
-                  ? { resourceId: await make(things[role]!), quantity: '1' }
-                  : await pin(id, type, role)),
-                ...(does === 'hold' ? { interval: fromNow() } : {}),
-                ...(does === 'change_interval' ? { interval: fromNow(4) } : {}),
-              });
+            : await press(
+                type,
+                `${role!}_${does}`,
+                id,
+                await (given[does] ?? pinned)(),
+              );
         if (said !== 'succeeded') return `“${act.label}”: ${said}`;
       }
       return null;

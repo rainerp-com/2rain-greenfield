@@ -17,6 +17,7 @@ import {
   beaconVoyage,
   bookingDesign,
   conditionless,
+  fullWatch,
   lampWatch,
 } from '../helpers/config-booking.js';
 import {
@@ -520,7 +521,7 @@ at(
 at(
   'every way for a lamp',
   () => bookingDesign(lampWatch()),
-  async ({ walk, design, note }) => {
+  async ({ walk, make, design, note }) => {
     const { types, ways } = checkConfig(conditionless(design), {
       companies: [{ name: 'north', setUp: [BUSINESS_ZONE.id] }],
     });
@@ -538,7 +539,7 @@ at(
       assert.ok(done.has(operation(`watch_lamp_${does}`)), does);
     note(`${String(own.length)} ways`);
     for (const way of own)
-      assert.equal(await walk(way, { lamp: 'lamp' }), null, sayWay(way));
+      assert.equal(await walk(way, () => make('lamp')), null, sayWay(way));
   },
 );
 
@@ -623,5 +624,288 @@ at(
       'succeeded',
     );
     await tries('all there', 'voyage', 'action_end', voyage, undefined, null);
+  },
+);
+
+at(
+  'every way for a lamp with all there is',
+  () => bookingDesign(fullWatch()),
+  async ({ walk, make, design, note }) => {
+    const { types, ways } = checkConfig(conditionless(design), {
+      companies: [{ name: 'north', setUp: [BUSINESS_ZONE.id] }],
+    });
+    assert.equal(types.get(entity('watch')), 'holds');
+    const [sort, own] = [await make('make'), ways.get(entity('watch'))!];
+    note(`${String(own.length)} ways`);
+    for (const way of own)
+      assert.equal(
+        await walk(way, () => make('lamp', {}, { make: sort })),
+        null,
+        sayWay(way),
+      );
+  },
+);
+
+at(
+  'a lamp that is exchanged',
+  () => bookingDesign(fullWatch()),
+  async ({ make, tries, pin }) => {
+    const [oil, gas] = [await make('make'), await make('make')];
+    const lampOf = (sort: string) => make('lamp', {}, { make: sort });
+    const [lamp, other, strange, busy] = [
+      ...[await lampOf(oil), await lampOf(oil)],
+      ...[await lampOf(gas), await lampOf(oil)],
+    ] as [string, string, string, string];
+    const [watch, second] = [await make('watch'), await make('watch')];
+    const hold = (of: string, resourceId: string) =>
+      tries(
+        'all there',
+        'watch',
+        'lamp_hold',
+        of,
+        {
+          ...{ resourceId, quantity: '1', interval: hours(5) },
+        },
+        null,
+      );
+    const all = async (): Promise<Values> => ({
+      ...(await pin(watch, 'watch', 'lamp')),
+      ...{ replacementResourceId: other, reason: 'It smokes' },
+    });
+    const on = (what: string, given: Values, code: string | null) =>
+      tries(what, 'watch', 'lamp_exchange', watch, given, code);
+    await hold(watch, lamp);
+    await hold(second, busy);
+    for (const [key, code] of [
+      ['bookingId', 'booking.endpointUnavailable'],
+      ['bookingRevision', 'booking.staleRevision'],
+      ['replacementResourceId', 'booking.endpointUnavailable'],
+      ['reason', 'booking.exchangeReasonRequired'],
+    ] as const)
+      await on(`no ${key}`, without(await all(), key), code);
+    await on(
+      'the same one',
+      { ...(await all()), replacementResourceId: lamp },
+      'booking.invalidSwap',
+    );
+    await on(
+      'of another make',
+      { ...(await all()), replacementResourceId: strange },
+      'booking.exchangeOtherKind',
+    );
+    await on(
+      'of another watch',
+      { ...(await all()), replacementResourceId: busy },
+      'booking.noLongerAvailable',
+    );
+    await on('all there', await all(), null);
+    await tries(
+      'all there',
+      'watch',
+      'lamp_cancel',
+      watch,
+      await pin(watch, 'watch', 'lamp'),
+      null,
+    );
+    await on(
+      'cancelled',
+      { ...(await all()), replacementResourceId: lamp },
+      'booking.closed',
+    );
+  },
+);
+
+at(
+  'what is recorded of a lamp that is out',
+  () => bookingDesign(fullWatch()),
+  async ({ make, tries, press, pin, entry, later }) => {
+    const sort = await make('make');
+    const lamp = await make('lamp', {}, { make: sort });
+    const watch = await make('watch');
+    const pinned = () => pin(watch, 'watch', 'lamp');
+    const last = (kind: 'use' | 'pause') => entry(watch, 'watch', 'lamp', kind);
+    const on = (
+      what: string,
+      does: string,
+      given: Values,
+      code: string | null,
+    ) => tries(what, 'watch', `lamp_${does}`, watch, given, code);
+    const each = async (
+      does: string,
+      given: () => Promise<Values>,
+      codes: Readonly<Record<string, string>>,
+    ) => {
+      for (const [key, code] of Object.entries(codes))
+        await on(`no ${key}`, does, without(await given(), key), code);
+    };
+    const PIN = {
+      bookingId: 'booking.endpointUnavailable',
+      bookingRevision: 'booking.staleRevision',
+    };
+    const why = { reason: 'So it was' };
+    const ago = (minutes: number) =>
+      new Date(Date.now() - minutes * 60_000).toISOString();
+    const down = async () => ({
+      ...(await pinned()),
+      ...why,
+      pauseReason: 'serviceInterrupted',
+    });
+    const stop = async () => ({
+      ...(await pinned()),
+      ...why,
+      pauseReason: 'operatorRequested',
+    });
+    const gone = async () => ({
+      ...(await pinned()),
+      pauseReason: 'collected',
+    });
+
+    await on(
+      'all there',
+      'hold',
+      { resourceId: lamp, quantity: '1', interval: fromNow(4) },
+      null,
+    );
+    await on('all there', 'confirm', await pinned(), null);
+    for (const [does, given] of [
+      ['down', down],
+      ['charge_stop', stop],
+      ['collected', gone],
+    ] as const)
+      await on('not out', does, await given(), 'booking.invalidState');
+    await on('all there', 'start', await pinned(), null);
+
+    // Down, and working again.
+    await later(60);
+    for (const [does, given] of [
+      ['down', down],
+      ['charge_stop', stop],
+      ['collected', gone],
+    ] as const)
+      await each(does, given, { ...PIN, pauseReason: 'booking.invalidPause' });
+    await on(
+      'to come',
+      'down',
+      { ...(await down()), effectiveAt: ago(-600) },
+      'booking.effectiveTimeOutsideBound',
+    );
+    await on(
+      'before it went out',
+      'down',
+      { ...(await down()), effectiveAt: ago(600) },
+      'booking.inconsistentTimeline',
+    );
+    await on(
+      'no note',
+      'down',
+      { ...without(await down(), 'reason'), effectiveAt: ago(0) },
+      'booking.backdateReasonRequired',
+    );
+    await on('all there', 'down', await down(), null);
+    await each('works_again', pinned, PIN);
+    await later(120);
+    await on('all there', 'works_again', await pinned(), null);
+    await on('all there', 'down', await down(), null);
+    const off = async () => ({ ...(await last('pause')), ...why, void: true });
+    await each('down_undo', off, {
+      ...PIN,
+      evidenceId: 'booking.staleEvidence',
+      evidenceRevision: 'booking.staleEvidence',
+      reason: 'booking.correctionReasonRequired',
+      void: 'booking.invalidCorrection',
+    });
+    await on('all there', 'down_undo', await off(), null);
+
+    // No charge, charged again, collected, and put right.
+    await on('all there', 'charge_stop', await stop(), null);
+    await each('charge_go_on', pinned, PIN);
+    await later(180);
+    await on('all there', 'charge_go_on', await pinned(), null);
+    await on('all there', 'charge_stop', await stop(), null);
+    await later(240);
+    await on('all there', 'collected', await gone(), null);
+    await on(
+      'collected already',
+      'exchange',
+      {
+        ...(await pinned()),
+        ...why,
+        replacementResourceId: await make('lamp', {}, { make: sort }),
+      },
+      'booking.collectedAlready',
+    );
+    const moment = async () => ({
+      ...(await last('pause')),
+      ...why,
+      void: true,
+    });
+    await each('correct_moment', moment, {
+      ...PIN,
+      evidenceId: 'booking.invalidCorrection',
+      evidenceRevision: 'booking.staleEvidence',
+      reason: 'booking.correctionReasonRequired',
+      void: 'booking.invalidCorrection',
+    });
+    await on(
+      'before the charge stopped',
+      'correct_moment',
+      { ...without(await moment(), 'void'), start: ago(-90) },
+      'booking.momentOrder',
+    );
+    await on('all there', 'correct_moment', await moment(), null);
+
+    // Back, and that put right.
+    await on('all there', 'return', await pinned(), null);
+    const never = async () => ({
+      ...(await last('use')),
+      ...why,
+      takeBack: true,
+    });
+    await each('correct', never, {
+      ...PIN,
+      evidenceId: 'booking.staleEvidence',
+      evidenceRevision: 'booking.staleEvidence',
+      reason: 'booking.correctionReasonRequired',
+      takeBack: 'booking.invalidCorrection',
+    });
+    const end = async (at: string) => ({
+      ...without(await never(), 'takeBack'),
+      end: at,
+    });
+    await on(
+      'back before it went',
+      'correct',
+      await end(ago(600)),
+      'booking.inconsistentTimeline',
+    );
+    await on(
+      'to come',
+      'correct',
+      await end(ago(-900)),
+      'booking.effectiveTimeOutsideBound',
+    );
+    await on('all there', 'correct', await never(), null);
+    await on('all there', 'return', await pinned(), null);
+    const next = await make('watch');
+    const [HOLD, CONFIRM, START] = ['lamp_hold', 'lamp_confirm', 'lamp_start'];
+    assert.equal(
+      await press('watch', HOLD!, next, {
+        resourceId: lamp,
+        quantity: '1',
+        interval: fromNow(4),
+      }),
+      'succeeded',
+    );
+    for (const does of [CONFIRM!, START!])
+      assert.equal(
+        await press('watch', does, next, await pin(next, 'watch', 'lamp')),
+        'succeeded',
+      );
+    await on(
+      'with somebody else since',
+      'correct',
+      await never(),
+      'booking.capacityTaken',
+    );
   },
 );

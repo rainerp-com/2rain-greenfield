@@ -23,6 +23,30 @@ import {
   draftResourceEligibility,
   lifecycleStateField,
 } from '../../packages/customization/src/booking-rules.js';
+import {
+  draftSlotExchange,
+  slotExchangeTargets,
+} from '../../packages/customization/src/booking-slot-exchange.js';
+import {
+  draftSlotPause,
+  slotPauseTargets,
+} from '../../packages/customization/src/booking-slot-pause.js';
+import {
+  draftSlotStop,
+  slotStopTargets,
+} from '../../packages/customization/src/booking-slot-stop.js';
+import {
+  draftSlotMoments,
+  slotMomentsTargets,
+} from '../../packages/customization/src/booking-slot-moments.js';
+import {
+  draftSlotCorrections,
+  slotCorrectionsTargets,
+} from '../../packages/customization/src/booking-slot-corrections.js';
+import {
+  draftSlotLate,
+  slotLateTargets,
+} from '../../packages/customization/src/booking-slot-late.js';
 import { timeEntriesChange } from '../../packages/customization/src/time-clock.js';
 import { hireBase, type Row } from './company-rule-fixture.js';
 import {
@@ -187,6 +211,38 @@ export const datedWatch = (): readonly Change[] => [
   }),
   stops('lamp', [], { capacityFieldId: field('lamp_places') }),
 ];
+/** A watch whose lamp can also be exchanged for one of the same make, be down,
+ * cost nothing for a while, be collected, go out late, and be put right. */
+export const fullWatch = (): readonly Change[] => {
+  const slotId = slotOf('watch', 'lamp');
+  return [
+    ...[type('Make'), type('Lamp'), link('lamp', 'Make', 'make', true)],
+    ...lampWatch().slice(1),
+    (design) =>
+      draftSlotExchange(slotExchangeTargets(design), {
+        ...{ action: 'allowExchange', slotId, askReason: true },
+        sameLink: relation('lamp_make'),
+      }),
+    (design) =>
+      draftSlotPause(slotPauseTargets(design), {
+        ...{ action: 'recordDownTime', slotId },
+      }),
+    (design) =>
+      draftSlotStop(slotStopTargets(design), {
+        ...{ action: 'allowChargeStop', slotId },
+      }),
+    (design) =>
+      draftSlotMoments(slotMomentsTargets(design), {
+        ...{ action: 'allowCollection', slotId },
+      }),
+    (design) =>
+      draftSlotCorrections(slotCorrectionsTargets(design), {
+        ...{ action: 'allowCorrections', slotId },
+      }),
+    (design) =>
+      draftSlotLate(slotLateTargets(design), { action: 'allowLate', slotId }),
+  ];
+};
 /** For the check alone: when a button of a page is there is stated by nobody
  * yet, so a copy without that says what else is not known. */
 export function conditionless(design: Row): Row {

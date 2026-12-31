@@ -19,6 +19,7 @@ import {
   books,
   conditionless,
   datedWatch,
+  fullWatch,
   lampWatch,
 } from '../helpers/config-booking.js';
 import { entity, operation, role, type } from '../helpers/config-made-up.js';
@@ -254,4 +255,82 @@ test('Change dates: that the dates of the record follow is “not known” by it
   );
   assert.deepEqual([only?.[0], more.length], ['notKnown', 0]);
   assert.match(only?.[2] ?? '', /the dates of the record are changed with it/u);
+});
+
+const full = bookingDesign(fullWatch());
+const RECORDED = [
+  ...(['exchange', 'down', 'works_again', 'down_undo', 'charge_stop'] as const),
+  ...(['charge_go_on', 'collected', 'correct_moment', 'correct'] as const),
+];
+test('What is recorded of one that is out is followed, each act on a way', () => {
+  const { types, ways } = checkConfig(conditionless(full), ALL);
+  assert.equal(types.get(entity('watch')), 'holds');
+  const done = new Set(
+    ways
+      .get(entity('watch'))!
+      .flat()
+      .map(({ act }) => act.actId),
+  );
+  for (const does of RECORDED) {
+    assert.deepEqual(told(full, operation(`watch_lamp_${does}`)), [], does);
+    assert.ok(done.has(operation(`watch_lamp_${does}`)), does);
+  }
+});
+test('A planted fault: one of the buttons of an act leaves out what it needs', () => {
+  const leavesOut = (does: string, argument: string) =>
+    changed((one) => {
+      const button = buttonOf(one, operation(`watch_lamp_${does}`)) as {
+        steps: Row[];
+      };
+      button.steps[0]!.bindings = (button.steps[0]!.bindings as Row[]).filter(
+        ({ path }) => (path as string[])[1] !== argument,
+      );
+    }, full);
+  for (const [does, argument, question] of [
+    ['exchange', 'replacementResourceId', 'where'],
+    ['exchange', 'reason', 'where'],
+    ['down', 'pauseReason', 'where'],
+    ['down_undo', 'void', 'where'],
+    ['collected', 'pauseReason', 'where'],
+    ['correct_moment', 'start', 'what'],
+    ['correct', 'evidenceId', 'where'],
+    ['correct', 'reason', 'where'],
+    ['correct', 'start', 'what'],
+  ] as const) {
+    const [only, ...more] = told(
+      leavesOut(does, argument),
+      operation(`watch_lamp_${does}`),
+    );
+    assert.deepEqual(
+      [only?.[0], only?.[1], more.length],
+      ['doesNotHold', question, 0],
+      `${does} ${argument}`,
+    );
+  }
+});
+test('What is not stated is “not known” by its own name', () => {
+  for (const [key, value] of [
+    ['stock', { operationId: 'northstar.app:operation.custom_out' }],
+    ['asks', { record: { entityId: entity('lamp') } }],
+    ['overbook', true],
+    ['records', 'losses'],
+    ['kind', 'pool'],
+    ['kind', 'class'],
+    ['operation', 'noShow'],
+  ] as const) {
+    const design = changed((one) => {
+      const swap = (one.operations as Row[]).find(
+        ({ operationId }) => operationId === operation('watch_lamp_exchange'),
+      )!;
+      Object.assign(swap.booking as Row, { [key]: value });
+    }, full);
+    const { types, findings } = checkConfig(conditionless(design), ALL);
+    assert.equal(types.get(entity('watch')), 'notKnown', key);
+    assert.ok(
+      findings.some(({ subject }) =>
+        subject.startsWith(`operations.booking.${key}`),
+      ),
+      `${key} ${String(value)}`,
+    );
+  }
 });
