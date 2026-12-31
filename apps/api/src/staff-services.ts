@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDatabaseSetting } from './database-settings.js';
+import { isDatabaseSetting, LIBPQ_HOME_FILES } from './database-settings.js';
+import { programEnvironment } from './program-process.js';
 import { isProviderSetting } from './provider-settings.js';
 import { SITE_SETTINGS } from './site-settings.js';
 
@@ -48,6 +49,10 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
   // OUTSIDE-1: the public site, on two logins of its own: the visitor's reads,
   // the guest's keeps a basket (site-main.ts).
   site: ['SITE_VISITOR_DATABASE_URL', 'SITE_GUEST_DATABASE_URL'],
+  // PROGRAMS-APPS-SIGNED-1: the front that apps of others call, and the process
+  // behind it that answers them, each on a login of its own.
+  door: ['PROGRAM_DOOR_DATABASE_URL'],
+  answer: ['PROGRAM_ANSWER_DATABASE_URL'],
 } as const);
 
 export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;
@@ -56,8 +61,9 @@ const isService = (name: string): name is StaffService =>
   Object.hasOwn(SERVICE_DATABASE_SETTINGS, name);
 
 /**
- * Services that answer requests from the internet, or parse what people
- * upload (the scanner): none may share an account with a privileged login.
+ * Services that answer requests from the internet, or parse what comes from
+ * there (the scanner what people upload, `answer` what apps send): none may
+ * share an account with a privileged login.
  */
 export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
   'identity',
@@ -65,6 +71,8 @@ export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
   'contact',
   'scanner',
   'site',
+  'door',
+  'answer',
 ]);
 
 /** The one value that accepts the worker beside an internet-facing service. */
@@ -79,10 +87,13 @@ export const SERVICES_ALONE: Partial<Record<StaffService, string>> =
     // CODE-ROOM-1: whoever breaks out of a room must meet an account that holds nothing.
     room: "a company's programs run there, and the account must hold no login or key",
     site: 'anybody on the internet reaches it, and the account must hold no login or key but its own',
+    door: 'any program on the internet reaches it, and the account must hold no login or key but its own',
+    answer:
+      'it works out what strangers send, and the account must hold no login or key but its own',
   });
 
 /** HARDEN-1 r2 M2: the files libpq reads from a home without any setting. */
-export const LIBPQ_HOME_FILES = ['.pgpass', '.pg_service.conf'] as const;
+export { LIBPQ_HOME_FILES };
 
 /**
  * HARDEN-1 r2 M1: with no worker in this composition nothing approved goes
@@ -194,12 +205,15 @@ export function staffServices(value: string | undefined): StaffService[] {
  * service's own. Any other `*_DATABASE_URL` (including the installer's) and
  * libpq's PG* variables are withheld. SIGNIN-KEY-1: so is the AI provider's
  * key from every service but the ERP, the only one that calls a provider.
- * OUTSIDE-1: the site is given a closed list (site-settings.ts).
+ * OUTSIDE-1: the site is given a closed list (site-settings.ts), and so are the
+ * two processes for apps of others (program-process.ts).
  */
 export function serviceEnvironment(
   service: StaffService,
   environment: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
+  if (service === 'door' || service === 'answer')
+    return programEnvironment(service, environment);
   if (service === 'site')
     return Object.fromEntries(
       SITE_SETTINGS.flatMap((key) =>
@@ -217,30 +231,36 @@ export function serviceEnvironment(
   return child;
 }
 
-/** The file a service is started from. The site has one of its own, so that
- * nothing of the application for staff is loaded beside what strangers reach. */
+/** The file a service is started from. The site and the door have one of their
+ * own, so that nothing of the application for staff is loaded beside what
+ * strangers reach. */
 export const serviceEntry = (service: StaffService): string =>
   fileURLToPath(
     new URL(
-      service === 'site' ? './site-main.ts' : './staff-main.ts',
+      service === 'site'
+        ? './site-main.ts'
+        : service === 'door'
+          ? './door-main.ts'
+          : './staff-main.ts',
       import.meta.url,
     ),
   );
 
-/** OUTSIDE-1, `staff site`: that file as a process of its own, with only its own
- * database login. It ends as that process ends. */
-export async function runSite(
+/** OUTSIDE-1, `staff site`, and `staff door`: that file as a process of its own,
+ * with only its own database login. It ends as that process ends. */
+export async function runApart(
+  service: 'site' | 'door',
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   assertSeparateWorkerAccount(
-    ['site'],
+    [service],
     environment,
     environment.HOME ?? homedir(),
   );
   const child = spawn(
     process.execPath,
-    [...process.execArgv, serviceEntry('site')],
-    { env: serviceEnvironment('site', environment), stdio: 'inherit' },
+    [...process.execArgv, serviceEntry(service)],
+    { env: serviceEnvironment(service, environment), stdio: 'inherit' },
   );
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
     process.once(signal, () => child.kill('SIGTERM'));

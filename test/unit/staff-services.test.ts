@@ -25,7 +25,8 @@ test('each staff service process receives only its own database credentials', ()
   for (const keys of Object.values(SERVICE_DATABASE_SETTINGS))
     for (const key of keys) all[key] = 'postgresql://' + key + '@db/postgres';
   for (const [service, own] of Object.entries(SERVICE_DATABASE_SETTINGS)) {
-    if (service === 'site') continue;
+    // Each of these is given a closed list (below, and program-process.test.ts).
+    if (['site', 'door', 'answer'].includes(service)) continue;
     const child = serviceEnvironment(
       service as keyof typeof SERVICE_DATABASE_SETTINGS,
       all,

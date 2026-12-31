@@ -157,6 +157,10 @@ const ALONE: Listed = {
     2,
     'Takes and closes the call of a program. The database asks whose it is; no run gets here.',
   ],
+  'apps/api/src/program-process.ts': [
+    2,
+    'Before a process for apps listens: who its login is, and whether programs are open.',
+  ],
   'apps/api/src/staff-main.ts': [3, 'When the host starts.'],
   'apps/api/src/site-host.ts': [2, 'The installer’s command.'],
   'apps/api/src/site-main.ts': [

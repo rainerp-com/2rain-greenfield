@@ -2,7 +2,7 @@
 
 Status: DRAFT (built; neighbouring suites and controls are running)
 CI tier: pull request
-Branch `packet/PROGRAMS-ROLE-1` from `packet/PROGRAMS-SIGNED-1` at c40239b002, with its 1f45672a5 merged in. Critical: a way to give a right. Joined with PROGRAMS-SIGNED-1. Ruling: note `open-for-PROGRAMS-SIGNED-1`.
+Branch `packet/PROGRAMS-ROLE-1` from `packet/PROGRAMS-SIGNED-1` at c40239b002, with its 0de6a6e09 merged in, which holds PROGRAMS-APPS-SIGNED-1. Critical: a way to give a right. Joined with PROGRAMS-SIGNED-1. Ruling: note `open-for-PROGRAMS-SIGNED-1`.
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The list over the source "Clocks", two more columns of it and one more button on its rows, placed in Customize like the others; the role is the company's own; what drafts it are the form "Staff role" and the general "suggests" of a button. No page. The tests use made-up types.
 
@@ -31,7 +31,7 @@ What it does BY ITSELF needs the tick "by itself" and an act that the release le
 CHECKED_HERE
 
 ## For the joiner
-- The migration is 0500 here, for a stream has no holes. It goes AFTER the one of PROGRAMS-APPS-SIGNED-1: it renames `connection_staff_terms`, `connection_consume`, `connection_choices` to `..._apps` and wraps them, and states `program_stands_in_its_company` whole (from 0469).
+- The migration is 0501 and stays after 0499 and 0500: it renames `connection_staff_terms`, `connection_consume`, `connection_choices` to `..._apps` and wraps them, and states `program_stands_in_its_company` whole (from 0469).
 - Both new tests stand in `postgres-990`, as `programs-signed`; the shared lists are generated.
 - For "What the opening changes" of PROGRAMS-SIGNED-1: the opening also has to open the list of clocks in the real sign-in: `saveListView` with `listLabel` and `written` is closed there today, and `giveWorkflowRole` among the acts (`test/helpers/programs-walk.ts`, `openAll`). The ticks of a role for programs wait for `roleForApps`.
 - `robotMay` is still in `programs-walk.ts` for `programs-signed.test.ts`, which is PROGRAMS-SIGNED-1's.

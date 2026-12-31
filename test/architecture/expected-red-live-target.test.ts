@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3296;
+const CLASSIFIED = 3297;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -895,11 +895,17 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
-  'ps1-going-on-is-signed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  // PROGRAMS-APPS-SIGNED-1 (0500): what a DO puts into connection_key_live; nothing later restates it.
+  'pas1-open-call-goes-on',
+  'pas1-word-lapses-questions', // the same (0500), in program_asks_off
+  'ps1-failed-runs-hide-no-decision', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-answer-is-taken', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-clock-is-set', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-retry-while-shut', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-run-is-ended-by-the-older-door', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-run-is-stopped-from-outside', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-no-start-by-mail-is-chosen', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-waiting-start-begins', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-program-is-read-before-it-is-signed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'ps1-the-word-is-off', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)

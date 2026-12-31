@@ -74,8 +74,8 @@
       "name": "ps1-the-program-is-read-before-it-is-signed",
       "claim": "Whoever approves a program reads its whole text in the terms they sign. Without it a person signs for code that nobody showed them.",
       "file": "db/migrations/0499_programs_word.sql",
-      "original": "    'whatItsProgramsDo',north_star_internal.workflow_words_to_sign(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,a.release_id),$now$); END $$;",
-      "replacement": "    'whatItsProgramsDo',NULL::text,$now$); END $$;",
+      "original": "'whatItsProgramsDo',north_star_internal.workflow_words_to_sign(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,a.release_id),$now$",
+      "replacement": "'whatItsProgramsDo',NULL::text,$now$",
       "test": {
         "files": ["test/postgres/programs-signed.test.ts"]
       },
@@ -89,18 +89,18 @@
     },
     {
       "name": "ps1-going-on-is-signed",
-      "claim": "In a store with the real sign-in a run that stood still goes on by a signed Retry alone, not by a press of the pages' login.",
+      "claim": "In a store with the real sign-in a run that failed goes on by a signed Retry alone, whoever writes the row.",
       "file": "db/migrations/0499_programs_word.sql",
-      "original": "    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'') OR north_star_internal.programs_signed() THEN')",
-      "replacement": "    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'')  THEN')",
+      "original": "(OLD.status IN ('SUSPENDED','QUARANTINED') AND NEW.status = 'RUNNABLE')",
+      "replacement": "(OLD.status = 'SUSPENDED' AND NEW.status = 'RUNNABLE')",
       "test": {
         "files": ["test/postgres/programs-signed.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/programs-signed.test.ts",
-          "name": "a run that lost a right stands still, and goes on once an owner signs that it may",
-          "expected": "requires its current staff Retry decision"
+          "name": "a faulty workflow is taken off while programs are shut; open again, nothing of it goes on, and the other one does",
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -108,8 +108,8 @@
       "name": "ps1-second-connection-in-a-press",
       "claim": "What a press reads of its release it reads on its own connection. On another one it waits for itself, and nobody signed in can answer a program.",
       "file": "packages/postgres-provider/src/release-payload.ts",
-      "original": "  const load = withRecordRead(",
-      "replacement": "  const load = withTrustedRequestRead(",
+      "original": "  const joins = mayJoinRecordWrite(pool, context);\n",
+      "replacement": "  const joins = false as boolean;\n",
       "test": {
         "files": ["test/postgres/programs-signed.test.ts"]
       },

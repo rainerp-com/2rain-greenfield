@@ -563,6 +563,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'north_star_door: USAGE platform',
             'north_star_door: runs connection_call_open',
             'north_star_door: runs connection_call_refused',
+            // PROGRAMS-APPS-SIGNED-1: whether programs are open here, before it listens.
+            'north_star_door: runs programs_here',
             ...[
               'INSERT platform.trust_action_invocations',
               ...PROGRAM_READS.map((table) => `SELECT platform.${table}`),
@@ -592,6 +594,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs program_scope',
               'runs program_signed_now',
               'runs program_type',
+              'runs programs_here',
               'runs read_tenant_release_artifacts',
               'runs trust_json_contains_exposed_classified_value',
               'runs trusted_environment_id',
@@ -622,7 +625,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         );
         assert.deepEqual(
           front.map(({ name }) => name),
-          ['connection_call_open', 'connection_call_refused'],
+          ['connection_call_open', 'connection_call_refused', 'programs_here'],
         );
         // Rules add up, so each table it reads has exactly one that counts for it, one
         // for everybody included, and that one asks for the live call. The table of
@@ -761,7 +764,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         // only when it asks for the live call and for `program_type` of every
         // type that it reads; until then its column is told as not given.
         const functions: Readonly<
-          Record<string, { asks: RegExp; run: string }>
+          Record<string, { asks: RegExp; run: string; says?: unknown }>
         > = {
           connection_call_close: {
             asks: /connection_calls/u,
@@ -835,6 +838,13 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             asks: /program_(scope|call)\(|trusted_tenant_id\(\)/u,
             run: 'platform.read_tenant_release_artifacts(gen_random_uuid())',
           },
+          // PROGRAMS-APPS-SIGNED-1: two yes or no of the whole store, asked before
+          // the process listens. It reads nothing of a company.
+          programs_here: {
+            asks: /^\s*SELECT north_star_internal\.code_open\('programs'\), EXISTS \(SELECT FROM north_star_internal\.staff_store_mode WHERE mode='pilot'\)\s*$/u,
+            run: 'platform.programs_here()',
+            says: { open: true, signs: false },
+          },
         };
         const { rows } = await pool.query<{ name: string; source: string }>(
           `SELECT p.proname AS name, p.prosrc AS source FROM pg_proc p
@@ -859,7 +869,12 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               assert.match(error.message, /program\.|connection\.|denied/u);
               return [];
             });
-          assert.deepEqual(said, [], name);
+          const { says } = functions[name]!;
+          assert.deepEqual(
+            said,
+            says === undefined ? [] : [{ said: says }],
+            name,
+          );
         }
       },
     );

@@ -178,17 +178,20 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
 -- signed on Decisions named the workflow alone. Only what is new, or another than in the live release, is told.
 ALTER TABLE platform.workflow_verification_evidence ADD COLUMN review_words text;
 INSERT INTO north_star_internal.erasing_columns(schema_name,table_name,column_name,answer) VALUES ('platform','workflow_verification_evidence','review_words','none');
+-- A program whose text cannot be found is signed by nobody: there are no terms then.
 CREATE FUNCTION north_star_internal.workflow_words_to_sign(t uuid, e uuid, evidence uuid, release uuid, live uuid) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT string_agg('The workflow ' || d.workflow_id || E'\n\n' || coalesce(v.review_words,
-      (SELECT convert_from(b.bundle, 'UTF8')::jsonb->>'body' FROM platform.workflow_body_blobs b WHERE (b.tenant_id, b.environment_id, b.body_digest) = (t, e, d.body_digest)),
-      'Its text could not be found. Do not approve what you cannot read.'), E'\n\n' ORDER BY d.workflow_id)
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ DECLARE said text; missing boolean; BEGIN
+  SELECT string_agg('The workflow ' || d.workflow_id || E'\n\n' || x.words, E'\n\n' ORDER BY d.workflow_id), bool_or(x.words IS NULL) INTO said, missing
     FROM platform.workflow_verification_evidence v
     JOIN platform.workflow_definitions d ON (d.tenant_id, d.environment_id, d.release_id, d.workflow_id) = (v.tenant_id, v.environment_id, v.verified_release_id, v.workflow_id)
+    CROSS JOIN LATERAL (SELECT nullif(btrim(coalesce(v.review_words, (SELECT convert_from(b.bundle, 'UTF8')::jsonb->>'body'
+      FROM platform.workflow_body_blobs b WHERE (b.tenant_id, b.environment_id, b.body_digest) = (t, e, d.body_digest)))), '') AS words) x
     LEFT JOIN platform.workflow_definitions was ON (was.tenant_id, was.environment_id, was.release_id, was.workflow_id) = (t, e, live, d.workflow_id)
    WHERE (v.tenant_id, v.environment_id, v.verification_evidence_id, v.verified_release_id) = (t, e, evidence, release)
      AND (was.workflow_id IS NULL OR to_jsonb(d) - '{release_id,executable,executable_digest,sdk_digest,sdk_words,engine_build,host_version,sdk_version,drawn}'::text[]
-       IS DISTINCT FROM to_jsonb(was) - '{release_id,executable,executable_digest,sdk_digest,sdk_words,engine_build,host_version,sdk_version,drawn}'::text[]) $$;
+       IS DISTINCT FROM to_jsonb(was) - '{release_id,executable,executable_digest,sdk_digest,sdk_words,engine_build,host_version,sdk_version,drawn}'::text[]);
+  IF missing THEN RAISE EXCEPTION 'the text of a program cannot be found, so nobody can sign for it'; END IF;
+  RETURN said; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.workflow_approval_bindings(uuid,uuid,uuid,uuid,text), north_star_internal.workflow_words_to_sign(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC;
 DO $$ DECLARE said text; was constant text := $was$'workflowDefinitions',(SELECT jsonb_object_agg(d.workflow_id, jsonb_build_object('digest',we.binding_digest,
       'eventType',d.event_type,'unattendedOperations',we.unattended_operations)) FROM platform.workflow_verification_evidence we

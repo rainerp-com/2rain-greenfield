@@ -561,6 +561,7 @@ const suiteDefinitions = [
       'test/unit/production-start.test.ts',
       'test/unit/program-door.test.ts',
       'test/unit/program-fields-closed.test.ts',
+      'test/unit/program-process.test.ts',
       'test/unit/progress-binder.test.ts',
       'test/unit/progress-chain.test.ts',
       'test/unit/proof-refusals.test.ts',
