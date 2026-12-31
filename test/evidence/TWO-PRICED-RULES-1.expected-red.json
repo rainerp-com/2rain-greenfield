@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "packet": "TWO-PRICED-RULES-1",
+  "entries": [
+    {
+      "name": "tpr-each-rule-by-itself",
+      "claim": "A bill with a line of each of two priced rules of one record can be issued.",
+      "file": "packages/postgres-provider/src/service-use-fence.ts",
+      "original": "  if (partOf) parts.set(binding, partOf);\n",
+      "replacement": "",
+      "test": { "files": ["test/unit/several-units-twice.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/several-units-twice.test.ts",
+          "name": "one call for each provider, the price locks last",
+          "expected": "TWO-PRICED-RULES-1 each rule by itself"
+        }
+      ]
+    },
+    {
+      "name": "tpr-one-rule-one-price",
+      "claim": "Money: two lines of one rule worked out at two agreed prices never go out together.",
+      "file": "packages/postgres-provider/src/service-use-fence.ts",
+      "original": "    if (known && known.cursor !== cursor) return null;\n",
+      "replacement": "",
+      "test": { "files": ["test/unit/several-units-twice.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/several-units-twice.test.ts",
+          "name": "one call for each provider, the price locks last",
+          "expected": "one record at two cursors has moved"
+        }
+      ]
+    }
+  ]
+}
