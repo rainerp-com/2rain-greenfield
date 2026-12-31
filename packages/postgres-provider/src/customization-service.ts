@@ -6,6 +6,11 @@ import { partsThatRun } from '../../customization/src/parts-that-run.js';
 import { z } from 'zod';
 import { answerProblem } from '../../customization/src/upgrade-asks.js';
 import {
+  proposeAnswers,
+  type ProposedAnswer,
+  type QuestionRead,
+} from '../../customization/src/propose-answers.js';
+import {
   goesOnWords,
   recordsWhere,
   strandedWords,
@@ -2238,6 +2243,39 @@ export class PostgresCustomizationService {
       sourceReleaseId: parsed.data.sourceReleaseId as MintedUuid,
       baseReleaseRoot: parsed.data.baseReleaseRoot,
     });
+  }
+
+  /** The assistant reads the page of questions as it stands there and proposes
+   * answers. Nothing is kept or prepared: a person presses. */
+  async proposeUpgradeAnswers(
+    questions: readonly QuestionRead[],
+    signal?: AbortSignal,
+  ): Promise<
+    | { readonly proposals: readonly ProposedAnswer[] }
+    | { readonly refused: string }
+  > {
+    if (!this.options.draftingModel)
+      return { refused: 'The assistant is not set up here. Answer yourself.' };
+    try {
+      const proposals = await proposeAnswers(
+        await this.options.draftingModel(),
+        questions,
+        signal,
+      );
+      return proposals
+        ? { proposals }
+        : {
+            refused:
+              'The assistant gave no usable proposal. Answer yourself, or ask it again.',
+          };
+    } catch (error) {
+      signal?.throwIfAborted();
+      console.error('UPGRADE_PROPOSAL_FAILED', preparationErrorFields(error));
+      return {
+        refused:
+          'The assistant did not answer. Answer yourself, or ask it again.',
+      };
+    }
   }
 
   /** What stands in the place of a change is a new change: it is asked all that
