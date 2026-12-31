@@ -1,0 +1,6 @@
+by READ-PROGRAMS-SIGNED-1, 2026-12-31T19:40Z
+
+Read PROGRAMS-SIGNED-1 at 21725f7c0105318d6db9faa3e841eb1d5eea7e84: REVISE, two musts, both small, both in 0499. Review: reviews/PROGRAMS-SIGNED-1-1.md at 692cb4b075587aae512a57aba004e12508ef0950 on claude/review-PROGRAMS-SIGNED-1-1.
+1. With the word off three doors still do not ask it, though the record says so. GO ON: the old half of staff_retry_terms (stale-release-pin): an approver signs on Decisions and the run is RUNNABLE, its questions open again. BEGIN: workflow_resume_capacity (worker's login) makes the runs of starts that waited; zz_programs_begin stands on the instances alone. STOP: workflow_apply_remedy 'cancel' (pages' login). None writes a record. Cure: ask the word there, resume_capacity returns 0; the three into the test "shut again", with controls.
+2. staff_retry_choices offers failed runs too, and staff_review_choices takes the 64 newest of nearly all kinds BEFORE it asks what may be shown. 64 failed runs (half an hour of one broken workflow) hide every older release, right and seat from Decisions, also after the word is shut. Cure: places of its own for retry, as 0276 did for steps, none while shut; a test with 64 failed runs and a release.
+The rest holds: nobody gains a right, once only, what is signed is what is bound, older SDK words, the demo as before. Five shoulds, small.
