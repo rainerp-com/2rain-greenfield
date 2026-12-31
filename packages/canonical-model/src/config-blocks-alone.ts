@@ -256,7 +256,7 @@ registerConfigBlock({
     relations: `relationId sourceEntity@ref targetEntity@ref required
       archiveBehavior=restrict|retainReference`,
     lineFills: 'id lifecycle targetLines map(from to)',
-    documentGenerations: `operationId lifecycle
+    documentGenerations: `operationId label lifecycle
       target:create(entityId backLinkRelationId header(from to) stampFieldIds
         mark(fieldId) lines(toRelationId backLinkRelationId map(from to)))`,
     operations: `operationId lifecycle=active|retired
@@ -268,9 +268,49 @@ registerConfigBlock({
   states: (design): Statement => {
     const needs: Needs = [];
     const open: Opens = [];
-    if (!live(design, 'resolvedValues').some(({ kind }) => kind === 'start'))
-      return {};
     const kept = keptFields(design);
+    const merged = mergedSteps(design);
+    const steps = live(merged, 'stateMachines').flatMap((machine) =>
+      rows(machine, 'transitions').flatMap((move) =>
+        stepsOfMove(merged, move).map((step) => ({ step, move })),
+      ),
+    );
+    // A program of the company presses the button when it says so: the walk
+    // takes that as a perhaps, and never asks what the button copies.
+    const buttons = new Map(
+      live(design, 'documentGenerations').map(
+        (one) => [text(one.operationId), one] as const,
+      ),
+    );
+    for (const { step, move } of steps) {
+      const button = step.rule && buttons.get(step.operationId);
+      const goal = button && (button.target as Json);
+      if (!goal || goal.kind !== 'create') continue;
+      const lined = goal.lines as Json | undefined;
+      for (const [entityId, pairs] of [
+        [text(goal.entityId), rows(goal, 'header')],
+        [linkFrom(design, text(lined?.toRelationId)), rows(lined, 'map')],
+      ] as const) {
+        const by = givenBy(design, pairs);
+        const found = startsAlone(design, entityId, by);
+        for (const { from, to } of pairs) {
+          const id = text(to);
+          const sure = found.find((one) => one.id === id)?.sure ?? by.get(id);
+          if (!isMust(design, id, kept) || sure === 'always') continue;
+          const why = `It is copied from “${fieldLabel(design, text(from))}”, which may be empty when the program says yes.`;
+          const need = needOf(
+            'no form open',
+            `“${text(button!.label)}”, which a program of the company may press then, needs “${fieldLabel(design, id)}” for each new ${labelOf(design, entityId)}`,
+            { kind: 'open', why },
+            `Make “${fieldLabel(design, text(from))}” a must, or make “${fieldLabel(design, id)}” optional on ${labelOf(design, entityId)}.`,
+          );
+          for (const actId of actsOfMove(design, text(move.transitionId)))
+            needs.push({ actId, need });
+        }
+      }
+    }
+    if (!live(design, 'resolvedValues').some(({ kind }) => kind === 'start'))
+      return { needs };
     const given = (pairs: readonly Json[], ...alone: readonly unknown[]) =>
       givenBy(design, pairs, alone);
     const add = (actId: string, entityId: string, by: Given) =>
@@ -369,18 +409,15 @@ registerConfigBlock({
         )
           again(text(op.operationId), text(rule.fieldId), text(relationId));
     }
-    const merged = mergedSteps(design);
-    for (const machine of live(merged, 'stateMachines'))
-      for (const move of rows(machine, 'transitions'))
-        for (const { setField } of stepsOfMove(merged, move))
-          for (const { rule, prices } of setField ? priced : [])
-            if (
-              [prices.quantityFieldId, prices.unitFieldId].includes(
-                setField!.fieldId,
-              )
-            )
-              for (const actId of actsOfMove(design, text(move.transitionId)))
-                again(actId, text(rule.fieldId), setField!.fieldId);
+    for (const { step, move } of steps)
+      for (const { rule, prices } of step.setField ? priced : [])
+        if (
+          [prices.quantityFieldId, prices.unitFieldId].includes(
+            step.setField!.fieldId,
+          )
+        )
+          for (const actId of actsOfMove(design, text(move.transitionId)))
+            again(actId, text(rule.fieldId), step.setField!.fieldId);
     return { needs, open };
   },
 });

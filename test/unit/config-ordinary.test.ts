@@ -147,6 +147,10 @@ test('a looked-up must on a record that is made with no form open is never left 
     ],
     fillTable: ['lamp', /“Price” is looked up, and where two answers are/u],
     buttonTable: ['wish', /“Price” is looked up, and where two answers are/u],
+    code: [
+      'wish',
+      /“Plan it”, which a program of the company may press then, needs “Price”/u,
+    ],
     buttonLinked: [
       'fair',
       /“Price” has to be filled in, because the new newt/u,
@@ -171,7 +175,7 @@ test('a looked-up must on a record that is made with no form open is never left 
       assert.match(told, story);
     });
   // The button and the step ask the wish itself, where somebody can type it.
-  for (const key of ['button', 'step', 'code'] as const)
+  for (const key of ['button', 'step'] as const)
     await t.test(ALONE[key].way, () => {
       const { wrong } = ALONE[key];
       const design = designOf(wrong.patches());

@@ -391,6 +391,7 @@ export const ALONE = {
         examples: [
           { label: 'short', input: { days: 3 }, output: { plan: true } },
           { label: 'long', input: { days: 12 }, output: { plan: false } },
+          { label: 'none', input: { days: null }, output: { plan: true } },
         ],
         uses: [
           {
@@ -399,10 +400,11 @@ export const ALONE = {
             ...{ sets: [], guards: [] },
             proposes: {
               transitionId: id(`transition.custom_${n}_wish_agree`),
-              position: 0,
+              position: 1,
               steps: [
                 proposed('plan', operation(`${n}_wish_${n}_job_generate`), {
                   operationKind: 'action',
+                  stepId: id(`linkedstep.rule_${n}`),
                 }),
               ],
             },
