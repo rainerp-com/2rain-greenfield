@@ -202,6 +202,12 @@ const GAPS: Answers = {
   'what a workflow or an app asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
     words(`
     workflow_proposals workflow_record_waits`),
+  'what a standing yes looked at is not asked: once its record is merged away the act is left to a person, whose yes is refused in words; one that was done is history':
+    words(`
+    standing_yes_asks`),
+  'what an owner signed for one program may fix a value that names the merged record: an act on the record that stays then does not agree with it and is left to a person, until somebody signs again':
+    words(`
+    standing_yes_terms`),
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
     words(`
     agent_run_contents`),
@@ -345,7 +351,8 @@ const NO_RECORD = [
     staff_housekeeping_jobs staff_invitations staff_login_transactions
     staff_relying_parties
     staff_sessions staff_worker_evidence_witness standing_authorities
-    standing_robots stock_accounting_companies
+    standing_robots standing_stops
+    standing_yes_checked standing_yes_days standing_yes_sums stock_accounting_companies
     stock_accounting_obligations stock_accounting_outcomes
     stock_accounting_releases stock_books_claims
     stock_clearing_retirements stock_cost_claims stock_cost_of_sales_accounts
