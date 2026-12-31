@@ -20,6 +20,10 @@ import { refusal } from '../helpers/proof-hire-stock.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
 import { free } from '../helpers/sell-home-steps.js';
 import { recordType, set, type Step } from '../helpers/three-in-one-setup.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['notBooked']);
 
 const VAN = 'custom_vans';
 const TRIP = 'custom_trips';

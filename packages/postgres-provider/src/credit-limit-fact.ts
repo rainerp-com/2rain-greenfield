@@ -37,6 +37,7 @@ import {
 import {
   factCatalogs,
   hidden,
+  holdsStill,
   tells,
   type Asked,
   type FactAnswer,
@@ -66,10 +67,12 @@ export async function creditLimitAnswer(
     given,
     condition: rule,
     names,
+    looks,
   }: Asked<CompiledCreditLimit>,
-  within = false,
+  /** `whether`: also whether this person may be told of it at all. */
+  within: boolean | 'whether' = false,
   after: RecordAfter = {},
-  hold = rule.otherwise === 'refuse',
+  hold = holdsStill({ condition: rule, looks }),
 ): Promise<CreditAnswer | null> {
   const { subject } = given;
   const target = storage as unknown as StorageTargetPayloadV1;
@@ -176,6 +179,9 @@ export async function creditLimitAnswer(
       ...abroad.map(({ company }) => company),
     ].every((one) => one === given.company) &&
     names.mayRead(CREDIT_AMOUNTS);
+  // OUTSIDE-1-A2: told the same whether it is over or not.
+  if (within === 'whether' && !mayRead)
+    return { ...stop(SAYS.hidden(subject)), unseen: true };
   if (all.unknown) {
     const { entityId, recordId, field } = all.unknown;
     const title = mayRead ? await names.title(entityId, recordId) : null;

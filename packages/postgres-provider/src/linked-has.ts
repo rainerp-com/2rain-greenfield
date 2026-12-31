@@ -27,6 +27,7 @@ import { storedConditionColumn } from './list-condition-sql.js';
 import {
   busy,
   hidden,
+  holdsStill,
   q,
   tells,
   type Asked,
@@ -267,7 +268,7 @@ export async function linkedHasFact(
     storage as StorageTargetPayloadV1,
     given,
     condition,
-    condition.otherwise === 'refuse',
+    holdsStill(asked),
   );
   if (now.is === 'there') return null;
   if (now.is === 'busy') throw busy(given.subject);

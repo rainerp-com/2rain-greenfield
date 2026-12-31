@@ -113,6 +113,7 @@ export async function noOtherFact({
   given,
   condition,
   names,
+  looks,
 }: Asked<NoOther>): Promise<FactAnswer | null> {
   const at = { client, storage, condition, recordId: given.recordId };
   const says = await whatItSays(at);
@@ -126,11 +127,13 @@ export async function noOtherFact({
       ),
       condition.entityId,
     );
-  const { rows: held } = await client.query<{ mine: boolean }>(
-    'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS mine',
-    [keyOf(at, says)],
-  );
-  if (!held[0]!.mine) throw busy(given.subject);
+  if (!looks) {
+    const { rows: held } = await client.query<{ mine: boolean }>(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS mine',
+      [keyOf(at, says)],
+    );
+    if (!held[0]!.mine) throw busy(given.subject);
+  }
   // Read after the key: what the one before it wrote is there by now.
   const { own, company, state, said, from } = partsOf(at);
   const { rows } = await client.query<{ id: string; state: string }>(

@@ -11,6 +11,10 @@ import { THROUGH } from '../helpers/credit-limit-design.js';
 import { withCreditLimit } from '../helpers/credit-limit-world.js';
 import { BILL } from '../helpers/taken-billing-fixture.js';
 import { issueCredit } from '../helpers/taken-credit-world.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['creditLimit']);
 
 test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
   withCreditLimit('credit-limit', async (company) => {

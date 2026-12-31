@@ -20,6 +20,7 @@ import {
 import {
   asRuntime,
   hidden,
+  holdsStill,
   tells,
   type Asked,
   type FactAnswer,
@@ -170,7 +171,7 @@ export async function linkedActiveFact(
   // It links to none: there is nothing to look at.
   if (!first) return null;
   const linked = await nowLinked(asked, link.relationId, link.entityId, first);
-  const lock = condition.otherwise === 'refuse' ? 'FOR SHARE' : '';
+  const lock = holdsStill(asked) ? 'FOR SHARE' : '';
   const found = await linkedOf(
     client,
     storage,
@@ -272,7 +273,7 @@ export async function linksAgreeFact(
     storage,
     condition,
     given.recordId,
-    condition.otherwise === 'refuse' ? 'FOR SHARE' : '',
+    holdsStill(asked) ? 'FOR SHARE' : '',
     (first) => nowLinked(asked, through.relationId, through.entityId, first),
   );
   if (!found) return null;

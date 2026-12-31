@@ -231,7 +231,16 @@ export interface Asked<C> {
   readonly given: FactSubject;
   readonly condition: C;
   readonly names: ConditionNames;
+  /** OUTSIDE-1-A2: somebody only looks at what the action would say. The answer
+   * is the one of the refusal, and nothing is held still for it. */
+  readonly looks?: true | undefined;
 }
+/** Whether the answer has to stay true until the action is done. */
+export const holdsStill = ({
+  condition,
+  looks,
+}: Pick<Asked<CompiledMoveCondition>, 'condition' | 'looks'>): boolean =>
+  condition.otherwise === 'refuse' && !looks;
 type Kind = CompiledFact['kind'];
 /**
  * FACTS-1: what stands in the way, as a value, so that a page can show it
@@ -740,7 +749,7 @@ export const busy = (subject: string) =>
  * would be a deadlock. A warning only looks.
  */
 async function hangingOn<R extends QueryResultRow>(
-  { client, storage, given, condition }: Asked<CompiledMoveCondition>,
+  asked: Asked<CompiledMoveCondition>,
   relationId: string,
   sourceEntityId: string,
   columns: (
@@ -752,6 +761,7 @@ async function hangingOn<R extends QueryResultRow>(
   /** How `s` hangs on this record, where not by a link of its own. */
   hangs?: string,
 ): Promise<readonly (R & { readonly id: string })[]> {
+  const { client, storage, given } = asked;
   const own = storage.entities.find((e) => e.entityId === given.entityId);
   const source = storage.entities.find((e) => e.entityId === sourceEntityId);
   const link = storage.relations.find(
@@ -767,7 +777,7 @@ async function hangingOn<R extends QueryResultRow>(
     if (!found) throw new Error(`move condition ${fieldId} has no storage`);
     return `s.${q(found.physicalName)}`;
   };
-  const locks = condition.otherwise === 'refuse';
+  const locks = holdsStill(asked);
   const here = `tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()`;
   try {
@@ -943,6 +953,7 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
           before.live,
         )
       : say(null);
+  if (asked.looks) return null;
   const held = await hangingOn(
     asked,
     condition.relationId,

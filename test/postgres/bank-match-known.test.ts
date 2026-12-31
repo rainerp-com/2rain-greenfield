@@ -35,6 +35,10 @@ import {
   mooringPayment,
   PAID,
 } from '../helpers/write-off-designs.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['bankMatched']);
 
 const before = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);

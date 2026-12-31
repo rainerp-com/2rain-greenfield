@@ -2141,6 +2141,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.readStepPostings(...args));
   }
 
+  // OUTSIDE-1-A2: what an action still needs, as it stands now.
+  override async whatIsNeeded(
+    ...args: Parameters<SemanticOperationGateway['whatIsNeeded']>
+  ): ReturnType<SemanticOperationGateway['whatIsNeeded']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.whatIsNeeded(...args));
+  }
+
   // LINKED-STEP S1: the linked record's runs, routed the same way.
   override async readLinkedStepRuns(
     ...args: Parameters<SemanticOperationGateway['readLinkedStepRuns']>

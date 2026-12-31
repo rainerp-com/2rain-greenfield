@@ -32,10 +32,14 @@ import {
   relation,
   text,
 } from '../helpers/linked-has-design.js';
+import { needsBeside } from '../helpers/needs-beside.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['linkedHas']);
 
 const NAME = 'linked-has';
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };

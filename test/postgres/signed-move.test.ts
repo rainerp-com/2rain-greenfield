@@ -13,6 +13,10 @@ import { draftSlotRetire } from '../../packages/customization/src/signature-slot
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { signedDesign as design } from '../helpers/signed-design.js';
 import { signerOf } from '../helpers/signed-record.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['signed']);
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const GUARD = 'MODULE_TRANSITION_GUARD_REFUSED';
@@ -387,6 +391,45 @@ test(
                 AND NOT pg_has_role(r.oid,'north_star_module_runtime','MEMBER')`,
           );
           assert.deepEqual(rows, [], 'another login may read signatures');
+        },
+      );
+
+      await t.test(
+        'whoever asks in order to write holds the signature still, and a page that only looks holds nothing',
+        async () => {
+          const record = await create(PLAIN, 'Held order');
+          await signCurrent(PLAIN, record);
+          /** Whether the signature is held for as long as the asker goes on. */
+          const holds = async (begin: string) => {
+            const client = await f.pool.connect();
+            try {
+              await client.query(begin);
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+                [tenantId, environmentId],
+              );
+              await client.query('SET LOCAL ROLE north_star_module_runtime');
+              const { rows } = await client.query<{ signed: boolean }>(
+                'SELECT north_star_internal.transition_guard_signature($1,$2,$3,$4) AS signed',
+                [id('entity.' + PLAIN), company, record, designs[PLAIN].slot],
+              );
+              assert.equal(rows[0]!.signed, true);
+              const free = await f.pool.query(
+                'SELECT 1 FROM platform.signature_obligations WHERE record_id = $1 FOR UPDATE SKIP LOCKED',
+                [record],
+              );
+              return free.rowCount === 0;
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          };
+          assert.equal(await holds('BEGIN'), true, 'OUTSIDE-1-A2 not held');
+          assert.equal(
+            await holds('BEGIN READ ONLY'),
+            false,
+            'a page holds it',
+          );
         },
       );
     });

@@ -74,6 +74,40 @@
           "expected": "staff_member_closed_part"
         }
       ]
+    },
+    {
+      "name": "b302-namers-ask-their-right",
+      "claim": "Whether something names the record is told only to somebody who may read what would (rights).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "      ...(when.namers ?? []).flatMap((one) =>\n        linkedHasReads(one).map(({ queryId }) => queryId),\n      ),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "whether something names the record is told to nobody who may not read it",
+          "expected": "OUTSIDE-1-A3 namers"
+        }
+      ]
+    },
+    {
+      "name": "b302-bank-of-one-company",
+      "claim": "What the bank showed of a record of another company that links here is told to nobody (company separation).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "    (condition.kind === 'bankMatched' &&\n",
+      "replacement": "    (condition.kind === 'bankMatched' && known === false &&\n",
+      "test": {
+        "files": ["test/unit/step-needs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-needs.test.ts",
+          "name": "what the bank showed of a record of another company is told to nobody here",
+          "expected": "BATCH-302 another company"
+        }
+      ]
     }
   ]
 }

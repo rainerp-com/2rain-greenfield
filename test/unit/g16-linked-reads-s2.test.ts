@@ -1067,6 +1067,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .filter((file) => /^(?:packages|apps)\/[^/]+\/src\//u.test(file))
     .sort();
   assert.deepEqual(files, [
+    // OUTSIDE-1-A1: which records changed last, in what order; see below.
+    'packages/postgres-provider/src/asked-of-last.ts',
     // HIRE-CORRECT-1: whether two agreed dates were ever changed, yes or no.
     'packages/postgres-provider/src/billing-corrected.ts',
     // LAST-RULES-1: whether a line stood on a record when a bill was written; see below.
@@ -1160,6 +1162,13 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     source('file-row-records'),
     /\bchanges\b/u,
     'what went with an import reads a change document’s values',
+  );
+  // OUTSIDE-1-A1: it finds the records that changed last, by type and outcome,
+  // and reads what they are now from their own rows.
+  assert.doesNotMatch(
+    source('asked-of-last'),
+    /\bchanges\b/u,
+    'the count of the last records reads a change document’s values',
   );
   // LINES-AT-ONCE-1: whether a request of its own made a record: it returns the
   // record's ID and the request's, and no value.
