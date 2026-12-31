@@ -115,6 +115,8 @@ export function openAiModel(options: OpenAiModelOptions): ModelAdapter {
   return {
     modelId: options.modelId,
     async next(request): Promise<ModelTurn> {
+      // One that came already is no event any more.
+      request.signal?.throwIfAborted();
       const controller = new AbortController();
       const timer = setTimeout(
         () => controller.abort(),

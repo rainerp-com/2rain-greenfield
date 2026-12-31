@@ -127,12 +127,12 @@ export async function saveLinkedCharge(
   );
   assert.match(
     page.html,
-    /Receipt<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 4(?:\.0+)?<\/td>/u,
+    /Receipt<\/th><td[^>]*>5(?:\.0+)? EA<\/td><td[^>]*>CAD 4(?:\.0+)?<\/td>/u,
     'wrong receipt price on the saved charge',
   );
   assert.match(
     page.html,
-    /Charge<\/th><td>5(?:\.0+)? EA<\/td><td>CAD 5(?:\.0+)?<\/td>/u,
+    /Charge<\/th><td[^>]*>5(?:\.0+)? EA<\/td><td[^>]*>CAD 5(?:\.0+)?<\/td>/u,
     'wrong billed price on the saved charge',
   );
   assert.match(
@@ -521,7 +521,7 @@ export async function saveLinkedCharge(
   assert.equal(selectedPage.status, 200);
   assert.match(
     selectedPage.html,
-    /Charge<\/th><td>1 EA<\/td><td>CAD 4<\/td>/u,
+    /Charge<\/th><td[^>]*>1 EA<\/td><td[^>]*>CAD 4<\/td>/u,
     'comparison ignored the selected line',
   );
   assert.match(

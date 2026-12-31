@@ -106,3 +106,87 @@ test('whoever may write another address reads it as stated by the program', asyn
   assert.ok(own.kind === 'review', JSON.stringify(own));
   assert.ok(!own.stated.some(({ value }) => value === OTHER || value === OWN));
 });
+
+/** A made-up act of the catalogue's own shape: a name hangs on another answer,
+ * and a text has two lines. */
+const nameFor = (act: string, answers: StepAnswers) => {
+  const asked: StepAnswers[] = [];
+  const gate = preparedActGateway({
+    offers: () =>
+      Promise.resolve(
+        new Map([
+          [
+            act,
+            [
+              {
+                actId: act,
+                offer: {
+                  entityId: thing.entityId,
+                  needs: 'any',
+                  operationIds: [],
+                },
+              },
+            ],
+          ],
+        ]) as never,
+      ),
+    engines: () =>
+      ({
+        of: () => ({
+          may: () => Promise.resolve(true),
+          read: (
+            _: unknown,
+            __: unknown,
+            given: StepAnswers,
+            { filled }: { filled: boolean },
+          ) => {
+            asked.push(given);
+            return Promise.resolve(
+              filled
+                ? { kind: 'review', title: '', parts: [], agreed: given }
+                : {
+                    kind: 'ask',
+                    choices: {
+                      link: [{ id: 'one', label: 'Its place' }],
+                      // Nothing can be offered before the link is known.
+                      to: given.link ? [{ id: 'north', label: 'North' }] : [],
+                    },
+                  },
+            );
+          },
+        }),
+      }) as never,
+    operationGateway: {} as never,
+  });
+  return (typed: StepAnswers) =>
+    gate.read(
+      { release: { releaseId: 'one' } } as never,
+      act,
+      thing,
+      answers,
+      typed,
+      { filled: true, search: {} },
+    );
+};
+
+test('a stated choice that hangs on another answer is told by its name', async () => {
+  const seen = await nameFor('northstar.steps:act.change_link', {
+    link: 'one',
+    to: 'north',
+  })({});
+  assert.ok(seen.kind === 'review', JSON.stringify(seen));
+  assert.deepEqual(
+    seen.stated.map(({ value }) => value),
+    ['Its place', 'North'],
+  );
+});
+
+test('a stated text of two lines stays told as stated when a browser sends it back', async () => {
+  const read = nameFor(ACT, { words: 'Dear Ona,\nit is time.' });
+  const same = await read({ words: 'Dear Ona,\r\nit is time.' });
+  assert.ok(same.kind === 'review', JSON.stringify(same));
+  assert.equal(same.stated.length, 1);
+  const other = await read({ words: 'Dear Ona,\r\nnever mind.' });
+  assert.ok(other.kind === 'review', JSON.stringify(other));
+  assert.deepEqual(other.stated, []);
+});

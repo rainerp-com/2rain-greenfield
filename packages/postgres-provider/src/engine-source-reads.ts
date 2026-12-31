@@ -218,6 +218,10 @@ export interface EngineRecordAt {
   /** What only the page knows, handed to the engines: none imports a page. Each
    * reads as this person, and answers null for what they may not open. */
   readonly page: {
+    /** The companies this person sees, by name. */
+    readonly companies: () => Promise<
+      readonly { readonly companyId: string; readonly label: string }[]
+    >;
     /** A type as the sentences of the page call it. */
     readonly typeLabel: (entityId: string) => string;
     /** A value as its own page writes it. */

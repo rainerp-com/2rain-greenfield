@@ -7,7 +7,6 @@
  */
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import { withoutTrailing } from '../../../packages/canonical-model/src/linear-text.js';
-import type { StockNumberTraceGateway } from './stock-number-page.js';
 
 export type StockNumberMode = 'none' | 'batch' | 'unit';
 
@@ -36,6 +35,8 @@ export interface StockNumbersAtPlace {
 export const NO_NUMBERS_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
 export interface StockNumbersGateway {
+  /** Every movement of one number; only its engine's answer reads it. */
+  readonly trace?: unknown;
   /** The same answers for one page or one press, reading bookings once. */
   readonly forPage?: () => StockNumbersGateway;
   /** How each item is followed; an item the reader may not see is left out. */
@@ -89,8 +90,6 @@ export interface StockNumbersGateway {
   ) => Promise<
     ReadonlyMap<string, { readonly short: string; readonly long: string }>
   >;
-  /** Every movement of one number (`stock-number-page.ts`). */
-  readonly trace?: StockNumberTraceGateway;
   /** The same for the lines of a record that takes its lines from stock. */
   readonly onLines?: (
     view: never,

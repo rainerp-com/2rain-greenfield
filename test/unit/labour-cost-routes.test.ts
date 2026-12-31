@@ -10,10 +10,8 @@ import test from 'node:test';
 
 import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
 import { drawnByDefault, knownText } from '../helpers/record-part-pages.js';
-import {
-  journalReadBack,
-  renderPayRates,
-} from '../../apps/web/src/surface-composition.js';
+import { journalReadBack } from '../../apps/web/src/surface-composition.js';
+import { payRatesAnswer } from '../../apps/web/src/engine-answers/time.js';
 import { timeClockSentence } from '../../apps/web/src/time-clock.js';
 import {
   reportOffer,
@@ -25,6 +23,9 @@ import { CustomizationPatchSchema } from '../../packages/customization/src/index
 import { labourCostAuthored, readApp } from '../helpers/labour-cost-fixture.js';
 import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
 
+/** The rates as the default part of a page draws them. */
+const renderPayRates = (rates: Parameters<typeof payRatesAnswer>[0]) =>
+  drawnByDefault([payRatesAnswer(rates)]);
 const record = (extra: Partial<SemanticRecordDto>) =>
   ({
     recordId: '00000000-0000-4000-8000-000000000001',
@@ -225,7 +226,7 @@ test('the Pay rates list opens on a click and says which rate is in force', () =
   assert.match(html, /<details><summary>Show 2 pay rates in this company/u);
   assert.match(
     html,
-    /<td>Ana &lt;Ruiz&gt;<\/td><td>2031-05-01<\/td><td>60\.00<\/td><td>CAD<\/td><td>Olive Owner<\/td><td>In force<\/td>/u,
+    />Ana &lt;Ruiz&gt;<\/th><td[^>]*>2031-05-01<\/td><td[^>]*>60\.00<\/td><td[^>]*>CAD<\/td><td[^>]*>Olive Owner<\/td><td[^>]*>In force<\/td>/u,
   );
   assert.match(html, /Name not shown to you.*Replaced by a correction/u);
   assert.match(renderPayRates([]), /No pay rate has been added/u);

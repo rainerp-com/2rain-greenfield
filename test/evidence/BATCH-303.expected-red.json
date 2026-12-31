@@ -207,6 +207,23 @@
           "expected": "a request that was taken back"
         }
       ]
+    },
+    {
+      "name": "b303-under-a-record-is-not-added-up",
+      "claim": "The assistant: a list asked for what stands under a record and to be added up at once is refused in words, never added up over all records.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      if (under !== undefined)\n",
+      "replacement": "      if (under === null)\n",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "BATCH-303 under a record was left out of a sum"
+        }
+      ]
     }
   ]
 }

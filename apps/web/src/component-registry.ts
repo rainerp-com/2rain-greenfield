@@ -64,9 +64,7 @@ import { bulkButtons, bulkStandings, type BulkJob } from './bulk-pages.js';
 import { tickButtons, type tickBox } from './tick-actions.js';
 import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
-  journalReversalWords,
   reversalsWaitingWords,
-  type JournalReversalPanel,
   type ReversalsWaiting,
 } from './journal-reversal.js';
 import {
@@ -168,7 +166,6 @@ import {
   STILL_TO_COME_SEEN,
   type StillToComeQuestion,
 } from './still-to-come.js';
-import { returnCreditWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import { recordedBy } from '../../../packages/runtime/src/document-send-words.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
@@ -259,7 +256,6 @@ import {
   CREDIT_WRITTEN_OFF,
   CREDIT_WRITTEN_OFF_ANY_COST,
   staffCreditRoleLabel,
-  type ChargeSourceValues,
   type StaffLineReference,
   type StaffInvoiceReceipt,
   takesStaffStock,
@@ -276,7 +272,7 @@ import {
   RECOMMENDED_TIME_CLOCK_RULES,
   timeClockRulesSentence,
 } from '../../../packages/customization/src/time-clock.js';
-import { savedChargeDifferences } from './saved-charge-differences.js';
+import { canonicalStoredDecimal } from './stored-decimal.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
   effectiveMeasures,
@@ -799,9 +795,7 @@ export type SurfaceDataRenderState =
     }
   | {
       readonly records: readonly SemanticRecordDto[];
-      readonly chargeSources?: ChargeSourceValues;
       /** BILL-ACCOUNT-1: the lines of this draft that must say an account. */
-      readonly accountsAsked?: string;
       /** LINE-HOST-1: the record this line belongs to. */
       readonly lineOf?: LineRecord;
       /** RECORD-PARTS-1: what the engines answered for the parts of this
@@ -816,18 +810,11 @@ export type SurfaceDataRenderState =
         readonly buttons: readonly StepButtonShown[];
       };
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
-      readonly journalReversal?: JournalReversalPanel;
       /** KIND-COUNT-1: bookings by kind that can no longer be served. */
       readonly kindShort?: KindShortPanel;
       /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
-      /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
-      readonly recordNote?: string;
-      /** LOT-SERIAL-2: the page of a followed item's numbers. */
-      readonly recordNoteHref?: string;
-      /** SHOP-STOCK-1: the page of the expiry dates of this item's lots. */
-      readonly recordNoteExpiry?: string;
       readonly customizeHref?: string;
       /** IMPORT-FILE-1: this List's record type can be filled from a file, by
        * each of the pages its company made. */
@@ -7360,30 +7347,6 @@ export function taxSettingsBody(
   return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
 }
 
-/** BILL-ACCOUNT-1: said on the draft, above its lines, before Issue. */
-export function renderAccountsAsked(context: SurfaceComponentContext): string {
-  const asked =
-    context.data?.status === 'READY' ? context.data.accountsAsked : undefined;
-  return asked
-    ? `<section class="panel" role="status" data-line-accounts-asked><h2>Choose the account first</h2><p>${escapeHtml(asked)}</p></section>`
-    : '';
-}
-
-/** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
- * from its day the press that reviews it. */
-function renderJournalReversal(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  const reversal = data?.journalReversal;
-  const record = data?.records[0];
-  if (!reversal || !record) return '';
-  const { state, sentences, press } = journalReversalWords(reversal);
-  return `<section class="panel" data-journal-reversal="${state}"><h2>Reversal of this journal</h2>${sentences.map((sentence) => `<p>${escapeHtml(sentence)}</p>`).join('')}${
-    press && reversal.state === 'open'
-      ? `<form method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(reversal.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><button class="secondary-action" type="submit">${escapeHtml(press)}</button></form>`
-      : ''
-  }</section>`;
-}
-
 /** SIGNIN-CARE-1: the reversals that wait for a person, on Today, until each
  * is in the books. */
 function renderReversalsWaiting(
@@ -7460,79 +7423,6 @@ export function renderBookedStock(stock: BookedStock | undefined): string {
   return `<section class="panel" data-booked-stock="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}<p>${escapeHtml(words.note)}</p></section>`;
 }
 
-/**
- * RETURN-CREDIT-1: on the return's own page, the button of the record the
- * goods came back from. It opens the same Task there; nothing runs from here.
- */
-export function renderReturnCredit(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  const here = data?.composition?.record;
-  const offers = data?.composition?.returnCredits ?? [];
-  // CREDIT-AHEAD-1: on the record's own page the button stands with the others.
-  const unused = offers
-    .filter((offer) => offer.takeOperationId === undefined)
-    .map(
-      (offer) =>
-        `<section class="panel" data-unused-time><h2>Credit for time not used</h2>${returnCreditWords(
-          offer,
-        )
-          .map((note) => `<p>${escapeHtml(note)}</p>`)
-          .join('')}</section>`,
-    );
-  return offers
-    .filter(
-      (offer) =>
-        offer.takeOperationId !== undefined &&
-        offer.entityId !== here?.entityId,
-    )
-    .map((offer) => {
-      const page = recordPageOf(context, offer.entityId);
-      if (!page) return '';
-      const href = surfaceHref(page, offer.recordId, false, context);
-      return `<section class="panel" data-return-credit><h2>Credit for what came back</h2>${returnCreditWords(
-        offer,
-      )
-        .map((note) => `<p>${escapeHtml(note)}</p>`)
-        .join(
-          '',
-        )}<p>This covers everything that came back of <a href="${escapeHtml(href)}">${escapeHtml(offer.recordName)}</a>.</p>${offer.offered ? `<form method="post" action="${escapeHtml(href)}"><input type="hidden" name="compositionAction" value="${escapeHtml(offer.operationId.replace(':operation.', ':action.'))}"><button type="submit">${escapeHtml(offer.label)}</button></form>` : ''}</section>`;
-    })
-    .concat(unused)
-    .join('');
-}
-
-export function renderChargeSources(sources?: ChargeSourceValues): string {
-  if (!sources) return '';
-  const row = (label: string, item: ChargeSourceValues['receipt']) =>
-    '<tr><th scope="row">' +
-    label +
-    '</th><td>' +
-    escapeHtml(canonicalStoredDecimal(item.quantity)) +
-    ' ' +
-    escapeHtml(item.unit) +
-    '</td><td>' +
-    escapeHtml(item.currency) +
-    ' ' +
-    escapeHtml(canonicalStoredDecimal(item.price)) +
-    '</td></tr>';
-  return (
-    '<section class="panel"><h2>Compare saved prices</h2>' +
-    '<p>Requested quantity for this line is ' +
-    escapeHtml(canonicalStoredDecimal(sources.order.quantity)) +
-    ' ' +
-    escapeHtml(sources.order.unit) +
-    '.</p>' +
-    '<table><caption>Linked lines</caption><thead><tr><th>Source</th><th>Quantity</th><th>Unit price</th></tr></thead><tbody>' +
-    row('Receipt', sources.receipt) +
-    row('Charge', sources.charge) +
-    '</tbody></table>' +
-    savedChargeDifferences(sources)
-      .map((message) => '<p>' + escapeHtml(message) + '</p>')
-      .join('') +
-    '<p>These saved values do not confirm posting, remaining quantity or approval.</p></section>'
-  );
-}
-
 /** RECORD-PARTS-1: what the company arranged on this record page, and which
  * defaults may speak while it arranged nothing. */
 export const pageKindOf = (
@@ -7540,6 +7430,11 @@ export const pageKindOf = (
 ): PageKind => ({
   parts: surface.layouts?.find((one) => one.body.mode === 'detail')?.body.parts,
   composed: surface.composition !== undefined,
+  arrangedBefore:
+    surface.layouts?.some(
+      ({ body }) =>
+        body.mode === 'detail' && body.order.includes(NOTICES_MEMBER),
+    ) ?? false,
 });
 
 /** RECORD-PARTS-1: a way on, where this person's app has the page it opens. */
@@ -7577,6 +7472,17 @@ function partWay(
           ];
   if (!page) return '';
   const more = way.with ? `&${new URLSearchParams(way.with).toString()}` : '';
+  if (way.sends)
+    return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<form method="post" action="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}" data-way-on>${Object.entries(
+      way.sends,
+    )
+      .map(
+        ([name, value]) =>
+          `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+      )
+      .join(
+        '',
+      )}<button class="secondary-action" type="submit">${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</button></form>`;
   return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}">${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</a>`;
 }
 
@@ -7607,7 +7513,7 @@ function renderKnownEntry(
     if (cell.open) return totalLink(cell.open, escapeHtml(cell.text));
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
-      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
+      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, cell.record!.companyId ? { view: context.view, legalEntitySelection: [cell.record!.companyId] } : context))}">${escapeHtml(cell.text)}</a>`
       : cell.text.includes('\n')
         ? `<span class="work-log-body">${escapeHtml(cell.text)}</span>`
         : escapeHtml(cell.text);
@@ -7713,7 +7619,7 @@ function renderKnownEntry(
   const lookFor = answer.look
     ? `<form method="get" action="/" role="search" aria-label="${escapeHtml(answer.look.label)}">${answer.look.beside.map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join('')}<label>${escapeHtml(answer.look.label)} <input type="search" name="${escapeHtml(answer.look.name)}" value="${escapeHtml(answer.look.value)}" maxlength="120"></label> <button type="submit" class="secondary-action">Look</button></form>`
     : '';
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && rows ? `<details><summary>${escapeHtml(answer.folded)}</summary>${rows}</details>` : rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,
@@ -7801,18 +7707,13 @@ const renderDefaultPart = (
 ): string =>
   renderKnownPart(context, one.title, one.entries, defaultPartId(one));
 
-/** What a record page still draws by hand: `HAND_MADE_MEMBERS`. */
+/** What a record page still draws by hand: `HAND_MADE_MEMBERS`; and on a page
+ * arranged before the notices were parts, those that have no place there. */
 function renderHandMade(context: SurfaceComponentContext, id: string): string {
   const { data } = context;
   if (data?.status !== 'READY') return '';
   return id === NOTICES_MEMBER
-    ? (data.recordNote
-        ? `<p class="panel" data-record-note>${escapeHtml(data.recordNote)}${data.recordNoteHref ? ` <a href="${escapeHtml(data.recordNoteHref)}">Where did a number go</a>` : ''}${data.recordNoteExpiry ? ` <a href="${escapeHtml(data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
-        : '') +
-        renderJournalReversal(context) +
-        renderAccountsAsked(context) +
-        renderReturnCredit(context) +
-        renderChargeSources(data.chargeSources)
+    ? renderDefaultParts(context, 'notices')
     : id === FILES_MEMBER
       ? renderRecordInquirySection(data.inquirySection) +
         (data.documentsSection ?? '')
@@ -7895,6 +7796,8 @@ function renderSections(context: SurfaceComponentContext): string {
           context.surface,
           context.view,
           'body',
+          // Of a page nobody arranged they follow by themselves (`pageOrder`).
+          layout.parts ? renderDefaultParts(context, 'afterTables') : '',
         ));
       const part = layout.parts?.find((one) => one.id === id);
       if (part) return renderPlacedPart(context, part);
@@ -9966,22 +9869,6 @@ const STORED_DECIMAL_KINDS: ReadonlySet<string> = new Set([
   'moneyFieldType',
   'quantityFieldType',
 ]);
-
-/**
- * A stored exact decimal in the one spelling the write path admits -- no
- * leading or trailing zeros, no `-0`. PostgreSQL states a numeric at its
- * column's scale (`12.500000000000000000`); this is the same exact value as
- * `12.5`, found by text work alone. Anything that is not a plain decimal is
- * returned as it is, and refused by name if it is ever submitted.
- */
-function canonicalStoredDecimal(value: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const integer = match[2]!.replace(/^0+(?=\d)/u, '');
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
-  const negative = match[1] === '-' && (integer !== '0' || fraction !== '');
-  return `${negative ? '-' : ''}${integer}${fraction ? `.${fraction}` : ''}`;
-}
 
 function renderInputValue(value: unknown): string {
   return value === null || value === undefined

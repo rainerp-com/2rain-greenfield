@@ -183,6 +183,8 @@ export const reachabilityProducers = [
     'test/unit/words-agreed.test.ts',
     'test/unit/scanner-limits.test.ts',
     'test/unit/erasing-customize.test.ts',
+    'test/unit/hand-screens-parts.test.ts',
+    'test/unit/declare-record-tree-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -465,6 +467,7 @@ export const reachabilityProducers = [
     'test/unit/declare-expected-need-customize.test.ts',
     'test/unit/approval-steps.test.ts',
     'test/unit/file-text.test.ts',
+    'test/unit/prepared-credit-words.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -689,6 +692,7 @@ export const reachabilityProducers = [
     'test/unit/declare-place-plan-customize.test.ts',
     'test/unit/route-wishes.test.ts',
     'test/unit/blocks-proof-refusals.test.ts',
+    'test/unit/bulk-selection.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

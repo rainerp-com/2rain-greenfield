@@ -104,21 +104,45 @@ export const program = (says = 'It is time.'): FlowMade => {
     fixtures: [
       {
         event: {
-          eventType: 'recordCreated',
+          type: 'recordCreated',
+          eventId: randomUUID(),
           recordTypeId: entity('nudge'),
           recordId,
           legalEntityId: COMPANY,
         },
-        queries: [
+        effects: [
           {
-            queryId: GET,
-            records: [
-              {
-                recordId,
-                recordTypeId: entity('nudge'),
-                values: { [field('nudge_name')]: `agree ${target}` },
-              },
-            ],
+            call: {
+              kind: 'query',
+              id: GET,
+              input: { recordId, [companyOf('nudge_get')]: COMPANY },
+            },
+            result: {
+              outcome: 'exact',
+              records: [
+                {
+                  recordId,
+                  revision: 1,
+                  values: { [field('nudge_name')]: `agree ${target}` },
+                },
+              ],
+            },
+          },
+          {
+            call: {
+              kind: 'propose',
+              act: AGREE,
+              input: { recordId: target },
+              says,
+            },
+            result: 1,
+          },
+          {
+            call: { kind: 'waitFor', branches: [{ ticket: 1 }] },
+            result: {
+              branch: 0,
+              tickets: [{ ticket: 1, answer: 'done', recordId: target }],
+            },
           },
         ],
       },

@@ -902,12 +902,15 @@ test('the worker of the AI on the real gateway', async (t) => {
       await t.test('Stop, then "do this instead"', async () => {
         let deeds = 0;
         let pressed: Promise<unknown> | null = null;
+        let thinking = false;
         const given: string[] = [];
         let id = '';
         const app = await process(
           adapter((what) =>
             what.said.startsWith('hang')
-              ? new Promise<string>(() => undefined)
+              ? new Promise<string>(() => {
+                  thinking = true;
+                })
               : (given.push(what.all.at(-1)!), answers(what)),
           ),
           {
@@ -968,6 +971,22 @@ test('the worker of the AI on the real gateway', async (t) => {
           );
           assert.ok(performance.now() - stopped < 2_000);
           await hanging;
+          // STOP-CALL-1: a call that is broken off is paid: more than an answer.
+          const spent = async () => (await stateOf(id)).spent;
+          const begun = await spent();
+          await page.whole('what', id);
+          const answer = (await spent()) - begun;
+          assert.ok(answer > 0);
+          thinking = false;
+          const broken = page.whole('hang on', id);
+          await untilTrue(() => Promise.resolve(thinking));
+          await page.post('stop', { conversation: id });
+          await broken;
+          await page.rested(id);
+          assert.ok(
+            (await spent()) - begun - answer > answer,
+            'the call that a Stop broke off cost nothing',
+          );
           assert.deepEqual(troubles, []);
         } finally {
           await app.close();
@@ -1996,6 +2015,67 @@ test('the worker of the AI on the real gateway', async (t) => {
           await app.close();
         }
       });
+
+      await t.test(
+        'an Undo that a Stop overtook is told, to the person and to the AI',
+        async () => {
+          const nameOf = async () =>
+            (await world.read('party', ids().lethbridge)).values[
+              f('party_name')
+            ];
+          const was = await nameOf();
+          let id = '';
+          let undoing = false;
+          let undos = 0;
+          const given: string[] = [];
+          const app = await process(
+            adapter((what) => (given.push(what.all.at(-1)!), answers(what))),
+            {
+              // The person presses Stop when the undo is done and not yet told.
+              runtime: around(runtime, async (_operation, work) => {
+                const done = await work();
+                if (undoing) {
+                  undos += 1;
+                  await page.post('stop', { conversation: id });
+                  await new Promise((later) => setTimeout(later, 50));
+                }
+                return done;
+              }),
+            },
+          );
+          const page = app.page();
+          try {
+            const first = await page.whole('rename Overtaken');
+            id = first.id;
+            assert.equal(await nameOf(), 'Overtaken');
+            undoing = true;
+            await page.post('undo', {
+              conversation: id,
+              changeId: (first.answer.did as Card).changeId,
+            });
+            const { transcript, did } = await page.rested(id);
+            undoing = false;
+            assert.equal(await nameOf(), was);
+            assert.equal(undos, 1);
+            const cards = transcript.filter(({ type }) => type === 'undo');
+            assert.deepEqual(
+              cards.map(({ outcome }) => outcome),
+              ['undone'],
+              'nobody says that the change was taken back',
+            );
+            assert.match(String(cards[0]!.text), /^Undid: .+\(checked\)$/u);
+            assert.equal(did, null);
+            await page.whole('something else', id);
+            assert.match(
+              given.at(-1)!,
+              /The person took a change back\. Undid/u,
+            );
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+        },
+      );
 
       await t.test('a chat that rests is erased, also in memory', async () => {
         const talks: string[] = [];

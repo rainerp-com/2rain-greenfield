@@ -276,6 +276,13 @@ const note = (...words: readonly (TalkWordOf | null)[]): WorkEntry => ({
   words: words.filter((word) => word !== null),
 });
 const card = (body: PanelEvent): TalkWordOf => ({ what: 'card', body });
+const spentIn = (entries: readonly WorkEntry[]): number =>
+  entries.reduce(
+    (sum, { event }) => sum + (event.kind === 'spent' ? event.amount : 0),
+    0,
+  );
+const undoneText = (summary: string, verified: boolean): string =>
+  `${summary}${verified ? ' (checked)' : ' (the check did not confirm it; look at the record)'}`;
 
 /** A held run, what is known of it, and what is not written down yet. */
 class RunHand {
@@ -283,6 +290,8 @@ class RunHand {
   readonly stop = new AbortController();
   readonly gone = new AbortController();
   #queue: WorkEntry[] = [];
+  /** Spent for what was refused before it was in the queue. */
+  #spentBeside = 0;
   /** `held.run` with the queue; `null` when the two do not fit any more. */
   #run: RunState | null;
   /** The newest event of which `talk` knew when the queue began. */
@@ -354,7 +363,13 @@ class RunHand {
 
   /** To be written with the next `flush`. Refused at once if it cannot be. */
   note(...entries: readonly WorkEntry[]): void {
-    this.#run = this.#folded(this.run, entries);
+    try {
+      this.#run = this.#folded(this.run, entries);
+    } catch (error) {
+      // STOP-CALL-1: a call that a Stop broke off is paid all the same.
+      this.#spentBeside += spentIn(entries);
+      throw error;
+    }
     if (this.#queue.length === 0) this.#base = this.talk.seq;
     for (const entry of entries) {
       this.#queue.push(entry);
@@ -519,10 +534,7 @@ class RunHand {
    */
   async discard(): Promise<void> {
     await this.#serial(async () => {
-      const amount = this.#queue.reduce(
-        (sum, { event }) => sum + (event.kind === 'spent' ? event.amount : 0),
-        0,
-      );
+      const amount = this.#spentBeside + spentIn(this.#queue);
       this.#queue = [];
       this.#now(await this.store.heard(this.held));
       if (amount > 0)
@@ -531,6 +543,7 @@ class RunHand {
             { event: { kind: 'spent', amount } },
           ]),
         );
+      this.#spentBeside = 0;
       await this.#reread();
     });
   }
@@ -1074,7 +1087,7 @@ class Work {
           ...(undone.outcome === 'undone'
             ? {
                 outcome: 'undone',
-                text: `${undone.summary}${undone.verified ? ' (checked)' : ' (the check did not confirm it; look at the record)'}`,
+                text: undoneText(undone.summary, undone.verified),
               }
             : { outcome: 'refused', text: `Not undone: ${undone.reason}` }),
         }),
@@ -1484,15 +1497,31 @@ class Work {
         ),
       ).length;
       const unsure = checked.filter(({ verified }) => !verified).length;
-      for (const plan of talk.plans.values())
-        if (!plan.over)
-          words.push({
-            what: 'planEnd',
-            body: {
-              planId: plan.kept.planId,
-              verified: person.session.isVerified(plan.kept.planId),
-            },
-          });
+      for (const { kept, over, results } of talk.plans.values()) {
+        if (over) continue;
+        const verified = person.session.isVerified(kept.planId);
+        words.push({
+          what: 'planEnd',
+          body: { planId: kept.planId, verified },
+        });
+        // STOP-CALL-1: an undo was done, and the Stop came before that was said.
+        if (
+          kept.undoes &&
+          [...results.values()].some(({ outcome }) => outcome === 'succeeded')
+        ) {
+          const what = person.session
+            .changes()
+            .find(({ changeId }) => changeId === kept.undoes)?.summary;
+          words.push(
+            card({
+              type: 'undo',
+              changeId: kept.undoes,
+              outcome: 'undone',
+              text: undoneText(`Undid: ${what ?? 'the change'}`, verified),
+            }),
+          );
+        }
+      }
       words.push(
         await this.#card(
           'stopped',

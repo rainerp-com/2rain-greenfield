@@ -614,7 +614,7 @@ export function workflowEngines(
       const found = await answers.read(view, thing.rowId ?? '', values, cash);
       const stop = await standing(view, found);
       if (stop || found?.status !== 'review') return stop!;
-      const { proposal, does, moved, digest } = found;
+      const { proposal, does, moved, digest, revision } = found;
       const parts = await before(view, proposal, moved);
       if (does.warnings)
         parts.push({ kind: 'follows', sentences: does.warnings });
@@ -658,13 +658,14 @@ export function workflowEngines(
         // The act's own reading, its entry's contract and what it rests on.
         agreed: { digest },
         ...(proposal.record &&
-          !proposal.isNew &&
+          revision !== null &&
           !proposal.asked && {
             ordinary: {
               operationId: proposal.act,
               entityId: proposal.record.recordTypeId,
               recordId: proposal.record.recordId,
               company: proposal.company,
+              revision,
             },
           }),
         // The run and the proposal first, then what the act itself locks: they

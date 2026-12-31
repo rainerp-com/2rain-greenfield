@@ -66,6 +66,10 @@ import {
   declaresPartnerCodes,
 } from '../../canonical-model/src/partner-codes.js';
 import {
+  bindRecordTrees,
+  declaresRecordTrees,
+} from '../../canonical-model/src/record-tree.js';
+import {
   bindRecordCodes,
   declaresRecordCodes,
 } from '../../canonical-model/src/record-codes.js';
@@ -1784,6 +1788,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       otherNames: bindOtherNames(verificationPackageRevision),
+    };
+  }
+  // RECORD-TREE-1: the links by which records stand in a tree.
+  if (declaresRecordTrees(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordTrees: bindRecordTrees(verificationPackageRevision),
     };
   }
   // CLOSE-LIST-1: the presses that wait until lists are empty.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-936 (estimate 200 s)
+// postgres-suite: postgres-937 (estimate 200 s)
 /**
  * STANDING-YES-1, slice 1, on PostgreSQL: the hours and the lines of a job,
  * billed by what a company's own workflow prepared. The person reads the lines
@@ -121,6 +121,7 @@ test('hours and lines are billed by a person’s yes to what code prepared, once
           entityId: `${NS}:entity.${BILL}`,
           recordId: bill!.recordId,
           company: COMPANY,
+          revision: 1,
         },
       ),
     );

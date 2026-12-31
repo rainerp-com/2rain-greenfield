@@ -694,7 +694,6 @@ import {
   renderCompositionPrintDocument,
   renderArrivingLots,
   renderDailyStockPage,
-  renderStockNumberTrace,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -1038,7 +1037,6 @@ import {
   pageLook,
 } from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
-import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
   ARRIVAL_DAY,
   dailyStockPage,
@@ -2343,6 +2341,10 @@ export function pageForEngines(
 ): EngineRecordAt['page'] {
   const { surfaces } = readCompiledSurfaceManifest(view);
   return {
+    companies: async () =>
+      (await openAccountsCompanies(view, gateways.queryGateway)).map(
+        ({ recordId, label }) => ({ companyId: recordId, label }),
+      ),
     typeLabel: (entityId) => resourceLabel(view, entityId),
     value: displayFieldValue,
     nameOf: (entityId, recordId, company) =>
@@ -2442,9 +2444,12 @@ async function readKnownParts(
         beside: {
           timeEntries: composition?.timeEntries,
           timeWithheld: composition?.timeWithheld,
+          payRates: composition?.payRates,
           clocked: composition?.clocked,
           bookings: composition?.bookings,
           returnCredits: composition?.returnCredits,
+          lines: composition?.children,
+          selections: composition?.selections,
           queryId: surface.dataSourceQueryId,
         },
         placed: sourcesOf(placed),
@@ -4759,21 +4764,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       }
       if (
         data.status === 'READY' &&
-        data.records[0] &&
-        selection.selected.surfaceRole === 'record' &&
-        gateways.stockNumbers?.heldFor &&
-        compositionScope &&
-        !url.searchParams.has('print')
-      ) {
-        const { recordId, entityId } = data.records[0];
-        const held = await gateways.stockNumbers
-          .heldFor(view as never, compositionScope, entityId, [recordId])
-          .catch(() => null);
-        const note = held?.get(recordId)?.long;
-        if (note) data = { ...data, recordNote: note };
-      }
-      if (
-        data.status === 'READY' &&
         selection.selected.composition &&
         data.records[0]
       ) {
@@ -4788,118 +4778,6 @@ async function renderSurfaceRuntimeWithDataInContext(
             gateways,
           ),
         };
-        if (
-          gateways.stockTracking &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const note = await gateways.stockTracking
-            .itemNote(view, data.records[0]!)
-            .catch(() => null);
-          if (note) data = { ...data, recordNote: note };
-          // Part C: where a number of this item went, for a followed item.
-          const itemRecord = data.records[0]!;
-          if (
-            note &&
-            Object.entries(itemRecord.values).some(
-              ([field, value]) =>
-                field.endsWith(':field.item_tracking') &&
-                /:option\.item_tracking_(?:batch|unit)$/u.test(String(value)),
-            )
-          )
-            data = {
-              ...data,
-              recordNoteHref: stockNumberHref(itemRecord.recordId),
-            };
-          // SHOP-STOCK-1: only where it leads somewhere for this reader; a
-          // serial number has no date.
-          const daily =
-            note &&
-            Object.entries(itemRecord.values).some(
-              ([field, value]) =>
-                field.endsWith(':field.item_tracking') &&
-                String(value).endsWith(':option.item_tracking_batch'),
-            )
-              ? await gateways.dailyStock
-                  ?.shown(view as never)
-                  .catch(() => undefined)
-              : undefined;
-          const dates = daily?.added.find(
-            (one) =>
-              one.item === itemRecord.recordId &&
-              (!compositionScope || one.company === compositionScope),
-          );
-          if (daily?.lotExpiry && (daily.owner || dates))
-            data = {
-              ...data,
-              recordNoteExpiry: lotExpiryHref(
-                dates?.company ?? compositionScope,
-                itemRecord.recordId,
-              ),
-            };
-        }
-        if (
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const page = data.records[0]!;
-          const accountsAsked = await gateways.operationGateway
-            .lineAccountsToChoose(view, page, compositionScope)
-            .catch(() => null);
-          if (accountsAsked) data = { ...data, accountsAsked };
-        }
-        if (
-          reads &&
-          gateways.chargeSources &&
-          compositionScope &&
-          data.status === 'READY' &&
-          data.composition &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const page = data.composition;
-          const listed = page.children.filter(
-            (child) =>
-              child.status === 'ready' &&
-              !child.namesWithheld &&
-              child.definition.parent?.ownership === 'parentScopedChild' &&
-              child.definition.parent.value.source === 'record' &&
-              child.definition.columns.filter((column) => column.reference)
-                .length >= 2 &&
-              child.rows.length > 0,
-          );
-          // The first lines, by their usual ID or the first shown; the read
-          // itself decides whether they are the ones a price is compared of.
-          const lines =
-            listed.find(
-              (child) =>
-                child.rows[0]!.record.entityId ===
-                page.record.entityId + '_lines',
-            ) ?? listed[0];
-          const choices = lines
-            ? url.searchParams.getAll('select:' + lines.definition.datasetId)
-            : [];
-          const row =
-            lines &&
-            (choices.length === 1
-              ? page.selections[lines.definition.datasetId]
-              : choices.length === 0 && lines.rows.length === 1
-                ? lines.rows[0]!.record
-                : undefined);
-          if (row && lines) {
-            const sources = await gateways
-              .chargeSources(
-                view,
-                compositionScope,
-                page.record,
-                row,
-                lines.rows.map(({ record }) => record),
-              )
-              .catch(() => null);
-            if (sources) data = { ...data, chargeSources: sources };
-          }
-        }
         if (
           url.searchParams.get('print') === 'document' &&
           selection.selected.composition.presentation?.print &&
@@ -4966,19 +4844,9 @@ async function renderSurfaceRuntimeWithDataInContext(
           legalEntitySelection[0] ??
           entry?.selected ??
           workspaceContext?.selectedRecordId;
-        const waitingFor =
-          compositionScope ??
-          (legalEntitySelection.length <= 1 ? company : undefined);
-        const journalReversal =
-          waitingFor && !url.searchParams.has('print')
-            ? await gateways.journalReversals
-                ?.ofJournal(view, waitingFor, data.records[0])
-                .catch(() => null)
-            : undefined;
         if (company)
           data = {
             ...data,
-            ...(journalReversal && { journalReversal }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(
@@ -18549,7 +18417,7 @@ export async function ordinaryWords(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   surfaces: readonly CompiledSurfaceDefinition[],
-  { operationId, entityId, recordId, company }: StepOrdinary,
+  { operationId, entityId, recordId, company, revision }: StepOrdinary,
 ): Promise<readonly string[]> {
   const lots = gateways.dailyStock
     ? await gateways.dailyStock.arriving(view as never, company, {
@@ -18563,17 +18431,27 @@ export async function ordinaryWords(
     recordId,
     company,
   });
+  const issued = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  const paper = issued && 'openItem' in issued ? issued.openItem : undefined;
   return [
     ...(await wordsBeforeMove(view, gateways, surfaces, {
       operationId,
       pressed: operationId,
       entityId,
       recordId,
-      revision: Number.NaN,
+      revision,
       company,
       heldMoney: undefined,
+      // They stand before the act already, and the yes is bound to them.
+      warned: true,
     })),
     ...(stopped ? [stopped] : []),
+    // Its own page issues a credit and uses it in one press; here it is issued.
+    ...(isOpenItemIssue(paper) && paper.item.credits
+      ? [ofDirection(paper.item.direction, CREDIT_APART)]
+      : []),
     ...lots.map(({ item, lot, expires }) =>
       expires === null
         ? `${item}, lot ${lot}, comes in without a last day. It can be entered on the page of the item.`
@@ -18598,20 +18476,23 @@ async function wordsBeforeMove(
     readonly revision: number;
     readonly company: string | undefined;
     readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
+    /** STANDING-YES-1: its warnings are on the page already. */
+    readonly warned?: true;
     /** COMPANY-RULES-1: the steps this press does not do. */
     readonly without?: readonly string[];
   },
 ): Promise<readonly string[]> {
   const { operationId, entityId, recordId, company } = move;
-  const looked = recordId
-    ? await gateways.operationGateway.previewMoveWarnings(
-        view,
-        operationId,
-        recordId,
-        company ?? null,
-        move.without ?? [],
-      )
-    : [];
+  const looked =
+    recordId && !move.warned
+      ? await gateways.operationGateway.previewMoveWarnings(
+          view,
+          operationId,
+          recordId,
+          company ?? null,
+          move.without ?? [],
+        )
+      : [];
   // JOB-RIGHT-1: a second action into the stage that posts, in an app that
   // has had one since before it was refused.
   const unposted = unpostedMoveSentence(
@@ -20266,6 +20147,8 @@ async function submitUnapply(
   }
 }
 
+const CREDIT_APART =
+  'This does not lower an invoice by itself: use the credit from its page afterwards, or refund it.';
 /**
  * CREDIT-PART-1: what issuing a credit of invoice lines also does in the same
  * press: it lowers what that invoice still owes, as far as it owes anything.
@@ -20301,7 +20184,11 @@ async function creditUse(
     ? '. Before you refund it or use it on another invoice, check the other credit named above: it may have been given for the same thing.'
     : ': refund it or use it on another invoice.';
   const apart = {
-    words: say(`This does not lower an invoice by itself: ${afterwards}`),
+    words: say(
+      otherCredit
+        ? `This does not lower an invoice by itself: ${afterwards}`
+        : CREDIT_APART,
+    ),
   };
   // Never "owes nothing" for an invoice whose balance was not read.
   const unread = {
@@ -25236,44 +25123,6 @@ export async function renderDailyStock(
       false,
       null,
       page.title,
-    ),
-  };
-}
-
-/** LOT-SERIAL-2 part C: the page of one lot or serial number. */
-export async function renderStockNumberPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  asked: { readonly number: string; readonly itemId: string | null },
-): Promise<SurfaceRuntimeResponse> {
-  await loadShellMenu(view, gateways);
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const companies = new Map(
-    asked.number
-      ? (await loadStaffNames(view, gateways, 'company', '')).rows.map(
-          (row) => [row.id, row.name] as const,
-        )
-      : [],
-  );
-  const trace =
-    asked.number && gateways.stockNumbers?.trace
-      ? await gateways.stockNumbers
-          .trace(view as never, { ...asked, companies: [...companies.keys()] })
-          .catch(() => null)
-      : null;
-  return {
-    statusCode: 200,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<h1>${escapeHtml(STOCK_NUMBER_TITLE)}</h1>${renderStockNumberTrace(asked, companies, trace, (record, company) => recordPageHref(view, selection.surfaces, record, company))}`,
-      null,
-      false,
-      null,
-      STOCK_NUMBER_TITLE,
     ),
   };
 }
