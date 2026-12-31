@@ -19,9 +19,11 @@ import type * as PdfLib from '../../packages/postgres-provider/node_modules/pdf-
 import {
   readFilePictures,
   readingLines,
+  TAKEN_OUT,
 } from '../../packages/postgres-provider/src/file-picture-read.js';
 import {
   openPictureRoom,
+  PICTURE_BOUNDS,
   pictureSize,
   type PictureRoom,
 } from '../../packages/postgres-provider/src/file-picture-room.js';
@@ -436,6 +438,10 @@ else {
       [],
     );
     assert.deepEqual(readingLines(''), []);
+  });
+
+  test('the longest turn ends before the file is given to another reader', () => {
+    assert.ok(2 * TAKEN_OUT.clock + 4 * PICTURE_BOUNDS.clock <= 540);
   });
 
   test('the sides of a picture are read from its head, and nothing else counts as one', () => {

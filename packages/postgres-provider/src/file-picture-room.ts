@@ -36,7 +36,7 @@ const LIMITS: Readonly<
   cpuSeconds: 60,
 });
 /** Megabytes of words and seconds of the clock for one picture. */
-const BOUNDS = Object.freeze({ output: 8, clock: 90 });
+export const PICTURE_BOUNDS = Object.freeze({ output: 8, clock: 70 });
 /** Points of one picture, and of a side; under `least` nothing is legible. */
 const POINTS = Object.freeze({ most: 40_000_000, side: 30_000, least: 16 });
 
@@ -161,7 +161,7 @@ export async function openPictureRoom(
           settings: { TESSDATA_PREFIX: '/words', OMP_THREAD_LIMIT: '1' },
         }),
         bytes,
-        BOUNDS,
+        PICTURE_BOUNDS,
         signal,
       );
     /** The program names itself in a room, or no room can be made. */

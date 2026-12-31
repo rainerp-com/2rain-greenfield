@@ -27,10 +27,12 @@ const LETTERS = 40_000;
  * left out; a reading that is under `whole` in the middle is none: a pattern, or
  * a page that was read the wrong way up. */
 const SURE = Object.freeze({ word: 30, whole: 50 });
-const BOUNDS = Object.freeze({
+/** A file is held for ten minutes (0498). The longest turn: its pictures are
+ * taken out twice, then one page is read, four pictures of `PICTURE_BOUNDS.clock`. */
+export const TAKEN_OUT = Object.freeze({
   output: 64,
-  clock: 180,
-  cpu: 120,
+  clock: 120,
+  cpu: 100,
   memory: 3072,
   heap: 1536,
 });
@@ -99,7 +101,7 @@ async function pagesOf(
     {
       specifier: '@north-star/postgres-provider/document-text-worker',
       args: ['pictures', JSON.stringify(pages)],
-      ...BOUNDS,
+      ...TAKEN_OUT,
     },
     bytes,
     signal,
