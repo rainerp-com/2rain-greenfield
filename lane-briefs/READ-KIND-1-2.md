@@ -1,0 +1,7 @@
+# READ-KIND-1-2: the cure of KIND-1, the difference alone
+
+You read `packet/KIND-1` from 3a890a2e19 to **8bb0aa1cd8** (CODE FINAL KIND-1-CURE), nothing else. You wrote none of it and change none of it. The first read: `reviews/KIND-1.md` on `origin/claude/review-KIND-1`; the order: `lane-briefs/KIND-1-CURE.md` on `origin/claude/fit-brief`; how to read: `READ.md` on `origin/claude/board`; `AGENTS.md`; `RULE-ZERO.md`, and from `FIELD-MEANING-1.md` INSTALLS and POSTGRES IN THE SANDBOX, in `lane-briefs` on `origin/claude/lane-briefs`.
+1. The blocking cause: gone, as a class? One new design of your own on a filled line, one on a button, one on a changed link; expected first, pushed, then checked and pressed.
+2. The table of every way without a form: open five rows by chance and every READ row in the program.
+3. **The one product file, `line-fill-action.ts`** (+336 lines), as product code: does it refuse anything that went before; does it tell anybody a value they may not see; a hundred lines; two people; the refusal behind the lock stays; every type alike.
+**The bar:** REVISE for a silent refusal of this class, or a must in the product file. **Hand in** on a new branch `claude/review-KIND-1-2`: `reviews/KIND-1-2.md`, at most 35 lines, line 1 the verdict, line 2 the full commit, up to four lines for the owner, musts with cures, shoulds; RAN, READ, NOT CHECKED. No other branch, no pull request, no run on GitHub, no advisor tool, no other agents. The last commit is `DONE READ-KIND-1-2: ACCEPT` or `DONE READ-KIND-1-2: REVISE`.

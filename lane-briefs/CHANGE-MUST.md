@@ -1,0 +1,14 @@
+# CHANGE-MUST: a live box or link becomes a must, and every reader knows it (slice 2, the first half)
+
+**Read first, binding:** `lane-briefs/CHANGE-1.md` on `origin/claude/fit-brief` with all it names; the design `docs/execution/packets/CHANGE-1-design.md` on `packet/CHANGE-1`; its read `reviews/CHANGE-1-design.md` on `origin/claude/review-CHANGE-1-design` (REVISE, thirteen musts).
+**Branch:** new, `packet/CHANGE-MUST`, from 0f28da3051. If it exists: stop. Beside you CHANGE-BUILD-1 works on `packet/CHANGE-1` (`live-edits`, `live-change`, `put-away`, `taken-off`, `candidate`, `customization-service`): leave those files alone; what you need of them stands in your record.
+
+Musts 8, 9, 10 (your side of it) and 11. First write your part of the design into your own record, `docs/execution/packets/CHANGE-MUST.md`, and push it; then build.
+1. **A mark on the box:** "older records may lack it", for the answers "only new records" and "when next edited". It goes only when no record of any company lacks the value any more, counted under a lock at a go-live.
+2. **Every reader that trusts "required" as "every record has it"**, found by a script over the program and the database, not from memory; the script stays as a test. Each asks the mark, and then counts right, says how many are left out, or refuses in words. Money, stock and bookings never count a missing value as nothing in silence.
+3. **On a new record every must of its type is asked**, whichever way it is made: form, file, a button, a step, a workflow, own code, an outside program, the assistant, a person outside; each pressed. An old one by the answer that was chosen. No writer saves without it unsaid.
+4. **Links** as well as boxes, with their own planner rule and the check at the insert. No column changes, no old record is written.
+5. A must that comes back by an ending keeps its answer for old records: say what CHANGE-BUILD-1 has to call.
+"One value for all" is not yours: it comes after slice 1 (must 12). Nothing changes for a type that has no such mark: the same rows, the same speed (at most 2 % on a save), shown by a test.
+New test files go into shards with room (a run may leave 960 files). Migration numbers are given at the join. Both type checks (`NODE_OPTIONS=--max-old-space-size=7000`), eslint, prettier, `regen-shared --check`, `scripts/check-expected-red.sh`, `test/architecture`, the PostgreSQL files that name what you touch. Closed in the real sign-in; no new right. Push after every part to your branch alone, never force, no pull request, no run on GitHub, no advisor tool, no other agents. Invented names only, the repository is public. Never write that something is so that you did not run.
+The record at most 80 lines, the first six for the owner in plain words with one example. The last commit is `CODE FINAL CHANGE-MUST` or `STOPPED CHANGE-MUST: <plain reason>`. Its read follows.
