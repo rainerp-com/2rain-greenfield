@@ -2,7 +2,7 @@
 
 Status: BUILT
 CI tier: pull request
-Branch `packet/BATCH-296` from `packet/BATCH-294` at 0a51e8a756. **It holds batch 295 at e91e67b544 (with 293, 294 and main as that batch has them), so it lands after pull request 398.** Integrator lane: no new feature. Critical: money, rights, company separation. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Lists over a source, buttons, conditions, reports and rules that a company declares itself; each piece widens blocks that stand (its record). The join adds no page, block, button, table or right.
+Branch `packet/BATCH-296` from `packet/BATCH-294` at 0a51e8a756. **It holds batch 295 at b4920fac54 (with 293, 294 and main as that batch has them), so it lands right after pull request 398.** The read of the join says ACCEPT at b20d36da9c, no musts (`claude/review-BATCH-296-join`). Integrator lane: no new feature. Critical: money, rights, company separation. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Lists over a source, buttons, conditions, reports and rules that a company declares itself; each piece widens blocks that stand (its record). The join adds no page, block, button, table or right.
 
 ## For the owner: everything new, checked against the picture of the database
 Beside batch 295: **no new login, no right on a table for any login, no new role, tick or clock.** Nine tables that no login reaches, 19 functions a login may call, 35 inner functions that nobody can call.
@@ -17,9 +17,11 @@ Beside batch 295: **no new login, no right on a table for any login, no new role
 | The pages, missing bills | `no_bill_yet_read`, `no_bill_yet_say`, `no_bill_yet_take`: read, say, take. `no_bill_yet_draft`: asked at each Post of a journal: was this draft made for something missing. |
 | The pages, proof and companies | `agent_trail_write`, `agent_trail_rows`, `agent_trail_contents_of`: keep and read the proof: a person's own answers, and acts on records they may read. `ledger_together_goods`: the papers two own companies made for each other, only for who may read all of them in both. |
 | The lists | `row_makes_source`: "What was made from rows". `bank_source_papers`: "Lines and their papers"; a holder sees the lines of their own days alone. |
-| Said anew, 14 functions | Bringing in, matching and undoing lines know what was made of a line and whose it is; the two lists of closed parts got longer; two that reports read by got a setting; `bank_shown` gives the same answer faster (below). |
+| Said anew, 14 functions | Bringing in, matching and undoing lines know what was made of a line and whose card it is on; the two lists of closed parts got longer; two that reports read by got a setting; `bank_shown` gives the same answer faster (below). |
 
 **Stays closed in the real sign-in,** alone and inside a set, in the program and in the database: every button of an engine and `declareMatching`; `declareRowRule`, `declareNoBillYet` and `declareOddRule` whole; and as parts: a rule that goes by itself (`alone`; nothing calls that run either), a button with several lists, chosen lines, answers or addresses, a bill with a customer on each line (`eachCustomer`), a report that says what changed (`explain`).
+
+**Worth knowing.** Who may match bank lines says whose card an account is (two new acts of `bank_apply_statement`); from that day that person sees the lines of that card: day, words and amount, never a balance. **From the first day in the real sign-in:** Collect says when work can be billed but no press finds it; fifteen older parts that were closed alone and open inside a set of changes are closed there too. **The assistant's proof is not kept yet in the real sign-in's chat:** that chat is off; were it switched on, an act would leave a row that says its proof was not written down, and an answer nothing. Batch 298 brings it, and the chat stays off until then.
 
 ## The pieces, each a merge commit of its own, at the commit the brief or a note names
 | Piece | Migration | Reader |
@@ -35,7 +37,7 @@ Beside batch 295: **no new login, no right on a table for any login, no new role
 **One step of the brief was not needed:** the migration "books-marks" of BOOKS-ASK-1. 0417 gives the same column already, and restating it would have taken away what 0417 says of rights.
 
 ## What git joined and was not right
-- **A rule did a move past a warning that nobody read** (BANK-RULES-1 with AI-WARNS-1). At the row the words now stand before the yes, and the yes is to them; where many rows go at once, and in a run of the AI, the row stays with the words; the undo says them too. The unit test of AI-WARNS-1 names the new file. On the Post of a journal no condition can stand, and that is asserted (`batch-296-warned`).
+- **A rule did a move past a warning that nobody read** (BANK-RULES-1 with AI-WARNS-1). At the row the words now stand before the yes, and the yes is to them; where many rows go at once, and in a run of the AI, the row stays with the words; the undo says them too. `batch-296-warned` tests both. The unit test of AI-WARNS-1 names the new file, and asserts that no condition can stand on the Post of a journal.
 - **500 lines of a card took 17 s to match, where CARD-1 had measured 0.3 s.** "Is this entry matched whole" (batch 294) read every line of the company's books for each entry. Said by the entry itself: 0.7 s, the same answer (0446; `card-asked` counts what is looked at).
 - **A list of what the rules know lost rows.** Each list that shows a cost asked every right to read of the release, hundreds of questions (BUILT-IN-OUT-1); several lists on one page ran out of time. It is asked once in a request and under one version of the policy; a right that is taken away holds at once.
 - **Two equal payments of a connection stay two,** also when the first is booked, and a line that something was made of is not changed by the service (`batch-296-joined`).
@@ -47,16 +49,24 @@ Beside batch 295: **no new login, no right on a table for any login, no new role
 - **The assistant's first call:** 16,307 bytes before, 16,355 with everything in, 29 left of 16,384. Purposes were shortened, the limit was not raised. **The next new kind has no room.**
 
 ### Functions that two pieces state in full
-`staff_member_closed_part` and `staff_part_waits`: the last text of batch 294 with the lines of A5, BANK-RULES-1, TOGETHER-1 and EXPLAIN-1, in that order; `onNoForm` holds the same. `bank_lines_plan`: the text of 0433 with BANK-RULES-1's lines. `bank_apply_statement`: the text of 0433 with CARD-1's. `ledger_source_lines` and `_balances`: stated last in 0417, their setting last in 0446. None is stated by batch 295 as well.
+`staff_member_closed_part` and `staff_part_waits`: the last text of batch 294 with the lines of A5, BANK-RULES-1, TOGETHER-1 and EXPLAIN-1, in that order. `alone` and `explain` stand in the first alone, for their kinds are no kinds of a ready form; the others stand in both, and in `onNoForm`. `bank_lines_plan`: the text of 0433 with BANK-RULES-1's lines. `bank_apply_statement`: the text of 0433 with CARD-1's. `ledger_source_lines` and `_balances`: stated last in 0417, their setting last in 0446. None is stated by batch 295 as well.
 
 ## Checked in the lane (no run on GitHub)
-@@CHECKS@@
+- **On f720bf30f1,** after which only the note, three test files of batch 295, two hand-kept lists of the architecture tests and this record came in: both type checks, `check-expected-red.sh` (9,393 entries). **On its last changes of code:** the declarations of the build, eslint and prettier on what the join changed, `regen-shared --check`, shards packed (909), document names, language coverage, records, shipped release, demo, lineage; of the architecture files hygiene, reachability, tenant inventory, the surface rules, three on the CI, the live targets of the controls, savepoints, undo tables, record names, general blocks and one copy.
+- **PostgreSQL, green with batch 295 in, each on the tree of its time:** cards (3), the bank (4), rules for rows (4), what is not here yet (2), the proof and jobs of the assistant (2), companies together (2), `odd-entries-books`, `report-explain`, `collect-says`, `button-lists`, `closed-parts-in-sets`, `outside-rows`, `field-changed`, `workflow-proposals`, `books-parts-wall`, `ready-before-clicks`, `own-pages-speed` and the two of this join. More than the 25 of the rules, for batch 295 came in last.
+- **Red before and cured:** `row-rule-lists` and `card-asked` (above), and two files of ACCRUE between midnight in UTC and in the company's zone; their days are one zone's now.
+- **`source-rights-everywhere`:** green on the last tree but for the last three test files of batch 295 (633 s).
+- **TOGETHER-1's report, once, as the brief asks:** seven companies, 42 pairs, 2,000 links: 0.85 s, and 0.10 s for which kinds are linked, the machine busy (0.72 s and 0.07 s in its record).
+- **Unit:** the files both sides changed that the join touched, and those of the new kinds. `step-buttons` and `design-writes` take minutes here (6 and 4), the first with batch 295 alone as well.
+- **What goes together** (`part-pairs.json`) answered anew by its script: 747 sets, no order open, the 503 refusals as they were.
+- **Controls of this join:** eight of eleven run red and restored by the runner. The other three were seen red, but not once more after their manifest was corrected, for the note said to finish: `b296-asked-paper-is-no-rule`, `b296-refusal-keeps-its-counts`, `b296-collect-of-this-company`. So were four of COLLECT-SAYS-1. **Moved and not run:** `a5-chosen-lines-closed`, `card-asked-other-currency`, `xp1-every-pair`, `t1-hidden-company-said-by-rights`.
+- **Not run here; GitHub answers them:** the whole suites, the page budget, preflight as one run (its steps ran one by one, but for `lock-observability`), and the pieces' own controls whose lines did not move.
 
 ## Open, none a must of its read
-BANK-RULES-1 shoulds 1 to 3, CARD-1 shoulds 2 to 4, TOGETHER-1 should 1, OUTSIDE-1-A5 should 1. The undo of a made record says a warning by the same code as the booking; no test of its own has a design for it.
+BANK-RULES-1 shoulds 1 to 3, CARD-1 shoulds 2 to 4, TOGETHER-1 should 1, OUTSIDE-1-A5 should 1. The undo of a made record says a warning by the same code as the booking; no test of its own has a design for it. From the read: `everyReadOf` should name the gateway as well as the version, `fulfillmentTable` wants a general name, and `agent-trail.ts` says migration 0413 for 0441.
 
 ## Test it yourself
 The walks stand under this heading in the records of the pieces. For the join, in the demo as owner: make a type with an action, say on that action that a line is needed and only warn; make a rule for rows that makes such a record and does the action; put "Book" on the row and "Book what the rules know" on the list. The second leaves the row and says why; the first shows the words before the yes.
 
 ## Next
-One read of the join. For it: `make` and `undoing` in `row-make.ts`, `isOwner` in `item-costs.ts`, `bank_shown` in 0446, `listsOfTheCompany` in `engines-in-use.ts`, the last texts of the two lists of closed parts (0438, 0439, 0444, 0445). It lands only after the owner's own yes.
+What batches 298 to 302 have to state again when they meet this one stands in the read, "For the next merge"; the most important is `bank_match_undo`. It lands only after the owner's own yes.
