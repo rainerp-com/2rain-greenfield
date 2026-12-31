@@ -88,6 +88,7 @@ export const LINKED_HAS_DESIGN = [
       'Tried',
       'Next',
       'Fetched',
+      'Left',
     ].map((label) => ({ label })),
     transitions: [
       ['Open it', 'Open'],
@@ -98,6 +99,8 @@ export const LINKED_HAS_DESIGN = [
       ['Try it', 'Tried'],
       ['Follow on', 'Next'],
       ['Fetch it', 'Fetched'],
+      // Nothing is asked of this one.
+      ['Leave it', 'Left'],
     ].map(([label, to]) => ({ label, from: 'Draft', to })),
   },
 ] as const;

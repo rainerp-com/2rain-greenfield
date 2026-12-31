@@ -10,7 +10,7 @@
       "replacement": "AND (p.${linkOf(storage, asked.relationId, asked.sourceEntityId)} = ${bind(named)}::uuid OR ${through ? 'true' : 'false'})",
       "test": {
         "files": ["test/postgres/linked-has.test.ts"],
-        "namePattern": "at least one record of a type names it"
+        "namePattern": "at least one record of a type names it another customer’s does not count"
       },
       "kills": [
         {

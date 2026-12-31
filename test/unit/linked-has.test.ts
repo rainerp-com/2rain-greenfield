@@ -120,9 +120,9 @@ test('what names the record or a linked one is offered, also where every company
       .sort(),
     [
       ['Member', 'Lesson', 2, ['Holds until'], ['Ends on', 'Back at']],
-      ['Member', 'Quimby', 9, ['Ends on', 'Back at'], ['Ends on', 'Back at']],
+      ['Member', 'Quimby', 10, ['Ends on', 'Back at'], ['Ends on', 'Back at']],
       ['Vendle', 'Permit', 3, ['Good until'], ['Ends on', 'Back at']],
-      ['Vendle', 'Quimby', 9, ['Ends on', 'Back at'], ['Ends on', 'Back at']],
+      ['Vendle', 'Quimby', 10, ['Ends on', 'Back at'], ['Ends on', 'Back at']],
       [null, 'Permit', 3, ['Good until'], ['Ends on', 'Back at']],
     ].map((one) => JSON.stringify(one)),
   );

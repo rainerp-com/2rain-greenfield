@@ -77,12 +77,11 @@ export const compiledLinkedHasParts = {
   /** The other type's own get: who may read it may be told its names. */
   readQueryId: plainId,
 };
-const compiled = z.strictObject(compiledLinkedHasParts);
-export type CompiledLinkedHas = z.infer<typeof compiled>;
+const CompiledLinkedHasSchema = z.strictObject(compiledLinkedHasParts);
+export type CompiledLinkedHas = z.infer<typeof CompiledLinkedHasSchema>;
 /** Beside "asked only when": each question once, under its key. */
-export const CompiledLinkedHasAsked = z.strictObject({
+export const CompiledLinkedHasAsked = CompiledLinkedHasSchema.extend({
   key: z.string().min(1).max(4_000),
-  ...compiledLinkedHasParts,
 });
 
 /** One spelling of a question: how its answer is looked up. */

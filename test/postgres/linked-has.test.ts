@@ -591,7 +591,7 @@ test(
               return took.sort((a, b) => a - b)[4]!.toFixed(0);
             };
             t.diagnostic(
-              `a press with its read: needs one of 40 ${await timed('open_it')} ms, asked only when there is none ${await timed('note_it')} ms`,
+              `a press with its read: needs one of 40 ${await timed('open_it')} ms, asked only when there is none ${await timed('note_it')} ms, nothing asked ${await timed('leave_it')} ms`,
             );
           });
         } finally {
