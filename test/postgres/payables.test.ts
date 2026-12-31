@@ -1276,7 +1276,7 @@ test(
             revision: foreign.revision,
           });
         } catch (error) {
-          assert.ok(refusedWith('INVENTORY_POSTING_INPUT_INVALID')(error));
+          assert.ok(refusedWith('SEMANTIC_OPERATION_POLICY_DENIED')(error));
           return (error as Error).message;
         }
         assert.fail('foreign or unknown bill posted');
