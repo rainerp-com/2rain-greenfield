@@ -10,7 +10,7 @@ A company could write a query on clocked hours, have it approved and see it go l
 
 ## How
 `enginesInUse` says which rows and figures of the engines a release uses, and each engine's reader looks for what it is asked among these. It counted lists, pages, workflows, rules, reports and buttons, but not company queries. Now it counts what each query's plan reads: figures, and whole sources too, which had the same gap. An idle query has no plan and counts nothing. A design without a query is not walked.
-Nobody may read more by it: the rights are asked at each read, as before. As with a workflow, the assistant may now name a source that a query reads; whoever may not read it is told nothing of it.
+Nobody may read more by it: the rights are asked at each read, as before. As with a workflow, the assistant now knows a source that a query reads; to whoever may not read it, it names the source and says that it is kept from them, and tells no row and no figure. Found by the read: live queries over open documents and due reminders were told "no rows" in silence; that ends with it.
 
 ## Controls (`test/evidence/QUERY-FIGURES-1.expected-red.json`, 2), run red and restored here
 `qf1-figure-not-in-use`, `qf1-rows-not-in-use`.

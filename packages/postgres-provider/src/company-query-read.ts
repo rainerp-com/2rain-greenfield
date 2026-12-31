@@ -45,6 +45,10 @@ import {
   type EngineRowText,
 } from './company-query-engines.js';
 import { MODULE_RUNTIME_READ_ROLE } from './module-runtime-interpreter.js';
+import {
+  enginesInUse,
+  type EnginesInUse,
+} from '../../canonical-model/src/engines-in-use.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import { NOT_VISIBLE_TO_YOU } from '../../canonical-model/src/role-reads.js';
 import {
@@ -59,7 +63,11 @@ import {
   standingAuthorityOf,
   type TrustedRequestContext,
 } from '../../runtime/src/request-context.js';
-import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  viewWithEngines,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -106,6 +114,8 @@ export interface CompanyQueryDesign {
   readonly queries: CompanyQueries;
   /** One that does not stand in the design yet, planned against it. */
   readonly planned: (block: LogicBlockDefinition) => CompanyQueryPlan | string;
+  /** What engines give to this design once that one stands in it. */
+  readonly engines: (block: LogicBlockDefinition) => EnginesInUse | null;
   readonly words: (fieldId: string) => FieldWords | undefined;
 }
 /** One walk of a release's design for all its queries; kept with the release. */
@@ -164,6 +174,16 @@ export function companyQueryDesign(definition: unknown): CompanyQueryDesign {
   return {
     queries: companyQueries(definition),
     planned: (block) => plannedCompanyQuery(definition, block),
+    engines: (block) =>
+      enginesInUse({
+        ...(definition as object),
+        logicBlocks: [
+          ...rows(definition, 'logicBlocks').filter(
+            ({ logicBlockId }) => logicBlockId !== block.logicBlockId,
+          ),
+          block,
+        ],
+      }),
     words: (fieldId) =>
       (fields ??= walk()).get(fieldId) ?? {
         // A type's stage, which no field declares.
@@ -718,15 +738,37 @@ export function companyQueriesOf(
       readonly design: CompanyQueryDesign;
     },
 ) {
-  const door = companyReadingDoor({ ...request, words: request.design.words });
+  const { design } = request;
+  const through = (view: RequestRuntimeView) =>
+    companyReadingDoor({ ...request, view, words: design.words });
+  const live = through(request.view);
+  // QUERY-TRIAL-1: the release that runs knows nothing of what a draft alone
+  // reads; without it a figure ended in an error, and rows were told as none.
+  const drafts = new WeakMap<PlannedRead, LogicBlockDefinition>();
+  const door: CompanyReadingDoor = {
+    ...live,
+    read: (company, asked, remaining) => {
+      const draft = asked[0] && drafts.get(asked[0].read);
+      return (
+        draft
+          ? through(viewWithEngines(request.view, design.engines(draft)))
+          : live
+      ).read(company, asked, remaining);
+    },
+  };
   const page = companyQuestions({
     door,
     ...(request.execute && { execute: request.execute }),
   });
   return {
-    of: request.design.queries.of,
-    ids: request.design.queries.ids,
-    planned: request.design.planned,
+    of: design.queries.of,
+    ids: design.queries.ids,
+    planned: (block: LogicBlockDefinition) => {
+      const plan = design.planned(block);
+      if (typeof plan === 'object')
+        for (const read of plan.reads) drafts.set(read, block);
+      return plan;
+    },
     ...page,
   };
 }
