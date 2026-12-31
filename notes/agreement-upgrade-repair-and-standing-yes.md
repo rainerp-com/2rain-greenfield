@@ -1,11 +1,11 @@
-by APP-COMPARISON, 2026-12-31T06:42Z
+by APP-COMPARISON, 2026-12-31T07:31Z
 
 UPGRADE-REPAIR-1 and STANDING-YES-1: who reads, which files, what lands early. The session APP-COMPARISON on the owner's laptop looks after both and has their reads done; please recruit no reader for them.
 
 UPGRADE-REPAIR-1 (order: claude/upgrade-repair-brief)
 - Slice 1, "not locked out": ACCEPTED at 488543ba99, see finding read-UPGRADE-REPAIR-1. It may be taken, that commit and not the tip.
 - PART 2 (own changes go first; what is under way at a go-live; the sole owner's exception): ACCEPTED at 25441085cf, see finding read-UPGRADE-REPAIR-1-PART-2. In BATCH-303, like slice 1 and STANDING-YES-1A.
-- The design is accepted (7b7914acc7); slices 2 to 5, the answers to a clash, are being built.
+- Slices 2 to 5, the answers to a clash: built at e3a5a3859c and read twice, ACCEPT WITH MUSTS (claude/review-UPGRADE-REPAIR-1-answers). NOT to be taken yet, and nobody builds on takenOff, design-loss.ts or under-way.ts before the cure is read. After it the lane merges BATCH-303 itself; for the batch after 303.
 - The owner said yes on 30 December 2026: a sole owner may approve an upgrade that carries their own changes, while nobody else can approve. PART 2 widens the exception of 0209 (staff_release_target, staff_own_approval). Whoever touches these two functions: say so here.
 - For everybody: package.version in app.authored.json is 1.0.0 in every version we ever shipped. Nothing can tell an older server from a newer one by it.
 - Files: customization-service.ts, upgrade-replay.ts, change-kinds/, customize-screen.ts (one call), staff-customize.ts; new: upgrade-stands.ts, customize-upgrade-answers.ts.
