@@ -815,6 +815,9 @@ function scanForBypass(
     // NEW-BESIDE-1: makes the small form out of the compiled form of its type
     // (fewer fields, never more), for SurfaceRuntime alone.
     'apps/web/src/new-beside.ts',
+    // PARTS-2: a compiled manifest or page without what a company does not have
+    // (fewer parts, never more), for its reader and SurfaceRuntime alone.
+    'apps/web/src/part-pages.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',
