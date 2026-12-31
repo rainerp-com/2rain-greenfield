@@ -4,6 +4,7 @@
  * engine's own two places for them (`lotValue`, `freeAtIdentities`); nothing is
  * worked out a second way. It writes nothing, and it knows no report.
  */
+import { calendarOfMoment } from './day-spans.js';
 import { usableStatus } from './held-stock.js';
 import { ownColumn, recordTable } from './record-table.js';
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
@@ -87,7 +88,13 @@ function base(at: Pick<EngineReadAt, 'view' | 'storage' | 'companies'>) {
   const unit = `coalesce(i.${q(fulfillmentColumn(item.entity, 'item_base_unit'))}::text,'')`;
   /** The company's own day of a moment. */
   const day = (moment: string) => {
-    return `((${moment} AT TIME ZONE ${bind(now.zone)}::text)-(${bind(now.boundary)}::time-time '00:00'))::date`;
+    const its = calendarOfMoment(
+      moment,
+      now.spans,
+      `${bind(now.zone)}::text`,
+      `${bind(now.boundary)}::time`,
+    );
+    return `((${moment} AT TIME ZONE ${its.zone})-(${its.boundary}-time '00:00'))::date`;
   };
   return {
     ns,

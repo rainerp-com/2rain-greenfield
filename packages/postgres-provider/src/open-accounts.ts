@@ -29,6 +29,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { calendarOfMoment, daySpans, type DaySpans } from './day-spans.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { activeReportCompany } from './grouped-report.js';
 import { statementPage } from './ledger-statement-read.js';
@@ -108,11 +109,24 @@ interface Scope {
   readonly partyId: string | null;
   readonly zone: string;
   readonly boundary: string;
+  readonly spans: DaySpans;
 }
 
 /** The company day of an instant, as the journal reads it (0073). */
-const companyDay = (instant: string, zone: string, boundary: string) =>
-  `to_char(((${instant}) AT TIME ZONE ${zone} - ${boundary}::time::interval)::date,'YYYY-MM-DD')`;
+const companyDay = (
+  instant: string,
+  { spans }: Scope,
+  zone: string,
+  boundary: string,
+) => {
+  const its = calendarOfMoment(
+    instant,
+    spans,
+    `${zone}::text`,
+    `${boundary}::text`,
+  );
+  return `to_char(((${instant}) AT TIME ZONE ${its.zone} - ${its.boundary}::time::interval)::date,'YYYY-MM-DD')`;
+};
 
 interface StoredItem {
   key: string;
@@ -246,7 +260,7 @@ async function readApplications(
     }>(
       `SELECT ${escapeIdentifier(entity.recordIdentity.column)}::text AS id,
          ${column(ends[0].relationId)}::text AS first, ${column(ends[1].relationId)}::text AS second,
-         ${column(amountFieldId)}::text AS amount, ${companyDay('archived_at', '$6', '$7')} AS withdrawn
+         ${column(amountFieldId)}::text AS amount, ${companyDay('archived_at', scope, '$6', '$7')} AS withdrawn
        FROM ${from}
        WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3::uuid
          AND (${column(ends[0].relationId)}=ANY($4::uuid[]) OR ${column(ends[1].relationId)}=ANY($4::uuid[]))
@@ -304,7 +318,7 @@ async function readDays(
       state: string | null;
       applications: string[] | null;
     }>(
-      `SELECT d.record_id AS id, ${companyDay('d.recorded_at', '$6', '$7')} AS day,
+      `SELECT d.record_id AS id, ${companyDay('d.recorded_at', scope, '$6', '$7')} AS day,
          (SELECT c#>>'{newState,value}' FROM jsonb_array_elements(d.changes) c
            WHERE c->>'fieldId'=$5 LIMIT 1) AS state,
          e.payload#>'{applications,value}' AS applications
@@ -537,6 +551,7 @@ export function createOpenAccountsGateway(options: {
           partyId: request.partyId ?? null,
           zone: horizon.zone,
           boundary: horizon.boundary,
+          spans: await daySpans(client, request.company),
         };
         const budget = { left: REPORT_READER_POLICY.facts };
         const facts = await withModuleRuntimeRole(client, async () => {

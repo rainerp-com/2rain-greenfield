@@ -5,8 +5,8 @@
 -- at the moment it is about, so a second version may follow. The frozen copy stays as it was provisioned: only the
 -- provisioning, which compares itself with it, still reads it.
 -- What was dated keeps its day: a change begins at the start of a day that is still to come (business_calendar_put).
--- No role, permission or table grant. Three functions may be called, by the pages' login alone (north_star_runtime):
--- one tells which calendar holds at a moment; the two others are for a person who is an owner of the business.
+-- No role, permission or table grant. Four functions may be called, by the pages' login alone (north_star_runtime):
+-- two tell which calendar holds at a moment, and which held when; the two others are for an owner of the business.
 
 -- Who set which version, from which day, with which form. Never changed, never deleted; no login reaches it.
 CREATE TABLE platform.business_calendar_changes (
@@ -36,6 +36,21 @@ CREATE FUNCTION platform.business_calendar_of(at timestamptz)
 RETURNS TABLE (tenant_id uuid,time_zone text,business_day_boundary time without time zone)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT c.* FROM north_star_internal.tenant_calendar_at(north_star_internal.trusted_tenant_id(),at) c $$;
+
+-- The calendars of a company one after the other, for who may read its calendar; NULL where there was only ever one, so
+-- that a page asks no more of a moment than it did. `untilDay` is the first day
+-- that begins by the next one, as calendar_for_civil_day has it.
+CREATE FUNCTION platform.business_calendar_spans(c uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ DECLARE spans jsonb; BEGIN
+  PERFORM FROM platform.business_calendar_read(c);
+  SELECT jsonb_agg(jsonb_build_object('zone',w.time_zone,'boundary',w.business_day_boundary::text,
+      'until',to_char(w.until AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+      'untilDay',(north_star_internal.business_day_of(w.next_zone,w.next_boundary,w.until-interval '1 microsecond')+1)::text,
+      'now',w.effective_from<=transaction_timestamp() AND coalesce(w.until>transaction_timestamp(),true)) ORDER BY w.effective_from) INTO spans
+    FROM (SELECT v.*,lead(v.effective_from) OVER o AS until,lead(v.time_zone) OVER o AS next_zone,lead(v.business_day_boundary) OVER o AS next_boundary
+      FROM north_star_internal.schedule_calendar_rows(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) v
+      WINDOW o AS (ORDER BY v.effective_from)) w;
+  RETURN CASE WHEN jsonb_array_length(spans)>1 THEN spans END; END $$;
 
 -- A civil day begins where the version that holds on that day says.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_day_begins(t uuid,at date) RETURNS timestamptz
@@ -139,7 +154,7 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); t uuid:=north_star_i
   INSERT INTO platform.business_calendar_changes(tenant_id,calendar_id,version,form_id,first_day,set_by) VALUES(t,t,next_version,form,first_day,who);
   RETURN next_version; END $$;
 
-REVOKE ALL ON FUNCTION platform.business_calendar_of(timestamptz),platform.business_calendar_standing(uuid),
+REVOKE ALL ON FUNCTION platform.business_calendar_of(timestamptz),platform.business_calendar_spans(uuid),platform.business_calendar_standing(uuid),
   platform.business_calendar_change(uuid,uuid,text,time without time zone,date,integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.business_calendar_of(timestamptz),platform.business_calendar_standing(uuid),
+GRANT EXECUTE ON FUNCTION platform.business_calendar_of(timestamptz),platform.business_calendar_spans(uuid),platform.business_calendar_standing(uuid),
   platform.business_calendar_change(uuid,uuid,text,time without time zone,date,integer) TO north_star_runtime;

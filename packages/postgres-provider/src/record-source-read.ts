@@ -11,6 +11,7 @@ import {
   RECORDS_PROVIDER,
   type RecordSourceDetail,
 } from '../../canonical-model/src/record-sources.js';
+import { calendarOfMoment } from './day-spans.js';
 import {
   registerEngineSourceReader,
   type EngineRelation,
@@ -62,6 +63,10 @@ registerEngineSourceReader({
       );
       return next;
     };
+    const ownDay = (moment: string) => {
+      const its = calendarOfMoment(moment, now.spans, '$2::text', '$3::time');
+      return `((${moment} AT TIME ZONE ${its.zone})-(${its.boundary}-time '00:00'))::date`;
+    };
     const columns: Record<string, string> = {};
     const selected = declared.columns.map(({ columnId, value }, i) => {
       const links = recordColumnLinks(columnId);
@@ -94,7 +99,7 @@ registerEngineSourceReader({
           : value.kind === 'date' && moment
             ? civil
               ? `(${raw} AT TIME ZONE 'UTC')::date`
-              : `((${raw} AT TIME ZONE $2::text)-($3::time-time '00:00'))::date`
+              : ownDay(raw)
             : raw;
       return `${read} AS ${q(name)}`;
     });

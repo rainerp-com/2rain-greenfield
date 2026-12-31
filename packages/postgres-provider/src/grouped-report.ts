@@ -11,6 +11,7 @@ import {
   bookYearStart,
   firstDayMoved,
 } from '../../runtime/src/report-period.js';
+import { calendarOfDay, daySpans } from './day-spans.js';
 import { companyBookYear } from './company-book-year.js';
 import {
   type MovedDays,
@@ -206,6 +207,16 @@ export async function readGroupedSnapshot(
       return `${expression}::text COLLATE "C"`;
     return expression;
   };
+  const spans = await daySpans(client, input.company);
+  const dayBegins = (day: string) => {
+    const its = calendarOfDay(
+      `${day}::date`,
+      spans,
+      `${param(horizon.zone)}::text`,
+      `${param(horizon.boundary)}::time`,
+    );
+    return `((${day}::date+${its.boundary}) AT TIME ZONE ${its.zone})`;
+  };
   const conditions = [
     `tenant_id=${param(view.tenantId)}`,
     `environment_id=${param(view.environmentId)}`,
@@ -222,7 +233,7 @@ export async function readGroupedSnapshot(
         ? param(d) + '::date'
         : field.basis === 'civilDate'
           ? `(${param(d)}::date::timestamp AT TIME ZONE 'UTC')`
-          : `((${param(d)}::date+${param(horizon.boundary)}::time) AT TIME ZONE ${param(horizon.zone)})`;
+          : dayBegins(param(d));
     conditions.push(
       `${column(f.fieldId)} >= ${endpoint(v.from)} AND ${column(f.fieldId)} < ${endpoint(v.until)}`,
     );

@@ -68,6 +68,7 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { calendarOfMoment, type DaySpans } from './day-spans.js';
 import { storageOf } from './charge-so-far.js';
 import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
 import { companyDays } from './condition-sql.js';
@@ -646,8 +647,20 @@ interface Work extends Omit<Line, 'day'> {
   readonly called_off: boolean;
 }
 /** A moment as a day of the company. */
-const dayOfMoment = (moment: string, zone: string, boundary: string) =>
-  `to_char((${moment} AT TIME ZONE ${zone}-${boundary}::interval)::date,'YYYY-MM-DD')`;
+const dayOfMoment = (
+  moment: string,
+  spans: DaySpans | undefined,
+  zone: string,
+  boundary: string,
+) => {
+  const its = calendarOfMoment(
+    moment,
+    spans,
+    `${zone}::text`,
+    `${boundary}::text`,
+  );
+  return `to_char((${moment} AT TIME ZONE ${its.zone}-${its.boundary}::interval)::date,'YYYY-MM-DD')`;
+};
 async function worksOf(
   client: PoolClient,
   view: RequestRuntimeView,
@@ -684,7 +697,7 @@ async function worksOf(
     `SELECT ${table.selected},to_char(${table.day},'YYYY-MM-DD') AS day,NULL AS code,${money}::text AS net,
         ${'code' in currency ? '$6::text' : `coalesce(${table.column(currency.fieldId) ?? 'NULL'}::text,$6::text)`} AS currency,
         ${table.column(done.quantityFieldId) ?? 'NULL'}::text AS quantity,NOT (${table.live}) AS archived,(${counts}) AS counts,
-        ${dayOfMoment(table.archivedAt, '$7', '$8')} AS archived_on,${off} AS called_off
+        ${dayOfMoment(table.archivedAt, calendar!.spans, '$7', '$8')} AS archived_on,${off} AS called_off
        FROM ${table.from} WHERE ${table.where}
         AND (${table.id}=ANY($3::uuid[]) OR (${table.day}>=$2::date AND ${money} IS NOT NULL AND (NOT (${table.live}) OR ${off} OR ${counts})))
       LIMIT ${String(PAPERS_MOST + 1)}`,
@@ -895,7 +908,7 @@ async function paidThrough(
     Omit<Paid, 'gone'> & { archived_on: string | null; called_off: boolean }
   >(
     `SELECT ${table.selected},to_char(${table.day},'YYYY-MM-DD') AS through,to_char(${on},'YYYY-MM-DD') AS "on",
-        ${dayOfMoment(table.archivedAt, '$3', '$4')} AS archived_on,${off} AS called_off FROM ${table.from}
+        ${dayOfMoment(table.archivedAt, calendar!.spans, '$3', '$4')} AS archived_on,${off} AS called_off FROM ${table.from}
       WHERE ${table.where} AND ${table.day} IS NOT NULL AND ${on} IS NOT NULL AND $2::text[] IS NOT NULL LIMIT ${String(PAPERS_MOST + 1)}`,
     [
       company,

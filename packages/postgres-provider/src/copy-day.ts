@@ -13,6 +13,7 @@ import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { PressStepAnswer } from '../../runtime/src/semantic-operation-gateway.js';
+import { calendarOfDay, daySpans } from './day-spans.js';
 import { quotedIdentifier as identifier, recordTable } from './record-table.js';
 import { postedCountsOf } from './inventory-posting-service.js';
 import { countedAfter, type CountedStock } from './later-count.js';
@@ -314,8 +315,14 @@ export async function copyDay(
         ]);
   }
   const { zone, boundary } = await companyAccountHorizon(client, at.company);
+  const its = calendarOfDay(
+    '$1::date',
+    await daySpans(client, at.company),
+    '$3::text',
+    '$2::time',
+  );
   const { rows } = await client.query<{ start: Date }>(
-    `SELECT ($1::date+$2::time) AT TIME ZONE $3 AS start`,
+    `SELECT ($1::date+${its.boundary}) AT TIME ZONE ${its.zone} AS start`,
     [day, boundary, zone],
   );
   const start = rows[0]!.start;
@@ -355,8 +362,8 @@ const dayOf = async (
 ): Promise<string> =>
   (
     await client.query<{ day: string }>(
-      `SELECT (($1::timestamptz AT TIME ZONE time_zone)-business_day_boundary)::date::text AS day
-         FROM platform.business_calendar_read($2)`,
+      `SELECT (($1::timestamptz AT TIME ZONE v.time_zone)-v.business_day_boundary)::date::text AS day
+         FROM platform.schedule_calendar($2) v WHERE v.effective_from<=$1::timestamptz ORDER BY v.effective_from DESC LIMIT 1`,
       [instant, company],
     )
   ).rows[0]!.day;

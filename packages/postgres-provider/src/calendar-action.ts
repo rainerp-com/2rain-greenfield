@@ -15,6 +15,7 @@ import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
 import { dayText } from '../../canonical-model/src/day-text.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { billingPlansIn } from './billing-quote.js';
+import { typeLabel } from './pick-list-read.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type {
   StepAnswers,
@@ -150,12 +151,27 @@ const withNow = (
     ? choices
     : [{ id: now, label }, ...choices];
 
-/** The price rules that count their days in another zone than this one. */
-const rulesElsewhere = (view: RequestRuntimeView, zone: string) =>
-  billingPlansIn(view.projections.surface.payload).flatMap((plan) => {
-    const its = plan.bindings?.interval?.zone;
-    return its && its !== zone ? [{ label: plan.label, zone: its }] : [];
-  });
+/** The price rules that count their days in another zone than this one, each by
+ * the kind of record it charges. */
+const rulesElsewhere = (view: RequestRuntimeView, zone: string) => {
+  const { queries = [] } = view.projections.query.payload as {
+    readonly queries?: readonly {
+      readonly queryId: string;
+      readonly sourceEntityId: string;
+    }[];
+  };
+  return billingPlansIn(view.projections.surface.payload).flatMap(
+    ({ bindings }) => {
+      const its = bindings?.agreedInterval?.zone;
+      const charged = queries.find(
+        ({ queryId }) => queryId === bindings?.evidenceQueryId,
+      );
+      return its && its !== zone && charged
+        ? [{ label: typeLabel(view, charged.sourceEntityId), zone: its }]
+        : [];
+    },
+  );
+};
 
 export function calendarEngine(
   calendarOf: (view: RequestRuntimeView, companyId: string) => CalendarOfOwner,
@@ -263,7 +279,7 @@ export function calendarEngine(
               'What waits for a time that is set already, such as the next run of something that repeats, comes at that time. The one after it goes by the new time zone.',
               ...rules.map(
                 ({ label, zone }) =>
-                  `The price rule “${label}” counts its days in ${zoneLabel(zone)}, and goes on doing so until it is changed in Customize. It may refuse to work out a charge for dates that are typed in the new time zone.`,
+                  `The price rule of “${label}” counts its days in ${zoneLabel(zone)}, and goes on doing so until it is changed in Customize. It may refuse to work out a charge for dates that are typed in the new time zone.`,
               ),
               'It cannot be taken back, only set again from a later day on.',
             ],

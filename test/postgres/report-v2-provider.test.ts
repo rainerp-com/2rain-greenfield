@@ -131,6 +131,9 @@ test('the v2 reader applies grain and link policy, company scope, the required p
         `CREATE FUNCTION platform.business_calendar_of(at timestamptz) RETURNS TABLE(tenant_id uuid, time_zone text, business_day_boundary time)
            LANGUAGE sql STABLE AS 'SELECT * FROM platform.inventory_tenant_calendars'`,
       );
+      await client.query(
+        `CREATE FUNCTION platform.business_calendar_spans(c uuid) RETURNS jsonb LANGUAGE sql STABLE AS 'SELECT NULL::jsonb'`,
+      );
       const scope =
         'tenant_id uuid, environment_id uuid, legal_entity_id uuid, record_id uuid, archived_at timestamptz, visible boolean';
       for (const [table, columns] of [

@@ -147,6 +147,9 @@ test('RB-1: the v4 pivot reads every level for its own grouping set, per currenc
            LANGUAGE sql STABLE AS 'SELECT * FROM platform.inventory_tenant_calendars'`,
       );
       await client.query(
+        `CREATE FUNCTION platform.business_calendar_spans(c uuid) RETURNS jsonb LANGUAGE sql STABLE AS 'SELECT NULL::jsonb'`,
+      );
+      await client.query(
         `CREATE TABLE north_star_module.t_inv(tenant_id uuid, environment_id uuid, legal_entity_id uuid, record_id uuid, archived_at timestamptz, visible boolean,
            customer text, region text, status text, paid boolean, invoiced date, currency varchar(3), amount numeric(38,2))`,
       );

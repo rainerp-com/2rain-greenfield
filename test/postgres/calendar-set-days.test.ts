@@ -14,6 +14,15 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
+import {
+  companyDays,
+  conditionSql,
+} from '../../packages/postgres-provider/src/condition-sql.js';
+import {
+  calendarOfDay,
+  calendarOfMoment,
+  daySpans,
+} from '../../packages/postgres-provider/src/day-spans.js';
 import { reportHorizon } from '../../packages/postgres-provider/src/grouped-report.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -117,6 +126,86 @@ test('a second calendar moves no day that was, and each day begins once', async 
         [],
         `${what}: a day begins somewhere else than bookings say`,
       );
+      // What the pages, lists and reports ask of a moment is the same day.
+      const [place, person, role, company] = Array.from({ length: 4 }, () =>
+        randomUUID(),
+      );
+      for (const [sql, values] of [
+        [
+          "INSERT INTO platform.environments(tenant_id,id,slug) VALUES ($1,$2,'days')",
+          [owner, place],
+        ],
+        [
+          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'reader')",
+          [owner, place, role],
+        ],
+        [
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+          [owner, place, person, role, company],
+        ],
+      ] as const)
+        await pool.query(sql, [...values]);
+      const pages = await pool.connect();
+      try {
+        await pages.query('BEGIN');
+        await pages.query(
+          "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+          [owner, place, person],
+        );
+        const spans = await daySpans(pages, company!);
+        assert.equal(spans?.length, 2, what);
+        const now = spans.find((one) => one.now)!;
+        const of = calendarOfMoment('at', spans, '$2::text', '$3::time');
+        const begin = calendarOfDay('day', spans, '$2::text', '$3::time');
+        const days = await companyDays(pages, [company!]);
+        const values: unknown[] = [];
+        const asked = conditionSql(
+          {
+            kind: 'comparison',
+            operator: 'lessThan',
+            left: { kind: 'field', fieldId: 'at' },
+            right: {
+              kind: 'literal',
+              scalar: { kind: 'date', value: '2026-03-12' },
+            },
+          } as unknown as Parameters<typeof conditionSql>[0],
+          {
+            column: () => ({ sql: 'at', as: 'moment' }),
+            bind: (value) => `$${String(values.push(value))}`,
+            days,
+            refuse: (message) => assert.fail(message),
+          },
+        );
+        await pages.query(
+          `CREATE TEMP TABLE moments ON COMMIT DROP AS
+             SELECT at, north_star_internal.inventory_business_period($1,at) AS day
+               FROM generate_series('2026-03-01T00:00Z'::timestamptz,'2026-03-24T00:00Z','10 minutes') at`,
+          [owner],
+        );
+        for (const [sql, given] of [
+          [
+            `SELECT at FROM moments WHERE ((at AT TIME ZONE ${of.zone})-${of.boundary})::date IS DISTINCT FROM day AND $1::uuid IS NOT NULL`,
+            [owner, now.zone, now.boundary],
+          ],
+          [
+            `SELECT day FROM (SELECT DISTINCT day FROM moments) m
+              WHERE (day+${begin.boundary}) AT TIME ZONE ${begin.zone} IS DISTINCT FROM north_star_internal.booking_day_begins($1,day)`,
+            [owner, now.zone, now.boundary],
+          ],
+          [
+            `SELECT at FROM moments WHERE (${asked}) IS DISTINCT FROM (day<'2026-03-12')`,
+            values,
+          ],
+        ] as const)
+          assert.deepEqual(
+            (await pages.query(sql, [...given])).rows,
+            [],
+            `${what}: a page puts a moment on another day than the books`,
+          );
+        await pages.query('ROLLBACK');
+      } finally {
+        pages.release();
+      }
     }
   });
 });

@@ -14,6 +14,7 @@ import {
   reportPivotOf,
   type PivotLevelRows,
 } from '../../canonical-model/src/report-pivot.js';
+import { calendarOfDay, calendarOfMoment, daySpans } from './day-spans.js';
 import { linkGroupKeySql } from './link-group.js';
 import type { StorageEntityTarget } from '../../compiler/src/storage.js';
 import type { GroupedExecution } from '../../runtime/src/semantic-query-gateway.js';
@@ -180,6 +181,20 @@ async function readReport(
     if (c.type === 'boolean') return `${r} = ${param(value)}::boolean`;
     return `${text(o)} = ${param(value)}`;
   };
+  const spans = await daySpans(client, input.company);
+  const now = () =>
+    [
+      `${param(horizon.zone)}::text`,
+      `${param(horizon.boundary)}::time`,
+    ] as const;
+  const companyDay = (moment: string) => {
+    const its = calendarOfMoment(moment, spans, ...now());
+    return `((${moment} AT TIME ZONE ${its.zone}) - (${its.boundary} - time '00:00'))::date`;
+  };
+  const dayBegins = (day: string) => {
+    const its = calendarOfDay(`${day}::date`, spans, ...now());
+    return `((${day}::date+${its.boundary}) AT TIME ZONE ${its.zone})`;
+  };
   const civilDate = (o: { fieldId: string; via?: Via }) => {
     const c = columnOf(o);
     const r = raw(o);
@@ -187,7 +202,7 @@ async function readReport(
       ? `${r}::date`
       : c.basis === 'civilDate'
         ? `(${r} AT TIME ZONE 'UTC')::date`
-        : `((${r} AT TIME ZONE ${param(horizon.zone)}) - (${param(horizon.boundary)}::time - time '00:00'))::date`;
+        : companyDay(r);
   };
   const text = (o: { fieldId: string; via?: Via }) => {
     const c = columnOf(o);
@@ -220,7 +235,7 @@ async function readReport(
         ? param(d) + '::date'
         : c.basis === 'civilDate'
           ? `(${param(d)}::date::timestamp AT TIME ZONE 'UTC')`
-          : `((${param(d)}::date+${param(horizon.boundary)}::time) AT TIME ZONE ${param(horizon.zone)})`;
+          : dayBegins(param(d));
     conditions.push(
       `${raw(f)} >= ${endpoint(v.from)} AND ${raw(f)} < ${endpoint(v.until)}`,
     );

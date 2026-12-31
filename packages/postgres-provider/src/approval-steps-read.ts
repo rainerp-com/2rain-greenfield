@@ -18,6 +18,7 @@ import type {
   CompiledApprovalAmount,
 } from '../../canonical-model/src/approval-amount.js';
 import type { CompiledMoveApproval } from '../../canonical-model/src/move-approval.js';
+import { calendarOfMoment } from './day-spans.js';
 import { companyDays, type CompanyDay } from './condition-sql.js';
 import { storedConditionColumn } from './list-condition-sql.js';
 import { approvalCompanyPredicate } from './move-approval.js';
@@ -104,6 +105,15 @@ async function storedValues(
     }
     return alias;
   };
+  const momentDay = (moment: string, of: CompanyDay) => {
+    const its = calendarOfMoment(
+      moment,
+      of.spans,
+      `${bind(of.zone)}::text`,
+      `${bind(of.boundary)}::time`,
+    );
+    return `to_char((${moment} AT TIME ZONE ${its.zone} - ${its.boundary})::date, 'YYYY-MM-DD')`;
+  };
   const text = (
     of: StorageEntity,
     alias: string,
@@ -117,12 +127,7 @@ async function storedValues(
       (name) => `${alias}.${quoted(name)}`,
     );
     if (as === 'day') return `to_char(${sql}, 'YYYY-MM-DD')`;
-    if (as === 'moment')
-      return (
-        (day &&
-          `to_char((${sql} AT TIME ZONE ${bind(day.zone)}::text - ${bind(day.boundary)}::time)::date, 'YYYY-MM-DD')`) ??
-        null
-      );
+    if (as === 'moment') return (day && momentDay(sql, day)) ?? null;
     return `(${sql})::text`;
   };
   const selected: string[] = [];
