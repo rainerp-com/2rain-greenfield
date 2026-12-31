@@ -289,6 +289,11 @@ async function totalCells(
   return cells;
 }
 
+/** BOOKS-GAPS-1: on the page of one of our companies it is that company, not the
+ * one the person works in. */
+const companyOf = (record: SemanticRecordDto, company: string | null) =>
+  record.entityId.endsWith(':entity.legal_entity') ? record.recordId : company;
+
 /** RECORD-TREE-5: the most companies one page tells figures of. */
 export const PAGE_COMPANIES = 10;
 /**
@@ -303,13 +308,16 @@ async function figures(
 ): Promise<RecordPartAnswer | null> {
   const { figuresOfRecord } = gateways;
   if (!figuresOfRecord) return null;
-  const all = company
-    ? [{ recordId: company, label: null }]
+  const one = companyOf(record, company);
+  const all = one
+    ? [{ recordId: one, label: null }]
     : ((await page.companies?.()) ?? []);
   if (!all.length)
     return {
       ...notTold(PAGE_FIGURES, 'unread'),
-      say: ['Choose a company to see these figures.'],
+      say: [
+        'These figures are worked out in a company, and there is none here that you may open.',
+      ],
     };
   const answers = await Promise.all(
     all.slice(0, PAGE_COMPANIES).map(async (of) => ({
@@ -331,9 +339,9 @@ async function figures(
           label,
         })),
         rows: answers.map((answer) => ({
-          rowId: company ? record.recordId : answer.of.recordId,
+          rowId: one ? record.recordId : answer.of.recordId,
           cells: figureCells(answer.found),
-          ...(answer.of.label !== null && { say: [`In ${answer.of.label}`] }),
+          ...(answer.of.label !== null && { whose: `In ${answer.of.label}` }),
         })),
         say:
           all.length > PAGE_COMPANIES
@@ -439,11 +447,7 @@ async function engineRows(
   gateways: PagePartGateways,
   source: string,
 ): Promise<RecordPartAnswer | null> {
-  // BOOKS-GAPS-1: on the page of one of our companies it is that company, not
-  // the one the person works in.
-  const of = record.entityId.endsWith(':entity.legal_entity')
-    ? record.recordId
-    : company;
+  const of = companyOf(record, company);
   if (!gateways.rowsOfRecord || !of) return null;
   // CODE-FLOW-1: no engine of this version gives it, or none of its rows can be
   // about a record of this type any more (the last workflow was taken off):

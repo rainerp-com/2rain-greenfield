@@ -25,8 +25,10 @@ import { layoutOf } from '../helpers/fill-form-fixture.js';
 import {
   entity,
   field,
+  hide,
   relation,
   roleReadsRelease,
+  TECHNICIAN,
 } from '../helpers/role-reads-fixture.js';
 import { COMPANY, roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
@@ -102,6 +104,8 @@ test('sums from below, for each company its own', async (t) => {
       { label: 'Weight', type: 'decimal', scale: 3 },
     ]),
     link(SITE, SITE, 'Inside'),
+    link(SITE, 'party', 'Warden'),
+    { ...hide(SITE), ownBy: relation(`${SITE}_warden`) },
     link(CRATE, SITE, 'On site'),
     link(CRATE, CRATE, 'In crate'),
     link(CRATE, PLACE, 'At place'),
@@ -256,6 +260,18 @@ test('sums from below, for each company its own', async (t) => {
         await told(),
         [['withheld', 'withheld', 'withheld'], '1.125'],
         'a right in one company told where a shared record stands',
+      );
+      // Kept to their own sites in all companies, and a role that sees every one
+      // in this company: the list of sites shows their own, so no sum is told.
+      await w.holdsOnly(
+        w.ben,
+        { key: TECHNICIAN, may: () => true },
+        { ...every, in: COMPANY },
+      );
+      assert.deepEqual(
+        await told(),
+        [['withheld', 'withheld', 'withheld'], '1.125'],
+        'a role in one company told more than the list of the sites',
       );
 
       const recordId = randomUUID();

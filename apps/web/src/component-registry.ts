@@ -7642,12 +7642,17 @@ function renderKnownEntry(
       ? [{ columnId, label: label ?? found.label, own: label !== undefined }]
       : [];
   });
+  const drawn = answer.rows.map((row) =>
+    row.whose === undefined
+      ? row
+      : { ...row, say: [row.whose, ...(row.say ?? [])] },
+  );
   const rows = !columns.length
     ? answer.rows.map(({ say }) => said(say)).join('')
     : !answer.rows.length
       ? ''
       : entry.show === 'table'
-        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}${beside.length ? '<th scope="col" role="columnheader">Actions</th>' : ''}</tr></thead><tbody role="rowgroup">${answer.rows
+        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}${beside.length ? '<th scope="col" role="columnheader">Actions</th>' : ''}</tr></thead><tbody role="rowgroup">${drawn
             .map(
               ({ rowId, cells, say, called }) =>
                 `<tr role="row" data-known-row="${escapeHtml(rowId)}">${columns
@@ -7668,7 +7673,7 @@ function renderKnownEntry(
                   )}${beside.length ? `<td role="cell" data-column-label="Actions" data-cell-role="actions" data-row-buttons>${pressed(rowId, called)}</td>` : ''}</tr>`,
             )
             .join('')}</tbody></table></div>`
-        : answer.rows
+        : drawn
             .map(
               ({ rowId, cells, say, called }) =>
                 (entry.show === 'figures'

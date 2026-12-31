@@ -202,6 +202,9 @@ export interface RecordPartAnswer {
     readonly cells: Readonly<Record<string, PartCell>>;
     /** Said with the row whatever columns are shown. */
     readonly say?: readonly string[];
+    /** RECORD-TREE-5: whose the row is ("In Company A"): said with its cells, and
+     * not where none of them is shown. */
+    readonly whose?: string;
     /** What the row is called, for who hears a button beside it. */
     readonly called?: string;
   }[];

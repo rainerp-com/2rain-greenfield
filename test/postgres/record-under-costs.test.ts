@@ -10,9 +10,11 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
+  UNDER_PROVIDER,
   underBeside,
   underFigureId,
 } from '../../packages/canonical-model/src/record-under-source.js';
+import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import {
   NOT_ONE_CURRENCY,
   WAITING,
@@ -40,11 +42,12 @@ const OF_JOB = under(JOB);
 const SECTION = 'custom_section';
 const OF_SECTION = under(SECTION);
 const JOURNALS = 'northstar.ledger:permission.journal_read';
-const view = (type: string) => ({
+const VALUE = underFigureId(TREE, entity(MACHINE), field(`${JOB}_value`));
+const view = (type: string, ...more: readonly string[]) => ({
   kind: 'saveListView',
   surface: `${NS}:surface.${type}_list`,
   label: 'With all under it',
-  columns: [`${NS}:list_column.${type}_list_name`, under(type)],
+  columns: [`${NS}:list_column.${type}_list_name`, under(type), ...more],
   sort: [],
   filters: [],
 });
@@ -83,7 +86,7 @@ test('the cost of a record with everything under it', async (t) => {
     },
     { kind: 'declareJournalCostObject', entityId: entity(JOB) },
     { ...hide(SECTION), ownBy: relation(`${SECTION}_keeper`) },
-    view(MACHINE),
+    view(MACHINE, VALUE),
     view(SECTION),
     view(JOB),
   );
@@ -286,7 +289,7 @@ test('the cost of a record with everything under it', async (t) => {
           run: (work) => w.run(w.ana.actor, (seen) => work(seen as never)),
           company: COMPANY,
         });
-        assert.deepEqual(asked, [OF_JOB, ALL, OF_SECTION].sort());
+        assert.deepEqual(asked, [OF_JOB, ALL, OF_SECTION, VALUE].sort());
         // Nobody may read the journals now.
         const { rows: grants } = await w.admin.query(
           'DELETE FROM platform.current_policy_permission_grants WHERE permission_id=$1 RETURNING *',
@@ -318,6 +321,36 @@ test('the cost of a record with everything under it', async (t) => {
         assert.equal((await told(w.ana, MACHINE)).Loader, '418.43 CAD');
       },
     );
+
+    await t.test('books that cannot answer leave the others', async () => {
+      const reader = engineSourceReader(UNDER_PROVIDER) as {
+        mayFigure?: unknown;
+      };
+      const { mayFigure } = reader;
+      const page = () =>
+        w.run(w.ana.actor, async (seen) =>
+          Object.fromEntries(
+            (
+              await w.world.runtime.figuresOfRecord(seen as never, {
+                company: COMPANY,
+                recordId: loader,
+                figureIds: [ALL, VALUE],
+              })
+            ).map(({ figure: { figureId }, state, values }) => [
+              figureId,
+              state ?? values[figureId],
+            ]),
+          ),
+        );
+      assert.deepEqual(await page(), { [ALL]: '418.43', [VALUE]: '3' });
+      reader.mayFigure = () => Promise.reject(new Error('too slow'));
+      try {
+        // Not read, and never told as a right that is missing.
+        assert.deepEqual(await page(), { [ALL]: 'unread', [VALUE]: '3' });
+      } finally {
+        reader.mayFigure = mayFigure;
+      }
+    });
 
     /** What no writer of a test can make at once; keys and triggers are off. */
     const forged = async (sql: string, values: unknown[]) => {

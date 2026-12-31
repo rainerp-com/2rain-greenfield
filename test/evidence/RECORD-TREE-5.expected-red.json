@@ -203,6 +203,23 @@
           "expected": "an amount is added up over currencies"
         }
       ]
+    },
+    {
+      "name": "under-shared-own-by-one-company",
+      "claim": "Whoever is kept to their own records of a type all companies share is kept to them in every sum too, whatever another role of theirs sees in one company.",
+      "file": "packages/runtime/src/engine-rests.ts",
+      "original": "            list.legalEntityScope ? [company] : [],",
+      "replacement": "            [company],",
+      "test": {
+        "files": ["test/postgres/record-under-companies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
+          "name": "a shared type is asked for as a whole",
+          "expected": "a role in one company told more than the list of the sites"
+        }
+      ]
     }
   ]
 }

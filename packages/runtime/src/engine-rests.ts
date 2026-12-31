@@ -10,7 +10,7 @@ import {
 } from '../../canonical-model/src/role-choices.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
-import { ownRecordsFor } from './role-reads.js';
+import { ownRecordsAsOpened, ownRecordsFor } from './role-reads.js';
 import {
   authorizeCurrentPolicy,
   legalEntityIdsFromIssuedReadScope,
@@ -69,9 +69,12 @@ export function restsAsker(
           queryId,
           list.legalEntityScope ? company : null,
         )) === 'eligible' &&
-          !(await gateway.previewOwnRecordsOnly(view as never, queryId, [
-            company,
-          ]))
+          !(await gateway.previewOwnRecordsOnly(
+            view as never,
+            queryId,
+            // A type every company shares: as its own list asks it, for none.
+            list.legalEntityScope ? [company] : [],
+          ))
           ? []
           : null;
       // Asked first without recording a denial.
@@ -119,7 +122,7 @@ export function restsAsker(
     // TICK-ACT-1: a type every company shares has no list in a company, so it
     // stands here; who is kept to their own of it is kept to them all the same.
     if (rests.readQueryIds?.length) {
-      const kept = await ownRecordsFor(policy, view, [company]);
+      const kept = await ownRecordsAsOpened(policy, view, company);
       for (const queryId of rests.readQueryIds) {
         const entityId = registeredQueryFromPinnedView(
           view as never,
@@ -148,7 +151,9 @@ export function restsAsker(
         }),
       );
       if (decision !== 'ALLOW') return null;
-      const plans = (await ownRecordsFor(policy, view, [company])).get(
+      // For no company, as that list: a role that sees them all in one company
+      // widens nothing there.
+      const plans = (await ownRecordsFor(policy, view)).get(
         list.sourceEntityId,
       );
       if (plans?.length) own.set(queryId, plans);
