@@ -68,6 +68,15 @@ import {
   type Json,
 } from './record-fact.js';
 import {
+  MAX_WALK_STATES,
+  worldOf,
+  type Block,
+  type Ground,
+  type WayStep,
+  type World,
+} from './config-walk.js';
+import {
+  inspectValidation,
   VALIDATION_NODE_VERSION,
   type ResolvedOperand,
 } from './formula-validation.js';
@@ -103,6 +112,8 @@ export interface Finding {
   /** Nobody there holds the right to press it. In one company of several that
    * is no fault, where somebody does it in another one. */
   readonly nobody?: true;
+  /** The shortest way to the place where it stops. */
+  readonly way?: readonly WayStep[];
 }
 /** True, and nothing is stopped by it: what an act waits for in a set-up that is
  * right, or what a person should know. */
@@ -133,6 +144,9 @@ export interface ConfigReport {
   /** Acts that wait for something that is wrong elsewhere, by record type: the
    * fault is told once, where it is, and these are not good either. */
   readonly waiting: ReadonlyMap<string, readonly string[]>;
+  /** Of each type of which nothing was found: ways that can be pressed, on
+   * which every act of it is done. */
+  readonly ways: ReadonlyMap<string, readonly (readonly WayStep[])[]>;
   /** The acts it calls possible: in which stages, and by whom. */
   readonly can: readonly PossibleAct[];
   /** Why what it calls met is met, and how often. */
@@ -162,22 +176,15 @@ interface No {
   readonly can: 'no';
   readonly question: Question;
   readonly why: string;
-  /** Records of types it waits for, to follow a ring. */
-  readonly waitsFor?: readonly {
-    entityId: string;
-    stateIds: readonly string[];
-  }[];
 }
 /** The one way to answer: met for a reason, not met, or not known. */
 export type Said = Met | ((NotKnown | No) & { readonly need?: Need });
 /** Only what a person types can be made to fit. */
 const isTyped = (one: Said) =>
   one.can === 'yes' && (one.because === 'box' || one.because === 'must');
-const no = (
-  question: Question,
-  why: string,
-  waitsFor?: No['waitsFor'],
-): No => ({ can: 'no', question, why, ...(waitsFor ? { waitsFor } : {}) });
+const no = (question: Question, why: string): No => ({
+  ...{ can: 'no', question, why },
+});
 type Some<T> = readonly [T, ...T[]];
 /** What was found wrong; none is no answer: then there is a reason. */
 export type Told<T> =
@@ -823,12 +830,6 @@ function rewritten(term: unknown, put: (operand: Json) => Json | undefined) {
   return visit(term);
 }
 const NODE = { schemaVersion: VALIDATION_NODE_VERSION } as const;
-/** Nobody presses it: a record as it stands. */
-const NOBODYS: Act = {
-  ...{ actId: '', block: '', label: '', entityId: '' },
-  by: { kind: 'step', says: '' },
-  ...{ shows: [], fills: [], needs: [] },
-};
 
 /** Whether a need is asked while the record stands there. */
 const askedAt = (need: Need, stage: string | null): boolean =>
@@ -838,14 +839,8 @@ class Walk {
   /** Acts whose conditions have more cases together than are walked: whatever
    * came of it, it is said to be not known. */
   readonly unsure = new Map<string, Act>();
-  /** For each record type, the stages a record of it comes to stand in. */
-  readonly reached = new Map<string, Set<string>>();
-  /** The acts whose step writes a value on another record. */
-  readonly #writers = new Map<string, Act[]>();
-  /** For each act, the stages it can be done in; `null`: it makes the record. */
-  readonly possible = new Map<string, Set<string | null>>();
-  /** The first act that led to a stage, for the story. */
-  readonly #cameBy = new Map<string, { act: Act; from: string | null }>();
+  /** For each record type, the stages that something leads to at all. */
+  readonly #reached = new Map<string, Set<string>>();
   #left: number;
   readonly #relations: ReadonlyMap<string, Json>;
   readonly #fields: ReadonlyMap<string, Json>;
@@ -858,15 +853,10 @@ class Walk {
     readonly design: unknown,
     readonly whole: Whole,
     readonly rights: Rights,
-    /** Every stage that a move leads to counts as reached. */
-    readonly free: boolean,
     most: number,
     readonly company?: Company,
   ) {
     this.#left = most;
-    for (const act of whole.acts.values())
-      for (const { sets } of act.also ?? [])
-        if (sets) this.#add(this.#writers, sets, act);
     this.#allowed = new Map(
       rows(design, 'logicalFields')
         .filter((one) => active(one) && Array.isArray(one.allowedValues))
@@ -916,6 +906,12 @@ class Walk {
         this.#add(this.#makers, entityId, act);
       for (const { value } of act.shows) this.#add(this.#givers, value, act);
     }
+    for (const { entityId } of rows(design, 'entities').filter(active)) {
+      const id = String(entityId);
+      this.#reached.set(id, new Set([this.first(id)]));
+    }
+    for (const { entityId, to } of whole.acts.values())
+      if (to) this.#reached.get(entityId)?.add(to);
   }
   #add(map: Map<string, Act[]>, key: string, act: Act) {
     const list = map.get(key);
@@ -956,58 +952,12 @@ class Walk {
     return !this.#makers.has(entityId);
   }
   at(entityId: string): ReadonlySet<string> {
-    return this.reached.get(entityId) ?? new Set();
+    return this.#reached.get(entityId) ?? new Set();
   }
 
-  run(): this {
-    for (const type of rows(this.design, 'entities').filter(active)) {
-      const id = String(type.entityId);
-      if (this.given(id) || this.free) this.#reach(id, this.first(id));
-    }
-    const acts = [...this.whole.acts.values()];
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const act of acts) {
-        const from = this.#stagesOf(act);
-        const can = this.possible.get(act.actId) ?? new Set();
-        for (const stage of from) {
-          if (can.has(stage)) continue;
-          if (stage !== null && !this.at(act.entityId).has(stage)) continue;
-          if (act.after && !this.possible.get(act.after)?.has(stage)) continue;
-          if (!this.free && this.stoppedAt(act, stage).can === 'no') continue;
-          can.add(stage);
-          this.possible.set(act.actId, can);
-          grew = true;
-          for (const { entityId } of act.alsoMakes ?? [])
-            this.#reach(entityId, this.first(entityId), act, stage);
-          if (act.makes)
-            this.#reach(act.entityId, this.first(act.entityId), act, null);
-          if (act.to) this.#reach(act.entityId, act.to, act, stage);
-          // A step moves the other record too.
-          for (const step of act.also ?? []) {
-            const other = this.whole.acts.get(step.actId);
-            if (
-              other?.to &&
-              (!other.from ||
-                other.from.some((one) => this.at(other.entityId).has(one)))
-            )
-              this.#reach(other.entityId, other.to, act, stage);
-          }
-        }
-      }
-    }
-    return this;
-  }
-  #reach(entityId: string, stage: string, act?: Act, from?: string | null) {
-    const set = this.reached.get(entityId) ?? new Set();
-    if (set.has(stage)) return;
-    set.add(stage);
-    this.reached.set(entityId, set);
-    if (act)
-      this.#cameBy.set(`${entityId} ${stage}`, { act, from: from ?? null });
-  }
-  #stagesOf(act: Act): readonly (string | null)[] {
-    return act.makes ? [null] : (act.from ?? [...this.at(act.entityId)]);
+  /** Whether anybody may do it at all; when, is asked of the walk. */
+  can(act: Act): boolean {
+    return !this.nobodyPresses(act);
   }
 
   /** Whether somebody can do this act in this stage; if not, what stops it. */
@@ -1027,7 +977,7 @@ class Walk {
             need.want.kind !== 'holds' &&
             askedAt(need, stage),
         )
-        .map((need) => about(need, this.meets(act, stage, need, false))),
+        .map((need) => about(need, this.meets(act, need, false))),
       this.#conditions(act, stage),
       this.#madeWrong(act, stage),
       ...this.#alsoDone(act, stage),
@@ -1071,36 +1021,23 @@ class Walk {
       : this.#standsFor(act, step.where, entityId);
     if (step.madeBy && to) made.set(step.madeBy, new Set([to]));
     // Whatever that one asks is asked of this press too.
-    const yes = yesOf(other);
+    const yes = this.asksYes(act, step, other);
     if (yes?.want.kind === 'yes') {
       const said = this.#approved(yes.want, other, false);
       if (said.can === 'no')
         return { ...said, need: yes, why: `${does}. ${said.why}` };
     }
     const there = to !== undefined && stands.has(to);
-    const waitsFor = [{ entityId, stateIds: [...(from ?? [])] }];
-    if (!there && !this.free && !step.sets && !this.can(other))
-      return no(
-        'order',
-        `${does} on ${this.name(entityId)}, and that can never be done.`,
-        waitsFor,
-      );
     const written = this.#writtenWrong(act, stage, step, other);
     if (written.can !== 'yes') return written;
-    // Pressed on its own record, it finds it where this act has brought it.
-    const own = step.where.at === 'own' && !step.madeBy && stage !== null;
-    const at = own ? new Set([stage, act.to ?? stage]) : stands;
-    if (!there && from && !from.some((one) => at.has(one)))
-      return own
-        ? notKnown(`${does}, and that begins at ${this.names(from)}.`)
-        : no(
-            'when',
-            `${does} on the linked ${this.name(entityId)}, which never stands where that ${step.sets ? 'can be written' : 'begins'} when “${act.label}” is pressed.`,
-            waitsFor,
-          );
-    const apart = this.#apart(act, stage, step, other);
-    // Where it was done before, the press goes on; if not, it is refused.
-    if (apart.can === 'no' && there) return notKnown(apart.why);
+    // Pressed on its own record, it finds it where this act has brought it, and
+    // the rest of the time is asked of the walk.
+    const own = step.where.at === 'own' && !step.madeBy;
+    if (!there && !own && from && !from.some((one) => stands.has(one)))
+      return no(
+        'when',
+        `${does} on the linked ${this.name(entityId)}, which never stands where that ${step.sets ? 'can be written' : 'begins'} when “${act.label}” is pressed.`,
+      );
     const need = other.needs.find(({ otherwise }) => otherwise === 'refuse');
     return step.madeBy && !step.sets && need
       ? about(
@@ -1109,67 +1046,12 @@ class Walk {
             `${does} on what it has just made; whether that is there then is not followed.`,
           ),
         )
-      : apart;
+      : met('act');
   }
   #madeIn(actId: string, entityId: string): Makes | undefined {
     return this.whole.acts
       .get(actId)
       ?.alsoMakes?.find((one) => one.entityId === entityId);
-  }
-  /** Two demands on one record in one press: what this act asks of the record a
-   * link names, and what its step asks of the very same one. */
-  #apart(act: Act, stage: string | null, step: Step, other: Act): Said {
-    const { where } = step;
-    if (where.at !== 'linked' || step.madeBy) return met('notAsked');
-    /** The step comes after the move itself. */
-    const now = act.to ?? stage;
-    let unsure: string | undefined;
-    for (const { want, where: at } of this.stageNeeds(other)) {
-      if (want.kind !== 'stage' || at.at === 'own') continue;
-      const relation = this.#relations.get(at.relationId);
-      if (!relation) continue;
-      const entityId = target(
-        at.at === 'linked' ? relation.targetEntity : relation.sourceEntity,
-      );
-      const asked = `“${act.label}” also does “${other.label}”, which needs`;
-      if (at.at === 'here') {
-        // The record that is pressed is one of those that link there.
-        if (at.relationId !== where.relationId || want.one || now === null)
-          continue;
-        if (!want.stateIds.includes(now))
-          return no(
-            'when',
-            `${asked} every ${this.name(entityId)} to be ${this.names(want.stateIds)}, and this one is ${this.name(now)} then.`,
-          );
-        continue;
-      }
-      if (
-        entityId === act.entityId &&
-        now !== null &&
-        !want.stateIds.includes(now)
-      )
-        unsure ??= `${asked} a ${this.name(entityId)} that is ${this.names(want.stateIds)}, and this one is ${this.name(now)} then.`;
-      for (const { want: mine, where: own } of this.stageNeeds(act)) {
-        if (mine.kind !== 'stage' || own.at !== 'linked') continue;
-        if (
-          this.#end([own.relationId]) !== entityId ||
-          mine.stateIds.some(
-            (one) => want.stateIds.includes(one) && this.at(entityId).has(one),
-          )
-        )
-          continue;
-        const same = act.needs.some(
-          (one) =>
-            one.same?.over === where.relationId &&
-            one.same.theirs === at.relationId &&
-            one.same.own === own.relationId,
-        );
-        const why = `It needs the linked ${this.name(entityId)} to be ${this.names(mine.stateIds)}. ${asked} ${same ? 'that very one' : 'one that may be the same'} to be ${this.names(want.stateIds)}.`;
-        if (same) return no('when', why);
-        unsure ??= why;
-      }
-    }
-    return unsure === undefined ? met('act') : notKnown(unsure);
   }
   readonly #stageNeeds = new Map<string, readonly Need[]>();
   /** What an act asks of the stage of other records: said as such, or by a check
@@ -1206,7 +1088,7 @@ class Walk {
         if (stateIds.length < all.length)
           said.push({
             ...need,
-            // More than one link is no single record: `waitsForEver`.
+            // More than one link is no single record.
             where: { at: 'linked', relationId: links.join(' ') },
             want: { kind: 'stage', stateIds },
           });
@@ -1214,6 +1096,14 @@ class Walk {
     }
     this.#stageNeeds.set(act.actId, said);
     return said;
+  }
+  /** The yes that the act of a step needs where its record can stand then. */
+  asksYes(act: Act, step: Step, other: Act): Need | undefined {
+    const yes = yesOf(other);
+    const stands = this.#standsFor(act, step.where, other.entityId);
+    return yes?.whileIn && !yes.whileIn.some((one) => stands.has(one))
+      ? undefined
+      : yes;
   }
   /** Where the record a step acts on can stand when this act is pressed: what
    * the act itself waits for over the same link narrows it. */
@@ -1258,6 +1148,11 @@ class Walk {
     const needs = this.conditionsOf(other).filter((rule) =>
       readsOwn(rule, step.sets),
     );
+    if (other.refuses?.some(({ value }) => value === step.sets))
+      return no(
+        'where',
+        `“${act.label}” writes into “${this.name(step.sets!)}” on ${this.name(other.entityId)}. That is fixed once such a record is made, and nobody can write there any more.`,
+      );
     if (!given || !needs.length) return met('notAsked');
     if (step.madeBy) {
       const maker = this.whole.acts.get(step.madeBy);
@@ -1321,16 +1216,17 @@ class Walk {
   nobodyPresses(act: Act): boolean {
     return this.rights.whoDoes(act)?.length === 0;
   }
-  /** Whether a value that is needed can still be put right before this act. */
-  stillOpen(act: Act, stage: string | null, must: Need): Said {
-    const { want, where } = must;
-    // On another record nobody stands before the box when it is needed.
-    return want.kind === 'filled' &&
-      where.at === 'own' &&
-      (showsIn(asItStood(act), want.value) ||
-        this.#changers(act.entityId, want.value, stage).length > 0)
-      ? met('box')
-      : no('when', 'It can no longer be filled in there.');
+  /** Whether everybody who is refused for want of this value can fill it in on
+   * the spot, on the same record and in the same stage, and press again. */
+  onTheSpot(act: Act, stage: string | null, { want, where }: Need): boolean {
+    if (want.kind !== 'filled' || where.at !== 'own') return false;
+    if (showsIn(asItStood(act), want.value)) return true;
+    const boxes = this.#changers(act.entityId, want.value, stage).map((one) =>
+      this.rights.whoDoes(one),
+    );
+    return (this.rights.whoDoes(act) ?? []).every((one) =>
+      boxes.some((some) => some?.includes(one)),
+    ) && boxes.length > 0;
   }
   #nobody(act: Act): string {
     if (act.by.kind !== 'person') return '';
@@ -1343,7 +1239,7 @@ class Walk {
   }
 
   /** Whether this one need can be met, for an act in a stage. */
-  meets(act: Act, stage: string | null, need: Need, everyWay: boolean): Said {
+  meets(act: Act, need: Need, everyWay: boolean): Said {
     const { want, where } = need;
     switch (want.kind) {
       case 'open':
@@ -1354,18 +1250,10 @@ class Walk {
         return no('what', want.why);
       case 'yes':
         return this.#approved(want, act, everyWay);
-      case 'changed': {
-        const said = this.#mendable(act, stage, want.values);
-        // Asked of every way: what if it does not agree? Of one, it can be so.
-        return said.can === 'yes'
-          ? said
-          : everyWay
-            ? no(
-                'when',
-                `When that is not so, nothing can be changed while it is ${this.name(stage ?? '')}: no act changes ${this.names(want.values, '“')} there, and no other action leads on.`,
-              )
-            : notKnown('Whether it is so from the first day is not followed.');
-      }
+      // What hangs on the time it is asked is asked of the walk.
+      case 'changed':
+      case 'none':
+        return met('wayOut');
       case 'limit': {
         const by = want.values.find((id) => this.whole.keeps.get(id)?.only);
         return by === undefined ? met('limit') : this.#worked(by);
@@ -1391,49 +1279,34 @@ class Walk {
         return acts.some((one) => this.can(one))
           ? met('act')
           : no(
-              acts.some((one) => this.nobodyPresses(one)) ? 'who' : 'order',
+              'who',
               `“${acts[0]!.label}” would settle that, and nobody can ever do it.`,
-              acts.map((one) => ({
-                entityId: one.entityId,
-                stateIds: [...(one.from ?? [])],
-              })),
             );
       }
       case 'holds':
-        return decided(this.ask(act, stage, [need as Rule]));
+        return decided(this.ask(act, act.from?.[0] ?? null, [need as Rule]));
       case 'filled':
-        if (where.at !== 'own')
-          return this.#elsewhere(where, want, { act, stage, everyWay });
+        if (where.at !== 'own') return this.#elsewhere(where, want);
         // A form's own checks are asked with it: `#conditions`.
         return this.#fits(
-          this.#given(act, stage, want.value, everyWay),
+          this.#given(act, want.value),
           act.makes ? '' : act.entityId,
           want.value,
         );
-      case 'none':
-        return this.#gone(stage, where);
       case 'line':
         return this.#hasLine(where, want);
       case 'some':
       case 'stage':
       case 'answer':
-        if (where.at !== 'own')
-          return this.#elsewhere(where, want, { act, stage, everyWay });
-        if (want.kind === 'some') return met('act');
-        if (want.kind === 'stage')
-          return stage !== null && want.stateIds.includes(stage)
-            ? met('act')
-            : no('when', `It is ${this.name(stage ?? '')} then.`);
+        if (where.at !== 'own') return this.#elsewhere(where, want);
+        if (want.kind !== 'answer') return met('act');
         return this.#fits(
-          this.#given(act, stage, want.value, everyWay, want.values),
+          this.#given(act, want.value, want.values),
           act.entityId,
           want.value,
           want.values,
         );
     }
-  }
-  can(act: Act): boolean {
-    return (this.possible.get(act.actId)?.size ?? 0) > 0;
   }
   /** Whether the yes can be given: with some of the steps that can be asked
    * together, or (`everyWay`) with whichever are. */
@@ -1534,350 +1407,9 @@ class Walk {
         !one.makes &&
         stage !== null &&
         (one.from ?? [stage]).includes(stage) &&
-        (this.free || this.possible.get(one.actId)?.has(stage) === true),
+        this.can(one),
     );
   }
-  /**
-   * Whether the record gets out of here without this act: to a stage where what
-   * is wrong can be put right (`opens`), or to another outcome (`#outcome`). A
-   * way that only leads round to here again is none.
-   */
-  #otherWay(
-    act: Act,
-    stage: string | null,
-    opens: (stage: string) => boolean,
-    /** What each act on the way has to pass with these values. */
-    passes: (other: Act, stage: string) => boolean = () => true,
-  ): Said {
-    const none = no('when', 'No other action leads on.');
-    if (stage === null) return none;
-    const next = new Map<string, readonly string[]>();
-    const from = (
-      start: string,
-      enters: (to: string) => boolean = () => true,
-    ) => {
-      const seen = new Set([start]);
-      for (const at of seen) {
-        const to =
-          next.get(at) ??
-          (this.whole.of.get(act.entityId) ?? []).flatMap((one) =>
-            one.to !== undefined &&
-            one.actId !== act.actId &&
-            (one.from ?? []).includes(at) &&
-            this.possible.get(one.actId)?.has(at) === true &&
-            passes(one, at)
-              ? [one.to]
-              : [],
-          );
-        next.set(at, to);
-        this.spend();
-        for (const one of to) if (enters(one)) seen.add(one);
-      }
-      return seen;
-    };
-    return [...from(stage)].some(
-      (at) =>
-        at !== stage &&
-        (opens(at) ||
-          !from(at, this.#outcome(act.entityId, stage, at)).has(stage)),
-    )
-      ? met('wayOut')
-      : none;
-  }
-  /** How many actions each stage is away from the first one. */
-  #far(entityId: string): ReadonlyMap<string, number> {
-    const known = this.#steps.get(entityId);
-    if (known) return known;
-    const steps = new Map([[this.first(entityId), 0]]);
-    for (const [at, far] of steps)
-      for (const one of this.whole.of.get(entityId) ?? []) {
-        this.spend();
-        if (one.to && one.from?.includes(at) && !steps.has(one.to))
-          steps.set(one.to, far + 1);
-      }
-    this.#steps.set(entityId, steps);
-    return steps;
-  }
-  readonly #steps = new Map<string, ReadonlyMap<string, number>>();
-  /**
-   * A record that got to `at` is out of `stage` when it cannot come back to it,
-   * or only by beginning again: “Declined”, from where somebody may ask once
-   * more. Then these are the stages it can come back over without that.
-   */
-  #outcome(entityId: string, stage: string, at: string) {
-    const far = this.#far(entityId);
-    const [here, there] = [far.get(stage) ?? 0, far.get(at) ?? 0];
-    return (to: string) => there < here || (far.get(to) ?? 0) >= here;
-  }
-  #mendable(act: Act, stage: string | null, values: readonly string[]): Said {
-    const here = (at: string | null) =>
-      values.some(
-        (value) => this.#changers(act.entityId, value, at).length > 0,
-      );
-    return here(stage) ||
-      // It stands on another record: whoever changes it there helps.
-      values.some((value) =>
-        (this.#givers.get(value) ?? []).some(
-          (one) => one.entityId !== act.entityId && !one.makes && this.can(one),
-        ),
-      )
-      ? met('box')
-      : this.#otherWay(act, stage, here);
-  }
-
-  /**
-   * Another record that this act waits for can come to stand where it never
-   * gets to what is asked, this one stands before the act then, and it can
-   * neither be tied to another one nor go on by itself: stuck for ever. Every
-   * pair of stages the two come to stand in together is walked. An archive of
-   * the other record frees this one; of this one, it is a way out as well, and
-   * then no fault: `archive`, when nothing else is left.
-   */
-  waitsForEver(
-    act: Act,
-    stage: string | null,
-    need: Need,
-  ): Told<{
-    readonly where: string;
-    readonly words: string;
-    readonly archive: boolean;
-  }> {
-    const { want, where } = need;
-    if (stage === null || !act.to || act.by.kind === 'step')
-      return met('notAsked');
-    if (this.#leadsBack(act, stage) || where.at === 'own')
-      return met('notAsked');
-    if (where.relationId.includes(' '))
-      return notKnown(
-        'It looks at that through another record; whether it can wait for ever is not followed.',
-      );
-    const relation = this.#relations.get(where.relationId);
-    if (!relation) return notKnown('The link it looks over is not there.');
-    const entityId = target(
-      where.at === 'linked' ? relation.targetEntity : relation.sourceEntity,
-    );
-    const pair = (own: string, other: string) => `${own} ${other}`;
-    const own = this.whole.of.get(act.entityId) ?? [];
-    const does = (one: Act, at: string) =>
-      (one.from ?? [at]).includes(at) &&
-      this.possible.get(one.actId)?.has(at) === true;
-    let others: readonly string[];
-    /** What this act, or another one of the own record, asks of the other. */
-    let asks: (one: Act) => readonly (readonly string[])[];
-    /** To where the other record goes while the own one stands so. */
-    let moves: (at: string, other: string) => readonly string[];
-    let words: (other: string) => string;
-    if (want.kind === 'stage' && !want.one) {
-      if (!this.whole.stages.has(entityId))
-        return notKnown(`${this.name(entityId)} has no stages.`);
-      others = [...this.at(entityId)];
-      asks = (one) =>
-        this.stageNeeds(one).flatMap((n) => {
-          const stages = stagesOver(n, where.at, where.relationId);
-          return stages ? [stages] : [];
-        });
-      const back = where.at === 'linked' ? 'here' : 'linked';
-      const theirs = (this.whole.of.get(entityId) ?? []).filter(({ to }) => to);
-      moves = (at, other) => {
-        // Tied to another record, or let go: then nothing is stuck.
-        const changes =
-          where.at === 'linked'
-            ? this.#changers(act.entityId, where.relationId, at)
-            : this.#changers(entityId, where.relationId, other);
-        if (changes.some((one) => this.#free(one, at, other, where)))
-          return others;
-        if (where.at === 'here' && this.#leaves(entityId, other, where, at))
-          return others;
-        return theirs
-          .filter(
-            (one) =>
-              does(one, other) &&
-              allows(this.stageNeeds(one), back, where.relationId, at),
-          )
-          .map(({ to }) => to!);
-      };
-      words = (other) => `${this.name(entityId)} is ${this.name(other)}`;
-    } else if (want.kind === 'answer' && where.at === 'here') {
-      // A line's own stage, or a value nobody types, is no answer that sticks.
-      if (
-        this.#stageOf(entityId) === want.value ||
-        this.whole.keeps.has(want.value)
-      )
-        return notKnown(
-          `Nobody types “${this.name(want.value)}”; whether it can stay wrong for ever is not followed.`,
-        );
-      const options = this.#options(want.value);
-      const bad = options?.find((one) => !want.values.includes(one));
-      if (options && bad === undefined && this.#isMust(want.value))
-        return met('must');
-      others = ['good', 'bad'];
-      asks = (one) =>
-        one.needs.some(
-          (n) =>
-            n.want.kind === 'answer' &&
-            n.want.value === want.value &&
-            n.where.at === 'here' &&
-            n.where.relationId === where.relationId &&
-            n.otherwise === 'refuse' &&
-            n.want.values.every((one) => want.values.includes(one)),
-        )
-          ? [['good']]
-          : [];
-      const writers = (this.whole.of.get(entityId) ?? []).filter((one) =>
-        showsIn(one, want.value),
-      );
-      // One more good line does not mend the bad one.
-      moves = (at, other) =>
-        writers.some(
-          (one) =>
-            this.can(one) &&
-            (other === 'good' || !one.makes) &&
-            allows(one.needs, 'linked', where.relationId, at),
-        ) || this.#leaves(entityId, this.first(entityId), where, at)
-          ? others
-          : [];
-      words = () =>
-        `a line of ${this.name(entityId)} says ${bad === undefined ? 'nothing' : `“${this.name(bad)}”`} for “${this.name(want.value)}”`;
-    } else return met('notAsked');
-    /** All pairs that follow from these, with this act or without it. */
-    const follow = (
-      from: Iterable<readonly [string, string]>,
-      without?: Act,
-      enters: (to: string) => boolean = () => true,
-    ): Map<string, readonly [string, string]> => {
-      const seen = new Map(
-        [...from].map((one) => [pair(...one), one] as const),
-      );
-      const add = (at: string, other: string) => {
-        if (!seen.has(pair(at, other))) seen.set(pair(at, other), [at, other]);
-      };
-      for (const [, [at, other]] of seen) {
-        this.spend();
-        for (const to of moves(at, other)) add(at, to);
-        for (const one of own) {
-          if (!one.to || one === without || !does(one, at)) continue;
-          if (!asks(one).every((some) => some.includes(other))) continue;
-          let next: string | undefined = other;
-          for (const step of one.also ?? []) {
-            const does = this.whole.acts.get(step.actId);
-            if (
-              !does?.to ||
-              does.entityId !== entityId ||
-              step.where.at !== where.at ||
-              step.where.relationId !== where.relationId
-            )
-              continue;
-            if ((does.from ?? []).includes(next)) next = does.to;
-            else if (next !== does.to && !step.mayStay) next = undefined;
-            if (next === undefined) break;
-          }
-          if (next !== undefined && enters(one.to)) add(one.to, next);
-        }
-      }
-      return seen;
-    };
-    const makers = own.filter((one) => one.makes && this.can(one));
-    const first = this.first(act.entityId);
-    const starts = (makers.length ? makers : [undefined]).flatMap((maker) =>
-      others
-        .filter(
-          (other) =>
-            !maker || asks(maker).every((some) => some.includes(other)),
-        )
-        .map((other) => [first, other] as const),
-    );
-    const passes = (other: string) =>
-      asks(act).every((some) => some.includes(other));
-    for (const [at, other] of follow(starts).values()) {
-      if (at !== stage || passes(other)) continue;
-      const on = [...follow([[at, other]], act).values()];
-      const free = on.some(
-        ([own, now]) =>
-          (act.from?.includes(own) && passes(now)) ||
-          (own !== stage &&
-            ![
-              ...follow(
-                [[own, now]],
-                act,
-                this.#outcome(act.entityId, stage, own),
-              ).values(),
-            ].some(([back]) => back === stage)),
-      );
-      if (free) continue;
-      // What links here and is stuck itself keeps this one from it.
-      const archive = this.#archive(act.entityId);
-      const kept =
-        where.at === 'here' &&
-        archive?.needs.some(
-          (n) =>
-            n.want.kind === 'none' &&
-            n.where.at === 'here' &&
-            n.where.relationId === where.relationId,
-        );
-      return {
-        can: 'no',
-        told: [
-          {
-            ...{ where: other, words: words(other) },
-            archive: on.some(
-              ([own]) =>
-                archive !== undefined &&
-                !kept &&
-                this.possible.get(archive.actId)?.has(own) === true,
-            ),
-          },
-        ],
-      };
-    }
-    return met('wayOut');
-  }
-  /** What takes a record away without ending its work. */
-  #archive(entityId: string): Act | undefined {
-    return (this.whole.of.get(entityId) ?? []).find(
-      (one) => one.unasked && !one.after,
-    );
-  }
-  /** Whether somebody can archive a record that links here over this link, from
-   * a stage of its own, while this one stands so. */
-  #leaves(
-    entityId: string,
-    from: string | null,
-    where: Need['where'],
-    stage: string | null,
-  ): boolean {
-    const archive = this.#archive(entityId);
-    const at = archive && this.possible.get(archive.actId);
-    return (
-      at !== undefined &&
-      (from === null ? at.size > 0 : at.has(from)) &&
-      (where.at === 'own' ||
-        stage === null ||
-        allows(
-          archive!.needs.filter((need) => askedAt(need, from)),
-          'linked',
-          where.relationId,
-          stage,
-        ))
-    );
-  }
-  /** An action that only takes a record back to where it was before: nobody
-   * stands still because it is refused. */
-  #leadsBack(act: Act, stage: string): boolean {
-    const far = this.#far(act.entityId);
-    return (far.get(act.to!) ?? 0) < (far.get(stage) ?? 0);
-  }
-  /** Whether a link can be changed while the two stand so. */
-  #free(one: Act, own: string, other: string, where: Need['where']): boolean {
-    const [mine, theirs] = where.at === 'linked' ? [own, other] : [other, own];
-    return one.needs.every(
-      (n) =>
-        !askedAt(n, mine) ||
-        n.want.kind !== 'stage' ||
-        n.where.at !== 'linked' ||
-        n.want.stateIds.includes(theirs),
-    );
-  }
-
   /** Filled in once on a page of its own: can somebody, and is it? */
   #setUp({ id, label, ...value }: Extract<Value, { is: 'setUp' }>): Said {
     const { page, permissionId } = value;
@@ -1901,14 +1433,8 @@ class Walk {
         );
   }
 
-  /** Whether a value is given when a record stands before this act. */
-  #given(
-    act: Act,
-    stage: string | null,
-    id: string,
-    everyWay: boolean,
-    values?: readonly string[],
-  ): Said {
+  /** Whether anybody or anything gives this value of the act's own record. */
+  #given(act: Act, id: string, values?: readonly string[]): Said {
     const other = this.whole.values.get(id);
     if (other?.is === 'setUp') return this.#setUp(other);
     const wrong = this.#asked(id, act.entityId, values);
@@ -1922,9 +1448,9 @@ class Walk {
     const givers = (this.#givers.get(id) ?? []).filter(
       (one) => one.actId !== act.actId && one.entityId === act.entityId,
     );
-    if (stage === null || !givers.length) {
+    if (act.makes || !givers.length) {
       const by = this.#putIn(act.entityId, id, values);
-      if (by.can !== 'no' && stage !== null) return by;
+      if (by.can !== 'no' && !act.makes) return by;
       return kept
         ? this.#worked(id, values)
         : no(
@@ -1932,54 +1458,9 @@ class Walk {
             `No form, button or step lets anybody fill in “${this.name(id)}”.`,
           );
     }
-    // The stages in which it can be typed, and the ways a record begins with it.
-    const open = new Set<string>();
-    let begins = false;
-    for (const giver of givers)
-      if (giver.makes) begins ||= this.can(giver) || this.free;
-      else
-        for (const at of giver.from ?? this.at(act.entityId))
-          if (this.free || this.possible.get(giver.actId)?.has(at))
-            open.add(at);
-    if (open.has(stage)) return met('box');
-    if (!begins && !open.size)
-      return no(
-        'who',
-        `“${this.name(id)}” has a box, and nobody can ever use it.`,
-      );
-    // Some way there on which it could be given is enough to go on; asked of
-    // every way, one without it is a fault.
-    const without = (this.#makers.get(act.entityId) ?? []).some(
-      (maker) =>
-        this.can(maker) &&
-        !showsIn(maker, id) &&
-        !fillsIn(maker, id) &&
-        !this.#surelyPutIn(maker, act.entityId, id),
-    );
-    if (!everyWay)
-      return begins ||
-        [...open].some((at) => this.#leads(act.entityId, at, stage))
-        ? met('box')
-        : this.#tooLate(act, id, stage, open);
-    if (begins && !without) return met(this.#isMust(id) ? 'must' : 'box');
-    const start = this.first(act.entityId);
-    if (open.has(start) || !this.#leads(act.entityId, start, stage, open))
-      return met('box');
-    return this.#tooLate(act, id, stage, open);
-  }
-  #tooLate(
-    act: Act,
-    id: string,
-    stage: string,
-    open: ReadonlySet<string>,
-  ): Said {
-    const only = open.size
-      ? `while the record is ${this.names(open)}`
-      : 'when the record is made';
-    return no(
-      'when',
-      `“${this.name(id)}” can be filled in only ${only}, and a record can stand in ${this.name(stage)} without it.`,
-    );
+    return givers.some((one) => this.can(one))
+      ? met(this.#isMust(id) ? 'must' : 'box')
+      : no('who', `“${this.name(id)}” has a box, and nobody can ever use it.`);
   }
   /** Whether what is asked for is there at all, with such an answer. */
   #asked(id: string, entityId: string, values?: readonly string[]): Said {
@@ -2026,7 +1507,7 @@ class Walk {
    * a starting value, or a copy of whatever makes it. */
   #putIn(entityId: string, id: string, values?: readonly string[]): Said {
     const makers = (this.#makers.get(entityId) ?? []).filter(
-      (one) => this.can(one) || this.free,
+      (one) => this.can(one),
     );
     const starts = makers.find((one) => fillsIn(one, id));
     if (!starts && !makers.some((one) => putIn(one, entityId, id)))
@@ -2052,7 +1533,7 @@ class Walk {
       (one) => one.entityId === entityId,
     );
     const name = `“${this.name(id)}” of ${this.name(entityId)}`;
-    if (givers.some((one) => this.can(one) || this.free))
+    if (givers.some((one) => this.can(one)))
       return met(this.#isMust(id) ? 'must' : 'box');
     const by = this.#putIn(entityId, id, values);
     if (by.can !== 'no') return by;
@@ -2113,38 +1594,11 @@ class Walk {
     // A currency takes only certain words.
     return this.#allowed.get(id);
   }
-  /** Whether a record gets from one stage to another, not over `closed`. */
-  #leads(
-    entityId: string,
-    from: string,
-    to: string,
-    closed: ReadonlySet<string> = new Set(),
-  ): boolean {
-    const seen = new Set([from]);
-    for (const at of seen)
-      for (const act of this.whole.of.get(entityId) ?? []) {
-        this.spend();
-        if (
-          act.to &&
-          !closed.has(at) &&
-          (act.from ?? []).includes(at) &&
-          (this.free || this.possible.get(act.actId)?.has(at))
-        )
-          seen.add(act.to);
-      }
-    return seen.has(to);
-  }
-
   /** A need about other records: the one it links to, or those that link here.
-   * `at`: seen from this act of the own record. */
+   */
   #elsewhere(
     where: Exclude<Need['where'], { at: 'own' }>,
     want: Want,
-    at?: {
-      readonly act: Act;
-      readonly stage: string | null;
-      readonly everyWay: boolean;
-    },
   ): Said {
     const [id, parent] = where.relationId.split(' ');
     const relation = this.#relations.get(id!);
@@ -2157,109 +1611,50 @@ class Walk {
         : target(through ? through.targetEntity : relation.sourceEntity);
     const stands = this.at(entityId);
     const words = this.name(entityId);
-    if (!stands.size)
-      return where.at === 'here' && where.none
-        ? met('notAsked')
-        : no('who', `Nobody can ever make a ${words}.`, [
-            { entityId, stateIds: [this.first(entityId)] },
-          ]);
-    const lines = (field?: string) =>
-      where.at === 'here' && at
-        ? this.#linesOpen(at, relation, entityId, field)
-        : met('act');
+    const makers = this.#makers.get(entityId) ?? [];
+    if (makers.length && !makers.some((one) => this.can(one)) && !(where.at === 'here' && where.none))
+      return no('who', `Nobody can ever make a ${words}.`);
     const comes = (stateIds: readonly string[]) =>
       this.given(entityId)
         ? notKnown(this.#nobodyMakes(entityId))
         : stateIds.some((one) => stands.has(one))
           ? met('act')
-          : no('when', `No ${words} ever gets to ${this.names(stateIds)}.`, [
-              { entityId, stateIds },
-            ]);
+          : no('when', `No ${words} ever gets to ${this.names(stateIds)}.`);
     if (want.kind === 'some')
       return this.given(entityId)
         ? notKnown(this.#nobodyMakes(entityId))
-        : lines();
+        : met('act');
     if (want.kind === 'stage') {
       const known = this.whole.stages.get(entityId);
       if (!known) return notKnown(`${words} has no stages.`);
       if (!want.stateIds.some((s) => known.states.some((k) => k.stateId === s)))
         return no('what', `${words} has none of the asked stages any more.`);
-      const said = comes(want.stateIds);
-      // A record that links to none passes, so its type goes on; one that does
-      // link is asked about below, on every way (`everyWay`).
-      return said.can === 'no' &&
-        where.at === 'linked' &&
-        relation.required !== true &&
-        !this.free &&
-        !at?.everyWay
-        ? met('notAsked')
-        : said;
+      return comes(want.stateIds);
     }
     if (want.kind !== 'answer' && want.kind !== 'filled')
       return notKnown(`What is asked of ${words} there is not followed.`);
     const values = want.kind === 'answer' ? want.values : undefined;
     if (values && this.#stageOf(entityId) === want.value) return comes(values);
     const given = this.#there(entityId, want.value, values);
-    return worstOf(
-      [
-        this.#fits(given, entityId, want.value, values),
-        ...(isTyped(given) ? [lines(want.value)] : []),
-      ],
-      given.can === 'yes' ? given.because : 'box',
-    );
+    return this.#fits(given, entityId, want.value, values);
   }
-  /** Whether whatever links here can be archived while this record stands so. */
-  #gone(stage: string | null, where: Need['where']): Said {
-    const relation =
-      where.at === 'own' ? undefined : this.#relations.get(where.relationId);
-    if (!relation) return met('notAsked');
-    const entityId = target(relation.sourceEntity);
-    if (!this.at(entityId).size) return met('notAsked');
-    if (this.given(entityId)) return notKnown(this.#nobodyMakes(entityId));
-    return this.#leaves(entityId, null, where, stage)
-      ? met('act')
-      : no(
-          'when',
-          `A ${this.name(entityId)} that links to it can no longer be taken away.`,
-        );
-  }
-  /** Whether lines can still be added or filled in, or could on every way. */
-  #linesOpen(
-    {
-      act,
-      stage,
-      everyWay,
-    }: { act: Act; stage: string | null; everyWay: boolean },
-    relation: Json,
-    entityId: string,
-    field?: string,
-  ): Said {
-    const good = met(field ? 'box' : 'act');
-    const writers = (this.whole.of.get(entityId) ?? []).filter((one) =>
-      field ? showsIn(one, field) : one.makes,
-    );
-    // A line is written while its record stands in certain stages: the need
-    // of the writer that looks over this very link.
-    const open = new Set<string>();
-    for (const writer of writers) {
-      if (!this.free && !this.can(writer)) continue;
-      const limits = writer.needs.flatMap(
-        (need) => stagesOver(need, 'linked', String(relation.relationId)) ?? [],
+  /** Whether something may link to a record that can no longer be put away while
+   * this one stands so: then it keeps this one from its archive too. */
+  keeps(entityId: string, stage: string, own: World): boolean {
+    return [...this.#relations].some(([id, one]) => {
+      const child = target(one.sourceEntity);
+      if (
+        target(one.targetEntity) !== entityId ||
+        one.archiveBehavior !== 'restrict' ||
+        own.slots.some(({ links }) => links.has(id)) ||
+        !(this.#makers.get(child) ?? []).some((maker) => this.can(maker))
+      )
+        return false;
+      const archive = (this.whole.of.get(child) ?? []).find(
+        (act) => act.unasked && !act.after,
       );
-      if (!limits.length) return good;
-      for (const one of limits) open.add(one);
-    }
-    if (stage === null || open.has(stage)) return good;
-    const start = this.first(act.entityId);
-    const late = no(
-      open.size ? 'when' : writers.length ? 'who' : 'where',
-      `${field ? `“${this.name(field)}” of ${this.name(entityId)}` : this.name(entityId)} can be written only ${open.size ? `while ${this.name(act.entityId)} is ${this.names(open)}` : 'by nobody'}, and it stands in ${this.name(stage)}.`,
-    );
-    const inTime = everyWay
-      ? open.size > 0 &&
-        (open.has(start) || !this.#leads(act.entityId, start, stage, open))
-      : [...open].some((at) => this.#leads(act.entityId, at, stage));
-    return inTime ? good : late;
+      return !archive || !allows(archive.needs, 'linked', id, stage);
+    });
   }
 
   /** Where a needed value is typed, if no box there says that it is a must:
@@ -2374,7 +1769,7 @@ class Walk {
           `“${this.name(id)}” is given by another part, if it is there; how is not followed.`,
         ),
       };
-    const given = this.#given(act, stage, id, false);
+    const given = this.#given(act, id);
     return { empty: !always, filled: this.#mayBe(id, given), ...more };
   }
   /** That it is given is not enough for a condition. */
@@ -2765,166 +2160,6 @@ class Walk {
   }
 
   /**
-   * Values with which a record stands before this act for ever: they fail its
-   * checks, nobody can change them there, no other action leads on, and
-   * a record can really get there with them.
-   */
-  stuck(
-    act: Act,
-    stage: string | null,
-  ): Told<{
-    readonly need: Need;
-    readonly given: ReadonlyMap<string, ResolvedOperand>;
-  }> {
-    if (stage === null || !act.to || act.by.kind === 'step')
-      return met('notAsked');
-    const needs = this.conditionsOf(act).filter(({ want }) => !want.there);
-    if (!needs.length) return met('notAsked');
-    const acts = this.whole.of.get(act.entityId) ?? [];
-    // Somebody else's action may write it; whether that helps is not followed.
-    const written = (value: string) =>
-      (this.#writers.get(value) ?? []).some((one) => this.can(one));
-    const changes = (value: string, at: string) =>
-      this.#changers(act.entityId, value, at).length > 0 ||
-      // Nobody can say what it is by then: the check itself is “not known”.
-      (this.whole.keeps.has(value) && !this.whole.answers.has(value));
-    const predicates = acts.flatMap((one) =>
-      this.conditionsOf(one).map(({ want }) => want.predicate),
-    );
-    const locked = [
-      ...casesOfValues(predicates, (operand) =>
-        operand.kind === 'path'
-          ? { empty: true, filled: met('box') }
-          : this.domain(act, stage, operand),
-      ),
-    ].filter(
-      ([key, list]) =>
-        needs.some((rule) => readsOwn(rule, key)) &&
-        key !== this.#stageOf(act.entityId) &&
-        // What no block has stated is not known, and no reason to say no.
-        (this.#fields.has(key) ||
-          this.#relations.has(key) ||
-          this.whole.values.has(key)) &&
-        list &&
-        !changes(key, stage),
-    ) as (readonly [string, readonly ResolvedOperand[]])[];
-    const far = this.#fixedThere(act, stage, needs);
-    if (!locked.length) return far;
-    const sets = this.#sets(locked, MAX_STUCK_SETS);
-    if (!sets)
-      return notKnown(
-        'It hangs on more values than are followed, so whether a record can get stuck there is not known.',
-      );
-    const passes =
-      (given: ReadonlyMap<string, ResolvedOperand>) =>
-      (one: Act, at: string): boolean =>
-        this.ask(one, at, this.conditionsOf(one), given).can !== 'never';
-    for (const given of sets) {
-      this.spend(10);
-      if (passes(given)(act, stage)) continue;
-      const opens = (at: string) =>
-        [...given.keys()].some((key) => changes(key, at)) ||
-        // From another stage the same act may be another question.
-        (act.from!.includes(at) && passes(given)(act, at));
-      if (this.#otherWay(act, stage, opens, passes(given)).can === 'yes')
-        continue;
-      if (!this.#comesWith(act.entityId, stage, given, changes)) continue;
-      const need =
-        needs.find(
-          (one) => this.ask(act, stage, [one], given).can === 'never',
-        ) ?? needs[0]!;
-      const by = [...given.keys()].find(written);
-      return by === undefined
-        ? toldOr([{ need, given }], 'wayOut')
-        : notKnown(
-            `Nobody changes “${this.name(by)}” there but a step of another action; whether that helps in time is not followed.`,
-          );
-    }
-    return far.can === 'yes' ? met('wayOut') : far;
-  }
-  /** A value of a linked record that nobody changes there, wherever it stands,
-   * while the link cannot be changed here: wrong once, it may stay wrong. */
-  #fixedThere(act: Act, stage: string, needs: readonly Rule[]): Met | NotKnown {
-    for (const need of needs)
-      for (const { kind, relationIds, fieldId } of reads(need)) {
-        if (kind !== 'path') continue;
-        const links = relationIds as string[];
-        const entityId = this.#end(links);
-        const id = String(fieldId);
-        if (
-          this.#stageOf(entityId) === id ||
-          this.#changers(act.entityId, links[0]!, stage).length ||
-          [...this.at(entityId)].every(
-            (at) => this.#changers(entityId, id, at).length > 0,
-          )
-        )
-          continue;
-        return notKnown(
-          `“${this.name(id)}” of ${this.name(entityId)} cannot be changed everywhere there; whether it stays wrong for ever is not followed.`,
-        );
-      }
-    return met('box');
-  }
-  /** Whether a record can come to stand in a stage with exactly these values. */
-  #comesWith(
-    entityId: string,
-    stage: string,
-    given: ReadonlyMap<string, ResolvedOperand>,
-    changes: (value: string, at: string) => boolean,
-  ): boolean {
-    const keys = [...given.keys()];
-    const all = 2 ** keys.length - 1;
-    const mask = (test: (key: string) => boolean) =>
-      keys.reduce((sum, key, at) => sum + (test(key) ? 2 ** at : 0), 0);
-    const only = (some: number) =>
-      new Map([...given].filter((_, at) => some & (2 ** at)));
-    const seen = new Set<string>();
-    const queue: (readonly [string, number])[] = [];
-    const stand = (at: string, has: number) => {
-      const own = has | mask((key) => changes(key, at));
-      const name = `${at} ${String(own)}`;
-      if (seen.has(name)) return;
-      if (
-        this.ask({ ...NOBODYS, entityId }, at, this.saved(entityId), only(own))
-          .can === 'never'
-      )
-        return;
-      seen.add(name);
-      queue.push([at, own]);
-    };
-    const makers = this.#makers.get(entityId) ?? [];
-    for (const maker of makers) {
-      if (!this.can(maker)) continue;
-      const has = mask(
-        (key) =>
-          showsIn(maker, key) ||
-          putIn(maker, entityId, key) ||
-          this.whole.answers.has(key) ||
-          given.get(key)!.status === 'absent',
-      );
-      if (
-        maker.makes &&
-        this.ask(maker, null, this.conditionsOf(maker), only(has)).can ===
-          'never'
-      )
-        continue;
-      stand(this.first(entityId), has);
-    }
-    if (!makers.length) stand(this.first(entityId), all);
-    for (const [at, has] of queue) {
-      if (at === stage && has === all) return true;
-      for (const act of this.whole.of.get(entityId) ?? [])
-        if (
-          act.to &&
-          this.possible.get(act.actId)?.has(at) &&
-          this.ask(act, at, this.conditionsOf(act), only(has)).can !== 'never'
-        )
-          stand(act.to, has | mask((key) => showsIn(act, key)));
-    }
-    return false;
-  }
-
-  /**
    * What only a program writes, when its owner takes it off because it broke:
    * the box is a person's again, if there is one. Told is what then stops this
    * act; a program that is on is not asked.
@@ -3045,22 +2280,12 @@ class Walk {
       this.unsure.delete(act.actId);
     }
     const need = alone ?? pair[0]!;
-    const waitsFor = needs
-      .flatMap(reads)
-      .filter(({ kind }) => kind === 'path')
-      .map((one) => this.#end(one.relationIds as string[]))
-      .filter(Boolean)
-      .map((entityId) => ({ entityId, stateIds: [] }));
     const why = alone
       ? `No record that stands there can pass “${need.says}”.`
       : `Two checks can never both pass: ${pair.map((one) => one.says).join('; ')}.`;
     return about(
       need,
-      no(
-        this.#blames(act, stage, alone ? [need] : pair),
-        why,
-        waitsFor.length ? waitsFor : undefined,
-      ),
+      no(this.#blames(act, stage, alone ? [need] : pair), why),
     );
   }
   /** If the values could be filled in, would it hold? Then it is a box. */
@@ -3079,33 +2304,138 @@ class Walk {
     const shut = needs
       .flatMap((need) => operandsOf(need.want.predicate))
       .filter((one) => one.kind !== 'path')
-      .map((one) => this.#given(act, stage, operandKeyOf(one), false))
+      .map((one) => this.#given(act, operandKeyOf(one)))
       .find((one) => one.can === 'no');
     return shut?.question ?? 'where';
   }
 
-  /** How somebody comes to stand in a stage, in their own words. */
-  story(entityId: string, stage: string | null): string {
-    const said: string[] = [];
-    const name = this.name(entityId);
-    const seen = new Set<string>();
-    for (let at = stage; at !== null && !seen.has(at);) {
-      seen.add(at);
-      const by = this.#cameBy.get(`${entityId} ${at}`);
-      if (!by) break;
-      const own = by.act.entityId === entityId;
-      said.unshift(
-        by.act.makes
-          ? `Somebody makes a ${name}`
-          : own
-            ? `presses “${by.act.label}”`
-            : `“${by.act.label}” on ${this.name(by.act.entityId)} brings it there`,
-      );
-      at = own ? by.from : null;
-    }
-    if (stage === null) return `Somebody wants to make a ${name}.`;
-    const where = stage === ONLY ? '' : ` It is ${this.name(stage)} now.`;
-    return `${said.length ? said.join(', ') : `There is a ${name}`}.${where}`;
+  /** What the small world of a record type has to know of the design. */
+  ground(): Ground {
+    const { whole } = this;
+    const read = new Map<string, Map<unknown, unknown>>();
+    const wanted = new Map<string, Set<string>[]>();
+    for (const act of whole.acts.values())
+      for (const { want } of act.needs) {
+        if (want.kind === 'answer')
+          wanted.set(want.value, [...(wanted.get(want.value) ?? []), new Set(want.values)]);
+        if (want.kind === 'line')
+          for (const { fieldId, value } of want.answers)
+            wanted.set(fieldId, [...(wanted.get(fieldId) ?? []), new Set([value])]);
+        if (want.kind !== 'holds') continue;
+        for (const one of operandsOf(want.predicate)) {
+          const id = String(one.fieldId ?? one.relationId ?? '');
+          const known = read.get(id) ?? new Map<unknown, unknown>();
+          read.set(id, known);
+          if (!known.has(want.predicate))
+            known.set(want.predicate, rewritten(want.predicate, (part) =>
+              part.kind === 'path' ? { ...NODE, kind: 'field', fieldId: part.fieldId, select: part.select ?? 'value' } : undefined));
+        }
+      }
+    const cases = new Map<string, { all: ResolvedOperand[]; sign: (one: ResolvedOperand) => string }>();
+    const casesOf = (id: string) => {
+      const known = cases.get(id);
+      if (known) return known;
+      const predicates = [...(read.get(id)?.values() ?? [])];
+      const options = this.#options(id);
+      const field = this.#fields.get(id);
+      const most = (field?.fieldType as Json | undefined)?.maximumLength;
+      const found = casesOfValues(predicates, () => ({
+        ...{ empty: true, filled: met('box') },
+        ...(options ? { answers: options } : {}),
+        ...(typeof most === 'number' ? { longest: most } : {}),
+      })).get(id);
+      const list: readonly ResolvedOperand[] = found ?? [
+        { status: 'absent' },
+        ...(options ?? ['filled in']).map(
+          (value): ResolvedOperand => ({ status: 'present', scalar: { kind: 'text', value } }),
+        ),
+      ];
+      const atoms: Json[] = [];
+      const visit = (term: Json) => {
+        if (term.kind === 'not') visit(term.term as Json);
+        else if (term.kind === 'all' || term.kind === 'any') (term.terms as Json[]).forEach(visit);
+        else if (JSON.stringify(term).includes(`"${id}"`)) atoms.push(term);
+      };
+      predicates.forEach((one) => visit(one as Json));
+      const sign = (one: ResolvedOperand) =>
+        one.status === 'absent'
+          ? ''
+          : [
+              ...atoms.map((atom) => {
+                const said = inspectValidation(atom as never, (operand) =>
+                  operandKeyOf(operand as unknown as Json) === id ? one : { status: 'absent' });
+                return said.status === 'evaluated' ? said.value : '?';
+              }),
+              ...(wanted.get(id) ?? []).map((some) =>
+                one.status === 'present' && some.has(String(one.scalar.value)) ? 'in' : 'out'),
+            ].join(' ') || 'filled';
+      const all: ResolvedOperand[] = [{ status: 'absent' }];
+      const signs = new Set(['']);
+      for (const one of list) {
+        const is = sign(one);
+        if (!signs.has(is)) all.push(one);
+        signs.add(is);
+      }
+      const made = { all, sign };
+      cases.set(id, made);
+      return made;
+    };
+    const here = new Map<string, string[]>();
+    for (const [id, one] of this.#relations)
+      here.set(target(one.targetEntity), [...(here.get(target(one.targetEntity)) ?? []), id]);
+    const shut = new Map<string, boolean>();
+    return {
+      acts: whole.acts,
+      of: whole.of,
+      link: (id) => {
+        const one = this.#relations.get(id);
+        return one && {
+          ...{ from: target(one.sourceEntity), to: target(one.targetEntity) },
+          ...{ must: one.required === true, keeps: one.archiveBehavior === 'restrict' },
+          parent: one.ownership === 'parentScopedChild',
+        };
+      },
+      here: (entityId) => here.get(entityId) ?? [],
+      stages: (entityId) =>
+        whole.stages.get(entityId)?.states.map(({ stateId }) => stateId) ?? [ONLY],
+      first: (entityId) => this.first(entityId),
+      ends: (entityId, stage) =>
+        whole.stages.get(entityId)?.states.some(({ stateId, end }) => stateId === stage && end === true) ?? false,
+      stageOf: (entityId) => this.#stageOf(entityId),
+      value: (id) => {
+        const kept = whole.keeps.get(id);
+        if (kept?.only)
+          return {
+            is: 'worked',
+            says: (values) => {
+              const said = this.#worked(id, values);
+              return said.can === 'yes' ? { is: 'yes' } : { is: 'perhaps', why: said.can === 'open' ? said.why : '' };
+            },
+          };
+        if (this.#relations.has(id)) return { is: 'link', must: this.#isMust(id) };
+        if (this.#fields.has(id)) return { is: 'typed', must: this.#isMust(id), soft: kept !== undefined };
+        return { is: 'other' };
+      },
+      cases: (id) => casesOf(id).all,
+      caseOf: (id, value) => {
+        const { all, sign } = casesOf(id);
+        return Math.max(value.status === 'absent' ? 0 : 1, all.findIndex((one) => sign(one) === sign(value)));
+      },
+      shut: (act, stage) => {
+        const key = `${act.actId} ${stage ?? ''}`;
+        let said = shut.get(key);
+        if (said === undefined) shut.set(key, (said = this.stoppedAt(act, stage).can === 'no'));
+        return said;
+      },
+      rules: (act) => this.conditionsOf(act),
+      saved: (entityId) => this.saved(entityId),
+      operands: (rule) => reads(rule),
+      ask: (act, stage, rules, given) => this.ask(act, stage, rules, given),
+      settled: (by) => by.some((id) => { const act = whole.acts.get(id); return act !== undefined && this.can(act); }),
+      who: (act) => (this.rights.whoDoes(act) ?? []).map(({ name }) => name),
+      name: (id) => this.name(id),
+      spend: (units) => this.spend(units),
+    };
   }
 }
 
@@ -3438,7 +2768,7 @@ export function checkConfig(
           .map(({ entityId }) => [String(entityId), 'notKnown'] as const),
       ),
       ...{ asked: 0, takes, hints: [], can: [] },
-      ...{ waiting: new Map(), because: new Map() },
+      ...{ waiting: new Map(), because: new Map(), ways: new Map() },
     };
   }
 }
@@ -3503,6 +2833,11 @@ function ofAll(
         worst(reports.map(({ types }) => types.get(id)!)),
       ]),
     ),
+    ways: new Map(
+      [...reports[0]!.ways].filter(([id]) =>
+        reports.every((one) => one.ways.has(id)),
+      ),
+    ),
     ...{ waiting, because, can: [...can.values()] },
   };
 }
@@ -3519,10 +2854,24 @@ function walked(
 ): ConfigReport {
   const whole = together(design, company, statements);
   const rights = new Rights(design, people, company?.name, whole.rights);
-  const walk = (free: boolean) =>
-    new Walk(design, whole, rights, free, most, company).run();
-  const free = walk(true);
-  const real = walk(false);
+  const real = new Walk(design, whole, rights, most, company);
+  const ground = real.ground();
+  const worlds = new Map<string, World>();
+  /** The small world of a record type, walked when it is first asked for. */
+  const world = (entityId: string): World => {
+    const known = worlds.get(entityId) ?? worldOf(ground, entityId);
+    worlds.set(entityId, known);
+    return known;
+  };
+  /** The first state in which such a record stands in a stage. */
+  const stood = (entityId: string, stage: string | null): number =>
+    stage === null
+      ? 0
+      : world(entityId).reached.findIndex(
+          (_, at) => world(entityId).stageAt(at) === stage,
+        );
+  const story = (entityId: string, stage: string | null, at = stood(entityId, stage)) =>
+    toldWay(real, entityId, stage, at > 0 ? world(entityId).way(at) : []);
   const findings: Finding[] = [...goneNames(design)];
   let asked = 0;
   const seen = new Set<string>();
@@ -3553,14 +2902,13 @@ function walked(
   const because = new Map<Reason, number>();
   /** What nobody does in this company, and somebody does in another one. */
   const absent = new Set<string>();
-  const later: (Stop & { act: Act; stage: string | null })[] = [];
-  /** Stuck for ever, because of what another record became. */
-  const stuck = new Set<string>();
+  /** Record types with an act that nobody can do there at all. */
+  const broken = new Set<string>();
   const names = (acts: readonly Act[]) =>
     acts.map(({ label }) => `“${label}”`).join(' and ');
 
   const look = (act: Act, stage: string | null) => {
-    const stands = stage === null || real.at(act.entityId).has(stage);
+    const stands = stood(act.entityId, stage) >= 0;
     const waits = (need: Need) => {
       if (
         WAITS.has(need.want.kind) &&
@@ -3578,7 +2926,7 @@ function walked(
       if (stands) act.needs.forEach(waits);
       return;
     }
-    const here = () => `${real.story(act.entityId, stage)} “${act.label}”`;
+    const here = () => `${story(act.entityId, stage)} “${act.label}”`;
     const fault = (
       question: Question,
       block: string,
@@ -3612,30 +2960,9 @@ function walked(
       else count(said.because);
       return [];
     };
-    const ever = (need: Need): boolean => {
-      if (stuck.has(act.actId)) return true;
-      const [found] = each(real.waitsForEver(act, stage, need), need);
-      if (!found) return false;
-      stuck.add(act.actId);
-      const cure = `Let that be changed while it is “${real.name(stage!)}”, or add a way to call it off.`;
-      const never = `${need.says}. When ${found.words}, that never comes any more`;
-      if (found.archive)
-        hint(
-          act.actId,
-          `“${act.label}”: ${never}, and only Archive is left.`,
-          cure,
-        );
-      else
-        fault(
-          'when',
-          need.block,
-          found.where,
-          `${here()}: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.`,
-          cure,
-        );
-      return true;
-    };
-    const primary = stopsOf(free.stoppedAt(act, stage));
+    const now = real.stoppedAt(act, stage);
+    const primary = stopsOf(now);
+    if (primary.length) broken.add(act.entityId);
     asked += act.needs.length + 1;
     for (const { need, said } of primary) {
       const nobody = need === null && real.nobodyPresses(act);
@@ -3647,7 +2974,7 @@ function walked(
           ...{ answer: 'doesNotHold', question: said.question },
           ...{ block: need?.block ?? act.block, subject: act.actId },
           ...(need && valueOf(need.want) ? { of: valueOf(need.want) } : {}),
-          story: `${free.story(act.entityId, stage)} “${act.label}”: ${need ? `${need.says}. ` : ''}${said.why}`,
+          story: `${story(act.entityId, stage)} “${act.label}”: ${need ? `${need.says}. ` : ''}${said.why}`,
           cure:
             need?.cure ??
             (said.question === 'who'
@@ -3655,7 +2982,6 @@ function walked(
               : 'Take the step off the action.'),
         });
     }
-    const now = real.stoppedAt(act, stage);
     // On every way there, not only on a good one.
     for (const need of act.needs) {
       if (
@@ -3682,7 +3008,13 @@ function walked(
           `${here()}: ${says}. There is a box for “${real.name(value)}”, and whoever fills it in is refused.`,
           cure,
         );
-      if (boxes.length)
+      if (boxes.length && real.onTheSpot(act, stage, need))
+        hint(
+          act.actId,
+          `“${act.label}”: ${says}. The box for “${real.name(value)}” may stay empty; whoever is refused can fill it in there, and press again.`,
+          `Let “${act.label}” ask for it itself.`,
+        );
+      else if (boxes.length)
         fault(
           'marked',
           block,
@@ -3700,34 +3032,19 @@ function walked(
           `${here()}: ${says}. That record can be made without one, and nothing there says that it is needed for “${act.label}”.`,
           'Let the rule only warn, or let the other record not go on without that line.',
         );
-      const said = real.meets(act, stage, need, true);
+      const said = real.meets(act, need, true);
       if (said.can === 'open') open(need, said.why);
       else if (said.can === 'yes') {
         count(said.because);
-        if (stands && !(want.kind === 'answer' && ever(need))) waits(need);
-        // Both rounds say of a condition what stops it.
-      } else if (want.kind === 'holds') continue;
-      // What another record waits for is that record's own fault, or a ring.
-      else if (said.waitsFor?.length) follow(act);
-      // Or it stops the act in both rounds, and is told as a ring (`later`).
-      else if (stands && !stopsOf(now).some((one) => one.need === need))
-        fault(
-          said.question,
-          block,
-          value,
-          `${here()}: ${says}. ${said.why}`,
-          cure,
-        );
+        if (stands) waits(need);
+        // All conditions together say what stops it.
+      } else if (want.kind !== 'holds')
+        fault(said.question, block, value, `${here()}: ${says}. ${said.why}`, cure);
     }
     if (now.can === 'yes') count(now.because);
     else if (stands && now.can === 'open')
       for (const { need, why } of now.opens) open(need, why);
-    if (!primary.length && !real.possible.get(act.actId)?.has(stage))
-      if (stands)
-        later.push(...stopsOf(now).map((one) => ({ ...one, act, stage })));
-      else follow(act);
     if (!stands || primary.length) return;
-    for (const need of real.stageNeeds(act)) ever(need);
     for (const step of act.also ?? []) {
       const other = step.mayStay ? undefined : whole.acts.get(step.actId);
       if (!other) continue;
@@ -3741,7 +3058,7 @@ function walked(
           act.actId,
           `${also}, which begins at ${real.names(other.from)}. Elsewhere it is refused.`,
         );
-      if (yesOf(other))
+      if (real.asksYes(act, step, other))
         fault(
           'marked',
           'approval',
@@ -3781,13 +3098,14 @@ function walked(
         if (!boxes.length) continue;
         told.add(oneOf);
         const name = `“${real.name(valueOf(must.want))}”`;
-        // Needed in some case alone: no box can say that today, and whoever
-        // is refused puts it right on the spot.
-        if (!always && real.stillOpen(act, stage, must).can === 'yes')
+        // Whoever is refused puts it right on the spot.
+        if (real.onTheSpot(act, stage, must))
           hint(
             act.actId,
-            `“${act.label}”: ${says}, and it does not pass while ${name} is empty${when}. No box can say so by itself.`,
-            `Write beside ${name} when it is needed; the check may stay as it is.`,
+            `“${act.label}”: ${says}, and it does not pass while ${name} is empty${when}. ${always ? 'Whoever is refused can fill it in there.' : 'No box can say so by itself.'}`,
+            always
+              ? `Make ${name} a must, or let “${act.label}” ask for it itself.`
+              : `Write beside ${name} when it is needed; the check may stay as it is.`,
           );
         else
           fault(
@@ -3810,18 +3128,6 @@ function walked(
         id,
         `“${by}” may answer ${[...said].map(([key, one]) => `“${real.name(sayCase(one))}” for “${real.name(key)}”`).join(' and ')}. Then “${act.label}” can never pass its checks.`,
         'Let the program not answer that, or change the check.',
-      );
-    for (const { need, given } of each(
-      real.stuck(act, stage),
-      null,
-      'Ask for fewer values in one check.',
-    ))
-      fault(
-        'when',
-        need.block,
-        [...given.keys()][0]!,
-        `${real.story(act.entityId, stage)} ${[...given].map(([key, one]) => `“${real.name(key)}” is ${real.name(sayCase(one))}`).join(' and ')}, and nobody can change that any more. “${act.label}”: ${need.says}. It never does, and no other action leads on.`,
-        `Ask for it before the record gets to “${real.name(stage!)}”, let it be changed there, or give the record a way back.`,
       );
     for (const { need, step, other, value } of each(real.writtenNeeds(act))) {
       const must = { ...need, want: { kind: 'filled', value } } as const;
@@ -3855,50 +3161,26 @@ function walked(
   for (const act of whole.acts.values())
     for (const stage of act.makes
       ? [null]
-      : (act.from ?? free.at(act.entityId)))
-      if (stage === null || free.at(act.entityId).has(stage)) look(act, stage);
-  // What only the second round stops: a ring, or the consequence of a fault.
-  const faulty = new Set(findings.map(({ subject }) => subject));
-  /** The acts that would bring a record to where another waits for it. */
-  const behind = (one: (typeof later)[number]) => {
-    const entities = new Set(
-      (one.said.waitsFor ?? []).map(({ entityId }) => entityId),
-    );
-    return {
-      waiting: later.filter((other) => entities.has(other.act.entityId)),
-      fault: [...whole.acts.values()].some(
-        (act) => entities.has(act.entityId) && faulty.has(act.actId),
-      ),
-    };
-  };
-  for (const one of later) {
-    const { act, stage, need, said } = one;
-    const reach = new Set([one]);
-    let fault = false;
-    let ring: (typeof later)[number] | undefined;
-    for (const at of reach) {
-      const { waiting, fault: found } = behind(at);
-      fault ||= found;
-      for (const other of waiting) {
-        if (other === one) ring ??= at;
-        reach.add(other);
-      }
-    }
-    if (!ring && (fault || reach.size > 1)) {
-      follow(act);
-      continue;
-    }
-    const turn =
-      ring && ring !== one
-        ? `That waits in its turn: “${ring.act.label}” on ${real.name(ring.act.entityId)}: ${ring.need?.says ?? ring.said.why}.`
-        : 'It waits for itself.';
-    add({
-      ...{ answer: 'doesNotHold', question: 'order' },
-      ...{ block: need?.block ?? act.block, subject: act.actId },
-      story: `${real.story(act.entityId, stage)} “${act.label}”: ${need ? `${need.says}. ` : ''}${said.why} ${turn}`,
-      cure: need?.cure ?? 'Change one of the two.',
-    });
-  }
+      : (act.from ?? real.at(act.entityId)))
+      if (stage === null || real.at(act.entityId).has(stage)) look(act, stage);
+  const time = inTime({
+    ...{ real, ground, world, whole, elsewhere, broken, story },
+    asked: rows(design, 'entities')
+      .filter(active)
+      .map(({ entityId }) => String(entityId)),
+  });
+  for (const one of time.findings)
+    if (
+      one.answer === 'doesNotHold' ||
+      !findings.some(
+        ({ answer, subject }) => answer === 'notKnown' && subject === one.subject,
+      )
+    )
+      add(one);
+  for (const { subject, story, cure } of time.hints) hint(subject, story, cure);
+  for (const act of time.follows) follow(act);
+  for (const [reason, many] of time.because)
+    because.set(reason, (because.get(reason) ?? 0) + many);
 
   if (absent.size)
     hint(
@@ -3906,7 +3188,7 @@ function walked(
       `In ${company?.name ?? 'one company'} nobody holds the rights for ${[...absent].map((one) => `“${one}”`).join(', ')}. In another company somebody does.`,
       'Give somebody there a role with these rights, if that work is done there too.',
     );
-  for (const act of [...free.unsure.values(), ...real.unsure.values()])
+  for (const act of real.unsure.values())
     add({
       answer: 'notKnown',
       question: 'open',
@@ -3926,7 +3208,7 @@ function walked(
       });
     for (const { stateId, label, end } of states) {
       asked += 1;
-      const reached = real.at(entityId).has(stateId);
+      const reached = stood(entityId, stateId) >= 0;
       // An engine's stage that no part of this design uses.
       if (
         !reached &&
@@ -3934,7 +3216,7 @@ function walked(
       )
         continue;
       const structurally =
-        free.at(entityId).has(stateId) ||
+        real.at(entityId).has(stateId) ||
         [...whole.acts.values()].some((act) =>
           act.also?.some((s) => whole.acts.get(s.actId)?.to === stateId),
         );
@@ -3952,7 +3234,7 @@ function walked(
       )
         fault(
           stateId,
-          `${real.story(entityId, stateId)} “${label}” is no end, and no action leads on from it.`,
+          `${story(entityId, stateId)} “${label}” is no end, and no action leads on from it.`,
           `Add an action that leads on from “${label}”, or say that the work ends there.`,
         );
     }
@@ -3996,6 +3278,7 @@ function walked(
       cure: 'Let the block state it.',
     });
   const bad = findings.some(({ answer }) => answer === 'doesNotHold');
+  const types = verdictsOf(design, whole, findings, new Set(follows.keys()));
   return {
     verdict: bad ? 'doesNotHold' : findings.length ? 'notKnown' : 'holds',
     findings,
@@ -4006,26 +3289,241 @@ function walked(
     takes,
     hints: [...hints.values()],
     because,
-    types: verdictsOf(design, whole, findings, new Set(follows.keys())),
-    can: [...real.possible].map(([actId, stages]) => {
-      const act = whole.acts.get(actId)!;
-      return {
-        act,
-        stages: [...stages],
-        by: (rights.whoDoes(act) ?? []).map(({ name }) => name),
-        with: new Map(
-          real.together(act).length
-            ? [...stages].flatMap((stage) => {
-                const said = real.ask(act, stage, real.together(act));
-                return said.can !== 'tooMany' && said.example
-                  ? [[stage, said.example] as const]
-                  : [];
-              })
-            : [],
-        ),
-      };
+    types,
+    ways: new Map(
+      [...types].flatMap(([id, said]) =>
+        said === 'holds' ? [[id, world(id).ways()] as const] : [],
+      ),
+    ),
+    can: [...whole.acts.values()].flatMap((act): PossibleAct[] => {
+      if (!all.includes(act.entityId)) return [];
+      const own = world(act.entityId);
+      const stages = act.unasked
+        ? own.stagesReached().filter((one) => !ground.shut(act, one))
+        : [...(own.done.get(act.actId)?.keys() ?? [])];
+      if (!stages.length) return [];
+      const asks = real.together(act);
+      return [
+        {
+          ...{ act, stages },
+          by: (rights.whoDoes(act) ?? []).map(({ name }) => name),
+          with: new Map(
+            asks.length
+              ? stages.flatMap((stage) => {
+                  const said = real.ask(act, stage, asks);
+                  return said.can !== 'tooMany' && said.example
+                    ? [[stage, said.example] as const]
+                    : [];
+                })
+              : [],
+          ),
+        },
+      ];
     }),
   };
+}
+
+/** A way in words: who makes and presses what. */
+function toldWay(
+  real: Walk,
+  entityId: string,
+  stage: string | null,
+  way: readonly WayStep[],
+): string {
+  const name = real.name(entityId);
+  if (stage === null) return `Somebody wants to make a ${name}.`;
+  const said = way.map(({ act, record, entityId: of, values }) => {
+    const on = of === entityId ? '' : ` on ${record}`;
+    return act.makes
+      ? `makes a ${record}`
+      : act.to === undefined && Object.keys(values).length
+        ? `changes ${Object.keys(values).map((id) => `“${real.name(id)}”`).join(' and ')}${on}`
+        : `presses “${act.label}”${on}`;
+  });
+  const where = stage === ONLY ? '' : ` It is ${real.name(stage)} now.`;
+  return `${said.length ? `Somebody ${said.join(', ')}` : `There is a ${name}`}.${where}`;
+}
+
+/**
+ * What the walks say: an act that no way reaches, a state with no way on, and
+ * what is found only over something that is not followed. What waits for a fault
+ * that is told elsewhere is a consequence of it (`follows`).
+ */
+function inTime({
+  real,
+  ground,
+  world,
+  whole,
+  elsewhere,
+  broken,
+  story,
+  asked,
+}: {
+  readonly real: Walk;
+  readonly ground: Ground;
+  readonly world: (entityId: string) => World;
+  readonly whole: Whole;
+  readonly elsewhere: ReadonlySet<string>;
+  readonly broken: ReadonlySet<string>;
+  readonly story: (entityId: string, stage: string | null, at?: number) => string;
+  readonly asked: readonly string[];
+}) {
+  const findings: Finding[] = [];
+  const hints: Hint[] = [];
+  const follows: Act[] = [];
+  const because = new Map<Reason, number>();
+  const count = (one: Reason, many = 1) =>
+    because.set(one, (because.get(one) ?? 0) + many);
+  const never: { act: Act; at: number; block: Block; types: ReadonlySet<string> }[] = [];
+  const says = ({ need, why }: Block) =>
+    [need?.says, why.replace(/\.$/u, '')].filter(Boolean).join('. ');
+  const shutAt = (act: Act) =>
+    (act.makes ? [null] : (act.from ?? [...real.at(act.entityId)])).every(
+      (stage) => ground.shut(act, stage),
+    );
+  for (const entityId of asked) {
+    const own = world(entityId);
+    const acts = (whole.of.get(entityId) ?? []).filter(
+      (act) => !act.unasked && act.by.kind === 'person',
+    );
+    if (own.cut)
+      findings.push({
+        ...{ answer: 'notKnown', question: 'open', block: 'the check' },
+        ...{ subject: entityId, entityId },
+        story: `${real.name(entityId)}, with what it waits for, can stand in more ways than are followed (${String(MAX_WALK_STATES)}).`,
+        cure: 'Let fewer records wait for each other.',
+      });
+    const blocked = new Set<Act>();
+    for (const act of acts) {
+      const by = own.done.get(act.actId);
+      if (by) {
+        const all = [...by.values()];
+        if (all.some(({ sure }) => sure)) count('act');
+        else
+          findings.push({
+            ...{ answer: 'notKnown', question: 'open', block: act.block },
+            subject: act.actId,
+            of: 'what stands before it',
+            story: `“${act.label}”: ${own.whyNot(all[0]!.at) || (all[0]!.why ?? '')}`,
+            cure: 'Let what is not followed state itself.',
+          });
+        continue;
+      }
+      blocked.add(act);
+      if (shutAt(act) || own.cut || elsewhere.has(act.actId)) continue;
+      const found = own.stopped(act);
+      if (!found) {
+        follows.push(act);
+        continue;
+      }
+      const { block, at } = found;
+      const { where } = block.need ?? {};
+      const link = where && where.at !== 'own' ? ground.link(where.relationId.split(' ')[0]!) : undefined;
+      never.push({
+        ...{ act, at, block },
+        types: new Set([
+          ...block.waitsFor.map((n) => own.slots[n]!.entityId),
+          ...(link ? [where!.at === 'here' ? link.from : link.to] : []),
+          ...(block.need?.want.kind === 'holds'
+            ? ground
+                .operands(block.need as Rule)
+                .flatMap(({ kind, relationIds }) =>
+                  kind === 'path'
+                    ? [ground.link((relationIds as string[])[0]!)?.to ?? '']
+                    : [],
+                )
+            : []),
+        ]),
+      });
+    }
+    if (own.cut) continue;
+    // From every state that was reached something leads on to an end.
+    const stuck = own.stuck();
+    const archive = (whole.of.get(entityId) ?? []).find((one) => one.unasked && !one.after);
+    const freed = own.archived(stuck.never, archive);
+    const stages = new Map<string, { at: number; hard: boolean }>();
+    for (const at of stuck.never) {
+      const stage = own.stageAt(at)!;
+      const hard = !freed.has(at) || real.keeps(entityId, stage, own);
+      const known = stages.get(stage);
+      if (!known || (hard && !known.hard)) stages.set(stage, { at, hard });
+    }
+    if (!stuck.never.length && !stuck.unsure.length)
+      count('wayOut', own.stagesReached().length);
+    for (const [stage, { at, hard }] of stages) {
+      const [first] = acts
+        .filter((act) => act.to !== undefined && act.from?.includes(stage) && !blocked.has(act))
+        .sort((a, b) => Number(a.cancels ?? false) - Number(b.cancels ?? false))
+        .flatMap((act) => {
+          const block = own.stops(at, act);
+          return block && (block.need || block.why) ? [{ act, block }] : [];
+        });
+      // Nothing there can ever be done, and that is told already.
+      if (!first) continue;
+      const { act, block } = first;
+      const words = own.words(at, [...block.waitsFor, 0]);
+      const never = `${says(block)}. ${words ? `When ${words}, that` : 'That'} never comes any more`;
+      const cure = `Let that be changed while it is “${real.name(stage)}”, or add a way to call it off.`;
+      if (!hard)
+        hints.push({
+          subject: act.actId,
+          story: `“${act.label}”: ${never}, and only Archive is left.`,
+          cure,
+        });
+      else
+        findings.push({
+          ...{ answer: 'doesNotHold', question: 'when' },
+          ...{ block: block.need?.block ?? act.block, subject: act.actId },
+          of: valueOf(block.need?.want ?? { kind: 'some' }) || stage,
+          story: `${story(entityId, stage, at)} “${act.label}”: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.`,
+          cure,
+          way: own.way(at),
+        });
+    }
+    if (stuck.unsure.length && !stages.size)
+      findings.push({
+        ...{ answer: 'notKnown', question: 'open', block: 'the check' },
+        ...{ subject: entityId, entityId },
+        story: `Whether every ${real.name(entityId)} gets on from “${real.name(own.stageAt(stuck.unsure[0]!) ?? '')}” is not known. ${own.whyNot(stuck.unsure[0]!)}`,
+        cure: 'Let what is not followed state itself.',
+      });
+  }
+  /** Which of those that never happen wait for each other. */
+  for (const one of never) {
+    const reach = new Set([one]);
+    let fault = false;
+    let ring: (typeof never)[number] | undefined;
+    for (const at of reach) {
+      fault ||= [...at.types].some((id) => id !== at.act.entityId && broken.has(id));
+      for (const other of never)
+        if (at.types.has(other.act.entityId)) {
+          if (other === one) ring ??= at;
+          reach.add(other);
+        }
+    }
+    if (!ring && (fault || reach.size > 1)) {
+      follows.push(one.act);
+      continue;
+    }
+    const { act, at, block } = one;
+    const own = world(act.entityId);
+    const words = own.words(at, [...block.waitsFor, 0]);
+    findings.push({
+      ...{ answer: 'doesNotHold', question: ring ? 'order' : 'when' },
+      ...{ block: block.need?.block ?? act.block, subject: act.actId },
+      ...(block.need && valueOf(block.need.want) ? { of: valueOf(block.need.want) } : {}),
+      story: `${story(act.entityId, own.stageAt(at), at)} “${act.label}”: ${says(block)}. ${words ? `There ${words}. ` : ''}${
+        ring
+          ? ring === one
+            ? 'It waits for itself.'
+            : `That waits in its turn: “${ring.act.label}” on ${real.name(ring.act.entityId)}: ${says(ring.block)}.`
+          : 'On no way it can ever be done.'
+      }`,
+      cure: block.need?.cure ?? 'Let it begin where the other record stands by then, or take the step off.',
+      way: own.way(at),
+    });
+  }
+  return { findings, hints, follows, because };
 }
 
 /** What an act waits for in a set-up that is right. */
