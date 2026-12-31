@@ -451,9 +451,10 @@ test(
                 await client.query('ROLLBACK');
                 client.release();
               }
-              // A grant of another use than the one that this transaction took posts nothing.
+              // A grant of another use than the one that this transaction took posts nothing:
+              // past the guard by which no grant is ever changed, the commit still asks it.
               await pool.query(`
-                CREATE FUNCTION public.another_use() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                CREATE FUNCTION public.another_use() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET session_replication_role='replica' AS $$ BEGIN
                   UPDATE platform.inventory_document_grants SET standing_ask=gen_random_uuid() WHERE grant_id=NEW.grant_id; RETURN NULL; END $$;
                 CREATE TRIGGER zz_another_use AFTER INSERT ON platform.inventory_document_grants FOR EACH ROW EXECUTE FUNCTION public.another_use();`);
               const end = await y.answer(lease);
