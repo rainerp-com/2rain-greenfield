@@ -7,7 +7,7 @@
       "claim": "At commit each side is compared with its own number, also where the row says none. The mutant skips an empty one, as 0384 did.",
       "file": "db/migrations/0498_two_numbers_a_move.sql",
       "original": "ELSE l->>'number' END IS NOT DISTINCT FROM r.number))",
-      "replacement": "ELSE l->>'number' END IS NOT DISTINCT FROM coalesce(CASE WHEN l->>'number' IS NOT NULL THEN r.number END,l->>'number')))",
+      "replacement": "ELSE l->>'number' END IS NOT DISTINCT FROM CASE WHEN l->>'number' IS NOT NULL OR l ? 'arrives' THEN r.number END))",
       "test": {
         "files": ["test/postgres/company-moves-two-numbers.test.ts"]
       },
@@ -101,6 +101,11 @@
           "file": "test/postgres/company-moves-two-numbers.test.ts",
           "name": "both taken back: each side its own number, to the cent",
           "expected": "preview"
+        },
+        {
+          "file": "test/postgres/company-moves-two-numbers.test.ts",
+          "name": "the other company began since: send it back as a new move",
+          "expected": "did not match the regular expression"
         }
       ]
     }

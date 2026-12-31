@@ -27,7 +27,7 @@ type Answers = (
 ) => Promise<pg.QueryResult> | null;
 let answers: Answers | null = null;
 // Here and not later: a connection keeps the `query` it was opened with.
-// eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own connection below.
+
 const { query } = pg.Client.prototype;
 mock.method(pg.Client.prototype, 'query', function (
   this: pg.Client,
@@ -115,7 +115,7 @@ export function followedApart(storage: StorageTargetPayloadV1) {
       return found;
     })();
   };
-  // eslint-disable-next-line @typescript-eslint/unbound-method -- as above.
+
   const { postCompanyMoveHalf } = PostgresInventoryPostingService.prototype;
   const halves = mock.method(
     PostgresInventoryPostingService.prototype,
