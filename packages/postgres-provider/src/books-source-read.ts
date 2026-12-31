@@ -52,7 +52,7 @@ const daysOf = async (at: EngineReadAt) =>
   ).rows[0];
 
 /** The type of the paper an entry came from, and its customer or supplier. */
-function partyJoins(at: EngineReadAt) {
+export function partyJoins(at: EngineReadAt) {
   const links = new Map(
     parsePinnedOperationCatalog(at.view.projections.operation.payload).flatMap(
       (op) => {
@@ -118,7 +118,11 @@ const paperNames = (at: EngineReadAt) =>
     ),
   ].map((typeId) => ({ typeId }));
 /** What the paper of a row is called, or what settled it. */
-function paperJoins(at: EngineReadAt, side: 'from' | 'by', alias: string) {
+export function paperJoins(
+  at: EngineReadAt,
+  side: 'from' | 'by',
+  alias: string,
+) {
   const joins: string[] = [];
   const cases: string[] = [];
   const values: string[] = [];
@@ -172,6 +176,22 @@ const marksOf = (at: EngineReadAt) =>
       };
     }
   ).ledgerDimensions?.kinds ?? [];
+
+/** The joins of a name and its text, with their values bound where they go. */
+export function nameColumn(
+  bind: (value: unknown) => string,
+  { joins, cases, values }: ReturnType<typeof jobJoins>,
+): { readonly joins: readonly string[]; readonly sql: string } {
+  const places = values.map((value) => bind(value));
+  const placed = (text: string) =>
+    text.replace(/\$OWN(\d+)\$/gu, (_, n: string) => places[Number(n) - 1]!);
+  return {
+    joins: joins.map(placed),
+    // Who is told this column may read every type that has one, so a
+    // hidden type that is left has none.
+    sql: cases.length ? placed(`CASE ${cases.join(' ')} END`) : 'NULL::text',
+  };
+}
 
 /** The types whose documents are journals a person wrote. */
 const journalTypes = (at: EngineReadAt): readonly string[] =>
@@ -237,24 +257,10 @@ registerEngineSourceReader({
     const named = (
       columnId: string,
       found: () => ReturnType<typeof jobJoins>,
-    ) => {
-      if (!wanted(columnId)) return { joins: [], sql: 'NULL::text' };
-      const { joins, cases, values: own } = found();
-      const places = own.map((value) => bind(value));
-      const placed = (text: string) =>
-        text.replace(
-          /\$OWN(\d+)\$/gu,
-          (_, n: string) => places[Number(n) - 1]!,
-        );
-      return {
-        joins: joins.map(placed),
-        // Who is told this column may read every type that has one, so a
-        // hidden type that is left has none.
-        sql: cases.length
-          ? placed(`CASE ${cases.join(' ')} END`)
-          : 'NULL::text',
-      };
-    };
+    ) =>
+      wanted(columnId)
+        ? nameColumn(bind, found())
+        : { joins: [], sql: 'NULL::text' };
     const party = named(C.party, () => partyJoins(at));
     const job =
       sourceId === BOOKS_WHY_PAID_SOURCE

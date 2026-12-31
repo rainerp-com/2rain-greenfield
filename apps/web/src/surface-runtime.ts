@@ -3987,7 +3987,11 @@ async function renderSurfaceRuntimeWithDataInContext(
     await reads?.finishReads();
     const overSource = sourceChoicesOf(registered) !== null;
     const source = overSource
-      ? await gateways.queryGateway.sourceReport(view, registered)
+      ? await gateways.queryGateway.sourceReport(
+          view,
+          registered,
+          url.searchParams.get('line') ?? undefined,
+        )
       : null;
     const request = reportRequest(registered, url, reportCompany, source);
     // EXCEL-OUT-1: a file is read by a person: it names the company.

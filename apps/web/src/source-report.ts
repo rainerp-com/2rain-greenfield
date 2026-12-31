@@ -20,7 +20,11 @@ import type {
   ReportRequest,
   ReportResult,
 } from '../../../packages/runtime/src/declared-report.js';
-import type { SourceReport } from '../../../packages/canonical-model/src/source-report-body.js';
+import {
+  opensLines,
+  REST_LINE,
+  type SourceReport,
+} from '../../../packages/canonical-model/src/source-report-body.js';
 import {
   periodWords,
   daysAskedBy,
@@ -81,6 +85,7 @@ export function sourceReportParameters(
     ...(asksTime(engine) ? ['from', 'through'] : []),
     ...(daysAskedBy(engine.choices) === null ? [] : ['days']),
     ...besideParameters(engine),
+    ...(engine.behind ? ['line'] : []),
   ];
   const { rows } = engine.choices;
   const many = [
@@ -129,12 +134,16 @@ function figure(one: SourceCell, withUnit: boolean): string {
   return `${said.join('<br>')}${unknown}`;
 }
 
+/** The address of the rows behind a line; null where a line opens none. */
+type LineHref = (lineId: string) => string | null;
+
 function partHtml(
   engine: SourceReport,
   page: SourceReportPage,
   part: SourceReportPart,
   name: string,
   hrefOf: RecordHref,
+  lineHref: LineHref,
 ): string {
   const { choices, source } = engine;
   const nameHtml = (said: string, record: SourceRecord | null | undefined) => {
@@ -155,6 +164,13 @@ function partHtml(
       ),
     ),
   ];
+  const rowName = (row: SourceReportRow, said: string, i: number) => {
+    const line = row.kind === 'rest' ? REST_LINE : row.lineId;
+    const href = line !== undefined && lineHref(line);
+    return href
+      ? `<a href="${h(href)}">${h(said)}</a>`
+      : nameHtml(said, row.opens?.[i]);
+  };
   const strong = (row: SourceReportRow, html: string) =>
     row.kind === 'sum' || row.kind === 'total'
       ? `<strong>${html}</strong>`
@@ -166,13 +182,14 @@ function partHtml(
           columns[i] ?? '',
           strong(
             row,
-            nameHtml(
+            rowName(
+              row,
               row.kind === 'total'
                 ? i
                   ? ''
                   : (choices.total ?? '')
                 : (key ?? 'Not given'),
-              row.opens?.[i],
+              i,
             ),
           ),
         ),
@@ -319,6 +336,25 @@ export function sourceReportHtml(
   const kept = new URLSearchParams(url.search);
   for (const name of ['export', 'result', 'after']) kept.delete(name);
   for (const name of BESIDE_OPENS) kept.delete(name);
+  const { behind } = engine;
+  const lineHref: LineHref = (line) => {
+    if (behind || !opensLines(engine.choices)) return null;
+    const to = new URLSearchParams(kept);
+    // The rows of the very days that are shown.
+    const time = page?.times[0];
+    if (time) {
+      to.set('from', time.from);
+      to.set('through', time.through);
+    }
+    to.set('line', line);
+    return `/?${to.toString()}`;
+  };
+  const whole = new URLSearchParams(kept);
+  whole.delete('line');
+  const name = behind ? `${report.label}: ${behind.label}` : report.label;
+  const back = behind
+    ? `<p><a href="/?${h(whole.toString())}">${h(`Back to ${report.label}`)}</a>${behind.turned ? ' On the report this line is shown with the other sign.' : ''}</p>`
+    : '';
   const asks = [
     ...['from', 'through', 'days', 'also', 'only0', 'only1', 'only2'],
     ...BESIDE_ASKS,
@@ -417,7 +453,7 @@ export function sourceReportHtml(
         part.rows.every((row) => row.kind === 'total'),
       );
   return panel(
-    `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
+    `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${name}, ${company}` : name)}</h2>${back}<p>${h(
       `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. Made ${page.made}. ${saidWith(page).join(' ')}`,
     )}</p>${
       empty
@@ -425,7 +461,9 @@ export function sourceReportHtml(
         : beside
           ? besideHtml(engine, beside, report.label, kept, hrefOf, chartHtml)
           : page.parts
-              .map((part) => partHtml(engine, page, part, report.label, hrefOf))
+              .map((part) =>
+                partHtml(engine, page, part, name, hrefOf, lineHref),
+              )
               .join('')
     }<details><summary>How it is made</summary><ul>${sourceReportWords(
       engine.source,

@@ -98,11 +98,16 @@ export const sourceChoicesOf = (
 /** The days a report asks for beside its own choice, or null. */
 export const daysAskedBy = (choices: SourceReportChoices): number | null =>
   daysOf(choices.keep);
+/** TAX-BOXES-1: the named line whose rows are asked for. */
+export const askedLine = (
+  parameters: Readonly<Record<string, unknown>> | undefined,
+): string | undefined =>
+  typeof parameters?.line === 'string' ? parameters.line : undefined;
 /** Answers one reader may choose at a time. */
 const MOST_CHOSEN = 60;
 /** What the reader asked, checked; null when it is no days or no number. */
 export function sourceReportAsk(
-  { choices, source, theirs }: SourceReport,
+  { choices, source, theirs, behind }: SourceReport,
   parameters: Readonly<Record<string, unknown>>,
 ): {
   readonly from?: string;
@@ -146,6 +151,7 @@ export function sourceReportAsk(
     ...(own === null ? [] : ['days']),
     ...(choices.beside ? ['open', 'openFrom'] : []),
     ...(choices.beside?.differs ? ['more'] : []),
+    ...(behind ? ['line'] : []),
   ]);
   const listed = new Set([
     ...ask.map((_, i) => `only${String(i)}`),

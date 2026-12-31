@@ -92,6 +92,8 @@ const ANSWERS: Readonly<Record<string, string>> = {
   'currency.monthEndBack': 'by its lines',
   'settlement.exchange': 'by its lines',
   'settlement.exchangeBack': 'by its lines',
+  // TAX-BOXES-1: only accounts of tax and what is owed: no income, no cost.
+  'tax.returnFiled': 'by its lines',
 };
 const KINDS = [
   'manual',

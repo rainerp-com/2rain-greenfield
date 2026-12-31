@@ -29,7 +29,7 @@ import {
   type CurrencyWorth,
 } from '../../canonical-model/src/currency-words.js';
 import { booksRefused } from './books-refused.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import {
   journalRecordOf,
   ownMoneyJournal,

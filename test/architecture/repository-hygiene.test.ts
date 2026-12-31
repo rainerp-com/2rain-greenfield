@@ -695,6 +695,7 @@ const suiteDefinitions = [
       'test/unit/task-journal-refused-missing.test.ts',
       'test/unit/task-refusal-certainty.test.ts',
       'test/unit/task-sections.test.ts',
+      'test/unit/tax-boxes.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/tax-in-cost.test.ts',
       'test/unit/tax-proofs.test.ts',

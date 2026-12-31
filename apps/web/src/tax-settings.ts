@@ -82,6 +82,8 @@ export interface TaxTaxRow {
   readonly place: string;
   readonly rate: string;
   readonly back: string;
+  /** TAX-BOXES-1: `yes` where the company owes this tax itself on what it buys. */
+  readonly owed: string;
 }
 
 export interface TaxReviewShown {
@@ -206,8 +208,15 @@ export const taxName = (settings: TaxSettings, id: string) => {
   const tax = settings.taxes.find((one) => one.componentId === id);
   return tax ? `${tax.label} (${placeName(settings, tax.placeId)})` : id;
 };
-const rateWords = (rate: string, back: string) =>
-  `${percent(rate)}, ${Number(back) === 0 ? 'nothing' : Number(back) === 100 ? 'all of it' : `${percent(back)} of it`} claimed back on your bills`;
+const rateWords = ({
+  ratePercent: rate,
+  recoverablePercent: back,
+  ownedByUs,
+}: Pick<
+  TaxVersion['components'][number],
+  'ratePercent' | 'recoverablePercent' | 'ownedByUs'
+>) =>
+  `${percent(rate)}, ${ownedByUs ? 'owed by the company itself on what it buys, ' : ''}${Number(back) === 0 ? 'nothing' : Number(back) === 100 ? 'all of it' : `${percent(back)} of it`} claimed back on your bills`;
 /** The taxes of a version by name: the stored order is that of their IDs. */
 export const taxesByName = <T extends { readonly componentId: string }>(
   settings: TaxSettings,
@@ -223,8 +232,7 @@ export const versionWords = (settings: TaxSettings, version: TaxVersion) =>
     ? 'no tax'
     : taxesByName(settings, version.components)
         .map(
-          (part) =>
-            `${taxName(settings, part.componentId)} ${rateWords(part.ratePercent, part.recoverablePercent)}`,
+          (part) => `${taxName(settings, part.componentId)} ${rateWords(part)}`,
         )
         .join('; ');
 
@@ -418,6 +426,7 @@ export function taxRows(values: Values): TaxTaxRow[] {
       place: one('place'),
       rate: one('rate'),
       back: one('back'),
+      owed: one('owed'),
     });
   }
   return rows;
@@ -428,6 +437,7 @@ const EMPTY_ROW: TaxTaxRow = {
   place: '',
   rate: '',
   back: '',
+  owed: '',
 };
 const padded = (rows: readonly TaxTaxRow[], spare: number) =>
   [...rows, ...Array.from({ length: spare }, () => EMPTY_ROW)].slice(
@@ -457,7 +467,7 @@ function typedTaxes(settings: TaxSettings, values: Values) {
       'Enter at least one tax with its rate, or tick “no tax” for a code that is for what is not taxed.',
     );
   const seen = new Set<string>();
-  return rows.map(({ at, tax, name, place, rate, back }) => {
+  return rows.map(({ at, tax, name, place, rate, back, owed }) => {
     const row = `Tax ${String(at)}`;
     const known = settings.taxes.find((one) => one.componentId === tax);
     if (tax !== '' && !known)
@@ -498,6 +508,7 @@ function typedTaxes(settings: TaxSettings, values: Values) {
         back,
         `${row}: enter how much of this tax you claim back on your own bills, in percent, from 0 to 100, with a point and 6 decimals at most. Enter 0 for nothing and 100 for all of it.`,
       ),
+      ...(owed === 'yes' && { ownedByUs: true as const }),
     };
   });
 }
@@ -677,6 +688,7 @@ interface PutCode {
       readonly label: string;
       readonly ratePercent: string;
       readonly recoverablePercent: string;
+      readonly ownedByUs?: true;
     }[];
   };
 }
@@ -747,10 +759,8 @@ export function reviewShown(
           will
             ? `${will.label} (${placeName(settings, will.jurisdictionId)})`
             : taxName(settings, id),
-          was ? rateWords(was.ratePercent, was.recoverablePercent) : NOTHING,
-          will
-            ? rateWords(will.ratePercent, will.recoverablePercent)
-            : 'not in the code any more',
+          was ? rateWords(was) : NOTHING,
+          will ? rateWords(will) : 'not in the code any more',
         ]);
       }
       if (version.components.length === 0)
@@ -767,6 +777,11 @@ export function reviewShown(
         rows,
         notes: [
           `These rates count on every day from ${from} until newer ones are entered.`,
+          ...(version.components.some(({ ownedByUs }) => ownedByUs)
+            ? [
+                'A tax the company owes itself is on no supplier’s bill: a bill with this code is paid without it, and its entry books the tax as owed and, beside it, the share you claim back. The rest is part of the cost. No invoice of yours can carry this code. Whether it is owed, and how much may be claimed, is for your accountant to say.',
+              ]
+            : []),
           ...(stays
             ? [
                 `The rates of ${before.effectiveFrom} still count up to and including ${dayAfter(from, -1)}.`,
@@ -1274,6 +1289,7 @@ function opened(
             tax: part.componentId,
             rate: percent(part.ratePercent).slice(0, -2),
             back: percent(part.recoverablePercent).slice(0, -2),
+            owed: part.ownedByUs ? 'yes' : '',
           })),
           1,
         ),

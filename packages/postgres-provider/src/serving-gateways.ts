@@ -186,6 +186,7 @@ import { oldBooksEngine } from './old-books-step.js';
 import { openingBalancesEngine } from './opening-balances-step.js';
 import { putAccountEngine } from './account-put-step.js';
 import { createReadySetGateway } from './ready-set-run.js';
+import { taxReturnEngines } from './tax-return-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -1506,6 +1507,7 @@ export function composeServingGateways(
     }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     wearEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...taxReturnEngines({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({

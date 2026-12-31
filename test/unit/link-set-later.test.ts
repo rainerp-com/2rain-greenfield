@@ -336,6 +336,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // lines; it posts nothing. What comes in is bound to the plan that was read,
     // which the ledger works out again under the lock of the account.
     'packages/postgres-provider/src/statement-steps.ts',
+    // TAX-BOXES-1: the one yes to a tax return, filed or taken back, over the
+    // digest of the boxes and rows that were read; the database works them out
+    // again under its lock and compares before anything is written.
+    'packages/postgres-provider/src/tax-return-step.ts',
     'packages/postgres-provider/src/tick-run.ts',
     // WEAR-1: how one asset wears, or what is new on an account: for the months
     // the register worked out and the person read, at their own yes.

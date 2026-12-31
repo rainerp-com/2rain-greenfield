@@ -60,6 +60,7 @@ import {
 } from './expected-design.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
+import { TAX_RETURNS_SOURCE, taxedDesign } from './tax-sources.js';
 import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
 import {
@@ -147,6 +148,8 @@ export type StepEngineKind =
   | 'rowsKeyGone'
   | 'answerRow'
   | 'writeOff'
+  | 'fileTaxReturn'
+  | 'undoTaxReturn'
   | 'sayYes'
   | 'sayNo'
   | 'stopRun'
@@ -1279,6 +1282,9 @@ const NO_MONEY_HERE =
   'You cannot book this here. You need the right to write and post journals in that company. Nothing was booked.';
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
+/** One sentence for a missing right, another company and no such return. */
+const NO_TAX_HERE =
+  'You cannot file here. You need the right to read the posted books and the right to post journals in that company. Nothing was changed.';
 /** What writes a journal, marks it ready and posts it, where a design has all of
  * it: the operations an act that posts one rests on. */
 function writesJournal(index: DesignIndex): readonly string[] | null {
@@ -1331,6 +1337,13 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
       lifecycle !== 'retired' &&
       (documentPosting as Row | undefined)?.engine === JOURNAL_ENGINE,
   );
+
+/** TAX-BOXES-1: a design with tax and a journal of its own: a return is filed by
+ * the journal's Post, so its right is asked. */
+const filesReturns = (index: DesignIndex): readonly string[] | null => {
+  const [post] = postsJournal(index);
+  return post && taxedDesign(index.part) ? [String(post.operationId)] : null;
+};
 
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
@@ -4659,6 +4672,191 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           'The change is compared. How far it is may have moved on since it was read.',
       },
       keys: 'form',
+    },
+  }),
+  // TAX-BOXES-1: a report whose named lines are the boxes of a form, kept as it
+  // stands, with one entry for what is owed; and the way back.
+  fileTaxReturn: engine('fileTaxReturn', ['record', 'figures'], {
+    notAStep: 'a person reads every box, the days and what is booked',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: 'page',
+      label: 'File a tax return',
+      does: 'It keeps the boxes of a tax form for a period as they stand, books what is owed as one entry, and no other return can hold these days. It sends nothing to the tax office.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'form',
+          label: 'Form',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'box',
+          label: 'The box that says what is owed',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          after: 'form',
+        },
+        {
+          id: 'office',
+          label: 'Tax office',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+          after: 'company',
+        },
+        {
+          id: 'from',
+          label: 'First day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'through',
+          label: 'Last day',
+          type: 'day',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'account',
+          label: 'Account for what is owed',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+          after: 'company',
+        },
+        {
+          id: 'day',
+          label: 'Day of the entry',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        // Asked only where the tax of the office stands in more than one.
+        {
+          id: 'currency',
+          label: 'Currency of the return',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+          after: 'office',
+        },
+      ],
+      // From any page: the company is always chosen.
+      anywhere: true,
+      offered: {
+        byDesign: (index) => {
+          const operationIds = filesReturns(index);
+          return operationIds
+            ? [
+                { sourceId: TAX_RETURNS_SOURCE, operationIds },
+                ...index
+                  .part('entities')
+                  .filter(({ lifecycle }) => lifecycle !== 'retired')
+                  .map(({ entityId }) => ({
+                    entityId: String(entityId),
+                    operationIds,
+                  })),
+              ]
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: [
+        'every box of the form for these days, and the tax accounts of that tax office',
+        'the papers that come late: their day is in a return that was filed',
+        'which entry is booked',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_TAX_HERE,
+        notFound: NO_TAX_HERE,
+        changed:
+          'Something changed in the books since you read this. Read it again. Nothing was filed.',
+        noForm:
+          'There is no tax form here yet. Save a report over “Tax in the books” whose named lines are the boxes, then file it here. Nothing was filed.',
+        form: 'This form cannot be read now. Open the report itself and see what it says. Nothing was filed.',
+        office: 'Choose a tax office from the list. Nothing was filed.',
+        days: 'Give a first and a last day, the first not after the last and not before the books start. Nothing was filed.',
+        notOver:
+          'A return is filed when its last day is over. Nothing was filed.',
+        notNext:
+          'A return starts on the day after the last one that was filed. Nothing was filed.',
+        day: 'The entry stands on the last day of the return or later, up to today. Nothing was filed.',
+        closed: 'The books are closed for that day. Nothing was filed.',
+        account:
+          'Choose an account in use of the kind “Other current debts” or “Other current assets” that is no account of a tax. Nothing was filed.',
+        currency:
+          'Choose one of the currencies the tax of this office stands in; a return follows the currency of the last one that booked something. Nothing was filed.',
+        currencies:
+          'These days hold tax in another currency than the return. Take it back first, by a void or by turning the entry back. Nothing was filed.',
+        notTied:
+          'The tax of a paper is not what the books hold for it. Put it right first. Nothing was filed.',
+        box: 'That box is not what the tax accounts say, so nothing was filed.',
+        refused: 'The books refused it. Nothing was filed.',
+      },
+      again:
+        'The same form sent twice files once. A new form finds these days filed.',
+      undo: { entry: 'undoTaxReturn' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  undoTaxReturn: engine('undoTaxReturn', ['record', 'figures'], {
+    notAStep: 'a person reads which return it is',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: TAX_RETURNS_SOURCE },
+      label: 'Take the return back',
+      does: 'It turns the entry of the last return of a tax office back, and what it held counts for the next one again. The return stays on the list as taken back.',
+      asks: [
+        {
+          id: 'day',
+          label: 'Day the entry is turned back',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: {
+        byDesign: (index) => {
+          const operationIds = filesReturns(index);
+          return operationIds
+            ? [{ sourceId: TAX_RETURNS_SOURCE, operationIds }]
+            : [];
+        },
+      },
+      reads: ['the return and its entry', 'whether a later one was filed'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_TAX_HERE,
+        notFound: NO_TAX_HERE,
+        changed:
+          'Something changed since you read this. Read it again. Nothing was taken back.',
+        later:
+          'A later return of this tax office was filed. Take that one back first. Nothing was taken back.',
+        undone: 'This return was taken back already.',
+        day: 'Name a day from the day of its entry up to today. Nothing was taken back.',
+        closed: 'The books are closed for that day. Nothing was taken back.',
+        refused: 'The books refused it. Nothing was taken back.',
+      },
+      again: 'A second press finds it taken back.',
+      undo: 'File it again.',
+      compared: 'underLocks',
+      keys: 'derived',
     },
   }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.

@@ -60,6 +60,7 @@ import {
 import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
 import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
 import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
+import { TAX_RETURNS_SOURCE } from '../../packages/canonical-model/src/tax-sources.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
@@ -105,6 +106,7 @@ import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import { supplierTaxApplication } from '../helpers/supplier-tax-design.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
 
@@ -425,6 +427,18 @@ DESIGNS.push(
       OUTSIDE_FEEDS_SOURCE,
       OUTSIDE_ROWS_SOURCE,
     ].map((source) => readyList(source)(kilns as never)),
+  ),
+);
+// TAX-BOXES-1: books with tax, and the list of the returns that were filed.
+const taxed = supplierTaxApplication().authored;
+DESIGNS.push(
+  applied(
+    taxed,
+    ...customizationTargets(taxed as never)
+      .lists.find(({ surfaceId }) => surfaceId === TAX_RETURNS_SOURCE)!
+      .ofSource!.ready![0]!.patches.filter(
+        (one) => (one as Row).kind === 'saveListView',
+      ),
   ),
 );
 

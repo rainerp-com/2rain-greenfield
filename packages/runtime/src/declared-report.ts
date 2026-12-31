@@ -2,7 +2,8 @@ export {
   openedSourceReport,
   type SourceReport,
 } from '../../canonical-model/src/source-report-body.js';
-export { sourceChoicesOf } from './source-report.js';
+export { askedLine, sourceChoicesOf } from './source-report.js';
+import type { Condition } from '../../canonical-model/src/condition.js';
 import type { OpenItemCoverage } from '../../canonical-model/src/open-item-detail.js';
 import {
   createHash,
@@ -102,6 +103,8 @@ export type ReportParameter =
   string | readonly string[] | { from: string; until: string };
 export interface ReportRequest {
   queryId: string;
+  /** TAX-BOXES-1: over a source, only these of its rows. No address can say it. */
+  readonly within?: Condition;
   company: string;
   parameters: Readonly<Record<string, ReportParameter>>;
   pageSize: number;

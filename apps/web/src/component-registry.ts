@@ -224,7 +224,6 @@ import {
   openedNote,
   originWords,
   TAX_ACCOUNT_COLUMNS,
-  TAX_COLUMNS,
   countingPoints,
   TAX_COUNTING,
   TAX_FIGURE_WORDS,
@@ -233,6 +232,7 @@ import {
   TAX_REPORT_REFUSALS,
   TAX_REPORT_TITLE,
   TAX_SALES_ROWS,
+  taxColumns,
   taxReportName,
   taxReportHref,
   unpostedWords,
@@ -6955,7 +6955,7 @@ function taxAccounts(page: TaxMain): string {
       ];
     }),
   );
-  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Add or change an account (put account)”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
+  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect or owe yourself, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Add or change an account (put account)”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
 /** SALES-TAX-T4A: which code a line gets, by its kind and its place. */
@@ -7182,7 +7182,7 @@ function taxFormBody(page: TaxFormPage): string {
                     'A new tax, named here',
                   )}</select></label>`
                 : `<input type="hidden" name="${own('tax')}" value="">`
-            }<label>Name of a new tax<input name="${own('name')}" maxlength="120" autocomplete="off" value="${escapeHtml(row.name)}"></label><label>Place of a new tax<select name="${own('place')}">${taxOptions(places, row.place, 'Choose a place')}</select></label><label>Rate in percent<input name="${own('rate')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.rate)}"></label><label>Claimed back on your bills, in percent<input name="${own('back')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.back)}"></label></fieldset>`;
+            }<label>Name of a new tax<input name="${own('name')}" maxlength="120" autocomplete="off" value="${escapeHtml(row.name)}"></label><label>Place of a new tax<select name="${own('place')}">${taxOptions(places, row.place, 'Choose a place')}</select></label><label>Rate in percent<input name="${own('rate')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.rate)}"></label><label>Claimed back on your bills, in percent<input name="${own('back')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.back)}"></label><label class="tax-tick"><input type="checkbox" name="${own('owed')}" value="yes"${row.owed === 'yes' ? ' checked' : ''}> No supplier charges this tax: the company owes it itself on what it buys</label></fieldset>`;
           })
           .join('');
         return {
@@ -12205,18 +12205,21 @@ export function taxReportBody(
           const sales = report.sales.find((row) => row.currency === currency);
           return `<section class="print-section" data-tax-currency="${code}"><h2>${code}</h2>${
             taxes.length
-              ? `<div class="print-table"><table data-tax-table="taxes"><thead><tr>${heads(['Tax', 'Place', ...TAX_COLUMNS.map((c) => TAX_FIGURE_WORDS[c])], 2)}</tr></thead><tbody>${taxes
+              ? `<div class="print-table"><table data-tax-table="taxes"><thead><tr>${heads(['Tax', 'Place', ...taxColumns(report).map((c) => TAX_FIGURE_WORDS[c])], 2)}</tr></thead><tbody>${taxes
                   .map(
                     (row) =>
-                      `<tr><th scope="row">${escapeHtml(taxReportName(row))}</th><td>${escapeHtml(row.place ?? '')}</td>${TAX_COLUMNS.map(
-                        (figure) =>
+                      `<tr><th scope="row">${escapeHtml(taxReportName(row))}</th><td>${escapeHtml(row.place ?? '')}</td>${taxColumns(
+                        report,
+                      )
+                        .map((figure) =>
                           amount(row[figure], {
                             figure,
                             currency,
                             tax: row.tax,
                             account: null,
                           }),
-                      ).join('')}</tr>`,
+                        )
+                        .join('')}</tr>`,
                   )
                   .join(
                     '',

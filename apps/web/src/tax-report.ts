@@ -31,6 +31,7 @@ export const TAX_FIGURE_WORDS: Readonly<Record<TaxFigure, string>> = {
   taxed: 'Sales with this tax',
   untaxed: 'Sales without this tax',
   collected: 'Tax on sales',
+  owed: 'Tax the company owes itself on purchases',
   claimed: 'Tax on purchases, to claim back',
   claimedByHand: 'Tax to claim back, entered by hand',
   difference: 'Difference',
@@ -40,15 +41,24 @@ export const TAX_FIGURE_WORDS: Readonly<Record<TaxFigure, string>> = {
   opening: 'Brought over',
   movement: 'All entries of the account',
 };
-export const TAX_COLUMNS = [
+const TAX_COLUMNS = [
   'taxed',
   'untaxed',
   'collected',
+  'owed',
   'claimed',
   'claimedByHand',
   'difference',
   'unclaimed',
 ] as const satisfies readonly TaxFigure[];
+/** The columns of a report. Tax the company owes itself has one only where
+ * there is some: a company without it reads the page it always had. */
+export const taxColumns = (
+  report: Pick<TaxReport, 'taxes'>,
+): readonly (typeof TAX_COLUMNS)[number][] =>
+  report.taxes.some(({ owed }) => !zeroAmount(owed))
+    ? TAX_COLUMNS
+    : TAX_COLUMNS.filter((column) => column !== 'owed');
 export const TAX_ACCOUNT_COLUMNS = [
   'bills',
   'hand',
@@ -233,7 +243,7 @@ export function brokenSentence(
   row: TaxReport['broken'][number],
   bill: string,
 ): string {
-  const tax = `${taxReportName(row)}, ${row.collects ? 'on sales' : 'on purchases'}`;
+  const tax = `${taxReportName(row)}, ${row.owed ? 'owed by the company itself' : row.collects ? 'on sales' : 'on purchases'}`;
   const account = row.account ? ` on account ${row.account}` : '';
   const { stored, booked, currency } = row;
   switch (row.why) {
@@ -369,13 +379,15 @@ export function taxReportRows(
       'Currency',
       'Tax',
       'Place',
-      ...TAX_COLUMNS.map((c) => TAX_FIGURE_WORDS[c]),
+      ...taxColumns(report).map((c) => TAX_FIGURE_WORDS[c]),
     ],
     ...report.taxes.map((row) => [
       row.currency,
       taxReportName(row),
       row.place ?? '',
-      ...TAX_COLUMNS.map((column) => figureCell(row[column], row.currency)),
+      ...taxColumns(report).map((column) =>
+        figureCell(row[column], row.currency),
+      ),
     ]),
     [],
     [TAX_HAND_NOTE],

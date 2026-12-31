@@ -101,6 +101,7 @@
     "'myTime'": "the address of a list over an engine: it leads to the list a company made of its hours",
     "'recordApprovals'": "the address of a list over an engine: it leads to the list a company made of what waits for a yes, and names what no list tells",
     "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
+    "'line'": "the report block: which named line of a report over any source opens the rows behind it; test/unit/tax-boxes.test.ts, on a type a company made",
     "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
     "apps/web/src/surface-runtime.ts | ${escapeHtml(words.title)} | 1": "test/postgres/told-beside-lists.test.ts",
     "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",

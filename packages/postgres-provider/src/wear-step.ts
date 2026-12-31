@@ -21,7 +21,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { fixedAssetRefusal } from './fixed-asset-review.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import { recordChoices } from './record-choices.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type {
