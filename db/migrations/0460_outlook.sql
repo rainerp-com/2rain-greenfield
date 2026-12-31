@@ -41,7 +41,7 @@ CREATE POLICY scoped ON platform.mail_sign_ins USING (
 REVOKE ALL ON platform.mail_sign_ins FROM PUBLIC;
 CREATE TRIGGER no_delete BEFORE DELETE OR TRUNCATE ON platform.mail_sign_ins
   FOR EACH STATEMENT EXECUTE FUNCTION platform.refuse_staff_audit_change();
-CREATE TRIGGER standing_never_a_person BEFORE INSERT ON platform.mail_sign_ins
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.mail_sign_ins
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 CREATE FUNCTION platform.mail_sign_in_begin(company uuid,sign_in uuid,connection uuid,once_again boolean,state_key bytea,said_nonce text,said jsonb,sealed_verifier jsonb) RETURNS void

@@ -57,6 +57,15 @@ CREATE TABLE platform.ready_set_passed (
   PRIMARY KEY (tenant_id,environment_id,company_id,set_id,principal_id),
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id)
 );
+-- Only a person starts, keeps, stops or passes a set.
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF begun_by ON platform.ready_set_runs
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('begun_by');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_versions
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_stops
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_passed
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 CREATE FUNCTION north_star_internal.ready_set_row_kept() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   RAISE EXCEPTION 'readySet.kept' USING ERRCODE='55000'; END $$;

@@ -91,6 +91,9 @@ CREATE TABLE platform.mailbox_events (
   FOREIGN KEY (tenant_id,environment_id,company_id,connection_id) REFERENCES platform.mailboxes
 );
 -- First attempts of a mailbox on one day of its company: the day's limit.
+-- Whoever did it is a person; what a program did names nobody.
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.mailbox_events
+  FOR EACH ROW WHEN (NEW.principal_id IS NOT NULL) EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 CREATE TABLE platform.mailbox_days (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
   day date NOT NULL, handed integer NOT NULL CHECK (handed > 0),

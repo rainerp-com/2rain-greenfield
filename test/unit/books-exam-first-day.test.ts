@@ -13,7 +13,7 @@ import {
   rightAccounts,
   shareInWords,
   shareOf,
-} from '../books-exam/first-day.js';
+} from '../books-exam/first-day-marks.js';
 import { mark } from '../books-exam/marker.js';
 import {
   balances,
