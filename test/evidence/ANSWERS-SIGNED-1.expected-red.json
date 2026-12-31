@@ -69,6 +69,23 @@
           "expected": "a text with another word was approved"
         }
       ]
+    },
+    {
+      "name": "plan-that-went-live-waits",
+      "claim": "A storage plan that went live keeps no other change from its review after a step back (stock, storage: one plan at a time stays the rule).",
+      "file": "db/migrations/0498_answers_signed.sql",
+      "original": "AND c.status='SWAPPED_VERIFIED')\n      AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n",
+      "replacement": "AND false)\n      AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n",
+      "test": {
+        "files": ["test/postgres/answers-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/answers-signed.test.ts",
+          "name": "an owner answers a new version, reads the answers and signs them, and what was left out comes back later",
+          "expected": "the change was not put up for a review"
+        }
+      ]
     }
   ]
 }

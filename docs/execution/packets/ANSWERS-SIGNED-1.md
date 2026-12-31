@@ -9,6 +9,7 @@ Lane 2026-12-31, `packet/ANSWERS-SIGNED-1` from `packet/BATCH-304` 2654399549. C
 - **Nothing new is open.** Answering a new version stays closed in the real sign-in until you say yes.
 - **A yes that cannot be recorded says so.** The page then reads "Not recorded, and nothing was approved or changed", with the reason and what to do. A yes that nobody took over in five minutes says that too.
 - **New in the database** (migration 0498, provisional number), all for the login that already records approvals, and no other: `platform.staff_reviewed_rows` lets it read the saved change, or the new version with the changes it carries, of one review (it takes the place of `staff_reviewed_change_assisted`, which is gone); `platform.staff_refuse_approval` lets it write "not recorded, and why", never a yes. `north_star_internal.release_shipped_version` is a helper that no login may call. One new column, `release_activation_preparations.reviewed_counted`: what was counted for the words of a review. No table right, login, role, tick or clock.
+- **One older stop on that way is cured too**: where a company took a change with a new field back before it had staff accounts, its next change with a new field could not be put up for a review there ("another review is pending"). `staff_storage_plan_waits` (0223) is stated whole again in 0498 with one condition more: a plan that went live waits for nothing.
 
 ## BEFORE IT OPENS
 - **The opening migration takes off exactly this:** the two triggers `upgrade_answers_closed`, on `customization_upgrades` and on `release_approvals`. The server asks for those triggers itself, so no code is changed with them.
@@ -27,7 +28,7 @@ Lane 2026-12-31, `packet/ANSWERS-SIGNED-1` from `packet/BATCH-304` 2654399549. C
 - **Refused for good**: what the verifier itself refuses is written at once as `not-applied`, with one of two reasons. What may pass by itself (a database that is not reachable) is tried again as before. The page asks after 35, 95 and 310 seconds.
 
 ## CONTROLS (`test/evidence/ANSWERS-SIGNED-1.expected-red.json`)
-`verifier-without-the-answers` (red as before this piece), `verifier-without-what-returns`, `verifier-trusts-the-text`, `refused-and-nobody-told`. Four controls of CREDIT-LIMIT-2, SIGNIN-KEY-1 and UPGRADE-REPAIR-1 name the same rule where it stands now.
+`verifier-without-the-answers` (red as before this piece), `verifier-without-what-returns`, `verifier-trusts-the-text`, `refused-and-nobody-told`, `plan-that-went-live-waits`. Four controls of CREDIT-LIMIT-2, SIGNIN-KEY-1 and UPGRADE-REPAIR-1 name the same rule where it stands now.
 
 ## TEST IT YOURSELF
 `node --import tsx --test test/postgres/answers-signed.test.ts`: an owner in a browser adds two fields, answers a new version of ours (one left out, one under another name), reads it on Decisions, says yes with the passkey, it is live; a later version carries the answers on; what was left out is added again under another name. One of the two fields was taken back before the store had staff accounts, so its text says what comes back.

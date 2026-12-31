@@ -134,13 +134,21 @@ export function answeringStore(f: BrowserStaffFixture) {
         );
         await drafting.requestStaffReview(drafted.patchId, author, base);
         await pass(version);
-        const { rows } = await pool.query<{ preparation_id: MintedUuid }>(
-          `SELECT preparation_id FROM platform.staff_customize_review_requests
-            WHERE patch_id=$1 AND status='PREPARED'`,
+        const { rows } = await pool.query<{
+          status: string;
+          refusal: string | null;
+          preparation: MintedUuid;
+        }>(
+          `SELECT status, refusal_code AS refusal, preparation_id AS preparation
+             FROM platform.staff_customize_review_requests WHERE patch_id=$1`,
           [drafted.patchId],
         );
-        assert.equal(rows.length, 1, 'the change was not put up for a review');
-        return { ...drafted, preparation: rows[0]!.preparation_id };
+        assert.deepEqual(
+          rows.map(({ status, refusal }) => [status, refusal]),
+          [['PREPARED', null]],
+          'the change was not put up for a review',
+        );
+        return { ...drafted, preparation: rows[0]!.preparation };
       } finally {
         await own?.close();
       }

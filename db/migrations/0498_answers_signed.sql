@@ -100,3 +100,29 @@ DECLARE proof platform.staff_decision_proofs; BEGIN
   RETURN true; END $$;
 REVOKE ALL ON FUNCTION platform.staff_refuse_approval(uuid,uuid,uuid,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.staff_refuse_approval(uuid,uuid,uuid,uuid,text) TO north_star_activation_verifier;
+
+-- 0223's question, whole, with one thing more: a storage plan that went live waits
+-- for nothing. It was asked of the plans made from the live design alone, and after
+-- a step back that is the one that was taken back: no change with storage could be
+-- put up for a review until something else had gone live.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_storage_plan_waits(g north_star_internal.module_storage_generations)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT CASE WHEN g.state='PREPARED' THEN g.expires_at>clock_timestamp()
+    ELSE g.state IN ('IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
+      AND NOT EXISTS (SELECT FROM platform.release_approvals a
+        JOIN platform.release_activation_swap_receipts s USING (tenant_id,environment_id,activation_attempt_id)
+        JOIN platform.release_activation_verification_receipts c
+          USING (tenant_id,environment_id,activation_attempt_id,pointer_id,activated_release_id,fence)
+       WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id)
+         AND s.activated_release_id=g.target_release_id AND c.status='SWAPPED_VERIFIED')
+      AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p
+        WHERE (p.tenant_id,p.environment_id,p.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id)
+          AND north_star_internal.staff_upgrade_plan_preparation(p)
+          AND NOT EXISTS (SELECT FROM platform.release_approvals a
+            WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id)
+              AND (north_star_internal.staff_attempt_may_have_switched(a)
+                OR (a.expires_at>clock_timestamp()
+                  AND NOT EXISTS (SELECT FROM platform.release_activation_attempt_outcomes o
+                    WHERE (o.tenant_id,o.environment_id,o.activation_attempt_id)=(a.tenant_id,a.environment_id,a.activation_attempt_id)
+                      AND (o.terminal OR o.workflow_disposition='CONSUMED')))))) END
+$$;
