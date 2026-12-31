@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import {
   checkConfig,
+  together,
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
@@ -141,6 +142,7 @@ for (const [at, share] of shares.entries()) {
           : sideBySide(some.map(([, one]) => one));
         // The people of the application are one for each role, and the owner.
         const report = checkConfig(design, HERE);
+        const { acts } = together(design, HERE.companies![0]!);
         let live = false;
         const work = async (world: ConfigWorld) => {
           live = true;
@@ -161,11 +163,16 @@ for (const [at, share] of shares.entries()) {
             const faults = report.findings.filter(
               ({ way, subject }) =>
                 way &&
-                !subject.includes(' ') &&
+                acts.has(subject) &&
                 subject.includes(alone ? 'custom_' : prefixOf(n)),
             );
             for (const one of faults) {
-              const { told, said } = await pressFault(world, driver, one);
+              const { told, said } = await pressFault(
+                world,
+                driver,
+                acts.get(one.subject)!,
+                one,
+              );
               t.diagnostic(`${of}: ${told ? 'told' : 'FALSE'}: ${said}`);
               if (!told) no.push(`${of}: ${one.story}\n    ${said}`);
             }

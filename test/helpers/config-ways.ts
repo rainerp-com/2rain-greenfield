@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Finding } from '../../packages/canonical-model/src/config-check.js';
+import type { Act } from '../../packages/canonical-model/src/config-contract.js';
 import type { WayStep } from '../../packages/canonical-model/src/config-walk.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -139,9 +140,9 @@ export async function pressWay(
 export async function pressFault(
   at: ConfigWorld,
   driver: ConfigDriver,
-  { subject, way = [] }: Finding,
+  act: Act,
+  { way = [] }: Finding,
 ): Promise<{ readonly told: boolean; readonly said: string }> {
-  const act = driver.actOf(subject);
   const last = (entityId: string | undefined) =>
     way.findLast((one) => one.entityId === entityId)?.record;
   const record = act.makes ? 'the new one' : last(act.entityId)!;
