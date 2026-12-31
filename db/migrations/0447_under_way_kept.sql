@@ -8,7 +8,8 @@
 --    away with it: nobody could clock out, take the thing back or call it off. One
 --    question and no list of names: could it be ended in the design it leaves, and
 --    can it be ended in the design it goes to? What can still be ended stops nothing.
--- 2. A step back is never refused for it. It is the way out when something is
+-- 2. A step back, to a release that was live here before the live one ever was, is
+--    never refused for it. It is the way out when something is
 --    broken, it can be undone, and the page says before the press what stays open.
 -- 3. A request for a yes stops nothing. Every go-live ends the chance of a yes; where
 --    the approval itself is not in the next design, its open requests, of any
@@ -69,80 +70,87 @@ RETURNS TABLE (sort text,part text) LANGUAGE sql STABLE SET search_path=pg_catal
     WHERE op->>'lifecycle'='active' AND v.sort IS NOT NULL
 $$;
 
--- What release `next` could not end any more, though the live one can, and with
+-- What each release of `nexts` could not end any more, though the live one can, and with
 -- `requests` the open requests for a yes that go with it. The designs are read once, and only where
 -- something is under way.
-CREATE FUNCTION north_star_internal.under_way_stranded(t uuid,e uuid,live uuid,next uuid,requests boolean)
-RETURNS TABLE (sort text,part text,many bigint) LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+CREATE FUNCTION north_star_internal.under_way_stranded(t uuid,e uuid,live uuid,nexts uuid[],requests boolean)
+RETURNS TABLE (next uuid,sort text,part text,many bigint) LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE running jsonb; BEGIN
   SELECT jsonb_agg(to_jsonb(u)) INTO running FROM (SELECT * FROM north_star_internal.under_way(t,e)
     UNION ALL SELECT 'approval',a.operation_id,count(*) FROM platform.record_move_approvals a
       WHERE requests AND (a.tenant_id,a.environment_id,a.status)=(t,e,'PENDING') AND a.withdrawn_at IS NULL GROUP BY a.operation_id) u;
   IF running IS NULL THEN RETURN; END IF;
-  RETURN QUERY WITH can AS MATERIALIZED (SELECT * FROM north_star_internal.release_ends(t,e,next)),
-      could AS MATERIALIZED (SELECT * FROM north_star_internal.release_ends(t,e,live))
-    SELECT u.sort,u.part,u.many FROM jsonb_to_recordset(running) u(sort text,part text,many bigint)
-     WHERE NOT EXISTS (SELECT FROM can WHERE (can.sort,can.part)=(u.sort,u.part))
+  RETURN QUERY WITH could AS MATERIALIZED (SELECT * FROM north_star_internal.release_ends(t,e,live)),
+      can AS MATERIALIZED (SELECT DISTINCT n.id,c.sort,c.part FROM unnest(nexts) n(id) CROSS JOIN LATERAL north_star_internal.release_ends(t,e,n.id) c)
+    SELECT n.id,u.sort,u.part,u.many FROM (SELECT DISTINCT id FROM unnest(nexts) id) n
+      CROSS JOIN jsonb_to_recordset(running) u(sort text,part text,many bigint)
+     WHERE NOT EXISTS (SELECT FROM can WHERE (can.id,can.sort,can.part)=(n.id,u.sort,u.part))
        AND (u.sort='approval' OR EXISTS (SELECT FROM could WHERE (could.sort,could.part)=(u.sort,u.part)))
-     ORDER BY u.sort,u.part; END $$;
+     ORDER BY n.id,u.sort,u.part; END $$;
 
--- Whether release r was live here up to that fence: going to it is a way back.
-CREATE FUNCTION north_star_internal.release_was_live(t uuid,e uuid,r uuid,at_fence bigint)
+-- Whether going from the live release to `next` is a step back: `next` was live here
+-- before the live one ever was. A release that was stepped back from and goes live
+-- again is none, and one whose first go-live failed is none either.
+CREATE FUNCTION north_star_internal.release_goes_back(t uuid,e uuid,live uuid,next uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT EXISTS (SELECT FROM platform.release_activation_swap_receipts s
-    WHERE (s.tenant_id,s.environment_id)=(t,e) AND r IN (s.activated_release_id,s.previous_release_id) AND s.fence<=at_fence)
+  SELECT coalesce(min(seen.fence) FILTER (WHERE seen.release=next)<min(seen.fence) FILTER (WHERE seen.release=live),false)
+    FROM platform.release_activation_swap_receipts s
+    CROSS JOIN LATERAL (VALUES (s.activated_release_id,s.fence),(s.previous_release_id,s.fence-1)) seen(release,fence)
+   WHERE (s.tenant_id,s.environment_id)=(t,e) AND seen.release IN (live,next)
 $$;
 
 -- The same for a page, before a press: only for the company of the request.
-CREATE FUNCTION platform.under_way_before(next uuid)
-RETURNS TABLE (sort text,part text,many bigint,back boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT s.*,north_star_internal.release_was_live(p.tenant_id,p.environment_id,next,p.fence) FROM platform.active_release_pointers p
-    CROSS JOIN LATERAL north_star_internal.under_way_stranded(p.tenant_id,p.environment_id,p.release_id,next,true) s
-   WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-$$;
+CREATE FUNCTION platform.under_way_before(next uuid[])
+RETURNS TABLE (release uuid,sort text,part text,many bigint,back boolean) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE p platform.active_release_pointers; BEGIN
+  SELECT * INTO p FROM platform.active_release_pointers a
+   WHERE (a.tenant_id,a.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id());
+  IF NOT FOUND THEN RETURN; END IF;
+  RETURN QUERY SELECT s.next,s.sort,s.part,s.many,north_star_internal.release_goes_back(p.tenant_id,p.environment_id,p.release_id,s.next)
+    FROM north_star_internal.under_way_stranded(p.tenant_id,p.environment_id,p.release_id,next,true) s; END $$;
 
 -- Inside the pointer write, for every activation and rollback. Who clocks in,
 -- hands over, books or asks holds the pointer FOR SHARE, so one that was first
 -- has committed and is counted here; one that comes later finds the new design.
 CREATE FUNCTION north_star_internal.under_way_kept() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE stranded jsonb; asks text[]; BEGIN
+DECLARE stranded jsonb; asks text[]; at timestamptz := clock_timestamp(); BEGIN
   IF EXISTS (SELECT FROM platform.record_move_approvals a WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id)
     AND a.status IN ('PENDING','APPROVED') AND a.withdrawn_at IS NULL) THEN
     asks := ARRAY(SELECT can.part FROM north_star_internal.release_ends(NEW.tenant_id,NEW.environment_id,NEW.release_id) can WHERE can.sort='approval');
-    UPDATE platform.record_move_approvals a SET withdrawn_at=clock_timestamp(),withdrawn_by_release=NEW.release_id
+    UPDATE platform.record_move_approvals a SET withdrawn_at=at,withdrawn_by_release=NEW.release_id
      WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id) AND a.status IN ('PENDING','APPROVED') AND a.withdrawn_at IS NULL
        AND a.operation_id<>ALL(asks); END IF;
-  IF north_star_internal.release_was_live(NEW.tenant_id,NEW.environment_id,NEW.release_id,OLD.fence) THEN RETURN NULL; END IF;
+  IF north_star_internal.release_goes_back(NEW.tenant_id,NEW.environment_id,OLD.release_id,NEW.release_id) THEN RETURN NULL; END IF;
   SELECT jsonb_agg(jsonb_build_object('sort',s.sort,'part',s.part,'many',s.many)) INTO stranded
-    FROM north_star_internal.under_way_stranded(NEW.tenant_id,NEW.environment_id,OLD.release_id,NEW.release_id,false) s;
+    FROM north_star_internal.under_way_stranded(NEW.tenant_id,NEW.environment_id,OLD.release_id,ARRAY[NEW.release_id],false) s;
   IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;
   RETURN NULL; END $$;
 CREATE TRIGGER under_way_kept AFTER UPDATE OF release_id ON platform.active_release_pointers
   FOR EACH ROW WHEN (OLD.release_id IS NOT NULL AND NEW.release_id IS DISTINCT FROM OLD.release_id)
   EXECUTE FUNCTION north_star_internal.under_way_kept();
 
--- To whoever asked, on the record: which of their requests a change of the design took
--- back, as long as nobody asked again for the same action.
+-- To whoever asked, on the record and for a month: which of their requests a change
+-- of the design took back, as long as nobody asked again for the same action, and
+-- whether somebody had said yes, to it or to another step of it.
 CREATE FUNCTION north_star_internal.move_approvals_taken_back(p_record_type text,p_record uuid,p_company uuid)
-RETURNS TABLE (approval_id uuid,approval_kind text,operation_id text,requested_by uuid,taken_back_at timestamptz)
+RETURNS TABLE (operation_id text,taken_back_at timestamptz,had_a_yes boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT DISTINCT ON (a.operation_id) a.approval_id,a.approval_kind,a.operation_id,a.requested_by,a.withdrawn_at
-    FROM platform.record_move_approvals a
-   WHERE (a.tenant_id,a.environment_id,a.record_type,a.record_id)=(north_star_internal.trusted_tenant_id(),
-        north_star_internal.trusted_environment_id(),p_record_type,p_record)
-     AND a.legal_entity_id IS NOT DISTINCT FROM p_company AND a.withdrawn_by_release IS NOT NULL
+  WITH of_record AS MATERIALIZED (SELECT a.* FROM platform.record_move_approvals a
+     WHERE (a.tenant_id,a.environment_id,a.record_type,a.record_id)=(north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(),p_record_type,p_record) AND a.legal_entity_id IS NOT DISTINCT FROM p_company)
+  SELECT DISTINCT ON (a.operation_id) a.operation_id,a.withdrawn_at,EXISTS (SELECT FROM of_record y
+      WHERE (y.operation_id,y.withdrawn_by_release,y.withdrawn_at,y.status)=(a.operation_id,a.withdrawn_by_release,a.withdrawn_at,'APPROVED'))
+    FROM of_record a
+   WHERE a.withdrawn_by_release IS NOT NULL AND a.withdrawn_at>statement_timestamp()-interval '30 days'
      AND a.requested_by=nullif(current_setting('north_star.principal_id',true),'')::uuid
-     AND NOT EXISTS (SELECT FROM platform.record_move_approvals later
-       WHERE (later.tenant_id,later.environment_id,later.record_type,later.record_id,later.operation_id)
-           =(a.tenant_id,a.environment_id,a.record_type,a.record_id,a.operation_id)
-         AND later.legal_entity_id IS NOT DISTINCT FROM a.legal_entity_id AND later.requested_at>a.requested_at
+     AND NOT EXISTS (SELECT FROM of_record later WHERE later.operation_id=a.operation_id AND later.requested_at>a.requested_at
          AND later.withdrawn_by_release IS NULL)
    ORDER BY a.operation_id,a.withdrawn_at DESC
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.under_way(uuid,uuid),north_star_internal.release_ends(uuid,uuid,uuid),
-  north_star_internal.under_way_stranded(uuid,uuid,uuid,uuid,boolean),north_star_internal.release_was_live(uuid,uuid,uuid,bigint),
-  north_star_internal.under_way_kept(),platform.under_way_before(uuid),
+  north_star_internal.under_way_stranded(uuid,uuid,uuid,uuid[],boolean),north_star_internal.release_goes_back(uuid,uuid,uuid,uuid),
+  north_star_internal.under_way_kept(),platform.under_way_before(uuid[]),
   north_star_internal.move_approvals_taken_back(text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.under_way_before(uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.under_way_before(uuid[]) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.move_approvals_taken_back(text,uuid,uuid) TO north_star_module_runtime;

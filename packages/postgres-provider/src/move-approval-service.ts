@@ -784,8 +784,12 @@ export class PostgresMoveApprovalService {
     return this.#begin(view, context, false, async (client, storage) => {
       const entity = entityOf(storage, record.entityId);
       if (!entity) return [];
-      const { rows } = await client.query<{ operation_id: string; at: Date }>(
-        `SELECT operation_id, taken_back_at AS at
+      const { rows } = await client.query<{
+        operation_id: string;
+        at: Date;
+        had_yes: boolean;
+      }>(
+        `SELECT operation_id, taken_back_at AS at, had_a_yes AS had_yes
            FROM north_star_internal.move_approvals_taken_back($1::text, $2::uuid, $3::uuid)`,
         [
           record.entityId,
@@ -793,9 +797,10 @@ export class PostgresMoveApprovalService {
           entity.legalEntity ? (record.companyId ?? null) : null,
         ],
       );
-      return rows.map(({ operation_id, at }) => ({
+      return rows.map(({ operation_id, at, had_yes }) => ({
         operationId: operation_id,
         at: at.toISOString(),
+        hadYes: had_yes,
       }));
     });
   }

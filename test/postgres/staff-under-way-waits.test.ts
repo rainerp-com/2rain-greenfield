@@ -75,7 +75,7 @@ test('an approved change waits for somebody on the clock and is not given up', a
       const visit = transport(f, await ownerSession(f));
       assert.ok(
         (await visit(previewPaths(f).builder)).html.includes(
-          `${says} The staff worker keeps trying: it goes live by itself after that, as long as its approval stands.`,
+          `${says} The staff worker keeps trying: it goes live by itself after that, within a day of its approval. Later it has to be sent and approved again.`,
         ),
         'the owner does not read who has to do what',
       );

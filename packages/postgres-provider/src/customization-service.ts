@@ -740,6 +740,8 @@ export interface StaffReviewRequestStatus {
    * code), shown as is.
    */
   readonly refusalDetail?: string | null;
+  /** UPGRADE-REPAIR-1: another change went live since it was made. */
+  readonly overtaken?: boolean;
 }
 
 /**
@@ -822,8 +824,9 @@ export const STAFF_CHANGE_CLOSED_AGAIN =
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
 ): string {
-  const again =
-    ' Open the change again and choose Send for review to send it again on the same base, without redrafting it.';
+  const again = status.overtaken
+    ? ' Another change went live since it was made, so make it again on the application as it is now.'
+    : ' Open the change again and choose Send for review to send it again on the same base, without redrafting it.';
   switch (status.status) {
     case 'REQUESTED':
       return 'Sent. The staff worker prepares the review in a moment.';
@@ -845,7 +848,11 @@ export function staffReviewRequestSentence(
     case 'WITHDRAWN':
       return 'Withdrawn.' + again;
     case 'EXPIRED':
-      return 'Lapsed: nobody prepared or decided it in time.' + again;
+      return (
+        (status.overtaken
+          ? 'Ended before anybody decided it.'
+          : 'Lapsed: nobody prepared or decided it in time.') + again
+      );
     case 'UNATTENDED':
       return (
         'Lapsed: the staff worker did not pick it up within 15 minutes, so it is probably not running. It no longer counts against your limit. Ask whoever runs the staff worker to start it.' +
@@ -2599,9 +2606,11 @@ export class PostgresCustomizationService {
       context,
       (client) =>
         client.query<{ storage: boolean }>(
-          `SELECT transition_plan_digest IS NOT NULL
-                  AND ($7 OR created_at > clock_timestamp() - $8 * interval '1 millisecond') AS storage
-             FROM platform.release_activation_preparations
+          `SELECT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
+                    WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id)
+                      AND (g.state IN ('IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
+                        OR (g.state='PREPARED' AND g.expires_at>clock_timestamp()))) AS storage
+             FROM platform.release_activation_preparations p
             WHERE tenant_id=$1 AND environment_id=$2 AND expected_pointer_id=$3
               AND expected_fence=$4 AND expected_release_id=$5
               AND target_release_id=$6 AND reviewed_diff IS NOT NULL`,
@@ -2612,8 +2621,6 @@ export class PostgresCustomizationService {
             active.pointer.fence,
             active.releaseId,
             waiting.candidateReleaseId,
-            waiting.state === 'approved',
-            STORAGE_KEPT_MILLISECONDS,
           ],
         ),
     );
@@ -2718,16 +2725,11 @@ export class PostgresCustomizationService {
             reverse.targetReleaseId,
           )
         : null;
+    const back = reverse && !refused ? [reverse.targetReleaseId] : [];
     const leaves =
-      reverse && !refused
-        ? (
-            await this.#underWayBefore(
-              context,
-              pointer.releaseId,
-              reverse.targetReleaseId,
-            )
-          ).says
-        : [];
+      (await this.#underWayBefore(context, pointer.releaseId, back)).get(
+        back[0] ?? '',
+      )?.says ?? [];
     const rollback = {
       rollbackAvailable: !!reverse && !refused,
       ...(leaves.length && { rollbackLeaves: leaves }),
@@ -2883,25 +2885,18 @@ export class PostgresCustomizationService {
               ? ('approved' as const)
               : ('drafted' as const),
     }));
-    // Of what somebody may press now, the newest few: each reads a design.
-    let asked = 0;
-    const underWayOf = async (state: PatchState, next: MintedUuid) => {
-      if (state !== 'approved' && (state !== 'drafted' || (asked += 1) > 8))
-        return {};
-      const { says } = await this.#underWayBefore(
-        context,
-        active.releaseId,
-        next,
-      );
-      return says.length ? { underWay: says } : {};
-    };
+    // Of what somebody may press now, the newest few drafts: each reads a design.
     const records = await this.#patches(context);
-    const leftOpen = new Map<string, { underWay?: readonly string[] }>();
-    for (const record of records.toReversed())
-      leftOpen.set(
-        record.patchId,
-        await underWayOf(state(record), record.resultingReleaseId),
-      );
+    const states = new Map(records.map((one) => [one.patchId, state(one)]));
+    const pressable = (of: PatchState) =>
+      records.filter(({ patchId }) => states.get(patchId) === of);
+    const leftOpen = await this.#underWayBefore(
+      context,
+      active.releaseId,
+      [...pressable('approved'), ...pressable('drafted').slice(-8)].map(
+        ({ resultingReleaseId }) => resultingReleaseId,
+      ),
+    );
     const upgradeStands = await this.#upgradeStands(
       context,
       active,
@@ -2949,7 +2944,10 @@ export class PostgresCustomizationService {
               ...record,
               state: recordState,
               ...(reuse && { reuse }),
-              ...leftOpen.get(record.patchId),
+              ...(['approved', 'drafted'].includes(recordState) &&
+                leftOpen.has(record.resultingReleaseId) && {
+                  underWay: leftOpen.get(record.resultingReleaseId)!.says,
+                }),
               ...(ownApproved.has(record.patchId)
                 ? { ownApproval: true as const }
                 : {}),
@@ -5661,8 +5659,13 @@ export class PostgresCustomizationService {
           patch_kind: string;
           channel: string;
           payload: Buffer;
+          overtaken: boolean;
         }>(
-          `SELECT patch_id, patch_kind, channel, payload FROM platform.customization_patches
+          `SELECT patch_id, patch_kind, channel, payload,
+                  parent_revision_id IS DISTINCT FROM (SELECT r.app_package_revision_id
+                    FROM platform.active_release_pointers a JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)
+                   WHERE (a.tenant_id,a.environment_id)=($1,$2)) AS overtaken
+             FROM platform.customization_patches
             WHERE tenant_id=$1 AND environment_id=$2 AND authored_by=$3
               AND channel IN ('visualBuilder','conversationalAi')
             ORDER BY created_at DESC, patch_id LIMIT 12`,
@@ -5691,6 +5694,7 @@ export class PostgresCustomizationService {
             ownApproved: found.own_approved === true,
             refusalDetail: found.refusal_detail,
             recoverySentence: found.recovery_sentence,
+            overtaken: row.overtaken,
           };
           // OWNER-JOURNEYS-5 (ruling 6): an approved request says when it is
           // live (its activation verified after the switch), so waiting ends
@@ -6067,6 +6071,9 @@ export class PostgresCustomizationService {
   ): Promise<boolean> {
     await admin.query('BEGIN');
     try {
+      // The caller holds the release lock: a session that hangs in an approval
+      // must not stop the worker. The request waits, and the next pass asks again.
+      await admin.query("SET LOCAL lock_timeout = '5s'");
       await admin.query(
         `SELECT pg_advisory_xact_lock(hashtextextended('northstar.release-approval-authority:'||$1::text,0))`,
         [context.tenantId],
@@ -8005,7 +8012,7 @@ export class PostgresCustomizationService {
   #underWayBefore(
     context: TrustedRequestContext,
     live: MintedUuid,
-    next: MintedUuid,
+    next: readonly MintedUuid[],
   ) {
     return underWayBefore(
       this.connection.runtimePool,
@@ -8025,8 +8032,8 @@ export class PostgresCustomizationService {
     live: MintedUuid,
     next: MintedUuid,
   ) {
-    const { says, refused } = await this.#underWayBefore(context, live, next);
-    if (refused) throw underWayRefusal(says.join(' '));
+    const open = (await this.#underWayBefore(context, live, [next])).get(next);
+    if (open?.refused) throw underWayRefusal(open.says.join(' '));
   }
 
   /**

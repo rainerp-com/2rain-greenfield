@@ -20,6 +20,23 @@
       ]
     },
     {
+      "name": "under-way-forward-again",
+      "claim": "A design that was stepped back from is asked like a new one when it goes live again: it is no way back (bookings, permissions).",
+      "file": "db/migrations/0447_under_way_kept.sql",
+      "original": "  SELECT coalesce(min(seen.fence) FILTER (WHERE seen.release=next)<min(seen.fence) FILTER (WHERE seen.release=live),false)\n",
+      "replacement": "  SELECT coalesce(bool_or(seen.release=next),false)\n",
+      "test": {
+        "files": ["test/postgres/under-way-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-kept.test.ts",
+          "name": "what is under way: a new design waits for it, a step back says it, a request for a yes is taken back",
+          "expected": "going forward again was taken for a step back"
+        }
+      ]
+    },
+    {
       "name": "under-way-of-a-set",
       "claim": "A booking made as a set is called off by the set: it is not taken for one that its role could still call off (stock, bookings).",
       "file": "db/migrations/0447_under_way_kept.sql",
@@ -67,6 +84,40 @@
           "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
           "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
           "expected": "a sole owner was offered an upgrade with a change that is not live"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-nothing-beside",
+      "claim": "A sole owner approves a new version only when no other change is tied to the release they would approve (release approved that should be refused).",
+      "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
+      "original": "      AND NOT EXISTS (SELECT FROM platform.customization_patches k\n        WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(t,e,u.candidate_release_id))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "a sole owner was offered an upgrade with a drafted change beside it"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-row-asks-again",
+      "claim": "The approval row itself asks whether the new version replays the live design and nothing else (release approved that should be refused).",
+      "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
+      "original": "      AND NOT north_star_internal.staff_upgrade_replays_live(NEW.tenant_id,NEW.environment_id,NEW.customization_upgrade_id))",
+      "replacement": "      AND false)",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "the approval row did not ask whether the upgrade replays the live design"
         }
       ]
     }

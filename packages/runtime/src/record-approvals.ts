@@ -71,14 +71,19 @@ export interface ApprovalStepTold {
 export interface RequestTakenBack {
   readonly operationId: string;
   readonly at: string;
+  /** Somebody had said yes, to it or to another step of it. */
+  readonly hadYes: boolean;
 }
 /** What whoever asked reads of it on the record. `action`: how the action is
  * called now; null: it is not there any more. */
 export function takenBackWords(
   action: { readonly label: string; readonly asks: boolean } | null,
   when: string,
+  hadYes = false,
 ): string {
-  const why = `was taken back on ${when}, when the application was changed. Nobody decided on it, and nothing on this record was changed by it.`;
+  const why = `was taken back on ${when}, when the application was changed. ${
+    hadYes ? 'The yes that was given was not used' : 'Nobody decided on it'
+  }, and nothing on this record was changed by it.`;
   if (!action)
     return `A request of yours for a yes ${why} The action is not there any more.`;
   return `Your request for a yes to “${action.label}” ${why} ${

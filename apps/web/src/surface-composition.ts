@@ -2352,16 +2352,31 @@ export async function loadSurfaceComposition(
   data.selected = data.selectedDatasetId
     ? data.selections[data.selectedDatasetId]!
     : null;
-  const approvals = await gateways.recordApprovals
-    ?.history(view, { ...record, companyId: scope })
-    .then((requests) => nameRecordApprovals(view, gateways, requests))
-    .catch(() => 'failed' as const);
+  const [approvals, takenBack] = await Promise.all([
+    gateways.recordApprovals
+      ?.history(view, { ...record, companyId: scope })
+      .then((requests) => nameRecordApprovals(view, gateways, requests))
+      .catch(() => 'failed' as const),
+    gateways.recordApprovals
+      ?.takenBack?.(view, { ...record, companyId: scope })
+      .catch(() => []),
+  ]);
   if (approvals !== undefined) data.approvals = approvals;
-  const takenBack = await gateways.recordApprovals
-    ?.takenBack?.(view, { ...record, companyId: scope })
-    .catch(() => []);
-  if (takenBack?.length) {
-    data.takenBack = takenBack;
+  // Told until the record has left the stage it was asked in.
+  const operations = takenBack?.length
+    ? parsePinnedOperationCatalog(view.projections.operation.payload)
+    : [];
+  const stands = takenBack?.filter(({ operationId }) => {
+    const effect = operations.find(
+      (one) => one.operationId === operationId && one.lifecycle === 'active',
+    )?.effect;
+    return (
+      effect?.kind !== 'transitionStateEffect' ||
+      record.values[effect.stateFieldId] === effect.fromStateId
+    );
+  });
+  if (stands?.length) {
+    data.takenBack = stands;
     data.companyZone = (await gateways.pressTold?.zoneOf(view, scope)) ?? null;
   }
   if (gateways.taskJournal && journalsCanExist(surface)) {
@@ -4495,7 +4510,7 @@ export function renderCompositionChildren(
     );
     rail.push(
       `<section class="composition-rail__group" data-requests-taken-back><h3>Taken back</h3>${data.takenBack
-        .map(({ operationId, at }) => {
+        .map(({ operationId, at, hadYes }) => {
           const action = operations.find(
             (one) =>
               one.operationId === operationId && one.lifecycle === 'active',
@@ -4512,6 +4527,7 @@ export function renderCompositionChildren(
                   }
                 : null,
               companyMomentWords(at, data.companyZone ?? null),
+              hadYes,
             ),
           )}</p>`;
         })

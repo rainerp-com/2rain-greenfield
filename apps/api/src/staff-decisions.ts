@@ -712,7 +712,7 @@ export function describeRefusal(error: unknown): Refusal {
       owner:
         typeof code === 'string' && PEOPLE_END_IT.has(code)
           ? message.replace(/, then publish this change again\.$/u, '.') +
-            ' The staff worker keeps trying: it goes live by itself after that, as long as its approval stands.'
+            ' The staff worker keeps trying: it goes live by itself after that, within a day of its approval. Later it has to be sent and approved again.'
           : waitingReason(code),
     };
   if (

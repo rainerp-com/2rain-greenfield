@@ -164,11 +164,36 @@ test('a field of the company goes before a new version that nobody approved, and
         put1.staged[0]?.preparationId,
       );
 
+      // While an approval of this company is being recorded the worker waits for
+      // it, but not for long; the version keeps its place, and the change asks
+      // again in the next pass.
+      const recording = await f.pool.connect();
+      const place = async () =>
+        (
+          await f.pool.query<{ open: boolean }>(
+            'SELECT expires_at>clock_timestamp() AS open FROM north_star_internal.module_storage_generations WHERE preparation_id=$1',
+            [again.staged[0]!.preparationId],
+          )
+        ).rows[0]?.open;
+      const late = await company.send(note('Late note'));
+      try {
+        await recording.query('BEGIN');
+        await recording.query(
+          `SELECT pg_advisory_xact_lock_shared(hashtextextended('northstar.release-approval-authority:'||$1::text,0))`,
+          [tenantId],
+        );
+        assert.deepEqual(await company.pass(), ['RETRY']);
+        assert.equal(await place(), true);
+      } finally {
+        await recording.query('ROLLBACK');
+        recording.release();
+      }
+
       // Once it is approved it keeps its place until it is live.
       await approve(again.staged[0].preparationId);
       assert.deepEqual(await stands(), { state: 'approved', storage: true });
-      await company.send(note('Late note'));
       assert.deepEqual(await company.pass(), ['ANOTHER_REVIEW_PENDING']);
+      assert.ok(late);
       const visit = transport(f, handle);
       assert.match(
         (await visit(previewPaths(f).builder)).html,
@@ -219,8 +244,16 @@ test('a field of the company goes before a new version that nobody approved, and
       await pass(later.release);
       assert.equal(await asked(early), 'PREPARED');
       await approve(put.staged[0].preparationId);
+      // It gave its place back before it was approved: nothing waits for it.
+      const newestStands = (await newest.customize.status(person))
+        .upgradeStands;
+      assert.deepEqual(newestStands, { state: 'approved' });
       assert.deepEqual((await pass(later.release)).live, ['SWAPPED_VERIFIED']);
       assert.deepEqual(await live(), ['Shelf note', 'Dock note', 'Gate note']);
+      assert.match(
+        (await visit(previewPaths(f).builder)).html,
+        /Ended before anybody decided it\. Another change went live since it was made, so make it again on the application as it is now\./u,
+      );
       const crate = await send('Crate note');
       await pass(later.release);
       assert.equal(await asked(crate), 'PREPARED');

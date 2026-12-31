@@ -96,30 +96,45 @@ const said = (
     ),
   );
 
-/** What a press would leave open, before it: in sentences, and whether it is
- * refused for it. A way back never is. */
+/** What a press leaves open: in sentences, and whether it is refused for it. */
+export interface LeftOpen {
+  readonly says: readonly string[];
+  readonly refused: boolean;
+}
+/** What a press would leave open, before it, for each release that somebody may
+ * make live now. A way back is never refused. */
 export async function underWayBefore(
   runtime: pg.Pool,
   context: TrustedRequestContext,
-  next: string,
+  next: readonly string[],
   /** The parts of the live design; read only where something is under way. */
   parts: () => Promise<readonly PartThatRuns[]>,
-): Promise<{ readonly says: readonly string[]; readonly refused: boolean }> {
+): Promise<ReadonlyMap<string, LeftOpen>> {
+  if (!next.length) return new Map();
   const { rows } = await withTrustedRequestTransaction(
     runtime,
     context,
     (client) =>
-      client.query<UnderWay & { back: boolean }>(
-        'SELECT sort, part, many, back FROM platform.under_way_before($1)',
+      client.query<UnderWay & { release: string; back: boolean }>(
+        'SELECT release::text, sort, part, many, back FROM platform.under_way_before($1::uuid[])',
         [next],
       ),
   );
-  if (!rows.length) return { says: [], refused: false };
-  const back = rows[0]!.back;
-  return {
-    says: said(rows, await parts(), back ? untilWords : underWayWords),
-    refused: !back && rows.some(({ sort }) => sort !== 'approval'),
-  };
+  if (!rows.length) return new Map();
+  const live = await parts();
+  return new Map(
+    [...new Set(rows.map(({ release }) => release))].map((release) => {
+      const own = rows.filter((row) => row.release === release);
+      const { back } = own[0]!;
+      return [
+        release,
+        {
+          says: said(own, live, back ? untilWords : underWayWords),
+          refused: !back && own.some(({ sort }) => sort !== 'approval'),
+        },
+      ];
+    }),
+  );
 }
 /** What the database refused inside the go-live. */
 export const strandedWords = (rows: readonly UnderWay[]): string =>

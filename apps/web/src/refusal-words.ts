@@ -1323,7 +1323,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
 
   // ---- Records --------------------------------------------------------------
   'release.underWay':
-    'Something is under way that nobody could end any more in that design: somebody is on the clock, a booking is out or still to come, or a record waits for a yes. End it first.',
+    'Something is under way that nobody could end any more in that design: somebody is on the clock, or a booking is out or still to come. End it first.',
   MODULE_ARCHIVE_RESTRICTED:
     'Other records still name this one. Archive those first, or leave this one as it is.',
   MODULE_CHANGE_APPROVAL_ALREADY_PENDING:
