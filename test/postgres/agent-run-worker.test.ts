@@ -949,7 +949,8 @@ test('the worker of the AI on the real gateway', async (t) => {
           const hanging = page.whole('hang', id);
           for (const began = performance.now(); ;) {
             const run = await stateOf(id);
-            if (run.worker !== null) break;
+            // It may still be held from the word before, and `hang` not there.
+            if (run.worker !== null && (run.unread > 0 || !run.asleep)) break;
             assert.ok(
               performance.now() - began < 60_000,
               `nobody took it up: ${JSON.stringify(run).slice(0, 3000)}`,
