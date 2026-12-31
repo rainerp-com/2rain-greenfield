@@ -3575,6 +3575,7 @@ export class SemanticQueryGateway {
    * READ-SCOPE-1: for a person who sees only their own records of this type:
    * the link that must name them, and the record they are (null: their
    * sign-in is linked to nobody). A new record's page starts with it.
+   * `rules`: all that makes a record theirs; each must hold.
    */
   async previewOwnStart(
     view: IssuedRequestRuntimeView,
@@ -3582,6 +3583,7 @@ export class SemanticQueryGateway {
     companies: readonly string[] = [],
   ): Promise<{
     readonly relationIds: readonly string[];
+    readonly rules: readonly OwnRecordsPlan[];
     readonly recordId: string | null;
   } | null> {
     assertRequestRuntimeView(view);
@@ -3594,7 +3596,8 @@ export class SemanticQueryGateway {
     if (!plans || plans.some((plan) => plan.parentRelationId !== undefined))
       return null;
     return {
-      relationIds: plans.map((plan) => plan.relationId),
+      relationIds: plans.flatMap((plan) => plan.relationId ?? []),
+      rules: plans,
       recordId:
         (await this.executor?.linkedRecord?.(
           trustedContextForRequestRuntimeView(view),

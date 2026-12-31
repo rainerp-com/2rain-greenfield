@@ -241,6 +241,7 @@ import {
   RECORD_TREE_REFUSED,
   recordTreeRefused,
 } from './record-tree-guard.js';
+import { belowNamedSql, treeTypes, type TreeType } from './record-tree-walk.js';
 import {
   areSetParts,
   lockSetHeader,
@@ -29410,12 +29411,24 @@ async function isOwnRecord(
 
 /** READ-SCOPE-1: an `OwnRecordsPlan` with the columns of this release. */
 interface ResolvedOwnRecords extends OwnRecordsPlan {
-  /** The column that names the person, on the record itself or its parent. */
-  readonly personColumn: string;
+  /** The column that names the person, on the record itself or its parent;
+   * absent where `walk` says which records are theirs. */
+  readonly personColumn?: string;
   readonly personEntityId: string;
   readonly parent?: {
     readonly table: string;
     readonly column: string;
+    readonly identity: string;
+  };
+  /** RECORD-TREE-6: what is theirs passes down a tree. */
+  readonly walk?: {
+    readonly types: readonly TreeType[];
+    /** The place in `types` of the record itself, or of a line's record. */
+    readonly at: number;
+    readonly named: readonly { readonly at: number; readonly column: string }[];
+    /** The column of this row that says which company the walked record is of;
+     * null where all companies share those. */
+    readonly company: string | null;
     readonly identity: string;
   };
 }
@@ -29423,7 +29436,7 @@ interface ResolvedOwnRecords extends OwnRecordsPlan {
 type ExecutedFilterPlan = QueryFilterLoweringPlan | OwnRecordsPlan;
 
 const isResolvedOwn = (plan: OwnRecordsPlan): plan is ResolvedOwnRecords =>
-  'personColumn' in plan;
+  'personEntityId' in plan;
 
 /** The plan on the pinned storage; one it cannot be put to is refused. */
 function resolveOwnRecords(
@@ -29442,26 +29455,69 @@ function resolveOwnRecords(
     plan.parentRelationId === undefined
       ? plan.entityId
       : parentLink?.targetEntityId;
-  const person = storage.relations.find(
-    (relation) =>
-      relation.relationId === plan.relationId &&
-      relation.sourceEntityId === owner,
-  );
-  if (
-    !person ||
-    person.targetEntityId !== storage.accountLinkTarget?.entityId ||
-    (plan.parentRelationId !== undefined && !parentLink)
-  )
+  const people = storage.accountLinkTarget?.entityId;
+  /** The column of a link that names a person who can sign in. */
+  const personOf = (entityId: string | undefined, relationId?: string) => {
+    const person = storage.relations.find(
+      (relation) =>
+        relation.relationId === relationId &&
+        relation.sourceEntityId === entityId,
+    );
+    // Neither a link nor a tree: that is none of the records, never all.
+    if (!person || person.targetEntityId !== people)
+      throw failure(
+        'MODULE_QUERY_FILTER_PLAN_INVALID',
+        'own records name a link this release does not store',
+        relationId ?? plan.entityId,
+      );
+    return person.relationColumn.physicalName;
+  };
+  if (!owner || !people)
     throw failure(
       'MODULE_QUERY_FILTER_PLAN_INVALID',
       'own records name a link this release does not store',
-      plan.relationId,
+      plan.parentRelationId ?? plan.entityId,
     );
-  const parent = parentLink && requiredEntity(storage, owner!);
+  const parent = parentLink && requiredEntity(storage, owner);
+  if (plan.tree) {
+    const types = treeTypes(storage, plan.tree);
+    const at = types.findIndex(({ entityId }) => entityId === owner);
+    const named = plan.tree.own.map(({ entityId, relationId }) => ({
+      at: types.findIndex((type) => type.entityId === entityId),
+      column: personOf(entityId, relationId),
+    }));
+    const row = requiredEntity(storage, plan.entityId);
+    const shared = types[at]?.company === null;
+    if (
+      at < 0 ||
+      named.length === 0 ||
+      named.some((one) => one.at < 0) ||
+      // Two companies can hold a record under one ID: the row says its own.
+      (!shared && !row.legalEntity)
+    )
+      throw failure(
+        'MODULE_QUERY_FILTER_PLAN_INVALID',
+        'own records name a tree this release does not store',
+        plan.tree.treeId,
+      );
+    return Object.freeze({
+      ...plan,
+      personEntityId: people,
+      walk: Object.freeze({
+        types,
+        at,
+        named,
+        company: shared ? null : row.legalEntity!.column,
+        identity: parentLink
+          ? parentLink.relationColumn.physicalName
+          : row.recordIdentity.column,
+      }),
+    });
+  }
   return Object.freeze({
     ...plan,
-    personColumn: person.relationColumn.physicalName,
-    personEntityId: person.targetEntityId,
+    personColumn: personOf(owner, plan.relationId),
+    personEntityId: people,
     ...(parent && {
       parent: Object.freeze({
         table: parent.physicalTableName,
@@ -29476,6 +29532,9 @@ function resolveOwnRecords(
  * READ-SCOPE-1: the record, or the record a line belongs to, names the person
  * the signed-in account is linked to. Resolved in the statement itself, from
  * the verified principal; a person linked to nobody meets it nowhere (NULL).
+ * RECORD-TREE-6: or it stands under such a record, where that passes down. The
+ * walk starts from the person's own records, so a list of few of them among
+ * many reads few.
  */
 function ownRecordsPredicate(
   entity: StorageEntity,
@@ -29495,8 +29554,20 @@ function ownRecordsPredicate(
     tableAlias ? qualified(tableAlias, column) : quoted(column);
   const person = `(SELECT linked.record_id FROM north_star_internal.staff_linked_record_read() AS linked
           WHERE linked.entity_id = ${parameter(values, plan.personEntityId)})`;
+  if (plan.walk) {
+    const { types, at: type, named, company, identity } = plan.walk;
+    return `${company === null ? at(identity) : `(${at(identity)}, ${at(company)})`} IN (
+        WITH RECURSIVE ${belowNamedSql('own_tree', types, named, person)}
+        SELECT own_tree.id${company === null ? '' : ', own_tree.company'} FROM own_tree WHERE own_tree.t = ${String(type)})`;
+  }
   // Unknown is not met, in a WHERE and in a join; no `IS TRUE`, which would
   // keep the link's index from being used.
+  if (!plan.personColumn)
+    throw failure(
+      'MODULE_QUERY_FILTER_PLAN_INVALID',
+      'own records name neither a link nor a tree',
+      entity.entityId,
+    );
   if (!plan.parent) return `${at(plan.personColumn)} = ${person}`;
   const owner = 'own_record';
   return `${at(plan.parent.column)} IN (SELECT ${qualified(owner, plan.parent.identity)}

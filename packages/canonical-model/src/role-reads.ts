@@ -6,7 +6,8 @@ import {
 } from './engine-sources.js';
 import { standardCostFieldIds } from './item-costs.js';
 import { recordReadQuery } from './record-read-query.js';
-import type { RoleReadDeclaration } from './role-reads-schema.js';
+import { bindRecordTrees, recordTreesOf } from './record-tree.js';
+import { keptToOwn, type RoleReadDeclaration } from './role-reads-schema.js';
 import {
   startingValueCopies,
   startingValueFields,
@@ -177,6 +178,8 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   // is withheld whole, or says that it is worked out from those alone.
   /^logicBlocks\[\]\.looksUp\./u,
   /^relations\[\]\.(?:relationId|sourceEntity\.targetId|targetEntity\.targetId)$/u,
+  // RECORD-TREE-1: which links lead up; it opens no record to anybody.
+  /^recordTrees\[\]\.links\[\]$/u,
   /^rollups\[\]\./u,
   /^surfaces\[\]\.report\.body\./u,
   /^surfaces\[\]\.list\.columns\[\]\./u,
@@ -345,10 +348,10 @@ export function papersBesideRoleReads(definition: unknown): boolean {
   return (
     papers.length > 0 &&
     roleReadsOf(definition).some(
-      ({ roleKey, entityId, ownRelationId }) =>
-        (ownRelationId !== undefined &&
-          papers.some((paper) => paper.entityId === entityId)) ||
-        [...roleSees(definition, roleKey).hidden].some((id) =>
+      (one) =>
+        (keptToOwn(one) &&
+          papers.some((paper) => paper.entityId === one.entityId)) ||
+        [...roleSees(definition, one.roleKey).hidden].some((id) =>
           papers.some((paper) => printsOwn(paper, id)),
         ),
     )
@@ -370,11 +373,11 @@ const sendsItsPaper = (section: string, row: Json): boolean =>
  * older runtime would not ask whose the record is. */
 export const sendsBesideOwnRecords = (definition: unknown): boolean =>
   roleReadsOf(definition).some(
-    ({ entityId, ownRelationId }) =>
-      ownRelationId !== undefined &&
+    (one) =>
+      keptToOwn(one) &&
       ['documentEmails', 'customerLinks'].some((section) =>
         rowsOf(definition, section).some(
-          (row) => row.entityId === entityId && sendsItsPaper(section, row),
+          (row) => row.entityId === one.entityId && sendsItsPaper(section, row),
         ),
       ),
   );
@@ -766,15 +769,20 @@ export function roleReadsProblem(
       );
       if (problem) return { subject: fieldId, rule: problem };
     }
-    if (entry.ownRelationId !== undefined) {
+    if (keptToOwn(entry)) {
       if (
         !ownerBuilt(entry.entityId) ||
-        !personLinks(definition, entry.entityId).includes(entry.ownRelationId)
+        (entry.ownRelationId !== undefined &&
+          !personLinks(definition, entry.entityId).includes(
+            entry.ownRelationId,
+          ))
       )
         return {
           subject,
           rule: `Choose a link from ${type}, a record type you built, to a person who can sign in.`,
         };
+      const under = ownTreeProblem(definition, entry, type, role);
+      if (under) return { subject, rule: under };
       const problem = ownRecordsProblem(definition, entry.entityId, type, role);
       if (problem) return { subject, rule: problem };
     }
@@ -1075,7 +1083,7 @@ function keptLists(definition: unknown): readonly KeptLists[] {
             `“${label}” cannot be hidden from “${role}”: ${part} may read it and pass it on. Take that step off first, or leave “${label}” visible.`,
         };
       }),
-      ...(entry.ownRelationId === undefined
+      ...(!keptToOwn(entry)
         ? []
         : [
             {
@@ -1347,10 +1355,121 @@ export interface CompiledRoleRead {
 export interface OwnRecordsPlan {
   readonly kind: 'ownRecordsPlan';
   readonly entityId: string;
-  /** The link to the person, on the record itself or on its parent. */
-  readonly relationId: string;
+  /** The link to the person, on the record itself or on its parent. None:
+   * only what stands under an own record in `tree` is theirs, never all. */
+  readonly relationId?: string;
   /** For a line: the link to the record it belongs to. */
   readonly parentRelationId?: string;
+  /** RECORD-TREE-6: what is theirs passes down this tree. */
+  readonly tree?: OwnTree;
+}
+
+/** A tree as one role's choice reads it: all that decides which records are
+ * theirs, so that two choices are the same only when all of it is. */
+export interface OwnTree {
+  readonly treeId: string;
+  /** The type the choice is about; for a line, that of its record. */
+  readonly entityId: string;
+  /** The links that lead up from it, however far. */
+  readonly links: readonly {
+    readonly relationId: string;
+    readonly from: string;
+    readonly to: string;
+  }[];
+  /** This role's own links to the person, on the type and on those above. */
+  readonly own: readonly {
+    readonly entityId: string;
+    readonly relationId: string;
+  }[];
+}
+
+/**
+ * RECORD-TREE-6: which records a choice makes a person's own, as one text. Two
+ * roles have the same rule only when their texts are the same: the link, the
+ * tree and the role's own links above. The link alone never says it.
+ * `own_rule` of the database (migration role_tree) says the same.
+ */
+export const ownRule = (
+  plan: Pick<OwnRecordsPlan, 'relationId' | 'tree'>,
+): string => JSON.stringify([plan.relationId ?? null, plan.tree ?? null]);
+
+/** The same rule asked of the place a link of its tree names: own there is what
+ * makes the record in it own. Null: the link leads up in no tree of the rule. */
+export function ownPlace(
+  { tree }: OwnRecordsPlan,
+  relationId: string,
+): OwnRecordsPlan | null {
+  const to = tree?.links.find(
+    (one) => one.relationId === relationId && one.from === tree.entityId,
+  )?.to;
+  return tree && to !== undefined
+    ? { kind: 'ownRecordsPlan', entityId: to, tree: { ...tree, entityId: to } }
+    : null;
+}
+
+/** Whether what is some role's own passes down a tree. */
+export const ownPassesDown = (definition: unknown): boolean =>
+  roleReadsOf(definition).some(({ ownTreeId }) => ownTreeId !== undefined);
+
+/** What one role's choice reads of its tree; null when there is no such tree
+ * or the type leads nowhere in it. */
+export function ownTreeOf(
+  definition: unknown,
+  {
+    roleKey,
+    entityId,
+    ownTreeId,
+  }: Pick<RoleReadDeclaration, 'roleKey' | 'entityId' | 'ownTreeId'>,
+): OwnTree | null {
+  const tree = bindRecordTrees(definition).find(
+    (one) => one.treeId === ownTreeId,
+  );
+  const types = new Set([entityId]);
+  for (let before = 0; before !== types.size;) {
+    before = types.size;
+    for (const { from, to } of tree?.links ?? [])
+      if (types.has(from)) types.add(to);
+  }
+  const links = (tree?.links ?? [])
+    .filter(({ from }) => types.has(from))
+    .map(({ relationId, from, to }) => ({ relationId, from, to }));
+  return tree && links.length
+    ? {
+        treeId: tree.treeId,
+        entityId,
+        links,
+        own: roleReadsOf(definition)
+          .flatMap((one) =>
+            one.roleKey === roleKey &&
+            types.has(one.entityId) &&
+            one.ownRelationId !== undefined
+              ? [{ entityId: one.entityId, relationId: one.ownRelationId }]
+              : [],
+          )
+          .sort((a, b) => (a.entityId < b.entityId ? -1 : 1)),
+      }
+    : null;
+}
+
+/** Why what is a role's own cannot pass down to this type, or null. */
+function ownTreeProblem(
+  definition: unknown,
+  entry: RoleReadDeclaration,
+  type: string,
+  role: string,
+): string | null {
+  if (entry.ownTreeId === undefined) return null;
+  const named = recordTreesOf(definition).find(
+    (one) => one.treeId === entry.ownTreeId,
+  );
+  const tree = ownTreeOf(definition, entry);
+  if (!named || !tree)
+    return `“${role}” sees ${type} by what stands above it in ${named ? `the tree “${named.label}”` : 'a tree of records'}, and ${type} stands in nothing there${named ? '' : ' any more'}. Give that back first (“What a role does not see”), or choose a tree in which ${type} stands in something.`;
+  // A record of the type itself is above another one only by a link to its kind.
+  const above = new Set(tree.links.map(({ to }) => to));
+  return tree.own.some(({ entityId }) => above.has(entityId))
+    ? null
+    : `Nothing above ${type} in the tree “${named.label}” is “${role}”’s own, so it would see no ${type} by it. Say first, for a record type above it, which link must name the signed-in person, or take the tree out of the choice for ${type}.`;
 }
 
 /** What stands for a figure the company keeps from the person's role. */
@@ -1449,11 +1568,19 @@ export function compiledRoleReads(
   };
   for (const one of declared) {
     const { roleKey, entityId, hiddenFieldIds = [], ownRelationId } = one;
+    const tree =
+      one.ownTreeId === undefined ? null : ownTreeOf(definition, one);
     for (const id of roleSees(definition, roleKey, hiddenFieldIds).hidden)
       at(roleKey, typeOf.get(id) ?? entityId).hidden.add(id);
     if (one.shownFieldIds) at(roleKey, entityId).shown = one.shownFieldIds;
-    if (ownRelationId === undefined) continue;
-    const plan = { kind: 'ownRecordsPlan' as const, relationId: ownRelationId };
+    if (!keptToOwn(one)) continue;
+    // A tree that is not there leaves an entry that names no record as theirs;
+    // the compiler refuses such a design.
+    const plan = {
+      kind: 'ownRecordsPlan' as const,
+      ...(ownRelationId !== undefined && { relationId: ownRelationId }),
+      ...(tree && { tree }),
+    };
     at(roleKey, entityId).own = { ...plan, entityId };
     for (const line of lineTypesOf(definition, entityId))
       at(roleKey, line.entityId).own = { ...plan, ...line };

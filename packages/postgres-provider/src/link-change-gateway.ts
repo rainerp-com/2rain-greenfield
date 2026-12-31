@@ -145,6 +145,9 @@ export type LinkChangeAnswer =
       }[];
       /** The links that change and say who may open this record. */
       readonly opensFor: readonly string[];
+      /** RECORD-TREE-6: those of them that also decide who may open what
+       * stands under the record. */
+      readonly opensUnder: readonly string[];
       /** What is done to the records that follow this one. */
       readonly followers: readonly string[];
       /** Bills go by this link: what they are worked out with follows then. */
@@ -767,6 +770,13 @@ export function createLinkChangeGateway(options: {
       opensFor: [...takes.keys()].filter((relationId) =>
         roleReadsOfView(view).some((one) =>
           JSON.stringify(one.own ?? null).includes(`"${relationId}"`),
+        ),
+      ),
+      opensUnder: [...takes.keys()].filter((relationId) =>
+        roleReadsOfView(view).some(({ own }) =>
+          [...(own?.tree?.links ?? []), ...(own?.tree?.own ?? [])].some(
+            (one) => one.relationId === relationId,
+          ),
         ),
       ),
       followers: followers.flatMap((one) => one?.sentences ?? []),

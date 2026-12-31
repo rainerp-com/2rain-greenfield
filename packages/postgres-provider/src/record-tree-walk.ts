@@ -37,7 +37,12 @@ export interface TreeType {
 /** The types of a tree with their names in the database, in a fixed order. */
 export function treeTypes(
   storage: StorageTargetPayloadV1,
-  tree: BoundRecordTree,
+  tree: {
+    readonly links: readonly Pick<
+      BoundRecordTree['links'][number],
+      'relationId' | 'from' | 'to'
+    >[];
+  },
 ): readonly TreeType[] {
   const ids = [
     ...new Set(tree.links.flatMap(({ from, to }) => [from, to])),
@@ -114,18 +119,8 @@ export const aboveSql = (
     WHERE w.d < ${String(RECORD_TREE_LEVELS)}
       AND (w.d = 0 OR w.t <> ${String(at)} OR w.id <> ${record}))`;
 
-/** The same for what stands below one record, with the company of each: (t, id,
- * company, d). `company` is that of the record, NULL where all share it; what
- * several companies put under a shared record is then all of it. */
-export const belowSql = (
-  name: string,
-  types: readonly TreeType[],
-  at: number,
-  record: string,
-  company: string,
-) => `${name}(t, id, company, d) AS (
-   SELECT ${String(at)}, ${record}, ${company}, 0
-   UNION ALL
+/** One step down from the rows of `name`, over every type of the tree. */
+const stepsDown = (name: string, types: readonly TreeType[]) => `
    SELECT n.t, n.id, n.company, w.d + 1 FROM ${name} w CROSS JOIN LATERAL (${every(
      types.flatMap((type, k) =>
        type.links.map(
@@ -137,7 +132,37 @@ export const belowSql = (
        ),
      ),
    )}) n
-    WHERE w.d < ${String(RECORD_TREE_LEVELS)})`;
+    WHERE w.d < ${String(RECORD_TREE_LEVELS)}`;
+
+/** The same for what stands below one record, with the company of each: (t, id,
+ * company, d). `company` is that of the record, NULL where all share it; what
+ * several companies put under a shared record is then all of it. */
+export const belowSql = (
+  name: string,
+  types: readonly TreeType[],
+  at: number,
+  record: string,
+  company: string,
+) => `${name}(t, id, company, d) AS (
+   SELECT ${String(at)}, ${record}, ${company}, 0
+   UNION ALL${stepsDown(name, types)})`;
+
+/** RECORD-TREE-6: the same below every record whose `column` names `person`, for
+ * each of `named`, those records themselves among them. A record under two of
+ * them comes twice. `person` is an expression of the database. */
+export const belowNamedSql = (
+  name: string,
+  types: readonly TreeType[],
+  named: readonly { readonly at: number; readonly column: string }[],
+  person: string,
+) => `${name}(t, id, company, d) AS ((${every(
+  named.map(({ at, column }) => {
+    const type = types[at]!;
+    return `SELECT ${String(at)} AS t, c.${q(type.id)} AS id, ${companyOf(type)} AS company, 0 AS d FROM ${table(type)}
+        WHERE ${HERE} AND c.${q(column)} = ${person}`;
+  }),
+)})
+   UNION ALL${stepsDown(name, types)})`;
 
 /** The links of one record that are filled in, by their place in its type.
  * `company`: a parameter with its cast, NULL where the writer does not say it. */

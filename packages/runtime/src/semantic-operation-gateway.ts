@@ -41,7 +41,10 @@ import {
   roleReadsOfView,
 } from './role-reads.js';
 import { recordWithoutFields } from './item-costs.js';
-import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
+import {
+  ownPlace,
+  type OwnRecordsPlan,
+} from '../../canonical-model/src/role-reads.js';
 import {
   pressOfOperation,
   pressTickAllows,
@@ -6903,6 +6906,29 @@ export class SemanticOperationGateway {
   ): Promise<boolean> {
     assertRequestRuntimeView(view);
     return this.#mayTouch(view, [{ entityId, recordId }]);
+  }
+
+  /**
+   * RECORD-TREE-6: whether a record put into the one that `relationId` names
+   * would be the person's by this rule: the place is own to them, by the
+   * role's own link on its type, or stands under one that is.
+   */
+  async placeIsOwn(
+    view: IssuedRequestRuntimeView,
+    rule: OwnRecordsPlan,
+    relationId: string,
+    placeId: string,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    const place = ownPlace(rule, relationId);
+    return (
+      place !== null &&
+      (await this.executor?.ownsRecords?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        records: [{ recordId: placeId, plans: [place] }],
+      })) === true
+    );
   }
 
   /** READ-SCOPE-1: a restriction is judged in the record's own company; one

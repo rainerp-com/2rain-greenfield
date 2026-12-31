@@ -191,9 +191,10 @@ function notesOf(
       ? ['You may not see everything that follows this change.']
       : []),
     ...seen.followers,
-    ...seen.opensFor.map(
-      (relationId) =>
-        `Who may open this ${own} goes by ${lower(label(relationId))}: whoever sees only their own records may lose it or get it with this change.`,
+    ...seen.opensFor.map((relationId) =>
+      seen.opensUnder.includes(relationId)
+        ? `Who may open this ${own}, or what stands under it, goes by ${lower(label(relationId))}: whoever sees only their own records may lose them or get them with this change, and may do with them what their role lets them do with their own. There may be others under it that you may not open.`
+        : `Who may open this ${own} goes by ${lower(label(relationId))}: whoever sees only their own records may lose it or get it with this change.`,
     ),
     ...(seen.stops ? [stopping(seen.stops)] : []),
     ...(seen.papers

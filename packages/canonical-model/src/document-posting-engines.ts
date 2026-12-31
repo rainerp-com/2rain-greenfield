@@ -452,7 +452,12 @@ import {
   declaresRolePapers,
   declaresRoleSends,
 } from './role-choices.js';
-import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
+import {
+  ownPassesDown,
+  papersBesideRoleReads,
+  sendsBesideOwnRecords,
+} from './role-reads.js';
+import { ROLE_TREE_OPERATION_READER } from './role-reads-schema.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
@@ -944,6 +949,8 @@ export function postingOperationReaderFloors(
   // RECORD-TREE-1: one below this would let a record stand inside itself.
   if (declaresRecordTrees(revision))
     declared.push(RECORD_TREE_OPERATION_READER);
+  // RECORD-TREE-6: nor whose a record is by what it stands in.
+  if (ownPassesDown(revision)) declared.push(ROLE_TREE_OPERATION_READER);
   // CLOSE-LIST-1: a runtime below this rung would let the press through.
   if (declaresReadyBefore(revision))
     declared.push(READY_BEFORE_OPERATION_READER);

@@ -462,6 +462,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],
+    // RECORD-TREE-6: what is a role's own passes down a tree of records.
+    declareRoleReads: ['ownUnder'],
   },
 });
 

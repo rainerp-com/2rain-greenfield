@@ -738,7 +738,8 @@ export function composeServingGateways(
   /**
    * LOOSE-ENDS-271: whether a record that is still to be made would be one
    * this person may see, where their role sees only its own: it names them in
-   * the same link, or, for a line, belongs to a record of theirs.
+   * the same link, stands in a place of theirs where that passes down, or, for
+   * a line, belongs to a record of theirs.
    */
   const makesOwn = async (
     view: RequestRuntimeView,
@@ -773,11 +774,26 @@ export function composeServingGateways(
       read.queryId,
       companyId ? [companyId] : [],
     );
-    return (
-      !start ||
-      (start.recordId !== null &&
-        start.relationIds.every((id) => links[id] === start.recordId))
-    );
+    if (!start) return true;
+    if (start.recordId === null) return false;
+    for (const rule of start.rules) {
+      if (rule.relationId && links[rule.relationId] === start.recordId)
+        continue;
+      let theirs = false;
+      for (const { relationId, from } of rule.tree?.links ?? []) {
+        const place = from === entityId ? links[relationId] : undefined;
+        theirs ||=
+          typeof place === 'string' &&
+          (await operationGateway.placeIsOwn(
+            view as Parameters<typeof operationGateway.placeIsOwn>[0],
+            rule,
+            relationId,
+            place,
+          ));
+      }
+      if (!theirs) return false;
+    }
+    return true;
   };
   const recordApprovals: RecordApprovalGateway = {
     async submit(view, operationId, input, companyId, describe) {
