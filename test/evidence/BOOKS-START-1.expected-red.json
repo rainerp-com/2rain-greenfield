@@ -882,6 +882,11 @@
           "file": "test/postgres/ready-set-lists-home.test.ts",
           "name": "a thing by the code of the partner",
           "expected": "Bulb: No Bulb called"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "on their own page the rate is read first",
+          "expected": "null value in column \"tenant_id\""
         }
       ]
     }
