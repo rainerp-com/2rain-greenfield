@@ -226,7 +226,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SMART-LIST-1 takes two away: Show, on the pages Late and Due, which are
     // ordinary lists now. TICK-ACT-1 takes one: Send, on the page Reminders.
     // SCREENS-UPGRADE-1: + Show, on a list's Display menu.
-    '<button type="submit">': 44,
+    // HAND-SCREENS-1: the credit's button is a way of its part; see below.
+    '<button type="submit">': 43,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,

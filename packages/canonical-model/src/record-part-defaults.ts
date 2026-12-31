@@ -1,6 +1,5 @@
 import {
   FILES_MEMBER,
-  NOTICES_MEMBER,
   type ArrangedParts,
   type RecordPartEntry,
 } from './record-parts.js';
@@ -17,7 +16,8 @@ import {
  */
 export interface DefaultPart {
   readonly title: string;
-  readonly stands: 'top' | 'body' | 'costs' | 'afterTables';
+  /** `notices`: at the head of the body, above what the engines list. */
+  readonly stands: 'top' | 'notices' | 'body' | 'costs' | 'afterTables';
   /** Shown on a page of fields alone too, one without lists and actions. */
   readonly everyPage: boolean;
   readonly entries: readonly RecordPartEntry[];
@@ -100,19 +100,19 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     ['journal', 'said'],
   ),
   part(
-    'body, every page',
+    'notices, every page',
     'Kept and on hold',
     'numbers/kept_on_hold',
     'sentence',
     ['said'],
   ),
-  part('body', 'Not marked as usable', 'numbers/marked_place', 'sentence', [
+  part('notices', 'Not marked as usable', 'numbers/marked_place', 'sentence', [
     'said',
   ]),
-  part('body', 'How it is followed', 'numbers/how_followed', 'sentence', [
+  part('notices', 'How it is followed', 'numbers/how_followed', 'sentence', [
     'said',
   ]),
-  part('body', 'Where did a number go', 'numbers/moves', 'table', [
+  part('notices', 'Where did a number go', 'numbers/moves', 'table', [
     'day',
     'company',
     'what',
@@ -121,6 +121,39 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'document',
     'for',
     'party',
+  ]),
+  part(
+    'notices, every page',
+    'Reversal of this journal',
+    'journals/reversal',
+    'sentence',
+    ['said'],
+  ),
+  part(
+    'notices',
+    'Choose the account first',
+    'journals/accounts_to_choose',
+    'sentence',
+    ['said'],
+  ),
+  part(
+    'notices',
+    'Credit for what came back',
+    'outstanding/credit_to_give',
+    'sentence',
+    ['said', 'record'],
+  ),
+  part(
+    'notices',
+    'Credit for time not used',
+    'outstanding/unused_time',
+    'sentence',
+    ['said'],
+  ),
+  part('notices', 'Compare saved prices', 'origin/saved_prices', 'table', [
+    'source',
+    'quantity',
+    'price',
   ]),
   part(
     'body',
@@ -379,6 +412,22 @@ export interface PageKind extends ArrangedParts {
   /** The page has lists or actions, not fields alone. */
   readonly composed: boolean;
 }
+/** Of a page arranged while the notices were drawn by hand: those that have no
+ * place of their own on it. */
+export function noticesLeft({
+  parts = [],
+  composed,
+}: PageKind): readonly DefaultPart[] {
+  const placed = new Set(
+    parts.flatMap(({ entries }) => entries.map(({ source }) => source)),
+  );
+  return DEFAULT_RECORD_PARTS.filter(
+    (one) =>
+      one.stands === 'notices' &&
+      (composed || one.everyPage) &&
+      !one.entries.some(({ source }) => placed.has(source)),
+  );
+}
 /** The defaults that speak for a page: none once its company arranged it. */
 export function defaultPartsFor(
   { parts, composed }: PageKind,
@@ -413,7 +462,7 @@ export function pageOrder<Member>(
   return [
     ...standing('top'),
     ...body,
-    of.handMade(NOTICES_MEMBER),
+    ...standing('notices'),
     ...standing('body'),
     of.handMade(FILES_MEMBER),
     ...standing('costs'),

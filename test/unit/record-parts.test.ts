@@ -21,6 +21,8 @@ import {
   partShows,
   defaultPartsFor,
   LAYOUT_PARTS_SURFACE_READER,
+  noticesLeft,
+  NOTICES_MEMBER,
   layoutDigest,
   registerEngineSourceProvider,
   pageRowsOf,
@@ -316,7 +318,7 @@ test('whoever approves reads the parts, and on which arranged page a new engine 
     }) as const;
   assert.match(
     said(authored, arranged(add)),
-    /Now .*Notices with a button of their own → Pictures, files and inquiries → Water \(what the system knows: Tides as a table: Ebb, High water\)/u,
+    /Now .*Kind\) → Pictures, files and inquiries → Water \(what the system knows: Tides as a table: Ebb, High water\)/u,
   );
   const empty = arranged(add, (target) => ({
     action: 'removePart',
@@ -988,7 +990,7 @@ test('a stored change is applied from its own bytes: a later word, column or eng
       member: target.body.parts![0]!.id,
       label: 'Tide',
     }),
-    () => ({ action: 'down', member: 'page/notices' }),
+    () => ({ action: 'up', member: 'page/files' }),
   ] as ((target: LayoutTarget) => Parameters<typeof layoutCommand>[1])[]) {
     stored.push(layoutCommand(targetIn(built), command(targetIn(built))));
     built = designed(stored);
@@ -1014,9 +1016,72 @@ test('a stored change is applied from its own bytes: a later word, column or eng
   }[];
   assert.deepEqual(
     first!.edits.find(({ kind }) => kind === 'arrangeParts')!.members,
-    ['page/notices', 'page/files'],
+    ['page/files'],
   );
-  assert.doesNotMatch(bytes, /Notices with a button|Pictures, files/u);
+  assert.doesNotMatch(bytes, /Pictures, files/u);
+});
+
+test('a page arranged while the notices were drawn by hand keeps them, each once', () => {
+  // Written by the program as it was then: its page had one member more.
+  const old = JSON.parse(
+    readFileSync('test/fixtures/layout-with-notices.json', 'utf8'),
+  ) as object;
+  const { order, parts } = bodyOf(designed([old]));
+  assert.ok(order.includes(NOTICES_MEMBER));
+  const sources = (page: Parameters<typeof noticesLeft>[0]) =>
+    noticesLeft(page).flatMap(({ entries }) =>
+      entries.map(({ source }) => source),
+    );
+  const all = sources({ parts, composed: true });
+  assert.ok(all.includes('northstar.journals:source.reversal'));
+  assert.ok(
+    all.every((one) => !one.includes('service')),
+    'only the notices',
+  );
+  // One of them got a place of its own: it is not told twice.
+  const placed = {
+    ...parts![0]!,
+    entries: [{ ...tides(), source: 'northstar.journals:source.reversal' }],
+  };
+  assert.deepEqual(
+    sources({ parts: [placed], composed: true }),
+    all.filter((one) => one !== 'northstar.journals:source.reversal'),
+  );
+  // A page that is arranged from now on has each as a part, and no such member.
+  const now = arranged(() => ({
+    action: 'addPart',
+    part: { label: 'Water', entries: [tides()] },
+  }));
+  assert.ok(!bodyOf(now).order.includes(NOTICES_MEMBER));
+});
+
+test('a way that is sent opens its page with a yes to give, and says only what its engine put there', () => {
+  const page = context([
+    {
+      source: TIDES,
+      columns: [{ columnId: HIGH, label: 'High water' }],
+      rows: [{ rowId: 'a', cells: { [HIGH]: { text: '4' } } }],
+      say: [],
+      ways: [
+        {
+          wayId: 'test.tides:way.warn',
+          label: 'Review the <warning>',
+          opens: 'thisPage',
+          sends: { operationId: 'x"y' },
+        },
+      ],
+    },
+  ]);
+  const html = renderKnownPart(
+    { ...page, surface: { surfaceId: PAGE } as typeof page.surface },
+    'Water',
+    [{ ...tides([{ columnId: HIGH }]), show: 'sentence' }],
+    'part',
+  );
+  assert.match(html, /<form method="post"/u);
+  assert.match(html, /name="operationId" value="x&quot;y"/u);
+  assert.match(html, /type="submit">Review the &lt;warning&gt;<\/button>/u);
+  assert.doesNotMatch(html, /<p>[^<]*<form/u);
 });
 
 test('a button placed in a part shows whenever the part shows, also while the part has nothing to say', () => {

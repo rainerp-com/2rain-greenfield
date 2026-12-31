@@ -81,14 +81,16 @@ export interface ArrangedParts {
   readonly parts?: readonly RecordPart[] | undefined;
 }
 /**
- * What a record page still draws by hand, as members a company places its
+ * What a record page draws by hand, or drew when it was arranged, as members a company places its
  * parts around. They have no other place in a layout, and only in one that
  * holds parts.
  */
 export const HAND_MADE_MEMBERS = [
-  { id: 'page/notices', label: 'Notices with a button of their own' },
   { id: 'page/files', label: 'Pictures, files and inquiries' },
 ] as const;
+/** The notices are parts now. A page arranged before that still holds this
+ * member; it shows those of them that do not stand on the page by themselves. */
+export const NOTICES_MEMBER = 'page/notices';
 /** Such a member as a layout holds it. A change says itself which ones the page
  * had when it was drafted: one that a later release draws no more stands there
  * idle, and no stored change is read another way. */
@@ -96,10 +98,12 @@ export const PAGE_MEMBER = /^page\/[a-z]{1,40}$/u;
 export const MAX_PAGE_MEMBERS = 8;
 export const pageMemberLabel = (member: string): string =>
   HAND_MADE_MEMBERS.find(({ id: one }) => one === member)?.label ??
-  'Something this page has no more';
-export const [NOTICES_MEMBER, FILES_MEMBER] = HAND_MADE_MEMBERS.map(
+  (member === NOTICES_MEMBER
+    ? 'Notices that have no place of their own here'
+    : 'Something this page has no more');
+export const [FILES_MEMBER] = HAND_MADE_MEMBERS.map(
   ({ id: member }) => member,
-) as [string, string];
+) as [string];
 export const sourcesOf = (
   parts: readonly { readonly entries: readonly RecordPartEntry[] }[],
 ) =>
@@ -185,6 +189,9 @@ export interface PartWay {
     | { readonly form: string; readonly recordId?: string }
     | 'thisPage';
   readonly with?: Readonly<Record<string, string>>;
+  /** Sent to that page, which shows what would happen and asks for a yes: a
+   * way itself still does nothing. */
+  readonly sends?: Readonly<Record<string, string>>;
 }
 export interface RecordPartAnswer {
   readonly source: string;

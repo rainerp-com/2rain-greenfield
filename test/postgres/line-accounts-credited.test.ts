@@ -268,7 +268,7 @@ test('a credit goes back to the account its line said, with tax and after a new 
       assert.equal(page.status, 200);
       assert.ok(
         page.html.includes(
-          `data-line-accounts-asked><h2>Choose the account first</h2><p>${SAID}</p>`,
+          `<h2>Choose the account first</h2><div data-known="northstar.journals:source.accounts_to_choose"><p data-known-row="asked">${SAID}</p>`,
         ),
         'the draft did not ask for the account before Issue',
       );

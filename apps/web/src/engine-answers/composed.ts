@@ -1,6 +1,7 @@
 import type { BulkCompanyJob } from '../../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { ReadyBeforeGateway } from '../../../../packages/runtime/src/ready-before-press.js';
 import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
+import type { ChargeSourceValues } from '../../../../packages/canonical-model/src/record-members.js';
 import type { ChargesSoFar } from '../../../../packages/canonical-model/src/billing-running-charge.js';
 import type { HasNowPanel } from '../../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../../packages/canonical-model/src/kind-short-words.js';
@@ -56,6 +57,14 @@ interface EngineReads {
   readonly slipStockPosition: SlipStockPositionGateway;
   readonly journalReversals: JournalReversalsGateway;
   readonly itemVoids: ItemVoidsGateway;
+  /** The saved values of a line and of the one it was received on. */
+  readonly chargeSources: (
+    view: RequestRuntimeView,
+    company: string,
+    header: SemanticRecordDto,
+    line: SemanticRecordDto,
+    visibleLines: readonly SemanticRecordDto[],
+  ) => Promise<ChargeSourceValues | null>;
   readonly stockTracking: Pick<StockTrackingScreens, 'itemNote'>;
   /** LOT-SERIAL-2: every movement of one number; what is kept and on hold. */
   readonly stockNumbers: {

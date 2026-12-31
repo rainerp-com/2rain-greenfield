@@ -95,7 +95,11 @@ import {
   sourcesOf,
   type RecordPartAnswer,
 } from '../../../packages/canonical-model/src/record-parts.js';
-import { defaultPartsFor } from '../../../packages/canonical-model/src/record-part-defaults.js';
+import {
+  noticesLeft,
+  defaultPartsFor,
+} from '../../../packages/canonical-model/src/record-part-defaults.js';
+import { NOTICES_MEMBER } from '../../../packages/canonical-model/src/record-parts.js';
 import {
   answersOfRecord,
   type EngineRecordAt,
@@ -2362,6 +2366,12 @@ async function readKnownParts(
     : [
         ...placed.filter(({ id }) => shows.get(id) === 'yes'),
         ...defaultPartsFor(page),
+        // Of a page arranged while the notices were drawn by hand.
+        ...(surface.layouts?.some(({ body }) =>
+          body.order.includes(NOTICES_MEMBER),
+        )
+          ? noticesLeft(page)
+          : []),
       ];
   const [engines, entries] = await Promise.all([
     answersOfRecord(
@@ -2375,6 +2385,8 @@ async function readKnownParts(
           clocked: composition?.clocked,
           bookings: composition?.bookings,
           returnCredits: composition?.returnCredits,
+          lines: composition?.children,
+          selections: composition?.selections,
           queryId: surface.dataSourceQueryId,
         },
         placed: sourcesOf(placed),
@@ -4681,68 +4693,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           ),
         };
         if (
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const page = data.records[0]!;
-          const accountsAsked = await gateways.operationGateway
-            .lineAccountsToChoose(view, page, compositionScope)
-            .catch(() => null);
-          if (accountsAsked) data = { ...data, accountsAsked };
-        }
-        if (
-          reads &&
-          gateways.chargeSources &&
-          compositionScope &&
-          data.status === 'READY' &&
-          data.composition &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const page = data.composition;
-          const listed = page.children.filter(
-            (child) =>
-              child.status === 'ready' &&
-              !child.namesWithheld &&
-              child.definition.parent?.ownership === 'parentScopedChild' &&
-              child.definition.parent.value.source === 'record' &&
-              child.definition.columns.filter((column) => column.reference)
-                .length >= 2 &&
-              child.rows.length > 0,
-          );
-          // The first lines, by their usual ID or the first shown; the read
-          // itself decides whether they are the ones a price is compared of.
-          const lines =
-            listed.find(
-              (child) =>
-                child.rows[0]!.record.entityId ===
-                page.record.entityId + '_lines',
-            ) ?? listed[0];
-          const choices = lines
-            ? url.searchParams.getAll('select:' + lines.definition.datasetId)
-            : [];
-          const row =
-            lines &&
-            (choices.length === 1
-              ? page.selections[lines.definition.datasetId]
-              : choices.length === 0 && lines.rows.length === 1
-                ? lines.rows[0]!.record
-                : undefined);
-          if (row && lines) {
-            const sources = await gateways
-              .chargeSources(
-                view,
-                compositionScope,
-                page.record,
-                row,
-                lines.rows.map(({ record }) => record),
-              )
-              .catch(() => null);
-            if (sources) data = { ...data, chargeSources: sources };
-          }
-        }
-        if (
           url.searchParams.get('print') === 'document' &&
           selection.selected.composition.presentation?.print &&
           data.status === 'READY' &&
@@ -4808,19 +4758,9 @@ async function renderSurfaceRuntimeWithDataInContext(
           legalEntitySelection[0] ??
           entry?.selected ??
           workspaceContext?.selectedRecordId;
-        const waitingFor =
-          compositionScope ??
-          (legalEntitySelection.length <= 1 ? company : undefined);
-        const journalReversal =
-          waitingFor && !url.searchParams.has('print')
-            ? await gateways.journalReversals
-                ?.ofJournal(view, waitingFor, data.records[0])
-                .catch(() => null)
-            : undefined;
         if (company)
           data = {
             ...data,
-            ...(journalReversal && { journalReversal }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(

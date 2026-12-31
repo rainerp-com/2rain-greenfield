@@ -63,7 +63,7 @@ test('sell 7, bill, 2 come back, draft the credit, issue it: the customer owes t
       const back = o.address();
       assert.match(
         await o.text(),
-        /Credit for what came back.*Nothing is credited until a person issues it\..*This covers everything that came back of Order 1\./u,
+        /Credit for what came back.*Nothing is credited until a person issues it\..*This covers everything that came back of Order 1/u,
       );
       mark('two came back');
 
