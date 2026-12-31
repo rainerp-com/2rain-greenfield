@@ -1,0 +1,12 @@
+# SAY-BOOK: booking and clocked time say what they need
+
+First `lane-briefs/KIND-SAY-COMMON.md` and `lane-briefs/SAY-1.md` on `origin/claude/fit-brief`, both binding, and the record `docs/execution/packets/SAY-1.md` on your branch: you go on in its way. **Branch:** new, `packet/SAY-BOOK`, from b4d65b8848 (CODE FINAL SAY-1, being read now). If it exists: stop. **Files of your own** (`config-blocks-booking.ts`, its tests and proof beside it); the files of SAY-1 you leave alone. In `config-blocks.ts` you take out of `open` only what you state. Nothing in `config-walk.ts`, `config-check.ts`, `config-contract.ts`: `packet/SETUP-CHECK-1` is changing them. When `CODE FINAL SETUP-CHECK-5` is there, merge it and run yours again.
+
+**Yours:** the booking engine (hand over, take back, hold, end, change of days) and the clocks (start, stop, correct, hours that become a cost or a bill line). The refusals are listed and opened by hand on `origin/claude/list-booking-1` (`docs/design-notes/behave/acts`); `BEHAVE-1` proved one booking act: use what it stated. Open again what changed since.
+**Not yours:** order lines and stock (SAY-2), papers and workflow (SAY-FLOW), ledger and bank (SAY-LEDGER).
+
+1. **One act whole, first**, the most used one: every refusal of the engine from the press to the last function in the database, who, in which stage, what the company needs once. Push it as `FIRST ACT SAY-BOOK` with the minutes it took and what the contract could not say.
+2. Then the others, by how many of the 108 types a company built use them, then by how often a small business would.
+3. An act that no design here reaches is stated too, if a made-up type can reach it; if nothing can, say so.
+Money rule as in SAY-1: what you did not press is "not known", by its own name, never silent. Every option of an engine is asked, or named as not known. No tax treatment is ever recommended. A fault of the program that you find is not cured here: put it in the record, with the lines and the press.
+**Hand in** as SAY-1 did: the record at most 70 lines, the table of minutes, before and after, what stayed "not known" and why. Push after every act to `packet/SAY-BOOK` alone, never force, no pull request, no run on GitHub, no advisor tool, no other agents. Invented names only, the repository is public. Never write that something is so that you did not run. The last commit is `CODE FINAL SAY-BOOK` or `STOPPED SAY-BOOK: <plain reason>`. An independent read follows.
