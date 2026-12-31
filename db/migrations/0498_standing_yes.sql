@@ -406,7 +406,9 @@ DECLARE o jsonb; move jsonb; makes jsonb; kind text; made text; on_type text; fa
         WHERE u#>>'{proposes,transitionId}'=move->>'transitionId') THEN RETURN 'it also does other steps'; END IF;
   IF move->>'meaning' IS NOT NULL THEN RETURN 'it calls the record off, and what hangs on it with it'; END IF;
   -- A document that moves goods says how it posts, and a slip whose lines it takes; nothing else is harmless.
-  IF o-'{confirmation,effect,generationTarget,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier}'::text[]-(CASE family WHEN 'goods' THEN 'documentPosting' WHEN 'slip' THEN 'lineStock' ELSE '' END)<>'{}' OR (o->'effect')-'{kind,schemaVersion}'::text[]-(CASE kind WHEN 'transitionStateEffect' THEN 'transition' WHEN 'updateRecordEffect' THEN 'entity' ELSE 'capability' END)<>'{}' THEN RETURN 'it books, sends or moves something beside the record'; END IF;
+  IF o-'{confirmation,effect,generationTarget,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier}'::text[]-(CASE family WHEN 'goods' THEN 'documentPosting' WHEN 'slip' THEN 'lineStock' ELSE '' END)<>'{}' OR (o->'effect')-'{kind,schemaVersion}'::text[]-(CASE kind WHEN 'transitionStateEffect' THEN 'transition' WHEN 'updateRecordEffect' THEN 'entity' ELSE 'capability' END)
+      -- A slip names the moves of its own document, by which it becomes ready or is thrown away.
+      -(CASE family WHEN 'slip' THEN 'transitions' ELSE '' END)<>'{}' THEN RETURN 'it books, sends or moves something beside the record'; END IF;
   IF move-'{argumentFields,conditions,fromState,kind,label,orderKey,permission,schemaVersion,toState,transitionId}'::text[]<>'{}' THEN RETURN 'it does more than move the record'; END IF;
   IF kind='updateRecordEffect' AND o->>'confirmation' IS DISTINCT FROM 'none' THEN RETURN 'a person confirms this change for its own sake'; END IF;
   IF makes#>>'{target,kind}'='create' AND makes#>>'{target,repeat}' IS DISTINCT FROM 'once' THEN RETURN 'an act of this kind is always a person’s'; END IF;
@@ -1156,7 +1158,7 @@ CREATE FUNCTION platform.standing_yes_offer(c uuid, asked jsonb) RETURNS TABLE (
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   SELECT x->>'act',n.never,north_star_internal.standing_act_called(d.design,x->>'act'),north_star_internal.standing_type_called(d.design,h.type),
       CASE WHEN n.never IS NULL THEN north_star_internal.standing_act_opens(d.design,x->>'act') END,
-      CASE WHEN n.never IS NULL AND (x->>'fills')::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id',f.id,'label',f.called,'amount',f.amount,'worksWith',f.works_with) ORDER BY f.called,f.id) FROM north_star_internal.standing_fields_of(d.design,h.type) f WHERE f.closed IS NULL) END
+      CASE WHEN n.never IS NULL AND (x->>'fills')::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id',f.id,'label',f.called,'amount',f.amount,'currency',(SELECT r#>>'{fieldType,currencyCode}' FROM north_star_internal.standing_rows(d.design,'fields') r WHERE r->>'fieldId'=f.id),'worksWith',f.works_with) ORDER BY f.called,f.id) FROM north_star_internal.standing_fields_of(d.design,h.type) f WHERE f.closed IS NULL) END
     FROM (SELECT north_star_internal.standing_design(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AS design OFFSET 0) d, jsonb_array_elements(asked) x, LATERAL (SELECT (SELECT a.on_type FROM north_star_internal.standing_act_of(d.design,x->>'act') a) AS type OFFSET 0) h,
       LATERAL (SELECT north_star_internal.standing_act_never(d.design,x->>'act',h.type) AS never OFFSET 0) n
    WHERE north_star_internal.code_open('aloneRecords') AND north_star_internal.schedule_member(c)

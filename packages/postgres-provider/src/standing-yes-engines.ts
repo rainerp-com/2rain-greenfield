@@ -69,6 +69,8 @@ interface Offer {
         readonly id: string;
         readonly label: string;
         readonly amount: boolean;
+        /** The one currency that the field has, where it has one. */
+        readonly currency: string | null;
         readonly worksWith: string | null;
       }[]
     | null;
@@ -470,18 +472,24 @@ export function standingYesEngines({
             (await judge(view, company, [picked.act.actId], true))[0]
               ?.fields) ||
           [];
-        // A price or a rate that is billed by is an amount as well, and no currency
-        // stands beside it: a program fills it in only where it is what is counted.
+        // A price or a rate that is billed by is an amount as well, in the currency of
+        // the field or in none: a program fills it in only where it is what is counted.
         const chosen = picked && {
           ...picked,
           act: {
             ...picked.act,
             amounts: [
               ...picked.act.amounts,
-              ...mayFill.flatMap(({ amount, id, label }) =>
+              ...mayFill.flatMap(({ amount, currency, id, label }) =>
                 amount &&
                 !picked.act.amounts.some(({ fieldId }) => fieldId === id)
-                  ? [{ fieldId: id, label }]
+                  ? [
+                      {
+                        fieldId: id,
+                        label,
+                        ...(currency && { currencyCode: currency }),
+                      },
+                    ]
                   : [],
               ),
             ],
