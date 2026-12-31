@@ -81,7 +81,7 @@ export function sourceReportWords(
       : [
           ...(rows.against
             ? [
-                `Each movement is sorted by the other rows of its ${sourceColumnLabel(source, source.together?.columnId ?? '')}.`,
+                `Each movement is sorted by the other rows of its ${source.together?.named ?? sourceColumnLabel(source, source.together?.columnId ?? '')}.`,
               ]
             : []),
           ...rows.lines.map((line) =>
@@ -98,6 +98,12 @@ export function sourceReportWords(
           ),
           `A row stands in the first line it fits. What fits none stands under ${rows.restBy ? `its own ${sourceColumnLabel(source, rows.restBy)}, and what nobody can sort under ` : ''}${quoted(rows.rest)}. Nothing is left out.${rows.onlyFilled ? ' A line in which nothing stands is not shown.' : ''}`,
         ];
+  const apart =
+    rows.kind === 'lines'
+      ? rows.lines
+          .filter((line) => line.kind === 'sorted' && line.apart)
+          .map((l) => quoted(l.label))
+      : [];
   const turned =
     rows.kind === 'lines'
       ? rows.lines.filter((line) => line.turned).map((l) => quoted(l.label))
@@ -121,6 +127,11 @@ export function sourceReportWords(
       : [
           `A row counts in the period of its ${sourceColumnLabel(source, choices.day)}.`,
         ]),
+    ...(apart.length
+      ? [
+          `${listed(apart, 'and')} ${apart.length === 1 ? 'counts' : 'count'} in the sum, but neither came in nor went out.`,
+        ]
+      : []),
     ...(turned.length
       ? [
           `${listed(turned, 'and')} ${turned.length === 1 ? 'is' : 'are'} shown with the other sign; the sums do not change.`,
@@ -158,6 +169,15 @@ export function sourceReportWords(
           compare === 'before'
             ? 'Sets the period before beside it.'
             : 'Sets the same period of the year before beside it.',
+        ]
+      : []),
+    ...(choices.papers
+      ? [
+          `Makes a paper for each ${sourceColumnLabel(source, rows.kind === 'by' ? rows.columns[0]!.columnId : '')} when somebody who may add files presses for it and says yes. A paper keeps the figures it was made with; made again after a change it is a second version that says so.${
+            choices.papers.least
+              ? ` No paper is made where ${quoted(figures[choices.papers.least.figure]?.label ?? '')} over the whole time is smaller than ${choices.papers.least.amount}${choices.papers.least.currency ? ` ${choices.papers.least.currency}` : ''}, money paid back counted by its size; how many, and their sums, is said each time.`
+              : ''
+          }`,
         ]
       : []),
     ...(choices.explain ? explainWords(source, theirs, choices) : []),

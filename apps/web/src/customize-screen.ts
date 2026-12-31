@@ -378,7 +378,9 @@ import {
   templatePatchFromForm,
   unsupportedTemplateLayout,
   wordsChoices,
+  ROW_LABEL,
 } from './document-template-form.js';
+import { isRowPaper } from '../../../packages/canonical-model/src/row-papers.js';
 import {
   draftCustomerLink,
   type CustomerLinkTarget,
@@ -885,7 +887,7 @@ import type { LogicBlockDefinition } from '../../../packages/canonical-model/src
 import type {
   DraftedRules,
   RuleTried,
-} from '../../../packages/postgres-provider/src/row-rule-trial.js';
+} from '../../../packages/runtime/src/row-rule-trial.js';
 import {
   logicBlockForm,
   logicBlockFromForm,
@@ -7866,7 +7868,10 @@ function documentTemplateForm(
   const firstTable =
     current?.layout.findIndex(
       ({ kind }) =>
-        kind === 'table' || kind === 'linkedTable' || kind === 'worked',
+        kind === 'table' ||
+        kind === 'row' ||
+        kind === 'linkedTable' ||
+        kind === 'worked',
     ) ?? -1;
   const fields =
     (firstTable < 0
@@ -7946,8 +7951,63 @@ function documentTemplateForm(
     <p>A record without a code gets no label: add or make its code first. What does not fit on the size is refused when it is printed, never left out.</p>
     <button class="primary-action">Draft label</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
 
+  // YEAR-SLIPS-1: a layout for the rows of a report asks only what it has.
+  if (current ? isRowPaper(current) : revisionId === 'reportRow') {
+    const slots = (
+      prefix: string,
+      name: string,
+      choices: readonly (readonly [string, string])[],
+      shown: readonly string[],
+      least: number,
+    ) =>
+      Array.from(
+        { length: Math.max(least, shown.length) },
+        (_, i) =>
+          `<label>${name} ${String(i + 1)} <select name="${prefix}${String(i)}"><option value="">Leave empty</option>${options(choices, shown[i])}</select></label>`,
+      ).join('');
+    const under = (firstTable < 0 ? [] : current!.layout.slice(firstTable))
+      .flatMap((block) => (block.kind === 'field' ? [placeToken(block)] : []))
+      .map((place) => `${current!.headerQueryId}/${place}`);
+    const row = current?.layout.find((block) => block.kind === 'row');
+    return `${pageHeading('For the rows of a report: ' + target.label)}
+    ${active ? `<ul>${active}</ul>` : ''}
+    <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
+    <legend>${current ? 'Revise layout' : 'New layout for the rows of a report'}</legend>
+    <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
+    <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
+    <input type="hidden" name="previousRevisionId" value="${value(current?.revisionId)}">
+    <input type="hidden" name="documentKind" value="reportRow">
+    <input type="hidden" name="identity" value="${escapeHtml((current?.headerQueryId ?? target.queries[0]!.queryId) + '/')}">
+    <p>A report that names this layout makes one paper for each of its rows. The figures come from the report, by the names it gives them.</p>
+    <label>Name of the layout <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
+    <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
+    <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
+    ${slots(
+      'company_',
+      'Of your company',
+      (target.company ?? []).map((one) => [one.fieldId, one.label] as const),
+      (current?.layout ?? []).flatMap((block) =>
+        block.kind === 'company' ? [block.fieldId] : [],
+      ),
+      4,
+    )}
+    ${fieldSlots}
+    <label>What the report divides the figures by stands under <input name="rowLabel" maxlength="80" value="${value(row?.label ?? ROW_LABEL)}"></label>
+    ${slots('under_', 'Under the figures', headerPlaces, under, 3)}
+    <label>Currency field <select name="currencyField"><option value="">None</option>${options(headerOptions, current?.currencyFieldId ? current.headerQueryId + '/' + current.currencyFieldId : undefined)}</select></label>
+    <label>Locale <select name="locale">${options(locale, current?.format.locale)}</select></label>
+    <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(current?.format.timeZone ?? 'UTC')}"></label>
+    <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], current?.format.currency)}</select></label>
+    <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], current?.format.dateStyle ?? DEFAULT_TEMPLATE_DATE_STYLE)}</select></label>
+    <label>Page size <select name="pageSize">${plainOptions(['LETTER', 'A4'], current?.format.pageSize)}</select></label>
+    <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
+    <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
+    <button class="primary-action">Draft layout</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
+  }
+
   return `${pageHeading('Document templates for ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
+    ${current ? '' : `<p><a href="/?${escapeHtml(new URLSearchParams({ ...Object.fromEntries(baseUrl), revision: 'reportRow' }).toString())}">New layout for the rows of a report</a></p>`}
     ${target.codes && !current ? `<p><a href="/?${escapeHtml(new URLSearchParams({ ...Object.fromEntries(baseUrl), revision: 'label' }).toString())}">New label with its code</a></p>` : ''}
     <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
     <legend>${current ? 'Revise template' : 'New template'}</legend>
@@ -8545,7 +8605,7 @@ const option = (value: string, label: string, selected: boolean) =>
 /** BOOKS-REPORT-1: the form of a report over what an engine lists, when the
  * address asks for one, and otherwise the ways to it from this list. */
 function sourceReportPage(
-  { sources }: SourceReportTargets,
+  { sources, layouts }: SourceReportTargets,
   host: SourceReportHost,
   asked: URLSearchParams,
 ): { readonly form: string | null; readonly links: string } {
@@ -8593,6 +8653,7 @@ function sourceReportPage(
     {
       label: previous?.label ?? start?.label ?? '',
       choices: engine ?? start?.choices,
+      layouts,
       ...(beside && { beside }),
       ...(previous && {
         reportId: previous.revision.reportId,

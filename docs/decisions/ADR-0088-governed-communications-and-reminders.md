@@ -108,3 +108,14 @@ The owner released one gap: a document goes to its customer by email after a per
 - **Reminder days (R2, R8, R9)** are whole days after the document's due date in the company's own calendar, worked out when somebody looks. No timer, registration or bounded automation principal exists. A moved due date changes the list by itself.
 
 **To be done before any real sender is connected:** consent and a stop for customers who do not want mail or whose address bounced (R6, R12 slice 1), a looked-up answer for "unknown, check", and the owner's choice of the provider.
+
+## Amendment of 2026-12-28: a company's own mailbox sends (MAIL-1)
+
+The papers of the amendment above leave through the company's own mailbox. It is built and closed: no product code can dial a host until the owner opens it. For this path the following replaces what stands above.
+
+- **The outbox stays one.** `platform.document_emails` takes several senders. An attempt has a number and a ticket. A new attempt begins only when the last word on the message is "later", which a sender says only of what was surely not taken. A message is tried for 24 hours; then it is "Not sent".
+- **"Unknown" is looked up by a person** where the mailbox is not read: they look in its folder "Sent" and say "It went" or, 15 minutes after the attempt at the earliest, "It did not go". The service's own late answer is written beside that, and counts. This replaces "a looked-up answer" in the last line of the amendment of 2026-12-23.
+- **The stop list** is for each company. An address is stopped when the receiver's side refuses that very address, or by a person; it is asked at the yes and again at the handing over, and lifted by a person with a reason. The kinds of permission of R6 stay: these are papers of the customer's own business.
+- **A limit for each day** and mailbox, counted at the first handing over in the company's own day.
+- **A test** goes to the mailbox itself with fixed words. It is no message to anybody else and takes no passkey of its own.
+- **One message for each yes (R4) stands.** Messages without a person's press, messages without a paper, and receiving are not decided here.

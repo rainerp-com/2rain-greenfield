@@ -6,6 +6,11 @@ import {
 } from '../../canonical-model/src/source-explain-schema.js';
 import { askedOperations } from '../../canonical-model/src/books-acts.js';
 import {
+  READY_SETS_AGENT_READER,
+  readySetsOf,
+} from '../../canonical-model/src/ready-set.js';
+import {
+  placedActs,
   PLACED_THINGS_AGENT_READER,
   placedThingsOf,
 } from '../../canonical-model/src/placed-things.js';
@@ -13,6 +18,11 @@ import {
   BESIDE_SURFACE_READER,
   usesTwoSides,
 } from '../../canonical-model/src/source-beside.js';
+import {
+  isRowPaper,
+  makesRowPapers,
+  ROW_PAPER_SURFACE_READER,
+} from '../../canonical-model/src/row-papers.js';
 import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
@@ -850,6 +860,9 @@ export function lowerBaseProjectionPayloads(
     placedThingsOf(verificationPackageRevision)
       ? PLACED_THINGS_AGENT_READER
       : 1,
+    readySetsOf(verificationPackageRevision).length
+      ? READY_SETS_AGENT_READER
+      : 1,
     hasSavedListLayouts(verificationPackageRevision) ? 3 : 1,
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
@@ -1107,6 +1120,9 @@ export function lowerBaseProjectionPayloads(
       )
         ? BESIDE_SURFACE_READER
         : 0,
+      surfaces.some((s) => makesRowPapers(s.report?.body))
+        ? ROW_PAPER_SURFACE_READER
+        : 0,
       // EXPLAIN-1: so it does the choice to say what changed.
       surfaces.some((s) => saysWhatChanged(s.report?.body))
         ? EXPLAIN_SURFACE_READER
@@ -1319,6 +1335,10 @@ export function lowerBaseProjectionPayloads(
               // PAY-FILE-1: nor an amount in words.
               documents.templates?.revisions.some(printsAmountInWords)
                 ? AMOUNT_WORDS_SURFACE_READER
+                : 0,
+              // YEAR-SLIPS-1: nor a layout for the rows of a report.
+              documents.templates?.revisions.some(isRowPaper)
+                ? ROW_PAPER_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates
@@ -2445,7 +2465,11 @@ function operationCatalogPayload(
   const argumentOperations = new Set([
     // BOOKS-PARTS-1: an act of the catalogue asks for them itself; no Task of a
     // page says so in a design that places its acts.
-    ...(placedThingsOf(original) ? askedOperations(original) : []),
+    // In a design of before the parts, that holds for the acts a button stands for.
+    ...askedOperations(
+      original,
+      placedThingsOf(original) ? undefined : placedActs(original),
+    ),
     ...original.surfaces
       .filter((surface) => surface.lifecycle === 'active')
       .flatMap((surface) => {

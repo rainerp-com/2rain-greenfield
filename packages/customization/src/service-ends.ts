@@ -40,6 +40,7 @@ export function serviceEndSentences(
     kind === 'firstBack'
       ? `The amount ends when the first of the things handed over for one of the ${record}, or for its lines, is back, also when that is before or after the agreed end.`
       : `The amount goes on until everything handed over for one of the ${record}, or for its lines, is back, also when that is before or after the agreed end. When something is handed over again later, it goes on again.`,
+    'What is recorded as lost counts from then on like what is back, and the bill says that it was lost. Several booked together as one amount are back when all of them are.',
     'An exchange is no return. When nothing was handed over at all, it ends with the agreed end.',
     'The bill of the period in which it ended says what ended it, and when. A draft made before a return was corrected cannot be issued: generate the charges again.',
   ];
@@ -70,12 +71,11 @@ export function serviceEndedWords(
   if (ended.kind === 'onDay')
     return `Ended with ${reading(zone)(new Date(at - 1).toISOString())}, the day on the record.`;
   const out = ended.out ?? 0;
-  const what =
+  const who =
     out === 1
-      ? 'it was back'
-      : ended.kind === 'firstBack'
-        ? `the first of ${String(out)} was back`
-        : `the last of ${String(out)} was back`;
+      ? 'it'
+      : `the ${ended.kind === 'firstBack' ? 'first' : 'last'} of ${String(out)}`;
+  const what = `${who} was ${ended.lost ? 'lost' : 'back'}`;
   return `Ended on ${reading(zone, true)(ended.at)}, when ${what}.`;
 }
 

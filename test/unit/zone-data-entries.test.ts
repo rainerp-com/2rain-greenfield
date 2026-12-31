@@ -60,13 +60,6 @@ const CHECKED: Readonly<
     args: ['start'],
     database: ['apps/api/src/receipt-sealer.ts', 'refuseStaleZoneDataAt('],
   },
-  'apps/api/scripts/fake-hosted-card.ts': {
-    args: ['dispatch'],
-    database: [
-      'apps/api/scripts/fake-hosted-card.ts',
-      'refuseStaleZoneDataAt(',
-    ],
-  },
   'packages/postgres-provider/src/migrate.ts': {
     args: [],
     database: [

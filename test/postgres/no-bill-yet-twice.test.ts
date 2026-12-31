@@ -31,7 +31,7 @@ test(
       'no-bill-yet-twice',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const [last, now] = [firstOf(-1).slice(0, 7), firstOf(0).slice(0, 7)];
         const states = async (company: string) =>

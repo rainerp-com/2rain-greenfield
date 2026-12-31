@@ -215,7 +215,7 @@ export const DOCGEN_RULES_SURFACE_READER = 259;
 export const DOCGEN_BOUGHT_SURFACE_READER = 284;
 /** TIME-PRICE-1: a line of a bill that is worked out from its other lines; a
  * lower runtime would leave it out. Provisional: renumbered at merge. */
-export const DOCGEN_WORKED_SURFACE_READER = 325;
+export const DOCGEN_WORKED_SURFACE_READER = 327;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;

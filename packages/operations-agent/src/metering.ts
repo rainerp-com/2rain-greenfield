@@ -140,6 +140,8 @@ export async function meteredNext(
   meter: SpendMeter,
   request: Parameters<ModelAdapter['next']>[0],
 ): Promise<{ turn: ModelTurn; usd: number; maxOutputTokens?: number }> {
+  // A Stop that came before the call: nothing is asked any more, nor paid for.
+  request.signal?.throwIfAborted();
   if (meter.exhausted()) throw new SpendCapReached('spend cap reached');
   const inputTokens = estimateInputTokens(request);
   const maxOutputTokens = meter.outputBudget(inputTokens);

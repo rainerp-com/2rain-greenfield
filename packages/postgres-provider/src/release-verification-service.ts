@@ -205,13 +205,12 @@ import {
   type LeftoverFindings,
   type LeftoverRecord,
 } from './verification-leftovers.js';
+import { VERSIONED_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 
 type ResultSetVersion =
   | typeof VERIFICATION_PARTITIONED_RESULT_SET_VERSION
   | typeof VERIFICATION_RESULT_SET_VERSION;
 const sha256Pattern = /^[0-9a-f]{64}$/u;
-const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 export interface ReleaseVerificationBinding {
   readonly workflows?: readonly WorkflowBinding[];
@@ -6119,7 +6118,8 @@ function digestCanonical(domain: string, value: unknown): string {
 }
 
 function assertUuid(value: string, name: string): void {
-  if (!uuidPattern.test(value)) throw new TypeError(`${name} must be a UUID`);
+  if (!VERSIONED_ID_ANY_CASE.test(value))
+    throw new TypeError(`${name} must be a UUID`);
 }
 
 function compare(left: string, right: string): number {

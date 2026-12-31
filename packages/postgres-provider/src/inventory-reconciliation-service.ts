@@ -18,12 +18,10 @@ import { receiptBinding } from './goods-receipt.js';
 import { reconcileReceivedQuantities } from './received-quantity-projection.js';
 import { shippingOf, stockHoldBinding } from './fulfillment.js';
 import { reconcileFulfillmentProjections } from './fulfillment-projections.js';
+import { VERSIONED_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 
 export const INVENTORY_RECONCILIATION_REPORT_VERSION =
   'northstar.inventory-reconciliation-report/v1' as const;
-
-const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const storedDecimalPattern = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]{1,18})?$/u;
 const instantPattern =
   /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/u;
@@ -1920,7 +1918,7 @@ function anchorScopeOperand(
 ): string | null {
   const value =
     parameterValues[registration.aggregateParameterIds.legalEntityId];
-  return typeof value === 'string' && uuidPattern.test(value)
+  return typeof value === 'string' && VERSIONED_ID_ANY_CASE.test(value)
     ? value.toLowerCase()
     : null;
 }
@@ -1955,9 +1953,9 @@ function recognizedAnchorParameters(
     typeof locationId !== 'string' ||
     typeof atTime !== 'string' ||
     typeof recordedAtHorizon !== 'string' ||
-    !uuidPattern.test(itemId) ||
-    !uuidPattern.test(legalEntityId) ||
-    !uuidPattern.test(locationId) ||
+    !VERSIONED_ID_ANY_CASE.test(itemId) ||
+    !VERSIONED_ID_ANY_CASE.test(legalEntityId) ||
+    !VERSIONED_ID_ANY_CASE.test(locationId) ||
     !instantPattern.test(atTime) ||
     !instantPattern.test(recordedAtHorizon)
   ) {
@@ -2059,7 +2057,7 @@ function normalizeAnchorScope(value: unknown): NormalizedAnchorScope {
   const ids: string[] = [];
   let wellFormed = true;
   for (const member of value) {
-    if (typeof member === 'string' && uuidPattern.test(member)) {
+    if (typeof member === 'string' && VERSIONED_ID_ANY_CASE.test(member)) {
       ids.push(member.toLowerCase());
     } else {
       wellFormed = false;
@@ -2353,7 +2351,10 @@ function validatedScope(scope: InventoryReconciliationScopeV1): string[] {
     );
   }
   const legalEntityIds = scope.legalEntityIds.map((legalEntityId) => {
-    if (typeof legalEntityId !== 'string' || !uuidPattern.test(legalEntityId)) {
+    if (
+      typeof legalEntityId !== 'string' ||
+      !VERSIONED_ID_ANY_CASE.test(legalEntityId)
+    ) {
       throw new InventoryReconciliationError(
         'INVENTORY_RECONCILIATION_SCOPE_INVALID',
         'a reconciliation scope legal entity must be a UUID',

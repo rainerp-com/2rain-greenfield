@@ -594,9 +594,9 @@ test(
               );
               assert.ok(changed.rowCount);
               try {
+                // LOOK-ONLY-1: a press hears only that the right is missing.
                 await assert.rejects(submit(beforeRestriction), {
-                  code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
-                  message: 'Unavailable',
+                  code: 'SEMANTIC_OPERATION_POLICY_DENIED',
                 });
                 for (const id of [record, randomUUID()]) {
                   await assert.rejects(

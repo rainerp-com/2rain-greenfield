@@ -4224,6 +4224,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed parts and pages); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    declareReadySet: {
+      since: '2026-12-30',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed acts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareOwnCompanyBills: {
       since: '2026-12-27',
       owner: 'orchestrator: live-scored eval wave',

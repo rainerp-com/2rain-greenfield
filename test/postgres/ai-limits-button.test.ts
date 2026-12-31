@@ -18,6 +18,7 @@ import {
   ORDER_TOTAL,
   PLACE_ORDER,
 } from '../helpers/barrel-orders.js';
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
@@ -67,7 +68,12 @@ test(
         ],
       },
     ];
-    const design = [...chain, ...own, ...(barrelOrders as unknown as Json[])];
+    const design = [
+      NO_OTHER_CURRENCIES,
+      ...chain,
+      ...own,
+      ...(barrelOrders as unknown as Json[]),
+    ];
     await withMonthlyBooks('ai-limits-button', design, async (books) => {
       const w = await ledgerFileWorld(books);
       const [mill, other] = [

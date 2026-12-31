@@ -2693,17 +2693,16 @@ test('a whole-package upgrade rejection keeps the compiler subject without attri
       ],
     }),
   ]);
-  const permissionId = 'northstar.app:permission.future_read';
+  // BATCH-301: a right that no design declares is cut from the list before it
+  // is compiled; one that is declared and stands on no list is refused.
+  const [{ permissionId }, ...others] = acknowledgement.evaluatorBindings! as [
+    { permissionId: string },
+    ...NonNullable<typeof acknowledgement.evaluatorBindings>,
+  ];
   const response = await compileInSandbox({
     ...request,
     upgradeBaseRoot: tip.compiled.releaseRoot,
-    acknowledgement: {
-      ...acknowledgement,
-      evaluatorBindings: [
-        ...(acknowledgement.evaluatorBindings ?? []),
-        { ...acknowledgement.evaluatorBindings![0]!, permissionId },
-      ],
-    },
+    acknowledgement: { ...acknowledgement, evaluatorBindings: others },
   });
   assert.ok(response.status === 'rejected', JSON.stringify(response));
   assert.equal('patchIndex' in response, false);

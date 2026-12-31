@@ -42,8 +42,8 @@
       "name": "sign-slot-publish-edge",
       "claim": "The candidate compile compares with the parent it publishes over and refuses a lower consent revision before compiling.",
       "file": "packages/customization/src/candidate.ts",
-      "original": "  )?.publish;",
-      "replacement": "  )?.publish && null;",
+      "original": "normalized)?.publish;",
+      "replacement": "normalized)?.publish && null;",
       "test": {
         "files": ["test/unit/signature-slot-customize.test.ts"],
         "namePattern": "^sign\\-slot\\-publish\\-edge:\\ the\\ candidate\\ compile\\ runs\\ the\\ lineage\\ rules$"

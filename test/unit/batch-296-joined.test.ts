@@ -9,6 +9,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
+  readSnapshotAcceptsReads,
+  withManyReads,
+  withoutPageSnapshot,
+  withoutReadSnapshot,
+  withReadSnapshot,
+} from '../../packages/postgres-provider/src/request-context.js';
+import {
   EngineSourceIndex,
   sourcesBeside,
   type ProvidedSource,
@@ -220,5 +227,30 @@ test('several lists with a cost ask once in a request whether a person reads eve
       'fulfilled',
       'rejected',
     ]);
+  });
+});
+
+test('work that left the snapshot of a page stays out of it, also after many reads of its own', async () => {
+  const pool = {} as never;
+  await withReadSnapshot(pool, async () => {
+    assert.equal(readSnapshotAcceptsReads(pool), true);
+    await withoutReadSnapshot(async () => {
+      // Opened before the first wait: this is where it was given back.
+      await withManyReads(pool, async () => {
+        assert.equal(readSnapshotAcceptsReads(pool), true);
+        // One question stays with the others, any other leaves them.
+        await withoutPageSnapshot(async () => {
+          assert.equal(readSnapshotAcceptsReads(pool), true);
+        });
+        await withoutReadSnapshot(async () => {
+          assert.equal(readSnapshotAcceptsReads(pool), false);
+        });
+      });
+      assert.equal(readSnapshotAcceptsReads(pool), false);
+    });
+    await withoutPageSnapshot(async () => {
+      assert.equal(readSnapshotAcceptsReads(pool), false);
+    });
+    assert.equal(readSnapshotAcceptsReads(pool), true);
   });
 });

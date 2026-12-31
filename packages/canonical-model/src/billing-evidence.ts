@@ -95,6 +95,8 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
       at: time.nullable(),
       out: z.int().min(0).max(100_000).optional(),
       back: z.int().min(0).max(100_000).optional(),
+      // What ended it was lost and is not back.
+      lost: z.literal(true).optional(),
     })
     .optional(),
   // LOST-UNIT-1B: the service ended because what was out is lost. What it cost

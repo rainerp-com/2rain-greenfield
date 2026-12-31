@@ -307,14 +307,20 @@ test('the books of a small shop: parts on its company page, each a step, which i
       .map(({ label }) => label.text);
   const whole = company(set);
   assert.equal(takeAll(whole).length, 1, 'both go into one change');
-  assert.deepEqual(whole.states(), { books: 'live', bank: 'live' });
+  assert.deepEqual(whole.states(), {
+    books: 'live',
+    bank: 'live',
+  });
   assert.equal(labels(whole).length, 14);
   compiles(whole, 'the books of a small shop');
 
   // The bank alone brings two acts of the books, and that is not the books.
   const bank = company(set);
   take(bank, set, 'bank');
-  assert.deepEqual(bank.states(), { books: 'open', bank: 'live' });
+  assert.deepEqual(bank.states(), {
+    books: 'open',
+    bank: 'live',
+  });
   assert.equal(labels(bank).length, 10);
   // Taken off by the company, it is not offered as missing.
   bank.put({
@@ -326,7 +332,10 @@ test('the books of a small shop: parts on its company page, each a step, which i
   assert.equal(labels(bank).length, 2);
   assert.equal(bank.state('bank'), 'live');
   take(bank, set, 'books');
-  assert.deepEqual(bank.states(), { books: 'live', bank: 'live' });
+  assert.deepEqual(bank.states(), {
+    books: 'live',
+    bank: 'live',
+  });
 });
 
 test('a stage of the company’s own before Open: the refusal says what to choose, and where', () => {

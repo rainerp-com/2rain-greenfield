@@ -14,6 +14,7 @@ import { askedByButton } from '../../../packages/canonical-model/src/step-catalo
 import { startingEvidence } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
+import { isRowPaper } from '../../../packages/canonical-model/src/row-papers.js';
 import { isAddressTyped } from './address-field.js';
 import { totalLink, totalLinks } from './surface-composition.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
@@ -52,6 +53,7 @@ import {
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
+  GUESS_ASKED,
   LEAVE_EMPTY,
   mayLeaveEmpty,
   startsAsNote,
@@ -75,13 +77,14 @@ import {
 import { draftValues, type EmailDraft } from './document-email.js';
 import {
   DOCUMENT_EMAIL_LABEL,
+  emailOnItsWay,
   EMAIL_ADDRESS_MAXIMUM,
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   type DocumentEmailArguments,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
-import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
+import type { CompanySender } from '../../../packages/runtime/src/mail-sender.js';
 import {
   kindShortRest,
   kindShortTitle,
@@ -224,7 +227,7 @@ import {
   openedNote,
   originWords,
   TAX_ACCOUNT_COLUMNS,
-  TAX_COLUMNS,
+  countingPoints,
   TAX_COUNTING,
   TAX_FIGURE_WORDS,
   TAX_HAND_NOTE,
@@ -232,6 +235,7 @@ import {
   TAX_REPORT_REFUSALS,
   TAX_REPORT_TITLE,
   TAX_SALES_ROWS,
+  taxColumns,
   taxReportName,
   taxReportHref,
   unpostedWords,
@@ -338,6 +342,7 @@ import {
   renderFillButton,
   type CompositionData,
 } from './surface-composition.js';
+export { renderFillButton };
 /** LINE-HOST-1: the record's form says it too, through this registry. */
 export { lineRemovalWords } from './surface-composition.js';
 import { lineRemovalWords, type LineRecord } from './surface-composition.js';
@@ -487,7 +492,7 @@ import {
   SHARED_NAMES_PAGE_SIZE,
   type SharedNamesPage,
 } from './shared-names-page.js';
-import type { StaffRoleScreen } from './staff-role-screen.js';
+import type { StaffRoleChoice, StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
   LINE_LIMITS_DO_NOT_SEE,
@@ -965,7 +970,6 @@ export type SurfaceDataRenderState =
       readonly documentEditorSlots?: Readonly<Record<string, string>>;
       readonly addressLayout?: LayoutBody;
       readonly addressMaps?: Readonly<Record<string, string>>;
-      readonly hostedCardActions?: string;
       readonly openBalances?: string;
       /** RENTAL-FORMS-1: the published prices and the price form. */
       readonly ratePrices?: string;
@@ -1012,6 +1016,8 @@ export type SurfaceDataRenderState =
       readonly popupButtons?: readonly PopupButton[];
       /** SCREENS-UPGRADE-1: the record page's buttons, on its edit form too. */
       readonly formButtons?: readonly RowButton[];
+      /** LOOK-ONLY-1: this person may not save this form, here. */
+      readonly mayNotSave?: true;
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
@@ -1074,6 +1080,8 @@ interface SurfaceValidationRefusal {
     readonly suggested?: Readonly<Record<string, string>>;
     /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
     readonly remembered?: Readonly<Record<string, unknown>>;
+    /** FIRST-GUESS-1: the words a guess was asked with already, by field. */
+    readonly guessed?: ReadonlyMap<string, string>;
     /** ROLE-SHARED-2: a record that is called the same, to be read first. */
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
@@ -4659,6 +4667,26 @@ export function rolesToGive(role: StaffRoleScreen | undefined): string {
     .join('');
 }
 
+/** The fields of the role form that say what was chosen, to be sent again. */
+const roleChosen = (base: string, request: StaffRoleChoice): string =>
+  `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+  `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
+  request.permissionIds
+    .map(
+      (id) =>
+        `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
+    )
+    .join('') +
+  (request.sharedNames
+    ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
+    : '') +
+  (request.ticks ?? [])
+    .map(
+      (tick) =>
+        `<input type="hidden" name="previewRoleChoice" value="${tick}">`,
+    )
+    .join('');
+
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -4680,6 +4708,34 @@ function roleForm(base: string, role: StaffRoleScreen): string {
     unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
   );
+}
+
+/**
+ * LOOK-ONLY-1: a role that is ready to be given is the form above, filled in:
+ * the press previews it as if a person had ticked it. What it opens beside what
+ * it is for is named apart, before and after the press.
+ */
+function readyRoles(base: string, role: StaffRoleScreen): string {
+  const words = new Map(
+    role.choices.map(({ permissionId, label }) => [permissionId, label]),
+  );
+  return (role.ready ?? [])
+    .map(
+      (one) =>
+        `<section data-ready-role="${escapeHtml(one.id)}"><h3>${escapeHtml(one.label)}</h3><p>${escapeHtml(one.about)}</p>` +
+        (one.reached.length
+          ? '<h4>Named by it, so it can be opened too</h4><ul>' +
+            one.reached
+              .map((id) => `<li>${escapeHtml(words.get(id) ?? id)}</li>`)
+              .join('') +
+            '</ul><p>Untick what this role should not see.</p>'
+          : '') +
+        (one.leftOut.length
+          ? `<p>These boxes are not open here yet, so it comes without them: ${one.leftOut.map((tick) => `“${escapeHtml(ROLE_CHOICE_LABELS[tick])}”`).join(', ')}.</p>`
+          : '') +
+        `<form method="post">${roleChosen(base, one)}<button type="submit">Fill in “${escapeHtml(one.label)}”</button></form></section>`,
+    )
+    .join('');
 }
 
 export function roleTerms(role: StaffRoleScreen): string {
@@ -4763,24 +4819,7 @@ function renderRoleSlot(
 ): string | undefined {
   const request = role.request;
   if (!request) return undefined;
-  const chosen =
-    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
-    `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
-    request.permissionIds
-      .map(
-        (id) =>
-          `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
-      )
-      .join('') +
-    (request.sharedNames
-      ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
-      : '') +
-    (request.ticks ?? [])
-      .map(
-        (tick) =>
-          `<input type="hidden" name="previewRoleChoice" value="${tick}">`,
-      )
-      .join('');
+  const chosen = roleChosen(base, request);
   switch (slot) {
     case 'selection':
       return role.terms
@@ -4794,6 +4833,7 @@ function renderRoleSlot(
           : '') +
         '<h2>Staff role</h2>' +
         rolesToGive(role) +
+        readyRoles(base, role) +
         roleForm(base, role) +
         (role.offer && role.terms
           ? `<form method="post">${chosen}` +
@@ -6142,7 +6182,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             rolesToGive(role) +
             (role?.choices.length
-              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${readyRoles(base, role)}${roleForm(base, role)}</details>`
               : '') +
             (approval?.types.length
               ? `<details class="draft-more"${approval.saved ? ' open' : ''}><summary>${approval.saved ? 'Saved approval of a move' : 'Approval of a move'}</summary>${approvalForm(base, approval)}</details>`
@@ -6963,7 +7003,7 @@ function taxAccounts(page: TaxMain): string {
       ];
     }),
   );
-  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Add or change an account (put account)”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
+  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect or owe yourself, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Add or change an account (put account)”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
 /** SALES-TAX-T4A: which code a line gets, by its kind and its place. */
@@ -7190,7 +7230,7 @@ function taxFormBody(page: TaxFormPage): string {
                     'A new tax, named here',
                   )}</select></label>`
                 : `<input type="hidden" name="${own('tax')}" value="">`
-            }<label>Name of a new tax<input name="${own('name')}" maxlength="120" autocomplete="off" value="${escapeHtml(row.name)}"></label><label>Place of a new tax<select name="${own('place')}">${taxOptions(places, row.place, 'Choose a place')}</select></label><label>Rate in percent<input name="${own('rate')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.rate)}"></label><label>Claimed back on your bills, in percent<input name="${own('back')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.back)}"></label></fieldset>`;
+            }<label>Name of a new tax<input name="${own('name')}" maxlength="120" autocomplete="off" value="${escapeHtml(row.name)}"></label><label>Place of a new tax<select name="${own('place')}">${taxOptions(places, row.place, 'Choose a place')}</select></label><label>Rate in percent<input name="${own('rate')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.rate)}"></label><label>Claimed back on your bills, in percent<input name="${own('back')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.back)}"></label><label class="tax-tick"><input type="checkbox" name="${own('owed')}" value="yes"${row.owed === 'yes' ? ' checked' : ''}> No supplier charges this tax: the company owes it itself on what it buys</label></fieldset>`;
           })
           .join('');
         return {
@@ -7594,6 +7634,8 @@ function renderKnownEntry(
   };
   const plainCell = (cell: PartCell) => {
     if (cell.open) return totalLink(cell.open, escapeHtml(cell.text));
+    if (cell.page)
+      return `<a href="${escapeHtml(cell.page)}" target="_blank" rel="noopener">${escapeHtml(cell.text)}</a>`;
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
       ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
@@ -7968,6 +8010,14 @@ function renderSections(context: SurfaceComponentContext): string {
       'sections-slot',
     );
   }
+  if (admission.status === 'notAllowed') {
+    const page = record && relatedSurface(context, 'record');
+    return slotPanel(
+      context,
+      `<section class="panel" role="note" data-may-not-save><p>${record ? 'You may read this record, but not change it.' : 'You may not add one here.'}${page ? ` <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">Open the record</a>.` : ''}</p></section>`,
+      'sections-slot',
+    );
+  }
   if (admission.status === 'relationRefused') {
     return slotPanel(context, admission.refusal, 'sections-slot');
   }
@@ -8070,6 +8120,7 @@ type FormAdmissionDecision =
     }
   | { readonly status: 'surfaceUnsupported' }
   | { readonly status: 'operationUnsupported' }
+  | { readonly status: 'notAllowed' }
   | { readonly refusal: string; readonly status: 'relationRefused' }
   | { readonly freeze: string; readonly status: 'predicateRefused' };
 
@@ -8094,6 +8145,8 @@ function resolveFormAdmission(
   }
   const operation = operationForIntent(context, intent);
   if (!operation) return { status: 'operationUnsupported' };
+  if (context.data?.status === 'READY' && context.data.mayNotSave)
+    return { status: 'notAllowed' };
   const relationContent = renderRelationContent(context, record);
   if (relationContent.refusal !== '') {
     return {
@@ -8202,7 +8255,8 @@ const seenMarks = (context: SurfaceComponentContext, id: string): string => {
   const mark = (name: string, value: string) =>
     `<input type="hidden" name="${name}${escapeHtml(id)}" value="${escapeHtml(value)}">`;
   const proposed = shown?.remembered?.[id];
-  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${
+  const guessed = shown?.guessed?.get(id);
+  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${guessed === undefined ? '' : mark(GUESS_ASKED, guessed)}${
     proposed === undefined || proposed === null
       ? ''
       : mark(PROPOSAL_SEEN, String(proposed as string | number | boolean))
@@ -8222,6 +8276,7 @@ function renderRelationPicker(
       : picker.startsAs;
   const note = ruleNote(context.view, picker.relationId);
   const noteId = `${escapeHtml(picker.relationId)}-hint`;
+  const startId = `${escapeHtml(picker.relationId)}-starts`;
   const first = picker.required
     ? `<option value="">Choose ${escapeHtml(label)}</option>`
     : '<option value="">None</option>';
@@ -8251,8 +8306,11 @@ function renderRelationPicker(
       ? startsAsNote(context.view, picker.relationId)
       : suggested;
   const seen = seenMarks(context, picker.relationId);
+  const described = [startNote && startId, note && noteId]
+    .filter(Boolean)
+    .join(' ');
   const starts = startNote
-    ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
+    ? `<p class="form-field__hint" id="${startId}" data-starts-as>${escapeHtml(startNote)}</p>${
         context.surface.tickPress
           ? ''
           : leaveEmptyBox(context.view, picker.relationId, label, {
@@ -8260,7 +8318,7 @@ function renderRelationPicker(
             })
       }${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${described ? ` aria-describedby="${described}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */
@@ -11280,6 +11338,7 @@ export function renderDocumentSection(
       );
       if (
         !template ||
+        isRowPaper(template) ||
         !declaration?.bindings.some(
           ({ entityId, surfaceIds }) =>
             entityId === target.entityId &&
@@ -11863,7 +11922,9 @@ function openAccountsLedger(answer: OpenAccounts): string {
     body =
       ledger.kind === 'notReadable'
         ? '<p data-ledger="notReadable">Not compared with the ledger: you do not have access to the posted books of this company.</p>'
-        : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
+        : ledger.kind === 'beforeBooks'
+          ? '<p data-ledger="beforeBooks">Not compared with the ledger: this day is before the books of this company start. What was owed then is there as a sum of the old books, without its papers.</p>'
+          : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
   const unposted =
     ledger.kind === 'compared' && answer.unposted.length
       ? `<p>Documents of these types never post to the ledger, so any that are open here would cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`
@@ -12118,8 +12179,12 @@ function taxEarlyHtml(report: TaxReport, links: TaxReportLinks): string {
     )}${more > 0 ? `<li>And ${String(more)} more.</li>` : ''}</ul></section>`;
 }
 
-const taxCountingHtml = () =>
-  `<section class="print-section" data-tax-counting><h2>${TAX_COUNTING.title}</h2><p>${TAX_COUNTING.lead}</p><ul>${TAX_COUNTING.points.map((point) => `<li>${point}</li>`).join('')}</ul></section>`;
+const taxCountingHtml = (report: TaxReport) =>
+  `<section class="print-section" data-tax-counting><h2>${TAX_COUNTING.title}</h2><p>${TAX_COUNTING.lead}</p><ul>${countingPoints(
+    report,
+  )
+    .map((point) => `<li>${point}</li>`)
+    .join('')}</ul></section>`;
 
 function taxUnpostedHtml(report: TaxReport, links: TaxReportLinks): string {
   const { unposted } = report;
@@ -12228,18 +12293,21 @@ export function taxReportBody(
           const sales = report.sales.find((row) => row.currency === currency);
           return `<section class="print-section" data-tax-currency="${code}"><h2>${code}</h2>${
             taxes.length
-              ? `<div class="print-table"><table data-tax-table="taxes"><thead><tr>${heads(['Tax', 'Place', ...TAX_COLUMNS.map((c) => TAX_FIGURE_WORDS[c])], 2)}</tr></thead><tbody>${taxes
+              ? `<div class="print-table"><table data-tax-table="taxes"><thead><tr>${heads(['Tax', 'Place', ...taxColumns(report).map((c) => TAX_FIGURE_WORDS[c])], 2)}</tr></thead><tbody>${taxes
                   .map(
                     (row) =>
-                      `<tr><th scope="row">${escapeHtml(taxReportName(row))}</th><td>${escapeHtml(row.place ?? '')}</td>${TAX_COLUMNS.map(
-                        (figure) =>
+                      `<tr><th scope="row">${escapeHtml(taxReportName(row))}</th><td>${escapeHtml(row.place ?? '')}</td>${taxColumns(
+                        report,
+                      )
+                        .map((figure) =>
                           amount(row[figure], {
                             figure,
                             currency,
                             tax: row.tax,
                             account: null,
                           }),
-                      ).join('')}</tr>`,
+                        )
+                        .join('')}</tr>`,
                   )
                   .join(
                     '',
@@ -12268,7 +12336,7 @@ export function taxReportBody(
     body += taxEarlyHtml(report, named) + taxUnpostedHtml(report, named);
   }
   const facts = `${escapeHtml(company)}${company ? ' · ' : ''}${escapeHtml(from)} to ${escapeHtml(through)} · ${escapeHtml(report.meta.zone)}`;
-  const guidance = `${taxCountingHtml()}<p>${escapeHtml(madeAt(report))}. Nothing is filed from here.</p>`;
+  const guidance = `${taxCountingHtml(report)}<p>${escapeHtml(madeAt(report))}. Nothing is filed from here.</p>`;
   const opened = report.meta.opened
     ? `<p data-tax-opened>${openedNote(ask.through)}</p>`
     : '';
@@ -13331,14 +13399,12 @@ export function renderEmailPanel(input: {
   readonly may: boolean;
   readonly path: string;
   readonly revision: number;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
+  readonly sender: Pick<CompanySender, 'nothingLeaves' | 'mailbox'>;
 }): string {
   const { emails } = input;
   if (!input.sendable && !emails?.length) return '';
   const unsigned = emails?.some(({ outcome }) => outcome === 'signature');
-  const waiting = emails?.some(
-    ({ outcome }) => outcome === 'waiting' || outcome === 'handing',
-  );
+  const waiting = emails?.some(({ outcome }) => emailOnItsWay(outcome));
   const offer = !input.sendable
     ? ''
     : emails === null
@@ -13346,7 +13412,11 @@ export function renderEmailPanel(input: {
       : !input.may
         ? '<p>Only somebody who may issue this document can send it.</p>'
         : waiting
-          ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>'
+          ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>' +
+            // MAIL-1: a mailbox stands, and nothing empties what waits in it.
+            (input.sender.mailbox && input.sender.nothingLeaves
+              ? `<p role="note">${escapeHtml(input.sender.nothingLeaves)}</p>`
+              : '')
           : !input.statement
             ? ''
             : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, statement: input.statement.id })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
@@ -13387,14 +13457,16 @@ export function renderEmailReview(input: {
   readonly fileHref: string;
   readonly fileName: string;
   readonly source: string;
+  /** MAIL-1: from which mailbox, and what stands under the words. */
+  readonly from: readonly { readonly label: string; readonly value: string }[];
   readonly notices: readonly string[];
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { to, toFieldId, owed, reminder: _reminder, ...others } = said;
+  const { to, toFieldId, owed, reminder: _reminder, mailbox, ...others } = said;
   void _reminder;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to, ...others, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd>${input.from.map(({ label, value }) => `<dt><strong>${escapeHtml(label)}</strong></dt><dd class="work-log-body">${escapeHtml(value)}</dd>`).join('')}<dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to, ...others, ...(owed !== null && { owed }), ...(mailbox && { mailbox: `${mailbox.connectionId} ${String(mailbox.revision)}` }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */

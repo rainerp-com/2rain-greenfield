@@ -76,7 +76,7 @@ test(
       'no-bill-yet-hours',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
         const company = await w.company();
         await w.pool.query(

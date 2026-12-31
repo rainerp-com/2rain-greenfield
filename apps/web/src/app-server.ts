@@ -79,6 +79,7 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  cameBackPage,
   returnShown,
   withLandingNotice,
   openAccountsCompanies,
@@ -611,7 +612,8 @@ export function createSurfaceRuntimeServer(
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
-      const answer = () => (fill ? withFormFillOffer(page) : page());
+      const answer = () =>
+        fill ? withFormFillOffer(page, fill.here, fill.lines) : page();
       // PAGES-1: the record beside a company's own page asks in a frame of ours.
       // A drawing's frame is answered by a rule of its own.
       return gateways &&
@@ -1658,6 +1660,28 @@ async function handleRequest(
     }
     return;
   }
+  if (
+    gateways?.cameBack &&
+    request.method === 'GET' &&
+    url.pathname === '/steps/back'
+  ) {
+    // The state in it is this person's own, for one use, so a link somebody else
+    // made does nothing here. The address holds a code: it goes nowhere on.
+    const { html, statusCode } = cameBackPage(
+      await entry
+        .run({ headers: request.headers }, (view) =>
+          gateways.cameBack!(view, url.searchParams),
+        )
+        .catch(() => null),
+    );
+    response.writeHead(statusCode, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+    });
+    response.end(html);
+    return;
+  }
   if (documents && url.pathname === '/documents') {
     await documents(request, response, url, sameOriginRequest(request));
     return;
@@ -2400,9 +2424,13 @@ async function handleRequest(
         writeHtml(response, { statusCode: 403, html: '' });
         return;
       }
+      // MAIL-1: who comes back from an outside service comes from another site,
+      // where a browser keeps a strict cookie to itself. Only the fixture's
+      // person is in it, and only a demo that has such a way back is looser: the
+      // cookie of a real sign-in is another one, made elsewhere.
       response.setHeader(
         'set-cookie',
-        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=Strict`,
+        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=${gateways?.cameBack ? 'Lax' : 'Strict'}`,
       );
       // Return to the page, dropping any prepared Task owned by the prior actor.
       for (const name of [...url.searchParams.keys()])
@@ -3752,6 +3780,7 @@ export const liveDoorOver = (
     company: (view, page) => assistantCompany(view, options.queryGateway, page),
     typeOf: typeOfPage,
   });
+import { openPaperForm } from './document-editor.js';
 export type { FormFillEndpoint } from './form-fill.js';
 
 /** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */
@@ -3765,5 +3794,6 @@ export function createFormFillEndpoint(
         assistantCompany(view, options.queryGateway, page),
     },
     resolveFormFillTarget,
+    openPaperForm,
   );
 }

@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
@@ -36,16 +35,17 @@ import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import { priceRuleExample } from './rate-set-notes.js';
 import { STAFF_PRICE_PART_CLOSED } from './staff-review-kinds.js';
 import {
-  staffReviewNotSent,
-  staffReviewOffer,
-  staffSaveWaits,
-  type StaffReviewNotSent,
-} from './staff-refund-draft.js';
-import {
-  ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
   type PairedTarget,
+  activeStaffDefinition,
 } from './staff-field-preview.js';
+import {
+  staffDraftSteps,
+  staffPreviewBase,
+  pairSigned,
+  type StaffDraftSave,
+  type StaffDraftSubmit,
+} from './staff-draft-steps.js';
 
 export type StaffDesignRequest =
   | ({ readonly kind: 'bookedRecord' } & BookedRecordChoice)
@@ -92,24 +92,7 @@ export type StaffDesignResult =
       readonly offers: StaffDesignOffers;
       readonly request: StaffDesignRequest;
       readonly sentences: readonly string[];
-      readonly draft: {
-        readonly token: string;
-        save(token: string): Promise<
-          | 'stale'
-          | 'refused'
-          | 'saved'
-          | 'reused'
-          | {
-              readonly status: 'saved' | 'reused';
-              readonly reviewToken: string;
-            }
-          | { readonly status: 'saved' | 'reused'; readonly withheld: string }
-          | StaffReviewNotSent
-        >;
-        submit?(
-          token: string,
-        ): Promise<'submitted' | 'stale' | 'refused' | StaffReviewNotSent>;
-      };
+      readonly draft: StaffDraftSave & Partial<StaffDraftSubmit>;
     };
 
 /**
@@ -151,20 +134,10 @@ export function staffDesignDraft(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        const { rows } = await client.query<{ desired_state: Buffer }>(
-          ACTIVE_STAFF_DEFINITION_SQL,
-          [
-            context.tenantId,
-            context.environmentId,
-            view.pointer.pointerId,
-            view.pointer.fence,
-            view.release.releaseId,
-            view.release.contentHash,
-          ],
-        );
-        return rows.length === 1
+        const bytes = await activeStaffDefinition(client, context, view);
+        return bytes
           ? {
-              definition: rows[0]!.desired_state,
+              definition: bytes,
               policyEpoch: snapshot.policyVersion,
             }
           : null;
@@ -287,112 +260,28 @@ export function staffDesignDraft(
         message: error.message,
       };
     }
-    const generation = {
-      policyEpoch: source.policyEpoch,
-      pointerId: view.pointer.pointerId,
-      releaseId: view.release.releaseId,
-      fence: view.pointer.fence,
-    };
-    const token = createHmac('sha256', drafts.key)
-      .update('northstar.staff-design-draft/v1\0')
-      .update(
-        JSON.stringify([
-          context.tenantId,
-          context.environmentId,
-          context.principalId,
-          generation,
-          [
-            target.recordSurfaceId,
-            target.builderSurfaceId,
-            target.queryId,
-            target.entityId,
-          ],
-          change,
-        ]),
-      )
-      .digest();
-    const reviewSignature = (patchId: string) =>
-      createHmac('sha256', drafts.key)
-        .update('northstar.staff-design-review/v1\0')
-        .update(token)
-        .update(patchId)
-        .digest();
-    const submit = drafts.submit;
-    const coded = (error: unknown, code: string) =>
-      error instanceof Error && 'code' in error && error.code === code;
+    const generation = staffPreviewBase(view, source.policyEpoch);
+    const { submit } = drafts;
     return {
       status: 'preview',
       entityLabel,
       offers,
       request,
       sentences,
-      draft: {
-        token: token.toString('hex'),
-        async save(supplied: string) {
-          if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
-          if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
-            return 'stale' as const;
-          let outcome: Awaited<ReturnType<typeof drafts.write>>;
-          try {
-            outcome = await drafts.write(change, context, generation);
-          } catch (error) {
-            // As `staffFieldPreview`: a save while a change goes live, or
-            // while another one is being checked (GO-LIVE-WAIT-1).
-            const waits = staffSaveWaits(error);
-            if (waits) return waits;
-            throw error;
-          }
-          if (outcome.status === 'drafted') {
-            const status = outcome.reused
-              ? ('reused' as const)
-              : ('saved' as const);
-            if (!submit) return status;
-            return staffReviewOffer(
-              status,
-              outcome.patchId,
-              context,
-              drafts.withheld,
-              () =>
-                outcome.patchId +
-                '.' +
-                reviewSignature(outcome.patchId).toString('hex'),
-            );
-          }
-          if (outcome.code === 'CUSTOMIZE_DRAFT_STALE') return 'stale' as const;
-          // Nothing was saved; the page shows the service's sentence.
-          return Object.freeze({
-            status: 'notSent' as const,
-            message: outcome.message,
-          });
+      draft: staffDraftSteps({
+        key: drafts.key,
+        signedAs: {
+          draft: 'northstar.staff-design-draft/v1',
+          review: 'northstar.staff-design-review/v1',
         },
-        ...(submit && {
-          async submit(supplied: string) {
-            const parts =
-              /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([a-f0-9]{64})$/u.exec(
-                supplied,
-              );
-            if (!parts) return 'refused' as const;
-            const patchId = parts[1]!;
-            if (
-              !timingSafeEqual(
-                Buffer.from(parts[2]!, 'hex'),
-                reviewSignature(patchId),
-              )
-            )
-              return 'stale' as const;
-            try {
-              await submit(patchId, context, generation);
-              return 'submitted' as const;
-            } catch (error) {
-              if (coded(error, 'CUSTOMIZE_DRAFT_STALE'))
-                return 'stale' as const;
-              const notSent = staffReviewNotSent(error);
-              if (notSent) return notSent;
-              throw error;
-            }
-          },
-        }),
-      },
+        context,
+        generation,
+        previewed: [pairSigned(target), change],
+        write: () => drafts.write(change, context, generation),
+        send: submit && ((patchId) => submit(patchId, context, generation)),
+        withheld: drafts.withheld,
+        says: () => true,
+      }),
     };
   };
 }

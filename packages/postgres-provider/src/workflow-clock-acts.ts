@@ -40,6 +40,7 @@ import type {
 import type {
   ClockAnswer,
   ClockStanding,
+  FileLost,
   WorkflowClocks,
 } from './workflow-clocks.js';
 import type { Pool } from 'pg';
@@ -135,16 +136,55 @@ const WHY: Readonly<Record<string, string>> = {
   ended: 'the clock was ended',
   'attempts.exhausted': 'it was tried three times and did not get through',
 };
-const missed = ({ last, clock }: ClockStanding): boolean =>
+const missed = ({ last, clock, mail }: ClockStanding): boolean =>
   clock?.state === 'suspended' ||
+  (mail?.failed ?? 0) > 0 ||
   (last !== null &&
     (last.dropped > 0 ||
       last.state === 'failed' ||
       last.state === 'withheld' ||
       (last.state === 'skipped' &&
         !['paused', 'ended'].includes(last.why ?? ''))));
-const lastWords = ({ last }: ClockStanding): string | null => {
-  if (!last) return null;
+const THING = { mail: 'email', file: 'file' } as const;
+/** MAIL-2: of a start at a mailbox, or by a file: what they did in the last seven days. */
+const mailWords = ({
+  of,
+  started,
+  waiting,
+  failed,
+}: NonNullable<ClockStanding['mail']>) =>
+  [
+    `${started === 0 ? `No ${THING[of]}` : started === 1 ? `One ${THING[of]}` : `${String(started)} ${THING[of]}s`} started it in the last seven days`,
+    ...(waiting ? [`${String(waiting)} still wait for their turn`] : []),
+    ...(failed
+      ? [
+          `${String(failed)} did not start it, because whose start it is may not any more, or something went wrong`,
+        ]
+      : []),
+  ].join(', ') + '.';
+const LOST: Readonly<Record<FileLost, string>> = {
+  paused: 'handed in while it was paused',
+  ended: 'because the start they waited for ended or was replaced',
+  gone: 'taken off before their turn',
+  otherVersion: 'because the workflow now asks for another field',
+};
+/** Of files that started nothing, with each reason; also once no start is left. */
+const lostWords = ({ filesLost }: ClockStanding): string | null => {
+  const each = (Object.keys(LOST) as FileLost[]).flatMap((why) =>
+    filesLost[why] ? [`of ${String(filesLost[why])}, ${LOST[why]}`] : [],
+  );
+  return each.length
+    ? `In the last seven days nothing was made ${each.join('; ')}.`
+    : null;
+};
+const lastWords = (standing: ClockStanding): string | null => {
+  const { last, mail } = standing;
+  if (mail || !last)
+    return (
+      [mail && mailWords(mail), lostWords(standing)]
+        .filter(Boolean)
+        .join(' ') || null
+    );
   if (last.state === 'claimed' || last.state === 'due')
     return `${last.day}: it is starting.`;
   if (last.state !== 'done')
@@ -180,15 +220,33 @@ const STOPPED: Readonly<Record<string, string>> = {
   holder: `It stopped, because ${WHY.holder!}. Set it again, and it is yours.`,
   calendar: 'It stopped, because the company has no time zone.',
 };
-const whenWords = ({ clock, byClock }: ClockStanding): string =>
-  !byClock && !clock
-    ? 'It starts by something else.'
-    : !clock
-      ? 'No clock is set.'
-      : clock.state === 'suspended'
-        ? (STOPPED[clock.why ?? ''] ??
-          'It stopped, because its next time could not be worked out.')
-        : `${describeCalendarRecurrence(clock.rule) ?? 'Its rule cannot be read'}${clock.state === 'paused' ? ' (paused)' : ''}.`;
+const whenWords = ({
+  clock,
+  byClock,
+  byMail,
+  byFile,
+  mail,
+}: ClockStanding): string =>
+  mail?.of === 'file' || (byFile && !clock)
+    ? !mail
+      ? 'Nobody has let it begin, so no file starts it.'
+      : clock!.state === 'suspended'
+        ? 'It stopped, because whose start it is may have none any more: they left the company, or no longer look after it. Let it begin again, and it is yours.'
+        : `When a file is handed in${clock!.state === 'paused' ? ' (paused)' : ''}.`
+    : mail || (byMail && !clock)
+      ? !mail
+        ? 'No mailbox is chosen, so no email starts it.'
+        : clock!.state === 'suspended'
+          ? 'It stopped, because whose start it is may have none any more: they left the company, or no longer look after it. Choose the mailbox again, and it is yours.'
+          : `When an email comes to ${mail.address ?? 'a mailbox that you do not read'}${clock!.state === 'paused' ? ' (paused)' : ''}.`
+      : !byClock && !clock
+        ? 'It starts by something else.'
+        : !clock
+          ? 'No clock is set.'
+          : clock.state === 'suspended'
+            ? (STOPPED[clock.why ?? ''] ??
+              'It stopped, because its next time could not be worked out.')
+            : `${describeCalendarRecurrence(clock.rule) ?? 'Its rule cannot be read'}${clock.state === 'paused' ? ' (paused)' : ''}.`;
 
 /** The next time is worked out once, ahead: after a change of the company's zone
  * it still comes by the old one, and on a day the clocks change it may move. */
@@ -209,7 +267,7 @@ registerEngineSourceReader({
     const clocks = byPool.get(pool);
     if (!clocks) throw new Error('The clocks are not set up on this server');
     const standing = await clocks.standing(view, company);
-    const today = standing.some(({ clock }) => clock)
+    const today = standing.some(({ clock, mail }) => clock && !mail)
       ? await clocks.today(view, company)
       : null;
     const rows = standing
@@ -227,14 +285,14 @@ registerEngineSourceReader({
           [CLOCK_COLUMN.went]: missed(one)
             ? CLOCK_WENT.missed
             : CLOCK_WENT.well,
-          [CLOCK_COLUMN.lastAt]: one.last?.at ?? null,
+          [CLOCK_COLUMN.lastAt]: one.last?.at ?? one.mail?.lastAt ?? null,
           [CLOCK_COLUMN.state]: one.clock
             ? {
                 active: CLOCK_STATE.runs,
                 paused: CLOCK_STATE.paused,
                 suspended: CLOCK_STATE.stopped,
               }[one.clock.state]
-            : one.byClock
+            : one.byClock || one.byMail || one.byFile
               ? CLOCK_STATE.none
               : CLOCK_STATE.other,
           [CLOCK_COLUMN.clockOf]: one.clock?.ownerName ?? null,
@@ -273,7 +331,7 @@ export function workflowClockEngines(
       ...(row.clock
         ? [{ label: 'Whose clock', value: row.clock.ownerName ?? 'a person' }]
         : []),
-      ...(row.last
+      ...(row.last || row.mail
         ? [
             {
               label: 'The last time',
@@ -324,6 +382,7 @@ export function workflowClockEngines(
         ? { kind: 'done', says: [says] }
         : null;
   const SET = 'The clock is set, and it is yours.';
+  const BEGUN = 'It begins from now on, and the start is yours.';
   const STARTED =
     'It starts within a minute. What it does stands in “What your workflows did”.';
 
@@ -461,6 +520,138 @@ export function workflowClockEngines(
         };
       },
     }),
+    onClock('startAtMailbox', (row) => row.maySet, {
+      did: under(BEGUN),
+      read(view, row, company, given, filled) {
+        const says = (reason: string, sentence?: string): StepRefused => ({
+          ...refused(reason),
+          ...(sentence && { sentence }),
+        });
+        const { clock, mail } = row;
+        const others = clock && clock.ownerId !== view.principalId;
+        const ended = others
+          ? [`The start of ${clock.ownerName ?? 'somebody else'} ends.`]
+          : mail
+            ? ['The start there is now ends.']
+            : [];
+        // Its field was approved with it: there is nothing to choose.
+        if (row.byFile)
+          return Promise.resolve({
+            kind: 'review' as const,
+            parts: [
+              facts(row),
+              {
+                kind: 'changes' as const,
+                rows: [
+                  {
+                    label: 'When',
+                    now: whenWords(row),
+                    becomes: 'When a file is handed in.',
+                  },
+                ],
+              },
+              {
+                kind: 'follows' as const,
+                sentences: [
+                  'It is your start from now on: what it starts has your rights of that day, within what was approved for the workflow, and opens the file because you may. If you lose a right it needs, it stops and says so.',
+                  'It starts for what is handed in from now on, once for each file, by whoever may add files there. They get no right by it.',
+                  'What it makes of a file is seen by whoever may see that record, also if they may not open the file where it was handed in.',
+                  ...nobodyWords(row),
+                  ...ended,
+                ],
+              },
+            ],
+            agreed: {
+              workflow: row.workflowId,
+              files: true,
+              instead: clock?.clockId ?? null,
+              state: clock?.state ?? null,
+            },
+            locks: null,
+            run: async ({ requestKey }: { readonly requestKey: string }) =>
+              answered(
+                await clocks.byFiles(view, company, {
+                  key: requestKey,
+                  workflowId: row.workflowId,
+                  instead: clock?.clockId ?? null,
+                  goesOn: false,
+                }),
+                [BEGUN],
+              ),
+          });
+        if (!row.byMail)
+          return Promise.resolve(
+            says(
+              'unavailable',
+              'No email and no file starts this workflow: its version says that something else does.',
+            ),
+          );
+        if (!row.mailboxes.length)
+          return Promise.resolve(
+            says(
+              'unavailable',
+              'You read no mailbox of this company. Whoever connected one names who reads it, on the list of mailboxes.',
+            ),
+          );
+        const chosen = row.mailboxes.find(({ id }) => id === given.mailbox);
+        if (!filled || !chosen)
+          return Promise.resolve({
+            kind: 'ask' as const,
+            parts: [facts(row)],
+            starts: { mailbox: row.mailboxes[0]!.id },
+            choices: {
+              mailbox: row.mailboxes.map(({ id, address }) => ({
+                id,
+                label: address,
+              })),
+            },
+            problem: filled ? 'Choose a mailbox that you read.' : null,
+          });
+        return Promise.resolve({
+          kind: 'review' as const,
+          parts: [
+            facts(row),
+            {
+              kind: 'changes' as const,
+              rows: [
+                {
+                  label: 'When',
+                  now: whenWords(row),
+                  becomes: `When an email comes to ${chosen.address}.`,
+                },
+              ],
+            },
+            {
+              kind: 'follows' as const,
+              sentences: [
+                'It is your start from now on: what it starts has your rights of that day, within what was approved for the workflow, and reads the email because you may. If you lose one it needs, it stops and says so.',
+                'It starts for what comes from now on, once for each email, and only where all it was approved for fits.',
+                'What it makes of an email, such as a field that is filled from it, is seen by whoever may see that record, also if they do not read this mailbox.',
+                ...nobodyWords(row),
+                ...ended,
+              ],
+            },
+          ],
+          agreed: {
+            workflow: row.workflowId,
+            mailbox: chosen.id,
+            instead: clock?.clockId ?? null,
+            state: clock?.state ?? null,
+          },
+          locks: null,
+          run: async ({ requestKey }: { readonly requestKey: string }) =>
+            answered(
+              await clocks.atMailbox(view, company, {
+                key: requestKey,
+                workflowId: row.workflowId,
+                mailbox: chosen.id,
+                instead: clock?.clockId ?? null,
+              }),
+              [BEGUN],
+            ),
+        });
+      },
+    }),
     onClock('holdClock', (row) => row.maySet && row.clock !== null, {
       // One that stands as asked says so: there is nothing to do twice.
       did: () => Promise.resolve(null),
@@ -483,20 +674,50 @@ export function workflowClockEngines(
           };
         if (what === 'goOn' && clock.ownerId !== view.principalId)
           return refused('notYours');
-        const says = {
-          pause: 'It starts nothing until somebody lets it go on.',
-          goOn: 'It starts again from its next time on. The times in between are not made up for.',
-          end: 'It starts nothing any more. Set a new clock to begin again.',
-        }[what];
+        const says =
+          row.mail?.of === 'file'
+            ? {
+                pause:
+                  'No file starts it until somebody lets it go on. What is handed in meanwhile is not made up for.',
+                goOn: 'The next file starts it again. What was handed in in between is not made up for.',
+                end: 'No file starts it any more, and what still waits for its turn does not either. Let it begin again to have it back.',
+              }[what]
+            : row.mail
+              ? {
+                  pause:
+                    'No email starts it until somebody lets it go on. What comes meanwhile is not made up for.',
+                  goOn: 'The next email starts it again. What came in between is not made up for.',
+                  end: 'No email starts it any more, and what still waits for its turn does not either. Choose a mailbox to begin again.',
+                }[what]
+              : {
+                  pause: 'It starts nothing until somebody lets it go on.',
+                  goOn: 'It starts again from its next time on. The times in between are not made up for.',
+                  end: 'It starts nothing any more. Set a new clock to begin again.',
+                }[what];
         return {
           kind: 'review',
           parts: [facts(row), { kind: 'follows', sentences: [says] }],
           agreed: { clock: clock.clockId, state: clock.state, what },
           locks: null,
           run: async () =>
-            answered(await clocks.hold(view, company, clock.clockId, what), [
-              says,
-            ]),
+            answered(
+              row.mail?.of === 'file' && what === 'goOn'
+                ? await clocks.byFiles(view, company, {
+                    key: clock.clockId,
+                    workflowId: row.workflowId,
+                    instead: null,
+                    goesOn: true,
+                  })
+                : row.mail && what === 'goOn'
+                  ? await clocks.atMailbox(view, company, {
+                      key: clock.clockId,
+                      workflowId: row.workflowId,
+                      mailbox: null,
+                      instead: null,
+                    })
+                  : await clocks.hold(view, company, clock.clockId, what),
+              [says],
+            ),
         };
       },
     }),

@@ -5,7 +5,7 @@
     {
       "name": "t7a-printed-ignored",
       "claim": "The tax the supplier printed is what is owed and claimed.",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "one := one || jsonb_build_object('tax', amount::text, 'recoverable', round(claimed, doc_scale)::text, 'computed', ours::text);",
       "replacement": "one := one || jsonb_build_object('computed', ours::text);",
       "test": {
@@ -47,7 +47,7 @@
     {
       "name": "t7a-over-limit",
       "claim": "A printed tax further from ours than the limit is refused.",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF abs(amount - ours) * power(10::numeric, doc_scale) > limit_minor THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -64,7 +64,7 @@
     {
       "name": "t7a-claimed-without-number",
       "claim": "A printed tax is never claimed without a tax number for its place.",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "WHEN tax->>'registrationId' IS NULL OR (tax->>'unrounded')::numeric = 0 THEN 0",
       "replacement": "WHEN (tax->>'unrounded')::numeric = 0 THEN 0",
       "test": {
@@ -108,7 +108,7 @@
     {
       "name": "t7a-credit-printed-cent",
       "claim": "The credit that takes back the last of a bill takes exactly the rest of its tax.",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "WHEN own_direction = 'input' AND before.unrounded + g.unrounded >= k.unrounded THEN k.tax - before.tax",
       "replacement": "WHEN false THEN k.tax - before.tax",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "t7a-credit-over-bill",
       "claim": "A credit never gives back more tax than its bill has left.",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "'overBill', before.unrounded + g.unrounded > k.unrounded",
       "replacement": "'overBill', false",
       "test": {
@@ -159,9 +159,9 @@
     {
       "name": "t7a-credit-without-tax",
       "claim": "A credit from before tax never gives back the price and keeps the tax.",
-      "file": "db/migrations/0405_tax_in_cost.sql",
-      "original": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE a.tax_total>0)",
-      "replacement": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE false)",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "WHERE a.tax_total>0 OR north_star_internal.tax_owed_by_us(a.assessment_id)))",
+      "replacement": "WHERE false))",
       "test": {
         "files": ["test/postgres/supplier-tax-credits.test.ts"]
       },
@@ -203,7 +203,7 @@
     {
       "name": "t7a-hand-use-kept",
       "claim": "What a hand line is for is kept with the entry.",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "WHERE l ? 'taxUse';",
       "replacement": "WHERE false;",
       "test": {
@@ -254,7 +254,7 @@
     {
       "name": "t7a-credit-on-the-bills-account",
       "claim": "A supplier's credit gives the tax back on the account the bill booked it on.",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "booked:=booked||jsonb_build_array(tax_leg||jsonb_build_object('accountId',kept[1]));",
       "replacement": "booked:=booked||jsonb_build_array(tax_leg);",
       "test": {
@@ -310,7 +310,7 @@
     {
       "name": "t7a-own-figure-typed",
       "claim": "Typing our own figure moves no cent.",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "          WHEN amount = ours THEN (tax->>'recoverable')::numeric\n",
       "replacement": "",
       "test": {

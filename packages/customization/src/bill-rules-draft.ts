@@ -507,7 +507,7 @@ export function billRulesSentences(
       `A bill of a ${source_} gets a line “${line.name}” that is worked out from its other lines: ${
         amount.kind === 'percent'
           ? `${value} ${'number' in amount.value ? '%' : 'percent'} of`
-          : `${value} for each hour billed of`
+          : `${value}, in the currency of the bill, for each hour billed of`
       } ${parts.join(' and ')}, as they stand on that same draft before tax, rounded once to the cent. It says so in “${field(line.describeFieldId)}”.${
         role ? ` It is posted to “${postingRoleLabel(role.roleId)}”.` : ''
       } ${

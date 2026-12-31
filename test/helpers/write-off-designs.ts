@@ -39,10 +39,21 @@ const settled = (
   assert.ok(change, `${label} is not offered`);
   return change as unknown as Json;
 };
-export const mooringPayment = (chain: readonly Json[]) =>
+export const mooringPayment = (
+  chain: readonly Json[],
+  /** Null: it waits to be brought to the bank. */
+  goesTo: 'bank' | null = 'bank',
+) =>
   settled(chain, 'Mooring payment', {
     applicationLabel: 'Payment use',
     prefix: 'MP',
+    ...(goesTo && { goesTo }),
+  });
+/** Beside one that waits to be banked: a payment that goes straight into a bank account. */
+export const mooringTransfer = (chain: readonly Json[]) =>
+  settled(chain, 'Mooring transfer', {
+    applicationLabel: 'Transfer use',
+    prefix: 'MT',
     goesTo: 'bank',
   });
 /** What was billed and is taken back: less income. */

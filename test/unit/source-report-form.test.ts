@@ -280,13 +280,13 @@ void test('an answer or a line that is none is said back by its name', () => {
   assert.throws(
     () =>
       again(ready!.choices, {
-        'line10.label': 'All',
-        'line10.adds': 'Loans, Gifts',
+        'line11.label': 'All',
+        'line11.adds': 'Loans, Gifts',
       }),
     /“All” adds up “Gifts”, which is no line/u,
   );
   assert.throws(
-    () => again(ready!.choices, { 'line10.label': 'Empty' }),
+    () => again(ready!.choices, { 'line11.label': 'Empty' }),
     /“Empty”: say what stands in it/u,
   );
 });
@@ -301,6 +301,24 @@ void test('the approver reads every line in words', () => {
   );
   assert.match(words, /Line “Loans”: Kind of account is Loans\./u);
   assert.match(words, /Nothing is left out\./u);
+  // CURRENCY-1: a line that counts in the sum and is no movement says so, and only then.
+  const apart =
+    /“What exchange rates did to money held” counts in the sum, but neither came in nor went out\./u;
+  assert.match(words, apart);
+  const choices = READY_SOURCE_REPORTS[0]!.choices;
+  assert.ok(choices.rows.kind === 'lines');
+  assert.doesNotMatch(
+    sourceReportWords(lines, {
+      ...choices,
+      rows: {
+        ...choices.rows,
+        lines: choices.rows.lines.map((line) =>
+          line.kind === 'sorted' ? { ...line, apart: undefined } : line,
+        ),
+      },
+    }).join(' '),
+    apart,
+  );
   assert.doesNotMatch(words, /undeposited_funds|northstar|columnId/u);
 });
 

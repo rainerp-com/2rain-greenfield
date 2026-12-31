@@ -36,8 +36,18 @@ export interface ThingsBack {
   readonly back: number;
   readonly first: string | null;
   readonly last: string | null;
+  /** Whether the first, and the last, of them is lost and not back. */
+  readonly firstLost: boolean;
+  readonly lastLost: boolean;
 }
-const NOTHING: ThingsBack = { out: 0, back: 0, first: null, last: null };
+const NOTHING: ThingsBack = {
+  out: 0,
+  back: 0,
+  first: null,
+  last: null,
+  firstLost: false,
+  lastLost: false,
+};
 
 /** Of each record, with what its lines hold. `hold`: what is told stays so
  * until the transaction ends. */
@@ -77,6 +87,8 @@ export async function thingsBack(
     back: number;
     first_back: Date | null;
     last_back: Date | null;
+    first_lost: boolean;
+    last_lost: boolean;
   }>('SELECT * FROM platform.billing_things_back($1,$2,$3)', [
     owners.map(({ id }) => id),
     owners.map(({ of }) => of),
@@ -90,6 +102,8 @@ export async function thingsBack(
         back: row.back,
         first: row.first_back?.toISOString() ?? null,
         last: row.last_back?.toISOString() ?? null,
+        firstLost: row.first_lost,
+        lastLost: row.last_lost,
       },
     ]),
   );
@@ -145,9 +159,12 @@ export async function serviceEndOf(
       ),
   );
   const things = found.get(row.recordId) ?? NOTHING;
+  const at = endOf(ends.kind, things);
+  const lost = ends.kind === 'firstBack' ? things.firstLost : things.lastLost;
   return {
     kind: ends.kind,
-    at: endOf(ends.kind, things),
+    at,
+    ...(at !== null && lost && { lost: true as const }),
     out: things.out,
     back: things.back,
   };
@@ -168,26 +185,50 @@ export const endCellOf = (
   ended && ended.kind !== 'onDay'
     ? { ...record, key: `$ends:${ended.kind}`, value: ended.at }
     : undefined;
-/** The value of such a cell now; undefined for any other cell. */
+type EndCell = {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly key: string;
+};
+/** The value of such a cell now, held to the end of the transaction;
+ * undefined for any other cell. */
 export async function endCellNow(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   scope: readonly [tenantId: string, environmentId: string],
-  cell: {
-    readonly entityId: string;
-    readonly recordId: string;
-    readonly key: string;
-  },
+  cell: EndCell,
 ): Promise<{ readonly value: string | null } | undefined> {
-  const kind = CELL.exec(cell.key)?.[1] as BackKind | undefined;
-  if (!kind) return undefined;
-  const found = await thingsBack(
-    client,
-    storage,
-    scope,
-    cell.entityId,
-    [cell.recordId],
-    true,
-  );
-  return { value: endOf(kind, found.get(cell.recordId) ?? NOTHING) };
+  if (!isEndCell(cell.key)) return undefined;
+  const now = await endCellsNow(client, storage, scope, [cell], true);
+  return { value: now(cell) };
+}
+/** The same for many cells at once, for a page that only tells: nothing is
+ * held. Cells that are no end cells are not looked at. */
+export async function endCellsNow(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  scope: readonly [tenantId: string, environmentId: string],
+  cells: readonly EndCell[],
+  hold = false,
+): Promise<(cell: EndCell) => string | null> {
+  const records = new Map<string, Set<string>>();
+  for (const { entityId, recordId, key } of cells)
+    if (isEndCell(key))
+      records.set(
+        entityId,
+        (records.get(entityId) ?? new Set<string>()).add(recordId),
+      );
+  const found = new Map<string, ThingsBack>();
+  for (const [entityId, ids] of records)
+    for (const [id, things] of await thingsBack(
+      client,
+      storage,
+      scope,
+      entityId,
+      [...ids],
+      hold,
+    ))
+      found.set(id, things);
+  return ({ recordId, key }) =>
+    endOf(CELL.exec(key)![1] as BackKind, found.get(recordId) ?? NOTHING);
 }

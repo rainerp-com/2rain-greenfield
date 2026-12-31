@@ -161,7 +161,7 @@
     {
       "name": "card-turned-back-still-counts",
       "claim": "Wrong amount: a paper that was turned back to be put right is posted again, so it still counts beside a line that something else booked; forgotten, the purchase becomes a cost twice.",
-      "file": "db/migrations/0440_account_holders.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "OR last IS DISTINCT FROM 'postingRule.reverse'",
       "replacement": "OR true",
       "test": {
@@ -178,7 +178,7 @@
     {
       "name": "card-own-entry-is-right",
       "claim": "A right booking is refused: a line matched with the entry of its own paper counts nothing twice, whatever small cost stands beside it.",
-      "file": "db/migrations/0440_account_holders.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "AND NOT EXISTS (SELECT FROM of_line y WHERE $3->'entries' ? y.entry_id::text) AND",
       "replacement": "AND",
       "test": {
