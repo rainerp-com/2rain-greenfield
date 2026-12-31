@@ -1,9 +1,7 @@
 # ROUTES-3: trips and stops, planned with general blocks
 
-Status: DESIGN (built: [ROUTES-3A](ROUTES-3A.md), [ROUTES-3B-1](ROUTES-3B-1.md), [ROUTES-3B-2](ROUTES-3B-2.md); the page of slice 2 stands at the end, as cured after its read)
+Status: DESIGN (built: [ROUTES-3A](ROUTES-3A.md), [ROUTES-3B-1](ROUTES-3B-1.md), [ROUTES-3B-2](ROUTES-3B-2.md), [ROUTES-3C](ROUTES-3C.md); the pages of slices 2 and 3 stand at the end, as built)
 CI tier: pull request
-
-Slices: 3A, 3B-1 and 3B-2 built; 3C is next, with its own page first.
 
 **Which blocks make this, and can a company build the same without us?** Its own record types with links, numbers, addresses and dates with a time; a work plan "at a place"; "What fits"; a list over an engine's rows; a rule on an action. Yes: all of it is said in Customize, by hand or through the assistant, and taken off there.
 Design: [ROUTES-2-design](ROUTES-2-design.md). Engine: ROUTES-2A to 2D, merged unchanged. Base: main 0e3b8857d (batch 286).
@@ -112,3 +110,30 @@ Controls: two yes at once; a digest of before; a role left out though its link i
 
 ## Later, not now
 A new trip, a trailer that joins, loading places, undo as a press (taking the stop out and "Book the new times" does it with the same checks).
+
+# The page of slice 3: plan a day (3C, the last slice)
+
+**What a person does.** On the list of the pieces of work they press a button the company added (“Plan a day”) and name a day. They read who would go where and in what order, beside how it stands now, what was not placed and why, and what was left as it is and why. One yes writes all of it or nothing.
+
+**General blocks.** One entry of `STEP_CATALOG`, **`planDay`**, with an engine half, behind a button of a list that a company adds, words, moves and takes off. No page of ours. “What matters most” and “keep” are said in `declarePlacePlan`, which is widened: they are said of that one plan and nothing else reads them, so a change kind of their own (`declarePlanPreferences` of the design) would be a second place for one thing.
+
+**What a company says, all of it optional:** the whole number that says how urgent (higher goes first; empty is 0); the yes/no that says “keep it where it is”; and in minutes: what one more trip on the road is worth, what a minute of waiting is worth beside a minute of driving, and what each minute is worth that the longest trip is longer than the shortest.
+
+**What is planned.** The trips that may leave on that day, 20 at most; what is in them, 100 pieces at most; and what is in no trip and may be done on that day. More is refused in words. **One yes changes the trip of 40 pieces at most** (each is read and tried by itself, some 0.16 s, and a review may take 15 s): the most urgent first, then what shuts first, and the page says how many wait for the next press. Work that says no day at all is taken along only if all of it still fits; else the page says that none of it was.
+- Left as they are, and named with why: a trip that has left or is out (`closedTo`), one with something not known, one that books something else than it names, one that goes back to load again (the search would have to make records for that), one with a piece in it that its stage lets nobody change.
+- **Order of what counts:** limits; the more urgent; what is in a trip already before what is not; then the least minutes. So something less urgent, or something for which its trip has no room as it stands, can come out: it is in no trip then, and the review names it with where it was.
+- **Keep:** it stays in its trip and begins when it does now. A plan in which the check says otherwise is not proposed: that trip is then left as it is.
+- **It changes only for a reason:** where the plan is not better than what stands by a minute at least, nothing is to be done; and nobody changes trip or turn for less than that.
+
+**It stays inside what is booked, and changes no booking.** A trip that is booked is planned from its leaving until its booking ends, by all roles the plan names. One that books nothing yet: until it has to be back, else until the day ends; the review says that it is to be booked after. Longer is “Fit in” or “Book the new times”, one trip at a time. Why: new times for twenty trips at once would take the diaries of twenty sets in one transaction, and one that is not free would stop the whole day.
+
+**Undo, said before the yes.**
+- *Plan a day:* nothing booked and no date of a trip changed, so putting the pieces back by their links and numbers brings back all of it. The review shows where each one was.
+- *Fit in* makes all longer that was booked together. “Book the new times” sets back what the plan names, and whoever follows the same dates of the trip. Who else was made longer is named in the review of “Fit in” with the time to set back, and “Book the new times” names who stays booked for longer than the trip.
+
+**How it holds.** The search runs in a thread of its own, two at a time, counts steps and reads no clock: the same day gives the same plan. The answer stands nowhere: at the yes everything is read and planned anew, and another day than the one read is refused. Then `doOnce`, widened from one trip to several: trips, pieces and what they link to held in one order, `closedTo` asked of each trip that gets or loses something, all compared, every link and number through its ordinary door, and each trip checked once more. Every route is checked by `planTrip`, which the list uses, never by the search alone.
+
+**Rights.** None new. As “Fit in”: all that the plan rests on, whole, and the two fields of this page; the right to edit and to change the link.
+**Closed** as every button that starts an engine's action.
+**Controls:** a trip that left between the look and the yes; a day that changed; one refused edit takes back all; who may not read “urgent” has no button.
+**Not here:** a new trip, another round to load, another person than usual, “must match” (the booking obeys it), wishes in words.

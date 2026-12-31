@@ -129,7 +129,7 @@ const STEP_EXEMPT: Exempt = {
     'changeLink',
   // ROUTES-3B: the link to what goes out, turns of 1, 2, 3 and what is booked.
   'a person chooses the place and reads the new order and times before the yes: they are worked out, and no field or amount is copied':
-    'fitIn bookNewTimes',
+    'fitIn bookNewTimes planDay',
   'a person asked for the change and typed it; the steps of an action it lets through are on the list':
     'approveRequest',
   'it opens the form of the record with one more on a line: what that form fills in is on the list':
@@ -225,7 +225,7 @@ const SECTION_EXEMPT: Exempt = {
   'the copy writes each field from the same field of the first record':
     'recordCopies',
   'which pages and statements of an engine a company placed': 'placedThings',
-  'in what order work at a place is reached and what may stand on what: it is worked out and read; its two buttons are ruled on as steps':
+  'in what order work at a place is reached and what may stand on what: it is worked out and read; its three buttons are ruled on as steps':
     'placePlans',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',

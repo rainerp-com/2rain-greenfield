@@ -8,6 +8,8 @@ import {
   MOST_PLAN_SPEED,
   PLAN_NUMBER_KINDS,
   placePlansOf,
+  MOST_TRIP_COSTS,
+  PLAN_WEIGHT,
 } from '../../../canonical-model/src/place-plan.js';
 import { companyListOf } from '../../../canonical-model/src/step-deadline.js';
 import { applyPlacePlan } from '../apply/declare-place-plan.js';
@@ -35,6 +37,8 @@ export interface PlacePlanOffer {
   /** What the plan says now, by the names of the change. */
   readonly now: Readonly<Record<string, string>> | null;
   readonly leftOut: readonly string[];
+  /** ROUTES-3C: a yes/no of it. */
+  readonly yesNos: readonly Choice[];
   /** A link of the trip with a role that books what it leads to. */
   readonly books: readonly Choice[];
   readonly booked: readonly string[];
@@ -71,6 +75,16 @@ export const PlacePlanPatch = z.strictObject({
     .array(z.string().regex(/^\S{1,200} \S{1,200}$/u))
     .max(MAX_PLAN_BOOKS)
     .optional(),
+  /** ROUTES-3C: what counts when a whole day is planned. */
+  urgent: draftId.optional(),
+  keep: draftId.optional(),
+  /** Minutes, as text. */
+  tripCosts: z
+    .string()
+    .regex(/^[1-9]\d{0,3}$/u)
+    .optional(),
+  waitCosts: z.string().regex(PLAN_WEIGHT).optional(),
+  unevenCosts: z.string().regex(PLAN_WEIGHT).optional(),
   remove: z.literal('yes').optional(),
 });
 
@@ -128,6 +142,7 @@ export function placePlanOffers(definition: Row): PlacePlanOffer[] {
         numbers: fields(entityId, (one) =>
           PLAN_NUMBER_KINDS.includes(kind(one)),
         ),
+        yesNos: fields(entityId, (one) => kind(one) === 'booleanFieldType'),
         places: fields(entityId, place),
         moments: fields(entityId, moment),
         states: rows(
@@ -155,6 +170,11 @@ export function placePlanOffers(definition: Row): PlacePlanOffer[] {
               start: plan.startFieldId,
               ends: plan.ends,
               speed: String(plan.speed),
+              urgent: plan.day?.urgentFieldId ?? '',
+              keep: plan.day?.keepFieldId ?? '',
+              tripCosts: String(plan.day?.tripCosts ?? ''),
+              waitCosts: plan.day?.waitCosts ?? '',
+              unevenCosts: plan.day?.unevenCosts ?? '',
             }
           : null,
         leftOut: plan?.leftOut ?? [],
@@ -193,6 +213,13 @@ type Lists = {
     ? K
     : never;
 }[keyof PlacePlanOffer];
+const minutesOf = (name: string, label: string, maxLength: number) => ({
+  name,
+  label,
+  control: 'text' as const,
+  maxLength,
+  now: (offer: unknown) => (offer as PlacePlanOffer).now?.[name] ?? '',
+});
 const field = (
   name: string,
   label: string,
@@ -217,7 +244,7 @@ export const placePlanKind = defineChangeKind({
     code: 'CUSTOMIZE_PLACE_PLAN_INVALID',
     repairable: true,
     rules: [
-      `declarePlacePlan names a listed record type with its listed trip link, and needs order (a whole number), place (an address), leaves and start (a date with a time and an address of what goes out) and speed from 1 to ${String(MOST_PLAN_SPEED)} km an hour as text; every field is one listed for that offer. from and until are two different dates with a time. A record type has one place plan. Stating it again replaces it and keeps what fits; remove: "yes", with entity and trip alone, takes it off with what fits, unless an action waits for it. It is refused when it changes nothing.`,
+      `declarePlacePlan names a listed record type with its listed trip link, and needs order (a whole number), place (an address), leaves and start (a date with a time and an address of what goes out) and speed from 1 to ${String(MOST_PLAN_SPEED)} km an hour as text; every field is one listed for that offer. from and until are two different dates with a time. tripCosts is 1 to ${String(MOST_TRIP_COSTS)} minutes; waitCosts and unevenCosts are 0 to 100 with two decimals at most. A record type has one place plan. Stating it again replaces it and keeps what fits; remove: "yes", with entity and trip alone, takes it off with what fits, unless an action waits for it. It is refused when it changes nothing.`,
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -226,7 +253,7 @@ export const placePlanKind = defineChangeKind({
   drafter: {
     input: PlacePlanPatch,
     guidance:
-      'Use declarePlacePlan when somebody goes from one place of work to the next. People put the pieces in order with a number, and a list tells for each when it is reached, what is too late and the latest leaving. entity is the piece of work at one place, trip its link to what goes out and comes back. minutes is the time there; from and until the time it can be there, within says whether it must begin or be finished in it (finish if nothing is said). leaves, back, start are fields of what goes out; ends: start (it returns there) or lastStop. leftOut: stages no longer gone to, such as cancelled. speed: km an hour in a straight line, for example "50"; ask for it. Driving times are estimates. books: what goes out books what goes along; each entry is a listed link of it, a space and the booking role that books what the link names. Then “holds” also compares what is booked with it. What may stand on what is declareLoadLimits. To see it, make a list with saveListView over its source. It books, moves and stores nothing and adds no permissions.',
+      'Use declarePlacePlan when somebody goes from one place of work to the next. People put the pieces in order with a number, and a list tells for each when it is reached, what is too late and the latest leaving. entity is the piece of work at one place, trip its link to what goes out and comes back. minutes is the time there; from and until the time it can be there, within says whether it must begin or be finished in it (finish if nothing is said). leaves, back, start are fields of what goes out; ends: start (it returns there) or lastStop. leftOut: stages no longer gone to, such as cancelled. speed: km an hour in a straight line, for example "50"; ask for it. Driving times are estimates. books: what goes out books what goes along; each entry is a listed link of it, a space and the booking role that books what the link names. Then “holds” also compares what is booked with it. urgent (a whole number), keep (a yes/no), tripCosts, waitCosts and unevenCosts (minutes as text) say what counts for the button that plans a whole day; leave out what nobody said. What may stand on what is declareLoadLimits. To see it, make a list with saveListView over its source. It books, moves and stores nothing and adds no permissions.',
     examples: [
       {
         kind: 'declarePlacePlan',
@@ -293,6 +320,27 @@ export const placePlanKind = defineChangeKind({
         options: (offer) => (offer as PlacePlanOffer).books,
         chosen: (offer) => (offer as PlacePlanOffer).booked,
       },
+      field(
+        'urgent',
+        'When a whole day is planned: the number that says how urgent it is (higher goes first)',
+        'wholeNumbers',
+      ),
+      field('keep', 'and the yes/no that says it stays where it is', 'yesNos'),
+      minutesOf(
+        'tripCosts',
+        'Minutes of driving that are worth it to save one trip (empty: none)',
+        4,
+      ),
+      minutesOf(
+        'waitCosts',
+        'One minute of waiting counts as so many of driving (empty: 1)',
+        5,
+      ),
+      minutesOf(
+        'unevenCosts',
+        'Each minute the longest trip is longer than the shortest counts as so many of driving (empty: 0)',
+        5,
+      ),
       {
         name: 'remove',
         label: 'Take this plan off instead, with all that says what fits',

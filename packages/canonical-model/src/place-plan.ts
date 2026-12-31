@@ -95,6 +95,8 @@ export const placePlansOf = (def: unknown) =>
   rows(def, 'placePlans') as unknown as readonly PlacePlan[];
 export const declaresPlacePlans = (def: unknown): boolean =>
   placePlansOf(def).length > 0;
+export const declaresPlannedDays = (def: unknown): boolean =>
+  placePlansOf(def).some((one) => one.day !== undefined);
 
 export const PLAN_NUMBER_KINDS: readonly string[] = [
   'integerFieldType',
@@ -304,6 +306,29 @@ function bindOne(def: unknown, plan: PlacePlan): BoundPlacePlan {
       plan.leavesFieldId,
     );
   chosen(plan.startFieldId, trip, place, 'the address it starts from');
+  const { urgentFieldId, keepFieldId } = plan.day ?? {};
+  if (urgentFieldId !== undefined)
+    chosen(
+      urgentFieldId,
+      stop,
+      (field) => kindOf(field) === 'integerFieldType',
+      'the whole number that says how urgent it is',
+    );
+  if (
+    urgentFieldId !== undefined &&
+    [plan.orderFieldId, plan.minutesFieldId].includes(urgentFieldId)
+  )
+    no(
+      'How urgent it is, the order and the minutes there are numbers of their own.',
+      urgentFieldId,
+    );
+  if (keepFieldId !== undefined)
+    chosen(
+      keepFieldId,
+      stop,
+      (field) => kindOf(field) === 'booleanFieldType',
+      'the yes/no that says it stays where it is',
+    );
   const machine = rows(def, 'stateMachines').find(
     (one) => active(one) && target(one.entity) === stop,
   );
@@ -571,6 +596,21 @@ export function planRests(plan: BoundPlacePlan): EngineRests {
     ],
     nameFieldIds: [
       ...new Set([...plan.titleFieldIds, ...plan.tripTitleFieldIds]),
+    ],
+  };
+}
+/** ROUTES-3C: a plan of the day rests on the two fields of its own as well. */
+export function planDayRests(plan: BoundPlacePlan): EngineRests {
+  const rests = planRests(plan);
+  return {
+    ...rests,
+    fieldIds: [
+      ...new Set([
+        ...rests.fieldIds,
+        ...[plan.day?.urgentFieldId, plan.day?.keepFieldId].filter(
+          (one) => one !== undefined,
+        ),
+      ]),
     ],
   };
 }

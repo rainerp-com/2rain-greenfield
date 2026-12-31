@@ -1,6 +1,7 @@
 import {
   isPlaceField,
   MOST_PLAN_SPEED,
+  MOST_TRIP_COSTS,
   placePlanProblem,
   placePlansOf,
   type PlacePlan,
@@ -73,6 +74,17 @@ export function applyPlacePlan(
   ] as const)
     if (!isPlaceField(authored, fieldId))
       return refuse(`Choose an address of ${of} (${fieldId}).`);
+  if (Number(patch.tripCosts ?? 0) > MOST_TRIP_COSTS)
+    return refuse(
+      `One trip less is worth ${String(MOST_TRIP_COSTS)} minutes at most.`,
+    );
+  const day = {
+    ...(patch.urgent && { urgentFieldId: patch.urgent }),
+    ...(patch.keep && { keepFieldId: patch.keep }),
+    ...(patch.tripCosts && { tripCosts: Number(patch.tripCosts) }),
+    ...(patch.waitCosts && { waitCosts: patch.waitCosts }),
+    ...(patch.unevenCosts && { unevenCosts: patch.unevenCosts }),
+  };
   const next: PlacePlan = {
     schemaVersion: version,
     entityId: patch.entity,
@@ -98,6 +110,7 @@ export function applyPlacePlan(
         return { relationId, slotId };
       }),
     }),
+    ...(Object.keys(day).length && { day }),
   };
   if (before && canonicalize(before) === canonicalize(next))
     return refuse(`“${type}” is planned exactly like that already.`);

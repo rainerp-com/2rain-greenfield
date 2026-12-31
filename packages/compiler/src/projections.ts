@@ -149,9 +149,11 @@ import {
   compiledGuardAsked,
 } from '../../canonical-model/src/asked-when.js';
 import {
+  PLACE_PLAN_DAY_SURFACE_READER,
   PLACE_PLAN_SURFACE_READER,
   bindPlacePlans,
   declaresPlacePlans,
+  declaresPlannedDays,
 } from '../../canonical-model/src/place-plan.js';
 import {
   compiledMoveConditions,
@@ -3208,6 +3210,7 @@ function surfaceManifestPayload(
     menuCountsOf(original).length ? MENU_COUNT_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     declaresPlacePlans(original) ? PLACE_PLAN_SURFACE_READER : 0,
+    declaresPlannedDays(original) ? PLACE_PLAN_DAY_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,

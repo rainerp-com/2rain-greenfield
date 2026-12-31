@@ -6,8 +6,8 @@
       "name": "pf-trip-held",
       "claim": "Bookings: the trip is held before its plan is read, also where no booking changes and no stop is there yet. Without it the plan is read while somebody is changing the trip, and only the change of the link notices, after all else was done, and is not tried again.",
       "file": "packages/postgres-provider/src/place-plan-engines.ts",
-      "original": "AND r.${trips.id} = $2 FOR UPDATE NOWAIT`",
-      "replacement": "AND r.${trips.id} = $2`",
+      "original": "ORDER BY r.${trips.id} FOR UPDATE NOWAIT`",
+      "replacement": "ORDER BY r.${trips.id}`",
       "test": {
         "files": ["test/postgres/place-plan-fit.test.ts"],
         "namePattern": "^two people into a trip that is empty and books nothing: one of them$"

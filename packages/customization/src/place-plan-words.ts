@@ -88,7 +88,41 @@ function words(def: unknown, plan: BoundPlacePlan): string[] {
           `What is booked is compared with it: ${plan.books.map(({ label }) => `“${label}”`).join(', ')} of the ${plan.tripLabel}. Not booked, another one booked, or booked for too short: it does not hold. It books nothing by itself.`,
         ]
       : []),
+    ...(plan.day ? [dayWords(plan, name)] : []),
   ];
+}
+/** ROUTES-3C: what counts when a whole day is planned. */
+function dayWords(
+  { label, tripLabel, day = {} }: BoundPlacePlan,
+  name: (id: string | undefined) => string,
+): string {
+  return `When a whole day is planned: ${[
+    ...(day.urgentFieldId
+      ? [
+          `what has the higher ${name(day.urgentFieldId)} goes first (empty counts as 0) and may take the place of something less urgent, which is in no ${tripLabel} then`,
+        ]
+      : []),
+    ...(day.keepFieldId
+      ? [
+          `a ${label} with yes in ${name(day.keepFieldId)} stays where it is, at its time`,
+        ]
+      : []),
+    ...(day.tripCosts
+      ? [
+          `one ${tripLabel} less is worth ${String(day.tripCosts)} minutes of driving`,
+        ]
+      : []),
+    ...(day.waitCosts
+      ? [`a minute of waiting counts as ${day.waitCosts} of driving`]
+      : []),
+    ...(day.unevenCosts
+      ? [
+          `each minute the longest ${tripLabel} is longer than the shortest counts as ${day.unevenCosts} of driving`,
+        ]
+      : []),
+  ].join(
+    '; ',
+  )}. It plans nothing by itself: a person presses a button of yours, reads the plan and says yes.`;
 }
 
 export function placePlanSentences(from: unknown, to: unknown): string[] {

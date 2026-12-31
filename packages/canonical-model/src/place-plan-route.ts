@@ -67,6 +67,10 @@ export interface PlanStopRow {
   /** The choices and yes/no it says, by field: an option, or "true". */
   readonly says: ReadonlyMap<string, string | null>;
   readonly numbers: ReadonlyMap<string, string | null>;
+  /** ROUTES-3C: read only where a whole day is planned: the higher goes first,
+   * and what stays where it is. */
+  readonly urgent?: number;
+  readonly keep?: boolean;
 }
 export type Holds = 'yes' | 'no' | 'notKnown';
 export interface PlanSaid {
@@ -126,7 +130,7 @@ export function straightMetres(a: PlanPin, b: PlanPin): number {
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/u;
 /** Decimals of one limit as whole numbers in the smallest step any of them
  * has. What is below zero or too large to add up exactly is not known. */
-function scaled(all: readonly (string | null)[]) {
+export function scaled(all: readonly (string | null)[]) {
   const part = (text: string | null) =>
     (DECIMAL.exec(text ?? '')?.[3] ?? '').replace(/0+$/u, '').length;
   const step = Math.max(0, ...all.map(part));
@@ -148,7 +152,7 @@ function scaled(all: readonly (string | null)[]) {
   return { whole, words };
 }
 /** The first number that is filled in. */
-const firstOf = (
+export const firstOf = (
   refs: readonly BoundNumber[],
   numbers: ReadonlyMap<string, string | null>,
 ): string | null => {
@@ -197,7 +201,7 @@ export const saidWords = ({ fails, gaps, notes }: PlanSaid): string | null =>
   [...fails, ...gaps, ...notes].join(' ') || null;
 
 /** What a load stands on by what the stop says, or why that is not known. */
-function carrierOf(
+export function carrierOf(
   carriers: readonly BoundCarrier[],
   stop: PlanStopRow,
 ): BoundCarrier | null {
@@ -206,6 +210,44 @@ function carrierOf(
       when && stop.says.get(when.fieldId) === (when.optionId ?? 'true'),
   );
   return says ?? carriers.find(({ when }) => !when) ?? null;
+}
+
+/** Seconds there; null: empty, or no time. */
+export function secondsThere(
+  plan: Pick<BoundPlacePlan, 'minutesFieldId'>,
+  { minutes }: Pick<PlanStopRow, 'minutes'>,
+): number | null {
+  if (plan.minutesFieldId === undefined) return 0;
+  const read = DECIMAL.exec(minutes ?? '');
+  const seconds = Math.ceil(Number(minutes) * 60 - 1e-9);
+  return read && !read[1] && seconds <= 31_536_000 ? seconds : null;
+}
+/** When it can be there; none: any time, or its two ends are the wrong way
+ * round, which is said by itself. */
+export function windowsOf({
+  from: opens,
+  until: shuts,
+}: Pick<PlanStopRow, 'from' | 'until'>): RouteStop['windows'] {
+  const [from, until] = [Math.max(0, opens ?? 0), shuts ?? NEVER];
+  return (opens === null && shuts === null) || until < from
+    ? []
+    : [{ from, until }];
+}
+/** A pin as the name of its place: two stops at one pin are no drive apart. */
+export const placeName = ({ latitude, longitude }: PlanPin): string =>
+  `${latitude},${longitude}`;
+export function driveBetween(plan: { readonly speed: number }) {
+  const pin = (name: string): PlanPin => {
+    const [latitude = '', longitude = ''] = name.split(',');
+    return { latitude, longitude };
+  };
+  return (from: string, to: string) => {
+    const distance = straightMetres(pin(from), pin(to));
+    return {
+      distance,
+      seconds: Math.ceil((distance * 3_600) / (plan.speed * 1_000)),
+    };
+  };
 }
 
 export function planTrip(
@@ -270,21 +312,8 @@ export function planTrip(
       `${name(plan.backFieldId)} is before ${name(plan.leavesFieldId)}.`,
     );
 
-  // Places, by their pins: two stops at one pin are no drive apart.
-  const pins = new Map<string, PlanPin>();
-  const placeOf = (pin: PlanPin | null) => {
-    if (!pin) return null;
-    const id = `${pin.latitude},${pin.longitude}`;
-    pins.set(id, pin);
-    return id;
-  };
-  const travel = (from: string, to: string) => {
-    const distance = straightMetres(pins.get(from)!, pins.get(to)!);
-    return {
-      distance,
-      seconds: Math.ceil((distance * 3_600) / (plan.speed * 1_000)),
-    };
-  };
+  const placeOf = (pin: PlanPin | null) => pin && placeName(pin);
+  const travel = driveBetween(plan);
 
   // What stands on what.
   const withLoads = plan.limits.length > 0 && plan.carriers.length > 0;
@@ -380,12 +409,7 @@ export function planTrip(
   };
   const limits = withLoads ? plan.limits.map(limitOf) : [];
 
-  const minutes = (stop: PlanStopRow): number | null => {
-    if (plan.minutesFieldId === undefined) return 0;
-    const read = DECIMAL.exec(stop.minutes ?? '');
-    const seconds = Math.ceil(Number(stop.minutes) * 60 - 1e-9);
-    return read && !read[1] && seconds <= 31_536_000 ? seconds : null;
-  };
+  const minutes = (stop: PlanStopRow) => secondsThere(plan, stop);
   const routeStops = stops.map((stop): RouteStop => {
     const { times } = of.get(stop.id)!;
     const seconds = minutes(stop);
@@ -401,10 +425,7 @@ export function planTrip(
     return {
       id: stop.id,
       placeId: placeOf(stop.place),
-      windows:
-        (stop.from === null && stop.until === null) || until < from
-          ? []
-          : [{ from, until }],
+      windows: windowsOf(stop),
       within: plan.within,
       mayBeLate: false,
       seconds: seconds ?? 0,

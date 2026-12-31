@@ -174,6 +174,7 @@ function sound(input: RouteSearchInput, plan: RoutePlan) {
         else if (from === 'base') assert.match(name(on), /^base /u);
         else assert.equal(name(on), from.stopId);
         if (to === 'base') assert.match(name(off), /^base /u);
+        else if (to === 'end') assert.equal(off, -1);
         else assert.equal(name(off), to.stopId);
       }
     }
@@ -992,7 +993,7 @@ function every(input: RouteSearchInput) {
     const on = names.map((): RouteLoad[] => []);
     const off = names.map((): string[] => []);
     for (const { from, to, ...load } of own) {
-      const goes = to === 'base' ? -1 : names.indexOf(to.stopId);
+      const goes = typeof to === 'object' ? names.indexOf(to.stopId) : -1;
       const comes =
         typeof from === 'object'
           ? names.indexOf(from.stopId)
