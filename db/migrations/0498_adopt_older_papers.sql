@@ -42,10 +42,13 @@ CREATE TRIGGER open_item_adopt_yeses_immutable BEFORE DELETE OR UPDATE ON platfo
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.ledger_append_only();
 CREATE TRIGGER open_item_adopt_yeses_no_truncate BEFORE TRUNCATE ON platform.open_item_adopt_yeses
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();
-CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.open_item_adopt_yeses
-  FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes();
 CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.open_item_adopt_yeses
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+-- No program writes the table for a person (0469): asked again behind the last new table. How long it is kept (0486): the
+-- list says what the papers came to that it brought into the books.
+SELECT north_star_internal.program_guard_tables();
+SELECT north_star_internal.erasing_answer('open_item_adopt_yeses', 'a booking in the books', false, 'what stands beside a booking in the books',
+  '', '', 'groups', 'accounts books_start channel operation_id');
 
 -- What older papers stand against, in one place. The owner may say otherwise (question 2 of the design); the
 -- writer takes no other account for them until then.
