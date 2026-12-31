@@ -2,7 +2,7 @@
 --
 -- A company takes goods in only with its row in platform.inventory_posting_configurations, and the installer wrote one
 -- for the first company alone. Now the write that makes a company, or brings one back from the archive, calls
--- platform.company_set_up at its end and in its own transaction: both are there, or neither. A company that is there
+-- north_star_internal.company_set_up at its end and in its own transaction: both are there, or neither. A company that is there
 -- already gets its row at the start and after every switch of a version.
 --
 -- Which type is the company stands in the storage plan (`legalEntityMaster`), never in a name. Our own check of a version
@@ -43,7 +43,7 @@ DECLARE first platform.inventory_posting_configurations; root text; BEGIN
 -- Only for a live company that this very transaction wrote: age(xmin)<=0, for a record made inside a savepoint has the
 -- number of the savepoint (as 0242). That lets one through which somebody else finished a moment ago; it then only adds
 -- what is lacking.
-CREATE FUNCTION platform.company_set_up(company uuid) RETURNS text[]
+CREATE FUNCTION north_star_internal.company_set_up(company uuid) RETURNS text[]
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   master jsonb; written boolean; BEGIN
@@ -76,7 +76,8 @@ DECLARE master jsonb; BEGIN
       master#>>'{recordIdentity,column}', master->>'physicalTableName', master#>>'{archive,archivedAtColumn}')
     USING t, e, master->>'entityId'; END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.company_stock_begin(uuid, uuid, uuid), platform.company_set_up(uuid),
+REVOKE ALL ON FUNCTION north_star_internal.company_stock_begin(uuid, uuid, uuid), north_star_internal.company_set_up(uuid),
   north_star_internal.companies_set_up_missing(uuid, uuid) FROM PUBLIC;
--- The role without a sign-in that the record writer takes on for its write, and nobody else.
-GRANT EXECUTE ON FUNCTION platform.company_set_up(uuid) TO north_star_module_runtime;
+-- The role that the record writer takes on for its write, a login of our own server that no person has. The function stands
+-- in this schema because that role may use it already; `platform` it may not.
+GRANT EXECUTE ON FUNCTION north_star_internal.company_set_up(uuid) TO north_star_module_runtime;

@@ -27,6 +27,7 @@ import {
   type MadeTotalPlan,
 } from './made-totals-read.js';
 import { companyDayWords } from '../../runtime/src/company-time.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type {
   CompiledMadeSource,
   UnreadTotal,
@@ -20178,14 +20179,13 @@ async function setUpCompany(
 ): Promise<void> {
   if (!entity.legalEntityMaster || mode === 'verificationSentinel') return;
   try {
-    await client.query('SELECT platform.company_set_up($1)', [recordId]);
+    await client.query('SELECT north_star_internal.company_set_up($1)', [
+      recordId,
+    ]);
   } catch (error) {
-    // What the function refuses is told in words. A stop, or two writes that
-    // hold each other up, stays what it is, so that it is tried again.
-    if (
-      !['P0001', '42501'].includes(String((error as { code?: unknown }).code))
-    )
-      throw error;
+    // A stop, or two writes that hold each other up, stays what it is, so that
+    // it is tried again. Everything else is told in words.
+    if (uncertainFailure(error)) throw error;
     throw Object.assign(companyNotSetUp(entity, creating), { cause: error });
   }
 }
