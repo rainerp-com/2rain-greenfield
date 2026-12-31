@@ -6,8 +6,8 @@
       "name": "pas1-open-call-goes-on",
       "claim": "A call of an app that is under way when the word goes off reads and writes nothing more: every transaction asks the word with the key.",
       "file": "db/migrations/0500_programs_processes.sql",
-      "original": "  EXECUTE replace(said, was, 'SELECT north_star_internal.code_open(''programs'') AND ' || substr(was, 8)); END $$;",
-      "replacement": "  EXECUTE replace(said, was, was); END $$;",
+      "original": "EXECUTE replace(said, was, 'SELECT north_star_internal.code_open(''programs'') AND ' || substr(was, 8));",
+      "replacement": "EXECUTE replace(said, was, was);",
       "test": {
         "files": ["test/postgres/program-apps-signed.test.ts"]
       },
