@@ -108,8 +108,8 @@
       "name": "b303-notice-points-to-the-press",
       "claim": "Customize: where the buttons a new version would take away can be kept on the page, the notice points to that press.",
       "file": "apps/web/src/customize-screen.ts",
-      "original": "    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),\n",
-      "replacement": "    upgradeNotice(status.upgradeStands),\n",
+      "original": "      forms.includes('data-keep-buttons'),\n",
+      "replacement": "      false,\n",
       "test": {
         "files": ["test/unit/upgrade-stands.test.ts"]
       },

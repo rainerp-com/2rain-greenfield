@@ -10,12 +10,12 @@ import test from 'node:test';
 
 import {
   anAnswer,
-  answerBoth,
   answeringStore,
   readAndConfirm,
   takenBack,
 } from '../helpers/answers-signed-world.js';
 import { bakeryVersions, text } from '../helpers/bakery.js';
+import { answerBoth } from '../helpers/upgrade-answers-world.js';
 import { shippedVersion, withOurs } from '../helpers/shipped-version.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -64,7 +64,8 @@ test('an owner answers a new version, reads the answers and signs them, and what
 
       // Our next version has a field of each name: one of theirs gets another
       // name, the other is left out.
-      await store.boot(next);
+      await store.shut();
+      await store.deploy(next);
       const service = await store.answering(next);
       await service.prepareUpgrade();
       assert.equal(await service.upgradeQuestions(), null);
@@ -75,11 +76,14 @@ test('an owner answers a new version, reads the answers and signs them, and what
         'answering is open in the real sign-in',
       );
       await store.open();
-      const answered = await answerBoth(service, owner, text('Trays of ours'));
-      assert.ok(answered.status === 'drafted', JSON.stringify(answered));
-      const { staged } = await store.pass(next);
-      assert.ok(staged[0]?.preparationId, JSON.stringify(staged));
-      const said = await signed(staged[0].preparationId, next);
+      const { preparation } = await answerBoth(
+        f,
+        store,
+        next,
+        owner,
+        text('Trays of ours'),
+      );
+      const said = await signed(preparation, next);
       for (const words of [
         'What was answered so that the new version fits:',
         '- Changed to fit: Adds the field “Tray count”. In its place: Adds the field “Trays of ours”.',

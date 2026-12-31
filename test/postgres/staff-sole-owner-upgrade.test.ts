@@ -27,6 +27,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { ANSWERS_SHUT } from '../helpers/answers-signed-world.js';
 import { ITEM, shippedVersion, withOurs } from '../helpers/shipped-version.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
@@ -60,6 +61,8 @@ test('a sole owner takes a new version that carries the changes of the company, 
       const { pool, realm } = f;
       const { tenantId, environmentId } = realm;
       const company = await firstCompany(f);
+      // What it says of answers holds while they are shut.
+      await pool.query(ANSWERS_SHUT);
       const replica = async <T>(
         work: (client: pg.PoolClient) => Promise<T>,
         end: 'COMMIT' | 'ROLLBACK' = 'ROLLBACK',

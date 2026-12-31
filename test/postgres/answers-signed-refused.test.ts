@@ -15,11 +15,11 @@ import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js
 import { renderedDiffDigest } from '../../packages/customization/src/index.js';
 import { upgradeIdOf } from '../../packages/postgres-provider/src/upgrade-record.js';
 import {
-  answerBoth,
   answeringStore,
   readAndConfirm,
 } from '../helpers/answers-signed-world.js';
 import { bakeryVersions, text } from '../helpers/bakery.js';
+import { answerBoth } from '../helpers/upgrade-answers-world.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   enroll,
@@ -46,13 +46,15 @@ test('a second approver signs what was answered; other words or other answers ar
         await readAndConfirm(ownerPage, origin, preparation);
         assert.deepEqual((await store.pass()).live, ['SWAPPED_VERIFIED']);
       }
-      await store.boot(next);
+      await store.deploy(next);
       await store.open();
-      const service = await store.answering(next);
-      const answered = await answerBoth(service, owner, text('Crates of ours'));
-      assert.ok(answered.status === 'drafted', JSON.stringify(answered));
-      const preparation = (await store.pass(next)).staged[0]?.preparationId;
-      assert.ok(preparation);
+      const { preparation, upgradeId } = await answerBoth(
+        f,
+        store,
+        next,
+        owner,
+        text('Crates of ours'),
+      );
 
       // Somebody who made none of it, at a browser of their own.
       await ownerPage.goto(origin + '/staff');
@@ -134,7 +136,7 @@ test('a second approver signs what was answered; other words or other answers ar
 
       const { rows } = await pool.query<{ id: string; payload: Buffer }>(
         'SELECT upgrade_id AS id, payload FROM platform.customization_upgrades WHERE upgrade_id=$1',
-        [answered.upgradeId],
+        [upgradeId],
       );
       const { id, payload } = rows[0]!;
       const saved = JSON.parse(payload.toString('utf8')) as {
@@ -152,7 +154,9 @@ test('a second approver signs what was answered; other words or other answers ar
       );
       const row = (from: string, to: string, bytes: Buffer) =>
         replaced(
-          `UPDATE platform.customization_upgrades
+          // The request goes with it, so that the words alone are at stake.
+          `WITH asked AS (UPDATE platform.staff_customize_review_requests SET upgrade_id=$2 WHERE upgrade_id=$1)
+           UPDATE platform.customization_upgrades
               SET upgrade_id=$2, payload=$3, payload_digest=encode(sha256($3),'hex') WHERE upgrade_id=$1`,
           [from, to, bytes],
         );

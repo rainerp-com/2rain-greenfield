@@ -14,13 +14,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
-import {
-  answersOf,
-  changedToFit,
-  leftOut,
-  publish,
-  type bakeryVersions,
-} from './bakery.js';
+import { publish, type bakeryVersions } from './bakery.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { pending } from './staff-passkey-review.js';
 
@@ -48,12 +42,23 @@ const customization = (version: Version) => ({
   firstPartyAuthored: version.authored as Record<string, unknown>,
 });
 
+/** Answering a new version is shut as 0490 left it, whatever stands since. */
+export const ANSWERS_SHUT = `
+  CREATE OR REPLACE TRIGGER upgrade_answers_closed BEFORE INSERT ON platform.customization_upgrades
+    FOR EACH ROW EXECUTE FUNCTION north_star_internal.upgrade_answers_closed();
+  CREATE OR REPLACE TRIGGER upgrade_answers_closed BEFORE INSERT ON platform.release_approvals
+    FOR EACH ROW WHEN (NEW.customization_upgrade_id IS NOT NULL)
+    EXECUTE FUNCTION north_star_internal.upgrade_answers_closed()`;
+
 /** Before a company has staff accounts: a change goes live. */
 export const liveBefore = (
   databaseUrl: string,
   version: Version,
-  change: unknown,
-) => beforeStaff(databaseUrl, version, (opened) => publish(opened, change));
+  ...changes: readonly unknown[]
+) =>
+  beforeStaff(databaseUrl, version, async (opened) => {
+    for (const change of changes) await publish(opened, change);
+  });
 
 /** Before that too: a change goes live and is taken back. */
 export const takenBack = (
@@ -94,10 +99,11 @@ export function answeringStore(f: BrowserStaffFixture) {
     acknowledgement: version.acknowledgement,
   });
   const provider = serverOf(review.databaseUrl('postgres'));
-  const pass = async (version?: Version) => {
+  const pass = async (version?: Version, keep?: string) => {
     const staged: Prepared[] = [];
     const live = await review.activations({
       ...(version && { release: releaseOf(version) }),
+      ...(keep && { keep }),
       staging: new Map(),
       staged,
     });
@@ -183,6 +189,12 @@ export function answeringStore(f: BrowserStaffFixture) {
       });
       await app.close();
     },
+    /** ROAD-SIGNED-2: a later version of ours is deployed: a server starts with
+     * it, and the pages run it from now on. */
+    async deploy(version: Version) {
+      await this.boot(version);
+      await review.serves(releaseOf(version));
+    },
     /** The service that answers, on the publishing logins. */
     async answering(version: Version) {
       const opened = await openCustomizationService({
@@ -196,8 +208,9 @@ export function answeringStore(f: BrowserStaffFixture) {
     /** What the migration that opens the answers takes off, and nothing else. */
     open: () =>
       pool.query(`
-        DROP TRIGGER upgrade_answers_closed ON platform.customization_upgrades;
-        DROP TRIGGER upgrade_answers_closed ON platform.release_approvals`),
+        DROP TRIGGER IF EXISTS upgrade_answers_closed ON platform.customization_upgrades;
+        DROP TRIGGER IF EXISTS upgrade_answers_closed ON platform.release_approvals`),
+    shut: () => pool.query(ANSWERS_SHUT),
     async stored(preparation: string) {
       const { rows } = await pool.query<{ text: string }>(
         'SELECT reviewed_diff AS text FROM platform.release_activation_preparations WHERE preparation_id=$1',
@@ -236,25 +249,6 @@ export const anAnswer = () => ({
   ],
   read: [],
 });
-
-/** One is left out and the other gets another name; everything asked is answered. */
-export async function answerBoth(
-  service: Awaited<ReturnType<ReturnType<typeof answeringStore>['answering']>>,
-  by: Parameters<typeof service.answerUpgrade>[1],
-  other: Record<string, unknown>,
-) {
-  await service.prepareUpgrade();
-  const questions = await service.upgradeQuestions();
-  assert.equal(questions?.asks.length, 2, JSON.stringify(questions));
-  const [changed, left] = questions!.asks;
-  return service.answerUpgrade(
-    answersOf(questions!, [
-      changedToFit(questions!, changed!, other),
-      leftOut(questions!, left!),
-    ]),
-    by,
-  );
-}
 
 /** Reads one decision on the page and says yes with the passkey. */
 export async function readAndConfirm(
