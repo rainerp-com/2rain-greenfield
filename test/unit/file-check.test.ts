@@ -223,6 +223,14 @@ test('a name written with numbers is the same name', async () => {
     refuses(pdf({ ...PLAIN, 4: '<</S/L#61unch>>' }), 'action'),
     refuses(pdf({ ...PLAIN, 3: page('/#41A<</O 4 0 R>>') }), 'action'),
     refuses(pdf({ ...PLAIN, 4: '<</#53/H#69de>>' }), 'action'),
+    // The keys of a packed stream too: read as unknown it would be passed over.
+    refuses(
+      pdf({
+        ...PLAIN,
+        7: stream('/#4e 1/Firs#74 4', '8 0 <</S/JavaScript/JS(1)>>'),
+      }),
+      'script',
+    ),
   ]);
 });
 
@@ -270,6 +278,19 @@ test('objects that are packed in an odd way are refused, not passed over', async
       'a key that stands there twice',
     ),
     refuses(odd(stream('/F(other.bin)', '')), 'fileInside', 'data elsewhere'),
+    // Some readers take a stream for its dictionary.
+    ...(
+      [
+        [3, page('/AA 4 0 R'), '/O<</S/URI/URI(https://example.com)>>'],
+        [1, '<</Type/Catalog/Pages 2 0 R/OpenAction 4 0 R>>', '/S/GoTo'],
+      ] as const
+    ).map(([number, object, dict]) =>
+      refuses(
+        pdf({ ...PLAIN, [number]: object, 4: stream(dict, '') }),
+        'action',
+        dict,
+      ),
+    ),
   ]);
 });
 
@@ -353,7 +374,12 @@ const field = (...words: string[]) =>
   `<w:fldChar w:fldCharType="begin"/>${words.map((w) => `<w:instrText>${w}</w:instrText>`).join('')}<w:fldChar w:fldCharType="end"/>`;
 const book = (extra: readonly ZipPart[] = [], workbookType?: string) =>
   xlsx({
-    sheets: [{ name: 'Parts', xml: sheetData([['bolt', 'nut']]) }],
+    sheets: [
+      {
+        name: 'Parts',
+        xml: sheetData([{ r: 1, cells: ['<c r="A1"><v>1</v></c>'] }]),
+      },
+    ],
     extra,
     ...(workbookType ? { workbookType } : {}),
   });
@@ -391,7 +417,7 @@ test('Word and Excel files are taken for what they hold, not for their name', as
         },
         {
           name: 'xl/externalLinks/_rels/externalLink1.xml.rels',
-          data: `<Relationships>${outside('externalLinkPath', 'prices.xlsx')}</Relationships>`,
+          data: `<Relationships>${outside('externalLinkPath', 'prices.xlsx')}${outside('xlExternalLinkPath/xlPathMissing', 'old.xlsx')}</Relationships>`,
         },
       ]),
     ),
@@ -457,6 +483,11 @@ test('Word and Excel with a program in them, or that fetch one, are refused', as
       'a program under a picture name',
       'programInside',
       word({ extra: [{ name: 'word/media/a.png', data: program }] }),
+    ],
+    [
+      'an RTF text inside',
+      'programInside',
+      word({ extra: [{ name: 'word/a.xml', data: '{\\rtf1 x}' }] }),
     ],
     [
       'a control',

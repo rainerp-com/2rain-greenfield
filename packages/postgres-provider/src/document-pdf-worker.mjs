@@ -20,6 +20,7 @@ import {
   PDFDict,
   PDFHexString,
   PDFName,
+  PDFNull,
   PDFNumber,
   PDFObjectParser,
   PDFPageLeaf,
@@ -123,6 +124,16 @@ const ENDS_NAME = Uint8Array.from({ length: 256 }, (_, byte) =>
   isSpace(byte) || '()<>[]{}/%'.includes(String.fromCharCode(byte)) ? 1 : 0,
 );
 
+/** pdf-lib reads "#4A" but leaves "#4a" as it stands; a reader knows both. */
+const nameOf = (word) =>
+  PDFName.of(
+    word
+      .replace(/#([0-9a-f]{2})/giu, (_, hex) =>
+        String.fromCharCode(Number.parseInt(hex, 16)),
+      )
+      .replaceAll('#', '#23'),
+  );
+
 /** Names that were looked at and may stand. */
 const names = new Map();
 const decoded = new Map();
@@ -134,6 +145,13 @@ function textOf(name) {
   }
   return text;
 }
+
+/** Some readers take a stream for its dictionary. What acts or brings a file
+ * has keys of one or two letters, or of a system; a drawing has none. */
+const isDrawing = (dict) =>
+  dict
+    .keys()
+    .every((key) => !/^(?!OC$|DL$)(?:..?|DOS|Mac|Unix)$/u.test(textOf(key)));
 
 /** What all parsers of one file share. */
 class Seen {
@@ -203,7 +221,11 @@ class Seen {
         if (found instanceof PDFName) this.kind(name, found, dict);
         else if (name === 'OpenAction') this.startPlace(found);
         else if (NEVER_HOLDS.has(name)) {
-          if (found instanceof PDFDict || found instanceof PDFArray)
+          if (
+            found instanceof PDFDict ||
+            found instanceof PDFArray ||
+            (found instanceof PDFRawStream && !isDrawing(found.dict))
+          )
             refuse(NEVER_HOLDS.get(name));
         } else if (
           (name === 'URI' || name === 'Base') &&
@@ -217,8 +239,8 @@ class Seen {
 
   /** Where the file opens is a place in it; anything that acts is refused. */
   startPlace(found) {
-    if (found instanceof PDFArray) return;
-    if (!(found instanceof PDFDict)) return;
+    if (found instanceof PDFArray || found === PDFNull) return;
+    if (!(found instanceof PDFDict)) refuse('action');
     const kinds = this.every(found.get(NAME.S));
     if (
       found.get(NAME.Next) !== undefined ||
@@ -255,7 +277,7 @@ const Checked = (Parser) =>
       // Many files say the same few hundred names a million times.
       let name = names.get(word);
       if (name === undefined) {
-        name = PDFName.of(word);
+        name = nameOf(word);
         const why = NEVER.get(textOf(name));
         if (why) refuse(why);
         if (names.size < 100_000) names.set(word, name);

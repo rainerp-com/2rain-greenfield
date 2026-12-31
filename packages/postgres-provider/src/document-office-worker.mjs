@@ -54,6 +54,9 @@ const RELS = 'application/vnd.openxmlformats-package.relationships+xml';
 const MACROS = /macro|vbaproject|vbadata|attachedtoolbars|sheet\.binary/iu;
 const PROGRAMS = /oleobject|activex|\/control$|webextension/iu;
 
+/** Excel has names of its own for a workbook that it did not find. */
+const OTHER_BOOK = /\/(?:externalLink(?:Long)?Path|xlExternalLinkPath\/\w+)$/u;
+
 function checkPackage(bytes, inside = false) {
   // One end, at the end: two directories would show two packages.
   if (
@@ -162,7 +165,8 @@ function checkPart(zip, name, type, inside) {
   if (start === 0xd0cf11e0) refuse('programInside');
   if (start >>> 16 === 0x4d5a && isWindowsProgram(bytes))
     refuse('programInside');
-  if (start === 0x7f454c46) refuse('programInside');
+  // A Linux program; an RTF text, which may hold objects of its own.
+  if (start === 0x7f454c46 || start === 0x7b5c7274) refuse('programInside');
   if (start === 0x504b0304) {
     // The figures behind a chart are a workbook of their own: one step deep.
     if (inside) refuse('programInside');
@@ -201,7 +205,7 @@ function checkLinks(xml) {
         if (!isPlainLink(attrs.Target ?? '')) refuse('link');
         // Excel asks before it reads figures from another workbook. All else
         // (a template, a picture, a frame) is fetched without asking.
-      } else if (!/\/externalLinkPath$/u.test(type)) refuse('outside');
+      } else if (!OTHER_BOOK.test(type)) refuse('outside');
     },
     () => undefined,
   );
