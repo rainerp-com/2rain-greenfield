@@ -1,6 +1,7 @@
 import { askAhead } from './ready-before.js';
 import { goodsMarkColumns } from './result-marks.js';
 import { deadlockRetryNotice, withManyReads } from './request-context.js';
+import { whoAnswers } from './who-answers.js';
 import { whoActs } from '../../runtime/src/request-context.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { companyAccountHorizon } from './open-item-detail.js';
@@ -1100,13 +1101,10 @@ export class DocumentStockExecutor {
       request.confirmationGrant ?? null,
     );
     const actor = await this.service.actorIssuer.issue(request.context);
-    const human =
-      actor.actor.approvingHumanId ??
-      (actor.actor.executionPrincipal.kind === 'HUMAN'
-        ? actor.actor.executionPrincipal.principalId
-        : null);
-    if (!this.service.approvalPool || !grantId || !human)
+    const answers = whoAnswers(request.context, actor);
+    if (!this.service.approvalPool || !grantId || !answers)
       return approvalRequired();
+    const { ask, human } = answers;
     const { context, view, definition, channel, idempotencyKey } = request;
     await askAhead(
       this.service.pool,
@@ -1117,7 +1115,7 @@ export class DocumentStockExecutor {
       idempotencyKey,
     );
     await this.service.approvalPool.query(
-      'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)',
+      `SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb${ask ? ',$16' : ''})`,
       [
         grantId,
         context.tenantId,
@@ -1173,6 +1171,7 @@ export class DocumentStockExecutor {
           costEntity: p.binding.cost.target.entityId,
           effectiveAt: p.image.effectiveAt,
         }),
+        ...(ask ? [ask] : []),
       ],
     );
     const kernel = new PostgresInventoryPostingService(

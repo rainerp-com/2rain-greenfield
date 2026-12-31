@@ -24,12 +24,34 @@ export const hundredths = (value: string | number | bigint): string => {
   return `${digits.slice(0, -2).replace(/\B(?=(\d{3})+$)/gu, ',')}.${digits.slice(-2)}`;
 };
 
+/** Quantities are signed to a millionth of their unit. */
+export const QUANTITY_SCALE = 6;
+/** A figure as it is counted: money in its currency, a quantity in its unit. */
+export const saidOfTerms = (
+  value: string | number,
+  terms: {
+    readonly currency?: string | undefined;
+    readonly unit?: string | undefined;
+  },
+): string => {
+  if (!terms.unit)
+    return `${terms.currency ? `${terms.currency} ` : ''}${hundredths(value)}`;
+  const digits = String(value).padStart(QUANTITY_SCALE + 1, '0');
+  const part = digits.slice(-QUANTITY_SCALE).replace(/0+$/u, '');
+  return `${digits.slice(0, -QUANTITY_SCALE).replace(/\B(?=(\d{3})+$)/gu, ',')}${part ? `.${part}` : ''} ${terms.unit}`;
+};
+
 export function standingYesWords(told: StandingYesTold, zone: string): string {
   const { called_in, day_n, day_sum, figure, holder, most_count, program } =
     told;
   const day = told.signed_at.toLocaleDateString('en-CA', { timeZone: zone });
   const some = (value: string) =>
-    `${called_in ? `${called_in} ` : ''}${hundredths(value)}`;
+    saidOfTerms(
+      value,
+      told.measure === 'quantity'
+        ? { unit: called_in ?? '' }
+        : { currency: called_in ?? undefined },
+    );
   const limits =
     told.most_one === null || told.most_day === null
       ? `${String(most_count)} a day. This was number ${String(day_n)} of that day.`

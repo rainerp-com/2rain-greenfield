@@ -25,11 +25,15 @@ export interface SignableActs {
 
 export interface StandingYesTerms {
   readonly most_count: number;
-  readonly measure: 'none' | 'field';
+  readonly measure: 'none' | 'field' | 'quantity' | 'total';
   readonly measure_field?: string;
   readonly currency?: string;
   readonly currency_field?: string;
-  /** In whole hundredths. */
+  readonly unit?: string;
+  readonly unit_scale?: number;
+  /** How many days back what it writes may be dated; absent: none. */
+  readonly days_back?: number;
+  /** In whole hundredths, or in the smallest part of the unit. */
   readonly most_one?: number;
   readonly most_day?: number;
   readonly last_day?: string;

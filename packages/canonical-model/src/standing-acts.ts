@@ -40,7 +40,11 @@ export interface StandingAct {
   /** The type whose record the program names. */
   readonly typeId: string;
   readonly typeLabel: string;
-  readonly kind: 'move' | 'set' | 'make';
+  readonly kind: 'move' | 'set' | 'make' | 'slip' | 'bill' | 'goods';
+  /** By what one act is counted beside its number: an amount that the owner picks
+   * (or none), the quantity of what it moves, what the lines it makes come to, or
+   * nothing at all. It follows from what the act is. */
+  readonly counts: 'amount' | 'quantity' | 'total' | 'nothing';
   readonly permission: string;
   /** What the audit names it by: of a button, the making of what it makes. */
   readonly writes: string;
@@ -103,6 +107,10 @@ const OPENS: readonly (readonly [RegExp, string])[] = [
   [/^formulaRules$/u, 'a rule of yours asks it'],
 ];
 
+const generationOf = (design: unknown, actId: string): Row =>
+  rowsOf(design, 'documentGenerations').find(
+    (one) => one.operationId === actId,
+  ) ?? {};
 function opensOf(design: unknown, stateId: string, own: string): string[] {
   const found = new Set<string>();
   for (const [section, rows] of Object.entries(isRow(design) ? design : {}))
@@ -116,6 +124,56 @@ function opensOf(design: unknown, stateId: string, own: string): string[] {
   return [...found].sort();
 }
 
+/** The types that these parts of a design name: by themselves, by a field of theirs
+ * or by a link of theirs. What an act reads on its way is one of them. */
+function typesNamed(design: unknown, ...parts: readonly unknown[]): string[] {
+  const text = JSON.stringify(parts) ?? '';
+  const has = (id: unknown) =>
+    typeof id === 'string' && text.includes(`"${id}"`);
+  return [
+    ...new Set([
+      ...rowsOf(design, 'entities').flatMap(({ entityId }) =>
+        has(entityId) ? [String(entityId)] : [],
+      ),
+      ...rowsOf(design, 'fields').flatMap(({ entity, fieldId }) =>
+        has(fieldId) ? [target(entity)] : [],
+      ),
+      ...rowsOf(design, 'relations').flatMap((one) =>
+        has(one.relationId)
+          ? [target(one.sourceEntity), target(one.targetEntity)]
+          : [],
+      ),
+    ]),
+  ].filter(Boolean);
+}
+
+/** A document that brings goods in, sends them back or takes them out. Finished
+ * goods, a count and a correction are a person's. */
+const GOODS: ReadonlySet<unknown> = new Set([
+  'issue',
+  'receive',
+  'sendBack',
+  'takeBack',
+]);
+const stockOf = (operation: Row): 'goods' | 'slip' | null => {
+  const effect = isRow(operation.effect) ? operation.effect : {};
+  if (effect.kind !== 'registeredCapabilityEffect') return null;
+  switch (target(effect.capability)) {
+    case 'northstar.inventory:capability.line_stock_draft':
+      return isRow(operation.lineStock) ? 'slip' : null;
+    case 'northstar.inventory:capability.posting': {
+      const posting = operation.documentPosting;
+      return isRow(posting) &&
+        GOODS.has(posting.effect) &&
+        !('gathered' in posting) &&
+        !('stockBinding' in operation)
+        ? 'goods'
+        : null;
+    }
+    default:
+      return null;
+  }
+};
 /** Every act of the design that an owner can sign, for each type that has it. */
 export function standingActs(design: unknown): readonly StandingAct[] {
   const entities = new Map(
@@ -180,15 +238,38 @@ export function standingActs(design: unknown): readonly StandingAct[] {
           ? 'set'
           : effect.kind === 'registeredCapabilityEffect' &&
               isRow(makes) &&
-              makes.kind === 'create'
-            ? 'make'
-            : null;
+              (makes.kind === 'create' || makes.kind === 'bill')
+            ? makes.kind === 'create'
+              ? 'make'
+              : 'bill'
+            : stockOf(operation);
     if (!kind || proposalProblem(design, actId) !== null) return [];
-    const made = isRow(makes) ? String(makes.entityId) : '';
+    const host =
+      kind === 'slip'
+        ? (operation.lineStock as Row).host
+        : kind === 'goods'
+          ? (operation.documentPosting as Row).header
+          : null;
+    const billed =
+      kind === 'bill'
+        ? rowsOf(design, 'openItems').find(
+            ({ entityId }) => entityId === (makes as Row).documentEntityId,
+          )
+        : undefined;
+    // What its lines come to has to stand somewhere the database can read.
+    if (kind === 'bill' && !isRow(billed?.lines)) return [];
+    const made =
+      kind === 'make'
+        ? String((makes as Row).entityId)
+        : kind === 'bill'
+          ? String((makes as Row).documentEntityId)
+          : '';
     const readBack = rowsOf(design, 'queries').find(
       ({ queryId }) => queryId === target(operation.readBack),
     );
     const typeId =
+      (isRow(host) && String(host.entity)) ||
+      (kind === 'bill' && String(generationOf(design, actId).sourceEntityId)) ||
       target(effect.entity) ||
       (found && target(found.machine.entity)) ||
       target(readBack?.sourceEntity);
@@ -239,9 +320,33 @@ export function standingActs(design: unknown): readonly StandingAct[] {
               )?.operationId ?? actId,
             )
           : actId,
-        reads: made ? [made] : [],
+        // A draft, a slip and a document of goods are worked out from more than
+        // their own record: what their parts of the design name.
+        reads:
+          kind === 'bill' || kind === 'slip' || kind === 'goods'
+            ? typesNamed(
+                design,
+                makes,
+                billed,
+                operation.lineStock,
+                operation.documentPosting,
+              ).filter((one) => entities.has(one) && one !== typeId)
+            : made
+              ? [made]
+              : [],
         fields: all,
-        amounts: amountsOf(made || typeId),
+        counts:
+          kind === 'goods'
+            ? 'quantity'
+            : kind === 'bill'
+              ? 'total'
+              : kind === 'slip'
+                ? 'nothing'
+                : 'amount',
+        amounts:
+          kind === 'bill' || kind === 'slip' || kind === 'goods'
+            ? []
+            : amountsOf(made || typeId),
         keepsAway: fields.flatMap((one) =>
           target(one.entity) === typeId &&
           isRow(one.fieldType) &&

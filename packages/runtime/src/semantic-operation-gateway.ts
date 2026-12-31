@@ -213,7 +213,12 @@ import {
   type PredicateKernelReceipt,
 } from '@north-star/canonical-model';
 
-import { whoActs, type TrustedRequestContext } from './request-context.js';
+import {
+  leasedAsk,
+  whoActs,
+  type StandingAuthorityClaim,
+  type TrustedRequestContext,
+} from './request-context.js';
 import {
   firstMoveRefusal,
   finishesPiece,
@@ -2434,7 +2439,16 @@ export interface ConfirmationGrantStore {
 
 /** LOST-UNIT-1B: room for a list of ten steps, each with its digest and IDs. */
 const CONFIRMATION_TOKEN_LIMIT = 8192;
+/** What a proof is bound to beside its claims: the yes, the proposal and the lease. */
+const standingProofOf = ({
+  authorityId,
+  leaseToken,
+  work,
+}: StandingAuthorityClaim): string =>
+  `${STANDING_PROOF_PREFIX}${authorityId}/${work}/${leaseToken}/`;
 const STORED_GRANT_PREFIX = 'g2.';
+/** STANDING-YES-1: no yes of a person: the proof of one use of a standing yes. */
+const STANDING_PROOF_PREFIX = 'sy~';
 const STORED_GRANT_PATTERN = /^g2\.[A-Za-z0-9_-]{43}$/u;
 
 /** A rendered page token is a stored grant (`g2.`), never an in-memory HMAC. */
@@ -2521,6 +2535,10 @@ export class SemanticOperationMediationAuthority {
     token: string,
   ): Promise<string> {
     assertRequestRuntimeView(view);
+    if (token.startsWith(STANDING_PROOF_PREFIX))
+      throw new SemanticOperationConfirmationGrantError(
+        'the proof of a standing yes is for no page',
+      );
     if (!this.storedGrants?.issue) return token;
     const claims = this.#verifiedClaims(token, view);
     if (
@@ -2563,7 +2581,10 @@ export class SemanticOperationMediationAuthority {
       );
     }
     const invocation = Object.freeze({
-      channel,
+      // STANDING-YES-1: whatever the caller says, no person did it on a page.
+      channel: leasedAsk(trustedContextForRequestRuntimeView(view))
+        ? ('SYSTEM' as const)
+        : channel,
       ...(recordCompanyId ? { recordCompanyId } : {}),
       ...(opening ? { opening } : {}),
       ...(follows ? { follows } : {}),
@@ -2714,8 +2735,15 @@ export class SemanticOperationMediationAuthority {
     // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
     // with the server's own key. With nobody present there is none to sign.
     // DOOR-1: nor does a program ever say yes for a person.
-    const { kind } = whoActs(trustedContextForRequestRuntimeView(view));
-    if (kind === 'scheduledRun' || kind === 'program')
+    // STANDING-YES-1: one use of a standing yes gets a proof of its own kind, and
+    // only for an operation of the act that was signed.
+    const context = trustedContextForRequestRuntimeView(view);
+    const { kind } = whoActs(context);
+    const standing = leasedAsk(context);
+    if (
+      kind === 'program' ||
+      (kind === 'scheduledRun' && !standing?.operations?.includes(operationId))
+    )
       throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
       (operation) => operation.operationId === operationId,
@@ -2774,9 +2802,9 @@ export class SemanticOperationMediationAuthority {
     });
     const payload = Buffer.from(canonicalJson(claims)).toString('base64url');
     const signature = createHmac('sha256', this.#confirmationKey)
-      .update(payload)
+      .update(standing ? `${standingProofOf(standing)}${payload}` : payload)
       .digest('base64url');
-    return `${payload}.${signature}`;
+    return `${standing ? STANDING_PROOF_PREFIX : ''}${payload}.${signature}`;
   }
 
   assertInvocation(
@@ -2843,7 +2871,16 @@ export class SemanticOperationMediationAuthority {
         );
       return stored;
     }
-    const [payload, signature, extra] = token.split('.');
+    // STANDING-YES-1: a proof counts only where this request is that very use.
+    const proof = token.startsWith(STANDING_PROOF_PREFIX);
+    const standing = leasedAsk(trustedContextForRequestRuntimeView(view));
+    if (proof !== (standing !== null))
+      throw new SemanticOperationConfirmationGrantError(
+        'confirmation grant belongs to another kind of request',
+      );
+    const [payload, signature, extra] = (
+      proof ? token.slice(STANDING_PROOF_PREFIX.length) : token
+    ).split('.');
     if (
       !payload ||
       !signature ||
@@ -2855,7 +2892,7 @@ export class SemanticOperationMediationAuthority {
       );
     }
     const expected = createHmac('sha256', this.#confirmationKey)
-      .update(payload)
+      .update(standing ? `${standingProofOf(standing)}${payload}` : payload)
       .digest();
     let received: Buffer;
     try {
@@ -2904,15 +2941,8 @@ function preparedByRun(
 ): boolean {
   const who = whoActs(trustedContextForRequestRuntimeView(view));
   if (token !== null || who.kind !== 'scheduledRun') return false;
-  // STANDING-YES-1: one proposal of a program that an owner signed for. Which act,
-  // on which record and up to which figure is the database's to hold it to
-  // (`standing_yes_take`); only a move and the making of a record come this far.
-  if (who.claim.work.startsWith('ask:'))
-    return (
-      definition.effect.kind === 'transitionStateEffect' ||
-      (isRegisteredCapabilityOperation(definition) &&
-        definition.effect.capability.targetId === DOCGEN_CAPABILITY)
-    );
+  // STANDING-YES-1: one use of a standing yes brings a proof of its own kind.
+  if (who.claim.work.startsWith('ask:')) return false;
   return (
     isRegisteredCapabilityOperation(definition) &&
     definition.effect.capability.targetId === BILLING_GENERATE_CAPABILITY &&

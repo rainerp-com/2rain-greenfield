@@ -27,7 +27,7 @@ import {
   type SignableActs,
   type StandingYesTerms,
 } from './standing-yes-terms.js';
-import { hundredths } from './standing-yes-words.js';
+import { QUANTITY_SCALE, saidOfTerms } from './standing-yes-words.js';
 import type {
   StepAnswers,
   StepDone,
@@ -210,12 +210,13 @@ export function standingYesEngines({
     );
     return { all, design };
   };
-  /** Whole hundredths of what somebody typed, or null: it is no such amount. */
-  const cents = (typed: string | undefined): number | null => {
-    const found = /^(\d{1,13})(?:\.(\d{1,2}))?$/u.exec(typed?.trim() ?? '');
-    return found
-      ? Number(found[1]) * 100 + Number((found[2] ?? '').padEnd(2, '0'))
-      : null;
+  /** What somebody typed in whole smallest parts, or null: it is no such figure. */
+  const parts = (typed: string | undefined, scale: number): number | null => {
+    const [, whole, part = ''] =
+      /^(\d{1,13})(?:\.(\d{1,6}))?$/u.exec(typed?.trim() ?? '') ?? [];
+    if (whole === undefined || part.length > scale) return null;
+    const value = Number(`${whole}${part.padEnd(scale, '0')}`);
+    return Number.isSafeInteger(value) ? value : null;
   };
 
   /** What was filled in, as terms; or what is wrong with it, and where. */
@@ -236,21 +237,59 @@ export function standingYesEngines({
     );
     if (said('amount') && !amount)
       return wrong('amount', 'Choose an amount from the list.');
-    const [one, day] = [cents(said('mostOne')), cents(said('mostDay'))];
-    if (amount && one === null)
-      return wrong('mostOne', 'Say the most for one, such as 200.00.');
-    if (amount && (day === null || day < one!))
+    const goods = act.counts === 'quantity';
+    const measure = goods
+      ? 'quantity'
+      : act.counts === 'total'
+        ? 'total'
+        : amount
+          ? 'field'
+          : 'none';
+    const scale = goods ? QUANTITY_SCALE : 2;
+    const [one, day] = [
+      parts(said('mostOne'), scale),
+      parts(said('mostDay'), scale),
+    ];
+    if (measure !== 'none' && one === null)
+      return wrong(
+        'mostOne',
+        goods
+          ? 'Say the most for one: how many it may move, such as 5.'
+          : 'Say the most for one, such as 200.00.',
+      );
+    if (measure !== 'none' && (day === null || day < one!))
       return wrong(
         'mostDay',
         'Say the most for a day in all. It is no less than the most for one.',
       );
-    if (!amount && (said('mostOne') || said('mostDay')))
-      return wrong('amount', 'Say by which amount it is counted.');
+    if (measure === 'none' && (said('mostOne') || said('mostDay')))
+      return act.amounts.length
+        ? wrong('amount', 'Say by which amount it is counted.')
+        : wrong(
+            said('mostOne') ? 'mostOne' : 'mostDay',
+            'Nothing of this act is an amount. Only how many a day counts.',
+          );
+    const unit = said('unit');
+    if (goods && !unit)
+      return wrong(
+        'unit',
+        'Say the unit the goods are counted in, as it stands on the item. Goods in another unit wait for a person.',
+      );
+    if (!goods && unit)
+      return wrong('unit', 'Only goods are counted in a unit.');
     const currency =
       amount?.currencyCode ??
       CURRENCIES.find((code) => code === said('currency'));
-    if (amount?.currencyFieldId && !currency)
+    if (!currency && (amount?.currencyFieldId || measure === 'total'))
       return wrong('currency', 'Each record says its currency. Choose one.');
+    const daysBack = said('daysBack') || '0';
+    if (!/^\d{1,3}$/u.test(daysBack) || Number(daysBack) > 366)
+      return wrong('daysBack', 'Days back are a whole number up to 366.');
+    if (Number(daysBack) && !goods)
+      return wrong(
+        'daysBack',
+        'Only what moves goods has a day of its own. Leave this empty.',
+      );
     const fields = said('fields').split(',').filter(Boolean);
     const known = act.fields.filter(({ fieldId }) => fields.includes(fieldId));
     if (known.length !== fields.length)
@@ -274,16 +313,17 @@ export function standingYesEngines({
     return {
       terms: {
         most_count: Number(howMany),
-        measure: amount ? 'field' : 'none',
+        measure,
+        ...(measure !== 'none' && { most_one: one!, most_day: day! }),
+        ...(measure !== 'none' && !goods && currency && { currency }),
         ...(amount && {
           measure_field: amount.fieldId,
-          most_one: one!,
-          most_day: day!,
-          ...(currency && { currency }),
           ...(amount.currencyFieldId && {
             currency_field: amount.currencyFieldId,
           }),
         }),
+        ...(goods && { unit, unit_scale: QUANTITY_SCALE }),
+        ...(Number(daysBack) && { days_back: Number(daysBack) }),
         ...(said('lastDay') && { last_day: said('lastDay') }),
         ...(leaves && { untouched_field: leaves.fieldId }),
         fields,
@@ -295,6 +335,7 @@ export function standingYesEngines({
           act: act.label,
           type: act.typeLabel,
           ...(amount && { amount: amount.label }),
+          ...(goods && { unit }),
           ...(known.length && {
             fields: known
               .map(({ label, worksWith }) =>
@@ -363,10 +404,11 @@ export function standingYesEngines({
           };
         const { terms } = filledIn;
         const { act, asker } = chosen;
+        const some = (value: number) => saidOfTerms(value, terms);
         const upTo =
           terms.most_one === undefined
             ? `${String(terms.most_count)} a day`
-            : `${terms.currency ?? ''} ${hundredths(terms.most_one)} each, ${terms.currency ?? ''} ${hundredths(terms.most_day!)} and ${String(terms.most_count)} a day`;
+            : `${some(terms.most_one)} each, ${some(terms.most_day!)} and ${String(terms.most_count)} a day`;
         const { fields, opens, reason, untouched } = terms.words as Readonly<
           Record<string, string | undefined>
         >;
@@ -376,7 +418,13 @@ export function standingYesEngines({
             facts([
               ['Program', chosen.name],
               ['What it does by itself', `${act.label}, on ${act.typeLabel}`],
-              ['Up to', upTo.trim()],
+              ['Up to', upTo],
+              [
+                'It may be dated',
+                terms.days_back
+                  ? `Today, or up to ${String(terms.days_back)} days back`
+                  : undefined,
+              ],
               ['It fills in only', fields],
               ['What that opens', opens],
               ['It gives as a reason', reason],
@@ -396,6 +444,16 @@ export function standingYesEngines({
             follows(
               ...(terms.measure === 'none' && act.amounts.length
                 ? ['No amount is counted here.']
+                : []),
+              ...(terms.measure === 'quantity'
+                ? [
+                    'Every piece of stock it moves is counted, in or out. What the goods cost is booked with them as today, and only the quantity is counted.',
+                  ]
+                : []),
+              ...(terms.measure === 'total'
+                ? [
+                    'What the lines come to that it makes is counted. It is a draft: a person issues it.',
+                  ]
                 : []),
               'A limit for one does not stop many small ones; only the sum of the day does.',
               'Nobody reads one before it is done. You answer for it, with the rights you have at that moment.',

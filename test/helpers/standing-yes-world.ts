@@ -163,42 +163,46 @@ export const LATE_FEES: YesTerms = {
   most_day: 150_000,
 };
 
-export async function standingYesWorld(
+type Desk = Awaited<ReturnType<typeof flowDesk>>;
+type Right = readonly [type: string, action: string, on?: string];
+/** Whoever signs, and the worker that answers, over a desk that stands already. */
+export async function standingOver(
+  desk: Desk,
   connection: PoolConfig,
   pool: Pool,
-  slug: string,
-  more: readonly unknown[] = [],
+  {
+    asker: nudges,
+    program: called,
+    rights,
+  }: {
+    readonly asker: string;
+    readonly program: string;
+    /** What the owner may do; `manager`: the manager of the demo is the owner. */
+    readonly rights: readonly Right[] | 'manager';
+  },
 ) {
-  const desk = await flowDesk(
-    connection,
-    pool,
-    slug,
-    ['nudge', 'zarf', 'outing', 'levy'],
-    more,
-    zarfRelease,
-  );
   const { runtime, tenantId, environmentId, worker, runtimePool } = desk;
   const scope = { tenantId, environmentId };
-  await desk.automate(program());
-  const owner = await signedIn(pool, scope);
+  const owner = await signedIn(
+    pool,
+    scope,
+    true,
+    rights === 'manager'
+      ? await desk.as('manager', (_, view) => Promise.resolve(view.principalId))
+      : undefined,
+  );
   const mayAll = (principalId: string) =>
     provisionLocalDemoAuthorization(
       pool,
       { tenantId, environmentId, principalId },
-      [
-        ...['nudge', 'zarf', 'outing', 'levy'].flatMap((type) =>
-          ['create', 'read', 'update'].map((action) => [type, action] as const),
-        ),
-        ['zarf', 'action_agree'] as const,
-        ['outing', 'levy_generate', 'levy'] as const,
-      ].map(([type, action, on = type]) => ({
+      (rights === 'manager' ? [] : rights).map(([type, action, on = type]) => ({
         action,
         permissionId: `northstar.app:permission.custom_${type}_${action}`,
         resourceId: entity(on),
       })) as never,
       `yes-owner-${principalId}`,
     );
-  await mayAll(owner.principalId);
+  if (rights !== 'manager') await mayAll(owner.principalId);
   const signing = decisionDesk(connection, scope, {
     kind: STANDING_YES_DECISION,
     outcome: 'grant',
@@ -233,7 +237,7 @@ export async function standingYesWorld(
   const prepare = async (
     actId: string,
     terms: YesTerms,
-    { asker = 'workflow:nudges', who = owner } = {},
+    { asker = nudges, who = owner } = {},
   ): Promise<string> => {
     const view = await desk.gateway.loadView(who.context);
     const all = await signable(view);
@@ -250,9 +254,10 @@ export async function standingYesWorld(
           J({
             ...terms,
             words: {
-              program: 'Late fees',
+              program: called,
               act: act.label,
               type: act.typeLabel,
+              ...(terms.unit && { unit: terms.unit }),
             },
           }),
           lineOfAct(view, act.actId),
@@ -269,18 +274,6 @@ export async function standingYesWorld(
     return id;
   };
 
-  const zarf = async (
-    fee: string | null,
-    more: Readonly<Record<string, unknown>> = {},
-  ) =>
-    (
-      await desk.world.create('custom_zarf', {
-        name: 'Late',
-        currency: 'CAD',
-        ...(fee !== null && { fee }),
-        ...more,
-      } as never)
-    ).recordId;
   /** What waits for an answer about this record. */
   const open = async (recordId: string) =>
     (
@@ -332,39 +325,11 @@ export async function standingYesWorld(
     prepare,
     sign,
     signed,
-    zarf,
     nudge,
     ask,
     status,
     line: async (actId: string) =>
       lineOfAct(await desk.gateway.loadView(owner.context), actId),
-    read: async (recordId: string) =>
-      (await desk.world.read('custom_zarf', recordId)).values as Readonly<
-        Record<string, unknown>
-      >,
-    /** A colleague changes it on its page. */
-    change: async (
-      recordId: string,
-      patch: Readonly<Record<string, unknown>>,
-    ) =>
-      desk.world.invoke('custom_zarf_update', {
-        recordId,
-        expectedRevision: (await desk.world.read('custom_zarf', recordId))
-          .revision,
-        patch,
-      } as never),
-    outing: async () =>
-      (
-        await desk.world.create('custom_outing', {
-          name: 'Out',
-          levy_quantity: '2',
-          levy_price: '7',
-        } as never)
-      ).recordId,
-    levies: async (outing: string) =>
-      (await desk.world.list(query('levy_list'))).filter((one) =>
-        J(one).includes(outing),
-      ).length || (await desk.world.list(query('levy_list'))).length,
     /** How often it was done: once, or never. */
     done: async (proposalId: string) =>
       (
@@ -425,6 +390,77 @@ export async function standingYesWorld(
       await Promise.all([signing.close(), going.close()]);
       await desk.close();
     },
+  };
+}
+
+export async function standingYesWorld(
+  connection: PoolConfig,
+  pool: Pool,
+  slug: string,
+  more: readonly unknown[] = [],
+) {
+  const desk = await flowDesk(
+    connection,
+    pool,
+    slug,
+    ['nudge', 'zarf', 'outing', 'levy'],
+    more,
+    zarfRelease,
+  );
+  await desk.automate(program());
+  const over = await standingOver(desk, connection, pool, {
+    asker: 'workflow:nudges',
+    program: 'Late fees',
+    rights: [
+      ...['nudge', 'zarf', 'outing', 'levy'].flatMap((type) =>
+        ['create', 'read', 'update'].map((action): Right => [type, action]),
+      ),
+      ['zarf', 'action_agree'],
+      ['outing', 'levy_generate', 'levy'],
+    ],
+  });
+  const zarf = async (
+    fee: string | null,
+    more: Readonly<Record<string, unknown>> = {},
+  ) =>
+    (
+      await desk.world.create('custom_zarf', {
+        name: 'Late',
+        currency: 'CAD',
+        ...(fee !== null && { fee }),
+        ...more,
+      } as never)
+    ).recordId;
+  return {
+    ...over,
+    zarf,
+    read: async (recordId: string) =>
+      (await desk.world.read('custom_zarf', recordId)).values as Readonly<
+        Record<string, unknown>
+      >,
+    /** A colleague changes it on its page. */
+    change: async (
+      recordId: string,
+      patch: Readonly<Record<string, unknown>>,
+    ) =>
+      desk.world.invoke('custom_zarf_update', {
+        recordId,
+        expectedRevision: (await desk.world.read('custom_zarf', recordId))
+          .revision,
+        patch,
+      } as never),
+    outing: async () =>
+      (
+        await desk.world.create('custom_outing', {
+          name: 'Out',
+          levy_quantity: '2',
+          levy_price: '7',
+        } as never)
+      ).recordId,
+    levies: async (outing: string) =>
+      (await desk.world.list(query('levy_list'))).filter((one) =>
+        J(one).includes(outing),
+      ).length || (await desk.world.list(query('levy_list'))).length,
   };
 }
 export type StandingYesWorld = Awaited<ReturnType<typeof standingYesWorld>>;
