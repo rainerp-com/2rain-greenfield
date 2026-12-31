@@ -7,9 +7,12 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import test from 'node:test';
 
 import pg from 'pg';
+import type * as PdfLib from '../../packages/postgres-provider/node_modules/pdf-lib/cjs/index.js';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { filesPlace } from '../../packages/postgres-provider/src/file-text-place.js';
@@ -39,6 +42,10 @@ import {
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { assistantReads, readyList } from '../helpers/source-lists.js';
+
+const { PDFDocument } = createRequire(
+  resolve('packages/postgres-provider/package.json'),
+)('pdf-lib') as typeof PdfLib;
 
 const LIST = `${NS}:surface.custom_find_anything_list`;
 const PIXEL = Buffer.from(
@@ -562,21 +569,17 @@ test(
                   WHERE r.pictures_why IS NOT NULL ORDER BY 1`,
               )
             ).rows;
-          const scan = manual(...Array.from({ length: 4 }, () => 'x')).toString(
-            'latin1',
-          );
           // Four pages that show a picture and say nothing.
+          const scan = await PDFDocument.create();
+          const picture = await scan.embedPng(PIXEL);
+          for (let i = 0; i < 4; i += 1)
+            scan
+              .addPage([600, 800])
+              .drawImage(picture, { width: 600, height: 800 });
           await add(
             target(MACHINE, kiln),
             'scan.pdf',
-            Buffer.from(
-              scan
-                .replaceAll('(x) Tj', '() Tj  ')
-                .replaceAll(/BT (.*?) ET/gu, (all) =>
-                  'BI /W 1 /H 1 ID x EI'.padEnd(all.length),
-                ),
-              'latin1',
-            ),
+            Buffer.from(await scan.save({ useObjectStreams: false })),
           );
           await readAll();
           const waits = (name: string, pages: number[], why: string) => ({

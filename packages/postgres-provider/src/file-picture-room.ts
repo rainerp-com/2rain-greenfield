@@ -28,7 +28,9 @@ const UPRIGHT = 'osd';
 /** Each language more makes every picture slower. */
 const MOST_LANGUAGES = 4;
 const MB = 1024 * 1024;
-const LIMITS = Object.freeze({
+const LIMITS: Readonly<
+  Record<'dataBytes' | 'processes' | 'cpuSeconds', number>
+> = Object.freeze({
   dataBytes: 1024 * MB,
   processes: 4,
   cpuSeconds: 60,
@@ -127,7 +129,10 @@ function installed(): { folder: string; languages: string[] } {
  * Makes the disk of the rooms and tries one. Throws `RoomWallsMissing` with the
  * reason in words where pictures cannot be read on this server.
  */
-export async function openPictureRoom(): Promise<PictureRoom> {
+export async function openPictureRoom(
+  /** Test seam: tighter limits. */
+  tighter: Partial<typeof LIMITS> = {},
+): Promise<PictureRoom> {
   const linux = linuxForRooms();
   const { folder: data, languages } = installed();
   const own = mkdtempSync(join(tmpdir(), 'erp-pictures-'));
@@ -151,7 +156,7 @@ export async function openPictureRoom(): Promise<PictureRoom> {
     ) =>
       overPipes(
         raiseRoom({
-          ...{ disk, place, linux, limits: LIMITS },
+          ...{ disk, place, linux, limits: { ...LIMITS, ...tighter } },
           program: [PROGRAM, ...args],
           settings: { TESSDATA_PREFIX: '/words', OMP_THREAD_LIMIT: '1' },
         }),
