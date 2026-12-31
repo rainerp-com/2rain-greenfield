@@ -1,5 +1,7 @@
 # ADOPT-1: the trial behind the design
 
+CI tier: pull request
+
 By hand, on PostgreSQL 16 in the sandbox (`scripts/dev/fake-docker.sh`), Node 22.22.2, on b058cad449, 31 December 2026. All names and amounts are invented. Nothing here is product code or a test of the suite: it is what was pressed, so that a reader can press it again.
 **To run it:** the first block is `test/postgres/older-papers.repl.local.ts` (do not commit it), the others go into one folder, named as told. `Q=<that folder> node --import tsx --test test/postgres/older-papers.repl.local.ts` starts the company; `touch 1.go`, `2.go`, ... runs each step and writes `1.out`, `2.out`, ...; `touch stop` ends it. `PATH=/tmp/fakebin:$PATH` and `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu` as in FIELD-MEANING-1.
 **What `adopt.mts` changes:** a copy of `platform.open_item_carry_in` (0155) under another name, with two things different: it takes the total and not what is left, and it lets a paid paper in. Between two papers it clears the mark that holds one entry to a transaction, which the product must do with a plan. The receipt check of grants is off, as in `open-item-carry-in.test.ts`.
