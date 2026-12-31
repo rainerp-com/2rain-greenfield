@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 240 s)
+// postgres-suite: postgres-900 (estimate 420 s)
 /**
  * PICK-LIST-1 on PostgreSQL: a box of twelve. One order is entered in boxes and
  * keeps its line in pieces, another keeps the box on its line; both count in
@@ -65,15 +65,27 @@ test(
           connection,
           pool,
           'pick-sheet-units',
-          { lineStock: false, before: [PICKS, TAKES_BUTTON()] },
+          {
+            lineStock: false,
+            // One change: each that goes live is checked with thousands of records.
+            before: [
+              {
+                kind: 'changeSet',
+                patches: [
+                  PICKS,
+                  TAKES_BUTTON(),
+                  {
+                    kind: 'addField',
+                    entity: ent('repair_order_lines'),
+                    field: { label: 'Unit', type: 'text' },
+                  },
+                  lineStockMember({ noun: 'parts', unit: true }),
+                ],
+              },
+            ],
+          },
         );
         try {
-          await w.ship({
-            kind: 'addField',
-            entity: ent('repair_order_lines'),
-            field: { label: 'Unit', type: 'text' },
-          });
-          await w.ship(lineStockMember({ noun: 'parts', unit: true }));
           await w.ship(sellingUnitHost());
           // As stock-dimensions-selling-unit: the fixture grants the new
           // permissions of the unit lists before the release is verified.
