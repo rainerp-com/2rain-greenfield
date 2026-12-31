@@ -671,6 +671,7 @@ export const reachabilityProducers = [
     'test/unit/money-text.test.ts',
     'test/unit/declare-place-plan-customize.test.ts',
     'test/unit/route-wishes.test.ts',
+    'test/unit/blocks-proof-refusals.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -812,6 +813,7 @@ export const reachabilityProducers = [
     'test/unit/outside-view-customize.test.ts',
     'test/unit/place-plan-route.test.ts',
     'test/unit/act-asks.test.ts',
+    'test/unit/place-plan-day.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

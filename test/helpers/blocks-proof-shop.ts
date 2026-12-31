@@ -553,16 +553,3 @@ export const SHOP: readonly Step[] = [
   saves(LOW),
   saves(SIDE),
 ];
-/** A list of parts that shows the clock's hours. Until the company has one, a
- * query that reads them ends in an error of the program. */
-export const HOURS_LIST: Step = {
-  name: 'A list of parts with their hours',
-  draft: () => ({
-    kind: 'saveListView',
-    surface: `${N}surface.${PART}_list`,
-    label: 'With hours',
-    columns: [`${N}list_column.${PART}_list_name`, timeFigureId(entity(PART))],
-    sort: [],
-    filters: [],
-  }),
-};

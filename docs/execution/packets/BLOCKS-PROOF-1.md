@@ -9,7 +9,7 @@ Branch `packet/BLOCKS-PROOF-1` from `packet/BATCH-296` at b20d36da9c. Tests and 
 - **No signed-in owner can set up any of the eleven today.** The tests set them up on the blocks as built, without the walls of the sign-in. Row by row, what each waits for is in "What stays closed". Do not promise them to a customer yet.
 - **On the blocks as built all eleven run. Five are whole, six have a step a person must do or a limit** (the table says which).
 - **What is sold or given up leaves the stock by the same press**, by steps that are there already. Taking a sale back puts it there again. An action that also moved another record is not taken back in one press (9).
-- **One fault of today, not cured here:** a company query that reads clocked hours goes live and then ends in "Cannot read properties of undefined (reading 'rests')", until some list shows the same figure.
+- **One fault it found, cured since by QUERY-FIGURES-1 (BATCH-303):** a company query that reads clocked hours went live and then ended in "Cannot read properties of undefined (reading 'rests')", until some list showed the same figure.
 - **Missing most:** a job of the company's own that moves goods between two places by itself.
 
 **RULE ZERO. Which blocks make this, and can a company build it without us?** That was the question. Record types, lines, stages, rules on actions, slips, bills from lines, "Due again", workflows, price rules, papers, totals, formulas and company queries made it; each change was drafted, approved and made live by the Customize service. No code names a company or a trade. No cure was built: a missing choice is the result.

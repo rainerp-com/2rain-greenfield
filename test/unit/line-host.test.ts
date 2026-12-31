@@ -102,7 +102,10 @@ import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/sr
 import { LINKED_HAS_OPERATION_READER } from '../../packages/canonical-model/src/linked-has-schema.js';
 import { ASKED_WHEN_OPERATION_READER } from '../../packages/canonical-model/src/asked-when-schema.js';
 import { PAID_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/paid-amount-schema.js';
-import { PLACE_PLAN_SURFACE_READER } from '../../packages/canonical-model/src/place-plan-schema.js';
+import {
+  PLACE_PLAN_DAY_SURFACE_READER,
+  PLACE_PLAN_SURFACE_READER,
+} from '../../packages/canonical-model/src/place-plan-schema.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   BOOKING_LATE_END_OPERATION_READER,
@@ -665,8 +668,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     WORDS_AGREED_OPERATION_READER,
     // OUTSIDE-1-A7.
     PAID_AMOUNT_OPERATION_READER,
-    // ROUTES-3: one in the family of pages, two in that of operations.
+    // ROUTES-3: two in the family of pages, two in that of operations.
     PLACE_PLAN_SURFACE_READER,
+    PLACE_PLAN_DAY_SURFACE_READER,
     PLAN_HOLDS_OPERATION_READER,
     BOOKING_SET_TIMES_OPERATION_READER,
     // TOTALS-RULE-1, in the family of operations.

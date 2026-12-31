@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 240 s)
+// postgres-suite: postgres-917 (estimate 240 s)
 /**
  * BLOCKS-PROOF-1 (i), (j), (k): the cooper's workshop of `blocks-proof-shop.ts`
  * on PostgreSQL, set up through Customize alone. Every figure is worked out by
@@ -12,7 +12,6 @@ import { COMPANY } from '../agent/agent-world.js';
 import {
   CASK,
   COOPER,
-  HOURS_LIST,
   KIND,
   PART,
   SHOP,
@@ -25,7 +24,7 @@ const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 type Done = Extract<CompanyAnswer, { outcome: 'done' }>;
 
 test('a workshop of blocks alone', { timeout: 900_000 }, (t) =>
-  withCompany('blocks-proof-shop', SHOP, async ({ w, company: c }) => {
+  withCompany('blocks-proof-shop', SHOP, async ({ company: c }) => {
     const ask = async (id: string, answers = {}) => {
       const answer = await c.app.runtime.entry.run(MANAGER, async (view) => {
         const asked = await c.app.runtime.companyQueries(view as never);
@@ -123,13 +122,7 @@ test('a workshop of blocks alone', { timeout: 900_000 }, (t) =>
         assert.equal(await amount(CASK, one, 'hours'), '6.00');
         await c.move(CASK, one, 'agree');
         await c.move(CASK, two, 'agree');
-        // TODAY WRONG: approved and live, the query ends in an error of the
-        // program until some list of the company shows the same hours.
-        await assert.rejects(
-          ask('casks-side-by-side'),
-          /Cannot read properties of undefined \(reading 'rests'\)/u,
-        );
-        await w.ship([HOURS_LIST]);
+        // QUERY-FIGURES-1: it answers although no list shows the hours.
         const rows = (await ask('casks-side-by-side')).map(
           ({ titles, values: v }) => [
             titles.cask,
