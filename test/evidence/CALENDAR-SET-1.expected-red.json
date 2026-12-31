@@ -181,8 +181,8 @@
       "name": "calendar-set-opens-nothing-beside",
       "claim": "A button of the opened act that holds something else that is closed stays closed.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    opened.has(action) &&\n    !holdsClosedPart({",
-      "replacement": "    opened.has(action) ||\n    !holdsClosedPart({",
+      "original": "    !holdsClosedPart({\n      ...member,",
+      "replacement": "    'boolean' === typeof holdsClosedPart({\n      ...member,",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -190,7 +190,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "one act behind a button opens by its name, the same in SQL, and nothing else with it",
-          "expected": "Expected values to be strictly equal"
+          "expected": "\"scan\":true"
         }
       ]
     }

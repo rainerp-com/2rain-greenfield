@@ -24,6 +24,7 @@ import {
 } from '../helpers/staff-engine-part.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { sessionFor, transport } from '../helpers/staff-preview-client.js';
+import { notAnOwner } from '../helpers/not-an-owner.js';
 import { visibleText } from '../helpers/visible-text.js';
 
 const LABEL = 'Set the time zone and the start of the day';
@@ -165,20 +166,41 @@ test(
           ).rows.map(({ zone }) => zone);
         const before = await zones();
 
-        // Somebody else who signs in here is refused, with the same form.
+        // Somebody else who signs in here, with every right but the owner's, is
+        // refused for that alone, with the same form.
         const second = (
           await f.pool.query<{ id: string }>(
             "SELECT principal_id::text AS id FROM platform.staff_accounts WHERE tenant_id=$1 AND display_name='Second approver'",
             [f.realm.tenantId],
           )
         ).rows[0]!.id;
+        await notAnOwner(
+          f.pool,
+          {
+            tenantId: f.realm.tenantId,
+            environmentId: f.realm.environmentId,
+          },
+          second,
+        );
         const session = await sessionFor(f, second);
+        const theirPage = await transport(f, session)(page);
+        assert.equal(
+          theirPage.status,
+          200,
+          'the page itself is closed to them',
+        );
+        assert.ok(!theirPage.html.includes(LABEL));
         const pressed = await transport(f, session)(
           page,
           new URLSearchParams({ _csrf: csrf(session), ...typed }),
         );
         assert.ok(pressed.status >= 403, String(pressed.status));
+        assert.match(
+          visibleText(pressed.html),
+          /Only an owner of the business sets its time zone/u,
+        );
         assert.deepEqual(await zones(), before);
+        await who.signInAgain();
 
         const review = await who.visit(page, typed);
         assert.match(

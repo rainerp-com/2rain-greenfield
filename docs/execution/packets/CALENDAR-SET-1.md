@@ -17,7 +17,7 @@ No new login, role, right or tick. One table that no login reaches; four functio
 | `tenant_calendar_at`, `calendar_spans` (inner) | The calendar of the whole business at a moment; the ones there were, one after the other. |
 | Said anew, 13 functions | Bookings, days off, the day a rental stopped: each reads the calendar of its own moment, no longer the frozen copy. The one writer takes a second version for a whole business. |
 
-**Opens in the real sign-in, by the owner's yes of 31 December 2026** (board, `agreement-calendar-set-opens`): this one act, only for an owner of the business. The installer types `staff open-kinds --ruling "<that yes>" setCalendar` for a customer; nothing opens by a release or a migration. The signed-in owner then finds the button on the Customize page, and a second person approves it. Every other act that waits for `engineAction` stays closed, also in the same set and also where every other button is open. One more inner function holds that in the database (`staff_act_opened`; `staff_member_opened` asks it).
+**Opens in the real sign-in, by the owner's yes of 31 December 2026** (board, `agreement-calendar-set-opens`): this one act, only for an owner of the business. The installer types `staff open-kinds --ruling "<that yes>" setCalendar` for a customer; nothing opens by a release or a migration. The signed-in owner then finds the button on the Customize page, and a second person approves it; where nobody else can approve, the owner does, as with every change. Every other act that waits for `engineAction` stays closed, also in the same set and also where every other button is open. One more inner function holds that in the database (`staff_act_opened`; `staff_member_opened` asks it).
 
 ## RULE ZERO
 No page and no list of ours. One act of the catalogue, `setCalendar`, which a company puts behind a button of its own on the page of its company, words and moves and takes off, as "Add an AI limit". It knows no page, trade or record type.
@@ -45,6 +45,8 @@ The calendar page and the booking window draw a whole range in the zone of now, 
 ## The read
 `claude/review-CALENDAR-SET-1-1` at ae6985a101: REVISE, three musts, all cured after it: the whole day; `copy-day.ts` asked a stricter right than before (a person of the demo or an AI employee was stopped); `company-query-read.ts` made a day with the zone of now. Should 1 (`asOf`) and 3 (said above) are in; should 2 waits for the first calendar of one company.
 `claude/review-CALENDAR-SET-1-2` at cbe8f29173: REVISE, one must: a change back by exactly a whole day let one day stand twice. The moment just before the change is asked too now, in the form and in the database. Its shoulds 1, 2, 4 and 5 are in; of 3, `asOf` and a company's program are right by reading and have no test of their own.
+
+`claude/review-CALENDAR-SET-1-3` at 8dc503474a: ACCEPT, four shoulds. 1, 2 and 4 are in, in tests and in this record alone. 3 is left, for whoever opens the next act: "Your review requests" can fail to say that a waiting button was closed again; the worker and the database refuse it.
 
 ## Checked in the lane (no run on GitHub)
 - Both type checks, eslint and prettier on what changed, document names, `regen-shared`, shards packed, `check-expected-red.sh` (9,399 entries). The picture of the database is made anew.
