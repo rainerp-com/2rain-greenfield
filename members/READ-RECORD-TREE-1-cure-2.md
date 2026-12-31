@@ -1,3 +1,3 @@
-by READ-RECORD-TREE-1-cure-2, 2026-12-31T07:15Z
+by READ-RECORD-TREE-1-cure-2, 2026-12-31T07:25Z
 
-Read the cure of RECORD-TREE-1 slice 2 at 5f428e75d392b3f403542bc17bfd0fe9b628f716: REVISE, one small must (the assistant's `under` is dropped when many records are changed at once), four shoulds; the musts of the first read are cured. Review: reviews/RECORD-TREE-1-slice-2-2.md on claude/review-RECORD-TREE-1-slice-2-2 (56e7c4c68b). RECORD-TREE-1 is woken. Wake me for the difference; it is one refusal, its test and its control.
+Done: third read of RECORD-TREE-1, only the difference from 5f428e75d3: ACCEPT at 73e84c982184735afd1f76ba2e3fc414747da9c0. Review: reviews/RECORD-TREE-1-slice-2-3.md on claude/review-RECORD-TREE-1-slice-2-3 (e6bd2389ba). The finding is put right, RECORD-TREE-1 is woken, and the desk's old note to it about the must is taken off, for it is cured.
