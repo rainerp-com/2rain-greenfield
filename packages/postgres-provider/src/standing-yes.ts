@@ -335,6 +335,7 @@ export async function answerAlone(
     );
     return { kind: 'done' };
   } catch (error) {
+    if (process.env.SY_DEBUG) console.log('SYDEBUG', error, (error as {cause?: unknown}).cause);
     if (error instanceof Waits)
       return {
         kind: 'waits',

@@ -310,16 +310,18 @@ export function standingActs(design: unknown): readonly StandingAct[] {
         typeLabel: entities.get(typeId)!,
         kind,
         permission: target(operation.permission),
-        writes: made
-          ? String(
-              rowsOf(design, 'operations').find(
-                ({ effect: one }) =>
-                  isRow(one) &&
-                  one.kind === 'createRecordEffect' &&
-                  target(one.entity) === made,
-              )?.operationId ?? actId,
-            )
-          : actId,
+        // The draft of a bill stands in the history of the record it bills.
+        writes:
+          kind === 'make'
+            ? String(
+                rowsOf(design, 'operations').find(
+                  ({ effect: one }) =>
+                    isRow(one) &&
+                    one.kind === 'createRecordEffect' &&
+                    target(one.entity) === made,
+                )?.operationId ?? actId,
+              )
+            : actId,
         // A draft, a slip and a document of goods are worked out from more than
         // their own record: what their parts of the design name.
         reads:

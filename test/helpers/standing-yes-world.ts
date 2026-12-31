@@ -23,6 +23,7 @@ import {
   standingYesRights,
   type StandingYesTerms,
 } from '../../packages/postgres-provider/src/standing-yes-terms.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withWorkflowTransaction } from '../../packages/postgres-provider/src/workflow-consumer.js';
@@ -360,6 +361,37 @@ export async function standingOver(
         "UPDATE platform.standing_yes_asks SET lease_until=clock_timestamp()-interval '1 second' WHERE proposal_id=$1 AND state='leased'",
         [proposalId],
       ),
+    /** A request as the robot of a lease, as the worker's process enters it. */
+    robotOf: async (
+      lease: NonNullable<Awaited<ReturnType<typeof leaseOne>>>,
+    ) => {
+      const [one] = (
+        await pool.query<{
+          id: string;
+          robot: string;
+          holder: string;
+          operations: string[];
+        }>(
+          `SELECT a.authority_id::text AS id, a.robot_principal_id::text AS robot, a.holder_principal_id::text AS holder,
+                  ARRAY(SELECT DISTINCT x->>'operation' FROM jsonb_array_elements(a.allowed) x WHERE x->>'operation' IS NOT NULL) AS operations
+             FROM platform.standing_yes_asks q JOIN platform.standing_authorities a USING (tenant_id,environment_id,authority_id) WHERE q.lease_token=$1`,
+          [lease.leaseToken],
+        )
+      ).rows;
+      return new AuthenticatedRequestEntryAdapter(async () => ({
+        ...scope,
+        principalId: one!.robot,
+        standing: {
+          authorityId: one!.id,
+          holderId: one!.holder,
+          companyId: COMPANY,
+          work: `ask:${lease.proposalId}`,
+          leaseToken: lease.leaseToken,
+          executor: 'robot' as const,
+          operations: one!.operations,
+        },
+      })).enter({});
+    },
     /** The yes of a colleague, on their own reading. */
     byPerson: async (proposalId: string) => {
       const seen = await desk.as('manager', (answers, view) =>

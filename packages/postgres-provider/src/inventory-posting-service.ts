@@ -64,6 +64,7 @@ import {
   carryFault,
   noteLostCommit,
 } from '../../runtime/src/operation-fault.js';
+import { leasedAsk } from '../../runtime/src/request-context.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { closedThroughWords } from '../../runtime/src/company-time.js';
 import { calendarAt, daySpans } from './day-spans.js';
@@ -4122,8 +4123,16 @@ export async function requireDocumentReads(
   effect: string | null,
 ) {
   // ROLE-CHOICES-1: 0301's `stock_read_held` asks the same of the database.
-  const missing = await client.query<{ resource: string | null }>(
-    `SELECT need."resourceId" AS resource FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
+  // STANDING-YES-1: a program holds nothing itself; the database says what the
+  // owner who answers for it signed and holds.
+  const missing = leasedAsk(context)
+    ? await client.query<{ resource: string | null }>(
+        `SELECT need."resourceId" AS resource FROM jsonb_to_recordset($2::jsonb) AS need("permissionId" text,"resourceId" text)
+      WHERE NOT platform.standing_ask_may($1,need."permissionId",need."resourceId")`,
+        [company, JSON.stringify(reads)],
+      )
+    : await client.query<{ resource: string | null }>(
+        `SELECT need."resourceId" AS resource FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
            WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
              JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
@@ -4132,14 +4141,14 @@ export async function requireDocumentReads(
                AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
                AND ((g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")
                  OR (g.permission_id,g.resource_id)=(need."tickId",need."tickOn")))`,
-    [
-      context.tenantId,
-      context.environmentId,
-      context.principalId,
-      company,
-      JSON.stringify(reads.map((read) => withTick(read, effect))),
-    ],
-  );
+        [
+          context.tenantId,
+          context.environmentId,
+          context.principalId,
+          company,
+          JSON.stringify(reads.map((read) => withTick(read, effect))),
+        ],
+      );
   if (!missing.rowCount) return;
   // LOST-UNIT-2: that costs are the reason, where nothing else is missing.
   const costs = new Set(

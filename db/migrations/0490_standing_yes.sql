@@ -554,15 +554,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 CREATE FUNCTION north_star_internal.standing_yes_money(n bigint, called text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT concat_ws(' ',called,to_char(n/100.0,'FM999,999,999,999,990.00')) $$;
--- A figure as a person reads it: money in its currency, a quantity in its unit.
-CREATE FUNCTION north_star_internal.standing_yes_said(n bigint, y platform.standing_yes_terms) RETURNS text
+-- A figure as a person reads it: money in its currency, a quantity in its unit; bare: beside one that says it.
+CREATE FUNCTION north_star_internal.standing_yes_said(n bigint, y platform.standing_yes_terms, bare boolean DEFAULT false) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE y.measure WHEN 'quantity' THEN trim_scale(round(n/(10::numeric^y.unit_scale),y.unit_scale))::text||' '||coalesce(y.words->>'unit',y.unit)
-    ELSE north_star_internal.standing_yes_money(n,y.currency) END $$;
+  SELECT CASE y.measure WHEN 'quantity' THEN trim_scale(round(n/(10::numeric^y.unit_scale),y.unit_scale))::text||CASE WHEN bare THEN '' ELSE ' '||coalesce(y.words->>'unit',y.unit) END
+    ELSE CASE WHEN bare THEN to_char(n/100.0,'FM999999999999990.00') ELSE concat_ws(' ',y.currency,to_char(n/100.0,'FM999999999999990.00')) END END $$;
+CREATE FUNCTION north_star_internal.standing_yes_shown(n bigint, y platform.standing_yes_terms) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE y.measure WHEN 'quantity' THEN north_star_internal.standing_yes_said(n,y) ELSE north_star_internal.standing_yes_money(n,y.currency) END $$;
 CREATE FUNCTION north_star_internal.standing_yes_limits(y platform.standing_yes_terms) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE y.measure WHEN 'none' THEN y.most_count::text||' a day'
-    ELSE north_star_internal.standing_yes_said(y.most_one,y)||' each, '||north_star_internal.standing_yes_said(y.most_day,y)||' and '||y.most_count::text||' a day' END $$;
+    ELSE north_star_internal.standing_yes_shown(y.most_one,y)||' each, '||north_star_internal.standing_yes_shown(y.most_day,y)||' and '||y.most_count::text||' a day' END $$;
 -- The signed decision (0092). What is shown and signed is the row, word for word.
 CREATE FUNCTION north_star_internal.standing_yes_terms_of(t uuid, e uuid, p uuid, company uuid, kind text, answer text, target uuid) RETURNS jsonb
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
@@ -818,9 +821,9 @@ DECLARE a platform.standing_authorities := north_star_internal.standing_open_her
     SELECT coalesce(max(x.sum),0) INTO total FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
       =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,today,one_in); END IF;
   total := total+money;
-  why := CASE WHEN y.measure<>'none' AND money>y.most_one THEN north_star_internal.standing_yes_said(money,y)||' is above '||north_star_internal.standing_yes_said(y.most_one,y)||', the most for one.'
+  why := CASE WHEN y.measure<>'none' AND money>y.most_one THEN north_star_internal.standing_yes_said(money,y)||' is above '||north_star_internal.standing_yes_said(y.most_one,y,true)||', the most for one.'
     WHEN d.n>=y.most_count THEN 'It would be number '||(d.n+1)::text||' of the day, and '||y.most_count::text||' are allowed.'
-    WHEN y.measure<>'none' AND total>y.most_day THEN north_star_internal.standing_yes_said(total,y)||' that day would be above '||north_star_internal.standing_yes_said(y.most_day,y)||', the most for a day.' END;
+    WHEN y.measure<>'none' AND total>y.most_day THEN north_star_internal.standing_yes_said(total,y)||' that day would be above '||north_star_internal.standing_yes_said(y.most_day,y,true)||', the most for a day.' END;
   -- The same without a figure, for whoever may not read the field.
   plainly := CASE WHEN why IS NULL THEN NULL WHEN y.measure<>'none' AND money>y.most_one THEN 'It is above the most for one that was signed.'
     WHEN d.n>=y.most_count THEN why ELSE 'With it the day would come to more than was signed.' END;
@@ -863,7 +866,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       THEN north_star_internal.standing_design(x.tenant_id,x.environment_id) END AS design
     FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())),
   told AS (SELECT a.*,y.words,y.last_day,north_star_internal.standing_yes_limits(y) AS counts,h.display_name,coalesce(u.n,0) AS n,
-      CASE WHEN y.measure<>'none' THEN north_star_internal.standing_yes_said((SELECT coalesce(max(x.sum),0)::bigint FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
+      CASE WHEN y.measure<>'none' THEN north_star_internal.standing_yes_shown((SELECT coalesce(max(x.sum),0)::bigint FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
         =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,d.today,y.measure||' '||coalesce(y.currency,y.unit,y.measure_field))),y) END AS sum_words,
       (SELECT coalesce(percentile_disc(0.5) WITHIN GROUP (ORDER BY o.n),0) FROM platform.standing_yes_days o WHERE (o.tenant_id,o.environment_id,o.company_id,o.asker,o.act,o.record_type)
         =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type) AND o.day<d.today AND o.day>=d.today-28) AS ordinary,

@@ -26,6 +26,15 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
        AND (x->>'permission',x->>'resource')=(standing_may.permission,standing_may.resource)
        AND (x->>'operation' IS NULL OR x->>'operation'=a.act OR q.pairs IS NULL OR q.pairs @> jsonb_build_array(jsonb_build_object('operation',x->>'operation')))
        AND EXISTS (SELECT FROM north_star_internal.standing_live_grants(a.tenant_id,a.environment_id,a.holder_principal_id,company,standing_may.permission,standing_may.resource))) $$;
+-- The same where some roles are left out: the holder has it by another one.
+CREATE FUNCTION north_star_internal.standing_may_but(company uuid, permission text, resource text, actor uuid, excluded jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.standing_may(company,permission,resource,actor) AND EXISTS (SELECT FROM north_star_internal.standing_open_here(false) a,
+      LATERAL north_star_internal.standing_live_grants(a.tenant_id,a.environment_id,a.holder_principal_id,standing_may_but.company,standing_may_but.permission,standing_may_but.resource) h
+      WHERE NOT (coalesce(excluded,'[]') ? h.role_key)) $$;
+-- The same for the pages' own questions, under such a lease.
+CREATE FUNCTION platform.standing_ask_may(company uuid, permission text, resource text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ SELECT coalesce(north_star_internal.standing_may(company,permission,resource),false) $$;
 -- The same for what asks only that somebody works in this company.
 CREATE FUNCTION north_star_internal.standing_works_in(company uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -97,9 +106,8 @@ DO $$ DECLARE x record; said text; BEGIN
     ('platform.business_calendar_read(uuid)', 'IF company IS NULL OR NOT EXISTS (', 'IF company IS NULL OR NOT north_star_internal.standing_works_in(company) AND NOT EXISTS ('),
     ('north_star_internal.booking_require_permission(uuid,uuid,uuid,uuid,text,text,jsonb)', 'BEGIN
   IF NOT EXISTS (', 'BEGIN
-  IF NOT (north_star_internal.standing_may(company,permission,resource,actor) AND EXISTS (SELECT FROM north_star_internal.standing_open_here(false) a,
-      LATERAL north_star_internal.standing_live_grants(a.tenant_id,a.environment_id,a.holder_principal_id,booking_require_permission.company,booking_require_permission.permission,booking_require_permission.resource) h
-      WHERE NOT (excluded_roles ? h.role_key))) AND NOT EXISTS ('),
+  IF NOT north_star_internal.standing_may_but(company,permission,resource,actor,excluded_roles) AND NOT EXISTS ('),
+    ('north_star_internal.time_holds(uuid,uuid,uuid,uuid,text,text,jsonb)', 'SELECT permission IS NOT NULL AND EXISTS (', 'SELECT permission IS NOT NULL AND north_star_internal.standing_may_but(company,permission,resource,actor,excluded_roles) OR permission IS NOT NULL AND EXISTS ('),
     ('platform.docgen_target_permitted(uuid,text,text)', 'SELECT EXISTS (', 'SELECT north_star_internal.standing_may(company,permission,resource) OR EXISTS ('),
     -- What things cost is asked in every company where somebody works: under a standing yes, where its owner does.
     ('north_star_internal.stock_cost_right(uuid,uuid)', 'AND m.revoked_at IS NULL AND m.legal_entity_id IS NOT NULL)', 'AND m.revoked_at IS NULL AND m.legal_entity_id IS NOT NULL
@@ -113,10 +121,11 @@ DO $$ DECLARE x record; said text; BEGIN
 
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)
-      AND (p.proname IN ('standing_may','standing_works_in','standing_holds_in','standing_companies','invocation_answers','standing_grant_of_an_ask')
+      AND (p.proname IN ('standing_may','standing_may_but','standing_ask_may','standing_works_in','standing_holds_in','standing_companies','invocation_answers','standing_grant_of_an_ask')
         OR p.proname='inventory_attest_document' AND p.pronargs=16) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.inventory_attest_document(uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,text,uuid,bigint,text,text,jsonb,uuid) TO north_star_approval_issuer;
+GRANT EXECUTE ON FUNCTION platform.standing_ask_may(uuid,text,text) TO north_star_runtime;
 
 INSERT INTO north_star_internal.erasing_columns (schema_name,table_name,column_name,answer)
   VALUES ('platform','standing_yes_asks','used_lease','none'),('platform','inventory_document_grants','standing_ask','none');

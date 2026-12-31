@@ -6,12 +6,15 @@
  * each; what is above the limit, in another unit or on another day waits.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
   customPermissionBindings,
   deriveLineStockIds,
 } from '../../packages/customization/src/index.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   ownEquipmentDesign,
@@ -107,7 +110,7 @@ test(
                 )
               ).rows[0]!.unit,
           };
-          const arrival = async (quantity: string, name: string) => {
+          const arrival = async (quantity: string, name: string, ago = 0) => {
             const more = await w.item(name);
             const { recordId, lines } = await w.order(name, [
               { item: more, quantity, rate: '10' },
@@ -116,14 +119,14 @@ test(
               name,
               recordId,
               [{ item: more, quantity, origin: lines[0]!, cost: '10' }],
-              w.now(0),
+              w.now(ago),
             );
             const { rowId } = await prepared(
               'goods',
               `${ns}entity.${ARRIVAL}`,
               at,
             );
-            return { item: more, proposal: rowId! };
+            return { item: more, proposal: rowId!, record: at };
           };
           const done = async (proposal: string) => {
             await y.pass();
@@ -144,10 +147,7 @@ test(
             const many = await arrival('6', 'MANY');
             const waits = await done(many.proposal);
             assert.equal(waits?.state, 'waits', J(waits));
-            assert.match(
-              waits.why!,
-              /^6 \S+ is above 5 \S+, the most for one\.$/u,
-            );
+            assert.match(waits.why!, /^6 EA is above 5, the most for one\.$/u);
             assert.equal(await y.status(many.proposal), 'open');
             await nothingApart();
           });
@@ -221,6 +221,150 @@ test(
               assert.equal(persons.length, 0);
             },
           );
+
+          await t.test(
+            'goods in another unit, and goods of another day, are a person’s',
+            async () => {
+              await y.signed(RECEIVE, { ...terms, unit: 'KG' });
+              const other = await arrival('1', 'OTHER');
+              const unit = await done(other.proposal);
+              assert.match(
+                String(unit?.why),
+                /counted in another unit/u,
+                J(unit),
+              );
+              await y.signed(RECEIVE, terms);
+              const DAY = 86_400_000;
+              const late = await arrival('1', 'LATE', 2 * DAY);
+              const day = await done(late.proposal);
+              assert.match(
+                String(day?.why),
+                /dated on another day than the standing yes allows/u,
+                J(day),
+              );
+              await nothingApart();
+              await y.signed(RECEIVE, { ...terms, days_back: 3 });
+              const again = await arrival('1', 'AGAIN', 2 * DAY);
+              const seen = await done(again.proposal);
+              assert.equal(seen?.state, 'done', J(seen));
+              await nothingApart();
+            },
+          );
+
+          await t.test(
+            'the robot reads the review that the owner reads, and has no right beside the act',
+            async () => {
+              await y.signed(RECEIVE, terms);
+              const { proposal, record } = await arrival('2', 'SAME');
+              const lease = (await y.lease())!;
+              assert.equal(lease.proposalId, proposal);
+              const review = async (
+                view: Awaited<ReturnType<typeof desk.gateway.loadView>>,
+              ) => {
+                const { review: read } =
+                  await w.runtime.operationGateway.prepareIssueConfirmation(
+                    view as never,
+                    RECEIVE,
+                    record,
+                    COMPANY,
+                    undefined,
+                    undefined,
+                    false,
+                  );
+                return [read.summary, read.columns, read.rows];
+              };
+              const context = await y.robotOf(lease);
+              const own = await desk.as('manager', (_, view) => review(view));
+              const robot = await review(await desk.gateway.loadView(context));
+              assert.deepEqual(robot, own);
+              const { rows } = await withTrustedRequestTransaction(
+                desk.runtimePool,
+                context,
+                (client) =>
+                  client.query<{ own: boolean; other: boolean; slip: boolean }>(
+                    `SELECT platform.standing_ask_may($1,$2,$3) AS own, platform.standing_ask_may(gen_random_uuid(),$2,$3) AS other,
+                            platform.standing_ask_may($1,$4,$5) AS slip`,
+                    [
+                      COMPANY,
+                      `${ns}permission.${ARRIVAL}_action_receive_stock`,
+                      `${ns}entity.${ARRIVAL}`,
+                      STOCK.issueOperationId.replace(
+                        ':operation.',
+                        ':permission.',
+                      ),
+                      STOCK.slipEntityId,
+                    ],
+                  ),
+                'read committed',
+              );
+              assert.deepEqual(rows, [
+                { own: true, other: false, slip: false },
+              ]);
+
+              // A grant past the application: only the robot of this lease, only while it is
+              // leased, and never beside a person.
+              const [one] = (
+                await pool.query<{ robot: string; holder: string }>(
+                  "SELECT robot_principal_id::text AS robot, holder_principal_id::text AS holder FROM platform.standing_authorities WHERE state='live' AND act=$1",
+                  [RECEIVE],
+                )
+              ).rows;
+              const grant = (
+                principal: string,
+                human: string,
+                ask: string | null,
+              ) =>
+                pool.query(
+                  `INSERT INTO platform.inventory_document_grants(grant_id,tenant_id,environment_id,principal_id,human_id,release_id,fence,operation_id,company_id,
+                      source_entity_id,source_record_id,source_revision,line_digest,channel,reviewed,standing_ask)
+                    SELECT gen_random_uuid(),tenant_id,environment_id,$1,$2,release_id,fence,operation_id,company_id,source_entity_id,source_record_id,source_revision,line_digest,channel,reviewed,$3
+                      FROM platform.inventory_document_grants WHERE operation_id=$4 AND consumed_at IS NOT NULL LIMIT 1`,
+                  [principal, human, ask, RECEIVE],
+                );
+              const { robot: program, holder } = one!;
+              await assert.rejects(
+                grant(program, holder, null),
+                /standing\.notAPerson/u,
+              );
+              await assert.rejects(
+                grant(holder, holder, lease.leaseToken),
+                /standing\.notAPerson/u,
+              );
+              await assert.rejects(
+                grant(program, holder, randomUUID()),
+                /standing\.notAPerson/u,
+              );
+              assert.equal((await y.answer(lease)).kind, 'done');
+              await assert.rejects(
+                grant(program, holder, lease.leaseToken),
+                /standing\.notAPerson/u,
+              );
+              await nothingApart();
+            },
+          );
+
+          await t.test('stock is closed by a word of its own', async () => {
+            const { proposal } = await arrival('1', 'CLOSED');
+            const was = (
+              await pool.query<{ text: string }>(
+                "SELECT pg_get_functiondef('north_star_internal.code_open(text)'::regprocedure) AS text",
+              )
+            ).rows[0]!.text;
+            await pool.query(
+              was.replace(
+                /WHEN 'aloneStock' THEN .*$/mu,
+                "WHEN 'aloneStock' THEN false",
+              ),
+            );
+            await y.pass();
+            assert.equal(await y.ask(proposal), undefined);
+            await assert.rejects(
+              y.prepare(RECEIVE, terms),
+              /standingYes\.closed/u,
+            );
+            await pool.query(was);
+            assert.equal((await done(proposal))?.state, 'done');
+          });
         } finally {
           await y.close();
         }

@@ -52,7 +52,7 @@ export interface StandingYesTerms {
 
 export function standingYesRights(
   view: RequestRuntimeView,
-  act: Pick<StandingAct, 'actId' | 'typeId' | 'reads' | 'writes'>,
+  act: Pick<StandingAct, 'actId' | 'kind' | 'reads' | 'typeId' | 'writes'>,
   { resources }: SignableActs,
 ): readonly StandingAuthorityEntry[] {
   const operation = parsePinnedOperationCatalog(
@@ -73,6 +73,30 @@ export function standingYesRights(
         ]
       : [];
   });
+  // A draft, a slip and goods are worked out from more of these types than their
+  // record: the hours on it, for one. Every read that they have belongs to it.
+  const types = new Set([act.typeId, ...act.reads]);
+  const more = ['bill', 'goods', 'slip'].includes(act.kind)
+    ? (
+        view.projections.query.payload as unknown as {
+          readonly queries: readonly {
+            readonly lifecycle: string;
+            readonly permissionId: string | null;
+            readonly sourceEntityId: string;
+          }[];
+        }
+      ).queries.flatMap(({ lifecycle, permissionId, sourceEntityId }) =>
+        lifecycle === 'active' && permissionId && types.has(sourceEntityId)
+          ? [
+              {
+                operation: null,
+                permission: permissionId,
+                resource: sourceEntityId,
+              },
+            ]
+          : [],
+      )
+    : [];
   const entries: StandingAuthorityEntry[] = [
     ...CURRENT_POLICY_RUNTIME_BINDINGS.map(({ permissionId, resourceId }) => ({
       operation: null,
@@ -80,6 +104,7 @@ export function standingYesRights(
       resource: resourceId,
     })),
     ...reads,
+    ...more,
     ...[operation.operationId, act.writes].map((one) => ({
       operation: one,
       // The right to press the button, and no other one.
