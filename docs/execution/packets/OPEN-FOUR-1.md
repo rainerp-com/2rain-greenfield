@@ -45,7 +45,7 @@ The work plan at a place, sets of bookings with their times and links, the rule 
 An app is tried here as a caller with a key and no sign-in, and by the catalogue, where none of the three may be prepared or done by a program. A run through the door for apps was not made: that door is not open.
 
 ## Controls (`test/evidence/OPEN-FOUR-1.expected-red.json`)
-`of1-each-act-by-its-own-name`, `of1-a-new-button-of-a-part-stays-shut`, `of1-a-press-reads-on-its-own-connection`, `of1-the-reader-signs-in-as-itself`. All four red for their own reason and put back.
+`of1-each-act-by-its-own-name`, `of1-a-new-button-of-a-part-stays-shut`, `of1-a-press-reads-on-its-own-connection`, `of1-the-reader-signs-in-as-itself`, `of1-a-press-asks-for-suggestions-on-it-too`. All five red for their own reason and put back.
 Three older ones quote text that moved and point at it again: `calendar-set-opens-no-other-act`, `part-open-set-of-parts-alone`, `scanner-shares-account-with-worker`; run red and put back too.
 
 ## Gates
@@ -65,3 +65,5 @@ Node 22.24.0 (not the pinned 22.22.2) and PostgreSQL 16 in the sandbox, on packe
 
 ## The read
 `claude/review-OPEN-FOUR-1-1` at 02d378354e: ACCEPT, no musts, six shoulds, all taken after it: the fourth read above; a suggested link and a tree of records in the design of the trip test; the profile that has to be loaded first; `staff files` by itself looks at its account; the owner's own yes, sent by each who may not; two sentences here. The difference is read once more.
+
+`claude/review-OPEN-FOUR-1-2` at c4fdd199fb: ACCEPT, no musts, three small shoulds, taken after it (a comment, a control, this paragraph; no change of code). Run after the first read, 0 failed: the two new files, `link-start`, `-rights`, `-seen`, `-fill`, `batch-277-item-fills`, `change-link-button`, `choice-memory`, `choice-memory-rights`, both type checks. The cure of the tree was taken out by hand as well: the trip test is red without it.

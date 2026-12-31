@@ -3195,6 +3195,8 @@ export class PostgresModuleRuntimeInterpreter
     const given = values;
     // OPEN-FOUR-1: a link that moves inside a press asks here too: then on the
     // press's connection, which holds the session of a signed-in person.
+    // Never inside a page's snapshot: it locks what it looks at. The gateway
+    // that routes by release leaves the snapshot before it asks.
     return withRecordRead(this.pool, request.context, async (client) => {
       const storage = await this.#loadPinnedStorageTarget(client, request);
       const entity = requiredEntity(storage, definition.effect.entity.targetId);
