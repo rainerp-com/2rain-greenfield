@@ -165,7 +165,7 @@ export function judged(
       });
       continue;
     }
-    // Before 5f70089d90 the check had no hints at all.
+    // The first form of the check had no hints of an act.
     if (!report.hints || hintsOn(does).length) continue;
     if (does.do === 'edit' && notWalked(type)) continue;
     // It never said that this one can do it at this stage: then it is told.
