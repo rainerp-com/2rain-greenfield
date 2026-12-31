@@ -323,6 +323,11 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'DOOR-2: the one record of an act that an app does alone, at the revision it read. It writes only fields that the owner signed, refuses a record that is not in its first stage before and after, and so moves no state.',
     },
+    'db/migrations/0498_part_rows.sql': {
+      updates: 1,
+      reason:
+        'PARTS-2: whoever begins or ends how one company follows a thing locks the row of the thing and writes it as it stands (`SET revision=revision`), so that a posting with an older picture fails. It moves no state and no value.',
+    },
   });
 
 function sources(directory: string): string[] {
@@ -779,6 +784,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
     'db/migrations/0469_program_door.sql':
       'A draft in its first stage, new or changed by an app: it moves no state, and the guard of an edit runs after it as after a person’s.',
+    'db/migrations/0498_part_rows.sql':
+      'Locks the row of a thing and leaves every value as it was: it moves no state, so no posting rule is met.',
   });
 
 test('every state writer says how a posting rule cannot be skipped or doubled (POSTING-RULES-2)', () => {
