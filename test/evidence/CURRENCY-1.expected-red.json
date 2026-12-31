@@ -1125,7 +1125,7 @@
         {
           "file": "test/postgres/currency-said.test.ts",
           "name": "a step that asks for its day says and books the rate of the day that is answered, on its page and over ticked rows",
-          "expected": "at 1\\\\.35"
+          "expected": "two rates are said"
         }
       ]
     },
@@ -1159,7 +1159,7 @@
         {
           "file": "test/postgres/currency-said.test.ts",
           "name": "a statement line that cannot be read has no yes, and nothing is booked",
-          "expected": "could not be read"
+          "expected": "a line that nobody could read"
         }
       ]
     }

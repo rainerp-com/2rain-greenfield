@@ -1045,7 +1045,7 @@ test(
             assert.match(
               read.text,
               /The statement line could not be read\. Try again\./u,
-              read.text.slice(0, 700),
+              `a yes is offered for a line that nobody could read: ${read.text.slice(0, 700)}`,
             );
             assert.doesNotMatch(read.text, /Yes, book it/u);
           } finally {
