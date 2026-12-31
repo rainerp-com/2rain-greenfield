@@ -91,6 +91,15 @@ test(
           assert.equal(await s.generate(first.id), 'succeeded');
           assert.deepEqual(await s.cents(unit.line), ['27000']);
         });
+        await t.test('a day of 25 hours is one day', async () => {
+          // Two nights over the end of summer time, 49 hours: 2 days of 90.00.
+          assert.deepEqual(
+            linesOf(
+              await ask(type(UNIT), [['2027-11-06T09:00', '2027-11-08T09:00']]),
+            ),
+            [amountText(18000)],
+          );
+        });
         await t.test(
           'rules in two currencies: the reason, and no sum',
           async () => {

@@ -80,14 +80,13 @@
       "original": "        zone: fields.zone,\n        anchor,",
       "replacement": "        zone: saved ? fields.zone : 'UTC',\n        anchor,",
       "test": {
-        "files": ["test/postgres/try-it-price-bills.test.ts"],
-        "namePattern": "over both changes of the clock"
+        "files": ["test/postgres/try-it-price-lines.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/try-it-price-bills.test.ts",
-          "name": "over both changes of the clock",
-          "expected": "asked is not billed"
+          "file": "test/postgres/try-it-price-lines.test.ts",
+          "name": "a day of 25 hours is one day",
+          "expected": "CAD 270.00"
         }
       ]
     },
