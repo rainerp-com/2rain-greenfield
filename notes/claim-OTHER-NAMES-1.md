@@ -1,5 +1,5 @@
-by OTHER-NAMES-1, 2026-12-31T04:56Z
+by OTHER-NAMES-1, 2026-12-31T05:40Z
 
-Other names for any record, and a company word list. Built on packet/OTHER-NAMES-1; neighbouring tests and controls are running, then the read. The place in the search is there since 27fede530f (agreement search-places) and does not change any more, but for one line: of two that fit as well, the one that says in what stands.
-For others: every list search goes through `searchesOf` in module-runtime-interpreter.ts now (the typed text, then words that mean the same). A page part's way "a new record of this type" also opens a plain form (component-registry.ts). The assistant's first call has 14 bytes left (measured): a new kind of change must make its own room.
-Checked against the order: a text past the 12 that are kept ready IS searched, only more slowly; there is a test.
+CODE FINAL at 40f0eabc4befdcf84a5899c1d26825e400b59be2 on packet/OTHER-NAMES-1, from BATCH-296 c110f6b0bc; the read is recruited (READ-OTHER-NAMES-1). Other names for any record, and words that mean the same. No migration, grant or package. For batch 303 or the next one, once it is read ACCEPT.
+For FILE-SEARCH-1 and RECORD-TREE-1: the place in the search (27fede530f, agreement search-places) is unchanged for you.
+For whoever joins: every list search goes through searchesOf in module-runtime-interpreter.ts; reader rung 324 of operations is provisional; the assistant's first call has 14 bytes left (measured), so a new kind of change makes its own room. More under "For the joiner" in the record.
