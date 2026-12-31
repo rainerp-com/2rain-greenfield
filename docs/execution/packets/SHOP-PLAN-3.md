@@ -1,6 +1,6 @@
 # SHOP-PLAN-3 — Work that waits for several others, for time to pass, and for a place to stand
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/SHOP-PLAN-3` from `packet/BATCH-296` b20d36da9. Third part of the work plan; charter `SHOP-PLAN-3-charter.md` on `claude/lane-briefs`, its design read done and settled there. Critical by content: bookings, rights, migration 0447.
 
@@ -35,13 +35,13 @@ Schema `afterRows`, `intoRelationId`, `passing`, `stands`; reader 322 (pages), P
 - **Measured** (median of 5 on PostgreSQL): 1,000 jobs with 4,800 links 0.53 to 0.60 s; 200 with places after them 0.15 to 0.18 s; beside 10,000 old done ones 0.15 to 0.21 s, beside 100,000 0.23 s. Before and after, without the choices: 1,000 jobs 0.14 and 0.14 to 0.18 s, with 1,400 bookings 0.36 and 0.35 to 0.40 s.
 
 ## Controls (`test/evidence/SHOP-PLAN-3.expected-red.json`, 10)
-`sp3-every-piece-holds`, `sp3-quote-holds-no-order`, `sp3-time-after-done`, `sp3-time-begins-once`, `sp3-place-taken-once`, `sp3-place-by-night`, `sp3-done-still-stands` (bookings); `sp3-list-needs-its-right`, `sp3-hidden-piece-untold`, `sp3-hidden-standing-said` (permissions). All red for their reason and restored. `pd-hidden-end-unsaid` points at the new text; it and the 14 older unit controls on these files are red and restored too.
+`sp3-every-piece-holds`, `sp3-quote-holds-no-order`, `sp3-time-after-done`, `sp3-time-begins-once`, `sp3-place-taken-once`, `sp3-place-by-night`, `sp3-done-still-stands` (bookings); `sp3-list-needs-its-right`, `sp3-hidden-piece-untold`, `sp3-hidden-standing-said` (permissions). All red for their reason and restored. `pd-hidden-end-unsaid` points at the new text; it and 18 older ones on these files are red and restored too (all but `sp2-fee-behind-follower`, whose text did not change).
 
 ## Gates
 Node 22.22.2, PostgreSQL 16 in the sandbox. **PostgreSQL:** `work-plan-waits` 8, `-many` 2, `-clicks` 3; neighbours `work-plan` 19, `shop-several` 17, `shop-several-stock` 1, `plan-dates` 6, `batch-279-work-begun` 1, `proof2-make-plan` 10, `approval-steps-closed` 4, `button-lists` 12; `migrations` 10, `application-grants` 4, `engine-grants-explicit` 6, `trust-substrate` 3: all pass.
 **Unit:** the plan's own files, all `customization*`, parity, closed parts and readers (526), and the files that name what was touched: pass. One file (`date-time-field`) ran out of its 90 s on the busy machine and passes alone (18). Both type projects, ESLint, Prettier, boundaries, language coverage, document names, `regen-shared --check`, `check-expected-red.sh`: clean. Schema picture taken again; the two of a fresh company are unchanged.
-**Architecture**, the 24 files that name what is touched: 207 pass, 5 fail: four need `docker ps`, which this sandbox has not; the fifth is under Filed.
-**Not run:** the whole suites (GitHub's), `check:reachability`, a real model call for the draft, the 5 older controls that need PostgreSQL.
+**Architecture**, the 24 files that name what is touched: 207 pass, 5 fail: four need `docker ps`, which this sandbox has not; the fifth is under Filed. `preflight`: 17 of 19 steps pass; `records` needs commits this shallow checkout does not hold, `lock-observability` is under Filed.
+**Not run:** the whole suites (GitHub's), `check:reachability`, a real model call for the draft.
 
 ## Limits
 - Two or more places where the plan chooses, together with a place afterwards: it tries the people of the first of them in turn, not every mixture, so a start could be later than the very first moment; never a place twice.
@@ -50,7 +50,12 @@ Node 22.22.2, PostgreSQL 16 in the sandbox. **PostgreSQL:** `work-plan-waits` 8,
 - What stands in a place is not in “Planned 5 h of 8 h” of that place: the day says “Stands here” with the names.
 - A wrong “Hours it stands” on old done work (years) makes the plan look at as many years of changes.
 
+## Test it yourself
+1. Customize, Work plan of a type with a list whose rows link back to it: under “More: waiting and places” choose the list, and hours that must pass after it. Read the sentences, approve, activate.
+2. A frame whose list names three pieces: the plan starts it after the last, names that one and says “The last of 3 it waits for”. Fill in 16 hours on the last piece: the time moves.
+3. Add a kind of place, “Only after it”, and how many hours: a second job waits until the place is free when it ends. Take everything off again: the page is as it was.
+
 ## Filed
-- `test/architecture/expected-red-live-target.test.ts` is red on the base too, with the same three names (`as-closed-sql`, `b296-closed-part-inside-a-set`, `xp1-every-pair`).
+- `test/architecture/expected-red-live-target.test.ts` is red on the base too, with the same three names (`as-closed-sql`, `b296-closed-part-inside-a-set`, `xp1-every-pair`). `test-lock-observability.test.ts` too: `test:unit:core:7` starts a PostgreSQL under a shared lock.
 - The PostgreSQL type project needs more than the 5,120 MB of the brief; with CI's 6,144 it is green.
 - On the branch stands a note that makes lanes members of a team with a board. I read it and took the traps from it. I wrote nothing on the board, started nobody and took no further work: my order names this piece and this branch alone. **The read of this piece by somebody else is still owed.**
