@@ -584,6 +584,21 @@ export function staffCustomize(
           })
           .map(({ patch_id }) => patch_id),
       );
+    /** Whether a change of anybody's names only what this person may read. */
+    const readableChange = (patchId: string) =>
+      withTrustedRequestRead(pool, person, async (client) => {
+        const { rows } = await client.query<{ payload: Buffer }>(
+          `SELECT payload FROM platform.customization_patches
+            WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+          [person.tenantId, person.environmentId, patchId],
+        );
+        const parsed =
+          rows[0] &&
+          parseCustomizationPatch(JSON.parse(rows[0].payload.toString('utf8')));
+        return (
+          parsed?.status === 'parsed' && !namesUnavailable(parsed.patch, read)
+        );
+      });
     /** Adds what may follow to a change this person is being shown. */
     const offered = async <
       T extends { readonly status: 'drafted'; readonly patchId: string },
@@ -786,7 +801,8 @@ export function staffCustomize(
         // Recovery, roll back and upgrades belong to the staff worker; that a
         // new version is there, and who does the next step, is told. A step back is
         // asked for (`stepBack`), and what it leaves open is said before that.
-        const latest = status.activeChain.at(-1);
+        const last = status.activeChain.at(-1);
+        const latest = last && (await readableChange(last.patchId)) && last;
         return {
           activeChain: status.activeChain,
           activeFence: status.activeFence,
@@ -800,7 +816,7 @@ export function staffCustomize(
           ...(status.rollbackLeaves && {
             rollbackLeaves: [...new Set(status.rollbackLeaves.map(plain))],
           }),
-          ...(latest && !namesHidden(latest, read) && { latest }),
+          ...(latest && { latest }),
           upgradeRefusal: null,
           ...(status.upgradeStands && { upgradeStands: status.upgradeStands }),
           upgrades: [],

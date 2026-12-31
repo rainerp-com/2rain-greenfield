@@ -48,11 +48,30 @@ const customization = (version: Version) => ({
   firstPartyAuthored: version.authored as Record<string, unknown>,
 });
 
-/** Before a company has staff accounts: a change goes live and is taken back. */
-export async function takenBack(
+/** Before a company has staff accounts: a change goes live. */
+export const liveBefore = (
   databaseUrl: string,
   version: Version,
   change: unknown,
+) => beforeStaff(databaseUrl, version, (opened) => publish(opened, change));
+
+/** Before that too: a change goes live and is taken back. */
+export const takenBack = (
+  databaseUrl: string,
+  version: Version,
+  change: unknown,
+) =>
+  beforeStaff(databaseUrl, version, async (opened) => {
+    await publish(opened, change);
+    assert.equal((await opened.service.rollback()).status, 'rolledBack');
+  });
+
+async function beforeStaff(
+  databaseUrl: string,
+  version: Version,
+  work: (
+    opened: Awaited<ReturnType<typeof openCustomizationService>>,
+  ) => Promise<unknown>,
 ) {
   const opened = await openCustomizationService({
     ...serverOf(databaseUrl),
@@ -60,8 +79,7 @@ export async function takenBack(
     compiledApplication: version.envelope,
   });
   try {
-    await publish(opened, change);
-    assert.equal((await opened.service.rollback()).status, 'rolledBack');
+    await work(opened);
   } finally {
     await opened.close();
   }
@@ -263,7 +281,12 @@ export async function readAndConfirm(
   );
   await page.locator('button[value=decision]').click();
   const confirmed = page.getByText(/Confirmed\. Decision reference /u);
-  await confirmed.waitFor();
+  await confirmed.waitFor().catch(async (error: unknown) => {
+    throw new Error(
+      `no yes was given: ${(await page.getByRole('status').allTextContents()).join(' ')}`,
+      { cause: error },
+    );
+  });
   const proof = (await confirmed.textContent())!
     .split('Decision reference ')[1]!
     .trim();

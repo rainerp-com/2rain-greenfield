@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "ROAD-SIGNED-1",
+  "entries": [
+    {
+      "name": "step-back-asker-approves",
+      "claim": "Whoever asked for a step back is its maker and does not approve it while somebody else can (release approved that should be refused).",
+      "file": "db/migrations/0499_road_signed.sql",
+      "original": "  IF item->>'maker'<>p::text THEN RETURN item; END IF;",
+      "replacement": "  RETURN item;",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "whoever asked for it could approve it"
+        }
+      ]
+    },
+    {
+      "name": "step-back-row-asks-again",
+      "claim": "The row of the approval asks again whether its maker may approve it, whatever the caller sent (release approved that should be refused).",
+      "file": "db/migrations/0499_road_signed.sql",
+      "original": "  IF row_.approving_human_id IS DISTINCT FROM asker THEN RETURN NULL; END IF;",
+      "replacement": "  RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "the row of the approval did not ask again"
+        }
+      ]
+    },
+    {
+      "name": "step-back-of-another-version",
+      "claim": "A step back is asked for from the version that is live, never from one that was read earlier.",
+      "file": "db/migrations/0499_road_signed.sql",
+      "original": "  IF NOT FOUND OR (live.pointer_id,live.release_id,live.fence) IS DISTINCT FROM (pointer,release,fence) THEN",
+      "replacement": "  IF NOT FOUND THEN",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "an older version"
+        }
+      ]
+    },
+    {
+      "name": "step-back-right-comes-back",
+      "claim": "A right that would come back is asked of whoever asked, also after it was prepared (a wider grant).",
+      "file": "db/migrations/0499_road_signed.sql",
+      "original": "    AND north_star_internal.staff_step_back_needs(p.tenant_id,p.environment_id,p.staff_step_back_by,\n      p.expected_release_id,p.target_release_id) IS NULL\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "a right comes back by somebody who does not hold it"
+        }
+      ]
+    },
+    {
+      "name": "step-back-worker-does-more",
+      "claim": "The staff worker puts up the one version that was asked for, with the evidence it was live by, and nothing else.",
+      "file": "db/migrations/0499_road_signed.sql",
+      "original": "  IF receipt IS NOT NULL THEN\n    rc := jsonb_populate_record",
+      "replacement": "  IF false THEN\n    rc := jsonb_populate_record",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "another version"
+        }
+      ]
+    },
+    {
+      "name": "step-back-worker-names-another",
+      "claim": "Who asked is written by the database from the request, not by the worker, or the maker could be somebody else.",
+      "file": "db/migrations/0499_road_signed.sql",
+      "original": "'staff_review_patch_id',q.patch_id,'staff_step_back_by',CASE WHEN q.kind='stepBack' THEN q.principal_id END)",
+      "replacement": "'staff_review_patch_id',q.patch_id)",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "the worker said that somebody else asked"
+        }
+      ]
+    },
+    {
+      "name": "step-back-goes-live-unasked",
+      "claim": "Between the yes and the go-live a right can go: it is asked once more of whoever asked for the step back.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (needs)\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_NOT_APPROVED',\n          `whoever",
+      "replacement": "      if (needs === 'never')\n        throw new CustomizationServiceRefusal(\n          'CUSTOMIZE_NOT_APPROVED',\n          `whoever",
+      "test": {
+        "files": ["test/postgres/staff-step-back-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back-guards.test.ts",
+          "name": "a step back is asked, prepared, approved and made live by nobody who may not, and never for another version",
+          "expected": "the go-live did not ask again"
+        }
+      ]
+    }
+  ]
+}

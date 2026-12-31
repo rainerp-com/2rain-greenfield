@@ -384,7 +384,7 @@ test('a step back is asked, prepared, approved and made live by nobody who may n
       assert.ok(
         stopped?.status === 'REFUSED' &&
           /may not any more/u.test(stopped.reason),
-        JSON.stringify(stopped),
+        'the go-live did not ask again: ' + JSON.stringify(stopped),
       );
       assert.equal(
         (await base()).fence,

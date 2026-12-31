@@ -11,10 +11,10 @@ import { expect } from '@playwright/test';
 
 import {
   answeringStore,
+  liveBefore,
   readAndConfirm,
 } from '../helpers/answers-signed-world.js';
-import { bakeryVersions, publish, text } from '../helpers/bakery.js';
-import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { bakeryVersions, text } from '../helpers/bakery.js';
 import { signedDocket } from '../helpers/signed-docket.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -122,6 +122,7 @@ test('a second person approves the way back from a change and from a new version
 });
 
 test('a step back that would bring signed words back is refused, and Customize says why', async () => {
+  const { first } = bakeryVersions();
   await withStaffBrowser(
     async (f) => {
       const store = answeringStore(f);
@@ -145,16 +146,11 @@ test('a step back that would bring signed words back is refused, and Customize s
     {
       drafts: true,
       customize: {},
-      afterInstall: async ({ databaseUrl }) => {
-        const opened = await openCustomizeService({
-          databaseUrl: databaseUrl('postgres'),
-          tenantSlug: 'staff-browser',
-        });
-        try {
-          await publish(opened, signedDocket);
-        } finally {
-          await opened.close();
-        }
+      afterInstall: ({ databaseUrl }) =>
+        liveBefore(databaseUrl('postgres'), first, signedDocket),
+      initial: {
+        authored: first.authored as Record<string, unknown>,
+        compiled: first.envelope,
       },
     },
   );

@@ -6,7 +6,7 @@ Lane 2026-12-31, `packet/UPGRADE-REPAIR-1` from `packet/BATCH-296` b20d36da9. Cr
 Which blocks make this, and can a company build it itself? None: this is Customize itself, the platform the blocks run on. No page, replay or answer names a kind, record type, field or trade.
 
 ## FOR THE OWNER
-- **A company now answers itself what stops a new version of ours.** Customize says in plain sentences what no longer fits, one question for each change of theirs, with two answers: leave it out, or change it to fit. They answer all of it, press once, read the whole new version, somebody approves it, and it goes live. One step back works as always.
+- **A company now answers itself what stops a new version of ours.** Customize says in plain sentences what no longer fits, one question for each change of theirs, with two answers: leave it out, or change it to fit. They answer all of it, press once, read the whole new version, somebody approves it, and it goes live. One step back works as always; in the real sign-in it is asked for on Customize and approved by a second person, like a change (ROAD-SIGNED-1).
 - **Nothing that was saved is lost.** What is left out is put away with its values and shown again by the step back. What rests on it goes with it, and is listed first.
 - **Nobody is given more by accident.** Where leaving out lets somebody do more, or checks less, nothing is chosen for them and the page says what is lost.
 - **Still closed in the real sign-in**, until you say yes: people there are told that a new version waits, and cannot answer yet. The assistant may fill the answers in as its proposal; a person presses.
