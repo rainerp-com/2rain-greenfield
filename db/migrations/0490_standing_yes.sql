@@ -1095,3 +1095,6 @@ SELECT north_star_internal.erasing_answer(x.named, NULL, false, x.why, x.goes, '
 ) x(named,why,goes,wordless);
 INSERT INTO north_star_internal.erasing_columns (schema_name,table_name,column_name,answer)
   VALUES ('platform','standing_robots','asker','none'),('platform','standing_authorities','asker','none'),('platform','standing_authorities','act','none'),('platform','standing_authorities','record_type','none');
+
+-- Its own tables too: the login that answers programs writes none of them (0469).
+SELECT north_star_internal.program_guard_tables();

@@ -299681,6 +299681,15 @@
     {
       "schema": "platform",
       "relation": "standing_stops",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.standing_stops FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_stops",
       "name": "standing_go_on_guard",
       "definition": "CREATE CONSTRAINT TRIGGER standing_go_on_guard AFTER UPDATE ON platform.standing_stops DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_go_on_guard()",
       "enabled": "O",
@@ -299708,6 +299717,15 @@
     {
       "schema": "platform",
       "relation": "standing_yes_asks",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.standing_yes_asks FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_yes_asks",
       "name": "standing_yes_asks_no_delete",
       "definition": "CREATE TRIGGER standing_yes_asks_no_delete BEFORE DELETE ON platform.standing_yes_asks FOR EACH ROW EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
       "enabled": "O",
@@ -299719,6 +299737,15 @@
       "relation": "standing_yes_asks",
       "name": "standing_yes_asks_no_truncate",
       "definition": "CREATE TRIGGER standing_yes_asks_no_truncate BEFORE TRUNCATE ON platform.standing_yes_asks FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_yes_checked",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.standing_yes_checked FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -299753,6 +299780,15 @@
     {
       "schema": "platform",
       "relation": "standing_yes_days",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.standing_yes_days FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_yes_days",
       "name": "standing_yes_days_no_delete",
       "definition": "CREATE TRIGGER standing_yes_days_no_delete BEFORE DELETE ON platform.standing_yes_days FOR EACH ROW EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
       "enabled": "O",
@@ -299780,6 +299816,15 @@
     {
       "schema": "platform",
       "relation": "standing_yes_sums",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.standing_yes_sums FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_yes_sums",
       "name": "standing_yes_only_grows",
       "definition": "CREATE TRIGGER standing_yes_only_grows BEFORE UPDATE ON platform.standing_yes_sums FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_yes_only_grows('sum')",
       "enabled": "O",
@@ -299800,6 +299845,15 @@
       "relation": "standing_yes_sums",
       "name": "standing_yes_sums_no_truncate",
       "definition": "CREATE TRIGGER standing_yes_sums_no_truncate BEFORE TRUNCATE ON platform.standing_yes_sums FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "standing_yes_terms",
+      "name": "program_never_writes",
+      "definition": "CREATE TRIGGER program_never_writes BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON platform.standing_yes_terms FOR EACH STATEMENT WHEN (SESSION_USER = 'north_star_program'::name) EXECUTE FUNCTION north_star_internal.program_never_writes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
