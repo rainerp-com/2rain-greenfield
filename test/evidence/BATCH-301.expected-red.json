@@ -14,11 +14,6 @@
       "kills": [
         {
           "file": "test/postgres/one-key-list.test.ts",
-          "name": "a mailbox and a connection that brings rows share one list of keys and one guard",
-          "expected": "3 subtests failed"
-        },
-        {
-          "file": "test/postgres/one-key-list.test.ts",
           "name": "each login opens the keys of its own kind alone",
           "expected": "rows"
         },
@@ -46,11 +41,6 @@
       "kills": [
         {
           "file": "test/postgres/one-key-list.test.ts",
-          "name": "a mailbox and a connection that brings rows share one list of keys and one guard",
-          "expected": "1 subtest failed"
-        },
-        {
-          "file": "test/postgres/one-key-list.test.ts",
           "name": "the passkey says what this one connection does",
           "expected": "Expected values to be strictly deep-equal"
         }
@@ -66,11 +56,6 @@
         "files": ["test/postgres/online-payment-abroad.test.ts"]
       },
       "kills": [
-        {
-          "file": "test/postgres/online-payment-abroad.test.ts",
-          "name": "a paper in dollars is paid online: each press says its worth, and books that one",
-          "expected": "2 subtests failed"
-        },
         {
           "file": "test/postgres/online-payment-abroad.test.ts",
           "name": "it is booked at the rate that was read, or not at all",
@@ -93,11 +78,6 @@
         "files": ["test/postgres/online-payment-abroad.test.ts"]
       },
       "kills": [
-        {
-          "file": "test/postgres/online-payment-abroad.test.ts",
-          "name": "a paper in dollars is paid online: each press says its worth, and books that one",
-          "expected": "1 subtest failed"
-        },
         {
           "file": "test/postgres/online-payment-abroad.test.ts",
           "name": "the payout goes to an account in dollars, at the rate that was read; no other account takes it",

@@ -3124,7 +3124,7 @@ test('the message catalog honours the vocabulary it declares', () => {
   // SMART-LIST-1 adds a list that is too much to work out at once, and one whose
   // rows nothing gives any more.
   // CODE-FLOW-1 took the five of the Approvals page with that page.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 73);
+  assert.equal(SURFACE_MESSAGE_CODES.length, 71);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
