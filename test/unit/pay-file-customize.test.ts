@@ -351,8 +351,9 @@ test('where the books issue the document it is asked of every one, never only of
     (booksChain([...bankControl(), ...patches]) as { message?: string })
       .message ?? '';
   // Said at once, and of a rule that stands there already.
-  assert.ok(said(some).includes(ISSUE_ASKS_ALL), said(some));
-  assert.ok(said(rule, some).includes(ISSUE_ASKS_ALL), said(rule, some));
+  const all = /ask this of every one, so it cannot be asked only of some/u;
+  assert.match(said(some), all);
+  assert.match(said(rule, some), all);
   // And of a design that holds it, however it came there.
   const design = structuredClone(
     booksAuthored([...bankControl(), rule]),
