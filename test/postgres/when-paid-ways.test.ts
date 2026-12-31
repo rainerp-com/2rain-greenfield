@@ -163,8 +163,6 @@ const NO_REASON = [
   'credit.void',
   'ledger.costObjectUnavailable',
   'ledger.dimensionUnavailable',
-  'openItemCarryIn.adoptMismatch',
-  'openItemCarryIn.amountMismatch',
   'stock.return',
   'stock.takeBack',
   'stockAccounting.receiptInUse',
