@@ -214,7 +214,7 @@
         {
           "file": "test/unit/work-plan-waits.test.ts",
           "name": "a quote with its hours used takes its place after agreed work, and never moves it",
-          "expected": "06-09"
+          "expected": "06-08 14:15"
         }
       ]
     }

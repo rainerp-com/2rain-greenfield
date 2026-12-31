@@ -663,7 +663,7 @@ test('a quote with its hours used takes its place after agreed work, and never m
   });
   assert.ok(one(both('quoted'), 'used').marks.includes('noPlaceAfter'));
   // Agreed work with its hours used is there already, so the other one waits.
-  assert.notEqual(starts(both('agreed')).next, '06-08 08:00');
+  assert.equal(starts(both('agreed')).next, '06-08 14:15');
 });
 
 test('as the approver reads: work that goes on the next day does not hold its place by night against what only stands there', () => {
