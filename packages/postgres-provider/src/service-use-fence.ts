@@ -23,15 +23,21 @@ export class StaleUseError extends Error {
 }
 
 const fences = new Map<string, ServiceUseFence>();
+/** TWO-PRICED-RULES-1: of which part of a record a cursor tells, where one
+ * record has several that each move by themselves. */
+const parts = new Map<string, (cursor: string) => string>();
 
 export function registerServiceUseFence(
   binding: string,
   fence: ServiceUseFence,
+  /** Absent: a record has one cursor, and two that differ mean that it moved. */
+  partOf?: (cursor: string) => string,
 ) {
   const prior = fences.get(binding);
   if (prior && prior !== fence)
     throw new Error(`Service-use binding ${binding} has two fences`);
   fences.set(binding, fence);
+  if (partOf) parts.set(binding, partOf);
 }
 
 /** The fence for a read-model binding, or undefined when no provider
@@ -76,8 +82,8 @@ export const serviceUseSameThings = (
  * its owners in ONE call, because it locks them in an order of its own. Taken
  * line by line, two writers that share two of them could each hold one and wait
  * for the other. Providers in the order of their names, but for the last ones,
- * whose lock is always the last one taken; `null` when one owner was read at
- * two cursors: then one of them has moved.
+ * whose lock is always the last one taken; `null` when one owner, or one part
+ * of it, was read at two cursors: then one of them has moved.
  */
 export function useFencesTogether<
   Use extends ServiceUseOwnerCursor & { readonly binding: string },
@@ -89,7 +95,8 @@ export function useFencesTogether<
   for (const { binding, queryId, entityId, recordId, cursor } of uses) {
     const owners = byBinding.get(binding) ?? new Map();
     byBinding.set(binding, owners);
-    const key = JSON.stringify([entityId, recordId]);
+    const part = parts.get(binding)?.(cursor);
+    const key = JSON.stringify([entityId, recordId, ...(part ? [part] : [])]);
     const known = owners.get(key) as ServiceUseOwnerCursor | undefined;
     if (known && known.cursor !== cursor) return null;
     owners.set(key, { queryId, entityId, recordId, cursor });
@@ -102,7 +109,13 @@ export function useFencesTogether<
         [
           binding,
           [...owners.values()].sort((a, b) =>
-            a.recordId < b.recordId ? -1 : 1,
+            a.recordId === b.recordId
+              ? a.cursor < b.cursor
+                ? -1
+                : 1
+              : a.recordId < b.recordId
+                ? -1
+                : 1,
           ),
         ] as const,
     );

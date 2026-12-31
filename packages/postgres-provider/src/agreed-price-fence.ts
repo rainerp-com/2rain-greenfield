@@ -31,4 +31,6 @@ registerServiceUseFence(
         ]);
     }
   },
+  // TWO-PRICED-RULES-1: each rule that prices the record has prices of its own.
+  (cursor) => cursor.slice(0, cursor.indexOf(':')),
 );

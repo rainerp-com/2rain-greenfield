@@ -207,6 +207,50 @@ test(
           },
         );
 
+        await t.test(
+          'two rules with prices of their own on one bill: it is issued, and not once one of the two was agreed anew',
+          async () => {
+            const month = async () => {
+              const on = await hire(VANS, '2026-01-01T00:00', 181 - 1 / 24);
+              on.next.kind = await named(w, 'sizes', 'Small');
+              await on.out(null);
+              await on.elapsed(since('2026-02-01'));
+              assert.deepEqual(await f.press(on), [
+                ['van_rent 25000', 'van_set_up 3000'],
+              ]);
+              return on;
+            };
+            await assert.doesNotReject(
+              (await month()).issue(),
+              'TWO-PRICED-RULES-1 a bill with a line of each cannot be issued',
+            );
+            for (const [plan, amount, then] of [
+              [VANS.fee, '40', ['van_rent 25000', 'van_set_up 4000']],
+              [VANS.rule, '200', ['van_rent 20000', 'van_set_up 3000']],
+            ] as const) {
+              const on = await month();
+              const shown = await on.post({
+                ...controls(
+                  await on.get(true),
+                  'name="priceAmount0"',
+                  `name="pricePlan" value="${plan}"`,
+                  'name="priceKind" value="record"',
+                ),
+                priceAmount0: amount,
+              });
+              await confirm(on, shown);
+              await agreedOnTestClock();
+              await assert.rejects(
+                on.issue(),
+                /openItem\.lineSourceChanged/u,
+                `TWO-PRICED-RULES-1 the draft went out at the price before of ${plan}`,
+              );
+              assert.deepEqual(await f.press(on), [then]);
+              await on.issue();
+            }
+          },
+        );
+
         t.diagnostic(await databaseSize(pool));
       },
       {
