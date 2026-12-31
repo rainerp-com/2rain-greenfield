@@ -1,0 +1,10 @@
+# SAY-FLOW-CURE: what the statements about workflows left out, and a false alarm nobody can get rid of
+
+**Branch:** `packet/SAY-FLOW` (2f170c9560). Merge `packet/SAY-1` at 8f765e95ff first (accepted; it holds SETUP-CHECK-1 and `keptTo`).
+**Read, binding:** `reviews/SAY-FLOW.md` on `origin/claude/review-SAY-FLOW` with its designs beside it; the orders `SAY-FLOW.md` and `KIND-SAY-COMMON.md` here; `AGENTS.md`; what those call binding.
+1. **B1:** the new record of "Move lines": the right to make it, its checks, a total's most lines. State it as one that the act makes, with what it copies; what you cannot press stays "not known" by its own name. `copyIds` leaves `quiet`.
+2. **B2, B3:** the false alarms. `packet/CHECK-JOIN-1` teaches the check to read a button's conditions (its part 2b, beside you). Do here only what is yours: a line made from the record itself (`ownLine`) is asked for no value that the button's own condition names; a box that a check of the company keeps filled is no fault on lines either, or "not known". Never a fault that no change of the design takes away: add that as a test over all your statements, for each fault one cure that is pressed.
+3. **S1 to S3:** the types a check goes over are read by whoever presses (`sees`), also for a form; `keptTo` on the shortfall, the days and the gathering bill; `amountOfYes` knows steps in order with a condition.
+4. **The class:** S1 is older than this packet: go through every statement of yours for it. Look also for the habits by which SAY-LEDGER failed (`reviews/SAY-LEDGER.md` on `origin/claude/review-SAY-LEDGER`).
+The reader's designs become tests, each with its right twin, and are pressed. Do not cure the faults of the program (section 5 of the review): another lane does.
+Gates and rules as in `SAY-FLOW.md`; record brought up to date. Push after every part to `packet/SAY-FLOW` alone, never force, no pull request, no run on GitHub, no advisor tool, no other agents. The last commit is `CODE FINAL SAY-FLOW-CURE` or `STOPPED SAY-FLOW-CURE: <plain reason>`. Then only the difference is read.
