@@ -121,6 +121,11 @@
           "file": "test/postgres/linked-has.test.ts",
           "name": "a moment is the day it falls on for the company",
           "expected": "OUTSIDE-1-A3 moment before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "asked only when there is none, or only when there is one",
+          "expected": "OUTSIDE-1-A3 has none"
         }
       ]
     },
