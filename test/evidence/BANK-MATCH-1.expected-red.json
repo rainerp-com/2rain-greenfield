@@ -240,6 +240,11 @@
           "file": "test/unit/find-parts.test.ts",
           "name": "asks where the text says that other number the way people write it: the word for it, no letters, no zeros",
           "expected": "namesAnother"
+        },
+        {
+          "file": "test/unit/find-parts.test.ts",
+          "name": "asks where the text names somebody, a longer account or another number, or it is far away",
+          "expected": "namesAnother"
         }
       ]
     },

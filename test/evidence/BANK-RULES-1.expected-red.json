@@ -26,13 +26,13 @@
       "original": "CREATE UNIQUE INDEX row_makes_type_once ON",
       "replacement": "CREATE INDEX row_makes_type_once ON",
       "test": {
-        "files": ["test/postgres/row-make-beside.test.ts"]
+        "files": ["test/postgres/row-make-walls.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/row-make-beside.test.ts",
-          "name": "a record that books nothing holds its line and stands beside the booking",
-          "expected": "expected to not match the regular expression /data-step-review/u"
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a row is booked once, and asked for once",
+          "expected": "Missing expected rejection"
         }
       ]
     },
