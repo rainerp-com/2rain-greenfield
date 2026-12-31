@@ -223,7 +223,7 @@ test('papers between companies as one', { timeout: 900_000 }, async (t) => {
               told.includes(`${account} of Quayside Rentals, 74.99 CAD`),
               told,
             );
-          assert.doesNotMatch(told, /55\.55|USD (?!of)/u);
+          assert.doesNotMatch(told, /55\.55|\d USD/u);
           // Books of before that held two have none.
           await withoutHomeCurrency(w.pool, w.rental);
           const { text, rows } = await h.read(BALANCE);
