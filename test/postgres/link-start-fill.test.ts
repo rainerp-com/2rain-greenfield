@@ -1,4 +1,4 @@
-// postgres-suite: postgres-705 (estimate 100 s)
+// postgres-suite: postgres-705 (estimate 70 s)
 /**
  * LINK-START-1 on PostgreSQL: a button that fills in lines still works once
  * the date with a time of a line starts from the record it stands on.

@@ -5,8 +5,9 @@
  * it is looked up; in the wrong one it may be empty, and nobody can type it.
  * All of it is about bell ringers and lamp oil, and no code names their types.
  */
-import type { Row } from './company-rule-fixture.js';
+import { proposed, type Row } from './company-rule-fixture.js';
 import {
+  code,
   designOf,
   entity,
   field,
@@ -364,6 +365,52 @@ export const ALONE = {
       },
     ],
   ),
+  code: pair(
+    'a rule of a program of the company',
+    'yaks',
+    ['oil', 'job', 'wish'],
+    (n, right) => [
+      ...jobs(n, right),
+      named(n, 'wish', [
+        number('Price', right),
+        { label: 'Days', type: 'number' },
+      ]),
+      link(`${n}_wish`, 'Oil', `${n}_oil`, true),
+      stages(`${n}_wish`, ['Asked', 'Agreed', 'Agree']),
+      link(`${n}_job`, 'Wish', `${n}_wish`),
+      makesJobs(n, 'wish', 'wish'),
+      code({
+        logicBlockId: `${n.replaceAll('_', '-')}-rule`,
+        label: 'Short wishes are planned at once',
+        description: 'A wish of less than nine days becomes a job.',
+        inputs: [
+          { key: 'days', label: 'Days', type: 'integer', optional: true },
+        ],
+        outputs: [{ key: 'plan', label: 'Plan it', type: 'boolean' }],
+        body: 'return { plan: (input.days ?? 0) < 9 };',
+        examples: [
+          { label: 'short', input: { days: 3 }, output: { plan: true } },
+          { label: 'long', input: { days: 12 }, output: { plan: false } },
+        ],
+        uses: [
+          {
+            entityId: entity(`${n}_wish`),
+            inputs: [{ port: 'days', fieldId: field(`${n}_wish_days`) }],
+            ...{ sets: [], guards: [] },
+            proposes: {
+              transitionId: id(`transition.custom_${n}_wish_agree`),
+              position: 0,
+              steps: [
+                proposed('plan', operation(`${n}_wish_${n}_job_generate`), {
+                  operationKind: 'action',
+                }),
+              ],
+            },
+          },
+        ],
+      }),
+    ],
+  ),
   opens: pair(
     'an action that opens a record',
     'toad',
@@ -450,7 +497,11 @@ export function everyStart(): Row {
     }),
     start('note', {
       ...{ relationId: tower, sourceFieldId: field('bell_b_tower_name') },
-      prices: { party: { via: [], relationId: tower } },
+      prices: {
+        party: { via: [], relationId: tower },
+        ...{ quantityFieldId: field(`${line}_strokes`) },
+        unitFieldId: field('bell_b_visit_how_many'),
+      },
     }),
   );
   all('operations').push({
@@ -466,6 +517,23 @@ export function everyStart(): Row {
   ).reportSource = {
     amounts: [{ fieldId: field('kept'), currency: { kind: 'stored' } }],
   };
+  // A step that writes the unit it is a price for.
+  const [ring] = (
+    all('stateMachines').find((one) =>
+      String(one.machineId).endsWith('custom_bell_b_visit'),
+    ) as Record<string, Row[]>
+  ).transitions!;
+  ring!.linkedSteps = [
+    {
+      ...{ kind: 'linkedStep', schemaVersion: 'v6', stepId: 'one' },
+      operationId: operation('bell_b_visit_update'),
+      ...{ operationKind: 'action', whenLinkEmpty: 'stop' },
+      setField: {
+        fieldId: field('bell_b_visit_how_many'),
+        value: { kind: 'fixed', value: '1' },
+      },
+    },
+  ];
   design.workflows = [
     {
       ...jobOfEachOil('bell_b'),

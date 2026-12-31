@@ -6,6 +6,7 @@
  * equally close). Each act that makes one is asked for each such value.
  */
 import {
+  actsOfMove,
   effectOf,
   fieldLabel,
   labelOf,
@@ -23,6 +24,7 @@ import {
   type Want,
 } from './config-contract.js';
 import { linksKeptAfterArchive } from './kept-records.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { rows, target, type Json } from './record-fact.js';
 
 const text = (value: unknown) => String(value ?? '');
@@ -247,7 +249,7 @@ registerConfigBlock({
     resolvedValues: `kind=start entityId fieldId lifecycle relationId through
       sourceFieldId atLeastFieldId next(relationId through fieldId)
       otherwise(kind=fixed|linked relationId through fieldId) suggest
-      bands prices(party(relationId)) remembers referenceValueFieldId`,
+      bands prices(quantityFieldId unitFieldId party(relationId)) remembers referenceValueFieldId`,
     entities: `entityId label
       reportSource(amounts(fieldId currency(kind=fixed|stored)))`,
     fields: `fieldId label presence fieldType(kind maximumLength)`,
@@ -335,32 +337,50 @@ registerConfigBlock({
             });
       }
     }
-    // Another item or customer asks for the price again, and the page of the
-    // link has no box for it (10950 and 11113).
+    // Another item or customer, or another unit, asks for the price again, and
+    // neither the page of a link nor a step has a box for it (10950 and 11113).
+    const again = (actId: string, value: string, what: string) => {
+      const name = `“${fieldLabel(design, value)}”`;
+      const why = `${name} is asked for again then. Where two prices are equally close nothing is changed, and nobody can type it here; whether there are two is not followed.`;
+      needs.push({
+        actId,
+        need: needOf(
+          'no form open',
+          `${name} is looked up again with another “${fieldLabel(design, what)}”`,
+          { kind: 'open', why },
+          'Keep one price for each case.',
+        ),
+      });
+    };
+    const priced = live(design, 'resolvedValues').flatMap((rule) =>
+      rule.kind === 'start' && rule.prices
+        ? [{ rule, prices: rule.prices as Json }]
+        : [],
+    );
+    if (!priced.length) return { needs, open };
     for (const op of live(design, 'operations')) {
       const { kind, relationId, later } = effectOf(op);
       if (kind !== 'setRelationEffect' || later !== true) continue;
-      for (const rule of live(design, 'resolvedValues')) {
-        const party = (rule.prices as Json | undefined)?.party as
-          Json | undefined;
+      for (const { rule, prices } of priced)
         if (
-          rule.kind === 'start' &&
-          party &&
-          [rule.relationId, party.relationId].includes(relationId)
-        ) {
-          const why = `“${fieldLabel(design, text(rule.fieldId))}” is asked for again then. Where two prices are equally close nothing is changed, and nobody can type it here; whether there are two is not followed.`;
-          needs.push({
-            actId: text(op.operationId),
-            need: needOf(
-              'no form open',
-              `“${fieldLabel(design, text(rule.fieldId))}” is looked up again with another “${fieldLabel(design, text(relationId))}”`,
-              { kind: 'open', why },
-              'Keep one price for each case.',
-            ),
-          });
-        }
-      }
+          [rule.relationId, (prices.party as Json).relationId].includes(
+            relationId,
+          )
+        )
+          again(text(op.operationId), text(rule.fieldId), text(relationId));
     }
+    const merged = mergedSteps(design);
+    for (const machine of live(merged, 'stateMachines'))
+      for (const move of rows(machine, 'transitions'))
+        for (const { setField } of stepsOfMove(merged, move))
+          for (const { rule, prices } of setField ? priced : [])
+            if (
+              [prices.quantityFieldId, prices.unitFieldId].includes(
+                setField!.fieldId,
+              )
+            )
+              for (const actId of actsOfMove(design, text(move.transitionId)))
+                again(actId, text(rule.fieldId), setField!.fieldId);
     return { needs, open };
   },
 });

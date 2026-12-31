@@ -58,7 +58,14 @@ type Name = keyof typeof ALONE;
 /** Three applications, so that three can be pressed at once: `PART=0 OF=3`. */
 const GROUPS: readonly (readonly Name[])[] = [
   ['fillNumber', 'fillTable', 'fillLink'],
-  ['button', 'buttonTable', 'buttonFound', 'buttonLinked', 'buttonEachLine'],
+  [
+    'button',
+    'buttonTable',
+    'buttonFound',
+    'buttonLinked',
+    'buttonEachLine',
+    'code',
+  ],
   ['buttonLines', 'step', 'opens', 'copy', 'file'],
 ];
 const { PART = '0', OF = '1' } = process.env;
@@ -298,6 +305,7 @@ async function run(t: TestContext, at: number, names: readonly Name[]) {
       for (const [name, word] of [
         ['button', 'moth'],
         ['step', 'seal'],
+        ['code', 'yaks'],
         ['opens', 'toad'],
       ] as const)
         await part(name, async () => {
@@ -312,7 +320,7 @@ async function run(t: TestContext, at: number, names: readonly Name[]) {
                 `${n}, copied ${String(mine)}, looked up ${String(theirs)}`,
                 name === 'button'
                   ? await press(n, 'wish', 'job', wish)
-                  : name === 'step'
+                  : name === 'step' || name === 'code'
                     ? await does.press(
                         `${n}_wish`,
                         `${n}_wish_action_agree`,

@@ -171,7 +171,7 @@ test('a looked-up must on a record that is made with no form open is never left 
       assert.match(told, story);
     });
   // The button and the step ask the wish itself, where somebody can type it.
-  for (const key of ['button', 'step'] as const)
+  for (const key of ['button', 'step', 'code'] as const)
     await t.test(ALONE[key].way, () => {
       const { wrong } = ALONE[key];
       const design = designOf(wrong.patches());
@@ -262,4 +262,8 @@ test('a price that is asked for again with another link says that two may be equ
   const design = everyStart();
   const { told } = of(design, 'bell_b_visit_lines');
   assert.match(told, /no form open: .*is looked up again with another/u);
+  assert.match(
+    of(design, 'bell_b_visit').told,
+    /“Ring”: “Note” is looked up again with another “How many”/u,
+  );
 });

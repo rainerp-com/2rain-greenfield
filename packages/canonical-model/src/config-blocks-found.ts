@@ -74,7 +74,7 @@ registerConfigBlock({
           assignment(relationId partyFieldId range(fromFieldId toFieldId))
           own(code fieldId) onlyLists(entityId fieldId) itemRelationId
           partyRelationId numberFieldId daysFieldId lastPaid)
-          quantityFieldId unitFieldId party(via) day(via fieldId)
+          party(via) day(via fieldId)
           currency(via fieldId))
         remembers(same(via fieldId) notIn day(via fieldId) guess)
         names(source next otherwise bands upTo atLeast same)`,
