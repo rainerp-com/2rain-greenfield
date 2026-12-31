@@ -421,7 +421,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM north_star_internal.standing_act_of(design,act) x $$;
 CREATE FUNCTION north_star_internal.standing_program_called(t uuid, e uuid, c uuid, asker text) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN asker LIKE 'workflow:%' THEN replace(substr(asker,10),'_',' ') ELSE (SELECT x.name FROM platform.connection_programs x WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id::text)=(t,e,c,substr(asker,5))) END $$;
+  SELECT CASE WHEN asker LIKE 'workflow:%' THEN translate(substr(asker,10),'-_','  ') ELSE (SELECT x.name FROM platform.connection_programs x WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id::text)=(t,e,c,substr(asker,5))) END $$;
 CREATE FUNCTION north_star_internal.standing_yes_words(design jsonb, a platform.standing_authorities, y platform.standing_yes_terms) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH called AS MATERIALIZED (SELECT x->>'fieldId' AS id, coalesce(x->>'label',x->>'fieldId') AS label FROM north_star_internal.standing_rows(design,'fields') x)

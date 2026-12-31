@@ -179,7 +179,7 @@
         {
           "file": "test/postgres/standing-yes-walls.test.ts",
           "name": "what is taken and not counted does not commit, and after the count nothing is written",
-          "expected": "otherField"
+          "expected": "another field than a move writes"
         }
       ]
     },

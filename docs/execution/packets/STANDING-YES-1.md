@@ -64,7 +64,7 @@ The ten musts of 7d4379bf7, all taken; none was wrong. The reads are on `claude/
 - **By clicking** also (`standing-yes-clicks-more`): one field, a button, a paused app, a stop and going on. A reason that a move asks for is given in the signed words (`standing-yes`).
 - **Run by this cure for the first time, and put right:** every architecture test. The new refusals had no sentence, the six tables were on no list of what a company owns, and two controls named a text that 0490 replaces.
 - **What it costs:** the judge walks through a design in 4 to 7 ms for each act (measured on the application as shipped, 0.8 MB); compiling the statements first had taken 600, so that is off for these functions.
-- **Controls, run red and put back:** the act writes only what was signed; what was done was counted; an act under all its names; and, changed with the cure, the closed list in the database, `sy1-prepares-more-closed` and `door-2-a-burst-is-silent` at their live place.
+- **Controls, run red and put back so far:** an act under all its names. Still being run while this is read, and told in the next commit: the act writes only what was signed; what was done was counted; and, changed with the cure, the closed list in the database, `sy1-prepares-more-closed` and `door-2-a-burst-is-silent` at their live place.
 
 ## Not in it, and why
 - A move that also does steps, made goods into stock, hand-over and return: a person's press on the record's page until there is one general review.
