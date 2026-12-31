@@ -412,9 +412,21 @@ export function statedPaperAct(
         act: {
           ...{ entityId, label, ...inside('unapply', label) },
           unasked: true,
+          // `open_item_settle`. In the money of the books it books nothing.
+          needs: booked
+            ? [
+                {
+                  ...{ block: 'used money', where: OWN, otherwise: 'refuse' },
+                  refusal: 'ledger.closedBooks',
+                  says: 'in another currency than the books it takes back a gain or loss, and the books may not be closed through today',
+                  want: { kind: 'limit', values: [] },
+                  cure: 'Reopen the books, or wait for the day after.',
+                },
+              ]
+            : [],
         },
-        // It is asked on the money itself, as whoever presses it reads that.
-        sees: [String(from!.entityId)],
+        // Pressed by somebody who may read neither of the two: it goes.
+        sees: [],
       };
     }
     const [source, goal, amount] = [

@@ -426,12 +426,7 @@ export function statedGoodsAct(
         'Type the number that stands on the goods, and nothing where there is none.',
       );
   if (number !== undefined) numbersOn(ask);
-  // `linkedTarget`: what is put away is found no more.
-  keeps(
-    'INVENTORY_DOCUMENT_UNAVAILABLE',
-    `${[item, place, roles.costObject!].map((id) => nameOf(design, id)).join(', ')} may not be put away before`,
-    'Restore it, or choose another one.',
-  );
+  // What a line names is put away by nobody (`MODULE_ARCHIVE_RESTRICTED`).
   // `freezeReceiptCosts`: a cost that stands is not worked out again.
   if (roles.unitCost !== undefined)
     keeps(

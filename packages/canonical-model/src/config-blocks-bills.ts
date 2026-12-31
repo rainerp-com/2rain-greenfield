@@ -348,7 +348,7 @@ export function statedBill(
     );
     if (names.length && !names.some((id) => isMust(design, id)))
       keeps(
-        `what a line chose has to have ${names.map((id) => nameOf(design, id)).join(' or ')}, or the line says itself what it is`,
+        `what a line chose has to have ${names.map((id) => nameOf(design, id)).join(' or ')}${words.ownFieldId === undefined ? '' : ', or the line says itself what it is'}`,
         `Make ${nameOf(design, names[0])} a must there.`,
       );
     // One of them will do, and the first that a form shows is asked for.
