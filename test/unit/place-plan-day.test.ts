@@ -371,7 +371,7 @@ test('as few numbers change as there can be', () => {
   assert.equal(edits(10, 20, 30), '');
   assert.equal(edits(10, null, 20), '1:11');
   assert.equal(edits(1, null, 2, 3), '1:2 2:3 3:4');
-  assert.equal(edits(3, 1, 2), '0:1 1:2 2:3');
+  assert.equal(edits(3, 1, 2), '1:4 2:5');
   assert.equal(edits(null, 5, 9), '0:1');
   assert.equal(edits(7, 7, 8), '1:8 2:9');
   for (const orders of [

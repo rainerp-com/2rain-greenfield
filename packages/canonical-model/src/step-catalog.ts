@@ -186,6 +186,7 @@ export type StepEngineKind =
   | 'goTo'
   | 'fitIn'
   | 'bookNewTimes'
+  | 'planDay'
   | 'countLine'
   | 'openCamera'
   | 'chooseCosts'
@@ -4558,6 +4559,49 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
       again: 'A second press finds it booked for what it needs.',
       undo: 'Change the plan back and press it again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  planDay: engine('planDay', ['record', 'value', 'figures'], {
+    notAStep: 'a person names the day and reads the whole plan',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Plan a day',
+      does: 'It looks for the best way to put the work of one day into what goes out on that day: which one goes with which, and in what order. A person reads it beside how it stands now. One yes writes all of it or nothing. Nothing is booked, and nothing that is booked changes.',
+      asks: [
+        {
+          id: 'day',
+          label: 'Which day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: stopsToFit },
+      reads: [
+        'who goes where then and in what order, and where each one is now',
+        'when each place is reached, and what is on board',
+        'what was not placed, and why',
+        'what is left as it is, and why',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        past: 'That day is over. Choose today or a later day.',
+        noTrips: 'Nothing goes out on that day. Nothing was changed.',
+        nothingBetter:
+          'No better plan was found than what stands. Nothing was changed.',
+        inTrip: 'Something is in a plan already. Nothing was changed.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        busy: 'Other days are being planned at this moment. Nothing was changed. Try again in a minute.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        tooMany:
+          'There is more on that day than one plan may work out. Nothing was changed.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds the plan in place and changes nothing.',
+      undo: 'Put each one back by its link and its number, as the plan showed where it was. Nothing booked and no date of what goes out has changed.',
       compared: 'underLocks',
       keys: 'derived',
     },

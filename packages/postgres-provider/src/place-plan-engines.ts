@@ -15,12 +15,14 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalize } from '@north-star/canonical-model';
+import { dayText } from '../../canonical-model/src/day-text.js';
 import { bookingStateLimit } from '../../canonical-model/src/booking.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import type { EngineRests } from '../../canonical-model/src/engine-sources.js';
 import { changeableLinks } from '../../canonical-model/src/link-set.js';
 import {
   boundPlacePlans,
+  planDayRests,
   planRests,
   type BoundPlacePlan,
 } from '../../canonical-model/src/place-plan.js';
@@ -31,6 +33,17 @@ import {
   workGaps,
   type PlanOrderEdit,
 } from '../../canonical-model/src/place-plan-fit.js';
+import {
+  beforeBooking,
+  canBeTried,
+  DAY_TRIPS,
+  DAY_WORK,
+  leftBefore,
+  ordersFor,
+  type DayLeft,
+  type DayStop,
+  type DayTrip,
+} from '../../canonical-model/src/place-plan-day.js';
 import {
   minutesWords,
   planTrip,
@@ -79,6 +92,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { fieldLabel } from './page-labels.js';
+import { DayBusy, plannedDay } from './place-plan-day-thread.js';
 import {
   momentWords,
   readStops,
@@ -172,13 +186,25 @@ interface Move {
 interface Doing {
   readonly plan: BoundPlacePlan;
   readonly company: string;
-  readonly tripId: string;
+  /** Everything that gets or loses something. */
+  readonly tripIds: readonly string[];
+  /** Of the first of them. */
   readonly moves: readonly Move[];
-  readonly work: {
+  /** Which stop goes into which trip; `from` null: it is in none, and `to`
+   * null: it is in none then. */
+  readonly links: readonly {
     readonly id: string;
-    readonly at: number;
-    readonly orders: readonly PlanOrderEdit[];
-  } | null;
+    readonly title: string;
+    readonly from: string | null;
+    readonly to: string | null;
+  }[];
+  readonly orders: readonly (PlanOrderEdit & { readonly title: string })[];
+  /** ROUTES-3C: a plan of the day. What it was made from has to be what is
+   * held, and what it said of the trips has to be so then. */
+  readonly day?: {
+    readonly facts: string;
+    readonly refuses: (after: readonly PlannedTrip[]) => string | null;
+  };
 }
 /** What the change of the link was read as; the yes does exactly that again. */
 type LinkRead = Extract<
@@ -197,8 +223,10 @@ interface Done {
   readonly facts: string;
   /** Its own dates, now and then; none: they stay as they are. */
   readonly dates: readonly OwnDate[];
-  readonly link: LinkRead | null;
-  readonly after: PlannedTrip;
+  /** By the stop whose link changes. */
+  readonly links: ReadonlyMap<string, LinkRead>;
+  /** In the order of `tripIds`. */
+  readonly after: readonly PlannedTrip[];
 }
 const minute = (second: number, up: boolean) =>
   Math[up ? 'ceil' : 'floor'](second / 60) * 60;
@@ -499,7 +527,9 @@ export function placePlanEngines(
     read: Done | null,
   ): Promise<Done> =>
     withoutReadSnapshot(async () => {
-      const { plan, company, tripId, moves, work } = doing;
+      const { plan, company, tripIds, moves, links, orders } = doing;
+      const tripId = tripIds[0]!;
+      const puts = links.length > 0 || orders.length > 0;
       const storage = await storageOf(pool, view);
       const step = <T>(
         part: string,
@@ -570,14 +600,18 @@ export function placePlanEngines(
         )
       ).zone;
       const through = read ? commitConfirmedSteps : rehearseConfirmedSteps;
-      const tripNow = async (client: PoolClient, day: CompanyDay) => {
-        const [row] = await readTripRows(client, storage, plan, {
+      const tripsNow = async (client: PoolClient, day: CompanyDay) => {
+        const rows = await readTripRows(client, storage, plan, {
           company: day,
           since: null,
-          tripIds: [tripId],
+          tripIds,
+          forDay: doing.day !== undefined,
         });
-        if (!row) throw new PlaceRefused('notFound');
-        return row;
+        return tripIds.map((id) => {
+          const row = rows.find(({ trip }) => trip.id === id);
+          if (!row) throw new PlaceRefused('notFound');
+          return row;
+        });
       };
       return through(
         pool,
@@ -683,90 +717,132 @@ export function placePlanEngines(
             within(child, async (client, day) => {
               const trips = dueStorage(storage, plan.tripEntityId);
               const stops = dueStorage(storage, plan.entityId);
+              const free = links.flatMap(({ id, from }) =>
+                from === null ? [id] : [],
+              );
               await client.query(
-                `SELECT 1 FROM ${trips.table} r WHERE ${trips.live('r')} AND r.${trips.id} = $2 FOR UPDATE NOWAIT`,
-                [company, tripId],
+                `SELECT 1 FROM ${trips.table} r WHERE ${trips.live('r')} AND r.${trips.id} = ANY($2::uuid[])
+                  ORDER BY r.${trips.id} FOR UPDATE NOWAIT`,
+                [company, tripIds],
               );
               const { rows } = await client.query<{ id: string }>(
                 `SELECT r.${stops.id}::text AS id FROM ${stops.table} r
-                  WHERE ${stops.live('r')} AND (r.${stops.column(plan.tripRelationId)} = $2 OR r.${stops.id} = $3)
+                  WHERE ${stops.live('r')} AND (r.${stops.column(plan.tripRelationId)} = ANY($2::uuid[]) OR r.${stops.id} = ANY($3::uuid[]))
                   ORDER BY r.${stops.id} FOR UPDATE NOWAIT`,
-                [company, tripId, work?.id ?? null],
+                [company, tripIds, free],
               );
               await holdPlanLinks(
-                { client, storage, company, tripId },
+                { client, storage, company, tripIds },
                 plan,
                 rows.map(({ id }) => id),
               );
-              const row = await tripNow(client, day);
-              const why =
-                work &&
-                (
-                  await closedTo(view, client, storage, plan, company, [row])
-                ).get(tripId);
-              if (why)
-                throw new PlaceRefused(
-                  'refused',
-                  `${closedWords(plan, row, why)} Nothing was changed.`,
+              const now = await tripsNow(client, day);
+              if (puts) {
+                const closed = await closedTo(
+                  view,
+                  client,
+                  storage,
+                  plan,
+                  company,
+                  now,
                 );
-              const added = work
-                ? await readStops(client, storage, plan, {
-                    company,
-                    by: { ids: [work.id] },
-                  })
-                : new Map<string, readonly PlanStopRow[]>();
+                for (const row of now) {
+                  const why = closed.get(row.trip.id);
+                  if (why)
+                    throw new PlaceRefused(
+                      'refused',
+                      `${closedWords(plan, row, why)} Nothing was changed.`,
+                    );
+                }
+              }
+              const added = free.length
+                ? ((
+                    await readStops(client, storage, plan, {
+                      company,
+                      by: { ids: free },
+                      forDay: doing.day !== undefined,
+                    })
+                  ).get('') ?? [])
+                : [];
               // Somebody put it into a trip meanwhile: this one or another.
-              if (work && !added.get('')?.length)
-                throw new PlaceRefused('inTrip');
-              return canonicalize(factsOf(row, added.get('')?.[0]));
+              if (added.length < free.length) throw new PlaceRefused('inTrip');
+              return factsOf(now, added);
             }),
           );
-          if (read && read.facts !== facts) throw new PlaceRefused('changed');
-          // 4. The link to the trip, then the order: its own and of those that
-          // move up.
-          const link = work
-            ? await step('link request', (child) =>
-                changeLink(child, work.id, read?.link ?? null),
-              )
-            : null;
-          if (work) {
-            const update = updateOf(view, plan);
-            if (!update) throw new PlaceRefused('unavailable');
-            for (const { id, order } of work.orders)
-              await press(
-                `order ${id}`,
-                update,
-                plan.entityId,
-                id,
-                (revision) => ({
-                  recordId: id,
-                  expectedRevision: revision,
-                  patch: { [plan.orderFieldId]: String(order) },
-                }),
+          if ((read ?? doing.day)?.facts !== undefined)
+            if ((read ?? doing.day)!.facts !== facts)
+              throw new PlaceRefused('changed');
+          // 4. The links to the trips, then the order of all that move.
+          const changed = new Map<string, LinkRead>();
+          for (const [n, link] of links.entries())
+            await about(link, async () => {
+              const part = n === 0 ? 'link' : `link ${String(n + 1)}`;
+              const done = await step(`${part} request`, (child) =>
+                changeLink(child, part, link, read?.links.get(link.id) ?? null),
               );
-          }
+              if (done) changed.set(link.id, done);
+            });
+          const update = updateOf(view, plan);
+          if (orders.length && !update) throw new PlaceRefused('unavailable');
+          for (const [n, one] of orders.entries())
+            await about(one, () =>
+              press(
+                `order ${String(n + 1)}`,
+                update!,
+                plan.entityId,
+                one.id,
+                (revision) => ({
+                  recordId: one.id,
+                  expectedRevision: revision,
+                  patch: { [plan.orderFieldId]: String(one.order) },
+                }),
+              ),
+            );
           // 5. What stands now, by the same check as the list.
           const after = await step('last look', (child) =>
-            within(child, async (client, day) => {
-              const { trip, stops } = await tripNow(client, day);
-              return planTrip(
-                plan,
-                trip,
-                stops,
-                momentWords(day.zone, trip.leaves),
-              );
-            }),
+            within(child, async (client, day) =>
+              (await tripsNow(client, day)).map(({ trip, stops }) =>
+                planTrip(
+                  plan,
+                  doing.day ? beforeBooking(trip) : trip,
+                  stops,
+                  momentWords(day.zone, trip.leaves),
+                ),
+              ),
+            ),
           );
-          if (work && tripHolds(after) !== 'yes')
+          const against = after.flatMap((one) =>
+            tripHolds(one) === 'yes' ? [] : saidOf(one),
+          );
+          const other = doing.day?.refuses(after);
+          if (puts && (against.length || other))
             throw new PlaceRefused(
               'doesNotHold',
-              `It would not hold: ${saidOf(after).join(' ')} Nothing was changed.`,
+              `It would not hold: ${[...against, ...(other ? [other] : [])].join(' ')} Nothing was changed.`,
             );
-          return { facts, dates, link, after };
+          return { facts, dates, links: changed, after };
 
+          /** Of several, a refusal says which one it is about. */
+          async function about(
+            { title }: { readonly title: string },
+            work: () => Promise<unknown>,
+          ): Promise<void> {
+            try {
+              await work();
+            } catch (error) {
+              if (links.length + orders.length < 2 || heldBySomebody(error))
+                throw error;
+              const { reason, sentence } = refusalOf(error);
+              throw new PlaceRefused(
+                reason,
+                sentence && title ? `“${title}”: ${sentence}` : sentence,
+              );
+            }
+          }
           async function changeLink(
             child: RequestRuntimeView,
-            recordId: string,
+            part: string,
+            { id: recordId, to }: Doing['links'][number],
             confirmed: LinkRead | null,
           ): Promise<LinkRead | null> {
             const ask = {
@@ -774,14 +850,14 @@ export function placePlanEngines(
               recordId,
               relationId: plan.tripRelationId,
               company,
-              to: tripId,
+              to,
               leave: true as const,
             };
             const answer = confirmed
               ? await options.links.confirm(child as never, {
                   ...ask,
                   ...confirmed,
-                  requestKey: openedRecordKey(key, 'link'),
+                  requestKey: openedRecordKey(key, part),
                 })
               : await options.links.preview(child as never, ask);
             if (answer.kind === 'preview') return answer.confirmation;
@@ -859,11 +935,12 @@ export function placePlanEngines(
     view: RequestRuntimeView,
     plan: BoundPlacePlan,
     before: PlannedTrip,
-    { after, dates }: Done,
+    { after: done, dates }: Done,
     titles: ReadonlyMap<string, string>,
     clock: Clock,
     moves: readonly Move[],
   ): StepPart[] => {
+    const after = done[0]!;
     const own = (second: number | null | undefined) =>
       second === undefined
         ? 'not shown to you'
@@ -991,8 +1068,9 @@ export function placePlanEngines(
     plan: BoundPlacePlan,
     company: string,
     operationIds: readonly string[],
+    rests = planRests(plan),
   ) =>
-    (await options.mayRead(view, planRests(plan), company)) &&
+    (await options.mayRead(view, rests, company)) &&
     (!operationIds.length ||
       (await operationGateway.previewTaskEligibility(
         view as never,
@@ -1049,15 +1127,22 @@ export function placePlanEngines(
   const doingOf = (
     plan: BoundPlacePlan,
     company: string,
-    workId: string,
-    found: Found,
-  ): Doing => ({
-    plan,
-    company,
-    tripId: found.row.trip.id,
-    moves: found.moves,
-    work: { id: workId, at: found.at, orders: found.orders },
-  });
+    { id, title }: PlanStopRow,
+    { row, moves, orders }: Found,
+  ): Doing => {
+    const titles = new Map(row.stops.map((one) => [one.id, one.title]));
+    return {
+      plan,
+      company,
+      tripIds: [row.trip.id],
+      moves,
+      links: [{ id, title, from: null, to: row.trip.id }],
+      orders: orders.map((one) => ({
+        ...one,
+        title: titles.get(one.id) ?? title,
+      })),
+    };
+  };
   const titleOf = (plan: BoundPlacePlan, row: TripRow) =>
     row.title ?? plan.tripLabel;
 
@@ -1164,7 +1249,7 @@ export function placePlanEngines(
             `It does not fit there: ${saidOf(place.planned).join(' ')}`,
           );
         const found = foundAt(view, plan, row, { ...place, added: 0 }, clock);
-        const doing = doingOf(plan, company, recordId, found);
+        const doing = doingOf(plan, company, work, found);
         // The review does all of it and undoes it: what it answers is so.
         const tried = await doAll(view, doing, crypto.randomUUID(), null);
         const titles = new Map(
@@ -1199,7 +1284,7 @@ export function placePlanEngines(
               from,
               until,
             })),
-            after: summary(tried.after),
+            after: tried.after.map(summary),
           },
           locks: null,
           run: async ({ requestKey }) => {
@@ -1308,7 +1393,7 @@ export function placePlanEngines(
             try {
               await doAll(
                 view,
-                doingOf(own, at, stop.id, found),
+                doingOf(own, at, stop, found),
                 crypto.randomUUID(),
                 null,
               );
@@ -1460,14 +1545,15 @@ export function placePlanEngines(
         const doing: Doing = {
           plan,
           company,
-          tripId: row.trip.id,
+          tripIds: [row.trip.id],
           moves,
-          work: null,
+          links: [],
+          orders: [],
         };
         const tried = await doAll(view, doing, crypto.randomUUID(), null);
         const { leaves, back } = now;
         const left = [
-          ...saidOf(tried.after),
+          ...tried.after.flatMap(saidOf),
           // Nothing else says so: the plan does not look at that role.
           ...moves
             .filter(
@@ -1531,7 +1617,7 @@ export function placePlanEngines(
               from,
               until,
             })),
-            after: summary(tried.after),
+            after: tried.after.map(summary),
           },
           locks: null,
           run: async ({ requestKey }) => {
@@ -1551,7 +1637,512 @@ export function placePlanEngines(
       }
     },
   } satisfies StepEngine;
-  return [fitIn, bookNewTimes];
+
+  /** ROUTES-3C: the work of one day over what goes out on it. Nothing that is
+   * worked out is kept: at the yes all is read and planned anew, and only the
+   * plan that was read is written. */
+  function planDayEngine(): StepEngine {
+    const LEFT: Readonly<Record<DayLeft, string>> = {
+      reloads: 'it goes back to load again, and that is planned by hand.',
+      booked: 'it books something else than it names.',
+      unknown: 'something of it is not known:',
+      never: 'it cannot hold as it stands:',
+    };
+    /** Everything of that day, as it stands. */
+    const dayOf = (
+      view: RequestRuntimeView,
+      plan: BoundPlacePlan,
+      company: string,
+      day: string,
+    ) =>
+      looking(view, company, async (client, storage, today) => {
+        const on = { ...today, day };
+        const rows = await readTripRows(client, storage, plan, {
+          company: today,
+          since: null,
+          on: day,
+          forDay: true,
+        });
+        const none = async (which: 'on' | 'any') =>
+          ((
+            await readStops(client, storage, plan, {
+              company,
+              by: { none: which, day: on, most: DAY_WORK },
+              forDay: true,
+            })
+          ).get('') ?? []) as readonly DayStop[];
+        const { rows: ends } = await client.query<{ at: string }>(
+          `SELECT floor(extract(epoch FROM (($1::date + 1)::timestamp + $2::time) AT TIME ZONE $3))::bigint::text AS at`,
+          [day, today.boundary, today.zone],
+        );
+        const relation = storage.relations.find(
+          ({ relationId }) => relationId === plan.tripRelationId,
+        );
+        return {
+          today,
+          rows,
+          closed: await closedTo(view, client, storage, plan, company, rows),
+          free: await none('on'),
+          any: await none('any'),
+          ends: Number(ends[0]!.at),
+          mayTakeOut: relation?.relationColumn.nullable === true,
+        };
+      });
+    /** By when it has to be back: all it has booked for the plan, else when it
+     * says itself, else the end of that day. */
+    const untilOf = ({ trip }: TripRow, ends: number) => {
+      const booked = [...(trip.booked?.roles.values() ?? [])].flatMap(
+        ({ live }) => live?.until ?? [],
+      );
+      const by = [...booked, ...(trip.back === null ? [] : [trip.back])];
+      return by.length ? Math.min(...by) : ends;
+    };
+    const quoted = (title: string) => `“${title}”`;
+    const follows = (
+      title: string,
+      sentences: readonly string[],
+    ): StepPart[] =>
+      sentences.length ? [{ kind: 'follows', title, sentences }] : [];
+
+    return {
+      kind: 'planDay',
+      may: async (view, thing) => {
+        const plan = ofWork(view, thing);
+        const update = plan && updateOf(view, plan);
+        const link = plan && linkOf(view, plan);
+        return (
+          !!plan &&
+          !!update &&
+          !!link &&
+          thing.company !== null &&
+          (await mayAll(
+            view,
+            plan,
+            thing.company,
+            [update.operationId, link.operationId],
+            planDayRests(plan),
+          ))
+        );
+      },
+      did: async (view, thing, requestKey) => {
+        const plan = ofWork(view, thing);
+        const update = plan && updateOf(view, plan);
+        const link = plan && linkOf(view, plan);
+        if (!update || !link) return null;
+        // Its first write is the one or the other.
+        for (const [operationId, part] of [
+          [link.operationId, 'link'],
+          [update.operationId, 'order 1'],
+        ] as const)
+          if (
+            await options.receipts(
+              view,
+              [operationId],
+              openedRecordKey(requestKey, part),
+            )
+          )
+            return {
+              kind: 'done',
+              says: ['The day is planned like that already: this yes did it.'],
+            };
+        return null;
+      },
+      read: async (view, thing, answers, { filled }) => {
+        const plan = ofWork(view, thing);
+        const { company } = thing;
+        if (!plan || company === null) return refused('unavailable');
+        try {
+          const today = await looking(view, company, (_client, _storage, day) =>
+            Promise.resolve(day),
+          );
+          const { day } = answers;
+          if (!filled || !day)
+            return {
+              kind: 'ask',
+              parts: [],
+              starts: { day: today.day },
+              hints: [routeExplains(plan)],
+              problem: null,
+            };
+          if (day < today.day) return refused('past');
+          return await reviewOf(plan, company, day);
+        } catch (error) {
+          if (error instanceof DayBusy) return refused('busy');
+          return refusalOf(error);
+        }
+
+        async function reviewOf(
+          own: BoundPlacePlan,
+          at: string,
+          on: string,
+        ): ReturnType<StepEngine['read']> {
+          const { rows, closed, free, any, ends, mayTakeOut, today } =
+            await dayOf(view, own, at, on);
+          if (!rows.length) return refused('noTrips');
+          const names = new Map(
+            rows.map((row) => [row.trip.id, quoted(titleOf(own, row))]),
+          );
+          const clocks = new Map(
+            rows.map(({ trip }) => [
+              trip.id,
+              momentWords(today.zone, trip.leaves),
+            ]),
+          );
+          const nowOf = new Map(
+            rows.map((row) => [
+              row.trip.id,
+              planTrip(
+                own,
+                beforeBooking(row.trip),
+                row.stops,
+                clocks.get(row.trip.id)!,
+              ),
+            ]),
+          );
+          // What is left as it is before anything is tried, each with why.
+          const left: string[] = [];
+          const trips: DayTrip[] = [];
+          for (const row of rows) {
+            const { id } = row.trip;
+            const shut = closed.get(id);
+            const one: DayTrip = {
+              trip: row.trip,
+              stops: row.stops as readonly DayStop[],
+              until: untilOf(row, ends),
+            };
+            const why = shut ? null : leftBefore(own, one, nowOf.get(id)!);
+            if (shut) left.push(closedWords(own, row, shut));
+            else if (why)
+              left.push(
+                [
+                  `${names.get(id)!}: ${LEFT[why]}`,
+                  ...(why === 'unknown' || why === 'never'
+                    ? saidOf(nowOf.get(id)!)
+                    : []),
+                ].join(' '),
+              );
+            else trips.push(one);
+          }
+          const inTrips = trips.flatMap(({ stops }) => stops);
+          const [gone, tried]: [string[], DayStop[]] = [[], []];
+          for (const stop of free) {
+            const gaps = workGaps(own, stop);
+            if (stop.keep) gone.push(`${quoted(stop.title)} stays in none.`);
+            else if (!canBeTried(own, stop))
+              gone.push(
+                `${quoted(stop.title)} ${
+                  stop.from !== null &&
+                  stop.until !== null &&
+                  stop.until < stop.from
+                    ? 'can be done at no time: it shuts before it opens.'
+                    : 'is a way back to load again, and that is planned by hand.'
+                }`,
+              );
+            else if (gaps.length)
+              gone.push(`${quoted(stop.title)}: ${gaps.join(' ')}`);
+            else tried.push(stop);
+          }
+          if (trips.length > DAY_TRIPS)
+            return refused(
+              'tooMany',
+              `${String(trips.length)} of “${own.tripLabel}” go out on that day; one plan takes ${String(DAY_TRIPS)} at most. Nothing was changed.`,
+            );
+          if (
+            free.length > DAY_WORK ||
+            inTrips.length + tried.length > DAY_WORK
+          )
+            return refused(
+              'tooMany',
+              `There are more than ${String(DAY_WORK)} of “${own.label}” for that day; one plan takes ${String(DAY_WORK)} at most. Nothing was changed.`,
+            );
+          const undated = any.filter(
+            (stop) => canBeTried(own, stop) && !workGaps(own, stop).length,
+          );
+          const fits =
+            undated.length + inTrips.length + tried.length <= DAY_WORK;
+          const found = trips.length
+            ? await plannedDay({
+                plan: own,
+                trips,
+                free: tried,
+                anyDay: fits ? undated : [],
+                mayTakeOut,
+              })
+            : null;
+
+          const stops = new Map(
+            [...inTrips, ...tried, ...undated].map((one) => [one.id, one]),
+          );
+          for (const id of found?.leftAlone ?? [])
+            left.push(
+              `${names.get(id)!}: no plan was found in which all that has to stay there does.`,
+            );
+          for (const id of found?.notPlaced ?? [])
+            gone.push(
+              `${quoted(stops.get(id)!.title)}: ${whyNot(stops.get(id)!)}`,
+            );
+          const said = [
+            ...follows('Not placed', gone),
+            ...follows('Left as it is', left),
+            ...(undated.length && (!fits || found?.anyDay === 'left')
+              ? follows('What says no day', [
+                  'Not all of it fits as well, so none of it is in this plan.',
+                ])
+              : []),
+          ];
+          if (!found?.better)
+            return said.length
+              ? { ...refused('nothingBetter'), parts: said }
+              : {
+                  kind: 'nothing',
+                  says: 'That day is planned as well as it can be found. Nothing is to be done.',
+                };
+
+          // Where each one is now, and where it is then.
+          const was = new Map(
+            trips.flatMap(({ trip }) =>
+              nowOf
+                .get(trip.id)!
+                .stops.map((stop) => [stop.id, { trip: trip.id, stop }]),
+            ),
+          );
+          const changes = found.routes.filter(
+            ({ tripId, stopIds }) =>
+              nowOf
+                .get(tripId)!
+                .stops.map(({ id }) => id)
+                .join() !== stopIds.join(),
+          );
+          const until = new Map(trips.map((one) => [one.trip.id, one.until]));
+          const tripIds = changes.map(({ tripId }) => tripId).sort();
+          const links = [
+            ...changes.flatMap(({ tripId, stopIds }) =>
+              stopIds.flatMap((id) =>
+                was.get(id)?.trip === tripId ? [] : [{ id, to: tripId }],
+              ),
+            ),
+            ...found.takenOut.map((id) => ({ id, to: null })),
+          ].map((one) => ({
+            ...one,
+            title: stops.get(one.id)!.title,
+            from: was.get(one.id)?.trip ?? null,
+          }));
+          const doing: Doing = {
+            plan: own,
+            company: at,
+            tripIds,
+            moves: [],
+            links,
+            orders: changes
+              .flatMap(({ stopIds }) =>
+                ordersFor(stopIds.map((id) => stops.get(id)!)),
+              )
+              .map((one) => ({ ...one, title: stops.get(one.id)!.title })),
+            day: {
+              facts: factsOf(
+                rows.filter(({ trip }) => tripIds.includes(trip.id)),
+                links.flatMap(({ id, from }) =>
+                  from === null ? [stops.get(id)!] : [],
+                ),
+              ),
+              // The check says it of what is written, not the search alone.
+              refuses: (after) => {
+                for (const one of after) {
+                  const name = names.get(one.id)!;
+                  const { stopIds } = changes.find(
+                    ({ tripId }) => tripId === one.id,
+                  )!;
+                  if (one.stops.map(({ id }) => id).join() !== stopIds.join())
+                    return `${name} would have another order than was planned.`;
+                  if (one.back === null || one.back > until.get(one.id)!)
+                    return `${name} would be back too late.`;
+                  if (
+                    one.stops.some(
+                      ({ id, begins }) =>
+                        stops.get(id)!.keep &&
+                        was.get(id)?.stop.begins !== begins,
+                    )
+                  )
+                    return `Something of ${name} that stays would begin at another time.`;
+                }
+                return null;
+              },
+            },
+          };
+          const done = await doAll(view, doing, crypto.randomUUID(), null);
+          return {
+            kind: 'review',
+            parts: [...partsOf(done), ...said, ...lastWords()],
+            agreed: {
+              facts: done.facts,
+              links: links.map(({ id, to }) => ({ id, to })),
+              orders: doing.orders.map(({ id, order }) => ({ id, order })),
+              after: done.after.map(summary),
+              said: [...gone, ...left],
+            },
+            locks: null,
+            run: async ({ requestKey }) => {
+              try {
+                await doAll(view, doing, requestKey, done);
+              } catch (error) {
+                return refusalOf(error);
+              }
+              return {
+                kind: 'done',
+                says: [
+                  `The plan of ${dayText(on)} is written: ${String(tripIds.length)} of “${own.tripLabel}” changed.`,
+                ],
+                made: rows
+                  .filter(({ trip }) => tripIds.includes(trip.id))
+                  .map((row) => ({
+                    entityId: own.tripEntityId,
+                    recordId: row.trip.id,
+                    label: titleOf(own, row),
+                  })),
+              };
+            },
+          };
+
+          /** Not even alone, and then why; else what goes first has the room. */
+          function whyNot(stop: DayStop): string {
+            let least: readonly string[] | null = null;
+            for (const { trip, until: by } of trips) {
+              const clock = clocks.get(trip.id)!;
+              const alone = planTrip(
+                own,
+                beforeBooking(trip),
+                [{ ...stop, order: 1 }],
+                clock,
+              );
+              const late =
+                alone.back !== null && alone.back > by
+                  ? [
+                      `${names.get(trip.id)!} would be back at ${clock(alone.back)}, and has to be by ${clock(by)}.`,
+                    ]
+                  : [];
+              const all = [...saidOf(alone), ...late];
+              if (!all.length)
+                return 'no room was found for it beside what goes first.';
+              if (!least || all.length < least.length) least = all;
+            }
+            return (least ?? ['nothing goes out that it could go with.']).join(
+              ' ',
+            );
+          }
+          function partsOf({ after }: Done): StepPart[] {
+            const place = (id: string) => {
+              const before = was.get(id);
+              if (!before) return 'in none';
+              const { trip, stop } = before;
+              return `${names.get(trip)!}, number ${String(stop.at)}${stop.arrives === null ? '' : `, ${clocks.get(trip)!(stop.arrives)}`}`;
+            };
+            const loads = after.some((one) =>
+              one.stops.some(({ onBoard }) => onBoard !== null),
+            );
+            const span = (one: PlannedTrip) => {
+              const clock = clocks.get(one.id)!;
+              if (!one.stops.length) return 'nothing to do';
+              return one.leaves === null || one.back === null
+                ? 'not known'
+                : `${clock(one.leaves)} to ${clock(one.back)}`;
+            };
+            return [
+              {
+                kind: 'changes',
+                rows: after.map((one) =>
+                  saidRow(
+                    `${names.get(one.id)!}, out`,
+                    span(nowOf.get(one.id)!),
+                    span(one),
+                  ),
+                ),
+              },
+              {
+                kind: 'table',
+                title: `Who goes where on ${dayText(on)}`,
+                columns: [
+                  { label: own.tripLabel },
+                  { label: 'Turn', figures: true },
+                  { label: own.label },
+                  { label: 'Arrives' },
+                  { label: 'Where it is now' },
+                  ...(loads ? [{ label: 'On board after it' }] : []),
+                ],
+                rows: after.flatMap((one) =>
+                  one.stops.map((stop) => [
+                    names.get(one.id)!,
+                    String(stop.at),
+                    stops.get(stop.id)!.title,
+                    stop.arrives === null
+                      ? 'not known'
+                      : clocks.get(one.id)!(stop.arrives),
+                    place(stop.id),
+                    ...(loads ? [stop.onBoard ?? ''] : []),
+                  ]),
+                ),
+              },
+              ...follows(
+                `In no “${own.tripLabel}” then`,
+                found!.takenOut.map(
+                  (id) =>
+                    `${quoted(stops.get(id)!.title)} comes out: ${whyNot(stops.get(id)!)} It is now in ${place(id)}.`,
+                ),
+              ),
+              ...follows(
+                'What is only said',
+                after.flatMap((one) =>
+                  [one, ...one.stops].flatMap(({ times, load }) =>
+                    [...times.notes, ...load.notes].map(
+                      (note) => `${names.get(one.id)!}: ${note}`,
+                    ),
+                  ),
+                ),
+              ),
+            ];
+          }
+          function lastWords(): StepPart[] {
+            const changed = rows.filter(({ trip }) =>
+              tripIds.includes(trip.id),
+            );
+            const same = trips.filter(
+              ({ trip }) =>
+                !tripIds.includes(trip.id) &&
+                !found!.leftAlone.includes(trip.id),
+            );
+            const open = changed.filter(({ trip }) =>
+              [...(trip.booked?.roles.values() ?? [])].some(
+                (role) => role.named !== null && role.live === null,
+              ),
+            );
+            return [
+              {
+                kind: 'follows',
+                sentences: [
+                  routeExplains(own),
+                  'It is a search: a better plan can be there that it did not find.',
+                  ...(same.length
+                    ? [
+                        `As good as they stand: ${same.map(({ trip }) => names.get(trip.id)!).join(', ')}.`,
+                      ]
+                    : []),
+                  `Nothing that is booked changes, and no date of a “${own.tripLabel}”.`,
+                  ...open.map(
+                    ({ trip }) =>
+                      `${names.get(trip.id)!} names something that is not booked yet: book it after this.`,
+                  ),
+                  'Nobody is told of this by itself: tell whoever goes along.',
+                ],
+              },
+              ...follows('To undo it later', [
+                'Put each one back by its link and its number, as “Where it is now” says. That brings back all of it.',
+              ]),
+            ];
+          }
+        }
+      },
+    };
+  }
+  return [fitIn, bookNewTimes, planDayEngine()];
 }
 
 /** A date-time of a record, as the person's own read answers it. */
@@ -1593,26 +2184,39 @@ const summary = (one: PlannedTrip) => ({
 });
 
 /** Everything a yes is given to, in plain values. */
-function factsOf(row: TripRow, work: PlanStopRow | undefined) {
+function factsOf(
+  rows: readonly TripRow[],
+  free: readonly PlanStopRow[],
+): string {
   const map = (one: ReadonlyMap<string, unknown>) =>
     [...one].sort(([a], [b]) => (a < b ? -1 : 1));
   const stop = ({ says, numbers, title: _title, ...rest }: PlanStopRow) => {
     void _title;
     return { ...rest, says: map(says), numbers: map(numbers) };
   };
-  const { booked, carriers, numbers, ...trip } = row.trip;
-  return {
-    trip: { ...trip, carriers: [...carriers].sort(), numbers: map(numbers) },
-    named: booked
-      ? map(booked.roles).map(([slotId, one]) => [
-          slotId,
-          (one as { named: string | null }).named,
-        ])
-      : [],
-    bookings: row.bookings.map((one) => ({ ...one })),
-    stops: [...row.stops]
-      .sort((a, b) => (a.id < b.id ? -1 : 1))
-      .map((one) => stop(one)),
-    work: work ? stop(work) : null,
-  };
+  const stopsOf = (all: readonly PlanStopRow[]) =>
+    [...all].sort((a, b) => (a.id < b.id ? -1 : 1)).map((one) => stop(one));
+  return canonicalize({
+    trips: [...rows]
+      .sort((a, b) => (a.trip.id < b.trip.id ? -1 : 1))
+      .map((row) => {
+        const { booked, carriers, numbers, ...trip } = row.trip;
+        return {
+          trip: {
+            ...trip,
+            carriers: [...carriers].sort(),
+            numbers: map(numbers),
+          },
+          named: booked
+            ? map(booked.roles).map(([slotId, one]) => [
+                slotId,
+                (one as { named: string | null }).named,
+              ])
+            : [],
+          bookings: row.bookings.map((one) => ({ ...one })),
+          stops: stopsOf(row.stops),
+        };
+      }),
+    free: stopsOf(free),
+  });
 }

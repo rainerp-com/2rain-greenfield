@@ -33,12 +33,12 @@ export async function holdPlanLinks(
     client,
     storage,
     company,
-    tripId,
+    tripIds,
   }: {
     readonly client: PoolClient;
     readonly storage: StorageTargetPayloadV1;
     readonly company: string;
-    readonly tripId: string;
+    readonly tripIds: readonly string[];
   },
   plan: BoundPlacePlan,
   stopIds: readonly string[],
@@ -61,7 +61,7 @@ export async function holdPlanLinks(
     ...one.amount.map((ref) => ({ ref, from: stopIds, of: plan.entityId })),
     ...[...one.counts, ...one.most].map((ref) => ({
       ref,
-      from: [tripId],
+      from: tripIds,
       of: plan.tripEntityId,
     })),
   ]);
@@ -108,7 +108,7 @@ export async function planHoldsFact(
         client,
         storage: storage as unknown as StorageTargetPayloadV1,
         company: given.company,
-        tripId: given.recordId,
+        tripIds: [given.recordId],
       },
       plan,
       await holdStops(plan),
