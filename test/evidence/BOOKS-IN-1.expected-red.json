@@ -129,8 +129,8 @@
       "name": "books-in-chat-money-limit",
       "claim": "A file whose records are posted is what a limit on money moving is about, both ways. The later cases of the file start from books that nothing was posted in and fall with it.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "          [runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const)];\n",
-      "replacement": "          [];\n    void runs;\n",
+      "original": "            kinds: [\n              runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const),\n            ],\n",
+      "replacement": "            kinds: [],\n",
       "test": {
         "files": ["test/postgres/books-in-chat.test.ts"]
       },
