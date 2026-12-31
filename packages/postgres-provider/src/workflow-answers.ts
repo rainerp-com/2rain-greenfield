@@ -757,7 +757,7 @@ export function createWorkflowAnswers(options: {
 
   /** The input the act's own button sends, for the record as it stands now.
    * What the act asks of whoever does it is `given`, by the person alone:
-   * whatever the plan says of it is left out. */
+   * what an older plan says of it is left out, also where nothing is asked now. */
   const inputOf = (
     definition: RegisteredOperationDefinition,
     row: Row,
@@ -765,9 +765,7 @@ export function createWorkflowAnswers(options: {
     given: Values,
   ): Values => ({
     ...Object.fromEntries(
-      Object.entries(row.plan.input).filter(
-        ([key]) => key !== 'arguments' || !askedFields(definition).length,
-      ),
+      Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
     ),
     ...(Object.keys(given).length && { arguments: given }),
     ...(definition.inputContract?.closedArgumentKeys.includes(

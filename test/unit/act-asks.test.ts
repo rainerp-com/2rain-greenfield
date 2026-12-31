@@ -60,6 +60,18 @@ test('a number is taken as the act takes it, or refused in words', () => {
   assert.match(String(taken(count, '7.5')), /whole number/u);
 });
 
+test('a line that is longer than any number is refused at once', () => {
+  const loss = asking('exactDecimalFieldType', { precision: 5, scale: 2 });
+  const began = performance.now();
+  for (const long of [
+    '0'.repeat(200_000),
+    `${'0'.repeat(100_000)}.${'0'.repeat(100_000)}x`,
+    `1.${'0'.repeat(200_000)}`,
+  ])
+    assert.match(String(taken(loss, long)), /at most 3 figures before/u);
+  assert.ok(performance.now() - began < 200);
+});
+
 test('a choice is one of its own, and what is left empty is not sent', () => {
   const cause = asking('enumFieldType');
   assert.equal(
