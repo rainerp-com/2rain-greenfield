@@ -98,7 +98,7 @@
     {
       "name": "finish-used-for",
       "claim": "The person's own count of how many the cost was for is what divides it.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "divisor:=coalesce(used,remaining);",
       "replacement": "divisor:=remaining;",
       "test": {
@@ -137,7 +137,7 @@
     {
       "name": "finish-parts-wait",
       "claim": "Parts whose cost is not in the journal yet are not left out in silence.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "m.transaction_id))))) THEN RAISE EXCEPTION 'stockFinish.partsWait'; END IF;",
       "replacement": "m.transaction_id))))) THEN NULL; END IF;",
       "test": {
