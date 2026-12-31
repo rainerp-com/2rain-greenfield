@@ -301,6 +301,11 @@
           "file": "test/postgres/record-tree-rows.test.ts",
           "name": "a report over the source keeps to it as well",
           "expected": "a report told time beside the tree"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a visit to an archived job still counts",
+          "expected": "a figure left out a row that the list shows"
         }
       ]
     },
