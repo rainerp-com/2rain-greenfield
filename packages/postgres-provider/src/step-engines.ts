@@ -421,6 +421,9 @@ export interface StepReading {
   /** What the run locks; null where it cannot be said beforehand, and then the
    * act runs for one thing at a time only. */
   readonly locks: readonly StepLock[] | null;
+  /** What somebody should read before the yes, beside the figures. It stands in the
+   * parts as well; whoever acts without a reader stops where there is any. */
+  readonly warnings?: readonly string[];
   /** What it books, where that is one amount: what a limit with an amount is
    * asked about. Absent: it books none, or nobody can say one. */
   readonly moves?: { readonly currency: string; readonly amount: string };

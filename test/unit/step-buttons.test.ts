@@ -891,6 +891,7 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
       'turnBack',
       'moveMoney',
       'writeOff',
+      'payWhole',
       'costsWait',
       'costsBack',
       'becomeEquipment',

@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/gathered-cost.js';
 import {
   costTold,
+  costWarnings,
   finishMoney,
   stockFinishSentence,
   type CostTold,
@@ -508,6 +509,7 @@ export function gatheredCostEngines(options: {
         const told = plan.told
           ? costTold(plan.told, plan)
           : [stockFinishSentence(plan.problem ?? '') ?? ''].filter(Boolean);
+        const warnings = plan.told ? costWarnings(plan.told, plan) : told;
         // What goods carry too much is named here too: nothing takes it back.
         if (!plan.rows.length)
           return refused(
@@ -580,6 +582,7 @@ export function gatheredCostEngines(options: {
               ],
             },
           ],
+          ...(warnings.length && { warnings }),
           agreed: input,
           // The record, then the books of its company: found under its own locks.
           locks: null,

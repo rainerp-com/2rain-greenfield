@@ -81,6 +81,7 @@ import {
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
 import { TAX_RETURNS_SOURCE, taxedDesign } from './tax-sources.js';
+import { payWholeOffers } from './settling-document.js';
 import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
 import { PROGRAM_SOURCES } from './program-source-ids.js';
@@ -197,6 +198,7 @@ export type StepEngineKind =
   | 'bookByRules'
   | 'undoMake'
   | 'writeOff'
+  | 'payWhole'
   | 'fileTaxReturn'
   | 'undoTaxReturn'
   | 'sayYes'
@@ -6455,6 +6457,58 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     workflowMayPrepare: true,
     nature: nature('review', { money: true }),
   },
+  // STANDING-YES-1: `settle` for one document, on its own page.
+  payWhole: engine('payWhole', ['record', 'figures'], {
+    notAStep: 'it pays: a person reads what is left and says yes to it',
+    onlyByYes: 'pays',
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Book its payment',
+      does: 'It makes one payment for all that is left to pay of this document, issues it into the books and uses it on the document. No bank is told, and nothing is sent: make the payment at your bank yourself.',
+      asks: [
+        {
+          id: 'day',
+          said: 'states',
+          label: 'On which day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'account',
+          said: 'states',
+          label: 'Cash account it leaves',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: payWholeOffers },
+      reads: [
+        'the document and what is left to pay of it',
+        'the cash accounts of the company',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You cannot book this payment. You need the rights to make, issue and use a payment here. Nothing was booked.',
+        refused: 'The books refused it. Nothing was booked.',
+        notOpen: 'Nothing is left to pay of this document.',
+        account:
+          'This company has more than one cash account. Choose the one that this payment leaves.',
+        day: 'Name a day up to today.',
+        changed:
+          'The document changed since you read this. Read it again. Nothing was booked.',
+      },
+      again: 'A second press finds nothing left to pay and does nothing.',
+      undo: 'Take the payment off the document and void it: then the document is open again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
   // AI-BASE-1: what the AI of a company asks first, or never does.
   addAiLimit: engine('addAiLimit', ['record', 'value'], {
     notAStep: BY_AN_OWNER,

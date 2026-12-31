@@ -9,6 +9,10 @@
  */
 import { approvalAmountChoices } from './approval-amount.js';
 import type { AskedKind } from './asked-fields.js';
+import { gatheredCostOperation } from './gathered-cost.js';
+import { JOURNAL_ENGINE } from './journal-engine.js';
+import { preparedOffers } from './prepared-acts.js';
+import { entryOfActId } from './step-catalog.js';
 import { recordReadQuery } from './record-read-query.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -37,10 +41,21 @@ export interface StandingAct {
   /** The type whose record the program names. */
   readonly typeId: string;
   readonly typeLabel: string;
-  readonly kind: 'move' | 'set' | 'make' | 'slip' | 'bill' | 'goods';
+  readonly kind:
+    | 'move'
+    | 'set'
+    | 'make'
+    | 'slip'
+    | 'bill'
+    | 'goods'
+    | 'issue'
+    | 'entry'
+    | 'pay';
+  /** The operation that it runs, where it is an act of an engine. */
+  readonly runs?: string;
   /** By what one act is counted beside its number: an amount that the owner picks
-   * (or none), the quantity of what it moves, what the lines it makes come to, or
-   * nothing at all. It follows from what the act is. */
+   * (or none), the quantity of what it moves, what the lines it makes or the paper
+   * it issues come to, or nothing at all. It follows from what the act is. */
   readonly counts: 'amount' | 'quantity' | 'total' | 'nothing';
   readonly permission: string;
   /** What the audit names it by: of a button, the making of what it makes. */
@@ -110,9 +125,96 @@ const stockOf = (operation: Row): 'goods' | 'slip' | null => {
     ? 'goods'
     : null;
 };
+/** How an act issues a paper, where the design says that it is this act that does. */
+const issuedBy = (design: unknown, operation: Row): Row | undefined =>
+  isRow(operation.effect) &&
+  target(operation.effect.capability) ===
+    'northstar.openitem:capability.open_item_issue'
+    ? rowsOf(design, 'openItems').find(
+        ({ issue }) =>
+          isRow(issue) && issue.operationId === operation.operationId,
+      )
+    : undefined;
+/** The operation by which an act of an engine writes into the books on its one type; the database has the same closed list (`standing_runs`). */
+function runsOf(design: unknown, actId: string): [Row, string] | null {
+  const [offer, ...more] = preparedOffers(design).get(actId) ?? [];
+  const kind = entryOfActId(actId)?.kind;
+  if (!offer || more.length) return null;
+  const typeId = offer.offer.entityId;
+  const found =
+    kind === 'turnBack'
+      ? rowsOf(design, 'operations').find(
+          ({ documentPosting: posting }) =>
+            isRow(posting) &&
+            posting.engine === JOURNAL_ENGINE &&
+            isRow(posting.header) &&
+            posting.header.entity === typeId,
+        )
+      : kind === 'costsWait' || kind === 'costsBack'
+        ? gatheredCostOperation(design, typeId, 'wait')
+        : kind === 'payWhole'
+          ? rowsOf(design, 'operations').find(
+              ({ operationId }) => operationId === offer.offer.operationIds[2],
+            )
+          : undefined;
+  return found ? [found, typeId] : null;
+}
+const yesOrNo = (design: unknown, typeId: string): StandingAct['keepsAway'] =>
+  rowsOf(design, 'fields').flatMap((one) =>
+    target(one.entity) === typeId &&
+    isRow(one.fieldType) &&
+    one.fieldType.kind === 'booleanFieldType'
+      ? [{ fieldId: String(one.fieldId), label: String(one.label) }]
+      : [],
+  );
+/** The same shape of the acts of engines. */
+function engineActs(design: unknown): readonly StandingAct[] {
+  return [...preparedOffers(design).keys()].flatMap((actId): StandingAct[] => {
+    const [operation, typeId] = runsOf(design, actId) ?? [];
+    const type = rowsOf(design, 'entities').find(
+      ({ entityId }) => entityId === typeId,
+    );
+    if (
+      !operation ||
+      !type ||
+      !recordReadQuery(design as never, String(typeId))
+    )
+      return [];
+    const runs = String(operation.operationId);
+    return [
+      {
+        actId,
+        label: entryOfActId(actId)!.button.label,
+        typeId: typeId!,
+        typeLabel: String(type.label ?? typeId),
+        kind: entryOfActId(actId)!.kind === 'payWhole' ? 'pay' : 'entry',
+        runs,
+        counts: 'total',
+        permission: target(operation.permission),
+        writes: runs,
+        reads: typesNamed(
+          design,
+          operation.documentPosting,
+          operation.gatheredCost,
+          entryOfActId(actId)!.kind === 'payWhole' &&
+            rowsOf(design, 'openItemApplications').find(
+              ({ applyOperationId }) => applyOperationId === runs,
+            ),
+        ).filter((one) => one !== typeId),
+        amounts: [],
+        keepsAway: yesOrNo(design, typeId!),
+        asks: [],
+      },
+    ];
+  });
+}
 /** The shape of every act that is of one of these kinds, for each type that has it.
  * Whether one may be signed for the database says, and nothing here does. */
-export function standingActs(design: unknown): readonly StandingAct[] {
+export const standingActs = (design: unknown): readonly StandingAct[] => [
+  ...designActs(design),
+  ...engineActs(design),
+];
+function designActs(design: unknown): readonly StandingAct[] {
   const entities = new Map(
     rowsOf(design, 'entities').map(({ entityId, label }) => [
       String(entityId),
@@ -157,7 +259,12 @@ export function standingActs(design: unknown): readonly StandingAct[] {
   return rowsOf(design, 'operations').flatMap((operation): StandingAct[] => {
     const actId = String(operation.operationId);
     const effect = isRow(operation.effect) ? operation.effect : {};
-    const found = moves.get(target(effect.transition));
+    const issued = issuedBy(design, operation);
+    const found = moves.get(
+      issued
+        ? String((issued.issue as Row).transitionId)
+        : target(effect.transition),
+    );
     const button = rowsOf(design, 'documentGenerations').find(
       (one) => one.operationId === actId,
     );
@@ -173,7 +280,9 @@ export function standingActs(design: unknown): readonly StandingAct[] {
             ? makes.kind === 'create'
               ? 'make'
               : 'bill'
-            : stockOf(operation);
+            : issued
+              ? 'issue'
+              : stockOf(operation);
     if (!kind) return [];
     const host =
       kind === 'slip'
@@ -199,6 +308,7 @@ export function standingActs(design: unknown): readonly StandingAct[] {
       ({ queryId }) => queryId === target(operation.readBack),
     );
     const typeId =
+      (issued && String(issued.entityId)) ||
       (isRow(host) && String(host.entity)) ||
       (kind === 'bill' && String(generationOf(design, actId).sourceEntityId)) ||
       target(effect.entity) ||
@@ -240,11 +350,15 @@ export function standingActs(design: unknown): readonly StandingAct[] {
         // A draft, a slip and a document of goods are worked out from more than
         // their own record: what their parts of the design name.
         reads:
-          kind === 'bill' || kind === 'slip' || kind === 'goods'
+          kind === 'bill' ||
+          kind === 'slip' ||
+          kind === 'goods' ||
+          kind === 'issue'
             ? typesNamed(
                 design,
                 makes,
                 billed,
+                issued,
                 operation.lineStock,
                 operation.documentPosting,
               ).filter((one) => entities.has(one) && one !== typeId)
@@ -254,27 +368,19 @@ export function standingActs(design: unknown): readonly StandingAct[] {
         counts:
           kind === 'goods'
             ? 'quantity'
-            : kind === 'bill'
+            : kind === 'bill' || kind === 'issue'
               ? 'total'
               : kind === 'slip'
                 ? 'nothing'
                 : 'amount',
         amounts:
-          kind === 'bill' || kind === 'slip' || kind === 'goods'
+          kind === 'bill' ||
+          kind === 'slip' ||
+          kind === 'goods' ||
+          kind === 'issue'
             ? []
             : amountsOf(made || typeId),
-        keepsAway: fields.flatMap((one) =>
-          target(one.entity) === typeId &&
-          isRow(one.fieldType) &&
-          one.fieldType.kind === 'booleanFieldType'
-            ? [
-                {
-                  fieldId: String(one.fieldId),
-                  label: labelOf(String(one.fieldId)),
-                },
-              ]
-            : [],
-        ),
+        keepsAway: yesOrNo(design, typeId),
         asks: asked.map((one) => {
           const id = target(one);
           const field = fields.find(({ fieldId }) => fieldId === id);

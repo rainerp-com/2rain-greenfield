@@ -154,11 +154,57 @@ export interface CostTold {
   }[];
 }
 const inHours = (seconds: number) => (seconds / 3600).toFixed(2);
+type OfPlan = {
+  readonly currency: string | null;
+  readonly scale: number | null;
+};
+const tooMuch = ({ lines }: CostTold, plan: OfPlan): string[] => [
+  ...lines
+    .filter(({ over }) => over !== '0')
+    .map(
+      ({ label, over }) =>
+        `Goods that are finished carry ${finishMoney(over, plan)} more of ${label} than it comes to now. That stays in them; to take it out, take them out of stock again and finish once more.`,
+    ),
+];
+const leftOut = ({ hours }: CostTold): string[] => [
+  ...(hours && hours.otherCurrency > 0
+    ? [
+        `${inHours(hours.otherCurrency)} hours have a cost rate in ${hours.currencies.join(', ')} and are left out.`,
+      ]
+    : []),
+  ...[
+    ...Map.groupBy(hours?.older ?? [], (one) =>
+      JSON.stringify([one.label, one.currency]),
+    ).values(),
+  ].map(
+    (days) =>
+      `“${days[0]!.label}” leaves out ${days.map(({ day, seconds }) => `${inHours(seconds)} hours of ${day}`).join(', ')}: an older amount in ${days[0]!.currency} counts for ${days.length === 1 ? 'that day' : 'those days'}.`,
+  ),
+  ...(hours && hours.otherCompany > 0
+    ? [
+        `${inHours(hours.otherCompany)} hours belong to another company and are left out.`,
+      ]
+    : []),
+  ...(hours?.unkept
+    ? [
+        'Hours were put in the books here before their rates were kept with them: they count at the rates of now, and a difference is booked.',
+      ]
+    : []),
+  ...(hours && hours.running > 0
+    ? [
+        `${hours.running === 1 ? 'One clock still runs' : `${String(hours.running)} clocks still run`} on this record; what they count comes later.`,
+      ]
+    : []),
+];
+/** Of all that is told those by which a person might decide otherwise: goods carry too
+ * much, or something of these very hours is not in the figure. What the company itself
+ * keeps out, and what is dated later, is told and holds nobody up. */
+export const costWarnings = (told: CostTold, plan: OfPlan): string[] => [
+  ...tooMuch(told, plan),
+  ...leftOut(told),
+];
 /** Everything that is in the figure of a line, and all that is left out. */
-export function costTold(
-  told: CostTold,
-  plan: { readonly currency: string | null; readonly scale: number | null },
-): string[] {
+export function costTold(told: CostTold, plan: OfPlan): string[] {
   const { lines, off, hours, later } = told;
   const money = (minor: string) => finishMoney(minor, plan);
   return [
@@ -168,41 +214,9 @@ export function costTold(
         ({ label, kind, came }) =>
           `${label}: ${money(came)}${kind === 'hours' && hours ? ` for ${inHours(hours.seconds)} hours` : ''} in all.`,
       ),
-    ...lines
-      .filter(({ over }) => over !== '0')
-      .map(
-        ({ label, over }) =>
-          `Goods that are finished carry ${money(over)} more of ${label} than it comes to now. That stays in them; to take it out, take them out of stock again and finish once more.`,
-      ),
+    ...tooMuch(told, plan),
     ...off.map(({ label }) => `No ${label.toLowerCase()} is in this figure.`),
-    ...(hours && hours.otherCurrency > 0
-      ? [
-          `${inHours(hours.otherCurrency)} hours have a cost rate in ${hours.currencies.join(', ')} and are left out.`,
-        ]
-      : []),
-    ...[
-      ...Map.groupBy(hours?.older ?? [], (one) =>
-        JSON.stringify([one.label, one.currency]),
-      ).values(),
-    ].map(
-      (days) =>
-        `“${days[0]!.label}” leaves out ${days.map(({ day, seconds }) => `${inHours(seconds)} hours of ${day}`).join(', ')}: an older amount in ${days[0]!.currency} counts for ${days.length === 1 ? 'that day' : 'those days'}.`,
-    ),
-    ...(hours && hours.otherCompany > 0
-      ? [
-          `${inHours(hours.otherCompany)} hours belong to another company and are left out.`,
-        ]
-      : []),
-    ...(hours?.unkept
-      ? [
-          'Hours were put in the books here before their rates were kept with them: they count at the rates of now, and a difference is booked.',
-        ]
-      : []),
-    ...(hours && hours.running > 0
-      ? [
-          `${hours.running === 1 ? 'One clock still runs' : `${String(hours.running)} clocks still run`} on this record; what they count comes later.`,
-        ]
-      : []),
+    ...leftOut(told),
     ...later.map(
       ({ day, currency, scale, amount }) =>
         `${finishMoney(amount, { currency, scale })} of ${day} is not in this figure.`,

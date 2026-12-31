@@ -278,7 +278,7 @@ export async function standingOver(
             // reads and signs is never this.
             words: { program: 'Reminders', act: 'Add a note', type: 'Memo' },
           }),
-          lineOfAct(view, act.actId),
+          lineOfAct(view, act),
         ],
         who,
       )
@@ -362,7 +362,7 @@ export async function standingOver(
     ask,
     status,
     line: async (actId: string) =>
-      lineOfAct(await desk.gateway.loadView(owner.context), actId),
+      lineOfAct(await desk.gateway.loadView(owner.context), { actId }),
     /** How often it was done: once, or never. */
     done: async (proposalId: string) =>
       (

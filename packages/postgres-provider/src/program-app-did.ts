@@ -182,6 +182,7 @@ export const actedByButton = (
         readonly effect: { readonly kind: string };
         readonly documentPosting?: unknown;
         readonly lineStock?: unknown;
+        readonly openItem?: { readonly bindingVersion: string };
       }
     | undefined;
   const kind = operation?.effect.kind;
@@ -195,6 +196,9 @@ export const actedByButton = (
   if (operation!.lineStock)
     return (on) =>
       `It made a slip for ${on}. Nothing has left the stock by that. Throw the slip away on its own page; ${on} stays as it is.`;
+  if (operation!.openItem)
+    return (on) =>
+      `It issued ${on}: it stands in the books and is owed. Undo does not take that back. On its own page somebody voids it or gives a credit for it.`;
   const { documentGenerations = [] } = view.projections.surface.payload as {
     readonly documentGenerations?: readonly {
       readonly operationId: string;

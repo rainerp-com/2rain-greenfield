@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { preparedOffers } from '../../packages/canonical-model/src/prepared-acts.js';
 import { standingActs } from '../../packages/canonical-model/src/standing-acts.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
@@ -18,6 +19,15 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import {
+  BILL_TYPE,
+  booksAuthored,
+  freightTypes,
+  supplierTypes,
+} from '../helpers/monthly-books-designs.js';
+import { madeCostDesign } from '../helpers/made-cost-designs.js';
+import { openItemAuthored } from '../helpers/open-item-fixture.js';
+import { booksDesign } from '../helpers/standing-yes-books-world.js';
 import { FINISHED, UNDONE } from '../helpers/finish-designs.js';
 import { ownEquipmentDesign } from '../helpers/own-equipment-world.js';
 import {
@@ -819,6 +829,119 @@ test(
                 String(await judged(closed, LINES)),
                 /does more than put the lines of one record on one draft/u,
               );
+          },
+        );
+
+        await t.test(
+          'a paper is issued only where it is a plain bill, and an act of an engine only where its engine was read',
+          async () => {
+            const papers = booksDesign().authored as Row;
+            const [NOTE, RECEIPT, CREDIT] = [
+              'fee_note',
+              'receipt',
+              'credit_note',
+            ].map((name) => `northstar.app:entity.custom_${name}`) as [
+              string,
+              string,
+              string,
+            ];
+            const issue = (type: string) =>
+              `${type.replace(':entity.', ':operation.')}_action_issue`;
+            assert.equal(await never(papers, issue(NOTE), NOTE), null);
+            for (const [type, why] of [
+              [RECEIPT, 'money that came in'],
+              [CREDIT, 'a credit'],
+            ] as const)
+              assert.equal(
+                await never(papers, issue(type), type),
+                'it is no plain bill',
+                why,
+              );
+            // A supplier's bill is owed by the company, and a payment to him takes that off.
+            const bought = openItemAuthored({ payable: true, posting: true })
+              .authored as Row;
+            assert.equal(await never(bought, issue(NOTE), NOTE), null);
+            assert.equal(
+              await never(bought, issue(RECEIPT), RECEIPT),
+              'it is no plain bill',
+            );
+            const but = (more: Row) => ({
+              ...papers,
+              openItems: (papers.openItems as Row[]).map((one) =>
+                one.entityId === NOTE ? { ...one, ...more } : one,
+              ),
+            });
+            for (const more of [
+              { heldAs: 'partOfPrice' },
+              { returned: {} },
+              { credits: {} },
+              { somethingNew: true },
+            ])
+              assert.equal(
+                await never(but(more), issue(NOTE), NOTE),
+                'it is no plain bill',
+                J(more),
+              );
+            // A rule that does something at the issue closes it, by either name.
+            assert.notEqual(
+              await never(
+                withPart(papers, 'somethingElse', { at: issue(NOTE) }),
+                issue(NOTE),
+                NOTE,
+              ),
+              null,
+            );
+
+            const JOURNAL = 'northstar.app:entity.bookkeeping_draft';
+            const POST = 'northstar.app:operation.bookkeeping_draft_post';
+            const TURN = 'northstar.steps:act.turn_back';
+            assert.equal(await never(papers, TURN, JOURNAL), null);
+            assert.equal(
+              await never(papers, POST, JOURNAL),
+              'an act of this kind is always a person’s',
+            );
+            // Twice the same button is no answer to which: such a design signs none.
+            for (const design of [
+              madeCostDesign(),
+              booksAuthored([supplierTypes()]),
+              booksAuthored([supplierTypes(), freightTypes()]),
+            ] as Row[]) {
+              const shapes = new Map(
+                standingActs(design).map((shape) => [shape.actId, shape]),
+              );
+              for (const [actId, offers] of preparedOffers(design)) {
+                const shape = shapes.get(actId);
+                const [type, called] = [
+                  await one<string | null>(
+                    '(SELECT on_type FROM north_star_internal.standing_act_of($1::jsonb,$2))',
+                    [J(design), actId],
+                  ),
+                  await one<string | null>(
+                    'north_star_internal.standing_act_called($1::jsonb,$2)',
+                    [J(design), actId],
+                  ),
+                ];
+                // The database and the form have the same closed list, by the same names.
+                assert.deepEqual(
+                  [type, called],
+                  shape
+                    ? [shape.typeId, offers[0]!.entry.button.label]
+                    : [null, null],
+                  actId,
+                );
+                if (shape)
+                  assert.equal(await never(design, actId, shape.typeId), null);
+              }
+            }
+            const pays = booksAuthored([supplierTypes()]) as Row;
+            assert.equal(
+              await never(
+                pays,
+                'northstar.app:operation.custom_office_allocation_create',
+                BILL_TYPE,
+              ),
+              'the act is not there any more',
+            );
           },
         );
 

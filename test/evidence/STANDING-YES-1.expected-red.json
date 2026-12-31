@@ -435,6 +435,74 @@
           "expected": "atOnce"
         }
       ]
+    },
+    {
+      "name": "sy1-an-issue-names-its-use",
+      "claim": "Kernel 9.4 for papers: at the commit the grant of an issue names the very use that this transaction took. Without it a grant of one proposal issues another one.",
+      "file": "db/migrations/0501_standing_yes_books.sql",
+      "original": "      $x$AND EXISTS (SELECT FROM north_star_internal.invocation_answers(i) w WHERE (w.person,w.ask) IS NOT DISTINCT FROM (NEW.human_id,NEW.standing_ask))$x$),\n    -- What a tax",
+      "replacement": "      $x$AND EXISTS (SELECT FROM north_star_internal.invocation_answers(i) w WHERE w.person=NEW.human_id)$x$),\n    -- What a tax",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "a bill is issued by itself up to what was signed, and a person has the rest",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-one-post-carries-two-acts",
+      "claim": "The Post of a journal also turns one back. Without the look at what was confirmed, a yes to turning back posts journals.",
+      "file": "db/migrations/0501_standing_yes_books.sql",
+      "original": "ELSE g.input#>>'{arguments,act}'='back' END) THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
+      "replacement": "ELSE g.input#>>'{arguments,act}'='back' END) AND false THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "a journal is turned back by itself, by the operation that also posts one, and by nothing else",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-paper-of-another-day",
+      "claim": "A paper is dated on a day that was signed. Without it a program issues into any month that is open.",
+      "file": "db/migrations/0501_standing_yes_books.sql",
+      "original": "IF paper ? 'documentDateFieldId' AND coalesce(",
+      "replacement": "IF false AND coalesce(",
+      "test": {
+        "files": ["test/postgres/standing-yes-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-books.test.ts",
+          "name": "its tax is worked out for the program as for its owner, also where nothing is booked",
+          "expected": "\"state\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-payment-is-for-this-document",
+      "claim": "What was paid is the document that the program named. Without it a page server that somebody took over pays any bill under a yes for another one.",
+      "file": "db/migrations/0501_standing_yes_books.sql",
+      "original": "IS DISTINCT FROM p.record_id THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "replacement": "IS NULL AND false THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-pays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-pays.test.ts",
+          "name": "a supplier’s bill is booked as paid by itself, whole and once, up to what was signed",
+          "expected": "It would also change another record."
+        }
+      ]
     }
   ]
 }

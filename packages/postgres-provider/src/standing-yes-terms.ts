@@ -48,12 +48,15 @@ export interface StandingYesTerms {
 
 export function standingYesRights(
   view: RequestRuntimeView,
-  act: Pick<StandingAct, 'actId' | 'kind' | 'reads' | 'typeId' | 'writes'>,
+  act: Pick<
+    StandingAct,
+    'actId' | 'kind' | 'reads' | 'runs' | 'typeId' | 'writes'
+  >,
   { resources }: SignableActs,
 ): readonly StandingAuthorityEntry[] {
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find(({ operationId }) => operationId === act.actId);
+  ).find(({ operationId }) => operationId === (act.runs ?? act.actId));
   if (!operation) throw new Error('standing.unavailable');
   const reads = [act.typeId, ...act.reads].flatMap((entityId) => {
     const query = pinnedRecordReadQuery(view, entityId);
@@ -72,7 +75,9 @@ export function standingYesRights(
   // A draft, a slip and goods are worked out from more of these types than their
   // record: the hours on it, for one. Every read that they have belongs to it.
   const types = new Set([act.typeId, ...act.reads]);
-  const more = ['bill', 'goods', 'slip'].includes(act.kind)
+  const more = ['bill', 'entry', 'goods', 'issue', 'pay', 'slip'].includes(
+    act.kind,
+  )
     ? (
         view.projections.query.payload as unknown as {
           readonly queries: readonly {
@@ -101,7 +106,7 @@ export function standingYesRights(
     })),
     ...reads,
     ...more,
-    ...[operation.operationId, act.writes].map((one) => ({
+    ...[act.actId, act.writes].map((one) => ({
       operation: one,
       // The right to press the button, and no other one.
       permission: operation.permissionId,
@@ -114,10 +119,13 @@ export function standingYesRights(
 }
 
 /** The line of the catalogue that is signed with it. */
-export const lineOfAct = (view: RequestRuntimeView, actId: string): string => {
+export const lineOfAct = (
+  view: RequestRuntimeView,
+  { actId, runs = actId }: Pick<StandingAct, 'actId' | 'runs'>,
+): string => {
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find(({ operationId }) => operationId === actId);
+  ).find(({ operationId }) => operationId === runs);
   if (!operation) throw new Error('standing.unavailable');
   return standingActLine(operation.effect);
 };

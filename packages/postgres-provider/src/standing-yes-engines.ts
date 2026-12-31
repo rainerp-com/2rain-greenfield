@@ -47,6 +47,12 @@ import type {
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const SIGN =
   'Then open Decisions, choose “Let a program do something by itself” and sign it with your passkey. Until then a person is asked, every time.';
+/** What writes into the books: it has a day of its own. */
+const BOOKED: ReadonlySet<StandingAct['kind']> = new Set([
+  'entry',
+  'issue',
+  'pay',
+]);
 const CURRENCIES = ['CAD', 'USD', 'EUR'] as const;
 
 interface Yes {
@@ -252,9 +258,7 @@ export function standingYesEngines({
     // Of every act that one of them prepares the database is asked, whatever this
     // form could draw: what stays a person's is told, never left out.
     const shapes = new Map(design.acts.map((one) => [one.actId, one] as const));
-    const asked = [...new Set(askers.flatMap(({ acts }) => acts))].filter(
-      (actId) => !isEngineAct(actId),
-    );
+    const asked = [...new Set(askers.flatMap(({ acts }) => acts))];
     const judged = new Map(
       asked.length
         ? (await judge(view, company, asked, false)).map(
@@ -281,14 +285,16 @@ export function standingYesEngines({
           entry?.button.label ??
           (offer?.called ? `${offer.called}, on ${offer.on_type ?? ''}` : actId)
         }`;
-        const why = isEngineAct(actId)
-          ? (entry?.neverAlone ??
-            'an act of the books, of stock or of sending is a person’s')
-          : (offer?.never ??
-            // Allowed by the design, and still no form can be drawn for it.
-            (offer && act
-              ? null
-              : 'no page shows its record, so nobody could look at what was done'));
+        // Of an engine the database knows those that it has let in, and no other.
+        const why =
+          isEngineAct(actId) && !offer?.called
+            ? (entry?.neverAlone ??
+              'an act of the books, of stock or of sending is a person’s')
+            : (offer?.never ??
+              // Allowed by the design, and still no form can be drawn for it.
+              (offer && act
+                ? null
+                : 'no page shows its record, so nobody could look at what was done'));
         if (why === null)
           all.push({
             id: `${asker} ${actId}`,
@@ -360,6 +366,7 @@ export function standingYesEngines({
     if (said('amount') && !amount)
       return wrong('amount', 'Choose an amount from the list.');
     const goods = act.counts === 'quantity';
+    const dated = BOOKED.has(act.kind);
     const measure = goods
       ? 'quantity'
       : act.counts === 'total'
@@ -421,10 +428,10 @@ export function standingYesEngines({
     const daysBack = said('daysBack') || '0';
     if (!/^\d{1,3}$/u.test(daysBack) || Number(daysBack) > 366)
       return wrong('daysBack', 'Days back are a whole number up to 366.');
-    if (Number(daysBack) && !goods)
+    if (Number(daysBack) && !goods && !dated)
       return wrong(
         'daysBack',
-        'Only what moves goods has a day of its own. Leave this empty.',
+        'Only what moves goods or writes into the books has a day of its own. Leave this empty.',
       );
     const fields = said('fields').split(',').filter(Boolean);
     const known = mayFill.filter(({ id }) => fields.includes(id));
@@ -625,7 +632,7 @@ export function standingYesEngines({
               ['Up to', upTo],
               [
                 'It may be dated',
-                terms.measure !== 'quantity'
+                terms.measure !== 'quantity' && !BOOKED.has(act.kind)
                   ? undefined
                   : terms.days_back
                     ? `Today, or up to ${String(terms.days_back)} days back`
@@ -656,7 +663,7 @@ export function standingYesEngines({
                     'Every piece of stock it moves is counted, in or out. What the goods cost is booked with them as today, and only the quantity is counted.',
                   ]
                 : []),
-              ...(terms.measure === 'total'
+              ...(act.kind === 'bill'
                 ? [
                     'What the lines come to that it makes is counted. It is a draft: a person issues it.',
                   ]
@@ -685,7 +692,7 @@ export function standingYesEngines({
                 act.typeId,
                 JSON.stringify(standingYesRights(view, act, design)),
                 JSON.stringify(terms),
-                lineOfAct(view, act.actId),
+                lineOfAct(view, act),
               ],
               ['It is written down.', SIGN],
             ),

@@ -128,6 +128,7 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import { whoAnswers } from './who-answers.js';
 import {
   readableRecordTypes,
   sayFor,
@@ -1415,18 +1416,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       request.confirmationGrant ?? null,
     );
     const actor = await this.context.actorIssuer.issue(request.context);
-    const human =
-      actor.actor.approvingHumanId ??
-      (actor.actor.executionPrincipal.kind === 'HUMAN'
-        ? actor.actor.executionPrincipal.principalId
-        : null);
-    if (!this.context.approvalPool || !grant || !human)
+    const answers = whoAnswers(request.context, actor);
+    if (!this.context.approvalPool || !grant || !answers)
       return refused('openItem.approvalRequired');
+    const { ask, human } = answers;
     // CREDIT-PART-1: an approval given for several steps at once is bound to
     // the one transaction they run in (0105), so no step is ever used alone.
     const attempt = recordWriterAttempt(this.context.pool, request.context);
+    // A use of a standing yes is taken in the transaction that posts, or not at all.
+    if (ask && !attempt) return refused('openItem.approvalRequired');
     await this.context.approvalPool.query(
-      `SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''})`,
+      `SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''}${ask ? ',$15' : ''})`,
       [
         grant,
         this.capabilityId,
@@ -1441,6 +1441,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         JSON.stringify(request.input),
         request.channel,
         ...(attempt ? [attempt.mode, attempt.attemptId] : []),
+        ...(ask ? [ask] : []),
       ],
     );
     const binding = prepared.binding;
