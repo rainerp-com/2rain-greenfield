@@ -560,10 +560,27 @@ test('a limit beside a check or a program of the company is “not known”; bes
     assert.ok(found.every(({ answer }) => answer === 'notKnown'));
     assert.match(says(design, input, act), /has a say in “Amount”/u);
   };
-  // W3E and W4 of the reader.
-  open(below('wick_jobs_lines', 'amount', wickJobs(true)), BILL, SOLD);
+  // W3E and W4 of the reader: the check asks for the opposite of what the act
+  // takes, and that is a fault by the names of both (CHECK-JOIN-1).
+  const never = (design: Row, act: string, input: CheckInput) => {
+    const found = told(design, input, act).filter(
+      ({ answer }) => answer === 'doesNotHold',
+    );
+    assert.ok(found.length > 0, act);
+    for (const { question, story } of found) {
+      assert.equal(question, 'what');
+      assert.match(story, /Two checks can never both pass: .*Amount/u);
+    }
+  };
+  never(below('wick_jobs_lines', 'amount', wickJobs(true)), BILL, SOLD);
   const paid = below('oil_paid', 'amount', oilPapers());
-  open(paid, ISSUED, ALL);
+  never(paid, ISSUED, ALL);
+  // One that asks for the same as the act leaves nothing to say.
+  const same = papersDesign([
+    ...oilPapers(),
+    signOf('oil_paid', 'amount', 'greaterThanOrEqual'),
+  ]);
+  assert.deepEqual(told(same, ALL, ISSUED), []);
   assert.deepEqual(told(paid, ALL), []);
   open(
     below('oil_uses', 'amount', oilPapers()),

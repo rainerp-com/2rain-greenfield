@@ -260,6 +260,10 @@ export type Want =
       /** They stay as they are there: whoever changes one is refused, and may
        * well change the others. */
       readonly stays?: true;
+      /** What it takes, as a condition on the record it is asked of: it is held
+       * against the checks at the save of that record, and where the two leave
+       * nothing it is a fault. */
+      readonly passes?: unknown;
     }
   /** Met already where the act itself is stated, and why. */
   | { readonly kind: 'met'; readonly because: Because }

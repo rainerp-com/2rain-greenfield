@@ -1418,7 +1418,10 @@ export class Walk {
         const by = want.stays
           ? undefined
           : want.values.find((id) => this.whole.keeps.get(id)?.only);
-        return by === undefined ? met('limit') : this.#worked(by);
+        if (by !== undefined) return this.#worked(by);
+        return want.passes === undefined
+          ? met('limit')
+          : this.#passesToo(act, need, want.passes);
       }
       case 'refused': {
         const always =
@@ -1456,6 +1459,49 @@ export class Walk {
         if (want.kind !== 'answer') return met('act');
         return this.#given(act, want.value, want.values);
     }
+  }
+  /** What an engine takes, and what a save of that record lets in: whether any
+   * value is left that passes both. */
+  #passesToo(act: Act, need: Need, passes: unknown): Said {
+    const { where } = need;
+    const link =
+      where.at === 'own' ? undefined : this.#relations.get(where.relationId);
+    const entityId =
+      where.at === 'own'
+        ? act.entityId
+        : target(where.at === 'here' ? link?.sourceEntity : link?.targetEntity);
+    const maker = this.#makerOf(entityId);
+    const engine: Rule = {
+      ...need,
+      want: { kind: 'holds', predicate: passes, strict: true },
+    };
+    const own = new Set(reads(engine).map(operandKeyOf));
+    const rules = [
+      ...(maker ? this.conditionsOf(maker) : []),
+      ...this.atSave(entityId),
+    ];
+    // Without the form nobody can say what is let in; nor where a check looks at
+    // another record.
+    if (
+      !maker ||
+      rules.some(
+        (rule) =>
+          reads(rule).some((one) => own.has(operandKeyOf(one))) &&
+          reads(rule).some(({ kind }) => kind === 'path'),
+      )
+    )
+      return notKnown('What the save of that record lets in is not followed.');
+    const said = decided(this.ask(maker, null, [...rules, engine]));
+    if (said.can !== 'no') return said.can === 'yes' ? met('limit') : said;
+    const other = rules.find(
+      (rule) => this.ask(maker, null, [rule, engine]).can === 'never',
+    );
+    return no(
+      'what',
+      other
+        ? `Two checks can never both pass: ${need.says}; ${other.says}.`
+        : 'No value is left there that passes it.',
+    );
   }
   /** Whether the yes can be given: with some of the steps that can be asked
    * together, or (`everyWay`) with whichever are. */
