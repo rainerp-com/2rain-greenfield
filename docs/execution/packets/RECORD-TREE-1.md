@@ -2,7 +2,7 @@
 
 Status: DESIGN, third text (reads: REVISE at 8dad659b78, five musts, and at eb6a9cc0f8, three; all are cured below)
 CI tier: pending
-Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: rights, company separation, locks. Slice 1 is built, closed; the rest is design.
+Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: rights, company separation, locks. Slices 1 and 2 are built, closed; the rest is design, slices 4 and 6 by RECORD-TREE-4 and RECORD-TREE-6.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The link, "May be changed later", the condition, the list over a source, the figure and the part of a page, each widened; one new kind of change says which links make the tree. Yes: on every type a company may change in Customize, its own and the built-in ones. No type is named in the code. The proof uses types made up in the test.
 
@@ -56,10 +56,20 @@ After each slice that touches rights (2, 5, 6) the read is asked for that slice.
 - **Not yet:** moving from one kind of place to another takes two changes (empty one, fill the other); the draft page warns of nothing beforehand, the switch says it; the refusal of the switch names no record, so the owner has to look: slice 2 gives the list that shows them.
 - `apa-written-value` of APPROVED-AMOUNT-1 follows its text, which has more lines after it; its claim is unchanged. Five older purposes of the drafter are shorter, to make room.
 
-## Slice 1, gates (Node 22.22.2, PostgreSQL 16; batch 296 at 79638c8f4d is in)
-- PostgreSQL, 0 failed: `record-tree`, `record-tree-moves`; neighbours `partner-codes`, `link-later`, `link-later-follows`, `structure`, `derived-chains-customize` (the switch).
-- Eight controls red for the reason they name, and restored: the seven of `RECORD-TREE-1.expected-red.json` and `apa-written-value`. Without the guard on a link that starts by itself a loop really was stored.
-- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database, 14 unit and 9 architecture files: green. Red here alone: `repository-hygiene` part 10, which wants a real `docker ps`.
+- **After its read** (REVISE at b790f19c46, one must): the five seconds are one end for all trees together, proven with two trees of 3 s each: the switch is refused in words, the old release stays, a save goes through. Its shoulds are done too: records all companies share are tested (a loop, the switch, a move while a company puts something under one), `record-table-writes` asks of each writer whether it asks the tree, and a release that is only tried is not asked.
+- **Found by measuring, before the read came:** in a table PostgreSQL has no numbers of yet, the walk down took 35 s for 20,000 records, also in the guard, and `record_tree_fault` did not end in 100 s for 200,000. The walk goes level by level now (0.2 s), the function joins all levels at once with nested loops off, as 0446 (about 1 s).
+
+## Slice 2 as built
+- **A list request takes `treeScope`:** a tree, a record, the list of that record's type, and, if wanted, a link of the rows. The rows that stand under the record, or whose link names it or one under it; before the count, the page and the file. `list-behavior`, `semantic-query-gateway.ts`, `treeScopePlan`, `walkBelow`. No migration, right, page or design key.
+- **Rights:** it takes the full right to the list of the type at the top. A record there that this person may not open answers as one that is not there. A row that names a hidden record does not tell where that one stands: it is left out. A record of a company is met by its ID and its company.
+- **More than 20,000 under one** is refused in words; 20,000 take 0.2 to 0.5 s in the sandbox.
+- **Beside "own records only"** a tree may stand now (one path in `role-reads.ts`).
+- **Not yet:** nothing on a page leads there; the tree on a page (slice 3) does. The rows of an engine and source reports: next. The assistant's words for it: slice 7.
+
+## Gates (Node 22.22.2, PostgreSQL 16; batch 296 at 79638c8f4d is in)
+- PostgreSQL, 0 failed: `record-tree`, `-moves`, `-lists`; neighbours `partner-codes`, `link-later`, `link-later-follows`, `structure`, `derived-chains-customize`, `role-reads`, `role-reads-approvals`.
+- Controls red for the reason they name, and restored: the ten of `RECORD-TREE-1.expected-red.json` and `apa-written-value`.
+- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database, 14 unit and 10 architecture files: green. Red here alone: `repository-hygiene` part 10, which wants a real `docker ps`.
 - `record_tree_fault` was also tried by hand: the same IDs in two companies, a loop among shared records, level 20 and 21, another tenant.
 - NOT VERIFIED: the pair list (`part-pairs`), the whole suites, preflight as one run, a live model.
 

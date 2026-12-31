@@ -18690,7 +18690,12 @@ async function executeMutationOnClient(
         else
           await updateRecord(
             client,
-            { view: request.view, storage },
+            {
+              view: request.view,
+              storage,
+              // The made-up records of a check name one of each.
+              ...(!linksJudged(mode) && { verifying: true as const }),
+            },
             entity,
             input,
           );
@@ -20082,7 +20087,8 @@ async function moveLine(
 
 async function updateRecord(
   client: PoolClient,
-  scope: AmountScope,
+  /** `verifying`: a new release is tried on made-up records. */
+  scope: AmountScope & { readonly verifying?: true },
   entity: StorageEntity,
   input: MutationInput,
   parent?: {
@@ -20148,7 +20154,7 @@ async function updateRecord(
   await requireOwnCode(client, scope, entity, input.recordId);
   // RECORD-TREE-1: a link that starts by itself moves a record as a chosen one.
   const started = Object.keys(input.startedLinks ?? {});
-  if (started.length)
+  if (started.length && !scope.verifying)
     await requireTreePlace(client, scope, entity, input, {
       written: started,
     });

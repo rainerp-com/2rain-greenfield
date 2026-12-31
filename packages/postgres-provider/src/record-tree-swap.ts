@@ -26,7 +26,8 @@ const FAULTS = {
 } as const;
 
 /** Every save of the company waits behind the switch while the check runs, so it
- * has a limit of its own; 200,000 records take under a second. */
+ * has a limit of its own, for all trees together; 200,000 records take about a
+ * second. */
 const CHECK_LIMIT_MILLISECONDS = 5_000;
 const TOO_LONG = (tree: string) =>
   `The records that are there already could not be checked for the tree “${tree}” in ${String(CHECK_LIMIT_MILLISECONDS / 1_000)} seconds, so it was not switched on. Nothing was changed. Switch again when fewer people are at work.`;
@@ -46,6 +47,7 @@ export async function assertStoredTreesFit(
   liveReleaseId: string,
   targetReleaseId: string,
 ): Promise<void> {
+  const ends = performance.now() + CHECK_LIMIT_MILLISECONDS;
   const { rows } = await client.query<Row>(
     `SELECT release.release_id, release.content_hash, revision.desired_state
        FROM platform.tenant_releases AS release
@@ -90,8 +92,11 @@ export async function assertStoredTreesFit(
   );
   const limit = (to: string) =>
     client.query("SELECT set_config('statement_timeout', $1, true)", [to]);
-  await limit(String(CHECK_LIMIT_MILLISECONDS));
   for (const tree of changed) {
+    // One end for all trees together: a limit of a statement starts anew.
+    const left = Math.ceil(ends - performance.now());
+    if (left <= 0) throw new RecordTreeStoredRefusal(TOO_LONG(tree.label));
+    await limit(String(left));
     const fault = await client
       .query<{ fault: keyof typeof FAULTS | null }>(
         'SELECT north_star_internal.record_tree_fault($1::jsonb, $2) AS fault',

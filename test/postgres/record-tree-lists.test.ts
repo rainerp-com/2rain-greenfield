@@ -5,6 +5,7 @@
  * Ben has a role that sees only its own jobs.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { RECORD_TREE_READ_LIMIT } from '../../packages/postgres-provider/src/record-tree-walk.js';
@@ -21,12 +22,28 @@ import {
 
 const N = 'northstar.app:';
 const TREE = `${N}record_tree.custom_belongs_to`;
+const SITE = 'custom_site';
 const PART_OF = relation(`${JOB}_part_of`);
 
 test('a list keeps to what stands under a record', async (t) => {
   const w = await roleReadsWorld(
     'record-tree-lists',
     ownJobs,
+    {
+      kind: 'addRecordType',
+      label: 'Site',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    ...[
+      [SITE, 'Inside'],
+      [MACHINE, 'On site'],
+    ].map(([of, label]) => ({
+      kind: 'addLink',
+      entity: entity(of!),
+      target: entity(SITE),
+      label,
+    })),
     {
       kind: 'addLink',
       entity: entity(JOB),
@@ -37,11 +54,29 @@ test('a list keeps to what stands under a record', async (t) => {
       kind: 'declareRecordTree',
       stands: 'yes',
       name: 'Belongs to',
-      links: [relation(`${JOB}_machine`), PART_OF],
+      links: [
+        relation(`${JOB}_machine`),
+        PART_OF,
+        relation(`${MACHINE}_on_site`),
+        relation(`${SITE}_inside`),
+      ],
     },
   );
   try {
-    const loader = await w.made(MACHINE, { name: 'Loader' });
+    /** A site every company shares. */
+    const site = async (name: string, inside?: string) => {
+      const recordId = randomUUID();
+      const result = await w.invokeAs(w.ana, `${SITE}_create`, {
+        recordId,
+        values: { [`${N}field.${SITE}_name`]: name },
+        relations: inside ? { [relation(`${SITE}_inside`)]: inside } : {},
+      });
+      assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+      return recordId;
+    };
+    const north = await site('North');
+    const pier = await site('Pier', north);
+    const loader = await w.made(MACHINE, { name: 'Loader' }, { on_site: pier });
     const pump = await w.made(MACHINE, { name: 'Pump' });
     const job = async (
       name: string,
@@ -151,7 +186,7 @@ test('a list keeps to what stands under a record', async (t) => {
       const crane = await w.made(
         MACHINE,
         { name: 'Crane' },
-        {},
+        { on_site: pier },
         w.ana,
         w.companyB,
       );
@@ -165,6 +200,12 @@ test('a list keeps to what stands under a record', async (t) => {
       assert.deepEqual(await jobs(w.ana, MACHINE, crane), []);
       const there = await w.list(w.ana, JOB, under(MACHINE, crane), w.companyB);
       assert.deepEqual(names(there, JOB), ['Abroad']);
+      // Both have a machine on one site: each list tells its own company's.
+      assert.deepEqual(await jobs(w.ana, SITE, north), ['Low', 'Mid', 'Top']);
+      assert.deepEqual(
+        names(await w.list(w.ana, JOB, under(SITE, north), w.companyB), JOB),
+        ['Abroad'],
+      );
     });
 
     await t.test('only a tree and a link of the design', async () => {

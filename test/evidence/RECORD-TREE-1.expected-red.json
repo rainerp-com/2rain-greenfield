@@ -159,6 +159,23 @@
           "expected": "the place of a hidden record was told"
         }
       ]
+    },
+    {
+      "name": "record-tree-check-without-end",
+      "claim": "Contract 8: the check in the switch has one limit for all trees together, and one that is not finished refuses the switch.",
+      "file": "packages/postgres-provider/src/record-tree-swap.ts",
+      "original": "    const left = Math.ceil(ends - performance.now());",
+      "replacement": "    const left = CHECK_LIMIT_MILLISECONDS + 0 * ends;",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "records from before the tree must fit it",
+          "expected": "could not be checked for the tree"
+        }
+      ]
     }
   ]
 }

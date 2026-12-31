@@ -15,7 +15,14 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { entity, link, WHERE_IT_IS } from '../helpers/record-tree-types.js';
+import {
+  BAY_LINKS,
+  bayTypes,
+  entity,
+  link,
+  LINKS,
+  WHERE_IT_IS,
+} from '../helpers/record-tree-types.js';
 import {
   refusalOf,
   shoreWorld,
@@ -33,7 +40,7 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
   await withEphemeralPostgres(
     'record-tree',
     async ({ connection, pool }) => {
-      const w = await shoreWorld(connection, pool, 'record-tree');
+      const w = await shoreWorld(connection, pool, 'record-tree', bayTypes());
       try {
         await t.test('records from before the tree must fit it', async () => {
           // What is there before the tree: the switch looks at it below.
@@ -41,7 +48,17 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
           const b = await w.add('nook', 'Old B', { in_nook: a });
           await w.move('nook', a, 'in_nook', b);
 
-          const loop = await w.approved(WHERE_IT_IS);
+          const loop = await w.approved({
+            kind: 'changeSet',
+            patches: [
+              { ...WHERE_IT_IS, links: [...LINKS, ...BAY_LINKS] },
+              {
+                ...WHERE_IT_IS,
+                name: 'With itself',
+                links: [link('nook_in_nook')],
+              },
+            ],
+          });
           const said = await refusalOf(w.activate(loop));
           assert.match(
             said,
@@ -50,6 +67,15 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
           assert.doesNotMatch(said, /Old [AB]/u, 'it names no record');
 
           await w.move('nook', a, 'in_nook', null);
+          // Among the records all companies share as well.
+          const outer = await w.add('bay', 'Outer');
+          const inner = await w.add('bay', 'Inner', { in_bay: outer });
+          await w.move('bay', outer, 'in_bay', inner);
+          assert.match(
+            await refusalOf(w.activate(loop)),
+            /A record stands inside itself in the tree “Where it is”/u,
+          );
+          await w.move('bay', outer, 'in_bay', null);
           const cabin = await w.add('cabin', 'Old cabin');
           await w.move('nook', b, 'in_cabin', cabin);
           assert.match(
@@ -119,6 +145,22 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
               [a.recordId],
             );
           }
+          // A check that takes too long: 3 s for each of the two trees, and
+          // 5 s for both. The old release stays, and people go on.
+          const { rows } = await pool.query<{ text: string }>(
+            `SELECT pg_get_functiondef('north_star_internal.record_tree_fault(jsonb,integer)'::regprocedure) AS text`,
+          );
+          await pool.query(
+            `CREATE OR REPLACE FUNCTION north_star_internal.record_tree_fault(types jsonb, levels integer)
+             RETURNS text LANGUAGE sql SECURITY DEFINER AS $$ SELECT pg_sleep(3)::text WHERE false UNION ALL SELECT nullif(pg_sleep(3)::text, '') $$`,
+          );
+          assert.match(
+            await refusalOf(w.activate(loop)),
+            /^CUSTOMIZE_RECORD_TREE_STORED: The records that are there already could not be checked for the tree “(?:Where it is|With itself)” in 5 seconds/u,
+          );
+          await w.move('nook', a, 'in_nook', b);
+          await w.move('nook', a, 'in_nook', null);
+          await pool.query(rows[0]!.text);
           const activated = await w.activate(loop);
           assert.equal(
             activated.status,
@@ -148,6 +190,26 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
           assert.equal(await w.place('trinket', trinket), c.recordId);
           await w.move('nook', a, 'in_nook', c);
           assert.equal(await w.place('nook', a), c.recordId);
+        });
+
+        await t.test('so do the records all companies share', async () => {
+          const a = await w.add('bay', 'North');
+          const b = await w.add('bay', 'East', { in_bay: a });
+          assert.match(await refusalOf(w.put('bay', a, 'in_bay', b)), LOOP);
+          // One of them moves while a company puts something under it.
+          for (let round = 0; round < 4; round += 1) {
+            const other = await w.add('bay', `To ${String(round)}`);
+            const yes = await w.look('bay', a, 'in_bay', other);
+            assert.deepEqual(
+              await Promise.all([
+                refusalOf(yes()),
+                refusalOf(
+                  w.create('cabin', `On ${String(round)}`, { on_bay: b }),
+                ),
+              ]),
+              ['succeeded', 'succeeded'],
+            );
+          }
         });
 
         await t.test('a new record stands in one place', async () => {
