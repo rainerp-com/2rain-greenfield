@@ -299,6 +299,7 @@ test('the words of one stored file go when it goes or is read again, and nothing
     'DELETE FROM platform.file_texts;',
     'DELETE FROM platform.file_text_reads x WHERE true;',
     'DELETE FROM platform.document_blobs;',
+    'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest) OR true;',
   ].join('\n');
   const approved = [
     'db/migrations/0447_file_texts.sql',
@@ -315,8 +316,8 @@ test('the words of one stored file go when it goes or is read again, and nothing
     );
     const lines = (path: string) =>
       deletes.filter((v) => v.file === path).map((v) => v.line);
-    for (const path of approved) assert.deepEqual(lines(path), [3, 4, 5]);
-    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5]);
+    for (const path of approved) assert.deepEqual(lines(path), [3, 4, 5, 6]);
+    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6]);
   } finally {
     removeArchitectureFixture(root);
   }

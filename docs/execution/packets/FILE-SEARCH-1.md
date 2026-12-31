@@ -12,12 +12,12 @@ Type `E47` in the search box. The answer is the record, and under "Found in": `k
 
 ## For the owner: everything new, one sentence each
 1. A login `north_star_file_reader`: it takes the next file, reads its bytes and hands in its words, and can do nothing else.
-2. Three functions for that login alone: `file_text_take`, `file_text_bytes`, `file_text_keep`.
-3. One function for the pages, `file_text_find`: it tells of a file only to who may see AND open it on that record now.
+2. Four functions for that login alone: `file_text_take`, `file_text_bytes`, `file_text_keep`, `file_text_back` (gives a file back unread). Each asks `file_reader_only` once more who calls.
+3. One function for the pages, `file_text_find`: it tells of a file only to who may see AND open it on that record now. Through an AI employee, both it and the person who asks must have that right (`file_text_fields`, inner).
 4. Two tables, `file_text_reads` (one row a file: read or not, and what is missing) and `file_texts` (the words). No login reads or writes them.
-5. Two triggers: one more small row when a file is saved; the words go when the bytes go.
+5. An index `document_versions_content` (from the bytes to their records), and two triggers: one more small row when a file is saved; the words go when the bytes go.
 6. A background process, off until the installer sets `NORTH_STAR_FILE_TEXT=on` and `NORTH_STAR_FILE_TEXT_DATABASE_URL`. It is wired to the test sign-in only. **Starting it in the real sign-in is the owner's yes.**
-7. The assistant may ask the search over everything, as the person who talks to it. Before, it could not.
+7. The assistant may ask the search over everything, as the person who talks to it. Before, it could not. **This is not behind the switch:** it starts with the landing, also where no file is read.
 
 ## Waiting for the owner
 Reading scans and photos needs a program (Tesseract, free, on our server): board note `owner-read-scans-and-photos`. Until then a scan and a photo are kept as "not read", with the pages. Words that a scanner put under its picture are read already, and marked "less sure". When a reader of pictures is there, `FILE_TEXT_READER` rises and every file is read again by itself.
@@ -25,7 +25,7 @@ Reading scans and photos needs a program (Tesseract, free, on our server): board
 ## How it is made
 - **Reading** (`file-text.mjs`, `document-text-pdf.mjs`): PDF by page; Word by heading, and by page where Word saved its pages; Excel by sheet and row; text and CSV by line. No new library. ZIP, XML and workbooks go through the one parser there is (`file-table.mjs`). It runs in a closed process (`closed-worker.ts`, taken out of the spreadsheet reader, which uses it too).
 - **Finding** (`file-text-find.ts`): `E47`, `e-47` and `E 47` are the same; `E470` and `the 47` are not it. All words must stand on one page; where none has all, the codes among them alone are looked for ("error code E47").
-- **Whose** (0447): the search asks the same functions as the list of a record's files, then reads each record through its type's own list as the person. "More" is never said of a type of which a person sees only their own records.
+- **Whose** (0447): the hits first, then the rights, once for each type they are on. The search asks the same functions as the list of a record's files, then reads each record through its type's own list as the person. "More" is never said of a type of which a person sees only their own records.
 
 ## Measured in the sandbox (4 cores, PostgreSQL 16)
 | What | Result |
@@ -48,6 +48,9 @@ The words of the 100,000 pages were made by a program; the page around the searc
 ## Not done, listed
 - A person is not yet told that a file on a record was not read (a scan). The database knows it (`unseen_pages`, `why`, `cut`); saying it beside the file belongs to the list of files, after FILE-ROOM-1.
 - The search box of one single list does not look in files, only "Find anything" does.
+- Where a person sees only their own records of a type, the 1,000 newest files with the words are looked through, and nothing says so.
+- A run of more than 60 letters without a space is kept under no word: Chinese, Japanese and Thai are not found by what stands inside a sentence.
+- Work with nobody present looks in no file.
 - Right-to-left scripts in a PDF come out in the order they are drawn.
 - Which kinds may be ADDED is FILE-TYPES-1 and FILE-ROOM-1. Word, Excel and text are read as soon as they may be stored.
 
@@ -56,13 +59,18 @@ The words of the 100,000 pages were made by a program; the page around the searc
 - `architecture-boundaries.ts` lets exactly two statements delete, both of derived words of one stored content (as the small copies of pictures have it), with a test. **For the reader to judge.**
 - `sources-answer.ts`, `semantic-query-gateway.ts`: a source that answers typed words can be asked by the assistant, for every such source.
 
+## First read: REVISE at 512ea4ac17 (`reviews/FILE-SEARCH-1-1.md`), cured
+- **M1.** Through an AI employee a person could read words of files they may not open. Both are asked now; test and control.
+- **M2.** The rights of every type were asked at each search. Now only of the types that have a hit, and "own records" only where the answer was cut. Measured on a design of 1.0 million letters and 26 types, on a page of its own: a word in no file 1 transaction more (405 for 404), a word in one file 8 more (277 for 269); the rights of one type 17.5 ms. With hits on 50 types that would be about 0.9 s (reckoned). The test holds the number of transactions, not the time; a design of 50 types was not built.
+- Shoulds: a fault of the server is not counted against a file; the server closes the application whatever the reader does; what is left out is listed; the two deletes end with `;`.
+
 ## Controls (`test/evidence/FILE-SEARCH-1.expected-red.json`)
-`file-search-needs-the-right-to-open`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. All four red for their reason and restored in the sandbox.
+`file-search-needs-the-right-to-open`, `-an-ai-employee-asks-for-both`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. All five red for their reason and restored in the sandbox.
 The right to SEE the files has a test and no control: a control on it stayed green, because `document_fields(…,'download')` (0048) asks for both rights itself. The line in 0447 is a second lock.
 Companies apart has no control: the tables' key, the function and the list of the type each hold it alone, so no single change turns it red. It has its test, page against page.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker)
-- PostgreSQL, 0 failed on the last code: `file-search` 12 parts, `find-anything`, `search-places`, `form-fill`, `file-off`, `standing-authority` 15, `outside-door`, `document-attachments` (its third part with the old commits fetched).
+- PostgreSQL, 0 failed on the last code: `file-search` 15 parts, `find-anything`, `search-places`, `form-fill`, `file-off`, `standing-authority` 15, `outside-door`, `document-attachments` (its third part with the old commits fetched).
 - Unit: `file-text` 16, `source-ask`, the form-fill files and every unit file on sources, reports and the assistant's lists (191). Agent: all 116, one of them run again alone. The one parser of workbooks and the one of ZIP and XML stay one (`file-read-core`).
 - Architecture: 10 files on what was changed. Red here and not of this work: 4 parts of `dependency-boundaries` and 1 of `repository-hygiene` (`matrix lock ...`), which need a real Docker.
 - Both type checks, ESLint and prettier on touched files, boundaries, `regen-shared --check`, expected-red validate: clean.

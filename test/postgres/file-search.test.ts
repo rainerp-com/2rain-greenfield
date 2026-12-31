@@ -12,6 +12,9 @@ import test from 'node:test';
 import pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { filesPlace } from '../../packages/postgres-provider/src/file-text-place.js';
+import { parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
+import { registerFindPlace } from '../../packages/postgres-provider/src/search-places.js';
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
 import {
   FILE_READER_LOGIN,
@@ -459,17 +462,165 @@ test(
             `SELECT p.proname AS routine_name, r.rolname AS grantee FROM pg_proc p
            JOIN pg_namespace n ON n.oid = p.pronamespace CROSS JOIN pg_roles r
           WHERE p.proname LIKE 'file\\_%' AND n.nspname IN ('platform','north_star_internal') AND NOT r.rolsuper
-            AND p.proname IN ('file_text_take','file_text_bytes','file_text_keep','file_text_find','file_text_wanted')
+            AND p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_bytes','file_text_keep','file_text_find','file_text_wanted')
             AND r.rolname LIKE 'north%' AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 2, 1`,
           );
           assert.deepEqual(
             rows.map((row) => `${row.grantee} ${row.routine_name}`),
             [
+              'north_star_file_reader file_text_back',
               'north_star_file_reader file_text_bytes',
               'north_star_file_reader file_text_keep',
               'north_star_file_reader file_text_take',
               'north_star_runtime file_text_find',
             ],
+          );
+        },
+      );
+      await t.test(
+        'an AI employee tells only what the person who asks may open too',
+        async () => {
+          const as = (actor: string) => ({
+            headers: { cookie: `northstar-demo-actor=${actor}` },
+          });
+          const ai = app.runtime.aiEmployees;
+          const rae = await ai.create(as(w.ana.actor), 'Rae');
+          await ai.assignRole(
+            as(w.ana.actor),
+            rae,
+            'local-demo-full-release',
+            null,
+          );
+          const told = async () => {
+            const employee = await ai.open(as(w.ben.actor), rae, COMPANY);
+            try {
+              const { content } = await assistantReads(
+                { ...app.runtime, entry: employee.entry },
+                w.ben.actor,
+                COMPANY,
+                FIND_SOURCE,
+                { text: 'E47' },
+              );
+              return JSON.stringify(content);
+            } finally {
+              await employee.end();
+            }
+          };
+          for (const right of ['permission.download', 'permission.view']) {
+            await w.holdsOnly(w.ben, {
+              key: 'clerk',
+              may: (id) => id !== `northstar.documents:${right}`,
+            });
+            const said = await told();
+            assert.match(
+              said,
+              /nothing-there/u,
+              'an AI employee tells of a file its person may not open',
+            );
+            assert.doesNotMatch(said, /manual\.pdf|burner|Harrow/u);
+          }
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          assert.match(await told(), /kiln manual\.pdf, page 2/u);
+        },
+      );
+
+      await t.test(
+        'the search asks little for it: once for the words, and rights only where they are',
+        async () => {
+          const count = async (q: string) => {
+            // The first asking fills what is kept between requests.
+            await work(q);
+            return (await work(q)).transactions;
+          };
+          const work = async (q: string) => {
+            const response = await fetch(
+              `${app.baseUrl}/?${new URLSearchParams({ surface: LIST, [scope]: COMPANY, q }).toString()}`,
+              { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
+            );
+            await response.text();
+            return parseServerTiming(response.headers.get('server-timing'))!;
+          };
+          const nothing = await count('QZXJ-90');
+          // A word that a list finds too, so that both ways ask the same of it.
+          await add(target(VISIT, visit), 'round.pdf', manual('Tamber wheel'));
+          await readAll();
+          const hit = await count('Tamber');
+          const off = registerFindPlace(filesPlace);
+          off();
+          let without: number;
+          let named: number;
+          try {
+            without = await count('QZXJ-90');
+            named = await count('Tamber');
+          } finally {
+            registerFindPlace(filesPlace);
+          }
+          const { rows } = await admin.query<{ n: number }>(
+            `SELECT count(DISTINCT q #>> '{sourceEntity,targetId}')::int AS n
+             FROM platform.document_app($1,$2) app, jsonb_array_elements(app->'queries') q`,
+            [w.tenant, w.environment],
+          );
+          const client = await admin.connect();
+          let each: number;
+          let bytes: number;
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true),
+                      set_config('north_star.principal_id',$3,true)`,
+              [w.tenant, w.environment, w.ana.principal],
+            );
+            const ask = () =>
+              client.query(
+                'SELECT north_star_internal.file_text_fields($1,$2,$3)',
+                [COMPANY, `${NS}:entity.${MACHINE}`, w.ana.principal],
+              );
+            await ask();
+            const start = performance.now();
+            for (let i = 0; i < 20; i += 1) await ask();
+            each = (performance.now() - start) / 20;
+            bytes = (
+              await client.query<{ n: number }>(
+                'SELECT length(platform.document_app($1,$2)::text) AS n',
+                [w.tenant, w.environment],
+              )
+            ).rows[0]!.n;
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+          t.diagnostic(
+            `types ${String(rows[0]!.n)}, design ${String(bytes)} letters; transactions: no file ${String(without)} and ${String(nothing)}, one file ${String(named)} and ${String(hit)}; rights of one type ${each.toFixed(1)} ms`,
+          );
+          assert.ok(
+            nothing - without <= 2,
+            `${String(nothing - without)} transactions more for a word in no file`,
+          );
+          assert.ok(
+            hit - named <= 8,
+            `${String(hit - named)} transactions more for one file`,
+          );
+        },
+      );
+
+      await t.test(
+        'a fault of the server is not held against the file',
+        async () => {
+          await add(target(MACHINE, press), 'later.pdf', manual('Later JJ-55'));
+          const ill = fileTextWorker(readerPool, () =>
+            Promise.reject(new Error('no room')),
+          );
+          for (let i = 0; i < 4; i += 1) {
+            await assert.rejects(ill.next(), /no room/u);
+            await admin.query(
+              `UPDATE platform.file_text_reads SET taken_until = now() - interval '1 second' WHERE ticket IS NOT NULL`,
+            );
+          }
+          await readAll();
+          assert.equal(
+            (await find('JJ-55')).rows.length,
+            1,
+            'a good file was given up',
           );
         },
       );

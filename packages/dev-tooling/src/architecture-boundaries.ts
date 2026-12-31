@@ -506,11 +506,11 @@ function scanPlainAuthorityViolations(
     if (
       wordsRetention &&
       (source.startsWith(
-        'DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest)',
+        'DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);',
         match.index,
       ) ||
         source.startsWith(
-          'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest)',
+          'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);',
           match.index,
         ))
     )

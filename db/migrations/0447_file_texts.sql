@@ -136,21 +136,45 @@ DECLARE r platform.file_text_reads; BEGIN
     WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);
   RETURN true; END $$;
 
+-- Not the file's doing: it goes to the end of the line, and the try is not counted.
+CREATE FUNCTION platform.file_text_back(of_ticket uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.file_reader_only();
+  UPDATE platform.file_text_reads x SET tries = greatest(x.tries - 1, 0), queued_at = clock_timestamp(),
+      ticket = gen_random_uuid(), taken_until = clock_timestamp() + interval '1 minute'
+    WHERE x.ticket = of_ticket; END $$;
+
 -- ---------------------------------------------------------------------------
 -- For a person who searches
 -- ---------------------------------------------------------------------------
+-- What `somebody` may see of the files of a type, if they may also open them; else NULL. It is
+-- `document_fields` (0060, 0124) asked as that person: to open takes the right to see as well.
+-- The setting is the function's own, so it ends with it.
+CREATE FUNCTION north_star_internal.file_text_fields(scope text, entity text, somebody uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET north_star.principal_id = '' AS $$ BEGIN
+  PERFORM set_config('north_star.principal_id', somebody::text, true);
+  RETURN platform.document_fields(scope, entity, 'download'); END $$;
+
 -- The files whose words hold `phrase` as one, or all of `every` (one that ends in '*' may go on),
 -- each with its best piece. Of a record of these types in this company or shared, and only what
 -- `list_document_versions` would name to this person now and what they may open: the same
--- questions by the same functions (0060, 0370). Whether they may see the record itself the list
--- of its type answers afterwards. At most `most` files, the newest first.
+-- questions by the same functions (0060, 0370). An AI employee is told what both it and the person
+-- it acts for may open (0156). Whether they may see the record itself the list of its type
+-- answers afterwards. At most `most` files, the newest first. The rights are asked last, once for
+-- each type that has such a file: each asking reads the whole design.
 CREATE FUNCTION platform.file_text_find(company uuid, entities text[], phrase text, every text[], most integer)
 RETURNS TABLE (entity_id text, record_id uuid, file_name text,
   page integer, sheet text, heading text, line integer, sure boolean, said text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE i record; one_word tsquery; wanted tsquery; BEGIN
+DECLARE i record; one_word tsquery; wanted tsquery; asks uuid; BEGIN
   SELECT * INTO i FROM platform.document_identity();
-  IF i.tenant_id IS NULL OR i.environment_id IS NULL OR i.principal_id IS NULL THEN RETURN; END IF;
+  IF i.tenant_id IS NULL OR i.environment_id IS NULL OR i.principal_id IS NULL OR company IS NULL THEN RETURN; END IF;
+  IF platform.is_ai_employee(i.tenant_id, i.environment_id, i.principal_id) THEN
+    SELECT x.human_id INTO asks FROM platform.ai_employee_issuances x
+      WHERE (x.tenant_id, x.environment_id, x.issuance_id) = (i.tenant_id, i.environment_id,
+          nullif(current_setting('north_star.ai_issuance_id', true), '')::uuid)
+        AND platform.ai_employee_may_act(x.issuance_id, x.human_id, company);
+    IF asks IS NULL THEN RETURN; END IF; END IF;
   -- The search's own words hold no sign that means something in a question; one that does is no word of it.
   IF phrase = '' OR phrase ~ '[''\\[:space:]*]' OR EXISTS (SELECT FROM unnest(every) w WHERE w !~ '^[^''\\[:space:]*]+[*]?$') THEN RETURN; END IF;
   one_word := format('''%s''', phrase)::tsquery;
@@ -159,35 +183,39 @@ DECLARE i record; one_word tsquery; wanted tsquery; BEGIN
     wanted := one_word || (SELECT string_agg(format('''%s''%s', rtrim(w, '*'), CASE WHEN w LIKE '%*' THEN ':*' ELSE '' END), ' & ')
       FROM unnest(every) w)::tsquery; END IF;
   RETURN QUERY
-    WITH may AS MATERIALIZED (
-      SELECT s.scope, e.entity, platform.document_fields(s.scope, e.entity, 'view') AS fields
-        FROM unnest(ARRAY[company::text, 'shared']) s(scope) CROSS JOIN (SELECT DISTINCT u FROM unnest(entities) u) e(entity)
-       WHERE platform.document_fields(s.scope, e.entity, 'download') IS NOT NULL
-    ), hits AS MATERIALIZED (
+    WITH hits AS MATERIALIZED (
       SELECT DISTINCT ON (t.owner_scope, t.digest) t.owner_scope, t.digest, t.piece
         FROM platform.file_texts t
        WHERE (t.tenant_id, t.environment_id) = (i.tenant_id, i.environment_id)
          AND t.owner_scope IN (company::text, 'shared') AND t.words @@ wanted
        ORDER BY t.owner_scope, t.digest, (t.words @@ one_word) DESC, t.piece
+    ), files AS MATERIALIZED (
+      SELECT v.*, h.piece FROM hits h
+        JOIN platform.document_versions v ON (v.tenant_id, v.environment_id, v.owner_scope, v.digest)
+          = (i.tenant_id, i.environment_id, h.owner_scope, h.digest)
+       WHERE v.entity_id = ANY(entities) AND v.generated_source IS NULL
+    ), may AS MATERIALIZED (
+      SELECT f.owner_scope, f.entity_id, north_star_internal.file_text_fields(f.owner_scope, f.entity_id, i.principal_id) AS fields,
+          asks IS NULL OR north_star_internal.file_text_fields(f.owner_scope, f.entity_id, asks) IS NOT NULL AS asker_may
+        FROM (SELECT DISTINCT o.owner_scope, o.entity_id FROM files o) f
     )
     SELECT v.entity_id, v.record_id, v.file_name, t.page, t.sheet, t.heading, t.line, t.sure, t.said
-      FROM hits h
-      JOIN platform.document_versions v ON (v.tenant_id, v.environment_id, v.owner_scope, v.digest)
-        = (i.tenant_id, i.environment_id, h.owner_scope, h.digest)
-      JOIN may m ON (m.scope, m.entity) = (v.owner_scope, v.entity_id)
+      FROM files v
+      JOIN may m ON (m.owner_scope, m.entity_id) = (v.owner_scope, v.entity_id)
       JOIN platform.document_blobs b ON (b.tenant_id, b.environment_id, b.owner_scope, b.digest)
         = (v.tenant_id, v.environment_id, v.owner_scope, v.digest)
       JOIN platform.file_texts t ON (t.tenant_id, t.environment_id, t.owner_scope, t.digest, t.piece)
-        = (v.tenant_id, v.environment_id, h.owner_scope, h.digest, h.piece)
-     WHERE m.fields IS NOT NULL AND v.generated_source IS NULL
+        = (v.tenant_id, v.environment_id, v.owner_scope, v.digest, v.piece)
+     WHERE m.fields IS NOT NULL AND m.asker_may
        AND EXISTS (SELECT FROM platform.document_file_policy(m.fields, v.field_id, v.category_id, b.content_type, b.byte_length) policy
          WHERE policy IS NOT NULL AND (policy->>'retention') IS NOT DISTINCT FROM v.retention_class)
        AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)
      ORDER BY v.created_at DESC, v.link_id LIMIT greatest(1, least(most, 2000)); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.file_text_wanted(), north_star_internal.file_text_goes(), north_star_internal.file_reader_only(),
+  north_star_internal.file_text_fields(text,text,uuid), platform.file_text_back(uuid),
   platform.file_text_take(integer), platform.file_text_bytes(uuid,integer), platform.file_text_keep(uuid,integer,jsonb),
   platform.file_text_find(uuid,text[],text,text[],integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.file_text_take(integer), platform.file_text_bytes(uuid,integer),
-  platform.file_text_keep(uuid,integer,jsonb) TO north_star_file_reader;
+  platform.file_text_keep(uuid,integer,jsonb), platform.file_text_back(uuid) TO north_star_file_reader;
 GRANT EXECUTE ON FUNCTION platform.file_text_find(uuid,text[],text,text[],integer) TO north_star_runtime;

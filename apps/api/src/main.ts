@@ -172,8 +172,13 @@ async function shutdown(code: number): Promise<never> {
   const { failures } = await runShutdown({
     closeApplication: application
       ? async () => {
-          await fileText?.close();
-          await application?.close();
+          // Both, whatever the first one does.
+          const ends = await Promise.allSettled([
+            fileText?.close(),
+            application?.close(),
+          ]);
+          for (const end of ends)
+            if (end.status === 'rejected') throw end.reason;
         }
       : undefined,
     settleContainerCommand: async () => {

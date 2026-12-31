@@ -6,8 +6,8 @@
       "name": "file-search-needs-the-right-to-open",
       "file": "db/migrations/0447_file_texts.sql",
       "claim": "Whoever sees a record but may not open its files is told of none by its words.",
-      "original": "       WHERE platform.document_fields(s.scope, e.entity, 'download') IS NOT NULL",
-      "replacement": "       WHERE true",
+      "original": "RETURN platform.document_fields(scope, entity, 'download'); END $$;",
+      "replacement": "RETURN platform.document_fields(scope, entity, 'view'); END $$;",
       "test": {
         "files": ["test/postgres/file-search.test.ts"],
         "namePattern": "^a record is found by the words in its files$"
@@ -21,11 +21,29 @@
       ]
     },
     {
+      "name": "file-search-an-ai-employee-asks-for-both",
+      "file": "db/migrations/0447_file_texts.sql",
+      "claim": "An AI employee tells of a file only what the person who asks it may open too.",
+      "original": "WHERE m.fields IS NOT NULL AND m.asker_may",
+      "replacement": "WHERE m.fields IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "an AI employee tells only what the person who asks may open too",
+          "expected": "an AI employee tells of a file its person may not open"
+        }
+      ]
+    },
+    {
       "name": "file-search-no-paper-made-here",
       "file": "db/migrations/0447_file_texts.sql",
       "claim": "A paper made from records may show what this person may not see, so it is never told by its words.",
-      "original": "m.fields IS NOT NULL AND v.generated_source IS NULL",
-      "replacement": "m.fields IS NOT NULL",
+      "original": "WHERE v.entity_id = ANY(entities) AND v.generated_source IS NULL",
+      "replacement": "WHERE v.entity_id = ANY(entities)",
       "test": {
         "files": ["test/postgres/file-search.test.ts"],
         "namePattern": "^a record is found by the words in its files$"

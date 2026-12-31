@@ -49,7 +49,7 @@ export function fileTextWorker(
   pool: Pool,
   read: Read = readFileText,
   reader = FILE_TEXT_READER,
-  /** Ends the reading at once; the file is taken again after its ten minutes. */
+  /** Ends the reading at once; the file goes back to the line. */
   signal?: AbortSignal,
 ): ScheduledWorker & {
   /** Whether there was a file to read. */
@@ -87,7 +87,14 @@ export function fileTextWorker(
         if (!bytes?.length) return true;
         parts.push(bytes);
       }
-      answer = await read(Buffer.concat(parts), file.content_type, signal);
+      try {
+        answer = await read(Buffer.concat(parts), file.content_type, signal);
+      } catch (error) {
+        // The reader did not start, or the server stops: nothing is said of the
+        // file, and the try is not counted against it.
+        await pool.query('SELECT platform.file_text_back($1)', [file.ticket]);
+        throw error;
+      }
     }
     await pool.query('SELECT platform.file_text_keep($1,$2,$3)', [
       file.ticket,
