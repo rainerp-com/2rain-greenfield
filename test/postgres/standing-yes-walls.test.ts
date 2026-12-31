@@ -651,7 +651,7 @@ test(
               assert.equal(await w.status(second), 'open');
               // Whoever may not press it is told nothing on a page. With nobody at the
               // review that is a reason to wait, and never silence.
-              const nobody = await signedIn(pool, w.scopeOf);
+              const nobody = await signedIn(pool, w.scopeOf, false);
               const view = await w.viewOf(nobody);
               const warned = (nobodyReads: boolean) =>
                 w.host.operationGateway.previewMoveWarnings(
