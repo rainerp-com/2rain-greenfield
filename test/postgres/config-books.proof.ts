@@ -1267,6 +1267,13 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     { ...CHOSEN, disposalAccountCode: '6000' },
     'fixedAsset.accountRefused',
   );
+  await accounts(desk, { '5100': 'purchase_price_variance' });
+  await act(
+    'an account that stock posts to',
+    'fixed_asset_accounts',
+    { ...CHOSEN, expenseAccountCode: '5100' },
+    'fixedAsset.accountRefused',
+  );
   await act('all there', 'fixed_asset_accounts', CHOSEN, null);
 
   await act(
