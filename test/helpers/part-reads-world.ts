@@ -42,20 +42,33 @@ export function allOf(
   };
 }
 
-/** Every statement this process sends while `work` runs. */
-export async function statementsOf<T>(
-  work: () => Promise<T>,
-): Promise<{ readonly answer: T; readonly sent: readonly string[] }> {
+/** What this process sends while something listens. In place before the
+ * application is, which keeps the way to ask it finds. */
+let heard: string[] | null = null;
+const prototype = pg.Client.prototype as unknown as {
+  query: (...of: unknown[]) => unknown;
+};
+const asked = prototype.query;
+prototype.query = function (this: unknown, ...of: unknown[]) {
+  const [given] = of;
+  const text =
+    typeof given === 'string'
+      ? given
+      : (given as { readonly text?: string } | undefined)?.text;
+  heard?.push(text ?? '');
+  return asked.apply(this, of);
+};
+/** Every statement sent while `work` runs; never none, or nobody listened. */
+export async function statementsOf(
+  work: () => Promise<unknown>,
+): Promise<readonly string[]> {
   const sent: string[] = [];
-  const { query } = pg.Client.prototype;
-  pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
-    const [first] = args as [string | { text?: string }];
-    sent.push(typeof first === 'string' ? first : (first?.text ?? ''));
-    return (query as (...all: unknown[]) => unknown).apply(this, args);
-  } as never;
+  heard = sent;
   try {
-    return { answer: await work(), sent };
+    await work();
   } finally {
-    pg.Client.prototype.query = query;
+    heard = null;
   }
+  if (!sent.length) throw new Error('No statement was heard');
+  return sent;
 }

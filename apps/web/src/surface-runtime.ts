@@ -1,3 +1,4 @@
+import { boxesAway } from '../../../packages/runtime/src/part-reads.js';
 import { companiesInAddress, pageAway } from './part-pages.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
@@ -15659,6 +15660,24 @@ async function withoutWithheldFields(
   stored: boolean,
   requestUrl: string,
 ): Promise<SelectedSurface> {
+  // PARTS-2: no page has a box of a part that its company does not have, a form
+  // for a new record neither, and none says that something is left out.
+  const notThere = boxesAway(
+    view,
+    companiesOfPage(view, selection.selected, requestUrl),
+  );
+  if (notThere.size) {
+    const there = (surface: CompiledSurfaceDefinition) =>
+      shownInsteadOf(
+        surface,
+        surfaceWithoutFields(surface, notThere, notThere),
+      );
+    selection = {
+      ...selection,
+      selected: there(selection.selected),
+      surfaces: selection.surfaces.map(there),
+    };
+  }
   const { selected } = selection;
   // READ-SCOPE-1: a field hidden from the person's role is on no form at all,
   // because nobody may fill in what they are not shown.
@@ -23610,7 +23629,14 @@ async function listAsSeen(
     companiesOfList(view, surface, company),
   );
   const own = withheld.size
-    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    ? shownInsteadOf(
+        surface,
+        surfaceWithoutFields(
+          surface,
+          withheld,
+          boxesAway(view, companiesOfList(view, surface, company)),
+        ),
+      )
     : surface;
   const { list } = own;
   const shown = list?.views.find((one) => one.viewId === part.view);

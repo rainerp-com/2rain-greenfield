@@ -139,6 +139,7 @@ import {
   matchId,
   operationContract,
   pinnedCatalog,
+  talksIn,
   queryContract,
   searchableText,
   type MetricCard,
@@ -1413,7 +1414,10 @@ export class OperationsAgentSession {
           ? { arguments: { [ai.approvedArgument]: true } }
           : {}),
       },
-      work,
+      (view) => {
+        talksIn(view, this.#options.companyId);
+        return work(view);
+      },
     );
   }
 

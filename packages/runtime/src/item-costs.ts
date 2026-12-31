@@ -380,6 +380,17 @@ export function recordWithoutFields(
       ? { displayValues: shown(record.displayValues) }
       : {}),
     ...(record.runningTime ? { runningTime: shown(record.runningTime) } : {}),
+    ...(record.relationLabels && notThere.size
+      ? {
+          relationLabels: Object.freeze(
+            Object.fromEntries(
+              Object.entries(record.relationLabels).filter(
+                ([id]) => !notThere.has(id),
+              ),
+            ),
+          ),
+        }
+      : {}),
     ...(named.length ? { withheldFieldIds: Object.freeze(named) } : {}),
   });
 }

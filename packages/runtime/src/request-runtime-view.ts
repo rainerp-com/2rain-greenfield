@@ -1374,7 +1374,7 @@ function constructRequestRuntimeView(
     schemaVersion: REQUEST_RUNTIME_VIEW_VERSION,
     tenantId: context.tenantId,
   });
-  bindParts(view, definition.parts);
+  bindParts(view, definition.parts, projections.query.payload);
   issuedViews.add(view);
   issuedViewContexts.set(view, context);
   return view;

@@ -6,15 +6,16 @@
  * a figure, an engine's rows, a page, the menu and the assistant, is nothing.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { PART_ROWS } from '../../packages/postgres-provider/src/part-read-states.js';
 import {
   withoutThePart,
   withoutWords,
   type PartThings,
 } from '../../packages/runtime/src/part-reads.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { COMPANY as A, NS } from '../agent/agent-world.js';
 import {
   BILL_LATE,
@@ -27,17 +28,49 @@ import { allOf, statementsOf } from '../helpers/part-reads-world.js';
 import { roleReadsRelease } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { assistantReads } from '../helpers/source-lists.js';
-import {
-  BILL,
-  HIRE,
-  LEFT,
-  RATE,
-  types,
-} from '../helpers/view-condition-fixture.js';
+import { BILL, HIRE, RATE, types } from '../helpers/view-condition-fixture.js';
 
 const PART = 'made.up:part.mending';
+const DEPOT = 'custom_depot';
+const OWED = `${NS}:field.${DEPOT}_bills_here`;
 const LIST = `${NS}:surface.custom_money_out_list`;
 const changes = [
+  {
+    kind: 'addLink',
+    entity: OUT_TYPES.bills,
+    label: 'Depot',
+    target: `${NS}:entity.${DEPOT}`,
+    required: false,
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: `${NS}:entity.${DEPOT}`,
+    value: {
+      kind: 'total',
+      label: 'Bills here',
+      relationId: `${NS}:relation.${BILL}_depot`,
+      operator: 'count',
+    },
+  },
+  {
+    kind: 'saveListView',
+    surface: `${NS}:surface.${HIRE}_list`,
+    label: 'All of them',
+    columns: ['name', 'back', 'rate'].map(
+      (one) => `${NS}:list_column.${HIRE}_list_${one}`,
+    ),
+    sort: [],
+    filters: [],
+  },
+  {
+    kind: 'saveListView',
+    surface: `${NS}:surface.${BILL}_list`,
+    label: 'By days late',
+    columns: [`${NS}:list_column.${BILL}_list_name`, BILL_LATE],
+    sort: [],
+    filters: [],
+  },
   {
     kind: 'saveListView',
     surface: MONEY_OUT,
@@ -54,31 +87,6 @@ const changes = [
     view: `${NS}:list_view.custom_custom_money_out_list_everything`,
   },
 ];
-
-type State = 'there' | 'ending' | 'away';
-const stands = {
-  things: [] as PartThings[],
-  rows: [] as { company: string; part: string; state: State }[],
-  mine: null as readonly string[] | null,
-  seen: 0,
-  fails: false,
-  asked: 0,
-};
-const { things, states } = PART_ROWS;
-Object.assign(PART_ROWS, {
-  things: () => Promise.resolve(stands.things),
-  states: async (client: { query: (text: string) => Promise<unknown> }) => {
-    stands.asked += 1;
-    if (stands.fails) throw new Error('gone');
-    await client.query('SELECT 1 AS part_states');
-    return {
-      rows: stands.rows,
-      mine: stands.mine,
-      seen: String(stands.seen),
-    };
-  },
-});
-test.after(() => Object.assign(PART_ROWS, { things, states }));
 
 const words = (html: string) =>
   html
@@ -107,13 +115,14 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
     return { status: response.status, body: await response.text() };
   };
   const scope = `${NS}:parameter.${BILL}_list_legal_entity_scope`;
-  const set = (a: State, b: State) => {
-    stands.seen += 1;
-    stands.rows = [
-      { company: A, part: PART, state: a },
-      { company: B, part: PART, state: b },
-    ];
-  };
+  /** As the doors of 0498 write it, whose tests are their own. `chosen`: it waits
+   * for its first act, and is away. */
+  const stands = (company: string, state: 'begun' | 'chosen' | 'ending') =>
+    w.admin.query(
+      `INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,state,from_day,door,principal_id,changed_at)
+       VALUES($1,$2,$3,$4,$5,current_date,'owner',$6,clock_timestamp())`,
+      [w.tenant, w.environment, company, PART, state, w.ana.principal],
+    );
   const gone = (work: Promise<unknown>) =>
     assert.rejects(work, { code: 'NO_SUCH_REGISTERED_QUERY' });
   try {
@@ -145,25 +154,31 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
       list: await statementsOf(() => w.list(w.ana, BILL)),
       page: await get({ surface: LIST, [scope]: B }),
     };
-    assert.equal(stands.asked, 0);
+    assert.ok(!before.list.some((text) => text.includes('part_')));
     assert.match(words(before.page.body), /Saw of the other/u);
 
-    stands.things = [
-      {
-        partId: PART,
-        label: 'Mending',
-        ...(await w.run(w.ana.actor, async (view) =>
-          allOf(view, OUT_TYPES.bills, [MONEY_OUT, BILL_LATE]),
-        )),
-        boxes: [RATE],
-      },
-    ];
+    const { reads, pages } = await w.run(w.ana.actor, async (view) =>
+      allOf(view, OUT_TYPES.bills, [MONEY_OUT, BILL_LATE]),
+    );
+    await w.admin.query(
+      `INSERT INTO platform.part_things(tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,release_id)
+       SELECT tenant_id,environment_id,$3,'company','Mending','{}','{}',$4,$5,'{}',$6,release_id
+         FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
+      [
+        w.tenant,
+        w.environment,
+        PART,
+        reads,
+        pages,
+        JSON.stringify([{ fieldId: RATE }]),
+      ],
+    );
     // What a part consists of is read with the release, so it is opened again.
     await app.close();
     app = await open();
     Object.assign(w.world, { runtime: app.runtime });
     ({ queryGateway } = app.runtime);
-    set('there', 'away');
+    await stands(A, 'begun');
 
     await t.test('a list and a record', async () => {
       assert.equal((await w.list(w.ana, BILL)).records.length, 1);
@@ -182,7 +197,7 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
 
     await t.test('a box on a type both have', async () => {
       const there = await w.get(w.ana, HIRE, roller);
-      assert.equal(there!.values[RATE], '99.5');
+      assert.equal(there!.values[RATE], '99.50');
       const away = await w.get(w.ana, HIRE, digger, B);
       assert.ok(away && !(RATE in away.values));
       assert.ok(
@@ -197,7 +212,7 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
       const none = {
         sort: [{ fieldId: `${NS}:field.none`, direction: 'ascending' }],
       };
-      const said = async (more: object) =>
+      const said = async (more: Record<string, unknown>) =>
         w.list(w.ana, HIRE, more, B).then(
           () => 'ANSWERED',
           (error: Error) => error.message.replaceAll(/\S+:field\.\S+/gu, '…'),
@@ -266,15 +281,21 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
           /Saw of the other|Mending/u,
         );
       }
+      const file = { surface: LIST, export: 'csv' };
+      assert.match((await get({ ...file, [scope]: A })).body, /Mower/u);
+      const none = await get({ ...file, [scope]: B });
+      assert.equal(none.status, 404);
+      assert.doesNotMatch(none.body, /Saw of the other/u);
       // Two companies, one has it: the menu keeps it. None has it: it is gone.
       const today = { surface: `${NS}:surface.inventory_today` };
       assert.match(words((await get(today)).body), /Money out|Repair bill/u);
-      set('away', 'away');
+      await stands(A, 'ending');
+      await stands(A, 'chosen');
       const { body, status } = await get(today);
       assert.equal(status, 200);
       assert.doesNotMatch(body, /Money out|Repair bill|repair_bill|Mending/u);
       assert.doesNotMatch(words(body), /All that is open/u);
-      set('there', 'away');
+      await stands(A, 'begun');
     });
 
     await t.test('the assistant is told of what is there', async () => {
@@ -293,61 +314,180 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
         /Saw of the other|Mending/u,
       );
       assert.equal((await ask(A)).isError, false);
+      // What there is to ask for, and the boxes of what both have.
+      const words = (company: string) => {
+        const session = new OperationsAgentSession({
+          immediateEdits: [],
+          runtime: w.world.runtime,
+          personHeaders: { cookie: `northstar-demo-actor=${w.ana.actor}` },
+          companyId: company,
+          approve: () => Promise.resolve(false),
+        });
+        return Promise.all([
+          session.businessMap(),
+          session.call('erp_discover', {
+            mode: 'search',
+            search: 'repair bill',
+          }),
+          session.call('erp_discover', { mode: 'search', search: 'money' }),
+          session.call('erp_discover', {
+            mode: 'contracts',
+            canonicalIds: [`${NS}:operation.${HIRE}_create`],
+          }),
+        ]).then((all) => JSON.stringify(all));
+      };
+      const here = await words(A);
+      for (const word of ['repair_bill_list', 'moneyout', 'hire_rate'])
+        assert.ok(here.includes(word), word);
+      const there = await words(B);
+      assert.match(there, /hire_name/u);
+      for (const word of ['repair_bill_list', 'moneyout', 'hire_rate'])
+        assert.ok(!there.includes(word), word);
+    });
+
+    await t.test('a total over what is not there', async () => {
+      const depot = (company: string) =>
+        w.made(DEPOT, { name: 'Yard' }, {}, w.ana, company);
+      const [here, there] = [await depot(A), await depot(B)];
+      await w.made(BILL, { name: 'Pump', left: '80' }, { depot: here });
+      assert.equal((await w.get(w.ana, DEPOT, here))!.values[OWED], '1');
+      const other = await w.get(w.ana, DEPOT, there, B);
+      assert.ok(other);
+      assert.ok(!JSON.stringify(other).includes('bills_here'));
+      const page = (company: string, record: string) =>
+        get({
+          surface: `${NS}:surface.${DEPOT}_detail`,
+          record,
+          [`${NS}:parameter.${DEPOT}_get_legal_entity_scope`]: company,
+        });
+      assert.equal((await page(A, here)).status, 200);
+      const { status, body } = await page(B, there);
+      assert.equal(status, 200, words(body).slice(0, 300));
+      assert.match(words(body), /Yard/u);
+      assert.doesNotMatch(words(body), /Bills here/u);
+    });
+
+    await t.test('the pages of a type both have', async () => {
+      const on = (kind: string, company: string, more = {}) =>
+        get({
+          surface: `${NS}:surface.${HIRE}_${kind}`,
+          [`${NS}:parameter.${HIRE}_${kind === 'list' ? 'list' : 'get'}_legal_entity_scope`]:
+            company,
+          ...more,
+        });
+      for (const [kind, more] of [
+        ['list', {}],
+        ['form', {}],
+      ] as const) {
+        const [there, away] = [
+          await on(kind, A, more),
+          await on(kind, B, more),
+        ];
+        assert.equal(there.status, 200, words(there.body).slice(0, 300));
+        assert.equal(away.status, 200, words(away.body).slice(0, 300));
+        assert.match(words(there.body), /\bRate\b/u, kind);
+        assert.doesNotMatch(words(away.body), /\bRate\b/u, kind);
+        assert.doesNotMatch(words(away.body), /not shown to you/u);
+      }
+    });
+
+    await t.test('what was changed on a record', async () => {
+      const changed = async (record: string, company: string) =>
+        words(
+          (
+            await get({
+              surface: `${NS}:surface.${HIRE}_detail`,
+              record,
+              changes: 'all',
+              [`${NS}:parameter.${HIRE}_get_legal_entity_scope`]: company,
+            })
+          ).body,
+        );
+      const away = await changed(digger, B);
+      assert.match(away, /Digger/u);
+      assert.doesNotMatch(away, /\bRate\b|99\.50|not shown to you/u);
+      assert.match(await changed(roller, A), /\bRate\b/u);
+    });
+
+    await t.test('one customer never answers for another', async () => {
+      const [tenant, environment] = [randomUUID(), randomUUID()];
+      await w.admin.query(
+        "INSERT INTO platform.tenants(id,slug) VALUES($1,'another')",
+        [tenant],
+      );
+      await w.admin.query(
+        "INSERT INTO platform.environments(tenant_id,id,slug) VALUES($1,$2,'another')",
+        [tenant, environment],
+      );
+      await w.admin.query(
+        `INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,state,from_day,door,principal_id,changed_at)
+         VALUES($1,$2,$3,$4,'begun',current_date,'goLive',$5,clock_timestamp())`,
+        [tenant, environment, B, PART, randomUUID()],
+      );
+      await gone(w.list(w.ana, BILL, {}, B));
     });
 
     await t.test('only of the companies that are theirs', async () => {
-      stands.mine = [B];
-      await w.run(w.ana.actor, async (view) => {
-        assert.equal(
-          await queryGateway.previewEligibility(
+      await w.holdsOnly(w.ben, { key: 'yard', may: () => true, in: B });
+      const eligible = (who: typeof w.ana) =>
+        w.run(who.actor, (view) =>
+          queryGateway.previewEligibility(
             view as never,
             `${NS}:query.${BILL}_list`,
             null,
           ),
-          'ineligible',
         );
+      assert.equal(await eligible(w.ana), 'eligible');
+      assert.equal(await eligible(w.ben), 'ineligible');
+      await w.run(w.ben.actor, async (view) => {
+        // A page over both tells of no company that is not theirs.
+        assert.deepEqual(withoutThePart(view, 'reads', MONEY_OUT, [A, B]), {
+          part: 'Mending',
+          companies: [B],
+        });
       });
-      stands.mine = null;
     });
 
     await t.test('an ending part stays while nobody can say', async () => {
-      set('ending', 'there');
-      assert.equal((await w.list(w.ana, BILL)).records.length, 1);
+      await stands(A, 'ending');
+      assert.equal((await w.list(w.ana, BILL)).records.length, 2);
+      await stands(B, 'begun');
       assert.equal((await w.list(w.ana, BILL, {}, B)).records.length, 1);
-      set('there', 'away');
+      await stands(B, 'ending');
+      await stands(B, 'chosen');
+      await stands(A, 'begun');
+      await gone(w.list(w.ana, BILL, {}, B));
+    });
+
+    await t.test('one question, whatever there is', async () => {
+      const asked = async (company: string) => {
+        const sent = await statementsOf(() => w.list(w.ana, HIRE, {}, company));
+        assert.equal(sent.filter((text) => /part_/u.test(text)).length, 1);
+        // Two questions of a page run side by side: in no order of theirs.
+        return [...sent].sort();
+      };
+      await asked(A);
+      const one = await asked(A);
+      await w.admin.query(
+        `INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,state,from_day,door,principal_id,changed_at)
+         SELECT $1,$2,gen_random_uuid(),$3,'begun',current_date,'owner',$4,clock_timestamp() FROM generate_series(1,200)`,
+        [w.tenant, w.environment, PART, w.ana.principal],
+      );
+      assert.deepEqual(await asked(A), one);
     });
 
     await t.test('a read of the states that fails lets nobody in', async () => {
-      stands.fails = true;
-      await assert.rejects(w.list(w.ana, BILL));
-      await assert.rejects(w.list(w.ana, HIRE, {}, B));
+      const may = (what: string) => w.admin.query(`${what} north_star_runtime`);
+      await may('REVOKE EXECUTE ON FUNCTION platform.part_reads(text[]) FROM');
+      await assert.rejects(w.list(w.ana, BILL), /permission denied/u);
+      await assert.rejects(w.list(w.ana, HIRE, {}, B), /permission denied/u);
       const page = await get({ surface: LIST, [scope]: A });
       assert.ok(page.status >= 400, String(page.status));
       assert.doesNotMatch(page.body, /Mower/u);
-      stands.fails = false;
-    });
-
-    await t.test('one statement, whatever there is', async () => {
-      const one = await statementsOf(() => w.list(w.ana, BILL));
-      assert.equal(
-        one.sent.length,
-        before.list.sent.length +
-          one.sent.filter((text) => text.includes('part_states')).length,
-        one.sent.join('\n'),
-      );
-      const row = stands.rows[0]!;
-      stands.rows.push(
-        ...Array.from({ length: 200 }, (_, n) => ({
-          ...row,
-          company: `d0000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
-        })),
-      );
-      const many = await statementsOf(() => w.list(w.ana, BILL));
-      assert.deepEqual(many.sent, one.sent);
-      set('there', 'away');
+      await may('GRANT EXECUTE ON FUNCTION platform.part_reads(text[]) TO');
+      assert.equal((await w.list(w.ana, BILL)).records.length, 2);
     });
   } finally {
     await app.close();
   }
 });
-void LEFT;

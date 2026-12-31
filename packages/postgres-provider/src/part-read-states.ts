@@ -1,9 +1,9 @@
 /**
  * PARTS-2, reads: what the database says of the parts that are not of every
- * company. What each consists of is read with the release, for only a go-live
- * writes it; how each stands is one statement when a request is let in, whatever
- * the number of rows, parts and companies. A release without such a part makes no
- * request ask anything.
+ * company (0498, 0499). What each consists of is read with the release,
+ * for only a go-live writes it; how each stands is one statement when a request is
+ * let in, whatever the number of rows, parts and companies. A release without such
+ * a part makes no request ask anything.
  */
 import type { Pool, PoolClient } from 'pg';
 
@@ -11,27 +11,22 @@ import type {
   PartsOfRequest,
   PartThings,
 } from '../../runtime/src/part-reads.js';
-import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
+import {
+  ruleByActor,
+  type TrustedRequestContext,
+} from '../../runtime/src/request-context.js';
 import type { LoadedRequestRuntimeDefinition } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from './request-context.js';
-
-/** Both halves, so that a test can stand in for the rows. */
-export interface PartRowsRead {
-  things(client: PoolClient): Promise<readonly PartThings[]>;
-  states(
-    client: PoolClient,
-    parts: readonly string[],
-  ): Promise<Omit<PartsOfRequest, 'things'>>;
-}
 
 /** The release with what its parts consist of. Until the states are read each of
  * them is away in every company. */
 export async function withPartThings(
-  rows: PartRowsRead,
   client: PoolClient,
   definition: LoadedRequestRuntimeDefinition,
 ): Promise<LoadedRequestRuntimeDefinition> {
-  const things = await rows.things(client);
+  const { rows: things } = await client.query<PartThings>(
+    'SELECT part AS "partId",label,reads,pages,boxes FROM platform.part_things_read()',
+  );
   return things.length
     ? Object.freeze({
         ...definition,
@@ -42,7 +37,6 @@ export async function withPartThings(
 
 /** The release as this request sees it. A read that fails lets nobody in. */
 export async function withPartStates(
-  rows: PartRowsRead,
   pool: Pool,
   context: TrustedRequestContext,
   definition: LoadedRequestRuntimeDefinition,
@@ -50,17 +44,33 @@ export async function withPartStates(
   const { parts } = definition;
   if (!parts) return definition;
   const { things } = parts;
-  const states = await withTrustedRequestRead(pool, context, (client) =>
-    rows.states(
-      client,
-      things.map(({ partId }) => partId),
+  const { rows } = await withTrustedRequestRead(pool, context, (client) =>
+    client.query<{
+      stands: PartsOfRequest['rows'];
+      theirs: readonly string[] | null;
+      seen: string;
+    }>(
+      'SELECT stands,theirs::text[] AS theirs,seen::text AS seen FROM platform.part_reads($1::text[])',
+      [things.map(({ partId }) => partId)],
     ),
   );
-  return Object.freeze({ ...definition, parts: { things, ...states } });
+  const [told] = rows;
+  if (rows.length !== 1 || !told || !Array.isArray(told.stands))
+    throw new Error('How the parts of this release stand was not answered');
+  // Whoever acts for somebody works in the one company of their order.
+  const mine = ruleByActor<readonly string[] | null>(context, {
+    person: () => told.theirs,
+    aiEmployee: ({ companyId }) => [companyId],
+    scheduledRun: ({ companyId }) => [companyId],
+    program: ({ companyId }) => [companyId],
+  });
+  return Object.freeze({
+    ...definition,
+    parts: {
+      things,
+      seen: told.seen,
+      rows: told.stands,
+      mine,
+    },
+  });
 }
-
-/** Nothing until the rows are there (slice 1). */
-export const PART_ROWS: PartRowsRead = {
-  things: () => Promise.resolve([]),
-  states: () => Promise.reject(new Error('The parts could not be read.')),
-};

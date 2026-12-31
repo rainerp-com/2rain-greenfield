@@ -53,12 +53,53 @@ interface Stands {
   /** The person's companies; null is every one. */
   readonly mine: ReadonlySet<string> | null;
   readonly boxes: readonly string[];
+  /** Totals that stand on a record of another type, and add up what is of such a
+   * part: there where all of it is. */
+  readonly totals: readonly Total[];
   readonly seen: string;
+}
+interface Total {
+  readonly fieldId: string;
+  readonly needs: readonly string[];
 }
 const known = new WeakMap<object, Stands>();
 
-/** By whoever issues a view. */
-export function bindParts(view: object, parts: PartsOfRequest | undefined) {
+const totals = new WeakMap<object, readonly Total[]>();
+/** The totals of a release, each with the queries, fields and links it names. */
+function totalsIn(payload: unknown): readonly Total[] {
+  if (typeof payload !== 'object' || payload === null) return [];
+  const before = totals.get(payload);
+  if (before) return before;
+  const { queries = [] } = payload as {
+    readonly queries?: readonly {
+      readonly rollups?: readonly Total[];
+      readonly derivedTotals?: readonly Total[];
+    }[];
+  };
+  const found = queries.flatMap((query) =>
+    [...(query.rollups ?? []), ...(query.derivedTotals ?? [])].map(
+      (total): Total => ({
+        fieldId: total.fieldId,
+        needs: [
+          ...new Set(
+            [...JSON.stringify(total).matchAll(/"([^"\s]+:[^"\s]+)"/gu)].map(
+              ([, id]) => id!,
+            ),
+          ),
+        ].filter((id) => id !== total.fieldId),
+      }),
+    ),
+  );
+  totals.set(payload, found);
+  return found;
+}
+
+/** By whoever issues a view; `queries`: what its release has to read. */
+export function bindParts(
+  view: object,
+  parts: PartsOfRequest | undefined,
+  queries?: unknown,
+) {
   if (!parts?.things.length) return;
   const of = new Map<string, PartThings[]>();
   for (const part of parts.things)
@@ -69,6 +110,18 @@ export function bindParts(view: object, parts: PartsOfRequest | undefined) {
         if (before) before.push(part);
         else of.set(key, [part]);
       }
+  // A total may add up another one.
+  const touched = new Set([...of.keys()].map((key) => key.split(' ')[1]!));
+  const counted = new Set<Total>();
+  for (let more = true; more;) {
+    more = false;
+    for (const total of totalsIn(queries))
+      if (!counted.has(total) && total.needs.some((id) => touched.has(id))) {
+        counted.add(total);
+        touched.add(total.fieldId);
+        more = true;
+      }
+  }
   const there = parts.rows.filter(
     ({ state }) =>
       state === 'there' || (state === 'ending' && stillOpen() !== 'no'),
@@ -80,6 +133,7 @@ export function bindParts(view: object, parts: PartsOfRequest | undefined) {
     ),
     mine: parts.mine && new Set(parts.mine.map((one) => one.toLowerCase())),
     boxes: [...new Set(parts.things.flatMap(({ boxes }) => boxes))],
+    totals: [...counted],
     seen: parts.seen,
   });
 }
@@ -130,20 +184,33 @@ export const isAway = (
   companies: readonly string[] = [],
 ): boolean => companiesWith(view, kind, thing, companies)?.length === 0;
 
-/** Every box of such a part, wherever it stands. */
-export const boxesOfParts = (view: object): readonly string[] =>
-  known.get(view)?.boxes ?? [];
+/** Every box of such a part, wherever it stands, and every total of one. */
+export const boxesOfParts = (view: object): readonly string[] => {
+  const stands = known.get(view);
+  return stands
+    ? [...stands.boxes, ...stands.totals.map(({ fieldId }) => fieldId)]
+    : [];
+};
 const NONE: ReadonlySet<string> = new Set();
 /** Those of them that are there in none of these companies, or in none of the
- * person's where none is named. */
+ * person's where none is named. A total is not there where something it adds up is
+ * not: "not shown to you" would say that there is something. */
 export function boxesAway(
   view: object,
   companies: readonly string[],
 ): ReadonlySet<string> {
-  const boxes = boxesOfParts(view);
-  return boxes.length
-    ? new Set(boxes.filter((one) => isAway(view, 'boxes', one, companies)))
-    : NONE;
+  const stands = known.get(view);
+  if (!stands) return NONE;
+  const away = new Set(
+    stands.boxes.filter((one) => isAway(view, 'boxes', one, companies)),
+  );
+  // In the order they were found: one that adds up another stands behind it.
+  for (const { fieldId, needs } of stands.totals)
+    if (
+      needs.some((id) => away.has(id) || isAway(view, 'reads', id, companies))
+    )
+      away.add(fieldId);
+  return away;
 }
 
 /**
@@ -199,9 +266,14 @@ function companiesNamed(value: unknown, found = new Set<string>()) {
  */
 export function readIsAway(view: object, question: unknown): boolean {
   if (!known.has(view)) return false;
-  const { queryId } = (question ?? {}) as { readonly queryId?: unknown };
+  const { queryId, kind } = (question ?? {}) as {
+    readonly queryId?: unknown;
+    readonly kind?: unknown;
+  };
   return (
     typeof queryId === 'string' &&
+    // Whether somebody may ask at all: it tells nothing of the query it names.
+    kind !== 'semanticQueryPolicyInput' &&
     isAway(view, 'reads', queryId, [...companiesNamed(question)])
   );
 }

@@ -1,9 +1,4 @@
-import {
-  PART_ROWS,
-  withPartStates,
-  withPartThings,
-  type PartRowsRead,
-} from './part-read-states.js';
+import { withPartStates, withPartThings } from './part-read-states.js';
 import { unplacedIn } from '../../canonical-model/src/placed-things.js';
 import { asWhole } from '../../compiler/src/unplaced.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
@@ -324,8 +319,6 @@ export interface RequestRuntimeViewServiceOptions {
   readonly beforeCachePublication?: (
     definition: LoadedRequestRuntimeDefinition,
   ) => Promise<void>;
-  /** PARTS-2: what the database says of the parts of one company. */
-  readonly parts?: PartRowsRead;
 }
 
 export interface RequestRuntimeInvalidationResult {
@@ -577,7 +570,6 @@ const pointerAuthoritySql = `
 export class PostgresRequestRuntimeViewService implements RequestRuntimeDefinitionLoader {
   readonly #beforeCachePublication?: RequestRuntimeViewServiceOptions['beforeCachePublication'];
   readonly #cache = new Map<string, CacheEntry>();
-  readonly #parts: PartRowsRead;
   /** Whose older designs are being read just now. */
   readonly #reading = new Set<string>();
   readonly #invalidationFences = new ReleaseInvalidationFenceState();
@@ -587,18 +579,12 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
     options: RequestRuntimeViewServiceOptions = {},
   ) {
     this.#beforeCachePublication = options.beforeCachePublication;
-    this.#parts = options.parts ?? PART_ROWS;
   }
 
   async load(
     context: TrustedRequestContext,
   ): Promise<LoadedRequestRuntimeDefinition> {
-    return withPartStates(
-      this.#parts,
-      this.pool,
-      context,
-      await this.#release(context),
-    );
+    return withPartStates(this.pool, context, await this.#release(context));
   }
 
   /** The release that is live now, the same for everybody. */
@@ -741,7 +727,6 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
         context,
         async (client) =>
           withPartThings(
-            this.#parts,
             client,
             await loadAuthoritativeSnapshot(client, context, (ids) => {
               unread = ids;

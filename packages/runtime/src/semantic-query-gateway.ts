@@ -2648,6 +2648,7 @@ export class SemanticQueryGateway {
       : withheld;
     const withheldFields = answeredFields(view, definition, hidden);
     const notThere = boxesAway(view, companies);
+    refuseByLinks(definition.queryId, request.arguments, notThere);
     if (hidden.size) {
       const shown = queryWithoutFields(definition, hidden);
       if (!shown) {
@@ -3444,7 +3445,10 @@ export class SemanticQueryGateway {
     }
     if (namesOnly && result.kind === 'semanticQueryResult')
       return namesOnlyResult(result, sharedNamesOf(definition));
-    if (withheldFields.size && result.kind === 'semanticQueryResult')
+    if (
+      withheldFields.size + notThere.size &&
+      result.kind === 'semanticQueryResult'
+    )
       result = resultWithoutFields(result, withheldFields, notThere);
     if (sharedRecord && result.kind === 'semanticQueryResult')
       result = sharedRecordResult(result, definition.sourceEntityId);
@@ -3535,9 +3539,14 @@ export class SemanticQueryGateway {
         ...(shared ? notShownFields(view, definition) : []),
       ]),
     );
+    const notThere = boxesAway(view, companies);
     // A page leaves a link out by its name, as it does a field.
-    return shared
-      ? new Set([...fields, ...linksNotShown(view, definition)])
+    return shared || notThere.size
+      ? new Set([
+          ...fields,
+          ...(shared ? linksNotShown(view, definition) : []),
+          ...notThere,
+        ])
       : fields;
   }
 
@@ -3795,6 +3804,30 @@ function companiesAsked(
       pageCompany(args.mapPage, 'companyId'));
   const ids: readonly unknown[] = Array.isArray(asked) ? asked : [asked];
   return ids.every((id) => typeof id === 'string') ? (ids as string[]) : [];
+}
+
+/** PARTS-2: a list goes by no link that the company does not have; a field is
+ * unknown to the query by then. The name behind such a link, which every page asks
+ * for with its columns, is left out of the answer. */
+function refuseByLinks(
+  queryId: string,
+  argumentsValue: ImmutableJsonValue,
+  notThere: ReadonlySet<string>,
+): void {
+  const links = [...notThere].filter((id) => id.includes(':relation.'));
+  if (!links.length || !isRecord(argumentsValue)) return;
+  const { list, relationTargets: _named, ...rest } = argumentsValue;
+  void _named;
+  const goesBy = JSON.stringify([
+    rest,
+    isRecord(list) ? { ...list, relationLabels: null } : null,
+  ]);
+  if (links.some((id) => goesBy.includes(`"${id}"`)))
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'a list goes by a column its design declares',
+      queryId,
+    );
 }
 
 /** At most this many relations a single get may be asked to state. */
