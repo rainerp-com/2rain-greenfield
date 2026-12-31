@@ -150,8 +150,8 @@
       "name": "batch-262-warns-of-the-first",
       "claim": "The warnings before a move are those of the unit the record has now. The mutant looks at the one the link was signed for.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          if (step && linked?.target)\n",
-      "replacement": "          if (step && linked?.target && false)\n",
+      "original": "        if (step && linked?.target)\n",
+      "replacement": "        if (step && linked?.target && false)\n",
       "test": {
         "files": ["test/postgres/lists-meet-holds.test.ts"],
         "namePattern": "^(?:after an exchange every step of the list is about the loader the rent has now, and so are the warnings)$"
