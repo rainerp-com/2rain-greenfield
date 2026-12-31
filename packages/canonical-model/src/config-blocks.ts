@@ -1554,29 +1554,50 @@ registerConfigBlock({
         .filter((op) => effectOf(op).kind === 'transitionStateEffect')
         .map((op) => String(op.operationId)),
     );
+    /** A link that is changed on a page of its own is a save like an edit. */
+    const saves = (bound: readonly string[]): readonly string[] => {
+      const of = rows(design, 'operations')
+        .filter(
+          (op) =>
+            bound.includes(String(op.operationId)) &&
+            effectOf(op).kind === 'updateRecordEffect',
+        )
+        .map((op) => target(effectOf(op).entity));
+      return live(design, 'operations')
+        .filter((op) => {
+          const { kind, later, entity } = effectOf(op);
+          return (
+            kind === 'setRelationEffect' &&
+            later === true &&
+            of.includes(target(entity))
+          );
+        })
+        .map((op) => String(op.operationId));
+    };
     return {
       needs: live(design, 'formulaRules').flatMap((rule) =>
-        ((rule.boundOperationIds as string[] | undefined) ?? []).map(
-          (actId) => ({
-            actId,
-            need: {
-              block: 'rule',
-              says: `the check “${String(rule.message)}” has to pass`,
-              where: OWN,
-              want: {
-                kind: 'holds' as const,
-                predicate: rule.predicate,
-                // X3: a check before an action takes a plain yes alone.
-                strict: moves.has(actId),
-              },
-              otherwise:
-                rule.effect === 'refuse'
-                  ? ('refuse' as const)
-                  : ('warn' as const),
-              cure: 'Change the check so that a record can pass it, or take it off.',
+        [
+          ...((rule.boundOperationIds as string[] | undefined) ?? []),
+          ...saves((rule.boundOperationIds as string[] | undefined) ?? []),
+        ].map((actId) => ({
+          actId,
+          need: {
+            block: 'rule',
+            says: `the check “${String(rule.message)}” has to pass`,
+            where: OWN,
+            want: {
+              kind: 'holds' as const,
+              predicate: rule.predicate,
+              // X3: a check before an action takes a plain yes alone.
+              strict: moves.has(actId),
             },
-          }),
-        ),
+            otherwise:
+              rule.effect === 'refuse'
+                ? ('refuse' as const)
+                : ('warn' as const),
+            cure: 'Change the check so that a record can pass it, or take it off.',
+          },
+        })),
       ),
     };
   },
@@ -2147,7 +2168,12 @@ registerConfigBlock({
                         ],
                         ...(each ? { each: String(each.relationId) } : {}),
                         ...(typeof goal.backLinkRelationId === 'string' && !each
-                          ? { back: goal.backLinkRelationId }
+                          ? {
+                              back: goal.backLinkRelationId,
+                              ...(goal.repeat === 'once'
+                                ? { once: true as const }
+                                : {}),
+                            }
                           : {}),
                       }
                     : {}),

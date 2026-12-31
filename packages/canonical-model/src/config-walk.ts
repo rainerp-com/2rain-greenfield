@@ -82,6 +82,9 @@ interface Place {
   readonly soft?: boolean;
   /** Not one value but whether these agree, or are said by no other. */
   readonly agree?: readonly string[];
+  /** Neither: whether a button that works once was pressed here (its act), or
+   * has made this record. */
+  readonly pressed?: Act;
 }
 interface Slot {
   readonly n: number;
@@ -419,6 +422,10 @@ export class World {
             ? own
             : [...own, this.#comes(slot.entityId)];
         for (const act of slot.acts) this.#reads(slot, act);
+        for (const act of slot.n === 0 ? slot.acts : [])
+          if (this.#once(act))
+            for (const { back } of act.alsoMakes!)
+              if (back !== undefined) this.#here(slot, back, false);
         // Whatever closes a box closes it because of a stage.
         for (const val of slot.vals.values())
           for (const { want, where } of this.#editors(val).flatMap(
@@ -431,6 +438,28 @@ export class World {
         this.#byButton(slot);
       }
     }
+  }
+  /** Whether another act presses a button too that works only once. */
+  #once(act: Act): boolean {
+    return (
+      act.alsoMakes?.some(
+        ({ once, entityId }) => once && entityId !== act.entityId,
+      ) === true &&
+      (this.ground.of.get(act.entityId) ?? []).some(({ also }) =>
+        also?.some(
+          ({ actId, where, mayStay }) =>
+            actId === act.actId && where.at === 'own' && !mayStay,
+        ),
+      )
+    );
+  }
+  #marked(slot: Slot, act: Act): Place {
+    const id = `~pressed ${act.actId}`;
+    const cases = [NONE, text('yes')];
+    return (
+      slot.vals.get(id) ??
+      this.#place(slot, id, { agree: [], pressed: act, cases })
+    );
   }
   /** A button that makes such a record and leaves out, or fixes, what matters
    * is another beginning of it. */
@@ -452,7 +481,9 @@ export class World {
         )
           continue;
         const puts = (id: string) => copies.some(({ to }) => to === id);
+        const once = this.#once(act);
         if (
+          !once &&
           hand &&
           !ground.shut(hand, null) &&
           [...slot.links.keys()].every((id) => id === back || puts(id)) &&
@@ -461,6 +492,7 @@ export class World {
           continue;
         const on = this.#over(slot, back);
         if (on?.entityId !== act.entityId) continue;
+        if (once) for (const one of [on, slot]) this.#marked(one, act);
         this.#buttons.set(slot, [...known, { act, made, on }]);
         this.#reads(on, act);
         if (act.from) on.staged = true;
@@ -935,7 +967,12 @@ export class World {
   ): Block | Pick<Edge, 'state' | 'anew'> {
     const next = this.#begin(state, picks);
     if (act.makes) this.#makes(slot, act);
-    const closed = this.#blocked(slot, act);
+    const link =
+      act.makes || act.unasked || act.to !== undefined
+        ? undefined
+        : act.shows.map(({ value }) => slot.links.get(value)).find(Boolean);
+    const closed =
+      this.#blocked(slot, act) ?? (link ? undefined : this.#ruled(slot, act));
     if (closed) return closed;
     let anew: number | undefined;
     // What the act asks for is filled in now, not as it stood.
@@ -949,34 +986,21 @@ export class World {
     } else if (act.unasked) {
       this.#clear(slot);
       return { state: next };
-    } else if (!act.makes) {
-      const link = act.shows
-        .map(({ value }) => slot.links.get(value))
-        .find(Boolean);
-      const again = link ? this.#ties(slot, act, link) : {};
+    } else if (link) {
+      const again = this.#ties(slot, act, link);
       if ('waitsFor' in again) return again;
       ({ anew } = again);
+      // The save is checked with the new link in it.
+      const no = this.#ruled(slot, act);
+      if (no) return no;
     }
     const moved = new Set<Slot>();
     for (const step of act.also ?? []) {
       const stopped = this.#step(state, slot, act, step, moved);
       if (stopped) return stopped;
     }
-    for (const [at, all] of this.#buttons)
-      for (const { made, on } of all.filter((one) => one.act === act))
-        if (on === slot && !next[at.at]) {
-          this.#makes(at, act, made, on);
-          // Its form would be refused there: so is this.
-          const maker = this.ground.maker(at.entityId);
-          const no =
-            maker &&
-            this.#blocked(
-              at,
-              { ...maker, shows: [], fills: [] },
-              ({ want }) => want.kind === 'stage',
-            );
-          if (no) return { ...no, act };
-        }
+    const no = this.#presses(slot, act);
+    if (no) return no;
     return (
       this.#settle(state) ?? {
         state: next,
@@ -984,9 +1008,45 @@ export class World {
       }
     );
   }
+  /** What a button makes, where that is followed. */
+  #presses(slot: Slot, act: Act): Block | undefined {
+    const next = this.#now;
+    const mark = slot.vals.get(`~pressed ${act.actId}`);
+    if (mark) {
+      if (next[mark.at] !== EMPTY)
+        return stop(
+          act,
+          act.needs.find(({ want }) => want.kind === 'limit'),
+        );
+      next[mark.at] = EMPTY + 1;
+    }
+    let made = false;
+    for (const [at, all] of this.#buttons)
+      for (const one of all.filter((one) => one.act === act))
+        if (one.on === slot && !next[at.at]) {
+          this.#makes(at, act, one.made, slot);
+          made = true;
+          if (mark) next[this.#marked(at, act).at] = EMPTY + 1;
+          // Its form would be refused there: so is this.
+          const maker = this.ground.maker(at.entityId);
+          const bare = maker && { ...maker, shows: [], fills: [] };
+          const no =
+            bare &&
+            (this.#blocked(at, bare, ({ want }) => want.kind === 'stage') ??
+              this.#ruled(at, bare));
+          if (no) return { ...no, act };
+        }
+    if (mark && !made) {
+      this.hangs = true;
+      this.#why ??= `The one that “${act.label}” makes is not followed here.`;
+    }
+    return undefined;
+  }
   #makes(slot: Slot, by: Act, made?: Makes, on?: Slot) {
     this.#now[slot.at] =
       slot.stages.indexOf(this.ground.first(slot.entityId)) + 1;
+    for (const { at, pressed } of slot.vals.values())
+      if (pressed) this.#now[at] = EMPTY;
     this.#new = { slot, by, ...(made && on ? { made, on } : {}) };
   }
   #blocked(
@@ -1014,6 +1074,14 @@ export class World {
         return stop(act, need, { near, waitsFor: this.#wrong(slot, need) });
       if (this.#missing >= 0) return undefined;
     }
+    return undefined;
+  }
+  /** Which of its checks does not pass. */
+  #ruled(slot: Slot, act: Act): Block | undefined {
+    const no = (said: Answer) => {
+      if (said.is === 'perhaps') this.#why ??= said.why;
+      return said.is === 'no' && this.#missing < 0;
+    };
     const rules = this.ground.rules(act);
     if (!no(this.#conditions(slot, act, this.ground.tied(act))))
       return undefined;
@@ -1042,6 +1110,13 @@ export class World {
     return at.filter(isSlot).map(({ n }) => n);
   }
   #clear(slot: Slot) {
+    // The button that made it can be pressed again.
+    for (const { at, pressed } of slot.vals.values())
+      if (pressed && pressed.entityId !== slot.entityId && this.#now[at]! > 1)
+        for (const { back } of pressed.alsoMakes!) {
+          const on = back === undefined ? 'none' : this.#to(slot, back);
+          if (isSlot(on)) this.#now[this.#marked(on, pressed).at] = EMPTY;
+        }
     this.#now[slot.at] = 0;
     for (const { at } of [...slot.links.values(), ...slot.vals.values()])
       this.#now[at] = 0;
@@ -1080,7 +1155,7 @@ export class World {
     const maker = this.ground.maker(old.entityId);
     if (!maker || this.ground.shut(maker, null)) return stop(act);
     this.#makes(old, maker);
-    const no = this.#blocked(old, maker);
+    const no = this.#blocked(old, maker) ?? this.#ruled(old, maker);
     return no ? { ...no, act } : { anew: old.n };
   }
   /** What an act does as well. Where another one is found, it is looked at as it
@@ -1167,12 +1242,15 @@ export class World {
       return no(
         `, which begins at ${other.from!.map((one) => ground.name(one)).join(' or ')}, and ${ground.name(to.entityId)} is ${ground.name(stood)} then.`,
       );
-    const stopped = this.#blocked(
-      to,
-      other,
-      ({ block }) => !step.holds || block !== 'held',
-    );
+    const stopped =
+      this.#blocked(
+        to,
+        other,
+        ({ block }) => !step.holds || block !== 'held',
+      ) ?? this.#ruled(to, other);
     if (stopped) return no('.', stopped);
+    const twice = moves ? undefined : this.#presses(to, other);
+    if (twice) return no('.', twice);
     if (moves) {
       this.#now[to.at] = to.stages.indexOf(other.to!) + 1;
       moved.add(to);
@@ -1191,6 +1269,7 @@ export class World {
         ...(fresh ? slot.links.values() : []),
         ...slot.vals.values(),
       ]) {
+        if (place.pressed) continue;
         const was = next[place.at];
         const open = place.to ? NO : this.#open(place);
         // It is looked at as it was chosen, and is open again after that.

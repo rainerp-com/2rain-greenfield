@@ -384,6 +384,8 @@ export interface Makes {
   readonly each?: string;
   /** Its own link to the record that was pressed. */
   readonly back?: string;
+  /** Not again as long as the one it made is there. */
+  readonly once?: true;
 }
 
 /** What an engine asks inside the act, tied to the record in front of it. The
