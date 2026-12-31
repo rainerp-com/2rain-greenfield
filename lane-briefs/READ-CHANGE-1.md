@@ -1,0 +1,15 @@
+# READ-CHANGE-1: the design by which a live setup can change everything
+
+You read `packet/CHANGE-1` at **0f28da3051** (DESIGN CHANGE-1), by its difference to df79e0b854: the design `docs/execution/packets/CHANGE-1-design.md` whole, and the trial's code as evidence for it (it is not for release). You wrote none of it and change none of it. The order: `lane-briefs/CHANGE-1.md` on `origin/claude/fit-brief`. Binding: `READ.md` on `origin/claude/board`; `AGENTS.md`; `docs/architecture/posting-kernel-guarantees.md`; `RULE-ZERO.md` in `lane-briefs` on `origin/claude/lane-briefs`; on the board `finding-read-UPGRADE-REPAIR-1-ANSWERS` and `agreement-one-statement-each`.
+The owner's wish, to measure it by: "it should let you change everything". What stays out of any choice: posted entries, one bill for one thing, companies apart, history.
+
+1. **The one general change.** Try to break it on paper: two changes at one place, an ending of an ending, a change that was changed and then upgraded, a set of which one part ends, a kind whose worked cases say less than it can do. When is "the difference turned round" the wrong design, and is it then refused or silent?
+2. **Who may, and who approves** (section 6): each check that looks at `change.kind` today, in the worker and in the database. List them yourself, then compare. Is there one by which somebody ends what they could not add, or gets a wider right without the owner's seat? Is the order right in which nothing opens before slice 5?
+3. **Which kinds are free with slice 1.** Of the 84 that are said to hold no money, stock or signature, draw 25 by chance (say how) and all that touch a right, a booking, a clock, a number or a paper. Is one of them wrong there? That is the worst fault this design can have: it would end in the plain way, as the posting rule did in the trial.
+4. **What is under way:** a waiting yes, one that was given and not used, clocks, bookings, runs, own code that acts, the same moment as a press.
+5. **Old records,** the three answers: is any reader or writer of a record missing in the table; can "one value for all" write where it must not; the statement that no storage step is needed.
+6. **Slices 7 to 9:** is it right that a kind without `ends` is refused, and does the design say enough for a builder; can they be built side by side after slice 1.
+7. The hours and the order: what can run at the same time without two builders in one file.
+
+**The bar:** REVISE for a must that changes slice 1, 2, 3 or 5. A must for a later slice is named with its slice and holds only that one.
+**Hand in** on a new branch `claude/review-CHANGE-1-design`: `reviews/CHANGE-1-design.md`, at most 60 lines, line 1 `Verdict: ACCEPT` or `Verdict: REVISE`, line 2 the full commit, up to six lines for the owner in plain words, the musts each with its cure, the shoulds, and which slices may start at once, side by side, with their files. Mark RAN, READ or NOT CHECKED. No other branch, no pull request, no run on GitHub, no advisor tool, no other agents. The last commit is `DONE READ-CHANGE-1: ACCEPT` or `DONE READ-CHANGE-1: REVISE`.
