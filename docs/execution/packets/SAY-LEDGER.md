@@ -1,6 +1,6 @@
 # SAY-LEDGER: the ledger and the bank say what they need
 
-Status: BUILDING (all is pressed; the last gates run)
+Status: CODE FINAL (closed: no page, right, migration or company meets it yet)
 CI tier: pull request
 **For the owner.** A check tells before anybody works with a set-up what in it will not fit. Of the books and the bank it could only say "not known". Now it can tell.
 - **An example.** A company keeps a pledge when a lamp does not come back, and "Keep it" writes that to the books. The check now says: *"Keep it": an account has to be named for "Other income" (no page of this application names one). It is not filled in yet.* Before, it said "not known".
@@ -34,9 +34,14 @@ The middle rows were built side by side, so their share of 16 minutes is mine. F
 - **325 presses:** 85 went, 240 were refused, each by the code that is stated for that act; and 12 ways of the check, none refused. A script held each act of the books against its presses: no stated code is left unpressed.
 - **Not at the gateway:** accounts are named, a month is closed, the calendar taken away and a job archived in the tables. That the draft of a month is really made is pressed by `repeating-journals.test.ts` (15 green).
 - **What pressing corrected:** a deposit and its void need no calendar; an empty box is refused before the account is looked for; the first day has two refusals and not one; money typed in a journal can never go into a deposit.
-- **Planted faults** (`config-ledger.test.ts`, 15 tests): no calendar, no account named, books not begun, nobody may, no box, another way out of the stage, jobs that nobody may read. Each is told by its right name.
-- **The machine** makes no postings. I made 300 new worlds with it (60000 to 60299) and compared the whole report with and without my work: 762 types, 321 finds, 2,465 hints, all the same. So I did not press them.
+- **Planted faults** (`config-ledger.test.ts`, 16 tests): no calendar, no account named, books not begun, nobody may, no box, another way out of the stage, jobs that nobody may read. Each is told by its right name.
+- **The machine** makes no postings. I made 300 new worlds with it (60000 to 60299) and compared the report on their own types with and without my work: 762 types, 321 finds, 2,465 hints, all the same. So I did not press them.
 - **Time:** the largest design 1.0 to 1.3 s, with and without.
+
+## Gates, on the last code
+- **Green:** both type checks, eslint and prettier on my files, `regen-shared --check`, `check-expected-red.sh`, the 277 tests of `config-*.test.ts`.
+- **`test/architecture`:** one red was mine: a step that a rule of the company adds to an action was not seen. Cured, with a test. The other reds want Docker or the whole history, which this sandbox lacks: two in `ci-checkout`, one in `repository-hygiene`, and in `dependency-boundaries` those that start or sweep a container. `tenant-completeness` is green with the PostgreSQL of this sandbox. `test-lock-observability` and `record-claim-fidelity` were not run.
+- **Not run:** the full suite, `check-records.sh` (it wants the whole history), and the other PostgreSQL files (`config-check`, `config-ways`, `config-papers`). Two of my eleven worlds were pressed again after the last statements; the other nine stand on the commit before them.
 
 ## Before and after
 | | Before | After |
