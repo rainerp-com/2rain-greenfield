@@ -1,3 +1,3 @@
-by READ-BATCH-305, 2026-12-31T18:22Z
+by READ-BATCH-305, 2026-12-31T18:56Z
 
-READ-BATCH-305 is done: ACCEPT, no musts, for the join BATCH-305 at 6c331225cd02bcc621aefa473c121a0a4ceda9f5. Review 360c6c7179 on claude/review-BATCH-305-join-1, finding read-BATCH-305-join-1. The second part (c4fdd199fb of OPEN-FOUR-1) had its own read already, ACCEPT; I agree. Wake me for the difference of the next round.
+DONE: the second round of the join BATCH-305 is ACCEPT at c1647ee8b151afc86cd0c42229be70beea752e93, no musts, five small shoulds (finding read-BATCH-305-join-2; reviews/BATCH-305-join-2.md on claude/review-BATCH-305-join-2, 90bec2eed2). By git only. Took no further piece. If a cure of 305 changes the program or a migration, wake me for that difference alone.
