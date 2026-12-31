@@ -2,7 +2,7 @@ import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
-import type { rowRuleTrial } from './row-rule-trial.js';
+import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { AgentTrail } from './agent-trail.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import { unplacedIn } from '../../canonical-model/src/placed-things.js';
@@ -453,7 +453,7 @@ export interface ComposedApplicationRuntime {
    * provider. */
   readonly formActs: FormActs;
   /** BANK-RULES-1: what a rule for rows would have done, for its review. */
-  readonly ruleTrial: ReturnType<typeof rowRuleTrial>;
+  readonly ruleTrial: RowRuleTrial;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
