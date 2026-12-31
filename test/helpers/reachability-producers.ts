@@ -310,6 +310,7 @@ export const reachabilityProducers = [
     'test/unit/row-rules-shut.test.ts',
     'test/unit/together-sources.test.ts',
     'test/unit/ai-warns.test.ts',
+    'test/unit/route-check.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -523,6 +524,7 @@ export const reachabilityProducers = [
     'test/unit/declare-row-rule-customize.test.ts',
     'test/unit/no-bill-yet-work.test.ts',
     'test/unit/books-exam-marker.test.ts',
+    'test/unit/route-search.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -588,6 +590,8 @@ export const reachabilityProducers = [
     'test/unit/open-beside.test.ts',
     'test/unit/source-ask.test.ts',
     'test/unit/source-explain.test.ts',
+    'test/unit/booking-set-times-customize.test.ts',
+    'test/unit/route-standing.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -661,6 +665,8 @@ export const reachabilityProducers = [
     'test/unit/row-rule-learn.test.ts',
     'test/unit/trail-black-out.test.ts',
     'test/unit/money-text.test.ts',
+    'test/unit/declare-place-plan-customize.test.ts',
+    'test/unit/route-wishes.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -733,6 +739,7 @@ export const reachabilityProducers = [
     'test/unit/declare-no-bill-yet-customize.test.ts',
     'test/unit/declare-odd-rule-customize.test.ts',
     'test/unit/asked-when.test.ts',
+    'test/unit/route-turns.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -798,6 +805,7 @@ export const reachabilityProducers = [
     'test/unit/excel-file.test.ts',
     'test/unit/first-stock-live-bodies.test.ts',
     'test/unit/outside-view-customize.test.ts',
+    'test/unit/place-plan-route.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
