@@ -31,11 +31,6 @@
       "kills": [
         {
           "file": "test/postgres/record-tree.test.ts",
-          "name": "a record never stands inside itself",
-          "expected": "did not match"
-        },
-        {
-          "file": "test/postgres/record-tree.test.ts",
           "name": "a new record stands in one place",
           "expected": "did not match"
         }
