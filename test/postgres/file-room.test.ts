@@ -163,6 +163,31 @@ test(
             small(at, file, ilse),
             'a role without the right to open files saw a small copy',
           );
+          // The database says so by itself, whoever asks it.
+          const told = (who: string) =>
+            w.session(async (client) => {
+              await client.query('SET LOCAL ROLE north_star_runtime');
+              return (
+                await client.query(
+                  'SELECT * FROM platform.file_small_picture($1,$2,$3,$4,$5)',
+                  [
+                    at.companyId,
+                    at.surfaceId
+                      .replace(':surface.', ':entity.')
+                      .slice(0, -'_detail'.length),
+                    at.recordId,
+                    file.linkId,
+                    file.versionId,
+                  ],
+                )
+              ).rowCount;
+            }, who);
+          assert.equal(await told(owner.id), 1);
+          assert.equal(
+            await told(ilse.id),
+            0,
+            'the database gave a small copy to who may not open the file',
+          );
           await w.hold(['addFiles', 'openFiles']);
         },
       );

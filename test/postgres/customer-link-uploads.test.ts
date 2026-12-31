@@ -900,6 +900,20 @@ test(
           );
           assert.deepEqual(
             await held(s.grant),
+            { count: 0, bytes: 0 },
+            'a refused file still held its bytes',
+          );
+          for (let attempt = 0; attempt < 4; attempt++)
+            assert.ok(
+              await stage(
+                s,
+                randomUUID(),
+                attempt % 2 ? damage : photo,
+                large(),
+              ),
+            );
+          assert.deepEqual(
+            await held(s.grant),
             { count: 2, bytes: 2 * 1024 * 1024 },
             'a grant held more than one staged file per open slot',
           );
@@ -912,17 +926,8 @@ test(
             definition,
           );
           assert.equal((await held(s.grant)).count, 0);
-          // Staff uploads in progress hold the pool but for room for two of
-          // the contact's files; the contact never takes that room.
-          const pooled = async () =>
-            (
-              await f.pool.query<{ bytes: string }>(
-                'SELECT coalesce(sum(byte_length),0) AS bytes FROM platform.document_upload_staging WHERE (tenant_id,environment_id)=($1,$2)',
-                [tenantId, environmentId],
-              )
-            ).rows[0]!.bytes;
-          const room =
-            40 * 1024 * 1024 - 2 * 1024 * 1024 - Number(await pooled());
+          // FILE-ROOM-1: two manuals of staff wait, one the largest there is. Customers
+          // have room of their own beside it, and staff beside them.
           const filler = await f.pool.query<{ upload_id: string }>(
             `INSERT INTO platform.document_upload_staging(tenant_id,environment_id,upload_id,principal_id,owner_scope,entity_id,
               record_id,field_id,category_id,file_name,content_type,digest,bytes)
@@ -937,11 +942,36 @@ test(
               target.recordId,
               proof,
               photo,
-              [Math.floor(room / 2), room - Math.floor(room / 2)],
+              [100 * 1024 * 1024, 30 * 1024 * 1024],
             ],
           );
           try {
-            await rejectAll(await open(target), 3);
+            const beside = await open(target);
+            assert.deepEqual(
+              await rejectAll(beside, 3),
+              [true, true, true],
+              'a waiting file of staff stopped a customer',
+            );
+            // The room of all customers together, here 1.5 MiB instead of 120.
+            const { rows } = await f.pool.query<{ said: string }>(
+              `SELECT pg_get_functiondef(p.oid) AS said FROM pg_proc p
+                WHERE p.pronamespace='platform'::regnamespace AND p.proname='contact_upload_stage'`,
+            );
+            const said = rows[0]!.said;
+            assert.ok(said.includes('>125829120 THEN'));
+            await f.pool.query(
+              said.replace('>125829120 THEN', '>1572864 THEN'),
+            );
+            try {
+              assert.ok(await stage(beside, randomUUID(), photo, large()));
+              assert.equal(
+                await stage(beside, randomUUID(), damage, large()),
+                undefined,
+                'customers took more than their room',
+              );
+            } finally {
+              await f.pool.query(said);
+            }
             const stored = await staffUpload(target).then(
               () => 'stored',
               (error: Error) => error.message,

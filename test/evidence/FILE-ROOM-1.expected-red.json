@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "packet": "FILE-ROOM-1",
+  "entries": [
+    {
+      "name": "file-room-small-copy-asks-the-file",
+      "file": "db/migrations/0447_file_room.sql",
+      "claim": "A small copy is given only to who may open the file itself, by the database alone.",
+      "original": "    CROSS JOIN LATERAL platform.read_document_version(scope, entity, record_key, link, version) o",
+      "replacement": "    CROSS JOIN LATERAL (SELECT '{\"contentType\":\"image/jpeg\"}'::jsonb AS metadata) o",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"],
+        "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "a list gets a small copy, made once, and only who may open the file gets it",
+          "expected": "the database gave a small copy to who may not open the file"
+        }
+      ]
+    },
+    {
+      "name": "file-room-counts-every-file",
+      "file": "db/migrations/0447_file_room.sql",
+      "claim": "What a company keeps is counted with every file, whichever way it came in.",
+      "original": "DO UPDATE SET kept_bytes = r.kept_bytes + excluded.kept_bytes;",
+      "replacement": "DO UPDATE SET kept_bytes = excluded.kept_bytes;",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"],
+        "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "the count is the sum of the files, papers made here too, and the same bytes on two records count twice",
+          "expected": "the count is not what is kept"
+        }
+      ]
+    },
+    {
+      "name": "file-room-ends",
+      "file": "db/migrations/0447_file_room.sql",
+      "claim": "A company that has no room left gets no file in.",
+      "original": "$b$  IF s.byte_length > north_star_internal.file_room_left(i.tenant_id,i.environment_id) THEN",
+      "replacement": "$b$  IF false THEN",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"],
+        "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "people are told from four fifths on; at the end nothing goes in and nothing is lost; the installer gives one company more",
+          "expected": "a full room took a file"
+        },
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "what the whole server may keep ends the room of every company, also of one with room of its own",
+          "expected": "a full server took a file"
+        }
+      ]
+    },
+    {
+      "name": "file-room-of-the-server",
+      "file": "db/migrations/0447_file_room.sql",
+      "claim": "No company fills the disk for the others: the number of the whole server ends every room.",
+      "original": "    FROM north_star_internal.file_room_server s\n$$;",
+      "replacement": "    FROM north_star_internal.file_room_server s WHERE false\n$$;",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"],
+        "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "what the whole server may keep ends the room of every company, also of one with room of its own",
+          "expected": "a full server took a file"
+        }
+      ]
+    },
+    {
+      "name": "file-room-told-to-who-adds",
+      "file": "db/migrations/0447_file_room.sql",
+      "claim": "How full the room is, is told only to who may add files there.",
+      "original": "r.most * 4.0 AND platform.document_fields(scope, entity, 'upload') IS NOT NULL",
+      "replacement": "r.most * 4.0",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"],
+        "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "people are told from four fifths on; at the end nothing goes in and nothing is lost; the installer gives one company more",
+          "expected": "told to who adds no files"
+        }
+      ]
+    },
+    {
+      "name": "file-room-small-copy-goes-with-the-bytes",
+      "file": "db/migrations/0447_file_room.sql",
+      "claim": "When the bytes of a file go, what was made of them goes too.",
+      "original": "    = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);\n  UPDATE",
+      "replacement": "    = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, 'none');\n  UPDATE",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"],
+        "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "when the bytes of a file go, its small copy goes and the count falls",
+          "expected": "the small copy outlived its file"
+        }
+      ]
+    },
+    {
+      "name": "file-room-place-is-not-stored",
+      "file": "packages/postgres-provider/src/small-picture-worker.mjs",
+      "claim": "The place a phone writes into a photo is not stored, also of a photo that is small enough to stay as it is.",
+      "original": "    if (!note) kept.push(bytes.subarray(from, at));",
+      "replacement": "    if (note !== null) kept.push(bytes.subarray(from, at));",
+      "test": {
+        "files": ["test/unit/file-taken-in.test.ts"],
+        "namePattern": "^a photo with a place in it is stored without it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-taken-in.test.ts",
+          "name": "a photo with a place in it is stored without it: large, small, turned, and with something behind its end",
+          "expected": "small: device was stored"
+        }
+      ]
+    },
+    {
+      "name": "file-room-customers-beside-staff",
+      "file": "db/migrations/0447_file_room.sql",
+      "claim": "A waiting file of staff never stops what a customer sends by a link.",
+      "original": "WHERE (y.tenant_id,y.environment_id,y.upload_id)=(x.tenant_id,x.environment_id,x.upload_id)))\n    +octet_length(payload)>125829120",
+      "replacement": "WHERE true))\n    +octet_length(payload)>125829120",
+      "test": {
+        "files": ["test/postgres/customer-link-uploads.test.ts"],
+        "namePattern": "^a named contact submits requested files through the staged scanner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-uploads.test.ts",
+          "name": "a named contact submits requested files through the staged scanner",
+          "expected": "a waiting file of staff stopped a customer"
+        }
+      ]
+    }
+  ]
+}
