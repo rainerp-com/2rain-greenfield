@@ -46,6 +46,7 @@ import {
   type RecordWithLinesReady,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
+import { recordsCalled } from '../../runtime/src/other-names.js';
 import {
   partnerCodesNamed,
   thingsOf,
@@ -2590,8 +2591,28 @@ export class OperationsAgentSession {
               ).codes,
             )
           : [];
-        if (byCode.length) {
-          const known = new Set(byCode.map(({ thing }) => thing.recordId));
+        // OTHER-NAMES-1: what else people here call it, each by which name.
+        const byName = type
+          ? (
+              await recordsCalled(
+                {
+                  view,
+                  company: this.#options.companyId,
+                  queries: this.#options.runtime.queryGateway,
+                },
+                text,
+                type,
+              )
+            ).filter(
+              ({ record }) =>
+                !byCode.some(({ thing }) => thing.recordId === record.recordId),
+            )
+          : [];
+        if (byCode.length || byName.length) {
+          const known = new Set([
+            ...byCode.map(({ thing }) => thing.recordId),
+            ...byName.map(({ record }) => record.recordId),
+          ]);
           const own = query
             ? (
                 await this.#options.runtime.queryGateway.invoke(view, {
@@ -2607,16 +2628,26 @@ export class OperationsAgentSession {
             : [];
           for (const { thing } of byCode)
             this.#noteCandidate(type!, thing.recordId);
-          this.#learn(type!, own.slice(0, limit));
+          this.#learn(type!, [
+            ...byName.map(({ record }) => record),
+            ...own.slice(0, limit),
+          ]);
           return {
             mode,
             queryId: (query ?? list)!.queryId,
-            outcome: byCode.length + own.length === 1 ? 'exact' : 'ambiguous',
+            outcome: known.size + own.length === 1 ? 'exact' : 'ambiguous',
             candidates: [
               ...byCode.map(({ thing, said }) => ({
                 recordId: thing.recordId,
                 ...(thing.label ? { name: thing.label } : {}),
                 partnerCode: said,
+              })),
+              ...byName.map(({ record, by }) => ({
+                ...(compactRecord(record) as Record<
+                  string,
+                  ImmutableJsonValue
+                >),
+                otherName: by.name,
               })),
               ...own.map((record) => compactRecord(record)),
             ].slice(0, limit),

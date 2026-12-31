@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "packet": "OTHER-NAMES-1",
+  "entries": [
+    {
+      "name": "other-names-right",
+      "claim": "Who may not open the list of names, or of words that mean the same, finds nothing by them and is told nothing.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      decision.decision === 'DENY' ||\n      inspectPredicateForExecution(names.filter).outcome !== 'accepted'\n",
+      "replacement": "      false ||\n      inspectPredicateForExecution(names.filter).outcome !== 'accepted'\n",
+      "test": {
+        "files": ["test/postgres/other-names-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/other-names-rights.test.ts",
+          "name": "who may not open the names finds nothing by them",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/other-names-rights.test.ts",
+          "name": "nor by words that somebody may not open",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "search-place-read-as-person",
+      "claim": "A record that a place of the search found is told only where the person's own list gives it.",
+      "file": "packages/postgres-provider/src/find-read.ts",
+      "original": "      for (const { recordId, values, displayValues } of read?.records ?? []) {\n",
+      "replacement": "      for (const { recordId, values, displayValues } of [\n        ...(read?.records ?? []),\n        ...ids.map((id) => ({\n          recordId: id,\n          values: {} as SemanticRecordDto['values'],\n          displayValues: undefined,\n        })),\n      ]) {\n",
+      "test": {
+        "files": ["test/postgres/search-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/search-places.test.ts",
+          "name": "another company, or removed: not found",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "other-names-two-asked",
+      "claim": "A name that two records share is never taken for one of them when a file is read in.",
+      "file": "packages/postgres-provider/src/record-by-name.ts",
+      "original": "      if (!records.some(({ recordId }) => recordId === record.recordId))\n        records = [...records, record];\n",
+      "replacement": "      if (!records.length) records = [record];\n",
+      "test": {
+        "files": ["test/postgres/other-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/other-names.test.ts",
+          "name": "a file that names them",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "other-names-one-company",
+      "claim": "A name that one company keeps cannot be of a record that all companies share.",
+      "file": "packages/canonical-model/src/other-names.ts",
+      "original": "      readsOneCompany(def, thing) === readsOneCompany(def, entityId)\n",
+      "replacement": "      true\n",
+      "test": {
+        "files": ["test/unit/declare-other-names-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-other-names-customize.test.ts",
+          "name": "names stand in the companies their records do",
+          "expected": "strictly equal"
+        }
+      ]
+    }
+  ]
+}

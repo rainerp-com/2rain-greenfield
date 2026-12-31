@@ -103,7 +103,7 @@
   "declareRecordCodes": "action actionId binding buttons camera=off camera=on codes codes=add codes=addAndMake codes=none contractVersion entity inputs kind=engineAction kind=userEntry label needs needs=any operationIds part place place=everyPage place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source status status=active surface target text",
   "declareRecordCopy": "action actionId along asksField asksLink backLink binding buttons contractVersion copy entity inputs kind=engineAction kind=userEntry label name needs needs=any off operationIds part place place=everyPage place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source starts starts=asTheyWere starts=asToday status status=active surface target text",
   "declareTakenLimit": "atMost entity message total",
-  "declareOtherNames": "entity from names names=none names=on writes",
+  "declareOtherNames": "entity from link list name names names=none names=on writes",
   "declarePartnerCodes": "code codes codes=none codes=on entity partner thing words",
   "declareOddRule": "by day days figure first how how=month how=round how=side how=together how=twice label least months must must=above must=below only other remove remove=yes right round rule second source why",
   "declareReadyBefore": "due link list past past=yes remove remove=yes step until view who"
