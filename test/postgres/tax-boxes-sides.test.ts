@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { documentTaxRefusal } from '../../apps/web/src/document-tax-refusals.js';
+import { today } from '../helpers/monthly-books-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -343,7 +344,7 @@ test('TAX-BOXES-1: a code with two sides', { timeout: 900_000 }, async (t) => {
             assert.equal(books['1300'], undefined);
             await w.voided('supplier_bill', late);
             assert.deepEqual(await w.boxes(shop.id, ...Q2), live);
-            const next = await w.boxes(shop.id, '2026-07-01', '2026-12-31');
+            const next = await w.boxes(shop.id, '2026-07-01', today());
             assert.equal(next[OWES], '-3.00');
             assert.equal(
               next['Claimed back of the tax it owes itself'],

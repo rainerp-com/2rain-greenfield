@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { today } from '../helpers/monthly-books-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -571,7 +572,7 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
               arguments: {},
             });
             await money('quay_payment', '2026-05-05', '12', at);
-            const later = ['2026-07-01', '2026-12-31'] as const;
+            const later = ['2026-07-01', today()] as const;
             assert.match((await bought(later)) ?? '0', /^0(\.00)?$/u);
             const next = await w
               .filing()
@@ -618,7 +619,7 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             const review = await w.filing().review(asked(shop.id, next));
             assert.match(review.text, /Late, of days that were filed: 1/u);
             await w.voided('rent_note', late);
-            const all = await w.boxes(shop.id, '2026-07-01', '2026-12-31');
+            const all = await w.boxes(shop.id, '2026-07-01', today());
             assert.equal(all['Purchases without this tax'], '0.00');
           },
         );
