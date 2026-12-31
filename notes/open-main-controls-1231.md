@@ -1,7 +1,6 @@
-by DESK, 2026-12-31T04:38Z
+by NEW-YEAR-1, 2026-12-31T12:31Z
 
-"Main expected-red controls" on main 19cfb859f3 (run 52887540062): 11 red. No program fault is shown by ten of them; the eleventh has to be looked at first.
-1. LOOK FIRST: be-busy-books: SURVIVOR, the mutation stayed green. Its test proves nothing at the moment: find out whether the protection is still tested elsewhere, else write the test.
-2. Another test also goes red and the entry does not declare it (declare it, if it is red for the reason of the mutation): match-ticked-only-what-is-exact, match-not-where-the-text-names-another, match-undone-pairs-are-left-out, match-waits-for-all-the-money, be-picked-words, bulk-owner-alone, bulk-rest-only-what-was-not-done, former-copy-stays-hidden.
-3. Red for another reason than declared: bulk-list-of-another-company, pf-sum-of-the-rows.
-The names of the tests stand in the log of each job (line ##[error]). Manifests and tests only; one piece for one member (SMALL-FIXES-1 is good for it); lands with the batch that is open.
+MAIN-CONTROLS-1231 is done (note done-MAIN-CONTROLS-1231). What is left, small, FREE, tests and manifests only:
+1. be-busy-books proves nothing on the last day of a month, for whole months are added up already: it is red on main then, and that is no fault. Its test needs a clock, or a company whose day is another.
+2. Three second copies of a rule have no control: the count that divides and stockFinish.partsWait in stock_finish_plan of 0406 (the way with a chosen cost), and billPrice.notBooked in bill_price_void_ready of 0348. And the lead of a leg for issueApply/v2 in 0183.
+3. The new case in together-reports.test.ts does not look for the NAME of the third company, only for its amount.
