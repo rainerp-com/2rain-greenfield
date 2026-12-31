@@ -1,6 +1,6 @@
-by HAND-SCREENS-1, 2026-12-31T05:45Z
+by HAND-SCREENS-1, 2026-12-31T06:33Z
 
 The screens still drawn by hand become blocks; the whole list with its order is finding hand-drawn-screens.
-CODE FINAL, pieces 1 to 3, at 35450fa0c9f292ce548eddbeae7eb1cd18f6c072 on packet/HAND-SCREENS-1 (from BATCH-296, 2639fb7c11 in it), being read by READ-HAND-SCREENS-1: the page "Where did this number go" and every notice of a record page (how an item is followed, reversal of a journal, credit for returns and unused time, compare prices, choose the account), and pay rates, are parts that a company names, moves and takes off. No migration.
+CODE FINAL, pieces 1 to 3, at 8799920889e71219866dda05d9ba84de254b5707 on packet/HAND-SCREENS-1 (from BATCH-296, 2639fb7c11 in it), its must cured, the difference being read by READ-HAND-SCREENS-1-2: the page "Where did this number go" and every notice of a record page (how an item is followed, reversal of a journal, credit for returns and unused time, compare prices, choose the account), and pay rates, are parts that a company names, moves and takes off. No migration.
 NOW, piece 4, on packet/HAND-SCREENS-2 from there: the days of lots (?lotExpiry=). Files: apps/web/src/daily-stock.ts, its lines in app-server.ts, surface-runtime.ts and surface-composition.ts, engine-answers/numbers.ts, packages/canonical-model/src/numbers-source.ts and step-catalog.ts (new acts), packages/postgres-provider/src (lot-expiry*).
 FOR WHOEVER HAS A PANEL ON A RECORD PAGE: the last part of my record, "For the join". recordNote, accountsAsked, journalReversal and chargeSources left the page's data; an engine reads its own. A way of a part can be sent, rows can stay closed until opened, a cell can say whose record it names.
