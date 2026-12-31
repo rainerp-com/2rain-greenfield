@@ -733,6 +733,9 @@ function scanForBypass(
     // OUTSIDE-1-A3's questions on a rule form, imported only by
     // customize-screen.ts and its rule forms (record-fact-forms.ts); the same.
     'apps/web/src/linked-has-forms.ts',
+    // UPGRADE-REPAIR-1's notice of a new version, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-upgrade-answers.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
     // STARTER-2's panel of the starter app, imported only by

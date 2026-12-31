@@ -72,6 +72,10 @@ const COMMITS: Listed = {
     1,
     'The administrative login, when an application is installed.',
   ],
+  [`${PROVIDER}/customization-service.ts`]: [
+    1,
+    'The administrative login of the worker, when a prepared upgrade steps aside for a company’s own change.',
+  ],
   [`${PROVIDER}/migrations.ts`]: [1, 'Migrations.'],
   'apps/api/src/staff-identity.ts': [
     1,
