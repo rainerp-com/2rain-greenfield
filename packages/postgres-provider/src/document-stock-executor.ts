@@ -28,6 +28,7 @@ import { countedLaterWords } from './later-count.js';
 import { frozenLineStockBindings } from './line-stock-guard.js';
 import { asOrderedButton } from './line-stock-position-read.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { namedWaits } from './stock-waits.js';
 import { type StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   type IssueReviewRequest,
@@ -1237,9 +1238,12 @@ export class DocumentStockExecutor {
         deadlockRetryNotice.getStore()?.(error);
         return post(image);
       });
+    const named = (error: unknown) =>
+      namedWaits(this.service.queryGateway, request.view, p.company, error);
     const posted = await once(p.image).catch(async (error: unknown) => {
       if (error instanceof ExchangeMoveRefused) throw error.cause;
-      if (!(error instanceof DocumentReferenceChanged) || listed) throw error;
+      if (!(error instanceof DocumentReferenceChanged) || listed)
+        throw await named(error);
       const { image: again } = await this.#discover(
         request,
         p.binding,
@@ -1253,6 +1257,8 @@ export class DocumentStockExecutor {
       return once({
         ...image,
         ...(p.image.costDigest ? { costDigest: p.image.costDigest } : {}),
+      }).catch(async (again: unknown) => {
+        throw await named(again);
       });
     });
     let readBack = null;

@@ -1,5 +1,6 @@
 import { DOCUMENT_EMAIL_REFUSALS } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
+import { NO_CALENDAR } from '../../canonical-model/src/calendar-words.js';
 import { VOID_REFUSALS } from '../../canonical-model/src/open-item-void.js';
 import {
   BOOKING_OWNER_CANCELLED,
@@ -75,6 +76,14 @@ export interface BookingRefusalWords {
   /** HIRE-RIGHT-1: what the page could read of the reason: a status, or who
    * has the unit, each by the person's own reads. */
   readonly because?: string | null;
+  /** WORDS-PLAIN: the hours it is booked for, as this person's own read of the
+   * booking has them, and the moment that was refused. */
+  readonly booked?: {
+    readonly from: string;
+    readonly until: string;
+    readonly confirmed: boolean;
+  } | null;
+  readonly startsAt?: string | null;
 }
 const sentenceCase = (words: string) =>
   words.slice(0, 1).toUpperCase() + words.slice(1);
@@ -87,6 +96,27 @@ const moving = (w: BookingRefusalWords) =>
       : 'handing over or returning';
 /** Said by the page before the engine, and by the engine (0059). */
 export const LATE_RECORD_NOTE = 'Recording this late needs a note saying why.';
+
+/** WORDS-PLAIN: which hour a hand-over waits for, and what comes first. The
+ * hours only where the page read the booking for this very person. */
+function startSentence({
+  unit,
+  zone,
+  booked,
+  startsAt,
+}: BookingRefusalWords): string {
+  if (booked && !booked.confirmed)
+    return `${unit} can be handed over once its booking is confirmed. Nothing was changed. Confirm it first.`;
+  const at = Date.parse(startsAt ?? '');
+  if (booked && zone && Number.isFinite(at)) {
+    const { from, until } = booked;
+    if (at < Date.parse(from))
+      return `${unit} is booked from ${zoned(from, zone)}, so it cannot be handed over before that. Nothing was changed. To hand it over earlier, change the hours of the booking first, then hand it over.`;
+    if (at >= Date.parse(until))
+      return `${unit} was booked until ${zoned(until, zone)}, so it cannot be handed over for those hours any more. Nothing was changed. Give it a new end where the hand-over asks for one, or book it again for the hours it is needed.`;
+  }
+  return `${unit} can be handed over only during its booked hours, once the booking is confirmed. Nothing was changed. If it goes out at another time, change the hours of the booking first, then hand it over.`;
+}
 
 interface RefusalRow {
   readonly sentence: (w: BookingRefusalWords) => string;
@@ -222,8 +252,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     // BOOKING-SLOT-2: the hand-over (Start) and the return.
     'booking.invalidStart': {
-      sentence: (w) =>
-        `${w.unit} can be handed over only during its booked hours, once the booking is confirmed.`,
+      sentence: (w) => startSentence(w),
       returnsToEntry: false,
       ofStatedTime: true,
     },
@@ -435,6 +464,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.classFullyAssigned': {
       sentence: () => 'Nothing more is asked for by kind here.',
+      returnsToEntry: false,
+    },
+    // WORDS-PLAIN: no hour of any day can be said without a time zone.
+    'booking.noCalendar': {
+      sentence: () => NO_CALENDAR,
       returnsToEntry: false,
     },
     'booking.tryAgain': {

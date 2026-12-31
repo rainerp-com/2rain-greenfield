@@ -324,6 +324,7 @@ import {
   WHEN_OFFSET,
   momentWords,
   whenWords,
+  startWords,
 } from './booking-task.js';
 import {
   ownerExchangeNotes,
@@ -9937,6 +9938,8 @@ async function submitTaskStage(
                     : because === 'not free then'
                       ? null
                       : because,
+                ...(code === 'booking.invalidStart' &&
+                  startWords(current.data.bookings, slot, since)),
               },
               Date.now(),
             )

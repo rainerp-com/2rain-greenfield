@@ -66,7 +66,9 @@ import { executeCredit, previewCredit } from './docgen-credit.js';
 import { returnCreditBindings } from './return-credit-plan.js';
 import { unusedTimeBindings } from './unused-time-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { NO_CALENDAR } from '../../canonical-model/src/calendar-words.js';
 import {
+  emptyForLine,
   holdLinkedRows,
   leftOutWords,
   linkedMaking,
@@ -1046,6 +1048,7 @@ function docgenExecutor(
               linked.entity.entityId,
               company,
               read.each.map((row) => ({ ...row, own: row.own === true })),
+              { made: target.entityId, stateIds: linked.stateIds },
             )
           : undefined;
       if (chosen && 'refusal' in chosen) refused(chosen.refusal);
@@ -1069,8 +1072,22 @@ function docgenExecutor(
         read.lines.some(({ cells }) => cells.some(([, cell]) => cell === null))
       )
         refused(
-          `${generation.label}: this record leaves something empty that the new line is made from. Fill it in first, then press again.`,
+          emptyForLine(
+            r.view,
+            generation.label,
+            source.entityId,
+            target.ownLine,
+            read.lines,
+          ),
         );
+      // WORDS-PLAIN: a moment an owner built is written in the company's zone.
+      if (
+        !read.replay &&
+        !read.zone &&
+        target.stampFieldIds?.length &&
+        /:entity\.custom_/u.test(target.entityId)
+      )
+        refused(`${generation.label}: ${NO_CALENDAR}`);
       const cap = catalog.some(
         (op) =>
           op.lifecycle === 'active' &&
@@ -1633,6 +1650,7 @@ async function previewLinked(
     making.entity.entityId,
     company,
     rows,
+    { made: making.created.entityId, stateIds: making.stateIds },
   );
   if ('refusal' in plan) return { kind: 'refused', message: plan.refusal };
   const count = plan.planned.length;

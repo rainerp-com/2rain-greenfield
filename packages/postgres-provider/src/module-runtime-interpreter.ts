@@ -745,6 +745,12 @@ import {
 import { linkRestsNow } from './link-rests.js';
 import { ownClockOuts } from './record-finish.js';
 import {
+  CLOCK_RUNS,
+  clockedIn,
+  clockRunsSentence,
+  timeRight,
+} from './running-clocks.js';
+import {
   asRuntime,
   factCatalogs,
   outagesOfRecord,
@@ -4524,14 +4530,14 @@ export class PostgresModuleRuntimeInterpreter
           );
           await client.query('RELEASE SAVEPOINT piece_bookings');
         } catch (error) {
-          if (
-            !(error instanceof Error) ||
-            error.message !== 'booking.activeAllocation'
-          )
+          const why = error instanceof Error ? error.message : '';
+          if (why !== 'booking.activeAllocation' && why !== CLOCK_RUNS)
             throw error;
           await client.query('ROLLBACK TO SAVEPOINT piece_bookings');
           refuse(
-            `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
+            why === CLOCK_RUNS
+              ? `${words!} was made of this piece, and somebody is still clocked in on it. They clock out first.`
+              : `${words!} was made of this piece, and it is booked or out on a booking. Cancel or return that booking first.`,
           );
         }
         made.push({ ...piece, archive: archive.operationId, words: words! });
@@ -17434,12 +17440,36 @@ async function prepareMutationBody(
     const own = verifying
       ? []
       : await recordHours(client, entity.entityId, input.recordId, null);
+    // WORDS-PLAIN: whose clock runs is read after the refusal, where people
+    // clock in at all.
+    const clocked =
+      !verifying && timeRight(request.view, entity.entityId) !== undefined;
+    if (clocked) await client.query('SAVEPOINT archive_asked');
     await client
       .query('SELECT north_star_internal.require_record_archivable($1,$2)', [
         entity.entityId,
         input.recordId,
       ])
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        if (error instanceof Error && error.message === CLOCK_RUNS) {
+          if (clocked)
+            await client.query('ROLLBACK TO SAVEPOINT archive_asked');
+          throw failure(
+            'MODULE_ARCHIVE_BOOKED',
+            clockRunsSentence(
+              clocked
+                ? await clockedIn(
+                    client,
+                    request.view,
+                    entity.entityId,
+                    input.recordId,
+                    input.editCompany ?? null,
+                  )
+                : null,
+            ),
+            entity.entityId,
+          );
+        }
         // KIND-COUNT-1: a kind and its things belong together until they are parted.
         const ofKind =
           error instanceof Error &&
@@ -17472,6 +17502,7 @@ async function prepareMutationBody(
           entity.entityId,
         );
       });
+    if (clocked) await client.query('RELEASE SAVEPOINT archive_asked');
   }
   if (prior.revision !== input.expectedRevision) {
     throw failure(

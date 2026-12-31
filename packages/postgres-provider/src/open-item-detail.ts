@@ -29,7 +29,10 @@ export async function companyAccountHorizon(
        FROM platform.business_calendar_read($1)`,
     [company],
   );
-  if (rows.length !== 1) throw new Error('Company calendar unavailable');
+  if (rows.length !== 1)
+    throw Object.assign(new Error('calendar.undeclared'), {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    });
   const { instant, ...calendar } = rows[0]!;
   return { ...calendar, readInstant: instant.toISOString() };
 }

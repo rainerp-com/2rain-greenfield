@@ -119,6 +119,13 @@ export class InventoryPostingError extends Error {
   }
 }
 
+/** The words of a posting refusal, without the code they stand behind. */
+export const postingWords = ({
+  code,
+  message,
+}: InventoryPostingError): string =>
+  message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message;
+
 /** Names no account, amount, person or record: it is shown to anyone who may
  * press the action. */
 export const STOCK_ACTION_NOT_ENABLED_SENTENCE = `Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to use ${buttonNamed('setUpStockBooks')}. ${whereButton('setUpStockBooks')}`;

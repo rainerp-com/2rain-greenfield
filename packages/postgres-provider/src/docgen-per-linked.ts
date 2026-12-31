@@ -10,7 +10,10 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { cancelledStagesOf } from '../../runtime/src/bill-stages.js';
 import { sourceStateFieldId } from './docgen-bill.js';
+import { stateLabelFromId } from '../../runtime/src/approval-card.js';
 import { firstStageOf } from './first-stage.js';
+import { fieldLabel, linkLabel, optionLabel } from './page-labels.js';
+import { typeLabel } from './pick-list-read.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -309,10 +312,18 @@ export async function planLinked<
   entityId: string,
   company: string,
   rows: readonly Row[],
+  /** What was looked for, for whoever finds nothing. */
+  sought: { readonly made: string; readonly stateIds: readonly string[] },
 ): Promise<LinkedPlan<Row> | { readonly refusal: string }> {
+  const looked = () => {
+    const stages = sought.stateIds.map(
+      (id) => optionLabel(view, id) ?? stateLabelFromId(id, entityId),
+    );
+    return `It looks for linked records of “${typeLabel(view, entityId)}” that are ${stages.length > 1 ? `${stages.slice(0, -1).join(', ')} or ` : ''}${stages.at(-1) ?? 'in a chosen stage'} and have none of “${typeLabel(view, sought.made)}” yet.`;
+  };
   if (!rows.length)
     return {
-      refusal: `${button}: there is nothing to make. No linked record is in a chosen stage without one.`,
+      refusal: `${button}: there is nothing to make. ${looked()} There is none.`,
     };
   const own = rows.filter((row) => row.own);
   // A name the person may not read is the same answer as no record at all.
@@ -336,9 +347,21 @@ export async function planLinked<
   const unseen = rows.filter(
     (row) => !ids.has(row.id) && !(row.own && row.leftOut !== undefined),
   ).length;
+  // Left out like the others, and not by name: that some are is all that is told.
+  const hidden = rows.some(
+    (row) => row.own && row.leftOut !== undefined && !ids.has(row.id),
+  );
   if (!planned.length && !unseen)
     return {
-      refusal: `${button}: there is nothing to make. ${leftOutWords(leftOut).join(' ')}`,
+      refusal: [
+        `${button}: there is nothing to make.`,
+        ...(leftOut.length ? leftOutWords(leftOut) : [looked()]),
+        ...(hidden
+          ? [
+              `${leftOut.length ? 'There are also some' : 'There are some'} that you may not see, and nothing can be made for those now. Ask somebody who may see them.`,
+            ]
+          : []),
+      ].join(' '),
     };
   if (!planned.length)
     return {
@@ -369,6 +392,48 @@ export const unseenWords = (unseen: number): readonly string[] =>
         `${String(unseen)} more you may not see: nothing is made for ${unseen === 1 ? 'it' : 'them'}.`,
       ]
     : [];
+
+/** WORDS-PLAIN: which box of the record is empty that its new line needs. */
+export function emptyForLine(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  button: string,
+  entityId: string,
+  ownLine: {
+    readonly map: readonly { readonly from: string }[];
+    readonly unit?: { readonly itemRelationId: string } | undefined;
+  },
+  lines: readonly {
+    readonly cells: readonly (readonly [string, string | null])[];
+  }[],
+): string {
+  const nameOf = (id: string) =>
+    `“${/:relation\./u.test(id) ? linkLabel(view, entityId, id) : (fieldLabel(view, id) ?? stateLabelFromId(id.replace(/:field\./u, ':state.'), entityId))}”`;
+  const from = [
+    ...ownLine.map.map((pair) => nameOf(pair.from)),
+    // The unit is the item's own: with an item there, the item lacks it.
+    ...(ownLine.unit
+      ? [`the unit of ${nameOf(ownLine.unit.itemRelationId)}`]
+      : []),
+  ];
+  const empty = new Set(
+    lines.flatMap(({ cells }) =>
+      cells.flatMap(([, cell], at) => (cell === null ? [from[at]!] : [])),
+    ),
+  );
+  // An item that is missing has no unit either: the item is what to fill in.
+  if (
+    ownLine.unit &&
+    empty.has(nameOf(ownLine.unit.itemRelationId)) &&
+    empty.size > 1
+  )
+    empty.delete(from.at(-1)!);
+  const names = [...empty];
+  const all =
+    names.length > 1
+      ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!} are`
+      : `${names[0]!} is`;
+  return `${button}: ${all} empty on this record, and the line that it makes is filled from ${names.length > 1 ? 'them' : 'it'}. Nothing was made. Fill ${names.length > 1 ? 'them' : 'it'} in first, then press again.`;
+}
 
 const NAMED = 10;
 /** SECTIONS-ONE-BILL-1: beside the review and the result, by reason. */

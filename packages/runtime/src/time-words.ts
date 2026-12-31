@@ -6,6 +6,7 @@
  * interpolated catalog sentences (BOOKING-SLOT-UI-1 decision). Every sentence
  * names the person the server resolved.
  */
+import { NO_CALENDAR } from '../../canonical-model/src/calendar-words.js';
 import { compiledStateField } from '../../canonical-model/src/cancel-effects.js';
 import {
   breakSecondsOf,
@@ -346,7 +347,7 @@ export function timeClockSentence(
     case 'timeClock.rulesUnsupported':
       return 'These time rules are not available yet.';
     case 'timeClock.calendarUndeclared':
-      return 'This company has no business calendar. An owner sets one in Settings before time can be recorded.';
+      return NO_CALENDAR;
     case 'timeClock.inputRefused':
     case 'timeClock.requestKeyConflict':
     case 'timeClock.staleRelease':
