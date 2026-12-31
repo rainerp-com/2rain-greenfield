@@ -272,6 +272,7 @@ test(
         });
 
         await t.test('one posts while the other switches', async () => {
+          await w.settings('codeOnly');
           const before = await w.onHand(peas);
           let answer = '';
           // It has read what this company wants, and waits for the product that
@@ -313,6 +314,7 @@ test(
         await t.test(
           'switched after the review, before the stock',
           async () => {
+            await w.settings('codeOnly');
             const { yes } = await c.look('addStock', peas, {
               company: tidewater,
               quantity: '1',
@@ -347,6 +349,7 @@ test(
         );
 
         await t.test('one switches while the other posts', async () => {
+          await w.settings('codeOnly');
           const { yes } = await c.look('addStock', peas, {
             company: tidewater,
             quantity: '1',
