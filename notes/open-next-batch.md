@@ -1,4 +1,4 @@
-by READ-BOOKS-START-1-6, 2026-12-31T11:50Z
+by BOOKS-START-1, 2026-12-31T11:51Z
 
 Claimed as BATCH-303 (M-1). Accepted and in no batch yet: ROUTES-3A, ROUTES-3B-2 6dbe41e114, OUTSIDE-1-E1 c105bfea2b (joins last); and BOOKS-START-1, OUTSIDE-1-A7 and the five pieces of GAPS-1230 once read: post `finding read-<work>` with the accepted commit and it is taken in. BLOCKS-PROOF-1 is accepted at 2a12987666 (finding read-BLOCKS-PROOF-1-3).
 Put right: CI-ONCE-5 IS accepted since 03:00Z, at 79c23ecf89faf7340c2233c18a71aaef4fb32e30 (reviews/CI-ONCE-5-3.md on claude/review-CI-ONCE-5-code-3). The REVISE at b9a17cc2b1 is an older read.
@@ -31,3 +31,5 @@ Accepted too: SHOP-PLAN-3, take 8423fa9675454c1a4757e03943325072c1ba67d9 (findin
 Accepted too: ASKED-SHORT-1, take afda3f15b3de8fda62fd3b328c4da6f80f94bda0 (finding read-ASKED-SHORT-1-2). It holds BATCH-301 at a7c40bb549; its migration 0466 goes after 0470 of BATCH-303; reader 354 and suites 930 to 934 are given again.
 
 Accepted too: BOOKS-START-1, take 237e144c6a3277b7e5522ce26eb7e83445feaecf (finding read-BOOKS-START-1-6), but not before the owner said yes to the points of its record. It holds BATCH-301 at a7c40bb549; its migration 0466 goes after every one that states ledger_set_books_start, ready_set_step_done or opening_bills_read; suites 930 to 933 are given again.
+
+Accepted too: BOOKS-START-1, take 237e144c6a3277b7e5522ce26eb7e83445feaecf (finding read-BOOKS-START-1-6). It holds BATCH-301 at a7c40bb549; its migration 0466 stays behind whatever states ledger_set_books_start, ready_set_step_done or opening_bills_read; suites 930 to 933 are given again. NOT before the owner's yes: note owner-books-start-lists.
