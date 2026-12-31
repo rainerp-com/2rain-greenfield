@@ -18,6 +18,28 @@
           "expected": "BATCH-303 a look holds nothing"
         }
       ]
+    },
+    {
+      "name": "b303-plan-closed-in-sets",
+      "claim": "Permissions: an action that waits for a plan stays closed inside a set of changes too, whatever is opened.",
+      "file": "db/migrations/0452_plan_holds_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.kind ? (@ == \"planHolds\")')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with nothing opened",
+          "expected": "planHolds"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with everything opened",
+          "expected": "planHolds"
+        }
+      ]
     }
   ]
 }
