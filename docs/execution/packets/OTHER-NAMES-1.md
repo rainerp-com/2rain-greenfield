@@ -1,6 +1,6 @@
 # OTHER-NAMES-1 — other names for any record, and words that mean the same
 
-Status: IN WORK
+Status: BUILT (gates green in lane; the full run on GitHub rides a batch)
 CI tier: pull request
 Branch `packet/OTHER-NAMES-1` from `packet/BATCH-296` c110f6b0bc. Critical by content: rights and companies apart.
 
@@ -49,3 +49,18 @@ A list search by a name, 20,000 records with a name each, the middle of five: 55
 - Reader rung 324 of operations is provisional; no migration. Shard numbers of the five new PostgreSQL files too.
 - A way of a page part that opens the form of a new record now opens a plain form as well (`component-registry.ts`).
 - `searchPredicate` is asked once for each text that is looked for (`searchesOf`); whoever changes the list search keeps `places` and `searches`.
+
+## Controls (`test/evidence/OTHER-NAMES-1.expected-red.json`, 4, each run red and restored)
+`other-names-right` (who may not open the names or the words finds nothing by them), `search-place-read-as-person`, `other-names-two-asked` (a file never takes one of two), `other-names-one-company`.
+
+## Gates (Node 22.22.2, PostgreSQL 16)
+- PostgreSQL, own: `search-places` 8, `other-names` 9, `other-names-rights` 6, `other-names-assistant` 4, `other-names-customize-clicks` 4.
+- PostgreSQL, neighbours, 0 failed: `find-anything` 24, `list-search-key` 5, `list-search-tenants` 1, `partner-codes` 13, `record-codes` 14, `-merged` 1, `file-import` 10, `record-parts-budget` 1, `-made-up` 7, `scan-forms-clicks` 11, `staff-open-kinds` 1, `find-and-notice-clicks` 7, `own-pages-speed` 1; `catalog-extras` 1 after its line was turned round.
+- Units: `declare-other-names-customize` 9, `customization-upgrade` 166, `change-kind-descriptors` 364, `change-kind-ids`, `design-writes`, `closed-parts-kept`, `staff-review-kinds`, `part-pairs` 117, `reworded-kinds` 1 to 4, `record-parts`, `engine-sources`, `surface-data-binding` 179 and others that name the changed files. Both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`.
+- `repository-hygiene`: one red that this machine cannot do (it needs Docker).
+- NOT VERIFIED: the full CI, `test:compiler`, `test:agent`, `test:contracts` and `standing-authority` (no function of the database was added); a live model; a real scanner.
+
+## Test it yourself
+1. Customize, "Other names", "Locations: its records can have other names", publish. Open a location, "Add another name", choose the location, write "Cold room", Save. Type "cold room" in the search box.
+2. Give a second location the same name and search again: both are shown, each with "Other name: Cold room".
+3. Customize, "Other names", "Words that mean the same", publish. Add the row "skid steer = compact loader" and search a list for "skid steer".
