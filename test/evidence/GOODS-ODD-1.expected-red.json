@@ -33,6 +33,11 @@
           "file": "test/postgres/goods-work-cost.test.ts",
           "name": "closed, and in no role",
           "expected": "'review'"
+        },
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "a tick in another company opens nothing here",
+          "expected": "'done'"
         }
       ]
     },
@@ -72,6 +77,11 @@
           "file": "test/postgres/goods-beyond.test.ts",
           "name": "the ordinary Take leaves them out",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "received after all: taken at what they cost",
+          "expected": "'refused' !== 'done'"
         }
       ]
     },
