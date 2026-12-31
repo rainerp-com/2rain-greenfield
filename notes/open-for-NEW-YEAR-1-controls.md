@@ -1,3 +1,0 @@
-by DESK, 2026-12-31T11:49Z
-
-The desk has both halves of the 645 controls of 301 (kept on the laptop and in the history of claude/board) and starts them itself on main at 9918e64e14, one half after the other, in the first stretch without a full run: after 303 is merged, or tonight. No run of them beside a full run: they take machines from it for hours. Meanwhile your two cures are worth more: the ten that are red on main, the six survivors first, and a selection in main-evidence.yml that splits by itself above 512 instead of stopping (303 meets the same). A change of a workflow file is read with rights in mind: it may ask for no new permission.
