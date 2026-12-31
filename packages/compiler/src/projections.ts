@@ -568,6 +568,8 @@ import {
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
+  FILE_KINDS_SURFACE_READER,
+  takesNewerFiles,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
   RETIRED_SIGNATURE_SURFACE_READER,
@@ -1311,6 +1313,10 @@ export function lowerBaseProjectionPayloads(
                   ? CUSTOMER_LINK_SURFACE_READER
                   : 0,
               customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
+              // FILE-ROOM-1: nor a kind or a size it would refuse.
+              documents.categories?.some(takesNewerFiles)
+                ? FILE_KINDS_SURFACE_READER
+                : 0,
               documents.customerLinks?.some(staysOpenForDays)
                 ? CUSTOMER_LINK_DAYS_SURFACE_READER
                 : 0,

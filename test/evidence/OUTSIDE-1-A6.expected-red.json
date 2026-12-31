@@ -211,9 +211,9 @@
     {
       "name": "a6-store-not-counted",
       "claim": "A file that goes along counts against the room of the business as one put there by hand.",
-      "file": "db/migrations/0454_button_files.sql",
-      "original": "    + taken > 104857600 THEN",
-      "replacement": "    > 104857600 THEN",
+      "file": "db/migrations/0465_file_room.sql",
+      "original": "$b$  IF taken > 0 AND taken > north_star_internal.file_room_left",
+      "replacement": "$b$  IF taken > 0 AND 0 > north_star_internal.file_room_left",
       "test": {
         "files": ["test/postgres/button-files.test.ts"]
       },

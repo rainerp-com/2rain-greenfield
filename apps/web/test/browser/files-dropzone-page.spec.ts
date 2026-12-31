@@ -186,7 +186,7 @@ test('stored pictures are downloaded once, not again on every refresh, and each 
   await page.route(/\/documents\?.*mode=list/u, (route) =>
     route.fulfill({ json: stored }),
   );
-  await page.route(/\/documents\?.*mode=preview/u, (route) => {
+  await page.route(/\/documents\?.*mode=small/u, (route) => {
     previews++;
     return route.fulfill({ body: PNG, contentType: 'image/png' });
   });
@@ -208,6 +208,79 @@ test('stored pictures are downloaded once, not again on every refresh, and each 
   await expect(
     page.getByRole('link', { name: 'Download photo-1.png' }),
   ).toHaveAttribute('href', /mode=download/u);
+});
+
+test('FILE-ROOM-1: a photo is made smaller before it is sent, a kind the server does not read becomes a JPEG, the list shows the small copy, and people are told that the room fills up', async ({
+  page,
+}) => {
+  await serve(
+    page,
+    viewWith([category('photo', ['image/jpeg', 'image/png'], 1 << 20)], 4),
+    4,
+  );
+  const sent: { name: string; type: string; bytes: Buffer }[] = [];
+  const asked: string[] = [];
+  await page.route(/\/documents\?/u, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const mode = url.searchParams.get('mode')!;
+    asked.push(mode);
+    if (mode === 'list')
+      return route.fulfill({
+        json: [{ ...record(1), contentType: 'image/jpeg' }],
+        headers: { 'x-file-room': '91' },
+      });
+    if (mode === 'small')
+      return route.fulfill({ contentType: 'image/png', body: PNG });
+    sent.push({
+      name: url.searchParams.get('fileName')!,
+      type: (await request.headerValue('content-type'))!,
+      bytes: request.postDataBuffer()!,
+    });
+    return route.fulfill({ status: 201, json: record(2) });
+  });
+  await page.goto('https://app.test/');
+  await expect(page.locator('img.files-tile__image')).toHaveCount(1);
+  expect(asked).not.toContain('preview');
+  await expect(page.locator('[data-files-room]')).toHaveText(
+    'The room for files is 91 % full. Ask whoever runs this system for more before it is full.',
+  );
+  // Made in the page: larger than its place takes, and a WebP.
+  const drawn = (type: string) =>
+    page.evaluate(async (kind) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 3000;
+      canvas.height = 1500;
+      const at = canvas.getContext('2d')!;
+      const points = at.createImageData(3000, 1500);
+      for (let n = 0; n < points.data.length; n++)
+        points.data[n] = n % 4 === 3 ? 255 : (n * 7919) % 97;
+      at.putImageData(points, 0, 0);
+      const blob = await new Promise<Blob>((resolve) =>
+        canvas.toBlob((one) => resolve(one!), kind, 0.95),
+      );
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let text = '';
+      for (const one of bytes) text += String.fromCharCode(one);
+      return btoa(text);
+    }, type);
+  for (const [name, type] of [
+    ['a.jpg', 'image/jpeg'],
+    ['b.webp', 'image/webp'],
+  ] as const) {
+    const buffer = Buffer.from(await drawn(type), 'base64');
+    expect(buffer.length).toBeGreaterThan(1 << 20);
+    await page
+      .locator('[data-files-input]')
+      .setInputFiles({ name, mimeType: type, buffer });
+    await expect
+      .poll(() => sent.at(-1)?.name)
+      .toBe(name.replace('webp', 'jpg'));
+    const one = sent.at(-1)!;
+    expect(one.type).toBe('image/jpeg');
+    expect(one.bytes.subarray(0, 2).toString('hex')).toBe('ffd8');
+    expect(one.bytes.length).toBeLessThan(buffer.length);
+  }
 });
 
 test('the words follow the file category and the answer, and failures are said once and tied to Retry', async ({
@@ -265,7 +338,7 @@ test('the words follow the file category and the answer, and failures are said o
   upload = (route) =>
     route.fulfill({
       status: 413,
-      json: { message: 'The stored file quota is full.' },
+      json: { message: 'The room for files is full.' },
     });
   await input.setInputFiles({
     name: 'ok.png',
@@ -273,7 +346,7 @@ test('the words follow the file category and the answer, and failures are said o
     buffer: PNG,
   });
   const message = page.locator('.files-tile__message');
-  await expect(message).toHaveText('The stored file quota is full.');
+  await expect(message).toHaveText('The room for files is full.');
   await expect(message).not.toHaveAttribute('role', 'alert');
   const id = await message.getAttribute('id');
   expect(id).toBeTruthy();

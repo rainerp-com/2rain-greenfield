@@ -52,7 +52,7 @@ const AT_ONCE = 4;
 
 type Row = Readonly<Record<string, unknown>>;
 type Queries = Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>;
-interface Ask {
+export interface NamedAsk {
   readonly view: RequestRuntimeView;
   readonly company: string | null;
   readonly queries: Queries;
@@ -67,6 +67,34 @@ interface Ask {
   readonly named?: readonly LinkedRecord[] | 'none';
   /** One read after the other: they share the connection of a transaction. */
   readonly inOrder?: boolean;
+}
+
+/**
+ * OTHER-NAMES-1: a part of the product that knows more texts a record is named
+ * by registers here, from its own file. It says which records; each is read as
+ * the person before anybody is told of it. `group`: whether it is asked with
+ * the codes (one quick read for each company) or with the numbers.
+ */
+export interface NamedPlace {
+  readonly placeId: string;
+  readonly group: 'codes' | 'numbers';
+  find(
+    ask: NamedAsk,
+    text: string,
+  ): Promise<
+    readonly (Pick<NamedRecord, 'entityId' | 'recordId' | 'said'> & {
+      readonly trackingNumber?: string | null;
+    })[]
+  >;
+}
+const places = new Map<string, NamedPlace>();
+/** Answers with how to take it off again, for a test. */
+export function registerNamedPlace(place: NamedPlace): () => void {
+  const prior = places.get(place.placeId);
+  if (prior && prior !== place)
+    throw new Error(`Search place ${place.placeId} is registered twice`);
+  places.set(place.placeId, place);
+  return () => void places.delete(place.placeId);
 }
 
 const rows = (value: unknown): readonly Row[] =>
@@ -159,7 +187,7 @@ function labelOf(
 }
 
 export async function recordsNamed(
-  ask: Ask,
+  ask: NamedAsk,
   text: string,
 ): Promise<NamedRecords> {
   const { view, company, queries } = ask;
@@ -234,6 +262,20 @@ export async function recordsNamed(
         archived: read.archived === true,
         said: by,
       });
+  }
+
+  for (const place of places.values()) {
+    if (ask.only && ask.only !== place.group) continue;
+    for (const one of await place.find(ask, said)) {
+      const read = await readOne(one.entityId, one.recordId);
+      if (read)
+        keep({
+          ...one,
+          trackingNumber: one.trackingNumber ?? null,
+          label: labelOf(read, resolveOf(one.entityId)),
+          archived: read.archived === true,
+        });
+    }
   }
 
   if (ask.only === 'codes')

@@ -105,6 +105,7 @@ export const reachabilityProducers = [
     'test/unit/task-journal-refused-missing.test.ts',
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/file-taken-in.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -180,6 +181,7 @@ export const reachabilityProducers = [
     'test/unit/linked-has.test.ts',
     'test/unit/step-needs.test.ts',
     'test/unit/words-agreed.test.ts',
+    'test/unit/scanner-limits.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -460,6 +462,7 @@ export const reachabilityProducers = [
     'test/unit/same-record.test.ts',
     'test/unit/declare-expected-need-customize.test.ts',
     'test/unit/approval-steps.test.ts',
+    'test/unit/file-text.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -828,6 +831,7 @@ export const reachabilityProducers = [
     'test/unit/place-plan-route.test.ts',
     'test/unit/act-asks.test.ts',
     'test/unit/place-plan-day.test.ts',
+    'test/unit/file-check.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

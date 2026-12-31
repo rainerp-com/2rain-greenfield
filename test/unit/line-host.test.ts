@@ -167,6 +167,7 @@ import {
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/source-beside.js';
+import { FILE_KINDS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import { EXPLAIN_SURFACE_READER } from '../../packages/canonical-model/src/source-explain-schema.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
@@ -598,6 +599,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     EXPLAIN_SURFACE_READER,
     // OUTSIDE-1-A6, the same.
     DOCGEN_FILES_SURFACE_READER,
+    // FILE-ROOM-1, in the family of pages.
+    FILE_KINDS_SURFACE_READER,
     // NEW-BESIDE-1, in the family of pages.
     NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.

@@ -283,37 +283,22 @@ test(
         await t.test('the store counts each link as a file', async () => {
           const from = await zibbet([], { name: 'Store' });
           await f.add(ZIB, from.recordId, 'front', 'one.png');
-          // Bytes nobody links to, up to the last pixel of the store.
-          const view = await w.as('manager', (one) => Promise.resolve(one));
-          const { rows } = await w.pool.query<{ left: number }>(
-            `SELECT (104857600 - sum(b.byte_length))::int AS left FROM platform.document_versions v
-               JOIN platform.document_blobs b USING (tenant_id,environment_id,owner_scope,digest)`,
-          );
-          const fill = async (bytes: number) => {
-            for (let left = bytes; left > 0; left -= 20_000_000)
-              await w.pool.query(
-                `INSERT INTO platform.document_blobs (tenant_id,environment_id,owner_scope,digest,content_type,bytes)
-                 SELECT $1,$2,'shared',encode(sha256(x),'hex'),'image/png',x
-                   FROM (SELECT convert_to(rpad($3,$4::int,'x'),'UTF8') AS x) y`,
-                [
-                  view.tenantId,
-                  view.environmentId,
-                  randomUUID(),
-                  Math.min(left, 20_000_000),
-                ],
-              );
-          };
+          // Room for ten bytes more than what is kept already (FILE-ROOM-1).
+          const room = (most: string) =>
+            w.pool.query(
+              `UPDATE platform.file_room SET most_bytes = ${most},
+                 most_by = CASE WHEN ${most} IS NOT NULL THEN 'a test' END,
+                 most_since = CASE WHEN ${most} IS NOT NULL THEN clock_timestamp() END`,
+            );
           try {
-            await fill(rows[0]!.left - 10);
+            await room('kept_bytes + 10');
             await assert.rejects(
               press(from),
               /there is no more room for files in this business\. Nothing was made/u,
             );
             assert.equal((await quillons(from.recordId)).length, 0);
           } finally {
-            await w.pool.query(
-              "DELETE FROM platform.document_blobs WHERE owner_scope='shared'",
-            );
+            await room('NULL::bigint');
           }
           assert.equal((await press(from)).outcome, 'succeeded');
         });

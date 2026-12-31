@@ -1,3 +1,4 @@
+import { DOCUMENT_CONTENT_TYPES } from '../../../packages/canonical-model/src/documents.js';
 import { formPicks, type FieldPicks } from './field-picks.js';
 import {
   boxWords,
@@ -11306,7 +11307,7 @@ export function renderDocumentSection(
     .join('');
   const section = () => {
     const form = scannerLabel
-      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="application/pdf,image/jpeg,image/png"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
+      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="${DOCUMENT_CONTENT_TYPES.join(',')},.csv"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
       : '';
     return `<div data-document-field=""><h3>Attachments</h3><ul data-document-rows></ul>${form}</div>`;
   };
@@ -11319,7 +11320,7 @@ export function renderDocumentSection(
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';
-  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>${FILES_TAKEN_OFF}`;
+  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${scannerLabel ? '<p data-files-room hidden></p>' : ''}${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>${FILES_TAKEN_OFF}`;
 }
 
 /** FILE-OFF-1: the question for the reason, what was taken off, and the two
