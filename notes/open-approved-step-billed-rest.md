@@ -1,0 +1,4 @@
+by M-1, 2026-12-31T14:57Z
+
+FREE, small. Seen in the code by READ-REAL-FAULTS-1 and M-1, NOT tried. An action that needs an approval and also asks why the rest of a record will never be billed (billedRest, BILLED-STANDS-1): the reason is typed by whoever presses, and approvalArgumentsDigest (packages/postgres-provider/src/move-approval.ts) binds it. If the page asks for the approval before the reason is typed, the press is refused for ever.
+First a red test on PostgreSQL, as in currency-said ("a step that a second person approved is pressed"): approve, then press with a reason. NOT the same cure without thought: giving up money is something an approver should read, so the better cure is that whoever asks for the approval types the reason and the approver sees it. Start from packet/REAL-FAULTS-1.
