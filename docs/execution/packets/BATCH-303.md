@@ -1,4 +1,4 @@
-# BATCH-303 — work at a place in order, what fits, and a set whose times change together
+# BATCH-303 — work at a place in order, what fits, a set whose times change together; a yes that asks; bills of two priced rules
 
 Status: BUILDING
 CI tier: pull request
@@ -19,10 +19,17 @@ Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: 
 | Piece | Accepted | Migration | Reader |
 |---|---|---|---|
 | ROUTES-3A, 3B-1, 3B-2 `6dbe41e114` | `review-ROUTES-3A-code-2`, `review-ROUTES-3B-2-code-r2` | 0452, 0453 | pages 412, operations 414, 415 |
+| CI-ONCE-5 `79c23ecf89` | `review-CI-ONCE-5-code-3` | none | none |
+| STANDING-YES-1A `061797e461` | `review-STANDING-YES-1A` | none | none |
+| TWO-PRICED-RULES-1 `fe01bcad2f` | `review-TWO-PRICED-RULES-1-1` | none | none |
+
+**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
 
 ## What git joined and was not right
 - **A page that only looks held the trip still.** “What this step still needs” (OUTSIDE-1-A2) asks every condition in a transaction that may write nothing; `planHolds` took its locks there, so the page could not have told anything. It asks `holdsStill` now, as the other conditions do. Its answer is compared with the action itself before every press in `place-plan` (`needsBeside`); control `b303-a-look-holds-nothing`.
 - **The two closed lists were written whole by the piece,** from an older text: 37 of the 150 parts that are closed today would have opened. Now 153 are closed and none was lost (counted in the picture of the database). They are changed in place, as 0449 does, and stop where the text is another one. The piece had put its three parts into the first list alone; they stand in all three places.
+- **What a design writes into** (`design-writes`): the two new steps, the two kinds and the plan each stand there with their reason. They write a link, a turn and booked times, worked out and read before the yes; no field and no amount is copied.
+- **An older control named a reason that is no longer said** (`su-two-cursors`, found by the read of TWO-PRICED-RULES-1); it names the sentence of its test.
 - **“Asked only when”** (OUTSIDE-1-A1) can stand on `planHolds` as on every other condition.
 - **The assistant's first call** was 164 bytes over its limit. Nine first sentences are shorter, their examples stand in the second: 16,134 of 16,384.
 - `companyListOf` and `titlesOf` were moved to a file of their own by both sides, the same text; one stands.
