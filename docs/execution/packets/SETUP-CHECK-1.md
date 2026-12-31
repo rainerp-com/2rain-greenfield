@@ -1,6 +1,6 @@
 # SETUP-CHECK-1, -2 and -3: one contract and one check for engines, blocks and own code
 
-Status: BUILDING (closed: no page, right, migration or company meets it yet)
+Status: CODE FINAL (closed: no page, right, migration or company meets it yet)
 CI tier: pull request
 **For the owner.** Before a company works with a set-up, this says what in it will not fit, in plain words, with a cure.
 - **What was wrong.** It called too much fine. Two independent reads made new wrong designs: the first check said "nothing found" to 13 of 26 that the program refused, the second to 10 of 18.
@@ -59,20 +59,24 @@ Different faults 60, now 58: the two above. Hints 104 a design, now 124.
 After them stock, 968. Formulas and counts would clear 6 types, the calendar none by itself.
 
 ## On PostgreSQL
-@@PG@@
+- **The second reader's designs**, the seventeen it has presses for (W07, W10, W13, W15, S1 to S3 and S6 have none): each refusal in a wrong one was told. W03, W08 refuse nothing. In S4 Archive goes through; in S5 the season ends after it. **The first reader's twenty-one with presses:** the same; 08 is told as the hint that only Archive is left.
+- **My twelve** (`config-worked.proof.ts`: formula, sum, count, copy, today, number, a step on a second or a third record): 12 refused, 12 right twins go through. The check of SETUP-CHECK-2 told one; at the first run after the turn, with nothing done for them, all twelve were told: 1 as a fault, 11 as "not known"; now 2 and 10. I knew them while I built the turn.
+- **The harder pass:** ten small designs 242 pressed, 16 refused, 16 told; ten real ones 697, 14, 14; eleven of the first reader 286, 16, 16. **What it calls possible:** 244 and 553 presses, none refused; `config-designs-met` 11, `config-workflows-met` 1, `setup-check` 5 tests green.
 
 ## Measured, limits, filed
-- Largest design (60 record types, 929 questions): @@MS@@. Source 7,954 to 8,554 lines in the five files, 600 more.
+- Largest design (60 record types, 929 questions): 56 ms (55 in the last record); ten times that company 0.9 s; middle of the 124 designs 29 ms. Source 7,954 to 8,554 lines in the six files, 600 more.
 - `stuck` by its own values stays a fault though Archive is left (09, 31): the order names other records only.
 - An act that waits for a value through two links, or a value of a linked record that cannot be changed everywhere, is "not known" as to waiting for ever.
 - A hint now says too what a step asks on the other record. GATE has to show hints where they are asked for, not as a list. The ring of own code is not in the host yet.
 
 ## Gates (sandbox; no run on GitHub)
-@@GATES@@
+- Both type checks (they hold the eight lines a compiler has to refuse), eslint, prettier, `regen-shared --check`, `check-expected-red.sh`: green. Unit: 250 in seven files, `config-keys` no less strict and ten keys more.
+- `test/architecture` but `record-claim-fidelity` and `test-lock-observability`: 515 of 521. The six reds are those of the last record and of the sandbox: four "matrix …" want a real Docker, two of `ci-checkout` a full git history.
+- PostgreSQL ran on b3d715893; only my twelve ran just before its last change of source, a line that counts reasons. **Not run:** the full suite, any other PostgreSQL file, a merge with batches 293 to 295, `check-records.sh` (the history is short here).
 
 ## Test it yourself
 `node --import tsx --test test/unit/config-reader.test.ts`: each fault by its name. `test/helpers/config-run.ts <folder>` (the folder from `config-designs.ts`): the reasons, and what "not known" hangs on.
 
 ```record-claim
-@@CLAIM@@
+{"schemaVersion":"northstar.record-claim/v1","packet":"SETUP-CHECK-1","base":"b8ffbb94cfd1352abfece2157ec231ccc3c72254","head":"b3d715893a86205ffa5f8e90a8c93cebfbe9ea6f","changedPaths":[".github/workflows/ci.yml","docs/execution/packets/SETUP-CHECK-1.md","package.json","packages/canonical-model/src/act-behavior.ts","packages/canonical-model/src/code-ring.ts","packages/canonical-model/src/config-blocks-shown.ts","packages/canonical-model/src/config-blocks.ts","packages/canonical-model/src/config-check.ts","packages/canonical-model/src/config-condition.ts","packages/canonical-model/src/config-contract.ts","packages/canonical-model/src/config-keys.ts","test/architecture/config-statements.baseline.json","test/architecture/config-statements.test.ts","test/architecture/refusal-words.test.ts","test/architecture/repository-hygiene.test.ts","test/helpers/code-ring-run.ts","test/helpers/config-designs.ts","test/helpers/config-faults.ts","test/helpers/config-kinds.ts","test/helpers/config-made-up.ts","test/helpers/config-new-work.ts","test/helpers/config-press.ts","test/helpers/config-reader-two.ts","test/helpers/config-reader.ts","test/helpers/config-reading.ts","test/helpers/config-run.ts","test/helpers/config-size.ts","test/helpers/config-sweep.ts","test/helpers/config-worked.ts","test/helpers/config-world.ts","test/helpers/config-wrong.ts","test/helpers/reachability-producers.ts","test/postgres/config-check.proof.ts","test/postgres/config-designs-met.proof.ts","test/postgres/config-least.proof.ts","test/postgres/config-real-designs.proof.ts","test/postgres/config-worked.proof.ts","test/postgres/config-workflows-met.proof.ts","test/postgres/setup-check.test.ts","test/unit/act-behavior.test.ts","test/unit/code-ring.test.ts","test/unit/config-check.test.ts","test/unit/config-keys.test.ts","test/unit/config-reader.test.ts","test/unit/config-roads.test.ts","test/unit/setup-check.test.ts"]}
 ```
