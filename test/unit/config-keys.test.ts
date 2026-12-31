@@ -20,6 +20,13 @@ import {
 import { rows } from '../../packages/canonical-model/src/record-fact.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
+  eachLine,
+  eachLinked,
+  oneOfItsOwn,
+  stamped,
+  whatIsShort,
+} from '../helpers/config-flow.js';
+import {
   designOf,
   entity,
   field,
@@ -498,12 +505,40 @@ function everyKey(): Row {
  * action's own (`mergedSteps`), and read there. */
 const COPIED = /^\.logicBlocks\.uses\.proposes\.steps\.step\./u;
 
+/** SAY-FLOW: buttons that make records in every way, each list with all that a
+ * list can say. */
+const lamps = (): Row => {
+  const design = structuredClone(
+    designOf([
+      ...[...stamped(), ...eachLine(), ...whatIsShort(), ...oneOfItsOwn()],
+      ...eachLinked(true),
+    ]),
+  );
+  const list = (one: string) => relation(`lamp_list_${one}`);
+  const plan = rows(design, 'documentGenerations')
+    .map((one) => one.target as Row)
+    .find(({ moreLines }) => moreLines !== undefined)!;
+  const more = rows(plan, 'moreLines')[0]!;
+  const who = rows(more, 'map')[0]!;
+  const answers = () => [{ from: 'one', to: 'other' }];
+  Object.assign(rows(plan.lines, 'map')[0]!, { options: answers() });
+  Object.assign(who, { options: answers() });
+  Object.assign(more, {
+    backLinkRelationId: list('hands_parent'),
+    shortfall: {
+      ...{ neededFieldId: who.from, haveFieldId: who.from },
+      toFieldId: who.to,
+    },
+  });
+  return design;
+};
+
 test('what is read is named, and what is named as read is read', () => {
   const tree = namedKeys();
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[everyKey(), madeUpDesign()],
+    ...[everyKey(), madeUpDesign(), lamps()],
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

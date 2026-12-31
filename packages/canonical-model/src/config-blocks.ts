@@ -10,6 +10,7 @@
  */
 import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
+import { statedMake } from './config-blocks-flow.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import {
@@ -126,12 +127,13 @@ const rightsOf = (
     .map(([permissionId, to]) => ({ permissionId, to }));
 const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   by: T,
-  reads: readonly string[],
+  more: readonly string[],
+  as: ActRight['to'] = 'read',
 ): T => ({
   ...by,
   rights: rightsOf(
     ...by.rights.map(({ permissionId, to }) => [permissionId, to] as const),
-    ...reads.map((id) => [id, 'read'] as const),
+    ...more.map((id) => [id, as] as const),
   ),
 });
 /** The plain read of one record of a type. */
@@ -2076,12 +2078,6 @@ registerConfigBlock({
         'engine: what a document of the books, of hours or of stock needs',
       ]),
     ),
-    ...Object.fromEntries(
-      ['lines.shortfall', 'lines.unit', 'ownLine'].map((key) => [
-        `documentGenerations.target:create.${key}`,
-        'a value it works out for a line, and what if it cannot',
-      ]),
-    ),
     'documentGenerations.rules': 'what is asked of the figures it takes over',
     'documentGenerations.readyStateIds': 'when what it takes over is ready',
   },
@@ -2134,6 +2130,7 @@ registerConfigBlock({
       );
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
       const bill = statedBill(design, one);
+      const make = statedMake(design, one);
       // One record for each that links here: their values are copied then.
       const each = (goal.perLinked ?? goal.perLine) as Json | undefined;
       const eachOf = each && linkFrom(design, String(each.relationId));
@@ -2208,7 +2205,16 @@ registerConfigBlock({
         block: 'button',
         label: String(one.label),
         entityId,
-        by: person(design, op, narrowed),
+        by: make
+          ? withRights(
+              withRights(
+                person(design, op, narrowed),
+                make.sees.map((id) => target(readOf(design, id)?.permission)),
+              ),
+              make.inside,
+              'inside',
+            )
+          : person(design, op, narrowed),
         ...unattended(op),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }
@@ -2217,7 +2223,7 @@ registerConfigBlock({
             : {}),
         shows: [],
         fills: [],
-        needs: [...needs, ...(bill?.needs ?? [])],
+        needs: [...needs, ...(bill?.needs ?? []), ...(make?.needs ?? [])],
         ...(bill ? { alsoMakes: bill.alsoMakes } : {}),
         ...(makes && !bill
           ? {
@@ -2226,10 +2232,11 @@ registerConfigBlock({
                   entityId: makes,
                   // Only a new record says all it puts in; what an engine puts
                   // on a bill is its own.
-                  ...(goal.kind === 'create'
+                  ...(make?.record.copies
                     ? {
-                        copies: rows(goal, 'header').map(pairOf),
+                        copies: make?.record.copies ?? [],
                         gives: [
+                          ...(make?.record.gives ?? []),
                           ...[
                             goal.backLinkRelationId,
                             ...((goal.stampFieldIds as string[] | undefined) ??
@@ -2270,7 +2277,9 @@ registerConfigBlock({
                   ? [
                       {
                         entityId: linesTo,
-                        copies: rows(lined, 'map').map(pairOf),
+                        ...(make?.line.copies
+                          ? { copies: make.line.copies }
+                          : {}),
                         // The new record, the line it came from, and its number.
                         gives: [
                           ...[lined!.toRelationId, lined!.backLinkRelationId]
@@ -2283,11 +2292,13 @@ registerConfigBlock({
                                 String(one.fieldId).endsWith('_line_number'),
                             )
                             .map((one) => ({ to: String(one.fieldId) })),
+                          ...(make?.line.gives ?? []),
                         ],
                         each: String(lined!.fromRelationId),
                       },
                     ]
                   : []),
+                ...(make?.alsoMakes ?? []),
               ],
             }
           : {}),
