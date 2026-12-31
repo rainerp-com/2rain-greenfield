@@ -34,6 +34,7 @@ import {
   type RequestRuntimeProjectionFamily,
   type RuntimeProjection,
 } from '../../packages/runtime/src/request-runtime-view.js';
+import { requestDeadline } from '../../packages/runtime/src/request-deadline.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const migrations = resolve('db/migrations');
@@ -552,6 +553,26 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
             lines,
             ['first DENY', 'second DENY'],
             'a line was read by a right withdrawn meanwhile',
+          );
+          // SMALL-FIXES-1: made again, they keep to the time they were handed.
+          await grant(false);
+          const left: (number | undefined)[] = [];
+          await withManyReads(
+            runtimePool,
+            async () => {
+              left.push(requestDeadline.getStore()?.());
+              await decide(
+                undefined,
+                Object.freeze({ kind: 'registeredSemanticQueryPolicyInput' }),
+              );
+              if (left.length === 1) await grant(true);
+            },
+            () => 4_000,
+          );
+          assert.deepEqual(
+            left,
+            [undefined, 4_000],
+            'the reads made again had no limit of time',
           );
         });
       } finally {

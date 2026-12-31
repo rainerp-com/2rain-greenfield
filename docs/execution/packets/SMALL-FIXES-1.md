@@ -28,6 +28,12 @@ Branch `packet/SMALL-FIXES-1` from `c110f6b0bc` (BATCH-296). No migration, funct
 - Red here and on the base alike: `repository-hygiene`, "matrix lock and legacy-process waits fail busy at their bounded deadline".
 - Not run: the whole suites.
 
+## Said after the read (ACCEPT at 415197a5b3, no must)
+- **Other reads wait differently too**, because the limit goes by the time of the request for every snapshot. Longer: the opening and the end of a file's request may take up to its 30 s, of daily work up to its 60 s, where the login's 10 s held before. Its reads did so already. Shorter: a report has 2 s for a statement, now for its end as well; behind a save of the same person it then answers that it asked for too much, and pressing again helps.
+- The limit holds for each statement, not for all of them together: a reading ends for certain, but may take longer than its five seconds in all.
+- `SOURCE_LIST_TOO_MANY` speaks of too much to work out, also where somebody only waited for their own save.
+- Added after it: this part, and one case in `current-policy.test.ts` (reads made again after a right changed keep to the same time). No line of the program.
+
 ## Not covered
 - Copying a record and moving stock by a document also read many things together. Where their request has no time limit they hand none, and only the limit of the login holds (10 s in the real sign-in).
 - That `serving-gateways.ts` passes the time on is read, not tested by itself: the tests hold both ends of it.
