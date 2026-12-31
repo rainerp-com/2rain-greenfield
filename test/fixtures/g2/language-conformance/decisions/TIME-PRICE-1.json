@@ -1,0 +1,19 @@
+{
+  "packet": "TIME-PRICE-1",
+  "rationale": {
+    "unobserved": "TIME-PRICE-1 adds three optional shapes no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes, its digest and its version. blockHours (how many hours a price for a block buys) and the end of an amount that repeats (serviceEnds: on a day of the record, or when the first or the last thing is back) are priced, billed and issued in test/postgres/time-price.test.ts and time-price-keys.test.ts, and by random times and prices against a slow search in test/unit/time-price.test.ts, where the day of the record is too. A line worked out from the others (workedOut: a percentage or an amount an hour, of which lines, unless a person typed it, its account and its tax code) is pressed, issued, voided and credited in test/postgres/time-price-lines.test.ts, time-price-corrected.test.ts and time-price-taxed.test.ts; what it refuses and says: test/unit/worked-lines.test.ts. An account of its own is written by the same draft as that of clocked time (time-billing.test.ts); here only its refusal is asked."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].bindings.serviceEnds.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.serviceEnds.kind",
+    "authoredLanguage:$.billingPlans[].components[].blockHours.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].amount.kind",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].of[].hoursFieldId.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].of[].kind",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].of[].only.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].role.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].taxCode.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].unless.$presence"
+  ]
+}

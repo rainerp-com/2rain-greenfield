@@ -175,6 +175,7 @@ export const reachabilityProducers = [
     'test/unit/button-lists.test.ts',
     'test/unit/row-rules.test.ts',
     'test/unit/batch-296-joined.test.ts',
+    'test/unit/time-price.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -585,6 +586,7 @@ export const reachabilityProducers = [
     'test/unit/open-beside.test.ts',
     'test/unit/source-ask.test.ts',
     'test/unit/source-explain.test.ts',
+    'test/unit/worked-lines.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
