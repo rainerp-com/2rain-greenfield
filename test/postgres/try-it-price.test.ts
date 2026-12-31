@@ -432,11 +432,33 @@ test(
               await part.locator('[data-try-total]').innerText(),
               /one line has no amount/u,
             );
-            if (process.env.TRY_PRICE_PICTURE)
+            if (process.env.TRY_PRICE_PICTURE) {
               await page.screenshot({
                 path: process.env.TRY_PRICE_PICTURE,
                 fullPage: true,
               });
+              // How long the page takes, for the record.
+              const asked = page.url();
+              for (const [name, url] of [
+                ['not asked', asked.split('&try.')[0]!],
+                ['two lines asked', asked],
+              ] as const) {
+                const took: number[] = [];
+                for (let k = 0; k < 11; k += 1) {
+                  const from = performance.now();
+                  await (
+                    await fetch(url, {
+                      headers: { cookie: 'northstar-demo-actor=manager' },
+                    })
+                  ).text();
+                  if (k) took.push(performance.now() - from);
+                }
+                took.sort((a, b) => a - b);
+                t.diagnostic(
+                  `${name}: ${took[5]!.toFixed(0)}, at most ${took[9]!.toFixed(0)} ms`,
+                );
+              }
+            }
           } catch (error) {
             t.diagnostic(
               (await clicks.page.locator('body').innerText()).slice(0, 900),
