@@ -1,0 +1,38 @@
+/**
+ * STANDING-YES-1: what history says of an act that nobody read before it was
+ * done. It names the program, whose signature stood for it and the figures, and
+ * never that somebody confirmed it.
+ */
+export interface StandingYesTold {
+  readonly document_id: string;
+  readonly program: string;
+  readonly holder: string;
+  readonly signed_at: Date;
+  readonly measure: string;
+  readonly called_in: string | null;
+  readonly most_count: number;
+  readonly most_one: string | null;
+  readonly most_day: string | null;
+  readonly figure: string;
+  readonly day_n: number;
+  readonly day_sum: string;
+}
+
+/** Whole hundredths, as a person reads them. */
+export const hundredths = (value: string | number | bigint): string => {
+  const digits = String(value).padStart(3, '0');
+  return `${digits.slice(0, -2).replace(/\B(?=(\d{3})+$)/gu, ',')}.${digits.slice(-2)}`;
+};
+
+export function standingYesWords(told: StandingYesTold, zone: string): string {
+  const { called_in, day_n, day_sum, figure, holder, most_count, program } =
+    told;
+  const day = told.signed_at.toLocaleDateString('en-CA', { timeZone: zone });
+  const some = (value: string) =>
+    `${called_in ? `${called_in} ` : ''}${hundredths(value)}`;
+  const limits =
+    told.most_one === null || told.most_day === null
+      ? `${String(most_count)} a day. This was number ${String(day_n)} of that day.`
+      : `${some(told.most_one)} each, and ${some(told.most_day)} and ${String(most_count)} a day. This one: ${some(figure)}. That day so far: ${some(day_sum)}, ${String(day_n)} in all.`;
+  return `Done by the program “${program}” by itself, under the standing yes that ${holder} signed on ${day}: up to ${limits} Nobody read this one before it was done. ${holder} answers for the standing yes.`;
+}

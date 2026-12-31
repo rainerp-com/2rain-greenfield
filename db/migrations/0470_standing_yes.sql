@@ -193,11 +193,14 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
    WHERE jsonb_typeof(x)='object' AND x->>'lifecycle' IS DISTINCT FROM 'retired' $$;
 -- One act on one type as this design has it: its operation, the move it makes, the button that makes a record,
 -- and the type whose record it leaves behind.
-CREATE FUNCTION north_star_internal.standing_act_of(design jsonb, act text) RETURNS TABLE (o jsonb, move jsonb, makes jsonb)
+CREATE FUNCTION north_star_internal.standing_act_of(design jsonb, act text) RETURNS TABLE (o jsonb, move jsonb, makes jsonb, writes text)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT x, (SELECT tr FROM north_star_internal.standing_rows(design,'stateMachines') m, jsonb_array_elements(m->'transitions') tr
         WHERE tr->>'transitionId'=x#>>'{effect,transition,targetId}' LIMIT 1),
-      (SELECT g FROM north_star_internal.standing_rows(design,'documentGenerations') g WHERE g->>'operationId'=act LIMIT 1)
+      (SELECT g FROM north_star_internal.standing_rows(design,'documentGenerations') g WHERE g->>'operationId'=act LIMIT 1),
+      -- What stands in the audit for it: of a button, the making of the record that it makes.
+      coalesce((SELECT c->>'operationId' FROM north_star_internal.standing_rows(design,'documentGenerations') g, north_star_internal.standing_rows(design,'operations') c
+        WHERE g->>'operationId'=act AND c#>>'{effect,kind}'='createRecordEffect' AND c#>>'{effect,entity,targetId}'=g#>>'{target,entityId}' LIMIT 1),act)
     FROM north_star_internal.standing_rows(design,'operations') x WHERE x->>'operationId'=act $$;
 -- The act as it was read when it was signed: its operation, its move or button, and every part of the design that
 -- works with a named field, with the stage a move leads to, or with the move itself. Left out are the parts that only show, and
@@ -243,6 +246,7 @@ DECLARE o jsonb; move jsonb; makes jsonb; kind text; holds jsonb; f jsonb; id te
   IF kind='updateRecordEffect' AND o->>'confirmation' IS DISTINCT FROM 'none' THEN RETURN 'a person confirms this change for its own sake'; END IF;
   IF kind='registeredCapabilityEffect' AND (o#>>'{effect,capability,targetId}' IS DISTINCT FROM 'northstar.docgen:capability.generate' OR makes#>>'{target,kind}' IS DISTINCT FROM 'create'
       OR makes#>>'{target,repeat}' IS DISTINCT FROM 'once') THEN RETURN 'an act of this kind is always a person’s'; END IF;
+  IF makes IS NOT NULL AND (makes->'target')-'{kind,entityId,backLinkRelationId,stampFieldIds,header,repeat}'::text[]<>'{}' THEN RETURN 'it also makes lines, and nothing counts those yet'; END IF;
   IF EXISTS (SELECT FROM unnest(ARRAY[type,o#>>'{effect,entity,targetId}',makes#>>'{target,entityId}']) named
       WHERE split_part(named,':entity.',2) IN ('legal_entity','tax_code','tax_registration','inventory_period_lock','bookkeeping_draft','bookkeeping_draft_line',
         'inventory_transaction','inventory_transaction_line','stock_count','stock_count_line','reservation','price_list','price_list_entry','price_list_assignment'))
@@ -268,6 +272,12 @@ DECLARE o jsonb; move jsonb; makes jsonb; kind text; holds jsonb; f jsonb; id te
       OR EXISTS (SELECT FROM north_star_internal.standing_rows(design,'stateMachines') m, jsonb_array_elements(m->'transitions') tr WHERE position('"'||id||'"' IN (tr->'approval')::text)>0)
       OR EXISTS (SELECT FROM north_star_internal.standing_rows(design,'operations') x WHERE position('"'||id||'"' IN (x->'changeApproval')::text)>0)
       THEN RETURN 'a field it names decides a tax, a currency, an approval or who sees what'; END IF; END LOOP;
+  -- What it asks of whoever does it: a text, and only by words that the signer wrote for it.
+  IF EXISTS (SELECT FROM jsonb_array_elements(coalesce(move->'argumentFields','[]')) g WHERE NOT y.fixed ? (g->>'targetId') OR NOT EXISTS (
+      SELECT FROM north_star_internal.standing_rows(design,'fields') x WHERE x->>'fieldId'=g->>'targetId' AND x#>>'{fieldType,kind}'='textFieldType'))
+    THEN RETURN 'it asks something that only a person answers'; END IF;
+  IF EXISTS (SELECT FROM jsonb_object_keys(y.fixed) k WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(move->'argumentFields','[]')) g WHERE g->>'targetId'=k))
+    THEN RETURN 'it is not asked for the words that were fixed'; END IF;
   -- What is counted stands on the record it leaves behind.
   IF y.measure='field' AND NOT EXISTS (SELECT FROM north_star_internal.standing_rows(design,'fields') x WHERE x->>'fieldId'=y.measure_field
       AND x#>>'{entity,targetId}'=coalesce(makes#>>'{target,entityId}',type) AND x#>>'{fieldType,kind}' IN ('moneyFieldType','exactDecimalFieldType')
@@ -333,6 +343,11 @@ DECLARE q platform.standing_yes_asks; p platform.workflow_proposals; BEGIN
   ELSIF NOT EXISTS (SELECT FROM jsonb_array_elements(q.pairs) x WHERE x->>'operation'=to_jsonb(NEW)->>'action_id'
       AND CASE WHEN x->>'record' IS NOT NULL THEN (x->>'type',x->>'record')=(to_jsonb(NEW)->>'record_type',to_jsonb(NEW)->>'record_id')
         ELSE x->>'type'=to_jsonb(NEW)->>'record_type' AND to_jsonb(NEW)->>'record_id'<>p.record_id::text END) THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
+  -- Of a change only the fields that were signed, whatever the caller sent; the document names a field as the
+  -- writer does (`auditFieldId`).
+  IF TG_TABLE_NAME='trust_business_change_documents' AND EXISTS (SELECT FROM jsonb_array_elements(q.pairs) x WHERE x ? 'fields') AND EXISTS (
+      SELECT FROM jsonb_array_elements(to_jsonb(NEW)->'changes') c WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(q.pairs) x, jsonb_array_elements_text(x->'fields') f
+        WHERE c->>'fieldId' IN (regexp_replace(f,'[^A-Za-z0-9_.-]','.','g'),'field.'||encode(sha256(convert_to(f,'UTF8')),'hex')))) THEN RAISE EXCEPTION 'standing.otherField'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER standing_ask_guard BEFORE INSERT ON platform.trust_action_invocations FOR EACH ROW
   WHEN (NEW.outcome = 'SUCCEEDED' AND current_setting('north_star.standing_work', true) LIKE 'ask:%')
@@ -384,6 +399,8 @@ CREATE FUNCTION north_star_internal.standing_yes_figure(p platform.workflow_prop
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE on_type text; on_record uuid; said text; amount numeric; BEGIN
   IF NOT north_star_internal.standing_yes_its_own(p) THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
+  IF EXISTS (SELECT FROM jsonb_each_text(y.fixed) f WHERE north_star_internal.standing_record_value(p.tenant_id,p.environment_id,p.record_type,p.record_id,f.key) IS DISTINCT FROM f.value)
+    THEN RAISE EXCEPTION 'standingYes.otherWords'; END IF;
   IF y.measure='none' THEN RETURN 0; END IF;
   IF y.measure<>'field' THEN RAISE EXCEPTION 'standingYes.notMeasured'; END IF;
   SELECT CASE WHEN p.made_id IS NULL THEN p.record_type ELSE p.made_type END, coalesce(p.made_id,p.record_id) INTO on_type, on_record;
@@ -405,7 +422,7 @@ CREATE FUNCTION platform.standing_yes_prepare(c uuid, asker text, act text, type
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  p uuid := north_star_internal.address_principal(); robot uuid; a platform.standing_authorities; y platform.standing_yes_terms; design jsonb; program text; contract text; no text; o jsonb; BEGIN
+  p uuid := north_star_internal.address_principal(); robot uuid; a platform.standing_authorities; y platform.standing_yes_terms; design jsonb; program text; contract text; no text; o jsonb; writes text; BEGIN
   IF NOT north_star_internal.code_open('aloneRecords') THEN RAISE EXCEPTION 'standingYes.closed'; END IF;
   PERFORM 1 FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
   PERFORM 1 FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
@@ -413,7 +430,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT north_star_internal.schedule_member(c) THEN RAISE EXCEPTION 'standing.unavailable'; END IF;
   program := north_star_internal.standing_program_digest(t,e,c,standing_yes_prepare.asker);
   design := north_star_internal.standing_design(t,e);
-  SELECT x.o INTO o FROM north_star_internal.standing_act_of(design,standing_yes_prepare.act) x;
+  SELECT x.o,x.writes INTO o,writes FROM north_star_internal.standing_act_of(design,standing_yes_prepare.act) x;
   y := jsonb_populate_record(NULL::platform.standing_yes_terms,jsonb_build_object('fields','[]'::jsonb,'full_day','person','waiting','person','fixed','{}'::jsonb)
     ||terms-'{tenant_id,environment_id,company_id,authority_id,program_digest,act_contract,act_line}'::text[]);
   contract := north_star_internal.standing_act_contract(design,standing_yes_prepare.act,north_star_internal.standing_yes_named(y));
@@ -431,7 +448,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       OR NOT x ?& '{operation,permission,resource}'::text[] OR jsonb_typeof(x->'operation') NOT IN ('string','null')
       OR jsonb_typeof(x->'permission')<>'string' OR jsonb_typeof(x->'resource')<>'string'
       -- Beside reads, the list holds the act, under the right that the design asks for it, and nothing else.
-      OR (x->>'operation' IS NOT NULL AND (x->>'operation',x->>'permission')<>(standing_yes_prepare.act,o#>>'{permission,targetId}')))
+      OR (x->>'operation' IS NOT NULL AND (x->>'operation' NOT IN (standing_yes_prepare.act,writes) OR x->>'permission'<>o#>>'{permission,targetId}')))
     OR NOT EXISTS (SELECT FROM jsonb_array_elements(listed) x WHERE x->>'operation'=standing_yes_prepare.act)
     THEN RAISE EXCEPTION 'standing.listInvalid'; END IF;
   INSERT INTO platform.standing_stops (tenant_id,environment_id,company_id) VALUES (t,e,c) ON CONFLICT DO NOTHING;
@@ -447,6 +464,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO platform.standing_yes_terms SELECT y.*;
   RETURN a.authority_id; END $$;
 
+CREATE FUNCTION north_star_internal.standing_yes_money(n bigint, called text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT concat_ws(' ',called,to_char(n/100.0,'FM999,999,999,999,990.00')) $$;
+CREATE FUNCTION north_star_internal.standing_yes_limits(y platform.standing_yes_terms) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE y.measure WHEN 'none' THEN y.most_count::text||' a day'
+    ELSE north_star_internal.standing_yes_money(y.most_one,y.currency)||' each, '||north_star_internal.standing_yes_money(y.most_day,y.currency)||' and '||y.most_count::text||' a day' END $$;
 -- The signed decision (0092). What is shown and signed is the row, word for word.
 CREATE FUNCTION north_star_internal.standing_yes_terms_of(t uuid, e uuid, p uuid, company uuid, kind text, answer text, target uuid) RETURNS jsonb
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
@@ -461,12 +484,37 @@ DECLARE a platform.standing_authorities; y platform.standing_yes_terms; design j
   IF north_star_internal.standing_program_digest(t,e,company,a.asker) IS DISTINCT FROM y.program_digest
     OR north_star_internal.standing_act_contract(design,a.act,north_star_internal.standing_yes_named(y)) IS DISTINCT FROM y.act_contract
     OR north_star_internal.standing_yes_never(design,a.act,a.record_type,y) IS NOT NULL OR north_star_internal.standing_yes_crosses(a,y) THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('label','Let a program of yours do this by itself','authority',a.authority_id,'holder',p,'company',company,
-    'asker',a.asker,'act',a.act,'recordType',a.record_type,'allowed',a.allowed,'words',y.words,
-    'terms',to_jsonb(y)-'{tenant_id,environment_id,company_id,authority_id,words}'::text[],
-    -- What waits at this moment, for whoever lets that go too.
-    'waitsNow',(SELECT count(*) FROM platform.workflow_proposals w WHERE (w.tenant_id,w.environment_id,w.company_id,w.status,w.act,w.record_type)=(t,e,company,'open',a.act,a.record_type)
-      AND north_star_internal.standing_yes_asker(w)=a.asker)); END $$;
+  -- The page of the signature shows each of these under its name.
+  RETURN jsonb_strip_nulls(jsonb_build_object('label','Let “'||(y.words->>'program')||'” do this by itself: '||(y.words->>'act'),
+    'program',y.words->>'program','mayDo',(y.words->>'act')||', on '||(y.words->>'type'),'fillsInOnly',y.words->>'fields','whatThatOpens',y.words->>'opens',
+    'upTo',north_star_internal.standing_yes_limits(y),'counted',CASE y.measure WHEN 'none' THEN 'No amount is counted here. An order or a draft can lead to money later.' ELSE 'By the amount “'||(y.words->>'amount')||'” as it stands on the record, never by what the program says.' END,
+    'lastDay',y.last_day::text,'leavesAlone','Records where “'||(y.words->>'untouched')||'” is yes.','reasonGiven',y.words->>'reason',
+    'aboveTheLimit','Waits for a person, who reads it as today.'||CASE WHEN north_star_internal.workflow_somebody_may(t,e,(SELECT x.o#>>'{permission,targetId}' FROM north_star_internal.standing_act_of(design,a.act) x),company) THEN '' ELSE ' Nobody in this company could say yes to that now.' END,
+    'whenTheDayIsFull',CASE y.full_day WHEN 'nextDay' THEN 'What does not fit goes on the next day, in the order it came.' ELSE 'What does not fit waits for a person.' END,
+    'waitsAlready',(SELECT count(*)::text||CASE y.waiting WHEN 'too' THEN ' now, and they go as well.' ELSE ' now, and they stay a person’s.' END FROM platform.workflow_proposals w
+      WHERE (w.tenant_id,w.environment_id,w.company_id,w.status,w.act,w.record_type)=(t,e,company,'open',a.act,a.record_type) AND north_star_internal.standing_yes_asker(w)=a.asker),
+    'goodToKnow','A limit for one does not stop many small ones; only the sum of the day does. Nobody reads one before it is done. What was begun or sent on its way before a stop still ends.'
+      ||CASE WHEN a.asker LIKE 'app:%' THEN ' We cannot see the program of an app: this yes ends when who made it, or where its data goes, is changed.' ELSE ' A new version of this program needs a new yes.' END,
+    'allYesesTogether',(SELECT count(*)::text||CASE count(*) WHEN 0 THEN ' others stand in this company.' ELSE ' others stand in this company: '||string_agg(north_star_internal.standing_yes_limits(z),'; ' ORDER BY b.authority_id) END
+      FROM platform.standing_authorities b JOIN platform.standing_yes_terms z USING (tenant_id,environment_id,authority_id)
+      WHERE (b.tenant_id,b.environment_id,b.company_id,b.state)=(t,e,company,'live') AND (b.asker,b.act,b.record_type) IS DISTINCT FROM (a.asker,a.act,a.record_type)),
+    'whoAnswersForIt',(SELECT h.display_name FROM platform.staff_accounts h WHERE (h.tenant_id,h.environment_id,h.principal_id)=(t,e,p)),
+    'signedText',(jsonb_build_object('authority',a.authority_id,'holder',p,'company',company,'asker',a.asker,'act',a.act,'recordType',a.record_type,'allowed',a.allowed)
+      ||to_jsonb(y)-'{tenant_id,environment_id,company_id,authority_id,words}'::text[])::text)); END $$;
+-- What waits for an owner's passkey: the newest that was written down for each of the four.
+CREATE FUNCTION north_star_internal.standing_yes_choices(t uuid, e uuid) RETURNS TABLE (id uuid, company uuid, created_at timestamptz)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT DISTINCT ON (a.company_id,a.asker,a.act,a.record_type) a.authority_id,a.company_id,a.prepared_at FROM platform.standing_authorities a
+   WHERE (a.tenant_id,a.environment_id,a.state)=(t,e,'prepared') AND a.asker IS NOT NULL AND north_star_internal.code_open('aloneRecords')
+     AND NOT EXISTS (SELECT FROM platform.standing_authorities b WHERE (b.tenant_id,b.environment_id,b.company_id,b.asker,b.act,b.record_type)=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type)
+       AND b.granted_at>a.prepared_at)
+   ORDER BY a.company_id,a.asker,a.act,a.record_type,a.prepared_at DESC,a.authority_id $$;
+CREATE FUNCTION north_star_internal.standing_go_on_choices(t uuid, e uuid) RETURNS TABLE (id uuid, company uuid, created_at timestamptz)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.company_id,s.company_id,s.stopped_at FROM platform.standing_stops s WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.stopped_at IS NOT NULL AND north_star_internal.code_open('aloneRecords') $$;
+-- Whether the page of the signatures shows these two at all.
+CREATE FUNCTION platform.standing_yes_offered(t uuid, e uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ SELECT north_star_internal.code_open('aloneRecords') $$;
 CREATE FUNCTION north_star_internal.standing_yes_consume(proof platform.staff_decision_proofs, facts jsonb) RETURNS text
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE a platform.standing_authorities; BEGIN
@@ -476,8 +524,8 @@ DECLARE a platform.standing_authorities; BEGIN
   UPDATE platform.standing_authorities x SET state='live',proof_id=proof.proof_id,granted_at=clock_timestamp()
     WHERE (x.tenant_id,x.environment_id,x.authority_id)=(a.tenant_id,a.environment_id,a.authority_id);
   RETURN 'complete'; END $$;
-INSERT INTO platform.staff_decision_kinds (kind,outcomes,company_mode,max_targets,authority_function,label,display_order,terms_reader,consume_function)
-  VALUES ('standingYes','{grant}','required',1,'standing_decision_authority','Let a program of yours do this by itself',91,'standing_yes_terms_of','standing_yes_consume');
+INSERT INTO platform.staff_decision_kinds (kind,outcomes,company_mode,max_targets,authority_function,label,display_order,terms_reader,consume_function,choices_reader)
+  VALUES ('standingYes','{grant}','required',1,'standing_decision_authority','Let a program do something by itself',91,'standing_yes_terms_of','standing_yes_consume','standing_yes_choices');
 
 -- One press stops all code of a company that acts by itself; to let it go on is signed like a new yes, so that
 -- whoever takes over the pages starts nothing again that an owner stopped.
@@ -490,7 +538,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.standing_stops x SET stopped_at=clock_timestamp(),stopped_by=p WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,c) AND x.stopped_at IS NULL;
   RETURN FOUND; END $$;
 CREATE FUNCTION north_star_internal.standing_go_on_guard() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF OLD.stopped_at IS NOT NULL AND NEW.stopped_at IS NULL AND NOT EXISTS (SELECT FROM platform.staff_decision_proofs d JOIN platform.staff_decision_receipts r USING (tenant_id,environment_id,proof_id)
       WHERE (d.tenant_id,d.environment_id,d.company_id,d.proof_id,d.decision_kind)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.went_on_by,'standingYesGoOn') AND r.refusal IS NULL AND d.expires_at>OLD.stopped_at)
     THEN RAISE EXCEPTION 'standing.proofRequired'; END IF;
@@ -503,18 +551,19 @@ DECLARE s platform.standing_stops; BEGIN
   IF NOT north_star_internal.code_open('aloneRecords') OR target IS DISTINCT FROM company THEN RETURN NULL; END IF;
   SELECT * INTO s FROM platform.standing_stops x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.stopped_at IS NOT NULL FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('label','Let the programs of this company go on','company',company,'stoppedAt',s.stopped_at,
-    'goOn',(SELECT coalesce(jsonb_agg(jsonb_build_object('authority',a.authority_id,'words',y.words,'terms',to_jsonb(y)-'{tenant_id,environment_id,company_id,authority_id,words}'::text[]) ORDER BY a.authority_id),'[]')
+  RETURN jsonb_build_object('label','Let the programs of this company go on','company',company,'stoppedAt',to_char(s.stopped_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')||' (UTC)',
+    'goOn',(SELECT coalesce(string_agg((y.words->>'program')||': '||(y.words->>'act')||', on '||(y.words->>'type')||', '||north_star_internal.standing_yes_limits(y),'; ' ORDER BY a.authority_id),'None: no standing yes is live.')
       FROM platform.standing_authorities a JOIN platform.standing_yes_terms y USING (tenant_id,environment_id,authority_id)
-      WHERE (a.tenant_id,a.environment_id,a.company_id,a.state)=(t,e,company,'live'))); END $$;
+      WHERE (a.tenant_id,a.environment_id,a.company_id,a.state)=(t,e,company,'live') AND a.asker IS NOT NULL),
+    'goodToKnow','What waited while everything was stopped is done as well, up to the numbers of the day.'); END $$;
 CREATE FUNCTION north_star_internal.standing_go_on_consume(proof platform.staff_decision_proofs, facts jsonb) RETURNS text
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   UPDATE platform.standing_stops x SET stopped_at=NULL,stopped_by=NULL,went_on_by=proof.proof_id
     WHERE (x.tenant_id,x.environment_id,x.company_id)=(proof.tenant_id,proof.environment_id,proof.target_ids[1]) AND x.stopped_at IS NOT NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'decision target unavailable'; END IF;
   RETURN 'complete'; END $$;
-INSERT INTO platform.staff_decision_kinds (kind,outcomes,company_mode,max_targets,authority_function,label,display_order,terms_reader,consume_function)
-  VALUES ('standingYesGoOn','{grant}','required',1,'standing_decision_authority','Let the programs of this company go on',92,'standing_go_on_terms','standing_go_on_consume');
+INSERT INTO platform.staff_decision_kinds (kind,outcomes,company_mode,max_targets,authority_function,label,display_order,terms_reader,consume_function,choices_reader)
+  VALUES ('standingYesGoOn','{grant}','required',1,'standing_decision_authority','Let the programs of a company go on',92,'standing_go_on_terms','standing_go_on_consume','standing_go_on_choices');
 
 -- Worker: leases one open proposal that a live yes covers. It holds nothing, so a person may say yes at any
 -- moment: whoever takes the proposal first has it. Without a live yes it is one look at an index.
@@ -607,7 +656,7 @@ DO $$ DECLARE x record; said text; BEGIN
 CREATE FUNCTION platform.standing_yes_take(proposal uuid, digest text, line text) RETURNS TABLE (answer text, why text, seen jsonb, revision bigint)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  a platform.standing_authorities; y platform.standing_yes_terms; p platform.workflow_proposals; design jsonb; live uuid; today date; no text; sent text[]; made text; BEGIN
+  a platform.standing_authorities; y platform.standing_yes_terms; p platform.workflow_proposals; design jsonb; live uuid; today date; no text; sent text[]; made text; writes text; BEGIN
   SELECT x.release_id INTO live FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
   a := north_star_internal.standing_open_here(true);
   IF a.authority_id IS NULL OR a.asker IS NULL OR north_star_internal.standing_ask_named(current_setting('north_star.standing_work',true)) IS DISTINCT FROM proposal THEN
@@ -642,8 +691,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF answer<>'taken' THEN why := CASE answer WHEN 'changed' THEN 'Something it goes by was changed since the program prepared it.' ELSE 'It cannot be answered any more.' END; RETURN NEXT; RETURN; END IF;
   SELECT n.revision INTO revision FROM north_star_internal.workflow_record_now(t,e,live,a.record_type,p.record_id) n WHERE NOT n.archived;
   IF NOT FOUND THEN answer := 'waits'; why := 'Its record is not there any more.'; RETURN NEXT; RETURN; END IF;
-  SELECT x.makes#>>'{target,entityId}' INTO made FROM north_star_internal.standing_act_of(design,a.act) x;
-  UPDATE platform.standing_yes_asks q SET pairs=jsonb_build_array(jsonb_build_object('operation',a.act,'key',proposal,'type',coalesce(made,a.record_type),'record',CASE WHEN made IS NULL THEN p.record_id END))
+  SELECT x.makes#>>'{target,entityId}',x.writes INTO made,writes FROM north_star_internal.standing_act_of(design,a.act) x;
+  UPDATE platform.standing_yes_asks q SET pairs=jsonb_build_array(jsonb_build_object('operation',writes,'key',proposal,'type',coalesce(made,a.record_type),'record',CASE WHEN made IS NULL THEN p.record_id END)
+      ||CASE WHEN cardinality(y.fields)>0 THEN jsonb_build_object('fields',to_jsonb(y.fields)) ELSE '{}' END)
     WHERE (q.tenant_id,q.environment_id,q.proposal_id,q.authority_id)=(t,e,proposal,a.authority_id);
   RETURN NEXT; END $$;
 
@@ -725,10 +775,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Beside documents that this reader was given already: which of them a program did by itself, under whose yes.
-CREATE FUNCTION platform.standing_yes_told(documents uuid[]) RETURNS TABLE (document_id uuid, program text, holder text, signed_on date, measure text, currency text,
+CREATE FUNCTION platform.standing_yes_told(documents uuid[]) RETURNS TABLE (document_id uuid, program text, holder text, signed_at timestamptz, measure text, called_in text,
   most_count integer, most_one bigint, most_day bigint, figure bigint, day_n integer, day_sum bigint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT p.change_document_id,y.words->>'program',h.display_name,a.granted_at::date,y.measure,y.currency,y.most_count,y.most_one,y.most_day,q.figure,q.day_n,q.day_sum
+  SELECT p.change_document_id,y.words->>'program',h.display_name,a.granted_at,y.measure,coalesce(y.currency,y.unit),y.most_count,y.most_one,y.most_day,q.figure,q.day_n,q.day_sum
     FROM platform.workflow_proposals p JOIN platform.standing_yes_asks q USING (tenant_id,environment_id,proposal_id)
     JOIN platform.standing_authorities a USING (tenant_id,environment_id,authority_id) JOIN platform.standing_yes_terms y USING (tenant_id,environment_id,authority_id)
     JOIN platform.staff_accounts h ON (h.tenant_id,h.environment_id,h.principal_id)=(a.tenant_id,a.environment_id,a.holder_principal_id)
@@ -749,4 +799,5 @@ DO $$ DECLARE fn regprocedure; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text),platform.standing_yes_stop_all(uuid),platform.standing_yes_row(uuid),
   platform.standing_yes_take(uuid,text,text),platform.standing_yes_count(uuid),platform.standing_yes_list(uuid),platform.standing_yes_told(uuid[]),platform.standing_yes_why(uuid[]) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.standing_yes_offered(uuid,uuid) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION platform.standing_yes_claim(),platform.standing_yes_waits(uuid,uuid,text,boolean),platform.standing_yes_identity(uuid,uuid) TO north_star_workflow_worker;

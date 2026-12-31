@@ -10,12 +10,17 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { COMPANY } from '../agent/agent-world.js';
 import {
   AGREE,
+  CHANGE,
+  FEE,
   J,
   LATE_FEES,
+  RAISE,
   standingYesWorld,
 } from '../helpers/standing-yes-world.js';
+import { field } from '../helpers/workflow-flow-world.js';
 
 test(
   'a program acts by itself where an owner signed for it, and nowhere else',
@@ -54,6 +59,244 @@ test(
             );
             assert.equal(await w.status(large), 'open');
           });
+
+          const done = async (at: string) => {
+            await w.pass();
+            assert.deepEqual(w.faults, []);
+            return w.ask(at);
+          };
+          const waits = async (at: string, why: RegExp) => {
+            const seen = await done(at);
+            assert.equal(seen?.state, 'waits', J(seen));
+            assert.match(seen.why!, why);
+            // Nobody is stuck: it stands on the list of people as before.
+            assert.equal(await w.status(at), 'open');
+          };
+          const agreed = async (fee: string | null, more = {}) =>
+            w.nudge('agree', await w.zarf(fee, more));
+
+          await t.test('at the limit, and one hundredth above it', async () => {
+            const at = await done(await agreed('200'));
+            assert.deepEqual([at?.state, at?.figure], ['done', '20000']);
+            await waits(await agreed('200.01'), /200\.01 is above 200\.00/u);
+          });
+
+          await t.test(
+            'no amount, one below nothing and another currency are a person’s',
+            async () => {
+              await waits(await agreed(null), /no amount that can be counted/u);
+              await waits(await agreed('-5'), /below nothing/u);
+              await waits(
+                await agreed('5', { currency: 'EUR' }),
+                /another currency/u,
+              );
+            },
+          );
+
+          await t.test(
+            'the figure is the record’s: changed since it was prepared, a person reads it',
+            async () => {
+              const zarf = await w.zarf('10');
+              const at = await w.nudge('agree', zarf);
+              await w.change(zarf, { [FEE]: '199' });
+              await waits(at, /changed since the program prepared it/u);
+            },
+          );
+
+          await t.test('the sum of the day, and its number', async () => {
+            // Signed anew the same day: the day goes on, it does not start again.
+            await w.signed(AGREE, {
+              ...LATE_FEES,
+              most_day: 28_500 + 1_000,
+            });
+            const last = await done(await agreed('10'));
+            assert.deepEqual([last?.state, last?.sum], ['done', '29500']);
+            await waits(
+              await agreed('0.01'),
+              /^CAD 295\.01 that day would be above 295\.00, the most for a day\.$/u,
+            );
+            await w.signed(AGREE, { ...LATE_FEES, most_count: 3 });
+            await waits(
+              await agreed('1'),
+              /It would be number 4 of the day, and 3 are allowed/u,
+            );
+          });
+
+          await t.test(
+            'in another currency it is counted apart, and the number goes on',
+            async () => {
+              await w.signed(AGREE, { ...LATE_FEES, currency: 'EUR' });
+              const at = await done(await agreed('7', { currency: 'EUR' }));
+              assert.deepEqual([at?.state, at?.n, at?.sum], ['done', 4, '700']);
+            },
+          );
+
+          await t.test('two at once never pass the day together', async () => {
+            await w.signed(AGREE, { ...LATE_FEES, most_day: 29_500 + 1_000 });
+            const both = [await agreed('10'), await agreed('10')];
+            const leases = [await w.lease(), await w.lease()];
+            assert.ok(leases[0] && leases[1]);
+            const ends = await Promise.all(leases.map((one) => w.answer(one!)));
+            assert.deepEqual(
+              ends.map(({ kind }) => kind).sort(),
+              ['done', 'waits'],
+              J(ends),
+            );
+            assert.deepEqual(
+              (await Promise.all(both.map((at) => w.status(at)))).sort(),
+              ['done', 'open'],
+            );
+            for (const [k, end] of ends.entries())
+              if (end.kind === 'waits')
+                await w.say(leases[k]!, end.why, end.dayFull);
+          });
+
+          await t.test(
+            'the same lease again, and a lease that ran out, do nothing twice',
+            async () => {
+              await w.signed(AGREE, LATE_FEES);
+              const at = await agreed('3');
+              const lease = (await w.lease())!;
+              assert.equal((await w.answer(lease)).kind, 'done');
+              const again = await w.answer(lease);
+              assert.notEqual(again.kind, 'done', J(again));
+              const next = await agreed('4');
+              // Leased, and the process went away before the act: three times.
+              for (let time = 1; time <= 3; time += 1) {
+                assert.equal((await w.lease())?.proposalId, next);
+                await w.runOut(next);
+              }
+              assert.equal(await w.lease(), null);
+              assert.match(
+                (await w.ask(next))!.why!,
+                /begun three times and never ended/u,
+              );
+              assert.equal(await w.done(at), 1);
+              assert.equal(await w.done(next), 0);
+            },
+          );
+
+          await t.test(
+            'a person may take it at any moment, also while it is leased',
+            async () => {
+              const zarf = await w.zarf('5');
+              const at = await w.nudge('agree', zarf);
+              const lease = (await w.lease())!;
+              await w.byPerson(at);
+              const end = await w.answer(lease);
+              assert.equal(end.kind, 'waits', J(end));
+              assert.equal(await w.done(at), 1);
+            },
+          );
+
+          await t.test(
+            'a field by its name is filled in, and any other one waits',
+            async () => {
+              const NOTE = field('zarf_note');
+              await w.signed(CHANGE, {
+                most_count: 5,
+                measure: 'none',
+                fields: [NOTE],
+              });
+              const zarf = await w.zarf('5');
+              const at = await done(await w.nudge('note', zarf, 'late'));
+              assert.equal(at?.state, 'done', J(at));
+              assert.equal((await w.read(zarf))[NOTE], 'late');
+              await waits(
+                await w.nudge('fee', zarf, '9'),
+                /fills in something that the standing yes does not name/u,
+              );
+              // An amount only where it is what is counted.
+              await assert.rejects(
+                w.prepare(CHANGE, {
+                  most_count: 5,
+                  measure: 'none',
+                  fields: [FEE],
+                }),
+                /standingYes\.never/u,
+              );
+              await assert.rejects(
+                w.prepare(CHANGE, { most_count: 5, measure: 'none' }),
+                /standingYes\.never/u,
+              );
+              // Nor by one that another yes counts by.
+              await assert.rejects(
+                w.prepare(CHANGE, { ...LATE_FEES, fields: [FEE] }),
+                /standingYes\.crosses/u,
+              );
+            },
+          );
+
+          await t.test(
+            'what a button makes, once, from its record',
+            async () => {
+              await w.signed(RAISE, { most_count: 5, measure: 'none' });
+              const outing = await w.outing();
+              const at = await done(await w.nudge('levy', outing));
+              assert.equal(at?.state, 'done', J(at));
+              assert.equal(await w.levies(outing), 1);
+            },
+          );
+
+          await t.test('a record that says “leave alone” is left', async () => {
+            await w.signed(AGREE, {
+              ...LATE_FEES,
+              untouched_field: field('zarf_leave_alone'),
+            });
+            await waits(
+              await agreed('2', { leave_alone: true }),
+              /only a person may touch it/u,
+            );
+            assert.equal((await done(await agreed('2')))?.state, 'done');
+          });
+
+          await t.test(
+            'a full day may go on the next day, if the owner chose so',
+            async () => {
+              const n = (await done(await agreed('1')))!.n!;
+              await w.signed(AGREE, {
+                ...LATE_FEES,
+                most_count: n,
+                full_day: 'nextDay',
+              });
+              const at = await agreed('1');
+              assert.equal((await done(at))?.state, 'full');
+              await w.pass();
+              assert.equal((await w.ask(at))?.state, 'full');
+              await w.nextDay();
+              assert.equal((await done(at))?.state, 'done');
+            },
+          );
+
+          await t.test(
+            'what waited before the signature stays a person’s, unless it goes too',
+            async () => {
+              await w.end(AGREE);
+              const at = await agreed('1');
+              await w.signed(AGREE, LATE_FEES);
+              assert.equal((await done(at))?.state, undefined);
+              await w.signed(AGREE, { ...LATE_FEES, waiting: 'too' });
+              assert.equal((await done(at))?.state, 'done');
+            },
+          );
+
+          await t.test(
+            'one press stops everything, and only a signature lets it go on',
+            async () => {
+              const at = await agreed('1');
+              const lease = (await w.lease())!;
+              await w.asOwner('SELECT platform.standing_yes_stop_all($1)', [
+                COMPANY,
+              ]);
+              const end = await w.answer(lease);
+              assert.equal(end.kind, 'waits', J(end));
+              assert.equal(await w.lease(), null);
+              assert.equal(await w.status(at), 'open');
+              await w.runOut(at);
+              await w.going.sign(w.owner, COMPANY, COMPANY);
+              assert.equal((await done(at))?.state, 'done');
+            },
+          );
         } finally {
           await w.close();
         }

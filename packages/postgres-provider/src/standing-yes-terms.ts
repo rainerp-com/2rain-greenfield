@@ -17,6 +17,12 @@ import type { StandingAuthorityEntry } from './standing-authority.js';
 export const STANDING_YES_DECISION = 'standingYes';
 export const STANDING_YES_GO_ON_DECISION = 'standingYesGoOn';
 
+/** The acts of one design, and what each of its rights is a right on. */
+export interface SignableActs {
+  readonly acts: readonly StandingAct[];
+  readonly resources: ReadonlyMap<string, string>;
+}
+
 export interface StandingYesTerms {
   readonly most_count: number;
   readonly measure: 'none' | 'field';
@@ -42,7 +48,8 @@ export interface StandingYesTerms {
 
 export function standingYesRights(
   view: RequestRuntimeView,
-  act: Pick<StandingAct, 'actId' | 'typeId' | 'reads'>,
+  act: Pick<StandingAct, 'actId' | 'typeId' | 'reads' | 'writes'>,
+  { resources }: SignableActs,
 ): readonly StandingAuthorityEntry[] {
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -69,11 +76,12 @@ export function standingYesRights(
       resource: resourceId,
     })),
     ...reads,
-    {
-      operation: operation.operationId,
+    ...[operation.operationId, act.writes].map((one) => ({
+      operation: one,
+      // The right to press the button, and no other one.
       permission: operation.permissionId,
-      resource: act.typeId,
-    },
+      resource: resources.get(operation.permissionId) ?? act.typeId,
+    })),
   ];
   return [
     ...new Map(entries.map((one) => [JSON.stringify(one), one])).values(),

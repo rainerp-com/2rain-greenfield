@@ -44,6 +44,7 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import type { ScheduledWorker } from './worker-scheduler.js';
+import type { SignableActs } from './standing-yes-terms.js';
 import { inputOfProposal } from './workflow-answers.js';
 import { workerScopes, withWorkflowTransaction } from './workflow-consumer.js';
 
@@ -67,6 +68,8 @@ export interface StandingYesHost {
     'issueInvocation'
   >;
   readonly policy: CurrentPolicyGateway;
+  /** What an owner may sign for in this release. */
+  readonly signable: (releaseId: string) => Promise<SignableActs>;
   /** A fault that says nothing of the act; it is leased again. */
   readonly reportFault?: (error: unknown) => void;
 }
@@ -229,6 +232,9 @@ const SAID: Readonly<Record<string, string>> = {
   'standing.otherRequest': 'It would also do something that was not signed.',
   'standing.otherRecord': 'It would also change another record.',
   'standing.notListed': 'It would also do something that was not signed.',
+  'standing.otherField': 'It would also fill in another field.',
+  'standingYes.otherWords':
+    'Other words than the signed ones would stand there.',
 };
 
 export async function answerAlone(

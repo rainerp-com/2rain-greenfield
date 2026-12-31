@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg, { type Pool, type PoolConfig } from 'pg';
 
-import { standingActs } from '../../packages/canonical-model/src/standing-acts.js';
 import { CustomizationPatchSchema } from '../../packages/customization/src/index.js';
 import { provisionLocalDemoAuthorization } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
@@ -23,7 +22,9 @@ import {
   standingYesRights,
   type StandingYesTerms,
 } from '../../packages/postgres-provider/src/standing-yes-terms.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { withWorkflowTransaction } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { decisionDesk, signedIn } from './standing-authority.js';
 import { flowDesk } from './workflow-flow-desk.js';
 import {
@@ -188,11 +189,11 @@ export async function standingYesWorld(
           ['create', 'read', 'update'].map((action) => [type, action] as const),
         ),
         ['zarf', 'action_agree'] as const,
-        ['outing', 'levy_generate'] as const,
-      ].map(([type, action]) => ({
+        ['outing', 'levy_generate', 'levy'] as const,
+      ].map(([type, action, on = type]) => ({
         action,
         permissionId: `northstar.app:permission.custom_${type}_${action}`,
-        resourceId: entity(type),
+        resourceId: entity(on),
       })) as never,
       `yes-owner-${principalId}`,
     );
@@ -214,7 +215,8 @@ export async function standingYesWorld(
     },
   };
 
-  const acts = () => standingActs(zarfRelease(more).authored);
+  const signable = async (view: RequestRuntimeView) =>
+    host.signable(view.release.releaseId);
   const asOwner = async <T extends pg.QueryResultRow>(
     text: string,
     values: readonly unknown[],
@@ -232,8 +234,9 @@ export async function standingYesWorld(
     terms: YesTerms,
     { asker = 'workflow:nudges', who = owner } = {},
   ): Promise<string> => {
-    const act = acts().find((one) => one.actId === actId)!;
     const view = await desk.gateway.loadView(who.context);
+    const all = await signable(view);
+    const act = all.acts.find((one) => one.actId === actId)!;
     return (
       await asOwner<{ id: string }>(
         'SELECT platform.standing_yes_prepare($1,$2,$3,$4,$5,$6,$7) AS id',
@@ -242,7 +245,7 @@ export async function standingYesWorld(
           asker,
           act.actId,
           act.typeId,
-          J(standingYesRights(view, act)),
+          J(standingYesRights(view, act, all)),
           J({
             ...terms,
             words: {
@@ -323,7 +326,7 @@ export async function standingYesWorld(
     going,
     host,
     faults,
-    acts,
+    signable,
     asOwner,
     prepare,
     sign,
@@ -332,6 +335,84 @@ export async function standingYesWorld(
     nudge,
     ask,
     status,
+    read: async (recordId: string) =>
+      (await desk.world.read('custom_zarf', recordId)).values as Readonly<
+        Record<string, unknown>
+      >,
+    /** A colleague changes it on its page. */
+    change: async (
+      recordId: string,
+      patch: Readonly<Record<string, unknown>>,
+    ) =>
+      desk.world.invoke('custom_zarf_update', {
+        recordId,
+        expectedRevision: (await desk.world.read('custom_zarf', recordId))
+          .revision,
+        patch,
+      } as never),
+    outing: async () =>
+      (
+        await desk.world.create('custom_outing', {
+          name: 'Out',
+          levy_quantity: '2',
+          levy_price: '7',
+        } as never)
+      ).recordId,
+    levies: async (outing: string) =>
+      (await desk.world.list(query('levy_list'))).filter((one) =>
+        J(one).includes(outing),
+      ).length || (await desk.world.list(query('levy_list'))).length,
+    /** How often it was done: once, or never. */
+    done: async (proposalId: string) =>
+      (
+        await pool.query(
+          'SELECT 1 FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+          [proposalId],
+        )
+      ).rows.length,
+    say: async (
+      lease: NonNullable<Awaited<ReturnType<typeof leaseOne>>>,
+      why: string,
+      dayFull = false,
+    ) => {
+      await withWorkflowTransaction(
+        worker,
+        { tenant_id: tenantId, environment_id: environmentId },
+        (client) =>
+          client.query('SELECT platform.standing_yes_waits($1,$2,$3,$4)', [
+            lease.proposalId,
+            lease.leaseToken,
+            why,
+            dayFull,
+          ]),
+      );
+    },
+    runOut: (proposalId: string) =>
+      pool.query(
+        "UPDATE platform.standing_yes_asks SET lease_until=clock_timestamp()-interval '1 second' WHERE proposal_id=$1 AND state='leased'",
+        [proposalId],
+      ),
+    /** The yes of a colleague, on their own reading. */
+    byPerson: async (proposalId: string) => {
+      const seen = await desk.as('manager', (answers, view) =>
+        answers.read(view, proposalId),
+      );
+      assert.ok(seen?.status === 'review', J(seen));
+      const said = await desk.as('manager', (answers, view) =>
+        answers.yes(view, proposalId, seen.digest),
+      );
+      assert.equal(said?.status, 'answered', J(said));
+    },
+    /** All that was counted today was yesterday. */
+    nextDay: () =>
+      pool.query(`BEGIN; SET LOCAL session_replication_role=replica;
+        UPDATE platform.standing_yes_sums SET day=day-1; UPDATE platform.standing_yes_days SET day=day-1;
+        UPDATE platform.standing_yes_asks SET day=day-1, full_on=full_on-1; COMMIT;`),
+    end: (actId: string) =>
+      asOwner(
+        "SELECT platform.standing_authority_end(authority_id) FROM platform.standing_yes_list($1) WHERE act=$2 AND state='live'",
+        [COMPANY, actId],
+      ),
     /** Everything that waits, as the worker looks at it. */
     pass: () => answerWaiting(host, worker),
     lease: () => leaseOne(worker, scope),

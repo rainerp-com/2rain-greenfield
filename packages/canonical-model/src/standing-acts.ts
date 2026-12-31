@@ -42,6 +42,8 @@ export interface StandingAct {
   readonly typeLabel: string;
   readonly kind: 'move' | 'set' | 'make';
   readonly permission: string;
+  /** What the audit names it by: of a button, the making of what it makes. */
+  readonly writes: string;
   /** The other types whose records it leaves behind. */
   readonly reads: readonly string[];
   /** What it may be let to fill in; only of a change. */
@@ -64,6 +66,15 @@ export interface StandingAct {
   }[];
 }
 
+/** What a button says of itself that makes one record and nothing beside it. */
+const ONE_RECORD: ReadonlySet<string> = new Set([
+  'backLinkRelationId',
+  'entityId',
+  'header',
+  'kind',
+  'repeat',
+  'stampFieldIds',
+]);
 /** Sections that define, store or show; any other that names a stage goes by it. */
 const ONLY_SHOWS =
   /^(?:assertions|changeHistories|documentTemplate(?:Pointers|Revisions)|entities|fields|fileImports|firstPages|mapPlacements|menuCounts|modules|ownPages|permissions|queries|recordCodes|staffRoles|stateMachines|storageMappings|surfaces)$/u;
@@ -175,10 +186,10 @@ export function standingActs(design: unknown): readonly StandingAct[] {
       (kind === 'move' &&
         holds.some((one) => named(one, String(found!.move.transitionId)))) ||
       (kind !== 'move' && [typeId, made].some((one) => heldLines.has(one))) ||
+      // Lines, and what else a button may do, are counted by nothing yet.
       (kind === 'make' &&
         isRow(makes) &&
-        isRow(makes.lines) &&
-        heldLines.has(String(makes.lines.entityId)))
+        Object.keys(makes).some((key) => !ONE_RECORD.has(key)))
     )
       return [];
     const all = kind === 'set' ? namedFields(design, typeId) : [];
@@ -200,6 +211,16 @@ export function standingActs(design: unknown): readonly StandingAct[] {
         typeLabel: entities.get(typeId)!,
         kind,
         permission: target(operation.permission),
+        writes: made
+          ? String(
+              rowsOf(design, 'operations').find(
+                ({ effect: one }) =>
+                  isRow(one) &&
+                  one.kind === 'createRecordEffect' &&
+                  target(one.entity) === made,
+              )?.operationId ?? actId,
+            )
+          : actId,
         reads: made ? [made] : [],
         fields: all,
         amounts: amountsOf(made || typeId),

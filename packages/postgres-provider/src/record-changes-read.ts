@@ -81,6 +81,10 @@ import {
 import { readPressHistory, type PressTelling } from './press-history.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { consentDigest } from './signature-receipt.js';
+import {
+  standingYesWords,
+  type StandingYesTold,
+} from './standing-yes-words.js';
 
 /** How many accepted changes one page tells, and how many when asked for all. */
 export const CHANGES_ON_PAGE = 25;
@@ -112,6 +116,8 @@ export interface ChangeDocument {
   readonly humanId: string | null;
   /** The app that did it, or that asked for it. */
   readonly app?: { readonly name: string; readonly alone: boolean };
+  /** STANDING-YES-1: whose yes stood for it, and what it came to. */
+  readonly standing?: string;
   /** The release it was made in. */
   readonly releaseId: string;
   /** A stock posting: `state` is then a word of its own, or of `stage`. */
@@ -178,7 +184,8 @@ function author(
   document: ChangeDocument,
   names: ReadonlyMap<string, Named>,
 ): ChangeAuthor {
-  const { app } = document;
+  const { app, standing } = document;
+  if (standing) return { kind: 'standingYes', says: standing };
   if (app?.alone) return { kind: 'app', name: app.name };
   if (document.channel === 'WORKFLOW' || document.channel === 'SYSTEM')
     return { kind: 'automatic' };
@@ -1178,6 +1185,14 @@ function recordChangesReads(options: ChangesReadOptions) {
               )
             ).rows.map(({ id, name, alone }) => [id, { name, alone }] as const),
           );
+          const alone = new Map(
+            (
+              await client.query<StandingYesTold>(
+                'SELECT * FROM platform.standing_yes_told($1)',
+                [shownRows.map(({ id }) => id)],
+              )
+            ).rows.map((one) => [one.document_id, standingYesWords(one, zone)]),
+          );
           const documents = shownRows.map((row): ChangeDocument => {
             const type = types.find((one) => one.entityId === row.entityId)!;
             const posting = postingOf(
@@ -1192,6 +1207,7 @@ function recordChangesReads(options: ChangesReadOptions) {
               ...(posting && { posting }),
               ...(told.has(row.id) && { press: told.get(row.id)! }),
               ...(apps.has(row.id) && { app: apps.get(row.id)! }),
+              ...(alone.has(row.id) && { standing: alone.get(row.id)! }),
             };
           });
           const older = rows.length > limit;
