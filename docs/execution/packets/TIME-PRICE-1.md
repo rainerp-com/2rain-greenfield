@@ -1,16 +1,17 @@
 # TIME-PRICE-1 — a price for a block of hours, when a repeating fee ends, and a bill line worked out from the other lines
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
-Branch `packet/TIME-PRICE-1` from `packet/BATCH-296` b20d36da9. Critical: money, one migration.
+Branch `packet/TIME-PRICE-1` from `packet/BATCH-296` b20d36da9, with `packet/BATCH-301` a7c40bb54 merged in. Critical: money, one migration.
+First read: REVISE at 88e770dcc (`claude/review-TIME-PRICE-1-1`). Cured, both musts and all four shoulds; the difference is read again.
 
 ## FOR THE OWNER
 **What a company can say now, once you open it.** Without these choices no page, date or bill changes.
 1. **A price for a block of hours.** A studio at 30.00 an hour, 80.00 for 4 hours, 140.00 a day: 3 hours cost 80.00, 5 hours 110.00, 9 hours 140.00. A started block counts whole; the cheapest mix is taken, and the page says why.
-2. **What ends an amount that repeats:** a day on the record (that day is still charged), the first thing back, all things back, or the agreed end, as today. Six lockers at 5.00 a week, agreed for two weeks, last key back on day 17: 15.00, and the bill says “Ended on 18 Jun, 14:05, when the last of 6 was back.”
+2. **What ends an amount that repeats:** a day on the record (that day is still charged), the first thing back, all things back, or the agreed end, as today. Six lockers at 5.00 a week, agreed for two weeks, last key back on day 17: 15.00, and the bill says “Ended on 18 Jun, 14:05, when the last of 6 was back.” A thing recorded as lost ends it too, and the bill says “was lost”.
 3. **A line worked out from the other lines of the bill:** 6 % small materials on 500.00 is 30.00; 2.50 for each of 8 hours is 20.00. It has its own tax code, follows the other lines, is left out where a person typed such a line or an agreed total stands, and goes back with the lines it came from.
 
-**New in the database:** one function, `platform.billing_things_back`: of what was handed over for some records, how many things are back and when the first and the last came back. It names no thing, booking or person. Changed: the two functions that hold what waits for its review. No table, no right, no setting, no login. Checked against `db/schema.snapshot.json`.
+**New in the database:** one function, `platform.billing_things_back`: of what was handed over for some records, how many things are back, when the first and the last came back, and whether those two were lost. It names no thing, booking or person. Changed in place, from the text that stands: the two functions that hold what waits for its review. No table, no right, no setting, no login. Checked against `db/schema.snapshot.json`.
 **Stays closed** in the real sign-in, each by its own word, alone and in a set of changes: `blockHours`, `serviceEnds`, `workedOut`. Opening them is your yes. Until then no form offers them; the assistant drafts them where they are open.
 **To know:** a credit typed by hand that takes back a line, but not its part of a worked-out line, is refused with the exact amount to add.
 
@@ -19,13 +20,15 @@ Which blocks make this, and can a company build the same in Customize without us
 
 ## How it works
 - **Block:** a sixth price period, `hourBlock`, with its hours (2 to 23, one size in a rule), in the exact search for the cheapest cover (`cover.ts`).
-- **End:** the service of a rule that holds only repeating amounts ends at that moment (`service-end.ts`), so periods, bills and corrections go on as they are. Things are those of the record and of its lines; an exchange is no return; nothing handed over: the agreed end. The moment, its cause and the count stand in the evidence and the draft; Issue asks again.
+- **End:** the service of a rule that holds only repeating amounts ends at that moment (`service-end.ts`), so periods, bills and corrections go on as they are. Things are those of the record and of its lines; an exchange is no return; nothing handed over: the agreed end. The moment, its cause and the count stand in the evidence and the draft; Issue asks again, and so does the reader of what is not billed yet (`unbilled-lines-read.ts`).
 - **Worked-out line** (`worked-line.ts`, `worked-lines.ts`, `worked-credits.ts`): part of the rules of any bill button. It counts the lines of the record on the SAME draft, so one currency, and never a worked-out line. Each press settles it; Issue refuses a draft on which it is out of date. It keeps what it counted, so credits add up to the last cent in any order. Rounded once, half a cent to even.
 - **Calculation v6** only for a plan with 1 or 2 (ADR-0083); every other plan keeps its bytes, digest and version, and every issued bill its figures.
-- Provisional numbers: migration 0447, readers 324 and 325, suites 910 to 914 (one after the other from the highest here).
+- Provisional numbers: migration 0466, readers 326 and 327, suites 910 to 914, 930 and 931 (one after the other from the highest here). The migration goes after every one that states `staff_member_closed_part` or `staff_part_waits` whole.
 
 ## Not built, and limits
 - Two sizes of block in one rule; a percentage over rent and other lines together (a price rule has percentages of its own time); worked-out lines on a button that bills a customer for each line.
+- Several booked together as one amount are one thing: back when all of them are. The approver reads it.
+- An amount an hour names no currency: it is in the currency of the bill, and the approver reads it.
 - An amount an hour does not count lines billed in shares or from stock, nor the hours a correction adds to time that is billed; the press says so.
 - A worked-out line cannot be dropped for one record by deleting it: the draft is then not issued. A person types a line of that kind, or the percentage stands on the record and is 0.
 - No form of Customize offers the three choices yet; the form for the other rules of a bill keeps a worked-out line. The form for prices has no weekly fixed amount; a rate plan has.

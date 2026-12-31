@@ -34,25 +34,27 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 REVOKE ALL ON FUNCTION platform.billing_things_back(uuid[], uuid[], boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.billing_things_back(uuid[], uuid[], boolean) TO north_star_runtime;
 
-DO $$ DECLARE said text; fee constant text:='      (''addRatePlanVersion'',''$.**.orWith''),'; BEGIN
+DO $$ DECLARE said text; was constant text:='      (''addRatePlanVersion'',''$.**.orWith''),'; BEGIN
   said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_member_closed_part(jsonb)'::regprocedure);
-  IF length(said)-length(replace(said,fee,'')) IS DISTINCT FROM length(fee) THEN
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN
     RAISE EXCEPTION 'TIME-PRICE-1: staff_member_closed_part is not the text this change was written for'; END IF;
-  EXECUTE replace(said,fee,fee||$b$
+  EXECUTE replace(said,was,was||$b$
       -- TIME-PRICE-1: a price for a block of hours, what ends a fee that repeats, a line worked out from others.
       ('addRatePlanVersion','$.**.blockHours'),
       ('addRatePlanVersion','$.**.serviceEnds'),
       ('bindRatePlan','$.**.serviceEnds'),
       ('declareDocumentGeneration','$.**.workedOut'),$b$); END $$;
 
-DO $$ DECLARE said text; was constant text:='        || exists(@.addresses) || exists(@.eachCustomer) || exists(@.taxCode))'')';
-  fee constant text:='    OR jsonb_path_exists(change,''$.patches[*] ? (@.kind == "addRatePlanVersion").**.orWith'')'; BEGIN
+DO $$ DECLARE said text; was constant text:='        || exists(@.addresses) || exists(@.eachCustomer) || exists(@.taxCode))'')'; BEGIN
   said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_part_waits(uuid,uuid,jsonb)'::regprocedure);
-  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was)
-    OR length(said)-length(replace(said,fee,'')) IS DISTINCT FROM length(fee) THEN
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN
     RAISE EXCEPTION 'TIME-PRICE-1: staff_part_waits is not the text this change was written for'; END IF;
-  EXECUTE replace(replace(said,was,$b$        || exists(@.addresses) || exists(@.eachCustomer) || exists(@.taxCode) || exists(@.workedOut))')$b$),
-    fee,fee||$b$
+  EXECUTE replace(said,was,$b$        || exists(@.addresses) || exists(@.eachCustomer) || exists(@.taxCode) || exists(@.workedOut))')$b$); END $$;
+DO $$ DECLARE said text; was constant text:='    OR jsonb_path_exists(change,''$.patches[*] ? (@.kind == "addRatePlanVersion").**.orWith'')'; BEGIN
+  said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_part_waits(uuid,uuid,jsonb)'::regprocedure);
+  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'TIME-PRICE-1: staff_part_waits is not the text this change was written for'; END IF;
+  EXECUTE replace(said,was,was||$b$
     -- TIME-PRICE-1: a price for a block of hours, and what ends a fee that repeats.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.blockHours')
     OR jsonb_path_exists(change,'$.patches[*]
