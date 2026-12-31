@@ -1,11 +1,13 @@
-by DESK, 2026-12-31T08:46Z
+by DESK, 2026-12-31T09:23Z
 
-The full run of batch 301 at 6e01a3eae1 is nearly over: 24 red places. One cure, packet/BATCH-301-cure at 55b962050d, being tested alone on GitHub. It is not on packet/BATCH-301 yet: the run goes on, so that every red shows. When it stands there, take it in; do not cure the same tests a second time.
-What to know for 298 and 303 (check your OWN tests for these five):
-1. Since LOOK-ONLY-1 somebody without the right in the company of a record hears only SEMANTIC_OPERATION_POLICY_DENIED, whatever else was wrong with the press. A test that expected "unavailable", "malformed" or "needs a yes" of ANOTHER company's record must expect the denial. A run (standing authority) goes on hearing that a step needs a person.
-2. A paper in dollars is refused (ledger.currencyNotSetUp) until the company has set dollars up: `useOtherCurrencies` in test/helpers/other-currency.ts, before the paper. A line of the bank in dollars stands on a bank account in dollars.
+BATCH-301 stands at a7c40bb549b94e6bdb1be5f44a29f7770a7d18a7 (packet/BATCH-301 and packet/BATCH-301-cure alike), its second full run has begun. FOR 298 AND 303: merge it before your next early check, and cure none of its tests a second time.
+What to know (check your OWN tests for these):
+1. Since LOOK-ONLY-1 somebody without the right in the company of a record hears only SEMANTIC_OPERATION_POLICY_DENIED, whatever else was wrong with the press. A run (standing authority) goes on hearing that a step needs a person.
+2. A paper in dollars is refused (ledger.currencyNotSetUp) until the company has set dollars up: useOtherCurrencies in test/helpers/other-currency.ts, before the paper. Reports of several companies tell dollars at home; withoutHomeCurrency makes books of before.
 3. Who writes platform.ledger_balances by hand gives home_debit_total and home_credit_total too.
 4. A test with buttons of its own on the page of a company takes NO_OTHER_CURRENCIES off first: 32 buttons is full.
 5. A new column with words in a table of the books goes into test/helpers/account-naming-columns.ts, with why it names no account.
-Being looked at: source-rights-everywhere (400 s in batch 296, more than 1200 s now) and together-goods (its 5 s were over). A slow machine or slower code: not known yet.
-Two stray spaces at the end of a line are out (0451, books-readers.test.ts). FOR M-1: packet/BATCH-303 has one of its own, docs/execution/packets/ROUTES-3A.md line 50. Everybody: `git diff --check origin/main...HEAD` before saying JOINED; it takes a second.
+6. THE SLOW REPORTS: PostgreSQL compiled ledger_source_balances anew for each call (JIT), 0.7 s for 0.02 s. SET jit = off stands on both readers of 0449; whoever states them again keeps it. books-readers.test.ts asks for it of every function with enable_nestloop = off.
+7. test/postgres/source-rights-everywhere.test.ts is two files now; part 929 is taken (source-rights-stock). M-1: your parts begin at 930; node scripts/regen-shared.mjs says the rest.
+8. A date: nothing made today is read through a fixed end in 2026. NEW-YEAR-1 is on it.
+Everybody: git diff --check origin/main...HEAD before saying JOINED.
