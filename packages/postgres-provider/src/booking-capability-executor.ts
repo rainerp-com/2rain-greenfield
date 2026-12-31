@@ -227,9 +227,13 @@ function saidShort(
     !(error instanceof Error) ||
     !NOT_TO_BE_HAD.has(error.message) ||
     !booking ||
-    !['hold', 'confirm', 'changeInterval', 'changeQuantity'].includes(
-      booking.operation,
-    )
+    ![
+      'hold',
+      'confirm',
+      'changeInterval',
+      'changeQuantity',
+      'changeCount',
+    ].includes(booking.operation)
   )
     return error;
   const { interval, resourceId, bookingId, quantity } = command;

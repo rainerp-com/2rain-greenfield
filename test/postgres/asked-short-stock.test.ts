@@ -43,7 +43,7 @@ test('an amount, and not enough of it', { timeout: 900_000 }, (t) =>
           of: 'askedShort',
         });
         const kept = async () => {
-          await w.runtime.askedShort.settled();
+          await w.app.runtime.askedShort.settled();
           const { rows } = await pool.query<Record<string, string>>(
             `SELECT asking_type AS type, asking_id::text AS record, thing_id::text AS item, place_id::text AS place,
                     trim_scale(asked)::text AS asked, trim_scale(short)::text AS short, unit
@@ -81,26 +81,36 @@ test('an amount, and not enough of it', { timeout: 900_000 }, (t) =>
           ]);
         });
         await t.test('a job that gets it asks for nothing', async () => {
-          assert.match(await use((await job('JOB-FITS', '8')).recordId), /succeeded/u);
+          assert.match(
+            await use((await job('JOB-FITS', '8')).recordId),
+            /succeeded/u,
+          );
           assert.equal((await kept()).length, 1, 'what was to be had was kept');
         });
-        await t.test('taking what others are promised: asked on the job', async () => {
-          const loose = await job('JOB-LOOSE', '5');
-          w.succeeded(await w.take(loose.recordId));
-          const [slip] = await w.slips(loose.recordId);
-          await assert.rejects(
-            w.review(slip!.id).then((reviewed) => w.post(reviewed)).then((done) => {
-              if ((done as { outcome?: string }).outcome !== 'succeeded') throw new Error(JSON.stringify(done));
-            }),
-          );
-          const row = (await kept())[1];
-          assert.deepEqual(
-            [row?.type, row?.record, row?.asked, row?.short],
-            [ent('repair_order'), loose.recordId, '5', '3'],
-            'the paper stands there and not the job that asked',
-          );
-          assert.equal(await w.onHand(), 10);
-        });
+        await t.test(
+          'taking what others are promised: asked on the job',
+          async () => {
+            const loose = await job('JOB-LOOSE', '5');
+            w.succeeded(await w.take(loose.recordId));
+            const [slip] = await w.slips(loose.recordId);
+            await assert.rejects(
+              w
+                .review(slip!.id)
+                .then((reviewed) => w.post(reviewed))
+                .then((done) => {
+                  if ((done as { outcome?: string }).outcome !== 'succeeded')
+                    throw new Error(JSON.stringify(done));
+                }),
+            );
+            const row = (await kept())[1];
+            assert.deepEqual(
+              [row?.type, row?.record, row?.asked, row?.short],
+              [ent('repair_order'), loose.recordId, '5', '3'],
+              'the paper stands there and not the job that asked',
+            );
+            assert.equal(await w.onHand(), 10);
+          },
+        );
       } finally {
         await w.close();
       }

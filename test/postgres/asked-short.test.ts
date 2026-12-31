@@ -109,7 +109,11 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
         first ||= id;
         assert.match(await tuesday(id, TUESDAYS[k % 4]!), TAKEN);
       }
-      assert.equal((await kept()).length, 14, 'an ask of a refused press is lost');
+      assert.equal(
+        (await kept()).length,
+        14,
+        'an ask of a refused press is lost',
+      );
       // The press itself left nothing, and says what it said without this.
       assert.equal(await bookings(), before);
       assert.equal(await tuesday(first, '04'), refusedBefore);
@@ -122,9 +126,16 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
       assert.equal(cents, 1_120_00);
       const one = rows.find(({ recordId }) => recordId === first)!;
       assert.deepEqual(
-        [A.what, A.day, A.from, A.until, A.short, A.forWhom, A.worth, A.title].map(
-          (id) => one.text[id],
-        ),
+        [
+          A.what,
+          A.day,
+          A.from,
+          A.until,
+          A.short,
+          A.forWhom,
+          A.worth,
+          A.title,
+        ].map((id) => one.text[id]),
         [
           'Big room',
           'May 4, 2027',
@@ -157,7 +168,11 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
       const again = await evening('Evening 1 once more', groups[0]);
       assert.match(await tuesday(again, '04'), TAKEN);
       const rows = await kept();
-      assert.equal(rows.length, 14, 'the same ask of one customer counted twice');
+      assert.equal(
+        rows.length,
+        14,
+        'the same ask of one customer counted twice',
+      );
       assert.equal(Math.max(...rows.map(({ times }) => times)), 7);
       // Another group, or other hours, is another ask.
       assert.match(await tuesday(again, '04', 20), TAKEN);
@@ -180,66 +195,86 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
       assert.equal((await kept()).at(-1)!.worth, null);
     });
 
-    await t.test('the page says it before the yes: that is an ask too', async () => {
-      const id = await evening('Only looked', groups[2]);
-      const url = w.urlOf(EVENING, id);
-      const post = async (values: Record<string, string>) =>
-        (
-          await fetch(url, {
-            method: 'POST',
-            redirect: 'manual',
-            headers: { ...manager.headers, origin: url.origin },
-            body: new URLSearchParams({
-              compositionAction: `${N}action.${HOLD}`,
-              ...values,
-            }),
-          })
-        ).text();
-      const token = /name="taskToken" value="([^"]+)"/u.exec(await post({}))![1]!;
-      const before = (await kept()).length;
-      const shown = words(
-        await post({
-          taskToken: token,
-          taskStage: 'prepare',
-          [`${N}input.${HOLD}_resource`]: room,
-          [`${N}input.${HOLD}_when:start`]: '2027-05-18T18:00',
-          [`${N}input.${HOLD}_when:end`]: '2027-05-18T20:00',
-        }),
-      );
-      assert.match(shown, /confirming this one will be refused/u);
-      const rows = await kept();
-      assert.equal(rows.length, before + 1, 'an ask that was only read is lost');
-      assert.deepEqual([rows.at(-1)!.short, rows.at(-1)!.worth], ['1', '80.00']);
-    });
-
-    await t.test('whatever keeps the asks from being kept, a booking goes on', async () => {
-      const before = (await kept()).length;
-      const locked = await w.pool.connect();
-      try {
-        await locked.query('BEGIN');
-        await locked.query('LOCK TABLE platform.asked_short IN ACCESS EXCLUSIVE MODE');
-        const began = performance.now();
-        const id = await evening('While nothing can be written', groups[3]);
-        const pressed = performance.now();
-        assert.equal(await tuesday(id, '25'), refusedBefore);
-        const took = performance.now() - pressed;
-        assert.ok(took < 1_500, `the refusal waited ${took.toFixed(0)} ms for the ask`);
-        assert.equal(
-          await hold(id, '2027-06-01T19:00', '2027-06-01T21:00'),
-          'succeeded',
-          'a booking waited for an ask',
+    await t.test(
+      'the page says it before the yes: that is an ask too',
+      async () => {
+        const id = await evening('Only looked', groups[2]);
+        const url = w.urlOf(EVENING, id);
+        const post = async (values: Record<string, string>) =>
+          (
+            await fetch(url, {
+              method: 'POST',
+              redirect: 'manual',
+              headers: { ...manager.headers, origin: url.origin },
+              body: new URLSearchParams({
+                compositionAction: `${N}action.${HOLD}`,
+                ...values,
+              }),
+            })
+          ).text();
+        const token = /name="taskToken" value="([^"]+)"/u.exec(
+          await post({}),
+        )![1]!;
+        const before = (await kept()).length;
+        const shown = words(
+          await post({
+            taskToken: token,
+            taskStage: 'prepare',
+            [`${N}input.${HOLD}_resource`]: room,
+            [`${N}input.${HOLD}_when:start`]: '2027-05-18T18:00',
+            [`${N}input.${HOLD}_when:end`]: '2027-05-18T20:00',
+          }),
         );
-        await settled();
-        assert.ok(performance.now() - began < 20_000);
-      } finally {
-        await locked.query('ROLLBACK');
-        locked.release();
-      }
-      assert.equal((await kept()).length, before);
-      // The next one is kept again.
-      assert.match(await tuesday(first, '25'), TAKEN);
-      assert.equal((await kept()).length, before + 1);
-    });
+        assert.match(shown, /confirming this one will be refused/u);
+        const rows = await kept();
+        assert.equal(
+          rows.length,
+          before + 1,
+          'an ask that was only read is lost',
+        );
+        assert.deepEqual(
+          [rows.at(-1)!.short, rows.at(-1)!.worth],
+          ['1', '80.00'],
+        );
+      },
+    );
+
+    await t.test(
+      'whatever keeps the asks from being kept, a booking goes on',
+      async () => {
+        const before = (await kept()).length;
+        const locked = await w.pool.connect();
+        try {
+          await locked.query('BEGIN');
+          await locked.query(
+            'LOCK TABLE platform.asked_short IN ACCESS EXCLUSIVE MODE',
+          );
+          const began = performance.now();
+          const id = await evening('While nothing can be written', groups[3]);
+          const pressed = performance.now();
+          assert.equal(await tuesday(id, '25'), refusedBefore);
+          const took = performance.now() - pressed;
+          assert.ok(
+            took < 1_500,
+            `the refusal waited ${took.toFixed(0)} ms for the ask`,
+          );
+          assert.equal(
+            await hold(id, '2027-06-01T19:00', '2027-06-01T21:00'),
+            'succeeded',
+            'a booking waited for an ask',
+          );
+          await settled();
+          assert.ok(performance.now() - began < 20_000);
+        } finally {
+          await locked.query('ROLLBACK');
+          locked.release();
+        }
+        assert.equal((await kept()).length, before);
+        // The next one is kept again.
+        assert.match(await tuesday(first, '25'), TAKEN);
+        assert.equal((await kept()).length, before + 1);
+      },
+    );
 
     await t.test('nobody fills the table by pressing often', async () => {
       const id = await evening('Presses and presses', groups[4]);
@@ -256,30 +291,43 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
              FROM platform.asked_short WHERE asked_at > now() - interval '1 day'`,
         );
       })();
-      assert.deepEqual(rows[0], { n: 60, more: 1 }, 'pressing often filled the table');
+      assert.deepEqual(
+        rows[0],
+        { n: 60, more: 1 },
+        'pressing often filled the table',
+      );
       const last = (await read()).rows.find(({ text }) => text[A.note]);
-      assert.match(last!.text[A.note]!, /more was asked for than is written down/u);
-    });
-
-    await t.test('no login reaches the table, and nothing in it goes', async () => {
-      for (const role of ['north_star_runtime', 'north_star_module_runtime']) {
-        const client = await w.pool.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query(`SET LOCAL ROLE ${role}`);
-          await assert.rejects(
-            client.query('SELECT FROM platform.asked_short'),
-            /permission denied/u,
-          );
-        } finally {
-          await client.query('ROLLBACK');
-          client.release();
-        }
-      }
-      await assert.rejects(
-        w.pool.query('DELETE FROM platform.asked_short'),
-        /askedShort\.stays/u,
+      assert.match(
+        last!.text[A.note]!,
+        /more was asked for than is written down/u,
       );
     });
+
+    await t.test(
+      'no login reaches the table, and nothing in it goes',
+      async () => {
+        for (const role of [
+          'north_star_runtime',
+          'north_star_module_runtime',
+        ]) {
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(`SET LOCAL ROLE ${role}`);
+            await assert.rejects(
+              client.query('SELECT FROM platform.asked_short'),
+              /permission denied/u,
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        }
+        await assert.rejects(
+          w.pool.query('DELETE FROM platform.asked_short'),
+          /askedShort\.stays/u,
+        );
+      },
+    );
   }),
 );

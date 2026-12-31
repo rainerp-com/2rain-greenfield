@@ -57,32 +57,45 @@ test('some of a kind, and not enough', { timeout: 900_000 }, (t) =>
 
       await t.test('five asked for, three free: two short', async () => {
         assert.match(await alder.asks.hold('5'), SHORT);
-        assert.deepEqual(await read(), [['Small', '5 each', '2 each', 'Alder']]);
+        assert.deepEqual(await read(), [
+          ['Small', '5 each', '2 each', 'Alder'],
+        ]);
       });
-      await t.test('six by the same customer: one row, three short', async () => {
-        assert.match(await alder.asks.hold('6'), SHORT);
-        assert.match(await alder.asks.hold('4'), SHORT);
-        assert.deepEqual(
-          await read(),
-          [['Small', '6 each', '3 each', 'Alder']],
-          'the most that was asked for is not what is told',
-        );
-      });
-      await t.test('more of what is booked: the kind and the number', async () => {
-        assert.equal(await birk.asks.hold('2'), 'succeeded');
-        assert.equal(await birk.asks.confirm(), 'succeeded');
-        assert.match(await birk.asks.count('9'), SHORT);
-        const [row] = await read();
-        // How many were free beside its own is not counted, and not guessed.
-        assert.deepEqual(row, ['Small', '9 each', null, 'Birk']);
-      });
+      await t.test(
+        'six by the same customer: one row, three short',
+        async () => {
+          assert.match(await alder.asks.hold('6'), SHORT);
+          assert.match(await alder.asks.hold('4'), SHORT);
+          assert.deepEqual(
+            await read(),
+            [['Small', '6 each', '3 each', 'Alder']],
+            'the most that was asked for is not what is told',
+          );
+        },
+      );
+      await t.test(
+        'more of what is booked: the kind and the number',
+        async () => {
+          assert.equal(await birk.asks.hold('2'), 'succeeded');
+          assert.equal(await birk.asks.confirm(), 'succeeded');
+          assert.match(await birk.asks.count('9'), SHORT);
+          const [row] = await read();
+          // How many were free beside its own is not counted, and not guessed.
+          assert.deepEqual(row, ['Small', '9 each', null, 'Birk']);
+        },
+      );
       await t.test('one by its name is one', async () => {
         const [p1, p2] = y.pumps as [string, string];
         await birk.unit.hold(p1).catch(() => undefined);
         await alder.unit.hold(p2).catch(() => undefined);
         const cedar = await y.lineOf('Cedar', FROM, TO);
         await assert.rejects(cedar.unit.hold(p2));
-        assert.deepEqual((await read())[0], ['P-2', '1 each', '1 each', 'Cedar']);
+        assert.deepEqual((await read())[0], [
+          'P-2',
+          '1 each',
+          '1 each',
+          'Cedar',
+        ]);
       });
     },
   ),

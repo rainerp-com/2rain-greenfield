@@ -74,17 +74,15 @@ export function askedShortKeeper(
       const chosen = boundAskedShort(view.projections.surface.payload);
       if (!chosen.length) return;
       for (const said of asks) {
-        const [ask, choice] = askedOn(view, chosen, said, pressedOn);
-        if (!choice) continue;
+        const meant = askedOn(view, chosen, said, pressedOn);
+        if (!meant.length) continue;
         if (waiting >= MOST_WAITING) {
           note(new Error('too many wait'));
           continue;
         }
         waiting += 1;
         last = last.then(() =>
-          outsideAnyRequest(() =>
-            keepOne(pool, queryGateway(), view, choice, ask),
-          )
+          outsideAnyRequest(() => keepOne(pool, queryGateway(), view, meant))
             .catch(note)
             .finally(() => {
               waiting -= 1;
@@ -104,7 +102,8 @@ export function askedShortKeeper(
 /** Goods that are taken from stock are asked for by the record whose lines take
  * them, and not by the paper on which they leave. */
 type Asked = AskedShort & {
-  readonly by?: { readonly entityId: string; readonly relationId: string };
+  /** The link of the paper to that record. */
+  readonly by?: string;
   readonly pressedOn?: string;
 };
 function askedOn(
@@ -112,35 +111,39 @@ function askedOn(
   chosen: readonly BoundAskedShort[],
   ask: AskedShort,
   pressedOn: string | undefined,
-): readonly [Asked, BoundAskedShort | undefined] {
+): readonly (readonly [Asked, BoundAskedShort])[] {
   const of = (entityId: string) =>
     chosen.find((one) => one.entityId === entityId);
   const own = of(ask.asking.entityId);
-  if (own) return [ask, own];
-  for (const { binding } of lineStockBindings(
-    view.projections.operation.payload,
-  )) {
-    const choice = of(binding.host.entity);
-    if (choice)
-      return [
-        {
-          ...ask,
-          by: { ...ask.asking, relationId: binding.slip.host },
-          // A slip that the press itself made was undone with it.
-          ...(pressedOn !== undefined && { pressedOn }),
-        },
-        choice,
-      ];
-  }
-  return [ask, undefined];
+  if (own) return [[ask, own]];
+  // The press was on the paper, or on the record itself where it makes the paper
+  // and takes the goods at once: then the paper was undone with it.
+  if (pressedOn === undefined) return [];
+  return lineStockBindings(view.projections.operation.payload).flatMap(
+    ({ binding }) => {
+      const choice = of(binding.host.entity);
+      return choice
+        ? [
+            [
+              {
+                ...ask,
+                by: binding.slip.host,
+                pressedOn,
+              },
+              choice,
+            ] as const,
+          ]
+        : [];
+    },
+  );
 }
 
 async function keepOne(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
-  choice: BoundAskedShort,
-  ask: AskedShort,
+  /** The records it may be of, by their types; at most one of them is there. */
+  meant: readonly (readonly [Asked, BoundAskedShort])[],
 ): Promise<void> {
   const end = performance.now() + ONE_ASK_MS;
   const remaining = () => Math.max(1, Math.floor(end - performance.now()));
@@ -150,12 +153,17 @@ async function keepOne(
     pool,
     context,
     (client) =>
-      withModuleRuntimeRole(client, () =>
-        readAsking(client, storage, choice, ask),
-      ),
+      withModuleRuntimeRole(client, async () => {
+        for (const [ask, choice] of meant) {
+          const record = await readAsking(client, storage, choice, ask);
+          if (record) return { ...record, ask, choice };
+        }
+        return null;
+      }),
     remaining,
   );
   if (!found) return;
+  const { ask, choice } = found;
   const { hours } = found;
   const short =
     ask.short ?? (await missing(queries, view, found.company, ask, hours));
@@ -206,7 +214,10 @@ async function readAsking(
   ask: Asked,
 ) {
   const own = dueStorage(storage, entityId);
-  const slip = ask.by && dueStorage(storage, ask.by.entityId);
+  const paper = storage.relations.find(
+    ({ relationId }) => relationId === ask.by,
+  )?.sourceEntityId;
+  const slip = paper === undefined ? undefined : dueStorage(storage, paper);
   const joins: string[] = [];
   /** The record this link leads to, joined once. */
   const up = (links: readonly string[]): { alias: string; at: Column } => {
@@ -245,11 +256,11 @@ async function readAsking(
       WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
         AND r.environment_id = north_star_internal.trusted_environment_id() AND r.${own.id} = ${
           slip && ask.by
-            ? `coalesce((SELECT s.${slip.column(ask.by.relationId)} FROM ${slip.table} s
-                 WHERE (s.tenant_id, s.environment_id, s.${slip.id}) = (r.tenant_id, r.environment_id, $1::uuid)), $2::uuid)`
+            ? `coalesce((SELECT s.${slip.column(ask.by)} FROM ${slip.table} s
+                 WHERE (s.tenant_id, s.environment_id, s.${slip.id}) = (r.tenant_id, r.environment_id, $1::uuid)), $1::uuid)`
             : '$1::uuid'
         }`,
-    slip ? [ask.asking.recordId, ask.pressedOn ?? null] : [ask.asking.recordId],
+    [slip ? ask.pressedOn : ask.asking.recordId],
   );
   const [row] = rows;
   return row?.company

@@ -221,7 +221,11 @@ registerEngineSourceProvider({
         value: {
           kind: 'choice',
           options: [
-            { optionId: ASKED_BY.others, label: 'Somebody else', ofViewer: true },
+            {
+              optionId: ASKED_BY.others,
+              label: 'Somebody else',
+              ofViewer: true,
+            },
             { optionId: ASKED_BY.you, label: 'You', ofViewer: true },
           ],
         },

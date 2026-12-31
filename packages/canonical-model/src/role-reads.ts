@@ -97,6 +97,9 @@ const WITHHELD: readonly RegExp[] = [
   // COPY-RECORD-1: read at the press as this person; what they may not see is
   // left out of the new record, and said.
   /^recordCopies\[\]\.(?:along\[\]|asksField)$/u,
+  // ASKED-SHORT-1: kept beside an ask, and told only in a column that asks for the
+  // right to this very field.
+  /^askedShort\[\]\.worthFieldId$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
   // OUTSIDE-1: what a role of the company does not see says nothing of what a
