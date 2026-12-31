@@ -237,6 +237,21 @@ test('BANK-RECONCILIATION-1: deposits and a reconciliation commit through the ga
             expectedTotal: '14.00',
           });
           assert.match(early.outcome, /bank\.depositBeforeReceipt/u);
+          // WORDS-PLAIN: an entry that is not there, not an amount that is wrong.
+          const nowhere = await bank('deposit', {
+            date: '2026-03-05',
+            bankAccountId: 'B1000',
+            receipts: '999999',
+            expectedTotal: '10.00',
+          });
+          assert.match(nowhere.outcome, /bank\.entryUnknown/u);
+          const unread = await bank('deposit', {
+            date: '2026-03-05',
+            bankAccountId: 'B1000',
+            receipts: `${r1.number}`,
+            expectedTotal: '10.005',
+          });
+          assert.match(unread.outcome, /bank\.amountInvalid/u);
           const made = await bank('deposit', {
             date: '2026-03-05',
             bankAccountId: 'B1000',

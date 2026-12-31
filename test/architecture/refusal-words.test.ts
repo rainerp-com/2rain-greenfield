@@ -4,12 +4,20 @@
  * picture of its live functions, the services' from their source. A new code
  * without a sentence turns this red and is named: add it to
  * `apps/web/src/refusal-words.ts`, with what the person can do.
+ * WORDS-PLAIN: and each is still said after every layer a press goes through.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import test from 'node:test';
 
+import { refusalSentence } from '../../apps/web/src/plain-refusals.js';
+import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
+import {
+  carriedRefusal,
+  carryFault,
+} from '../../packages/runtime/src/operation-fault.js';
+import { typedOperationFailure } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   LISTED_REFUSAL_CODES,
   refusalWords,
@@ -148,6 +156,124 @@ test('every refusal code of the services has a sentence', () => {
     Object.keys(NOT_A_PRESS).filter((name) => !names.has(name)),
     [],
     'a file that is left out is gone',
+  );
+});
+
+/** The codes of both, with where each comes from. */
+const everyCode = (): ReadonlyMap<string, string> => {
+  const all = new Map(databaseCodes(routines));
+  for (const { name, path } of sources)
+    if (!Object.hasOwn(NOT_A_PRESS, name))
+      for (const code of serviceCodes(readFileSync(join(root, path), 'utf8')))
+        if (!all.has(code)) all.set(code, path);
+  return all;
+};
+/** WORDS-PLAIN: the layers a press goes through, each of which may put another
+ * error in the place of the one the database or a service raised. */
+const LAYERS: Readonly<Record<string, (raised: Error) => unknown>> = {
+  'as it was raised': (raised) => raised,
+  'a posting of stock': translateInventoryPostingError,
+  'a record is written': (raised) =>
+    carryFault(
+      raised,
+      Object.assign(new Error('module provider rejected the operation'), {
+        name: 'ModuleRuntimeInterpreterError',
+        code: 'MODULE_PROVIDER_FAILURE',
+      }),
+    ),
+  'the door of every press': (raised) =>
+    typedOperationFailure(new Error(raised.message)),
+};
+/** The names of what stands in for it: a person never reads one instead. */
+const STAND_IN = [
+  'INVENTORY_POSTING_STORAGE_REJECTED',
+  'MODULE_PROVIDER_FAILURE',
+  'SEMANTIC_OPERATION_EXECUTION_FAILED',
+];
+const MACHINE = new RegExp(
+  String.raw`PostgreSQL rejected|execution failed|provider rejected|sqlstate|semantic operation|could not be completed safely|\bP0001\b|${STAND_IN.join('|')}`,
+  'iu',
+);
+/** What the page says of this code after each layer, where it says it badly. */
+export const badlySaid = (code: string): readonly string[] =>
+  Object.entries(LAYERS).flatMap(([layer, through]) => {
+    const refusal = through(
+      Object.assign(new Error(code), { code: 'P0001', detail: '{}' }),
+    ) as Error;
+    const said = refusalSentence(refusal);
+    return said === null || MACHINE.test(said) || said.startsWith(`${code}:`)
+      ? [`${code}, ${layer}: ${said ?? 'nothing'}`]
+      : [];
+  });
+
+test('WORDS-PLAIN: no layer takes the reason of a refusal away', () => {
+  const codes = [...everyCode().keys()].filter(
+    (code) => !STAND_IN.includes(code),
+  );
+  assert.deepEqual(codes.flatMap(badlySaid), []);
+});
+
+/**
+ * WORDS-PLAIN: the closed list (`refusal-codes-shown.baseline.json`). These
+ * still show their code to the person, as a reference beside "give this to
+ * whoever looks after the application": checks inside the program and designs
+ * that are not finished. A new code is worded for the person instead, in `OWN`
+ * of refusal-words.ts; whoever words one of these takes it off the list and
+ * lowers the number. Neither ever grows.
+ */
+const SHOWN_AS_A_CODE = 411;
+test('WORDS-PLAIN: the codes a person is still shown only grow fewer', () => {
+  const listed = JSON.parse(
+    readFileSync(
+      join(root, 'test/architecture/refusal-codes-shown.baseline.json'),
+      'utf8',
+    ),
+  ) as readonly string[];
+  const shown = [...everyCode().keys()]
+    .filter((code) => refusalSentence(new Error(code))?.includes(code))
+    .sort();
+  assert.deepEqual(
+    shown.filter((code) => !listed.includes(code)),
+    [],
+    'say in words what stopped the person and what helps, in OWN of refusal-words.ts',
+  );
+  assert.deepEqual(
+    listed.filter((code) => !shown.includes(code)),
+    [],
+    'it is worded now, or gone: take it off the list and lower SHOWN_AS_A_CODE',
+  );
+  assert.equal(listed.length, SHOWN_AS_A_CODE);
+});
+
+test('WORDS-PLAIN: a layer that loses the reason, and a code nobody worded, are found', () => {
+  assert.equal(badlySaid('ledger.neverHeardOf').length, 4);
+  assert.deepEqual(badlySaid('ledger.closeFuture'), []);
+  // Replaced without `carryFault`, the reason is gone and the page is silent.
+  assert.equal(
+    refusalSentence(new Error('module provider rejected the operation')),
+    null,
+  );
+  // What stands behind a name is never carried, only the name.
+  const carried = carryFault(
+    new Error('ledger.closedBooks: 2026-01-31'),
+    new Error('replaced'),
+  );
+  assert.equal(carriedRefusal(carried), 'ledger.closedBooks');
+  assert.equal(
+    carriedRefusal(carryFault(new Error('Ann owes 5.00'), new Error('x'))),
+    undefined,
+  );
+  // A fault of the machinery is no refusal, whatever it is called.
+  assert.equal(
+    carriedRefusal(
+      carryFault(
+        Object.assign(new Error('INVENTORY_POSTING_LOCK_TIMEOUT: waited'), {
+          code: 'INVENTORY_POSTING_LOCK_TIMEOUT',
+        }),
+        new Error('x'),
+      ),
+    ),
+    undefined,
   );
 });
 

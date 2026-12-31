@@ -915,6 +915,7 @@ const PINNED_UNCLASSIFIED = [
   'wear-own-equipment-as-read', // DO-block clause (0436 own_equipment_plan; nothing later restates it)
   'wear-plan-needs-the-right', // DO-block clause (0436 fixed_asset_review; nothing later restates it)
   'wear-sold-before-it-is-worn', // DO-block clause (0436 fixed_asset_dispose; nothing later restates it)
+  'words-plain-clock-keeps-record', // DO block (0498, the question it puts into require_record_archivable; nothing later restates it)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)

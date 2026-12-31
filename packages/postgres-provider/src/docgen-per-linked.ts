@@ -319,11 +319,11 @@ export async function planLinked<
     const stages = sought.stateIds.map(
       (id) => optionLabel(view, id) ?? stateLabelFromId(id, entityId),
     );
-    return `It looks for linked records of “${typeLabel(view, entityId)}” that are ${stages.length > 1 ? `${stages.slice(0, -1).join(', ')} or ` : ''}${stages.at(-1) ?? 'in a chosen stage'} and have none of “${typeLabel(view, sought.made)}” yet.`;
+    return `It looks for each “${typeLabel(view, entityId)}” linked to this record that is ${stages.length > 1 ? `${stages.slice(0, -1).join(', ')} or ` : ''}${stages.at(-1) ?? 'in a chosen stage'} and has no “${typeLabel(view, sought.made)}” yet.`;
   };
   if (!rows.length)
     return {
-      refusal: `${button}: there is nothing to make. ${looked()} There is none.`,
+      refusal: `${button}: there is nothing to make. ${looked()} There is none here.`,
     };
   const own = rows.filter((row) => row.own);
   // A name the person may not read is the same answer as no record at all.

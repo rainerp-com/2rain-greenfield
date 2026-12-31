@@ -20,6 +20,7 @@ import {
 interface Waits {
   readonly type: string;
   readonly record: string;
+  readonly item: string;
 }
 const HELPS =
   'Nothing was changed. Ask whoever looks after the application to release it into the books, then do this again. Typing a cost here does not help.';
@@ -70,27 +71,39 @@ export async function namedWaits(
     error.details.reason !== 'waitsForBooks'
   )
     return error;
-  const names: string[] = [];
-  for (const { type, record } of JSON.parse(
-    error.details.waiting!,
-  ) as readonly Waits[]) {
-    const label = await readRecordLabels(
-      queries,
-      view,
-      type,
-      [record],
-      company,
-      true,
-    )
-      .then((labels) => labels.get(record))
-      .catch(() => undefined);
-    if (label && label !== UNOPENABLE_RECORD && label !== UNTITLED_RECORD)
-      names.push(`“${label}” of “${typeLabel(view, type)}”`);
-  }
+  // The first that waits; once it is released, the next press names the next.
+  const [first] = JSON.parse(error.details.waiting!) as readonly Waits[];
+  const { type, record, item } = first!;
+  const labels = async (entityId: string, id: string) =>
+    (
+      await readRecordLabels(
+        queries,
+        view,
+        entityId,
+        [id],
+        company,
+        true,
+      ).catch(() => new Map<string, string>())
+    ).get(id) ?? UNOPENABLE_RECORD;
+  const [document, ware] = [
+    await labels(type, record),
+    await labels(`${type.split(':')[0]!}:entity.item`, item),
+  ];
+  const shown = (label: string) =>
+    label !== UNOPENABLE_RECORD && label !== UNTITLED_RECORD;
+  const named =
+    document === UNOPENABLE_RECORD
+      ? null
+      : document === UNTITLED_RECORD
+        ? `A record of “${typeLabel(view, type)}”`
+        : `“${document}” of “${typeLabel(view, type)}”`;
   return new InventoryPostingError(
     error.code,
-    // One is enough to begin with; the next press names the next.
-    waitsSentence(names[0] ?? null),
+    waitsSentence(
+      shown(ware)
+        ? `${ware}: ${named ?? 'an earlier movement of these goods'}`
+        : named,
+    ),
     { reason: 'waitsForBooks' },
   );
 }

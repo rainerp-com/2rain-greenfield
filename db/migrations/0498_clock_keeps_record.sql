@@ -39,13 +39,13 @@ $b$),
       -- word, which three other functions catch by its name; only the document's own press reads it, and names what its
       -- reader may open.
       ('north_star_internal', 'stock_ship_relief_average', $a$  IF valid IS NOT TRUE OR cur IS NULL OR minor_digits IS NULL THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;$a$, $b$  IF valid IS NOT TRUE OR cur IS NULL OR minor_digits IS NULL THEN
-    RAISE EXCEPTION 'stockAccounting.costHoldRefused' USING DETAIL='leaving'||coalesce(' '||(SELECT jsonb_agg(jsonb_build_object('type',w.source_entity_id,'record',w.source_record_id) ORDER BY w.first_at,w.source_record_id)::text
-      FROM (SELECT m.source_entity_id,m.source_record_id,min(m.recorded_at) AS first_at FROM platform.inventory_movement_facts m
+    RAISE EXCEPTION 'stockAccounting.costHoldRefused' USING DETAIL='leaving'||coalesce(' '||(SELECT jsonb_agg(jsonb_build_object('type',w.source_entity_id,'record',w.source_record_id,'item',w.item_id) ORDER BY w.first_at,w.source_record_id,w.item_id)::text
+      FROM (SELECT m.source_entity_id,m.source_record_id,m.item_id,min(m.recorded_at) AS first_at FROM platform.inventory_movement_facts m
         JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
         WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c) AND m.transaction_id<>tx AND o.disposition='held'
           AND m.item_id IN (SELECT n.item_id FROM platform.inventory_movement_facts n WHERE (n.tenant_id,n.environment_id,n.company_id,n.transaction_id)=(t,e,c,tx))
           AND NOT EXISTS (SELECT FROM platform.stock_accounting_releases x WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,m.transaction_id))
-        GROUP BY 1,2 ORDER BY 3,2 LIMIT 3) w),''); END IF;$b$),
+        GROUP BY 1,2,3 ORDER BY 4,2,3 LIMIT 1) w),''); END IF;$b$),
       -- A deposit that names no entry is told so, and not that its amount cannot be read.
       ('north_star_internal', 'bank_resolve', $a$        AND l.entry_id::text = args#>>'{receipts,0,entryId}' AND l.line_number::text = args#>>'{receipts,0,lineNumber}';
 $a$, $b$        AND l.entry_id::text = args#>>'{receipts,0,entryId}' AND l.line_number::text = args#>>'{receipts,0,lineNumber}';

@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { saidOf } from '../helpers/page-says.js';
 import { knownHtml } from '../helpers/record-part-pages.js';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { myTime } from '../helpers/my-time.js';
@@ -52,6 +54,9 @@ async function holdClock(w: TimeWorld) {
     client.release();
   };
 }
+
+const tableOf = (local: string) =>
+  `north_star_module.${physicalNameFor('table', `${NS}:entity.${local}`)}`;
 
 /**
  * Moves the person to a new non-owner role: every grant of the demo role except
@@ -1014,18 +1019,56 @@ test('C27: the worker on an entry stays the one linked at its start after a reli
   );
 });
 
+test('WORDS-PLAIN: a record is not archived while somebody is clocked in on it, and who that is reads only who may see its time', async () => {
+  const { w, ana, ben, tick } = await world();
+  await w.settle();
+  const order = await w.record(REPAIR, 'RO-RUNS');
+  await tick();
+  const opened = await w.clockIn(ben, REPAIR, order);
+  const archive = async (who: typeof ana) =>
+    w.invoke(who.actor, `${REPAIR}_archive`, {
+      recordId: order,
+      expectedRevision: (await w.world.read(REPAIR, order)).revision,
+    });
+  assert.equal(
+    await saidOf(archive(ana)),
+    'Ben Okafor is still clocked in on this record. Clock out there first, then archive it. Nothing was changed.',
+  );
+  // Somebody who may archive and may not see the time of these records.
+  const noTime = await memberOfRole(w, ben, 'archives-without-time', [
+    `${NS}:permission.${REPAIR}_read`,
+    `${NS}:permission.${REPAIR}_archive`,
+  ]);
+  try {
+    assert.equal(
+      await saidOf(archive(ben)),
+      'Somebody is still clocked in on this record. They clock out first, then it can be archived. Nothing was changed.',
+    );
+  } finally {
+    await noTime.restore();
+  }
+  const { rows } = await w.admin.query<{ gone: boolean }>(
+    `SELECT archived_at IS NOT NULL AS gone FROM ${tableOf(REPAIR)} WHERE record_id=$1`,
+    [order],
+  );
+  assert.deepEqual(rows, [{ gone: false }], 'a refused archive went through');
+  await tick();
+  await w.clockOut(ben, REPAIR, order, String(opened.entryId), 1);
+  assert.equal((await archive(ana)).outcome, 'succeeded');
+});
+
 test('C13: an archived record refuses clock in; clock out still works', async () => {
   const { w, ana, tick } = await world();
   await w.settle();
   const order = await w.record(REPAIR, 'RO-ARCH');
   await tick();
   const opened = await w.clockIn(ana, REPAIR, order);
-  const current = await w.world.read(REPAIR, order);
-  const archived = await w.invoke(ana.actor, `${REPAIR}_archive`, {
-    recordId: order,
-    expectedRevision: current.revision,
-  });
-  assert.equal(archived.outcome, 'succeeded');
+  // One put away before WORDS-PLAIN, when nothing asked for its clock.
+  const { rowCount } = await w.admin.query(
+    `UPDATE ${tableOf(REPAIR)} SET archived_at=clock_timestamp() WHERE record_id=$1`,
+    [order],
+  );
+  assert.equal(rowCount, 1);
   await tick();
   const closed = await w.run(ana.actor, (v) =>
     w.world.runtime.timeClock.ownClockOut(v, {

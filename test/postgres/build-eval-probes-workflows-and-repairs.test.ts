@@ -125,7 +125,7 @@ test(
           assert.equal(result.behaviour, true);
           assert.match(
             JSON.stringify(lastLog),
-            /workflow verification: Workflow uses forbidden syntax: export/u,
+            /workflow verification: Line 1 of the workflow uses “export”, which no workflow may use/u,
           );
         },
       );

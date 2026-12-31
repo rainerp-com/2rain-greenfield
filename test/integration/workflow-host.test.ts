@@ -345,7 +345,7 @@ test('lint refuses ambient APIs, external modules and source outside the body', 
   ]) {
     assert.throws(
       () => compile(body),
-      /forbidden syntax|one function body/,
+      /which no workflow may use|one function body/,
       body,
     );
   }
@@ -706,6 +706,20 @@ test('workflow review traces the exact site even when both branches call the sam
   assert.notEqual(render(body + '\n').digest, review.digest);
 });
 
+test('WORDS-PLAIN: a workflow that fills in what an act asks a person for reads that, by its line', () => {
+  assert.throws(
+    () => compile("sdk.now();\nconst given = { arguments: { note: 'x' } };"),
+    {
+      message:
+        'Line 2 of the workflow fills in “arguments”. What an action asks for is filled in by the person who says yes to it, never by a workflow. Take “arguments” out of that line.',
+    },
+  );
+  assert.throws(() => compile('sdk.now();\n\nfetch("x");'), {
+    message:
+      'Line 3 of the workflow uses “fetch”, which no workflow may use: it does only what its own steps offer. Take it out, or use a step instead.',
+  });
+});
+
 test('workflow review lint requires every SDK access to be a direct call', () => {
   for (const body of [
     'const alias=sdk; alias.now();',
@@ -714,7 +728,7 @@ test('workflow review lint requires every SDK access to be a direct call', () =>
     "sdk['now']();",
     'sdk.now.call(null);',
   ]) {
-    assert.throws(() => compile(body), /forbidden syntax/);
+    assert.throws(() => compile(body), /which no workflow may use/);
   }
 });
 

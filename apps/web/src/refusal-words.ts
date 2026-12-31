@@ -2231,9 +2231,11 @@ export function refusalWords(error: unknown): RefusalWords | null {
     at instanceof Error && depth < DEPTH;
     at = at.cause, depth += 1
   ) {
-    const sentence = currencySentence(at.message);
-    if (sentence)
-      return { code: CODE.exec(at.message)![1]!, sentence, certain: true };
+    for (const told of [at.message, carriedRefusal(at)]) {
+      const sentence = told === undefined ? null : currencySentence(told);
+      if (sentence)
+        return { code: CODE.exec(told!)![1]!, sentence, certain: true };
+    }
   }
   for (
     let at: unknown = error, depth = 0;
@@ -2261,7 +2263,7 @@ export function refusalWords(error: unknown): RefusalWords | null {
       if (code === undefined) continue;
       const closed = code === 'ledger.closedBooks';
       const own = closed
-        ? closedBooksSentence(at.message)
+        ? (closedBooksSentence(at.message) ?? closedBooksSentence(code))
         : // ACCRUE-1: the check at the Post says what came, to who may read it.
           code === 'noBillYet.notNow' && at.message.startsWith(`${code}: `)
           ? at.message.slice(code.length + 2)
