@@ -363,11 +363,12 @@ CREATE TRIGGER standing_ask_guard BEFORE INSERT ON platform.semantic_operation_r
 CREATE TRIGGER standing_ask_guard BEFORE INSERT ON platform.trust_business_change_documents FOR EACH ROW
   WHEN (current_setting('north_star.standing_work', true) LIKE 'ask:%') EXECUTE FUNCTION north_star_internal.standing_ask_guard();
 
--- The day of a company at a moment; none where it has no calendar, and then a person is asked.
+-- The day of a company, one for the whole of a transaction: what is asked before the act and what is counted
+-- after it is the same day. None where it has no calendar, and then a person is asked.
 CREATE FUNCTION north_star_internal.standing_yes_day(t uuid, e uuid, c uuid) RETURNS date
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT north_star_internal.business_day_of(cal.time_zone,cal.business_day_boundary,clock_timestamp())
-    FROM north_star_internal.business_calendar_at(t,e,c,clock_timestamp()) cal
+  SELECT north_star_internal.business_day_of(cal.time_zone,cal.business_day_boundary,now())
+    FROM north_star_internal.business_calendar_at(t,e,c,now()) cal
 $$;
 
 -- One value of a record, as its table holds it.
@@ -518,9 +519,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION north_star_internal.standing_go_on_choices(t uuid, e uuid) RETURNS TABLE (id uuid, company uuid, created_at timestamptz)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT s.company_id,s.company_id,s.stopped_at FROM platform.standing_stops s WHERE (s.tenant_id,s.environment_id)=(t,e) AND s.stopped_at IS NOT NULL AND north_star_internal.code_open('aloneRecords') $$;
--- Whether the page of the signatures shows these two at all.
+-- Whether the page of the signatures shows these two at all: not before an owner wrote down a first one.
 CREATE FUNCTION platform.standing_yes_offered(t uuid, e uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ SELECT north_star_internal.code_open('aloneRecords') $$;
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.code_open('aloneRecords') AND EXISTS (SELECT FROM platform.standing_stops s WHERE (s.tenant_id,s.environment_id)=(t,e)) $$;
 CREATE FUNCTION north_star_internal.standing_yes_consume(proof platform.staff_decision_proofs, facts jsonb) RETURNS text
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE a platform.standing_authorities; BEGIN

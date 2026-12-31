@@ -38,6 +38,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { dailyRefusalWords } from './daily-items.js';
 import {
+  checkAllConstraintsBut,
   commitConfirmedSteps,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -212,19 +213,22 @@ async function doneAlone(
     );
     if (result.outcome !== 'succeeded')
       throw new Waits('The act was refused. Nothing was done.');
-    // Last: what it came to is read there, and the day takes it or all goes back.
+    // Last, after every other check of the commit: what it came to is read there, and
+    // the day takes it or all goes back.
     const counted = await withRecordWrite(
       host.pool,
       context,
-      async (client) =>
-        (
+      async (client) => {
+        await checkAllConstraintsBut(client, 'standing_yes_kept');
+        return (
           await client.query<{
             counted: boolean;
             why: string | null;
             plainly: string | null;
             day_full: boolean;
           }>('SELECT * FROM platform.standing_yes_count($1)', [row.proposal_id])
-        ).rows[0]!,
+        ).rows[0]!;
+      },
     );
     if (!counted.counted)
       throw new Waits(counted.why!, counted.day_full, counted.plainly);
