@@ -50,13 +50,14 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with tha
 
 ## Proof
 - `program-apps-signed-clicks` (PostgreSQL, Chromium, the deployed ERP, identity, worker, door and answer processes, an app over TLS): the walk above; first with the word off, where the list says that it is not open here.
-- `program-apps-signed` (10): the word off: a call under way, a pass that was not taken, a new call, past the application, the list, writing one down, signing, both processes; what was asked before waits still when it is on again. Another login; a file at the socket's place; a second one; a new design that goes live beside them; nobody answers; one killed, and the act done once.
+- `program-apps-signed` (11): the word off: a call under way, a pass that was not taken, a new call, past the application, the list, writing one down, signing, both processes; what was asked before waits still when it is on again. Another login; a file at the socket's place; a second one; a new design that goes live beside them; nobody answers; one killed, and the act done once.
 - `program-process` (6, unit): settings, login, word, accounts, the words of each refusal, and the closed list of what the front loads.
 - Controls: `pas1-open-call-goes-on`, `pas1-starts-while-shut`, `pas1-any-login`, `pas1-beside-another`, `pas1-proxy-not-named`.
 
 - **Ran in the sandbox** (Node 22.24.0, PostgreSQL 16), green: these, `program-door` (28), `program-apps` (11), `program-app-ask` (18), `workflow-prepared-acts` (8); both type projects; eslint on what is touched; the architecture files that name it. On GitHub, before the merge with PROGRAMS-SIGNED-1: 19 of 20 named files; the twentieth pinned what the door's logins may run, and names the new function now.
 - **Red here and not by this:** what wants a real Docker (`dependency-boundaries`, one of `repository-hygiene`) or the pinned Node (three of `zone-data-entries`). `dependency-boundaries` also refuses two `DELETE FROM` in 0499, told to PROGRAMS-SIGNED-1.
 
+- The clicks press Undo once in the real sign-in: the record is put away.
 - **Read once** (REVISE at 44a568d019, claude/review-PROGRAMS-APPS-SIGNED-1-1): two musts, both in this record, and seven shoulds; all nine are cured.
 
 ## Limits and decisions, one line each
