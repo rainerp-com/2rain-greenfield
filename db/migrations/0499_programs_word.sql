@@ -193,3 +193,43 @@ DO $$ DECLARE said text; was constant text := $was$'workflowDefinitions',(SELECT
   IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'programs: the terms of a release are built in another way'; END IF;
   EXECUTE replace(said, was, $now$'workflowDefinitions',north_star_internal.workflow_approval_bindings(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,r.content_hash),
     'whatItsProgramsDo',north_star_internal.workflow_words_to_sign(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,a.release_id),$now$); END $$;
+
+-- A run that failed (a right that was lost, a lost connection) goes on where it stood once somebody says so. In a
+-- store with the real sign-in that could not happen at all: the guard of 0055 asks for a signed Retry, and a
+-- Retry was of a new version alone. Now a Retry is of such a run too, in words of its own, and there is no other
+-- way there: the press on a page is for a store without passkeys.
+CREATE FUNCTION north_star_internal.workflow_goes_on(run uuid, person uuid) RETURNS boolean
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); r platform.workflow_runs; i platform.workflow_instances; BEGIN
+  SELECT x.* INTO r FROM platform.workflow_runs x WHERE (x.tenant_id,x.environment_id,x.run_id)=(t,e,run) FOR UPDATE;
+  SELECT x.* INTO i FROM platform.workflow_instances x WHERE (x.tenant_id,x.environment_id,x.instance_id)=(t,e,r.instance_id);
+  IF r.run_id IS NULL OR NOT north_star_internal.workflow_may_go_on(r.status,r.reason) OR NOT north_star_internal.workflow_run_stands(r)
+     OR north_star_internal.workflow_begun_for_gone(i) OR NOT platform.workflow_may_stop() THEN RETURN false; END IF;
+  INSERT INTO platform.workflow_journal (tenant_id,environment_id,run_id,cursor,kind,canonical_bytes) VALUES (t,e,run,0,'CONTROL',
+    convert_to(format('{"fence":"%s","operator":"%s","reason":"goes-on"}',r.execution_fence,person),'UTF8'));
+  UPDATE platform.workflow_runs x SET status='RUNNABLE', reason=NULL WHERE (x.tenant_id,x.environment_id,x.run_id)=(t,e,run);
+  RETURN true; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_goes_on(uuid,uuid) FROM PUBLIC;
+DROP TRIGGER staff_workflow_retry ON platform.workflow_runs;
+CREATE TRIGGER staff_workflow_retry BEFORE UPDATE OF execution_fence, status ON platform.workflow_runs FOR EACH ROW
+  WHEN (OLD.execution_fence <> NEW.execution_fence OR (OLD.status IN ('SUSPENDED','QUARANTINED') AND NEW.status = 'RUNNABLE'))
+  EXECUTE FUNCTION north_star_internal.staff_guard_workflow_retry();
+DO $$ DECLARE x record; said text; BEGIN
+  FOR x IN SELECT * FROM (VALUES
+    ('staff_retry_terms', 'SELECT jsonb_build_object(''run'',r.run_id', 'SELECT CASE WHEN p.fence=r.execution_fence THEN jsonb_build_object(''stoodStillFor'',r.reason,
+      ''whatHappens'',''It goes on where it stood. What it did before is not done again. Every further step asks the rights of today.'') ELSE ''{}''::jsonb END || jsonb_build_object(''run'',r.run_id'),
+    ('staff_retry_terms', 'AND r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence', 'AND (r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence
+      OR north_star_internal.workflow_may_go_on(r.status,r.reason) AND p.fence=r.execution_fence AND NOT north_star_internal.workflow_begun_for_gone(i) AND north_star_internal.code_open(''programs''))'),
+    ('staff_retry_choices', 'AND r.status=''SUSPENDED''', 'AND (r.status=''SUSPENDED'' OR north_star_internal.workflow_may_go_on(r.status,r.reason))'),
+    ('staff_consume_retry', 'IF NOT platform.workflow_apply_remedy(', 'IF target->>''previousFence''=target->>''fence'' THEN
+      IF NOT north_star_internal.workflow_goes_on((target->>''run'')::uuid,proof.principal_id) THEN RAISE EXCEPTION ''reviewed workflow Retry is unavailable''; END IF;
+      CONTINUE; END IF;
+    IF NOT platform.workflow_apply_remedy('),
+    ('staff_guard_workflow_retry', 'AND OLD.status=''SUSPENDED'' AND NEW.status=''RUNNABLE'' AND NEW.execution_fence>OLD.execution_fence)', 'AND NEW.status=''RUNNABLE'' AND (OLD.status=''SUSPENDED'' AND NEW.execution_fence>OLD.execution_fence
+        OR NEW.execution_fence=OLD.execution_fence AND north_star_internal.workflow_may_go_on(OLD.status,OLD.reason)))'),
+    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'') OR north_star_internal.programs_signed() THEN')
+  ) AS v(routine, was, becomes) LOOP
+    said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace) AND p.proname = x.routine));
+    IF length(said) - length(replace(said, x.was, '')) IS DISTINCT FROM length(x.was) THEN
+      RAISE EXCEPTION 'programs: % no longer asks what is exchanged here', x.routine; END IF;
+    EXECUTE replace(said, x.was, x.becomes); END LOOP; END $$;

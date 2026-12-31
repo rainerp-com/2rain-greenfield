@@ -264,10 +264,8 @@ export async function programsWalk(f: BrowserStaffFixture) {
     );
     return principal;
   };
-  /** Drafted by the owner's assistant, read and sent by them on Customize, signed
-   * by `by`, live. What was signed is given back. */
-  const live = async (change: unknown, by: string = who.owner) => {
-    const before = await liveRelease();
+  /** Drafted by the owner's assistant, read and sent by them on Customize. */
+  const sent = async (change: unknown) => {
     const drafted = await review.draftByAi(change, await ownerNow());
     assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
     await who.signInAgain();
@@ -280,26 +278,35 @@ export async function programsWalk(f: BrowserStaffFixture) {
       page.html.includes('name="reviewToken"'),
       visibleText(page.html).slice(0, 1500),
     );
-    const sent = await who.visit(CUSTOMIZE, {
+    const answer = await who.visit(CUSTOMIZE, {
       action: 'sendReview',
       reviewToken: hidden(page.html, 'reviewToken'),
     });
-    assert.match(sent.html, /data-customize-result="sent"/u);
+    assert.match(answer.html, /data-customize-result="sent"/u);
     const outcomes = await review.prepareRequested();
     const preparation = await latest(
       'SELECT preparation_id AS id FROM platform.release_activation_preparations WHERE staff_review_patch_id=$1',
       [patchId],
     );
     assert.ok(preparation, JSON.stringify(outcomes));
-    const read = await signs(by, {
+    return preparation;
+  };
+  /** The staff worker's pass after somebody signed: it is live. */
+  const goesLive = async () => {
+    const before = await liveRelease();
+    const went = await review.activations();
+    assert.notEqual(await liveRelease(), before, JSON.stringify(went));
+    await who.signInAgain();
+  };
+  /** Sent, signed by `by`, live. */
+  const live = async (change: unknown, by: string = who.owner) => {
+    const preparation = await sent(change);
+    await signs(by, {
       kind: 'customize',
       company: null,
       targets: [preparation],
     });
-    const went = await review.activations();
-    assert.notEqual(await liveRelease(), before, JSON.stringify(went));
-    await who.signInAgain();
-    return read.terms.targets[0]!;
+    await goesLive();
   };
   /** The owner enters something, as their pages do. */
   const entering = async <T>(
@@ -334,6 +341,8 @@ export async function programsWalk(f: BrowserStaffFixture) {
     written,
     robotMay,
     live,
+    sent,
+    goesLive,
     signs,
     secondOwner,
     /** Drafted for the signed-in owner by their assistant's channel. */
