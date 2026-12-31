@@ -233,9 +233,10 @@ import {
 } from '../../canonical-model/src/line-totals.js';
 import { lineTotalsOf } from './projections.js';
 import {
-  designInUse,
-  stillNamed,
+  partsAwayProblem,
+  usedOf,
 } from '../../canonical-model/src/parts-away.js';
+import type { FieldValueContract } from '../../canonical-model/src/field-value.js';
 import { withAbsentInputs, withoutUnplaced } from './unplaced.js';
 import {
   bindOpenItems,
@@ -592,6 +593,49 @@ export function reproduceHistoricalApplication(
   }
   return result;
 }
+
+/** What is worked out of the declarations of a design before it is lowered. */
+const boundOf = (revision: VersionedNormalizedApplicationPackage) => ({
+  formula: compileLiteralFormulaRules(revision),
+  displays: compileCalculatedDisplayFields(revision),
+  documents: compileDocuments(revision),
+  address: compileAddressBindings(revision),
+  dateTime: compileDateTimeFields(revision),
+  logical: compileLogicalFields(revision),
+});
+type Bound = ReturnType<typeof boundOf>;
+const payloadOf = <P>(
+  bound:
+    { readonly payload: P } | { readonly message: string } | null | undefined,
+): P | undefined => (bound && 'payload' in bound ? bound.payload : undefined);
+/** The first of them that cannot be. */
+const refusedOf = (bound: Bound) =>
+  Object.values(bound).flatMap((one) =>
+    one && 'message' in one
+      ? [one as { readonly message: string; readonly subjectId?: string }]
+      : [],
+  )[0];
+
+/** PARTS-1: a box as whoever writes a record is told of it. */
+const fieldContractOf = (
+  plans: readonly { readonly familyId: string; readonly payload: unknown }[],
+  fieldId: string,
+): FieldValueContract | undefined =>
+  (
+    plans.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.payload as {
+      readonly operations: readonly {
+        readonly inputContract?: {
+          readonly fields: readonly (FieldValueContract & {
+            readonly fieldId: string;
+          })[];
+        };
+      }[];
+    }
+  ).operations
+    .flatMap(({ inputContract }) => inputContract?.fields ?? [])
+    .find((one) => one.fieldId === fieldId);
 
 function compileApplicationInternal(
   input: CompilerInput,
@@ -1484,7 +1528,10 @@ function compileApplicationInternal(
       )
     : null;
   let basePlans: ReturnType<typeof decorateV3ProjectionPlans>;
-  const lowered = (revision: typeof packageRevision) =>
+  const lowered = (
+    revision: typeof packageRevision,
+    { formula, displays, documents, address, dateTime, logical }: Bound,
+  ) =>
     decorateV3ProjectionPlans(
       lowerBaseProjectionPayloads(
         projectionDispatchRevision(revision),
@@ -1492,16 +1539,23 @@ function compileApplicationInternal(
         revision,
         input.profile.compilerSemanticProfileVersion,
         formula.status === 'compiled' ? formula.payload : null,
-        displays.fields,
-        documents?.payload,
-        address?.payload,
-        dateTime?.payload,
-        logical?.payload,
+        displays.status === 'compiled' ? displays.fields : [],
+        payloadOf(documents),
+        payloadOf(address),
+        payloadOf(dateTime),
+        payloadOf(logical),
       ),
       revision,
     );
   try {
-    basePlans = lowered(packageRevision);
+    basePlans = lowered(packageRevision, {
+      formula,
+      displays,
+      documents,
+      address,
+      dateTime,
+      logical,
+    });
   } catch (error) {
     if (error instanceof AccountLinkDeclarationError)
       return failure(
@@ -1921,10 +1975,12 @@ function compileApplicationInternal(
   }
 
   const whole = transition ? [...emittedBase, transition] : emittedBase;
-  // PARTS-1, TRIAL: the design was checked whole, and its storage is whole. All
-  // the rest is lowered from the design as the company uses it.
-  const still = stillNamed(packageRevision)[0];
-  if (still)
+  // PARTS-1: the design was checked whole, and its storage is whole. All the rest
+  // is lowered from the design as the company uses it.
+  const awayProblem = partsAwayProblem(packageRevision, (fieldId) =>
+    fieldContractOf(basePlans, fieldId),
+  );
+  if (awayProblem)
     return failure(
       [
         {
@@ -1932,16 +1988,33 @@ function compileApplicationInternal(
             'COMPILER_TYPE_INVALID',
             'typeCheck',
             '$.partsAway',
-            still.id,
+            awayProblem.subject,
           ),
-          rule: `“${still.where}” still needs what would be put away (${still.path}).`,
+          rule: awayProblem.rule,
         },
       ],
       maximumDiagnostics,
     );
-  const used = designInUse(packageRevision);
+  const used = usedOf(packageRevision).design;
   if (used !== packageRevision) {
-    const plans = lowered(used).map((plan) =>
+    const bound = boundOf(used);
+    const refused = refusedOf(bound);
+    if (refused)
+      return failure(
+        [
+          {
+            ...compilerDiagnostic(
+              'COMPILER_TYPE_INVALID',
+              'typeCheck',
+              '$.partsAway',
+              refused.subjectId ?? null,
+            ),
+            rule: refused.message,
+          },
+        ],
+        maximumDiagnostics,
+      );
+    const plans = lowered(used, bound).map((plan) =>
       plan.familyId === PROJECTION_FAMILY_IDS.storageTarget
         ? basePlans.find(({ familyId }) => familyId === plan.familyId)!
         : plan.familyId === PROJECTION_FAMILY_IDS.operationCatalog
@@ -1961,16 +2034,12 @@ function compileApplicationInternal(
   }
   // BOOKS-PARTS-1: the design is checked whole. What it did not place of an
   // engine's parts is then retired in what is released, as the last thing.
-  const unplaced = unplacedThings(packageRevision);
+  const unplaced = unplacedThings(used);
   const emitted =
     unplaced.size || used !== packageRevision
       ? [
           ...emit(
-            withoutUnplaced(
-              basePlans,
-              unplaced,
-              untriedOf(packageRevision, unplaced),
-            ),
+            withoutUnplaced(basePlans, unplaced, untriedOf(used, unplaced)),
           ),
           ...(transition ? [transition] : []),
         ]

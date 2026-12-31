@@ -3,7 +3,6 @@ import {
   placedInOrder,
   placedThingsOf,
 } from '../../../canonical-model/src/placed-things.js';
-import { partsAwayOf } from '../../../canonical-model/src/parts-away.js';
 import { enginePartPlan, type EnginePartWrites } from '../engine-part-plan.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
@@ -42,15 +41,6 @@ export function applyEnginePart(authored: Json, patch: Patch): Outcome | null {
   for (const surface of surfaces)
     if (writes.lists.includes(String(surface.surfaceId)))
       surface.lifecycle = patch.show ? 'active' : 'retired';
-  const { away } = writes;
-  if (away) {
-    const others = partsAwayOf(authored).filter(
-      ({ partId }) => partId !== away.partId,
-    );
-    const all = patch.show ? others : [...others, away];
-    if (all.length) authored.partsAway = all;
-    else delete authored.partsAway;
-  }
   const placed = placedThingsOf(authored);
   if (placed)
     authored.placedThings = placedInOrder(

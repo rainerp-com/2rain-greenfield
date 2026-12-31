@@ -147,28 +147,42 @@ export const hasUnplaced = (
   );
 };
 
-/** PARTS-1, TRIAL: every write of a record is told what is not there, by name,
- * and what the program fills in for it. */
+const WRITES: ReadonlySet<unknown> = new Set([
+  'createRecordEffect',
+  'updateRecordEffect',
+]);
+/** PARTS-1: every write of a record is told what is not there, by name, and what
+ * the program fills in for it. */
 export const withAbsentInputs = <P extends Plan>(
   plan: P,
   /** The whole design, which still has their names. */
   design: unknown,
 ): P => {
   const payload = plan.payload as Row;
+  const known = new Map<string, ReturnType<typeof absentInputs>>();
+  const absentOf = (entityId: string) => {
+    const found = known.get(entityId) ?? absentInputs(design, entityId);
+    known.set(entityId, found);
+    return found;
+  };
   return {
     ...plan,
     payload: {
       ...payload,
       operations: (payload.operations as readonly Row[]).map((one) => {
-        const contract = one.inputContract as Row | undefined;
-        const entity = (one.effect as Row).entity as Row | undefined;
-        if (!contract || !entity) return one;
-        const absent = absentInputs(design, String(entity.targetId));
-        const writes = ['createRecordEffect', 'updateRecordEffect'].includes(
-          String((one.effect as Row).kind),
-        );
-        return absent.length && writes
-          ? { ...one, inputContract: { ...contract, absentInputs: absent } }
+        const effect = one.effect as Row;
+        const entity = effect.entity as Row | undefined;
+        if (!one.inputContract || !entity || !WRITES.has(effect.kind))
+          return one;
+        const absent = absentOf(String(entity.targetId));
+        return absent.length
+          ? {
+              ...one,
+              inputContract: {
+                ...(one.inputContract as Row),
+                absentInputs: absent,
+              },
+            }
           : one;
       }),
     },

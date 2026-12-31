@@ -17154,13 +17154,6 @@ function fieldInput(
     }
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
   }
-  // PARTS-1, TRIAL: a box of a part that was put away while the page was open is
-  // never passed over: the one wall says by name that it is not there.
-  for (const fieldId of operation.absentFieldIds ?? []) {
-    const typed = submission[`value:${fieldId}`];
-    if (typed && !entries.some(([id]) => id === fieldId))
-      entries.push([fieldId, typed]);
-  }
   return Object.freeze(Object.fromEntries(entries));
 }
 

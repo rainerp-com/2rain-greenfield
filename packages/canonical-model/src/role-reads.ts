@@ -443,6 +443,10 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   workflows: 'an automatic step',
 };
 
+/** What an owner calls the parts one section of a design holds. */
+export const partWords = (section: string): string =>
+  PART_WORDS[section] ?? 'another part of the application';
+
 interface Mention {
   readonly path: string;
   readonly section: string;
@@ -473,7 +477,7 @@ function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
       }
   };
   for (const [section, value] of Object.entries(definition)) {
-    // PARTS-1, TRIAL: what is not there is shown to nobody.
+    // PARTS-1: what is not there is shown to nobody.
     if (section === 'roleReads' || section === 'partsAway') continue;
     if (Array.isArray(value)) {
       for (const row of value)
@@ -733,7 +737,7 @@ function partName(
     ? labels(definition, 'entities', 'entityId').get(String(entityId))
     : undefined;
   return [
-    PART_WORDS[section] ?? 'another part of the application',
+    partWords(section),
     typeof own === 'string' ? `(“${own}”)` : type ? `of ${type}` : '',
   ]
     .filter(Boolean)

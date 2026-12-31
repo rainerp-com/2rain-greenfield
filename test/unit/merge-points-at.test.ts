@@ -536,8 +536,6 @@ const DESIGN: Readonly<Record<string, string>> = {
       'package',
       'permissions',
       'placedThings',
-      // PARTS-1, TRIAL: names boxes of the design, and no record.
-      'partsAway',
       'placePlans',
       'postingRules',
       'quantityEntries',

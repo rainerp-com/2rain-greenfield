@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import { randomBytes } from 'node:crypto';
 import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import {
@@ -858,7 +859,9 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         )
       ).rows[0];
       if (!row) throw new WorkflowEffectRefusal('unavailable-release-artifact');
-      return parseNormalizedApplicationPackageJson(row.desired_state);
+      return designInUse(
+        parseNormalizedApplicationPackageJson(row.desired_state),
+      );
     });
   }
 }

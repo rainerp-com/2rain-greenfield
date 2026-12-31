@@ -4063,7 +4063,7 @@ const monthlyBooks = {
 };
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
-// PARTS-1, TRIAL.
+// PARTS-1: the boxes and answers a company put away with a part.
 const partsAway = partsAwaySchemas(CanonicalIdSchema);
 const readySets = readySetSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.

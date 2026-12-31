@@ -130,7 +130,7 @@ export const PASSIVE_RELEASE_MEMBERS: ReadonlySet<string> = new Set([
   'package',
   // BOOKS-PARTS-1: which pages and statements a company shows.
   'placedThings',
-  // PARTS-1, TRIAL: which boxes and choices a company put away.
+  // PARTS-1: which boxes and answers a company put away.
   'partsAway',
   // BOOKS-START-1: what a ready-made set asks and which acts it holds.
   'readySets',

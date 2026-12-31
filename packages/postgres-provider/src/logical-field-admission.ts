@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import {
   LINE_LOGICAL_FIELD_READER,
   LOGICAL_FIELD_READER,
@@ -20,7 +21,7 @@ export function logicalFieldBindingsProblem(
   revision: Uint8Array,
 ): string | null {
   const definition: Record<string, unknown> & { logicalFields?: unknown[] } =
-    JSON.parse(Buffer.from(revision).toString('utf8')) as {
+    designInUse(JSON.parse(Buffer.from(revision).toString('utf8'))) as {
       logicalFields?: unknown[];
     };
   const carried =
@@ -75,7 +76,7 @@ export function allowedTextsContractProblem(
   revision: Uint8Array,
 ): string | null {
   const definition: Record<string, unknown> & { logicalFields?: unknown[] } =
-    JSON.parse(Buffer.from(revision).toString('utf8')) as {
+    designInUse(JSON.parse(Buffer.from(revision).toString('utf8'))) as {
       logicalFields?: unknown[];
     };
   let declared = new Map<string, readonly string[]>();

@@ -560,7 +560,6 @@ export interface CompiledSurfaceOperationBinding {
    * saved row, never sent). Present only when the contract names them.
    */
   readonly derivedFields?: readonly CompiledSurfaceInputField[];
-  readonly absentFieldIds?: readonly string[];
   readonly createOnlyFieldIds?: readonly string[];
   readonly intent: SurfaceOperationIntent;
   readonly label: string;
@@ -986,9 +985,6 @@ function bindSurfaceData(
         inputFields: operation.inputFields,
         ...(operation.derivedFields
           ? { derivedFields: operation.derivedFields }
-          : {}),
-        ...(operation.absentFieldIds
-          ? { absentFieldIds: operation.absentFieldIds }
           : {}),
         ...(operation.createOnlyFieldIds
           ? { createOnlyFieldIds: operation.createOnlyFieldIds }
@@ -2029,7 +2025,6 @@ function parseOperationBinding(value: RegisteredOperationDefinition): {
   readonly entityId: string | null;
   readonly inputFields: readonly CompiledSurfaceInputField[] | null;
   readonly derivedFields?: readonly CompiledSurfaceInputField[];
-  readonly absentFieldIds?: readonly string[];
   readonly createOnlyFieldIds?: readonly string[];
   readonly intent: SurfaceOperationIntent;
   readonly label: string | null;
@@ -2102,14 +2097,6 @@ function parseOperationBinding(value: RegisteredOperationDefinition): {
                 required: false,
               }),
             ),
-          ),
-        }
-      : {}),
-    // PARTS-1, TRIAL: a page of before may still post one of these.
-    ...(value.inputContract?.absentInputs?.length
-      ? {
-          absentFieldIds: value.inputContract.absentInputs.map(
-            ({ fieldId }) => fieldId,
           ),
         }
       : {}),
