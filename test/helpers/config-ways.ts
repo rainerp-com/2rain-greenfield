@@ -160,8 +160,17 @@ export async function pressFault(
     way.findLast((one) => one.entityId === entityId)?.record;
   const record = act.makes ? 'the new one' : last(act.entityId)!;
   const links = act.makes ? act.shows.filter(({ must }) => must) : [];
+  // Another link: to one more record of that type, made as the first one was.
+  const [only] = act.makes || act.to !== undefined ? [] : act.shows;
+  const other =
+    only &&
+    way.find(
+      ({ act: one, entityId }) =>
+        one.makes && entityId === driver.linkTo(only.value),
+    );
   const steps = [
     ...way,
+    ...(other ? [{ ...other, record: 'another one' }] : []),
     {
       ...{ act, record, entityId: act.entityId, by: 'the owner' },
       values: Object.fromEntries(
@@ -171,12 +180,13 @@ export async function pressFault(
               must ? [[value, true] as const] : [],
             ),
       ),
-      links: Object.fromEntries(
-        links.flatMap(({ value }) => {
+      links: Object.fromEntries([
+        ...(other ? [[only.value, 'another one'] as const] : []),
+        ...links.flatMap(({ value }) => {
           const to = last(driver.linkTo(value));
           return to === undefined ? [] : [[value, to] as const];
         }),
-      ),
+      ]),
     },
   ];
   const said = await pressWay(at, driver, steps);
