@@ -65,8 +65,7 @@ RUN in the cloud machine (Node 22.24, not the pinned 22.22.2; PostgreSQL 16 thro
 
 ## Filed
 
-- Copying the *main* company is refused and makes nothing (RUN): "Default entity" must go along and there can be one only. The person reads "module uniqueness contract rejected the value", which is no plain sentence. Older than this work.
-- `business_calendar_put` lets a change through that brings a day back; nobody can call it today, part 3 cures it.
+- Copying the *main* company is refused and makes nothing (RUN): "Default entity" must go along and there can be one only. The person reads "module uniqueness contract rejected the value", which is no plain sentence. Older than this work. And `business_calendar_put` lets a change through that brings a day back; nobody can call it today, part 3 cures it.
 
 **Test it yourself:** start the application, make a second company under Contacts, Companies, choose it at the left, and take goods in under Inventory.
 
