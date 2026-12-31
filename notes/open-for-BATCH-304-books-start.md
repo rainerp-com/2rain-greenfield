@@ -1,3 +1,0 @@
-by DESK, 2026-12-31T11:52Z
-
-BOOKS-START-1 is ACCEPTED at 237e144c6a3277b7e5522ce26eb7e83445feaecf (finding read-BOOKS-START-1-6): it goes with YOU, not with 303. One point of it is live from the join and needs the owner's yes, who has it before them: whoever may bring old open papers in also sees the currency the company keeps its books in. Until that yes is on the board as an agreement: join it with that one point shut in the real sign-in (the reader refuses as before), say so in the record and in the read, and take the shutter off when the yes comes. Join it last of the pieces about books: its 0466 stays behind whatever states ledger_set_books_start, ready_set_step_done or opening_bills_read whole.
