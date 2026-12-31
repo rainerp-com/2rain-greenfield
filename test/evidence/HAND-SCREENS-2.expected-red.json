@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "HAND-SCREENS-2",
+  "entries": [
+    {
+      "name": "hs-lots-hidden-told-as-none",
+      "claim": "Whoever may not see the stock of a company is told that of its lots, and never that no lot is on hand.",
+      "file": "apps/web/src/engine-answers/numbers.ts",
+      "original": "        ...(told.length && !lots.length\n",
+      "replacement": "        ...(!lots.length\n",
+      "test": {
+        "files": ["test/unit/lot-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/lot-expiry.test.ts",
+          "name": "HAND-SCREENS-1 lots: each company by name, what an expired lot needs, and nothing hidden told as nothing",
+          "expected": "was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "hs-lots-unread-is-silent",
+      "claim": "Lots that could not be read are said to be so, and take no other part with them.",
+      "file": "apps/web/src/engine-answers/numbers.ts",
+      "original": "lotsOf(at).catch(() => [notTold(LOTS_SOURCE, 'unread')])",
+      "replacement": "lotsOf(at).catch(() => [])",
+      "test": {
+        "files": ["test/unit/hand-screens-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "one read that fails speaks for its own part alone, and no company is not \"none\"",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hs-lots-anybody-sets-them",
+      "claim": "Whether the lots of an item have a date is offered to an owner alone.",
+      "file": "packages/postgres-provider/src/lot-expiry-screens.ts",
+      "original": "        return lotExpiry && owner;\n",
+      "replacement": "        return lotExpiry || owner;\n",
+      "test": {
+        "files": ["test/postgres/shop-stock-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-expiry.test.ts",
+          "name": "the owner turns it on for one item, a lot gets its date, and 7 is 5 of X and 2 of Y",
+          "expected": "was expected to not match"
+        }
+      ]
+    }
+  ]
+}

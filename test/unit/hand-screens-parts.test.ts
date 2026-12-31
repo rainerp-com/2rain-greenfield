@@ -15,6 +15,7 @@ import {
   DEFAULT_RECORD_PARTS,
   HOW_FOLLOWED_SOURCE,
   KEPT_ON_HOLD_SOURCE,
+  LOTS_SOURCE,
   MARKED_PLACE_SOURCE,
   NUMBER_MOVES_SOURCE,
   PAY_RATES_SOURCE,
@@ -173,6 +174,7 @@ test('one read that fails speaks for its own part alone, and no company is not "
       new Set([
         HOW_FOLLOWED_SOURCE,
         KEPT_ON_HOLD_SOURCE,
+        LOTS_SOURCE,
         MARKED_PLACE_SOURCE,
         NUMBER_MOVES_SOURCE,
       ]),
@@ -187,6 +189,17 @@ test('one read that fails speaks for its own part alone, and no company is not "
     ['reed:entity.location', MARKED_PLACE_SOURCE],
   ] as const)
     assert.deepEqual(await told(entityId, engines), [[source, 'unread']]);
+  // How it is followed is told, also where its lots could not be read.
+  assert.deepEqual(
+    await told('reed:entity.item', {
+      stockTracking: { itemNote: () => Promise.resolve('Followed by lot.') },
+      dailyStock: { shown: fails },
+    }),
+    [
+      [HOW_FOLLOWED_SOURCE, undefined],
+      [LOTS_SOURCE, 'unread'],
+    ],
+  );
   assert.deepEqual(
     await told(
       'reed:entity.item',
