@@ -1863,7 +1863,13 @@ registerConfigBlock({
             (one) =>
               one.operationKind !== 'move' &&
               !one.setField &&
-              !made.has(one.operationId),
+              !made.has(one.operationId) &&
+              // A move of what an earlier step made is a move all the same.
+              effectOf(
+                rowOf(design, 'operations', 'operationId', one.operationId) ?? {
+                  effect: {},
+                },
+              ).kind !== 'transitionStateEffect',
           );
           return step
             ? [

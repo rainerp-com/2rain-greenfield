@@ -233,6 +233,9 @@ export type Want =
   | {
       readonly kind: 'line';
       readonly relationId: string;
+      /** At `here`: one of those records is enough. */
+      readonly one?: true;
+      /** None: any line will do. */
       readonly answers: readonly {
         readonly fieldId: string;
         readonly value: string;
@@ -275,6 +278,8 @@ export type Want =
   /** One of these acts was done, whatever record it is pressed on: something
    * that stands open is settled. How much is left hangs on stored values. */
   | { readonly kind: 'settled'; readonly by: readonly string[] }
+  /** The record itself was made by one of these buttons, and not by hand. */
+  | { readonly kind: 'made'; readonly by: readonly string[] }
   /** Somebody else says yes: each step needs one of these. */
   | {
       readonly kind: 'yes';
@@ -371,6 +376,12 @@ export interface Act {
   readonly unasked?: true;
   /** It takes this act back, so it is there only where that one was done. */
   readonly after?: string;
+  /** Nobody presses it: something that runs by itself asks for this of the record
+   * that started it (`Runs.needs`). */
+  readonly runs?: true;
+  /** What it does, or leaves out, without refusing anything: a hint, and no
+   * need. Each a whole sentence. */
+  readonly tells?: readonly { readonly says: string; readonly cure?: string }[];
   /** It ends the record's work without finishing it. */
   readonly cancels?: true;
   /** Something that runs by itself may do it, with nobody there. Absent: it
@@ -411,6 +422,8 @@ export interface Act {
  * asked of what is put in here. */
 export interface Makes {
   readonly entityId: string;
+  /** It begins in this stage of its own, and not in its first one. */
+  readonly stage?: string;
   /** Its value, and the value of the own record it is copied from. Absent: what
    * is put in stands in no declaration. */
   readonly copies?: readonly { readonly to: string; readonly from: string }[];
@@ -484,6 +497,9 @@ export interface Runs {
   readonly proposes: readonly string[];
   /** Its own code decides whether it does them. */
   readonly decides: boolean;
+  /** What it needs of the record that starts it, wherever that stands then:
+   * without it, it stops there. Asked like the needs of an act. */
+  readonly needs?: readonly Need[];
 }
 
 /** What one kind of block says of one design. */

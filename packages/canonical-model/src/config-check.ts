@@ -133,6 +133,7 @@ export const HINT_KINDS = Object.freeze({
   fillIn: 'whoever is refused can fill it in there, and press again',
   nobodyHere: 'nobody does it here, and somebody or something else does',
   waits: 'what it waits for, or is refused for',
+  tells: 'what it does or leaves out, and nothing is refused for it',
 });
 export type HintKind = keyof typeof HINT_KINDS;
 const inOrder = (hints: Iterable<Hint>): readonly Hint[] => {
@@ -506,6 +507,32 @@ export function together(
     open.push(...(said.open ?? []));
   }
   open.push(...unstated(design));
+  // What starts by itself asks its needs of the record that starts it.
+  for (const { runId, block, label, startedBy, needs, does } of runs) {
+    if (!needs?.length) continue;
+    const entityId =
+      'makes' in startedBy
+        ? startedBy.makes
+        : 'entersStage' in startedBy
+          ? startedBy.entityId
+          : undefined;
+    if (entityId === undefined)
+      open.push({
+        ...{ block, subject: runId },
+        why: `“${label}” needs something, and no record starts it that could be asked for it.`,
+      });
+    else
+      acts.set(`run ${runId}`, {
+        ...{ actId: `run ${runId}`, block, label, entityId, runs: true },
+        by: { kind: 'person', rights: [] },
+        from: [
+          'entersStage' in startedBy
+            ? startedBy.entersStage
+            : (stages.get(entityId)?.initial ?? ONLY),
+        ],
+        ...{ shows: [], fills: [], needs },
+      });
+  }
   const also = alsoOf(design);
   /** What a condition reads of a row beside the stages, as stages of that row. */
   const inRow = (entityId: string, need: Need): Need => {
@@ -992,6 +1019,8 @@ export class Walk {
   readonly #labels: ReadonlyMap<string, string>;
   readonly #makers = new Map<string, Act[]>();
   readonly #givers = new Map<string, Act[]>();
+  /** Records that are made in a later stage than their first. */
+  readonly #later: (readonly [entityId: string, stage: string])[] = [];
   constructor(
     readonly design: unknown,
     readonly whole: Whole,
@@ -1050,8 +1079,10 @@ export class Walk {
     );
     for (const act of whole.acts.values()) {
       if (act.makes) this.#add(this.#makers, act.entityId, act);
-      for (const { entityId } of act.alsoMakes ?? [])
+      for (const { entityId, stage } of act.alsoMakes ?? []) {
         this.#add(this.#makers, entityId, act);
+        if (stage !== undefined) this.#later.push([entityId, stage]);
+      }
       for (const { value } of act.shows) this.#add(this.#givers, value, act);
     }
     for (const { entityId } of rows(design, 'entities').filter(active)) {
@@ -1060,6 +1091,8 @@ export class Walk {
     }
     for (const { entityId, to } of whole.acts.values())
       if (to) this.#reached.get(entityId)?.add(to);
+    for (const [entityId, stage] of this.#later)
+      this.#reached.get(entityId)?.add(stage);
   }
   #add(map: Map<string, Act[]>, key: string, act: Act) {
     const list = map.get(key);
@@ -1166,7 +1199,10 @@ export class Walk {
         `${does} on what an engine has just made; what stands in it then is not stated.`,
       );
     const stands = step.madeBy
-      ? (made.get(step.madeBy) ?? new Set([this.first(entityId)]))
+      ? (made.get(step.madeBy) ??
+        new Set([
+          this.#madeIn(step.madeBy, entityId)?.stage ?? this.first(entityId),
+        ]))
       : this.at(entityId);
     if (step.madeBy && to) made.set(step.madeBy, new Set([to]));
     // Whatever that one asks is asked of this press too.
@@ -1187,15 +1223,8 @@ export class Walk {
         'when',
         `${does} on the linked ${this.name(entityId)}, which never stands where that ${step.sets ? 'can be written' : 'begins'} when “${act.label}” is pressed.`,
       );
-    const need = other.needs.find(({ otherwise }) => otherwise === 'refuse');
-    return step.madeBy && !step.sets && need
-      ? about(
-          need,
-          notKnown(
-            `${does} on what it has just made; whether that is there then is not followed.`,
-          ),
-        )
-      : met('act');
+    // On what it has just made its needs are asked by the walk.
+    return met('act');
   }
   #madeIn(actId: string, entityId: string): Makes | undefined {
     return this.whole.acts
@@ -1405,6 +1434,10 @@ export class Walk {
             )
           : met('limit');
       }
+      case 'made':
+        return want.by.some((id) => this.whole.acts.has(id))
+          ? met('act')
+          : no('what', 'No button makes one so any more.');
       case 'settled': {
         const acts = want.by.flatMap((id) => this.whole.acts.get(id) ?? []);
         if (!acts.length)
@@ -3385,11 +3418,12 @@ function walked(
             ? cure
             : `Let “${act.label}” ask for it itself, or make it a must.`,
         );
-      if (stands && want.kind === 'line')
+      // One that links here can get such a line whenever somebody adds it.
+      if (stands && want.kind === 'line' && need.where.at !== 'here')
         fault(
           'marked',
           block,
-          want.answers[0]!.fieldId,
+          want.answers[0]?.fieldId ?? want.relationId,
           `${here()}: ${says}. That record can be made without one, and nothing there says that it is needed for “${act.label}”.`,
           'Let the rule only warn, or let the other record not go on without that line.',
         );
@@ -3411,6 +3445,9 @@ function walked(
     if (now.can === 'yes') count(now.because);
     else if (stands && now.can === 'open')
       for (const { need, why } of now.opens) open(need, why);
+    if (stands)
+      for (const { says, cure } of act.tells ?? [])
+        hint(act.actId, `“${act.label}”: ${says}`, cure, 'tells');
     if (!stands || primary.length) return;
     for (const step of act.also ?? []) {
       const other = step.mayStay ? undefined : whole.acts.get(step.actId);
@@ -3707,7 +3744,7 @@ function walked(
       ),
     ),
     can: [...whole.acts.values()].flatMap((act): PossibleAct[] => {
-      if (!all.includes(act.entityId)) return [];
+      if (!all.includes(act.entityId) || act.runs) return [];
       const own = world(act.entityId);
       const stages = act.unasked
         ? own.stagesReached().filter((one) => {
@@ -4036,6 +4073,7 @@ function inTime({
 /** What an act waits for in a set-up that is right. */
 const WAITS: ReadonlySet<Want['kind']> = new Set([
   ...(['stage', 'some', 'answer', 'line', 'none', 'yes', 'settled'] as const),
+  'made',
   'limit',
   'changed',
 ]);
