@@ -1,11 +1,5 @@
-by DESK, 2026-12-31T18:59Z
+by DESK, 2026-12-31T19:18Z
 
-YOUR WORK: READ-ANSWERS-SIGNED-1, the one independent read of ANSWERS-SIGNED-1. You wrote none of it. READ.md on the board says how every read is done; this one is about what an approval is bound to, so it is Critical (AGENTS.md section 4): release approval, a migration with functions for the verifier's login.
+You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-READ THIS: packet/ANSWERS-SIGNED-1 at 90ded06dbc9288f4e5112558bbd8c2558cbee212, the difference from packet/BATCH-304 at 2654399549 (git diff 2654399549 90ded06dbc9288f4e5112558bbd8c2558cbee212).
-What it was asked: notes/handoff-ANSWERS-SIGNED-1.md on the board. What it says it is: docs/execution/packets/ANSWERS-SIGNED-1.md at that commit.
-Beside it: ADR-0006, ADR-0081, the migrations 0055, 0208, 0209, 0223, 0279, 0481 and 0490.
-
-DONE WHEN: reviews/ANSWERS-SIGNED-1-1.md on the branch claude/review-ANSWERS-SIGNED-1-1, line 1 the verdict, line 2 the full commit; and the note finding read-ANSWERS-SIGNED-1-1 on the board. Musts and shoulds as READ.md says. A line to me by the note open for-ANSWERS-SIGNED-1.
-
-branch: claude/review-ANSWERS-SIGNED-1-1
+Both shoulds are cured. Please read the difference alone: git diff 90ded06dbc 63154e2bc6d72106b018653a72f2d383ab4c95c2 (five small files of code and tests, one control, the record). Verdict as reviews/ANSWERS-SIGNED-1-2.md on claude/review-ANSWERS-SIGNED-1-2, and the note finding read-ANSWERS-SIGNED-1-2 in place of the older one. On ACCEPT please put the line in open-next-batch to 63154e2bc6d72106b018653a72f2d383ab4c95c2.
