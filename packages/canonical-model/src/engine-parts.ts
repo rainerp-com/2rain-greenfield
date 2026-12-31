@@ -16,6 +16,7 @@
  * a part by name.
  */
 import { compareCodeUnits } from './diagnostics.js';
+import { actsNotAsked } from './part-doors.js';
 
 const PART_ID =
   /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:part\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u;
@@ -39,6 +40,14 @@ export interface EnginePart {
   /** Acts of ANOTHER part it cannot begin without: placed with it where they
    * stand nowhere yet, said before the yes, and left when it is taken off. */
   readonly needs?: readonly string[];
+  /** PARTS-2: who has it or has it not: the whole customer (`design`, as when
+   * nothing is said), each own company, or one thing in a company. Only a part
+   * all of whose acts go through doors that ask may have another width than the
+   * first (`part-doors.ts`): what does not ask would go on after the ending. */
+  readonly width?: 'design' | 'company' | 'item';
+  /** PARTS-2: its acts that END something. One that is not named here starts
+   * something, so one that is forgotten is closed and never left open. */
+  readonly finishes?: readonly string[];
   /** What stays, and what then waits, once it is taken off; read before the yes. */
   readonly takenOff: readonly string[];
   /** What of this design that is no part of it stops or changes with it, in whole
@@ -58,7 +67,23 @@ export interface EnginePart {
 }
 
 const parts = new Map<string, EnginePart>();
+let widths = 0;
 const whole = (text: string) => /^\S.*[.!?]$/su.test(text);
+
+/** Why this part cannot be of one company alone: each act that some door does
+ * without asking for the part, with why. */
+function widthProblem({ width = 'design', acts = [], clock }: EnginePart) {
+  if (width === 'design') return null;
+  if (clock !== 'none')
+    return `cannot be of one ${width}: what it does by the clock is not asked`;
+  const [first] = actsNotAsked(acts);
+  return first
+    ? `cannot be of one ${width}: “${first.act}” is not asked for its part everywhere (${first.why})`
+    : null;
+}
+/** Whether any part is there that one company may have and another not. While
+ * there is none, no press asks and no statement is sent. */
+export const partsHaveWidth = (): boolean => widths > 0;
 
 /** An engine calls it once, when its module loads. */
 export function registerEnginePart(part: EnginePart): EnginePart {
@@ -78,19 +103,22 @@ export function registerEnginePart(part: EnginePart): EnginePart {
         ? 'names a thing that is of a part already'
         : part.needs?.some((one) => mine.includes(one))
           ? 'needs what is its own'
-          : !mine.length && !part.pages && !part.statements
-            ? 'has nothing in it'
-            : !part.label.trim() ||
-                !part.takenOff.length ||
-                ![
-                  part.about,
-                  ...part.takenOff,
-                  ...(part.clock === 'none' ? [] : [part.clock.takenOff]),
-                ].every(whole)
-              ? 'does not say in whole sentences what it is and what stays'
-              : null;
+          : part.finishes?.some((one) => !part.acts?.includes(one))
+            ? 'finishes by what is no act of it'
+            : !mine.length && !part.pages && !part.statements
+              ? 'has nothing in it'
+              : !part.label.trim() ||
+                  !part.takenOff.length ||
+                  ![
+                    part.about,
+                    ...part.takenOff,
+                    ...(part.clock === 'none' ? [] : [part.clock.takenOff]),
+                  ].every(whole)
+                ? 'does not say in whole sentences what it is and what stays'
+                : widthProblem(part);
   if (problem) throw new Error(`Engine part ${part.partId} ${problem}`);
   parts.set(part.partId, part);
+  if ((part.width ?? 'design') !== 'design') widths += 1;
   return part;
 }
 

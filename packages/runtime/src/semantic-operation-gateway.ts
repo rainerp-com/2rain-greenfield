@@ -1,5 +1,12 @@
 import type { GonePast } from '../../canonical-model/src/ready-before.js';
+import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
 import { duringPress, inputWithPast } from './ready-before-press.js';
+import {
+  duringAct,
+  outsideAnyAct,
+  pressIsOf,
+  type PartCompanies,
+} from './part-press.js';
 import {
   AloneActSchema,
   type AloneAct,
@@ -281,6 +288,7 @@ import {
   type ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
+  actsAskingFor,
   STEP_CATALOG,
   stepPosts,
   type StepPostingKind,
@@ -1027,6 +1035,13 @@ export interface TickPressOffer extends TickedFields {
 /** CURRENCY-1: what a step fills in before it is taken, by field. */
 export type StepAnswersGiven = Readonly<Record<string, ImmutableJsonValue>>;
 export interface SemanticOperationExecutor {
+  /** PARTS-2: of these acts, those that no part keeps from being done in this
+   * company; `null`: what they change belongs to none. Reads only. */
+  partsStand?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+    acts: readonly string[],
+    company: string | null,
+  ): Promise<ReadonlySet<string>>;
   /** ROLE-SHARED-2: in which of these companies the tick opens this press, of
    * this record; and the fields the design keeps from it. Reads only. */
   offerTickPress?(
@@ -5529,8 +5544,46 @@ export class SemanticOperationGateway {
         !(await allows(definition.permissionId, operationId))
       )
         return 'ineligible';
+      if (!(await this.actStands(view, definition, legalEntityId)))
+        return 'ineligible';
     }
     return 'eligible';
+  }
+
+  /**
+   * PARTS-2: whether no part keeps this act from being done here now. All acts
+   * of the release are asked at once, once for a request and company; an answer
+   * that does not come refuses the page and never draws a button too many.
+   */
+  async actStands(
+    view: IssuedRequestRuntimeView,
+    act: RegisteredOperationDefinition | string,
+    company: string | null,
+  ): Promise<boolean> {
+    if (!partsHaveWidth()) return true;
+    const { executor } = this;
+    if (!executor?.partsStand) return false;
+    const known =
+      standing.get(view) ?? new Map<string, Promise<ReadonlySet<string>>>();
+    standing.set(view, known);
+    const at = company ?? '';
+    const all =
+      known.get(at) ??
+      executor.partsStand(
+        { view, context: trustedContextForRequestRuntimeView(view) },
+        [
+          ...new Set([
+            ...readPinnedOperationCatalog(view).flatMap(actsOfOperation),
+            ...Object.keys(STEP_CATALOG),
+          ]),
+        ].sort(),
+        company,
+      );
+    known.set(at, all);
+    const stands = await all;
+    return (typeof act === 'string' ? [act] : actsOfOperation(act)).every(
+      (one) => stands.has(one),
+    );
   }
 
   async previewLineFill(
@@ -9659,10 +9712,22 @@ export class SemanticOperationGateway {
           operationTargetBinding(request.input).targetRecordId,
         );
         decisionRead.door();
-        return await this.executor.executeLineFill(
-          context,
-          request,
-          invocation.channel,
+        const fill = this.executor.executeLineFill.bind(this.executor);
+        // Whose record it fills, it reads itself (`authorize`).
+        return await duringAct(
+          { acts: actsOfOperation(definition), view },
+          () =>
+            fill(
+              {
+                ...context,
+                authorize: async (company) => {
+                  pressIsOf(company);
+                  return context.authorize(company);
+                },
+              },
+              request,
+              invocation.channel,
+            ),
         );
       }
       // LINK-SET-LATER S1 (A3): a set addresses its record in the company
@@ -9693,6 +9758,12 @@ export class SemanticOperationGateway {
               : request.input,
         ),
       );
+      /** PARTS-2: all that is written from here on is written by this act. */
+      const doneBy = <T>(companies: PartCompanies, write: () => Promise<T>) =>
+        duringAct(
+          { acts: actsOfOperation(definition), view, companies },
+          write,
+        );
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
         null;
       let capabilityAuthorization: RegisteredCapabilityOperationAuthorization | null =
@@ -9899,64 +9970,67 @@ export class SemanticOperationGateway {
         this.executor?.executeWithRecordCompany
       ) {
         decisionRead.door();
-        const written = await this.executor.executeWithRecordCompany(
-          Object.freeze({
-            ...commonExecution,
-            definition,
-            policyVersion,
-            parentGuards: parentGuardsFromCatalog(operationCatalog),
-            ...(declaresLinkedStep(definition) && request.confirmationGrant
-              ? { confirmationGrant: request.confirmationGrant }
-              : {}),
-            ...(declaresLinkedStep(definition)
-              ? {
-                  authorizeLinkedStock: (
-                    stockOperationId: string,
-                    company: string,
-                    epoch: string,
-                  ) =>
-                    this.#authorizeLinkedStock(
+        const executor = this.executor;
+        const written = await doneBy(undefined, () =>
+          executor.executeWithRecordCompany!(
+            Object.freeze({
+              ...commonExecution,
+              definition,
+              policyVersion,
+              parentGuards: parentGuardsFromCatalog(operationCatalog),
+              ...(declaresLinkedStep(definition) && request.confirmationGrant
+                ? { confirmationGrant: request.confirmationGrant }
+                : {}),
+              ...(declaresLinkedStep(definition)
+                ? {
+                    authorizeLinkedStock: (
+                      stockOperationId: string,
+                      company: string,
+                      epoch: string,
+                    ) =>
+                      this.#authorizeLinkedStock(
+                        view,
+                        definition.effect.linkedSteps,
+                        stockOperationId,
+                        company,
+                        epoch,
+                      ),
+                  }
+                : {}),
+              ...(declaresLinkedStep(definition) &&
+              definition.effect.linkedSteps.some(
+                (step) => step.operationKind === 'move',
+              )
+                ? {
+                    linkedMoveTargets: this.#linkedMoveTargets(
                       view,
                       definition.effect.linkedSteps,
-                      stockOperationId,
-                      company,
-                      epoch,
                     ),
-                }
-              : {}),
-            ...(declaresLinkedStep(definition) &&
-            definition.effect.linkedSteps.some(
-              (step) => step.operationKind === 'move',
-            )
-              ? {
-                  linkedMoveTargets: this.#linkedMoveTargets(
-                    view,
-                    definition.effect.linkedSteps,
-                  ),
-                  authorizeLinkedMove: (
-                    targetOperationId: string,
-                    input: ImmutableJsonValue,
-                    company: string,
-                    epoch: string,
-                  ) =>
-                    this.#authorizeLinkedMove(
-                      view,
-                      definition.effect.linkedSteps,
-                      targetOperationId,
-                      input,
-                      company,
-                      epoch,
-                    ),
-                }
-              : {}),
-          }),
-          async (company) => {
-            const decision = await authorizeOperation(
-              company === null ? {} : { legalEntityId: company },
-            );
-            await authorizeReadBack(company);
-            return decision.policyVersion;
-          },
+                    authorizeLinkedMove: (
+                      targetOperationId: string,
+                      input: ImmutableJsonValue,
+                      company: string,
+                      epoch: string,
+                    ) =>
+                      this.#authorizeLinkedMove(
+                        view,
+                        definition.effect.linkedSteps,
+                        targetOperationId,
+                        input,
+                        company,
+                        epoch,
+                      ),
+                  }
+                : {}),
+            }),
+            async (company) => {
+              const decision = await authorizeOperation(
+                company === null ? {} : { legalEntityId: company },
+              );
+              await authorizeReadBack(company);
+              return decision.policyVersion;
+            },
+          ),
         );
         return rolePress ? answerOfTickPress(written) : written;
       }
@@ -10102,71 +10176,89 @@ export class SemanticOperationGateway {
             ? definition.booking.stock?.operationId
             : undefined;
         decisionRead.door();
-        return await capabilityExecutor.execute(
-          Object.freeze({
-            ...commonExecution,
-            definition,
-            policyVersion: operationDecision.policyVersion,
-            authorization: capabilityAuthorization,
-            ...(targetAccess
-              ? { targetIssuePolicyVersion: operationDecision.policyVersion }
-              : {}),
-            ...(unitStock
-              ? {
-                  authorizeUnitStock: (company: string) =>
-                    this.#authorizeUnitStock(
-                      view,
-                      unitStock,
-                      request.input,
-                      company,
-                      operationDecision.policyVersion,
-                    ),
-                }
-              : {}),
-            ...(definition.booking?.operation === 'swap'
-              ? {
-                  pressUnitMove: (
-                    ...move: Parameters<
-                      NonNullable<
-                        RegisteredCapabilityOperationExecutionRequest['pressUnitMove']
-                      >
-                    >
-                  ) =>
-                    this.#pressUnitMove(
-                      view,
-                      definition,
-                      commonExecution.channel,
-                      ...move,
-                    ),
-                  mayPressUnitMove: (
-                    operationIds: readonly string[],
-                    company: string,
-                  ) => this.#mayPressUnitMove(view, operationIds, company),
-                }
-              : {}),
-            ...(definition.booking?.operation === 'changeInterval' ||
-            (definition.booking && 'lateEnd' in definition.booking)
-              ? {
-                  editOwnerDates: (
-                    ...edit: Parameters<
-                      NonNullable<
-                        RegisteredCapabilityOperationExecutionRequest['editOwnerDates']
-                      >
-                    >
-                  ) =>
-                    this.#editOwnerDates(
-                      view,
-                      definition,
-                      commonExecution.channel,
-                      ...edit,
-                    ),
-                }
-              : {}),
-            ...(request.confirmationGrant
-              ? { confirmationGrant: request.confirmationGrant }
-              : {}),
-            policyEvaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
-          }) as RegisteredCapabilityOperationExecutionRequest,
+        const executor = capabilityExecutor;
+        const { decisionInput, legalEntityReadScopeIds } =
+          capabilityAuthorization;
+        return await doneBy(
+          [
+            ...new Set([
+              ...legalEntityReadScopeIds,
+              ...(isRecord(decisionInput) &&
+              typeof decisionInput.legalEntityId === 'string'
+                ? [decisionInput.legalEntityId]
+                : []),
+            ]),
+          ],
+          () =>
+            executor.execute(
+              Object.freeze({
+                ...commonExecution,
+                definition,
+                policyVersion: operationDecision.policyVersion,
+                authorization: capabilityAuthorization,
+                ...(targetAccess
+                  ? {
+                      targetIssuePolicyVersion: operationDecision.policyVersion,
+                    }
+                  : {}),
+                ...(unitStock
+                  ? {
+                      authorizeUnitStock: (company: string) =>
+                        this.#authorizeUnitStock(
+                          view,
+                          unitStock,
+                          request.input,
+                          company,
+                          operationDecision.policyVersion,
+                        ),
+                    }
+                  : {}),
+                ...(definition.booking?.operation === 'swap'
+                  ? {
+                      pressUnitMove: (
+                        ...move: Parameters<
+                          NonNullable<
+                            RegisteredCapabilityOperationExecutionRequest['pressUnitMove']
+                          >
+                        >
+                      ) =>
+                        this.#pressUnitMove(
+                          view,
+                          definition,
+                          commonExecution.channel,
+                          ...move,
+                        ),
+                      mayPressUnitMove: (
+                        operationIds: readonly string[],
+                        company: string,
+                      ) => this.#mayPressUnitMove(view, operationIds, company),
+                    }
+                  : {}),
+                ...(definition.booking?.operation === 'changeInterval' ||
+                (definition.booking && 'lateEnd' in definition.booking)
+                  ? {
+                      editOwnerDates: (
+                        ...edit: Parameters<
+                          NonNullable<
+                            RegisteredCapabilityOperationExecutionRequest['editOwnerDates']
+                          >
+                        >
+                      ) =>
+                        this.#editOwnerDates(
+                          view,
+                          definition,
+                          commonExecution.channel,
+                          ...edit,
+                        ),
+                    }
+                  : {}),
+                ...(request.confirmationGrant
+                  ? { confirmationGrant: request.confirmationGrant }
+                  : {}),
+                policyEvaluatorVersion:
+                  SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+              }) as RegisteredCapabilityOperationExecutionRequest,
+            ),
         );
       }
       if (!isRegisteredCapabilityOperation(definition))
@@ -10175,16 +10267,21 @@ export class SemanticOperationGateway {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
       decisionRead.door();
-      const written = await this.executor.execute(
-        Object.freeze({
-          ...commonExecution,
-          definition,
-          policyVersion: operationDecision.policyVersion,
-          parentGuards: parentGuardsFromCatalog(operationCatalog),
-          ...(declaresLinkedStep(definition) && request.confirmationGrant
-            ? { confirmationGrant: request.confirmationGrant }
-            : {}),
-        }),
+      const executor = this.executor;
+      const written = await doneBy(
+        typeof createCompany === 'string' ? [createCompany] : undefined,
+        () =>
+          executor.execute(
+            Object.freeze({
+              ...commonExecution,
+              definition,
+              policyVersion: operationDecision.policyVersion,
+              parentGuards: parentGuardsFromCatalog(operationCatalog),
+              ...(declaresLinkedStep(definition) && request.confirmationGrant
+                ? { confirmationGrant: request.confirmationGrant }
+                : {}),
+            }),
+          ),
       );
       return rolePress ? answerOfTickPress(written) : written;
     } catch (raised) {
@@ -10225,22 +10322,41 @@ export class SemanticOperationGateway {
     policyVersion: string,
     failureDetails?: Readonly<Record<string, string>>,
   ): Promise<void> {
-    if (!this.executor) return;
-    await this.executor.recordNonAccepted(
-      Object.freeze({
-        channel: invocation.channel,
-        context: trustedContextForRequestRuntimeView(view),
-        ...(failureDetails ? { failureDetails } : {}),
-        failureCode,
-        operationId,
-        outcome,
-        policyDecision,
-        policyVersion,
-        view,
-      }),
+    const { executor } = this;
+    if (!executor) return;
+    await outsideAnyAct(() =>
+      executor.recordNonAccepted(
+        Object.freeze({
+          channel: invocation.channel,
+          context: trustedContextForRequestRuntimeView(view),
+          ...(failureDetails ? { failureDetails } : {}),
+          failureCode,
+          operationId,
+          outcome,
+          policyDecision,
+          policyVersion,
+          view,
+        }),
+      ),
     );
   }
 }
+
+const standing = new WeakMap<
+  object,
+  Map<string, Promise<ReadonlySet<string>>>
+>();
+
+/** What an operation is to a part: itself, and the acts of the catalogue whose
+ * button asks what it takes: who sends it without the button does the same. */
+const actsOfOperation = (
+  definition: RegisteredOperationDefinition,
+): readonly string[] => {
+  const { operationId, effect } = definition;
+  return effect.kind === 'registeredCapabilityEffect'
+    ? [operationId, ...actsAskingFor(effect.capability.targetId)]
+    : [operationId];
+};
 
 /** ROLE-SHARED-1: the saved record, with what the person's tick shows alone. */
 function answerOfTickPress(

@@ -80,7 +80,10 @@ import {
 import type {
   TickedHalf,
   TickedPapers,
+  TickRun,
 } from '../../runtime/src/tick-engine.js';
+import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
+import { duringAct, PartAwayError } from '../../runtime/src/part-press.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -819,7 +822,10 @@ export const withoutEngine = (
   { of }: StepEngines,
   kind: StepEngineKind,
 ): StepEngines => ({ of: (one) => (one === kind ? null : of(one)) });
-export function stepEngines(engines: readonly StepEngine[]): StepEngines {
+export function stepEngines(
+  engines: readonly StepEngine[],
+  stands?: ActStands,
+): StepEngines {
   const byKind = new Map(engines.map((one) => [one.kind, one]));
   if (byKind.size !== engines.length) throw new Error('A step has two engines');
   for (const { kind, did, companies } of engines) {
@@ -830,7 +836,111 @@ export function stepEngines(engines: readonly StepEngine[]): StepEngines {
     if (button?.company && !companies)
       throw new Error(`${kind} does not say which companies a person has`);
   }
-  return Object.freeze({ of: (kind: string) => byKind.get(kind) ?? null });
+  // PARTS-2: whoever finds an engine here, does its act under its part.
+  return Object.freeze({
+    of: (kind: string) => {
+      const engine = byKind.get(kind);
+      return engine ? underItsPart(engine, stands) : null;
+    },
+  });
+}
+
+/** PARTS-2: whether no part keeps this act from being done in this company. */
+export type ActStands = (
+  view: RequestRuntimeView,
+  kind: string,
+  company: string | null,
+) => Promise<boolean>;
+
+/** The companies an act is done in: that of the thing, and each one that an
+ * answer names. All of them have to have its part. */
+const companiesOf = (
+  kind: string,
+  thing: Pick<StepThing, 'company'>,
+  answers: StepAnswers,
+): readonly string[] => [
+  ...new Set([
+    ...(thing.company ? [thing.company] : []),
+    ...(buttonEntry(kind)?.button.asks ?? []).flatMap(({ id, type }) =>
+      type === 'company' && answers[id] ? [answers[id]] : [],
+    ),
+  ]),
+];
+
+/** The same engine: all it writes is written by its act, for these companies,
+ * and no button of it is drawn where its part does not let it through. */
+function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
+  if (!partsHaveWidth()) return engine;
+  const { kind } = engine;
+  const under = async (
+    view: RequestRuntimeView,
+    thing: Pick<StepThing, 'company'>,
+    answers: StepAnswers,
+    reading: ReturnType<StepEngine['read']>,
+  ) => {
+    const seen = await reading;
+    if (seen.kind !== 'review') return seen;
+    const companies = companiesOf(kind, thing, answers);
+    return {
+      ...seen,
+      run: (yes: StepYes) =>
+        duringAct({ acts: [kind], view, companies }, () => seen.run(yes)).catch(
+          (error: unknown): StepRefused => {
+            if (!(error instanceof PartAwayError)) throw error;
+            return {
+              kind: 'refused',
+              reason: 'unavailable',
+              sentence: error.message,
+            };
+          },
+        ),
+    };
+  };
+  return {
+    ...engine,
+    may: async (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      answers: StepAnswers,
+    ) =>
+      (await engine.may(view, thing, answers)) &&
+      (!stands || (await stands(view, kind, thing.company))),
+    read: (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      answers: StepAnswers,
+      given: Parameters<StepEngine['read']>[3],
+    ) => under(view, thing, answers, engine.read(view, thing, answers, given)),
+    ...(engine.readGroup && {
+      readGroup: (
+        view: RequestRuntimeView,
+        things: Parameters<NonNullable<StepEngine['readGroup']>>[1],
+        given: Parameters<StepEngine['read']>[3],
+      ) => {
+        const [first] = things;
+        return under(
+          view,
+          first?.thing ?? { company: null },
+          first?.answers ?? {},
+          engine.readGroup!(view, things, given),
+        );
+      },
+    }),
+    ...(engine.ticked && {
+      ticked: {
+        ...engine.ticked,
+        run: (run: TickRun, prepared: unknown) =>
+          duringAct(
+            {
+              acts: [kind],
+              view: run.view,
+              companies: run.company ? [run.company] : null,
+            },
+            () => engine.ticked!.run(run, prepared),
+          ),
+      } satisfies TickedHalf,
+    }),
+  };
 }
 
 /** What a button was pressed on. */

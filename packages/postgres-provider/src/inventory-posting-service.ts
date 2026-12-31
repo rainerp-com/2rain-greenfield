@@ -2311,10 +2311,11 @@ export class PostgresInventoryPostingService {
           );
       } else if (
         (approval || isReviewedDocument(posting)) &&
-        !(await holdBusinessWriteFence(client, {
-          ...admission,
-          releaseId: this.registration.releaseId,
-        }))
+        !(await holdBusinessWriteFence(
+          client,
+          { ...admission, releaseId: this.registration.releaseId },
+          'answered',
+        ))
       ) {
         return unavailable();
       }

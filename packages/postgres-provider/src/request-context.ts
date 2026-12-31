@@ -7,6 +7,8 @@ import {
   RUNTIME_LOGIN,
 } from './runtime-logins.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
+import { PartBusyError, withPartLedger } from '../../runtime/src/part-press.js';
+import { settleParts } from './part-ask.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import {
@@ -101,7 +103,8 @@ export async function withIdempotentTransaction<T>(
       'sqlstate' in error.providerMetadata
         ? error.providerMetadata.sqlstate
         : 'code' in error && error.code;
-    if (state !== '40P01') throw error;
+    // PARTS-2: a part changed while an older picture was read: done again.
+    if (state !== '40P01' && !(error instanceof PartBusyError)) throw error;
     deadlockRetryNotice.getStore()?.(error);
   }
   return withTrustedRequestTransaction(pool, context, run);
@@ -401,7 +404,12 @@ async function runTrustedTransaction<T>(
     await assertRuntimeLoginRole(client, loginFor(context, role));
     await setTrustedIdentity(client, context, mode);
     const settleRun = await runWriteCheck(client, context);
-    result = await openTransactions.run(opened, () => run(client));
+    result = await withPartLedger(async (parts) => {
+      const value = await openTransactions.run(opened, () => run(client));
+      // PARTS-2: whatever writer it was, before it counts.
+      if (parts) await settleParts(client, parts);
+      return value;
+    });
     if (settleRun) await settleRun();
     remainingMilliseconds?.();
     onCommitStart?.();

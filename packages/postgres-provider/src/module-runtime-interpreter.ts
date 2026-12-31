@@ -721,6 +721,8 @@ import {
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { readyBeforeMove } from './ready-before.js';
+import { askPressOfParts, partsStand } from './part-ask.js';
+import { pressIsOf, pressWasAnswered } from '../../runtime/src/part-press.js';
 import { stockBesideNote } from './stock-beside-move.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
@@ -2531,6 +2533,18 @@ export class PostgresModuleRuntimeInterpreter
         },
         (run) => withModuleRuntimeRole(client, run),
       ),
+    );
+  }
+
+  /** PARTS-2: which of these acts are of no part, or of one that lets them
+   * through here. Read once a request and company; the press asks again. */
+  partsStand(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+    acts: readonly string[],
+    company: string | null,
+  ): Promise<ReadonlySet<string>> {
+    return withTrustedRequestRead(this.pool, request.context, (client) =>
+      partsStand(client, acts, company),
     );
   }
 
@@ -6070,6 +6084,8 @@ export class PostgresModuleRuntimeInterpreter
               this.#workflowEffect,
             );
           await askRolePress(client, request, parsedInput);
+          // PARTS-2: a try-out of a version that is not live is asked nothing.
+          if (verifier) pressWasAnswered();
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
@@ -6088,6 +6104,10 @@ export class PostgresModuleRuntimeInterpreter
             currentStorage,
             request.definition.effect.entity.targetId,
           );
+          if (!currentEntity.legalEntity) {
+            pressIsOf(null);
+            await askPressOfParts(client);
+          }
           assertOperationSystemInputStorageContract(
             request.definition,
             currentEntity,
@@ -7592,6 +7612,9 @@ export class PostgresModuleRuntimeInterpreter
             : null;
           if (recordCompany)
             parsedInput = { ...parsedInput, editCompany: recordCompany };
+          // PARTS-2: whose record it is, is known from here on.
+          pressIsOf(recordCompany);
+          await askPressOfParts(client);
           policyVersion = await withRecordCompanyPolicyClient(
             this.pool,
             client,
