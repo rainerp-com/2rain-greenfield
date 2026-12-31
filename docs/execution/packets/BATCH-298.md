@@ -48,12 +48,12 @@ Branch `packet/BATCH-298` from `packet/BATCH-294` at 0a51e8a756. Integrator lane
 `person_asks`, `person_ask_answer` (0423), `agent_limits_of`, `agent_limit_add` (0422): their last texts in the base are, byte for byte, those AI-SEND-1 was written on. `agent_trail_rows`: 0435 has 0434's text and one condition more. The guard `standing_never_a_person` and the rule `workflow_proposals_asker_check`: stated by nobody after 0423.
 
 ## Checked in the lane (no GitHub run was started)
-- Both type projects, the build with its declarations, eslint and prettier on what changed, boundaries, names of new documents, `regen-shared --check`, the quoted lines of all controls (9,222), the shipped release, the lineage, the demo, the picture of the database made anew.
+- Both type projects, the build with its declarations, eslint and prettier on what changed, boundaries, names of new documents, `regen-shared --check`, the quoted lines of all controls (9,218), the shipped release, the lineage, the demo, the picture of the database made anew.
 - **PostgreSQL, all green at the end.** After the last merge: `person-tell`, `person-tell-clicks`, `person-ask`, `books-proof`, `books-read`, `books-hands-walk`, `books-ask`, `say-entry`, `say-entry-limits`, `say-entry-card`, `record-with-lines-assistant`, `file-jobs-assistant`, `bulk-agent`, `agent-run-worker`, `standing-authority`, `application-grants`, `workflow-proposals-clicks`, `cash-flow`, and the page budget `own-pages-speed`. Before it, after the merge that brought them: `books-ask-rights`, `books-hands`, `books-hands-choices`, `books-read-proof`, `agent-limits-amount`, `say-entry-spread`, `staff-chat`.
 - **Without a database:** all of `test/agent`, the lists of the tree, and the unit files of what both sides changed. `own-pages-speed` holds its number of questions.
 - **Pins** of a customer without rules: `targets` and `prompt`, compared as text with the base: the act "Send a message" on each page, the kind and the words of a message, one ask more of a limit, the two lists of the proof, the paper behind a posted line. Kinds and their words did not move.
 - **Controls run red and restored:** the ten of the join (`b298-…`), and those whose lines moved: `b293-limit-forgets-the-lines`, `se1-word-is-proof`, `se1-act-not-listed`, `tell-proof-no-words`, `tell-once`.
-- Red here for want of a real Docker: `repository-hygiene` (1).
+- `preflight`: 18 steps green; its last, `lock-observability`, had not ended when this was written, as in the lanes of the pieces: it wants a real Docker. Red for the same want: `repository-hygiene` (1).
 - **Not run, for the full run to answer:** the whole PostgreSQL, unit, browser and architecture suites, and the other controls.
 
 ## To know
