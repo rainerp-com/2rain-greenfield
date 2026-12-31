@@ -25,7 +25,7 @@
       "claim": "The kernel finds the account of a kind only among the stored company's own, never another company's.",
       "file": "db/migrations/0498_rule_account.sql",
       "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, kind) AND a.active",
-      "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active",
+      "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active\n        AND (a.company_id = company OR NOT EXISTS (SELECT FROM platform.ledger_accounts x\n          WHERE (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (t, e, company, kind) AND x.active))",
       "test": {
         "files": ["test/postgres/posting-rule-step.test.ts"],
         "namePattern": "named step"

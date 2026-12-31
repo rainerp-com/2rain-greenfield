@@ -10,7 +10,7 @@
       "replacement": "    IF cardinality(choices) >= 1 THEN account := choices[1]; choices := choices[1:1]; END IF; END IF;",
       "test": {
         "files": ["test/postgres/rule-account.test.ts"],
-        "namePattern": "a rule of a company finds its account as a paper does|two and none named"
+        "namePattern": "a rule of a company finds its account as a paper does"
       },
       "kills": [
         {
@@ -35,12 +35,22 @@
       "claim": "The only account of a kind is looked for among the accounts of the record's own company: another company's never stands in for a missing one.",
       "file": "db/migrations/0498_rule_account.sql",
       "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, kind) AND a.active",
-      "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active",
+      "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active\n        AND (a.company_id = company OR NOT EXISTS (SELECT FROM platform.ledger_accounts x\n          WHERE (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (t, e, company, kind) AND x.active))",
       "test": {
         "files": ["test/postgres/rule-account.test.ts"],
-        "namePattern": "a rule of a company finds its account as a paper does|another company"
+        "namePattern": "a rule of a company finds its account as a paper does"
       },
       "kills": [
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "no account: refused by its kind, and the press goes once it is there",
+          "expected": "the account of another company was found"
+        },
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "switched off between the reading and the press: nothing is booked, and nothing is lost",
+          "expected": "the account of another company was found"
+        },
         {
           "file": "test/postgres/rule-account.test.ts",
           "name": "another company: each on its own account, and never on the other’s",
@@ -53,10 +63,10 @@
       "claim": "An account that one company named for a kind is never used by another: each says its own.",
       "file": "db/migrations/0498_rule_account.sql",
       "original": "    WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, company, kind)\n",
-      "replacement": "    WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, kind)\n",
+      "replacement": "    WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, kind)\n      AND (b.company_id = company OR NOT EXISTS (SELECT FROM platform.ledger_account_bindings x\n        WHERE (x.tenant_id, x.environment_id, x.company_id, x.role_id) = (t, e, company, kind)))\n",
       "test": {
         "files": ["test/postgres/rule-account-named.test.ts"],
-        "namePattern": "of two accounts of a kind a person says which one is used|of two people at once"
+        "namePattern": "of two accounts of a kind a person says which one is used"
       },
       "kills": [
         {

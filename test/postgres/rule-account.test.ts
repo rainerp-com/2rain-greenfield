@@ -108,6 +108,7 @@ test(
             assert.match(
               await c.step(toll),
               /no active account for “Other current debts” that takes CAD\. .* Nothing was booked/u,
+              'the account of another company was found',
             );
             assert.equal(await c.stage(toll), 'open');
             assert.equal(await c.entries(), 0);
@@ -147,6 +148,7 @@ test(
             assert.match(
               await c.step(toll),
               /no active account for “Costs” that takes CAD/u,
+              'the account of another company was found',
             );
             assert.equal(await c.stage(toll), 'open');
             assert.equal(await c.entries(), 0);
