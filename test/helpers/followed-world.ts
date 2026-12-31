@@ -152,7 +152,7 @@ export async function drafted(
   place: string,
   lines: readonly (readonly [number: string | null, quantity: string])[],
   at = new Date().toISOString(),
-): Promise<() => Promise<void>> {
+): Promise<(() => Promise<void>) & { readonly id: string }> {
   const ns = 'northstar.app:';
   const id = randomUUID();
   const make = async (
@@ -202,13 +202,41 @@ export async function drafted(
       },
       { [`${ns}relation.inventory_transaction_line_transaction`]: id },
     );
-  return async () => {
+  const post = async () => {
     const posted = await world.invoke('inventory_transaction_post', {
       recordId: id,
       expectedRevision: 1,
     });
     assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
   };
+  return Object.assign(post, { id });
+}
+/** Runs while the paper of an adjustment is held: a posting of it has taken its
+ * stock and its moment by then, and no item yet. */
+export async function whilePaperIsHeld(
+  pool: pg.Pool,
+  id: string,
+  run: () => Promise<void>,
+): Promise<void> {
+  const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
+    'SELECT platform.document_storage(tenant_id,environment_id) AS plan FROM platform.active_release_pointers LIMIT 1',
+  );
+  const { physicalTableName } = rows[0]!.plan.entities.find(({ entityId }) =>
+    entityId.endsWith(':entity.inventory_transaction'),
+  )!;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const held = await client.query(
+      `SELECT 1 FROM north_star_module."${physicalTableName}" WHERE record_id=$1 FOR UPDATE`,
+      [id],
+    );
+    assert.equal(held.rowCount, 1);
+    await run();
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 }
 export const adjusted = async (
   ...of: Parameters<typeof drafted>

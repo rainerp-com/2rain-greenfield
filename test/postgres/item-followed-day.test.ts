@@ -20,6 +20,7 @@ import {
   followedWorld,
   PIECES,
   said,
+  whilePaperIsHeld,
 } from '../helpers/followed-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
 import {
@@ -295,10 +296,9 @@ test(
             });
             const [here, there] = await Promise.all(late);
             assert.match(here!, /INVENTORY_TRACKING_NUMBER_REQUIRED/u);
-            // It took its moment before the start: it is asked to try again.
-            assert.match(there!, /INVENTORY_RECORDED_AT_REGRESSION/u);
-            assert.equal(await m.onHand(VAN, nail), 0);
-            assert.equal(await put(VAN, nail, 'N-1', '1'), 'posted');
+            // At the other place it waited for the item, and has its number.
+            assert.equal(there, 'posted');
+            assert.equal(await m.onHand(VAN, nail), 1);
             assert.equal(
               (await world.read('item', nail)).values[
                 `${ns}field.item_tracking`
@@ -306,6 +306,22 @@ test(
               `${ns}option.item_tracking_batch`,
               'the box tells what began',
             );
+            // One that took its moment before a start, and its item after it.
+            const bolt = await item();
+            const early = await drafted(world, VAN, bolt, yard, [['B-1', '1']]);
+            const waits: Promise<string>[] = [];
+            await whilePaperIsHeld(w.pool, early.id, async () => {
+              waits.push(said(early()));
+              await new Promise((resolve) => setTimeout(resolve, 1_500));
+              await follow.begin(VAN, BATCHES, bolt);
+            });
+            assert.match(
+              (await waits[0])!,
+              /INVENTORY_RECORDED_AT_REGRESSION/u,
+              'kept as one of after the start',
+            );
+            assert.equal(await m.onHand(VAN, bolt), 0);
+            assert.equal(await put(VAN, bolt, 'B-1', '1'), 'posted');
             assert.match(
               await said(
                 follow.beginHeld(HUT, BATCHES, rope, place, async () => {

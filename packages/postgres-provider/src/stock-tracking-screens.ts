@@ -47,6 +47,8 @@ export interface StockTrackingScreens {
       readonly values: Readonly<Record<string, unknown>>;
     },
   ): Promise<string | null>;
+  /** Whether a company of this person follows the item by a number, or did. */
+  numbered(view: RequestRuntimeView, itemId: string): Promise<boolean>;
 }
 
 export const ITEM_TRACKING_NOTES = Object.freeze({
@@ -85,6 +87,14 @@ export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
         refusal,
         words: STOCK_TRACKING_SETTING,
       };
+    },
+    async numbered(view, itemId) {
+      const storage = await storageOf(pool, view);
+      return (
+        await moduleRead(pool, view, (client) =>
+          followedByCompanies(client, storage, [itemId], true),
+        )
+      ).some(({ mode, firstDay }) => mode !== 'none' || firstDay !== null);
     },
     async itemNote(view, record) {
       // LOT-TRACE-1: said beside the status of the place, on its own page.

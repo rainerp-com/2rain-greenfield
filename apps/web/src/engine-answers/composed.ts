@@ -68,7 +68,7 @@ interface EngineReads {
     line: SemanticRecordDto,
     visibleLines: readonly SemanticRecordDto[],
   ) => Promise<ChargeSourceValues | null>;
-  readonly stockTracking: Pick<StockTrackingScreens, 'itemNote'>;
+  readonly stockTracking: Pick<StockTrackingScreens, 'itemNote' | 'numbered'>;
   /** LOT-SERIAL-2: every movement of one number; what is kept and on hold. */
   readonly stockNumbers: {
     readonly trace?: (

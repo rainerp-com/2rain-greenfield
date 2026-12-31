@@ -9,7 +9,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-const ROOT = join(import.meta.dirname, '../..');
+const ROOT = process.cwd();
 const NAMES_THE_BOX =
   /item_tracking|ITEM_TRACKING_MODE|itemTracking(?!Storage)/u;
 

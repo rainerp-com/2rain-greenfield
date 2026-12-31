@@ -364,7 +364,11 @@ async function notesOf(
   if (!note) return [];
   if (note === 'unread') return [notTold(source, note)];
   if (place) return [said(MARKED_PLACE_SOURCE, note)];
-  const followed = followedBy(record.values);
+  const followed =
+    wants(NUMBER_MOVES_SOURCE) &&
+    (await stockTracking!
+      .numbered(view, record.recordId)
+      .catch(() => 'unread' as const));
   const trace = stockNumbers?.trace;
   const answers = await Promise.all([
     wants(HOW_FOLLOWED_SOURCE) ? said(HOW_FOLLOWED_SOURCE, note) : null,
