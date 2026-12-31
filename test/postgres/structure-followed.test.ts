@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 90 s)
+// postgres-suite: postgres-869 (estimate 90 s)
 /**
  * REAL-FAULTS-1: a list never contains itself (BOM-3a), also where a line goes
  * to another list and takes what it names with it. Nothing else changes what a

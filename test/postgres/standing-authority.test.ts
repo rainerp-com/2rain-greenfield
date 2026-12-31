@@ -1026,6 +1026,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.staff_sole_owner($1,$2,$3,NULL)',
         [tenantId, environmentId, p],
       ],
+      // OWNER-WHEN-STUCK-1: the owner where everybody who can approve made changes.
+      'north_star_internal.staff_owner_decides': [
+        'north_star_internal.staff_owner_decides($1,$2,$3,$4,$4)',
+        [tenantId, environmentId, p, some],
+      ],
       'north_star_internal.staff_approver_choices': [
         'nullif(EXISTS (SELECT FROM north_star_internal.staff_approver_choices($1,$2) c WHERE c.id=$3),false)',
         [tenantId, environmentId, p],

@@ -36,8 +36,15 @@ interface ReleaseDecision {
   preparation: MintedUuid;
   upgrade: MintedUuid | null;
   /** SOLE-OWNER-APPROVAL-1: present only when the terms reader allowed it. */
-  ownApproval?: { reason: 'sole-owner'; approvers: number };
+  ownApproval?: { reason: string; approvers: number };
 }
+/** Why somebody may approve what they made: alone (0209, 0481), or as the owner
+ *  where everybody who can approve made a part of the new version (0503). A word
+ *  that is not here lets nothing through. */
+const OWN_APPROVALS: ReadonlySet<string | undefined> = new Set([
+  'sole-owner',
+  'owner-when-stuck',
+]);
 type ReviewedDecision =
   | { verifierAction: 'complete' }
   | {
@@ -204,7 +211,7 @@ export async function applyStaffDecision(
           approvalId: randomUUID() as MintedUuid,
           activationAttemptId: randomUUID() as MintedUuid,
           ...(target.upgrade ? { customizationUpgradeId: target.upgrade } : {}),
-          ...(target.ownApproval?.reason === 'sole-owner'
+          ...(OWN_APPROVALS.has(target.ownApproval?.reason)
             ? { ownApproval: true as const }
             : {}),
         });
