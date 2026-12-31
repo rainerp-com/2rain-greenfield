@@ -251,6 +251,7 @@ export * from './paper-facts-source.js';
 export * from './pressed-facts-source.js';
 export * from './booking-facts-source.js';
 export * from './booking-free-question.js';
+export * from './time-price-question.js';
 export * from './workflow-schedule.js';
 export * from './calendar-recurrence.js';
 export * from './workflow-condition.js';

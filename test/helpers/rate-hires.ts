@@ -73,7 +73,7 @@ const instant = (civil: string) => {
   return Date.parse(read.instant);
 };
 /** The wall clock of the zone, `ms` after a wall-clock time. */
-const after = (civil: string, ms: number) => {
+export const after = (civil: string, ms: number) => {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
       timeZone: ZONE,
@@ -116,6 +116,7 @@ async function openHires(
     payments,
     visits,
     more,
+    last,
     prepared,
     followed,
     installed,
@@ -132,6 +133,7 @@ async function openHires(
       ...(payments && { payments }),
       ...(visits && { visits }),
       ...(more && { more }),
+      ...(last && { last }),
       ...(prepared && { prepared }),
     });
   const { first, second } = drafts(types);

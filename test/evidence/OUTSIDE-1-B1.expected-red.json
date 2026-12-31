@@ -42,8 +42,8 @@
       "name": "outside-b1-which-answer",
       "claim": "Where the company gave two answers one sentence, nothing in the page tells which of them it was.",
       "file": "packages/postgres-provider/src/engine-questions.ts",
-      "original": "          words: sentenceOf(part, answersAt.get(at)),\n",
-      "replacement": "          words: sentenceOf(part, answersAt.get(at)),\n          as: answersAt.get(at),\n",
+      "original": "          if (!amount) return { asked, words: sentenceOf(part, given) };\n",
+      "replacement": "          if (!amount)\n            return { asked, words: sentenceOf(part, given), as: given } as never;\n",
       "test": {
         "files": ["test/postgres/try-it-count.test.ts"]
       },

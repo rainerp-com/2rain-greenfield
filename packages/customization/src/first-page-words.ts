@@ -114,6 +114,19 @@ export function firstPageSentences(from: unknown, to: unknown): string[] {
   return out;
 }
 
+/** What a question on a page answers, in what words, and what it lets be found. */
+function tryWords(
+  { question, title, says, most }: TryPart,
+  questions: ReturnType<typeof engineQuestions>,
+): string {
+  const asked = questions.get(question);
+  const amount = asked?.amount;
+  const what = `Try it${title ? ` (“${title}”)` : ''}: ${asked?.label ?? question}.`;
+  if (amount)
+    return `${what} It answers each line with an amount and its currency, ${amount.beside}, or “${says.unsure}” with the reason, and asked for more than ${String(most)} on one line always “${says.unsure}”. Nothing is saved or held`;
+  return `${what} It answers “${says.yes}”, “${says.no}” or “${says.unsure}”, never how many, and asked for more than ${String(most)} of one thing always “${says.unsure}”.${most > 1 ? ` Up to ${String(most)}, asking for 1, 2, 3 and so on finds how many there are.` : ''} Nothing is saved or held`;
+}
+
 /** PAGES-1: a page of the company's own, whole, and what it was before. */
 function ownPageSentences(from: unknown, to: unknown): string[] {
   const said = (def: unknown) => {
@@ -124,7 +137,7 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
     const role = (key: string) =>
       `“${labelOf(def, 'staffRoles', 'roleKey', key)}”`;
     const tried = (part: TryPart) =>
-      `Try it${part.title ? ` (“${part.title}”)` : ''}: ${(questions ??= engineQuestions(def)).get(part.question)?.label ?? part.question}. It answers “${part.says.yes}”, “${part.says.no}” or “${part.says.unsure}”, never how many, and asked for more than ${String(part.most)} of one thing always “${part.says.unsure}”.${part.most > 1 ? ` Up to ${String(part.most)}, asking for 1, 2, 3 and so on finds how many there are.` : ''} Nothing is saved or held`;
+      tryWords(part, (questions ??= engineQuestions(def)));
     const inOrder = (page: OwnPage) =>
       page.parts
         .map((part, at) => {

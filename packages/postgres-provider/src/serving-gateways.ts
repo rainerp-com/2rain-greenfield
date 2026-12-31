@@ -101,6 +101,7 @@ import { AgentTrail } from './agent-trail.js';
 import { takeActBackEngine } from './agent-trail-action.js';
 import './links-again-read.js';
 import './booking-free-read.js';
+import './time-price-question-read.js';
 import './outside-doors-read.js';
 import { engineQuestionsGateway } from './engine-questions.js';
 import './find-read.js';

@@ -312,6 +312,40 @@
           "expected": "app with told_by of tells"
         }
       ]
+    },
+    {
+      "name": "b298-customer-in-capitals",
+      "claim": "A customer whose number is typed in capitals is no choice from the list, so nobody is told a price for them. The mutant takes it: the customer is found, their own price is not, and the price for everyone stands under their name.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "      return UUID.test(value) || (scanned && scannedThing(value))",
+      "replacement": "      return UUID.test(value.toLowerCase()) || (scanned && scannedThing(value))",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "the price of a customer is told for that customer alone, and one who is not there is not told apart",
+          "expected": "a customer in capitals got the price of everyone"
+        }
+      ]
+    },
+    {
+      "name": "b298-too-many-says-why",
+      "claim": "Asked for more than the page lets, a price says so. The mutant gives no reason, so it reads like a price that cannot be told.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "tooMany.has(at)\n",
+      "replacement": "tooMany.has(-1)\n",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "how many, only where the rule counts them",
+          "expected": "above the highest number the page gives no reason"
+        }
+      ]
     }
   ]
 }

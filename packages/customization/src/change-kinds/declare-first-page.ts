@@ -283,7 +283,7 @@ export const firstPageKind = defineChangeKind({
   drafter: {
     input: FirstPagePatch,
     guidance:
-      'Use declareFirstPage for their own desk, cockpit or dashboard, or what a role meets first. It is a page or screen where people see and act. A new page: title, roles (listed keys of who sees it), parts, and opensFirstFor for the roles that should begin with it. To change it: page, and every part it should have, also those there now; title, roles, menu and texts that you leave out stay. parts are listed values in the order the owner wants: a number of records or a sum (card), a list with its filters and buttons (list), a report with its chart, a button that makes a record (create), a button to another page (page). A tile pressed filters the list of the same name on the page, so put both there; a record opens beside the list. "text 1" places the first of texts; write a text only when asked for one. asks is for "let us try whether something is free": choose the listed question, and most 1 unless they say more; asking saves and holds nothing. What is late, or waits, is a list of its own like any other (saveListView over a source): make it first, then show it here. With roleKey instead, and parts alone, it is the older first page of one role, which shows the first rows of a list; use it only to change a page listed so. With menu "side" the page is the panel at the right, beside every page, for its roles: state its parts, the chat with the AI among them; a list shows its first rows there. Without one a role has the panel as it comes. No parts takes a page off. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
+      'Use declareFirstPage for their own desk, cockpit or dashboard, or what a role meets first. It is a page or screen where people see and act. A new page: title, roles (listed keys of who sees it), parts, and opensFirstFor for the roles that should begin with it. To change it: page, and every part it should have, also those there now; title, roles, menu and texts that you leave out stay. parts are listed values in the order the owner wants: a number of records or a sum (card), a list with its filters and buttons (list), a report with its chart, a button that makes a record (create), a button to another page (page). A tile pressed filters the list of the same name on the page, so put both there; a record opens beside the list. "text 1" places the first of texts; write a text only when asked for one. asks is for "let us try whether something is free" or what a time would cost: choose the listed question, and most 1 unless they say more; asking saves and holds nothing. What is late, or waits, is a list of its own like any other (saveListView over a source): make it first, then show it here. With roleKey instead, and parts alone, it is the older first page of one role, which shows the first rows of a list; use it only to change a page listed so. With menu "side" the page is the panel at the right, beside every page, for its roles: state its parts, the chat with the AI among them; a list shows its first rows there. Without one a role has the panel as it comes. No parts takes a page off. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
     examples: [
       {
         kind: 'declareFirstPage',
@@ -373,14 +373,14 @@ export const firstPageKind = defineChangeKind({
           },
           {
             name: 'yes',
-            label: 'Said for yes',
+            label: 'Said for yes (a price needs none)',
             control: 'text',
             maxLength: MAX_ANSWER_WORDS,
             starts: 'Yes',
           },
           {
             name: 'no',
-            label: 'Said for no',
+            label: 'Said for no (a price needs none)',
             control: 'text',
             maxLength: MAX_ANSWER_WORDS,
             starts: 'No',
@@ -395,7 +395,7 @@ export const firstPageKind = defineChangeKind({
           {
             name: 'most',
             label:
-              'Highest number that may be asked of one thing. Up to it, asking for 1, 2, 3 and so on finds how many there are',
+              'Highest number that may be asked of one thing. Of what is free, asking for 1, 2, 3 and so on up to it finds how many there are; of a price it finds nothing',
             control: 'number',
             starts: '1',
           },

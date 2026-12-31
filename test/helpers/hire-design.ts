@@ -133,6 +133,8 @@ export interface DesignOptions {
   readonly payments?: boolean;
   /** BATCH-264: more changes, live with the rules above. */
   readonly more?: readonly DesignChange[];
+  /** OUTSIDE-1-B2: changes made last, once every rule is bound. */
+  readonly last?: readonly DesignChange[];
   /** REPEAT-BILL-1: the drafts of these record types are prepared when due. */
   readonly prepared?: readonly string[];
 }
@@ -146,6 +148,7 @@ export function composeHires(
     payments,
     visits,
     more = [],
+    last = [],
     prepared = [],
   }: DesignOptions = {},
 ) {
@@ -482,6 +485,8 @@ export function composeHires(
     } as CustomizationPatch);
   };
   for (const type of types) if (!type.later) bindAhead(type);
+  for (const change of last)
+    add(typeof change === 'function' ? change(authored) : change);
   for (const local of prepared)
     add({
       kind: 'declarePreparedBills',

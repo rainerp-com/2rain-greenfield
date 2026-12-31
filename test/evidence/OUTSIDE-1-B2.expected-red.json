@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-B2",
+  "entries": [
+    {
+      "name": "outside-b2-fixed-start",
+      "claim": "The answer counts from the start that was asked (silent harm: another number of days than the bill has).",
+      "file": "packages/postgres-provider/src/time-price-question-read.ts",
+      "original": "        start: from,\n",
+      "replacement": "        start: '2027-05-30T15:00:00.000Z',\n",
+      "test": {
+        "files": ["test/postgres/try-it-price-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price-lines.test.ts",
+          "name": "three days, asked and then billed",
+          "expected": "CAD 450.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b2-quantity-multiplied",
+      "claim": "A rule that does not count how many is told for one only (silent harm: 600.00 told where 200.00 is billed).",
+      "file": "packages/postgres-provider/src/time-price-question-read.ts",
+      "original": "    if (compareDecimal(howMany, '1') !== 0) throw new NoPrice('forOne');\n    return '1';\n",
+      "replacement": "    return howMany;\n",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "how many, only where the rule counts them",
+          "expected": "CAD 600.00"
+        },
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "on the page, by clicking",
+          "expected": "CAD 1,000.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b2-no-price-as-nothing",
+      "claim": "No price is a reason, never an amount of nothing.",
+      "file": "packages/postgres-provider/src/time-price-question-read.ts",
+      "original": "          return why && { why };\n",
+      "replacement": "          return why === 'noPrice'\n            ? { amount: '0.00', currency: rules[0]!.plan.currency }\n            : why && { why };\n",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "no price is published: a reason, never 0.00",
+          "expected": "CAD 0.00"
+        },
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "the time that was asked, from its own start",
+          "expected": "CAD 0.00"
+        },
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "a line without an amount: no total of the rest",
+          "expected": "CAD 0.00"
+        },
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "another company has its own prices, and none here",
+          "expected": "CAD 0.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b2-other-evidence",
+      "claim": "What nobody saved is priced by the very evidence a bill is made from (silent harm: a day of 23 or 25 hours, or a month, begins at another hour).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "        zone: fields.zone,\n        anchor,",
+      "replacement": "        zone: saved ? fields.zone : 'UTC',\n        anchor,",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "a day of 23 hours is one day",
+          "expected": "CAD 200.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b2-words-as-amount",
+      "claim": "Only an amount leaves as an amount: no name and no number of an engine beside it.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "    /^\\d{1,130}\\.\\d{2}$/u.test(amount) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "an engine says an amount and nothing beside it: its own words, a number alone and a wrong one never leave",
+          "expected": "4711"
+        }
+      ]
+    },
+    {
+      "name": "outside-b2-total-of-the-rest",
+      "claim": "There is no total where a line has no amount.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "  if (without)\n    return `There",
+      "replacement": "  if (without)\n    priced = priced.filter((one) => one !== null);\n  if (!priced.length)\n    return `There",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "a line without an amount: no total of the rest",
+          "expected": "Total: CAD 200.00"
+        },
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "on the page, by clicking",
+          "expected": "Total: CAD 200.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b2-hidden-customer",
+      "claim": "A customer this person may not read is answered as one that is not there, and nothing is asked for them.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "    const mayAsk = zone !== null && readable(once, valueOf);\n",
+      "replacement": "    const mayAsk = zone !== null;\n",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "the price of a customer is told for that customer alone, and one who is not there is not told apart",
+          "expected": "CAD 200.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b2-meter-unsaid",
+      "claim": "A price that also goes by a meter is not told: without readings a meter rates as no use.",
+      "file": "packages/postgres-provider/src/time-price-question-read.ts",
+      "original": "        plan.components.some(({ kind }) => kind === 'meter'),\n",
+      "replacement": "        false,\n",
+      "test": {
+        "files": ["test/unit/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/try-it-price.test.ts",
+          "name": "a rule that asks what a question cannot say is refused by its own reason",
+          "expected": "'meter'"
+        }
+      ]
+    }
+  ]
+}

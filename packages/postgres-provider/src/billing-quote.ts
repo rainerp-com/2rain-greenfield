@@ -36,6 +36,7 @@ import {
 } from '../../canonical-model/src/service-evidence.js';
 import {
   BillingRoleBindingsSchema,
+  type BillingRoles,
   readsBeyondRecord,
   runtimeBillingRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
@@ -404,7 +405,7 @@ export interface PlannedDates {
     { readonly start: string; readonly end: string } | 'asAgreed' | null;
   /** OUTSIDE-1: its whole history, by a caller that read it and saw that it
    * was never out; the same is not asked again. */
-  readonly neverOut?: Awaited<ReturnType<typeof readServiceUse>>;
+  readonly neverOut?: NeverOut;
   /** OUTSIDE-1: it is priced as the next charge will be, so what is billed
    * already keeps its prices only where Generate would keep them. Asked, where
    * anything is billed, which of it was for a hand-over taken back, and at what
@@ -433,11 +434,12 @@ export interface PlannedDates {
   /** What it costs by now, for a use that goes on. */
   readonly byNow?: boolean;
 }
-export async function billingPlannedPrice(
-  pool: Pool,
-  request: ReadModelRequest,
-  planned: PlannedDates,
-): Promise<{
+/** A history that holds no use, and the record it is the history of. */
+export interface NeverOut {
+  readonly snapshot: Awaited<ReturnType<typeof readServiceUse>>['snapshot'];
+  readonly owner: Pick<SemanticRecordDto, 'recordId' | 'entityId' | 'revision'>;
+}
+export interface PlannedPrice {
   readonly currency: string;
   readonly cents: string;
   /** The moment its prices were read at. */
@@ -458,12 +460,39 @@ export async function billingPlannedPrice(
   /** MONEY-ASKS-1: what each line that was let go counts as billed; null
    * where what its days cost now cannot be told. */
   readonly waived: ReadonlyMap<string, bigint | null>;
-}> {
+}
+export const billingPlannedPrice = (
+  pool: Pool,
+  request: ReadModelRequest,
+  planned: PlannedDates,
+): Promise<PlannedPrice> =>
+  answered(planned, (planned) =>
+    reviewService(pool, request, undefined, undefined, planned),
+  );
+/** OUTSIDE-1-B2: the same for a service nobody saved: whoever asks has read what
+ * it is about, and all that follows is what a bill goes through. Nothing was
+ * billed for it, nothing of it was out, and it was never cancelled. */
+export const billingUnsavedPrice = (
+  pool: Pool,
+  view: ReadModelRequest['view'],
+  read: Omit<ServiceRead, 'saved'>,
+  planned: Pick<PlannedDates, 'booked' | 'beforeWork' | 'asksLeast'> & {
+    /** For a rule that bills by use. */
+    readonly neverOut?: NeverOut;
+  },
+): Promise<PlannedPrice> =>
+  answered({ ...planned, record: {} }, (planned) =>
+    workedOut(pool, view, read, undefined, undefined, planned),
+  );
+
+async function answered(
+  planned: PlannedDates,
+  review: (
+    planned: PlannedDates & { readonly answer: PlannedAnswer },
+  ) => Promise<unknown>,
+): Promise<PlannedPrice> {
   const answer: PlannedAnswer = { issued: [], stored: [] };
-  await reviewService(pool, request, undefined, undefined, {
-    ...planned,
-    answer,
-  });
+  await review({ ...planned, answer });
   if (
     answer.cents === undefined ||
     answer.currency === undefined ||
@@ -501,9 +530,66 @@ interface PlannedAnswer {
   waived?: ReadonlyMap<string, bigint | null> | undefined;
 }
 
+/**
+ * OUTSIDE-1-B2: what a price is worked out from, once somebody has read it: the
+ * first half of a review. The second (`workedOut`) is the same for all of them.
+ */
+export interface ServiceRead {
+  readonly plan: BillingPlansItem;
+  readonly company: string;
+  readonly customerId: string;
+  readonly currency: string;
+  /** The agreed start and end, as instants. */
+  readonly start: string;
+  readonly end: string | null;
+  /** LOST-UNIT-1B: its end is that of a loss, so no minimum binds. */
+  readonly cutShort?: boolean;
+  /** Exactly as many as the rule counts. */
+  readonly quantity: string;
+  /** What it is a service of, as the evidence names it. */
+  readonly service: Pick<
+    SemanticRecordDto,
+    'recordId' | 'entityId' | 'revision' | 'values'
+  >;
+  readonly sourceRevision: string;
+  /** The record it was read from; absent: nobody saved it. */
+  readonly saved?: {
+    readonly base: SemanticRecordDto;
+    readonly row: SemanticRecordDto;
+    readonly read: Awaited<
+      ReturnType<typeof readEngineRoles<keyof BillingRoles>>
+    >;
+    readonly roles: BillingRoles;
+    readonly request: ReadModelRequest;
+  };
+}
+/** Refuses a rule this program is too old to read. */
+export function refuseNewerRule(
+  plan: BillingPlansItem,
+  surface: ReadModelRequest['view']['projections']['surface'],
+): void {
+  if (
+    (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+    (hasBillingMeterReadings(plan)
+      ? BILLING_METER_READINGS_READER
+      : hasBillingAdvanceTime(plan) || hasBillingAmountDiscount(plan)
+        ? BILLING_ADVANCE_TIME_READER
+        : hasBillingPricing(plan)
+          ? BILLING_PRICING_READER
+          : hasBillingTiming(plan)
+            ? BILLING_TIMING_READER
+            : hasBillingRules(plan)
+              ? BILLING_RULES_READER
+              : plan.bindings?.arrearsSource
+                ? BILLING_ARREARS_READER
+                : BILLING_INTERVAL_READER)
+  )
+    throw new Error('Unbound billing quote');
+}
+
 async function reviewService(
   pool: Pool,
-  { view, definition, result, arguments: args, gateway }: ReadModelRequest,
+  request: ReadModelRequest,
   prior?: BillingPriorCoverage,
   /** Generate only (fix round 2 R3): the start the record's issued charges
    * were worked out from, so a refusal names it. Never part of the evidence. */
@@ -514,6 +600,24 @@ async function reviewService(
   /** MONEY-ASKS-1: only what the lines that were let go count as billed. */
   waived?: WaivedAsk,
 ): Promise<BillingServiceReview> {
+  const reviewed = await workedOut(
+    pool,
+    request.view,
+    await readService(request, planned),
+    prior,
+    issuedFrom,
+    planned,
+    waived,
+  );
+  return reviewed ?? { kind: 'quote', result: request.result };
+}
+
+/** The first half for a saved record: what the rule reads of it. */
+async function readService(
+  request: ReadModelRequest,
+  planned: PlannedDates | undefined,
+): Promise<ServiceRead & Required<Pick<ServiceRead, 'saved'>>> {
+  const { view, definition, result, arguments: args, gateway } = request;
   {
     if (result.outcome !== 'exact' || !result.records.length)
       throw new Error('Unbound billing quote');
@@ -523,20 +627,6 @@ async function reviewService(
     );
     if (
       !p?.bindings ||
-      (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (hasBillingMeterReadings(p)
-          ? BILLING_METER_READINGS_READER
-          : hasBillingAdvanceTime(p) || hasBillingAmountDiscount(p)
-            ? BILLING_ADVANCE_TIME_READER
-            : hasBillingPricing(p)
-              ? BILLING_PRICING_READER
-              : hasBillingTiming(p)
-                ? BILLING_TIMING_READER
-                : hasBillingRules(p)
-                  ? BILLING_RULES_READER
-                  : p.bindings.arrearsSource
-                    ? BILLING_ARREARS_READER
-                    : BILLING_INTERVAL_READER) ||
       definition.queryType !== 'get' ||
       result.records.length !== 1 ||
       !args ||
@@ -544,6 +634,7 @@ async function reviewService(
       Array.isArray(args)
     )
       throw new Error('Unbound billing quote');
+    refuseNewerRule(p, surface);
     const b = p.bindings,
       base = result.records[0]!,
       scope = definition.legalEntityScope;
@@ -691,6 +782,61 @@ async function reviewService(
       throw new Error(
         'Billing source identity, currency or interval disagrees',
       );
+    return {
+      plan: p,
+      company,
+      customerId,
+      currency,
+      start: anchor,
+      end,
+      cutShort,
+      quantity,
+      service: row,
+      // A billed line's parent revision is part of what was read: a header
+      // edit moves the source revision even though the line did not change.
+      sourceRevision: read.parent
+        ? `${String(row.revision)}.${String(read.parent.record.revision)}`
+        : String(row.revision),
+      saved: { base, row, read, roles, request },
+    };
+  }
+}
+
+/** The second half: the prices of the rule, the evidence, and the calculation
+ * that bills it, whoever read what it is about. Null: only a planned price was
+ * asked, and it stands in `planned.answer`. */
+async function workedOut(
+  pool: Pool,
+  view: ReadModelRequest['view'],
+  {
+    plan: p,
+    company,
+    customerId,
+    currency,
+    start: anchor,
+    end,
+    cutShort,
+    quantity,
+    service,
+    sourceRevision: revision,
+    saved,
+  }: ServiceRead,
+  prior?: BillingPriorCoverage,
+  issuedFrom?: string,
+  planned?: PlannedDates & {
+    readonly answer: PlannedAnswer;
+  },
+  waived?: WaivedAsk,
+): Promise<BillingServiceReview | null> {
+  {
+    const b = p.bindings;
+    const fields = b?.agreedInterval;
+    const sourceQueryId = b?.evidenceQueryId;
+    if (!b || !fields || !sourceQueryId || (!saved && !planned))
+      throw new Error('Unbound billing quote');
+    // Of what nobody saved these would ask the database about a record.
+    if (!saved && (b.pricedBy || b.rhythm))
+      throw new Error('A rule that asks the record itself, and there is none');
     if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
     const declared = compileRatePlan(p).plan;
     // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
@@ -704,12 +850,12 @@ async function reviewService(
       view,
       declared,
       pricing,
-      { company, recordId: base.recordId, customerId },
+      { company, recordId: service.recordId, customerId },
     );
     const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`;
     // PRICE-KIND-1: such a plan's prices are the record's own, too.
     const asked: PricedRead = {
-      recordId: base.recordId,
+      recordId: service.recordId,
       customerId,
       start: anchor,
     };
@@ -755,12 +901,9 @@ async function reviewService(
     );
     // CANCELLED-CHARGES-1: read after the moment of the review, so a move that
     // comes between ends nothing that is billed here.
-    const calledOff = await calledOffOf(
-      pool,
-      view,
-      row,
-      snapshot.as_of.toISOString(),
-    );
+    const calledOff = saved
+      ? await calledOffOf(pool, view, service, snapshot.as_of.toISOString())
+      : [];
     // A rule that prices what a booking holds never falls to the list price
     // because nothing is booked: nothing is known to be out then.
     if (b.pricedBy?.item?.source.kind === 'booked' && !snapshot.item)
@@ -770,7 +913,7 @@ async function reviewService(
     if (!snapshot.tables.length) throw new Error('No published rate table');
     const supposed = comesTo.getStore()?.price;
     const tables =
-      supposed?.recordId === base.recordId && supposed.planId === p.id
+      supposed?.recordId === service.recordId && supposed.planId === p.id
         ? [
             ...snapshot.tables,
             { ...supposed.table, publishedAt: snapshot.as_of.toISOString() },
@@ -792,11 +935,6 @@ async function reviewService(
         ...(a.effectiveEnd ? { effectiveEnd: a.effectiveEnd } : {}),
       };
     });
-    // A billed line's parent revision is part of what was read: a header
-    // edit moves the source revision even though the line did not change.
-    const revision = read.parent
-      ? `${String(row.revision)}.${String(read.parent.record.revision)}`
-      : String(row.revision);
     // The calculation leaves them out when they are the quantity it charges.
     const evidenceAt = (
       prices: Pick<BillingPriorCoverage, 'termPins' | 'pricedAt'> | undefined,
@@ -813,12 +951,12 @@ async function reviewService(
         tenantId: view.tenantId,
         environmentId: view.environmentId,
         companyId: company,
-        serviceId: row.recordId,
-        sourceQueryId: source.queryId,
+        serviceId: service.recordId,
+        sourceQueryId,
         sourceRevision: revision,
         // The cursor stays the billed record's own revision: a service-use
         // fence compares it as before.
-        cursor: String(row.revision),
+        cursor: String(service.revision),
         release: view.release.contentHash,
         customerId,
         currency,
@@ -832,16 +970,20 @@ async function reviewService(
         basis: 'agreed',
         bands: [
           {
-            id: row.recordId,
+            id: service.recordId,
             quantity,
-            intervals: [{ id: row.recordId, revision, start: anchor, end }],
+            intervals: [{ id: service.recordId, revision, start: anchor, end }],
           },
         ],
         pauses: [],
         ...(calledOff.length && { calledOff: [...calledOff] }),
         ...(billedAhead.length && { billedAhead }),
         ...(b.meterReadings && {
-          meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
+          meterReadings: meterReadingsOf(
+            b.meterReadings,
+            service.values,
+            revision,
+          ),
         }),
         usage: [],
         tables,
@@ -865,12 +1007,14 @@ async function reviewService(
       });
     };
     if (planned) {
-      const stored = await billedCoverageOf(pool, view, [
-        company,
-        row.entityId,
-        row.recordId,
-        p.id,
-      ]);
+      const stored = saved
+        ? await billedCoverageOf(pool, view, [
+            company,
+            service.entityId,
+            service.recordId,
+            p.id,
+          ])
+        : NOTHING_BILLED;
       const next = stored.lines.length ? await planned.asCharged?.() : null;
       const { since, again } = next ?? planned;
       const billed = {
@@ -898,7 +1042,7 @@ async function reviewService(
           }
         : undefined;
       const { cents, parts, least } = await plannedPrice(
-        { view, gateway },
+        saved && { view, gateway: saved.request.gateway },
         plan,
         // What is billed keeps its prices.
         (prices, until) => ({
@@ -922,7 +1066,7 @@ async function reviewService(
             Math.max(Date.parse(until), snapshot.as_of.getTime()),
           ).toISOString(),
         }),
-        row,
+        service,
         billingEvidenceQuery(b.arrearsSource) ?? null,
         planned.byNow && planned.booked && planned.booked !== 'asAgreed'
           ? {
@@ -938,13 +1082,15 @@ async function reviewService(
               stored,
               since,
               {
-                recordId: row.recordId,
-                revision: row.revision,
+                recordId: service.recordId,
+                revision: service.revision,
                 cursor:
                   next?.cursor ??
                   planned.neverOut?.snapshot.cursor ??
-                  String(row.revision),
-                ...(read.parent && { parent: parentOf(read.parent) }),
+                  String(service.revision),
+                ...(saved?.read.parent && {
+                  parent: parentOf(saved.read.parent),
+                }),
               },
               evidenceAt(undefined),
             )
@@ -964,8 +1110,11 @@ async function reviewService(
       planned.answer.least = least;
       planned.answer.calledOff =
         calledOffSince({ calledOff: [...calledOff] }) !== null;
-      return { kind: 'quote' as const, result };
+      return null;
     }
+    if (!saved) throw new Error('Only a saved record is billed');
+    const { base, row, read, roles, request } = saved;
+    const { definition, result, gateway } = request;
     let evidence = evidenceAt(prior);
     const target = definition.readModel?.resultFields.explanation;
     if (!target) throw new Error('Missing quote explanation binding');
@@ -1127,7 +1276,7 @@ async function reviewService(
                   digest: quote.planDigest,
                 },
                 source: {
-                  queryId: source.queryId,
+                  queryId: sourceQueryId,
                   recordId: row.recordId,
                   revision: row.revision,
                   sourceRevision: evidence.sourceRevision,
@@ -1411,6 +1560,12 @@ async function readArrearsCycle(
   return reviewArrearsCharges(plan, evidence, undefined, side);
 }
 
+const NOTHING_BILLED: Awaited<ReturnType<typeof billedCoverageOf>> = {
+  termPins: [],
+  pinsCustomerId: null,
+  chargeSets: [],
+  lines: [],
+};
 /** What is billed for a record under one plan, and at which prices. */
 async function billedCoverageOf(
   pool: Pool,
@@ -1521,7 +1676,7 @@ function endOfLosses(
  * charges with it, whatever the rule bills of an early return. */
 async function endedByLoss(
   { view, gateway }: Parameters<typeof readServiceUse>[0],
-  row: SemanticRecordDto,
+  row: ServiceRead['service'],
   company: string,
   source: BillingEvidenceQuery,
   evidence: BillingQuoteEvidence,
@@ -1549,7 +1704,7 @@ export async function readServiceUse(
     gateway,
   }: Pick<Parameters<SemanticQueryReadModelExecutor>[0], 'view' | 'gateway'>,
   evidence: Pick<BillingQuoteEvidence, 'companyId' | 'asOf'>,
-  row: SemanticRecordDto,
+  row: ServiceRead['service'],
   source: BillingEvidenceQuery,
 ) {
   const found = registeredSemanticQueryFromPinnedView(view, source.queryId);
@@ -1647,16 +1802,16 @@ function putRight<
 
 /** The whole price of a service as it is planned (`PlannedDates`). */
 async function plannedPrice(
-  reads: Pick<
-    Parameters<SemanticQueryReadModelExecutor>[0],
-    'view' | 'gateway'
-  >,
+  /** Absent: nobody saved it, so nothing more can be read of it. */
+  reads:
+    | Pick<Parameters<SemanticQueryReadModelExecutor>[0], 'view' | 'gateway'>
+    | undefined,
   plan: BillingPlan,
   evidenceAt: (
     prices: ReturnType<typeof pricesOfBilled> | undefined,
     until: string,
   ) => BillingQuoteEvidence,
-  row: SemanticRecordDto,
+  row: ServiceRead['service'],
   source: BillingEvidenceQuery | null,
   {
     booked: stated,
@@ -1717,21 +1872,25 @@ async function plannedPrice(
   if (neverOut && calledOffSince(evidence) !== null) return nothing;
   let use: Parameters<typeof reviewArrearsCharges>[2];
   if (source && booked) {
-    const { snapshot, owner } =
+    const read =
       neverOut ??
-      (await readServiceUse(
+      (reads &&
+        (await readServiceUse(
+          reads,
+          { companyId: evidence.companyId, asOf: first.asOf },
+          row,
+          source,
+        )));
+    if (!read) throw new Error('Unbound billing quote');
+    const { snapshot, owner } = read;
+    if (reads)
+      source = await endedByLoss(
         reads,
-        { companyId: evidence.companyId, asOf: first.asOf },
         row,
+        evidence.companyId,
         source,
-      ));
-    source = await endedByLoss(
-      reads,
-      row,
-      evidence.companyId,
-      source,
-      evidence,
-    );
+        evidence,
+      );
     const [begun] = engagementsWithUse(snapshot, source.subjectId);
     const ends = (leg: {
       readonly start: string;

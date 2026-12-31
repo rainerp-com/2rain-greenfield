@@ -18,6 +18,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import type {
+  EngineAmountAnswer,
   EngineAnswer,
   EngineOnly,
   EngineSourceDeclaration,
@@ -246,11 +247,14 @@ export interface EngineTold {
 export interface EngineAsked {
   readonly once: Readonly<Record<string, string>>;
   readonly lines: readonly Readonly<Record<string, string>>[];
+  /** The company's, by which every minute was read. */
+  readonly zone: string;
 }
 export type EngineAnswered =
   /** Yes or no for each line, in their order; null: it cannot be said. Why not
-   * is told to nobody, so an engine keeps it to itself. */
-  | { readonly lines: readonly (EngineAnswer | null)[] }
+   * is told to nobody, so an engine keeps it to itself. A question of amounts
+   * is answered with amounts, or with the key of a reason. */
+  | { readonly lines: readonly (EngineAnswer | EngineAmountAnswer | null)[] }
   /** What was typed cannot be asked: at which box of those said once, and no
    * more. The sentence is that ask's own, `refused` in the catalogue. */
   | { readonly problem: { readonly ask: string } };
