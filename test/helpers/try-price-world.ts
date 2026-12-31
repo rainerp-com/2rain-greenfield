@@ -30,8 +30,8 @@ export type AskedLine = readonly [
   from: string,
   until: string,
   many?: string,
-  /** What its rule prices by. */
-  thing?: string,
+  /** What its rules price by, one for each box. */
+  ...things: string[],
 ];
 export const askerOf =
   ({ app }: Pick<Hires, 'app'>, who = manager) =>
@@ -55,11 +55,14 @@ export const askerOf =
         answers: {
           customer,
           ...Object.fromEntries(
-            lines.flatMap(([from, until, many, thing], at) => [
+            lines.flatMap(([from, until, many, ...things], at) => [
               [`lines.${String(at)}.from`, from],
               [`lines.${String(at)}.until`, until],
               ...(many ? [[`lines.${String(at)}.howMany`, many]] : []),
-              ...(thing ? [[`lines.${String(at)}.thing`, thing]] : []),
+              ...things.map((thing, k) => [
+                `lines.${String(at)}.thing${k ? String(k + 1) : ''}`,
+                thing,
+              ]),
             ]),
           ),
         },

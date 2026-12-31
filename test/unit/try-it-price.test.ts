@@ -20,6 +20,7 @@ import { pagesThatAsk, questionOf } from '../helpers/try-price-design.js';
 import {
   CAVILS,
   LOANS,
+  PAIRS,
   THING_OPTIONS,
   THING_TYPES,
 } from '../helpers/try-things-design.js';
@@ -100,6 +101,38 @@ test('what a rule prices by is a box of each line; one box for one link or booki
     ['thing', 'Kind of work', 'custom_work', true],
     ...times,
   ]);
+
+  const about = (type: { readonly local: string }) =>
+    engineQuestions(authored).get(questionOf(type))!.about;
+  assert.match(about(CAVILS), /priced by the group it is in/u);
+  assert.doesNotMatch(about(VISITS), /priced by the group it is in/u);
+  // Two of one type: each by its own name, and where they have none, by the
+  // rule it is for; never two boxes that read the same.
+  assert.deepEqual(
+    boxes(PAIRS).map(([, label]) => label),
+    ['Front', 'Rear', 'From', 'Until', 'How many'],
+  );
+  const bare = engineQuestions({ ...authored, surfaces: [] });
+  assert.deepEqual(
+    bare
+      .get(questionOf(PAIRS))!
+      .given.each.asks.slice(0, 2)
+      .map(({ label }) => label),
+    ['Crates, for “Rule of fronts”', 'Crates, for “Rule of rears”'],
+  );
+  // Something booked is called by its place on the record, not by its type.
+  const hold = (
+    authored.operations as { label: string; operationId: string }[]
+  ).map((one) =>
+    one.operationId.endsWith('custom_cavils_cavs_hold')
+      ? { ...one, label: 'Hold Front one' }
+      : one,
+  );
+  assert.equal(
+    engineQuestions({ ...authored, operations: hold }).get(questionOf(CAVILS))!
+      .given.each.asks[0]!.label,
+    'Front one',
+  );
 
   const named = { entityId: 'x', queryId: 'q', nameFieldId: 'n' };
   const booked = {

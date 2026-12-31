@@ -1,4 +1,4 @@
-// postgres-suite: postgres-881 (estimate 130 s)
+// postgres-suite: postgres-881 (estimate 160 s)
 /**
  * OUTSIDE-1-B3, the money: “Try it” beside the bills of the same thing where a set
  * leaves a price out and the list fills it, where a thing is linked and changes
@@ -9,11 +9,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { publishedEarlier } from '../helpers/hire-invoices.js';
-import { moveKind, named, publish } from '../helpers/price-kind.js';
-import { DAY, HOUR, VISITS, withHires } from '../helpers/rate-hires.js';
+import { confirm, moveKind, named, publish } from '../helpers/price-kind.js';
+import {
+  controls,
+  DAY,
+  HOUR,
+  VISITS,
+  withHires,
+} from '../helpers/rate-hires.js';
 import {
   amountText,
   billOf,
+  lineFor,
   linesOf,
   saidOf,
 } from '../helpers/try-price-world.js';
@@ -21,6 +28,8 @@ import {
   CRATE_OF,
   DORSALS,
   LOANS,
+  PAIR_RULES,
+  PAIRS,
   THING_OPTIONS,
   THING_TYPES,
   WORK_OF,
@@ -132,6 +141,72 @@ test(
               }),
               25500,
             );
+          },
+        );
+        await t.test(
+          'two things of one type on one record: each by its own rule, as the draft of its bill',
+          async () => {
+            const kind = await named(w, 'cratesorts', 'Any');
+            const [front, rear] = [
+              await thing('crates', 'Front crate', kind),
+              await thing('crates', 'Rear crate', kind),
+            ];
+            const relations = Object.keys(PAIR_RULES);
+            const pair = (from: string, ones: readonly string[]) =>
+              w.hire(
+                PAIRS,
+                from,
+                3,
+                undefined,
+                Object.fromEntries(relations.map((by, k) => [by, ones[k]!])),
+              );
+            // Each crate has a price under each rule, and all four differ.
+            for (const [ones, amounts] of [
+              [
+                [front, rear],
+                ['10', '200'],
+              ],
+              [
+                [rear, front],
+                ['30', '4000'],
+              ],
+            ] as const) {
+              const on = await pair('2026-05-04T09:00', ones);
+              for (const [k, plan] of Object.values(PAIR_RULES).entries()) {
+                const shown = await on.post({
+                  ...controls(
+                    await on.get(true),
+                    'name="priceAmount0"',
+                    `name="pricePlan" value="${plan}"`,
+                    'name="priceKind" value="item"',
+                  ),
+                  priceAmount0: amounts[k]!,
+                  priceFrom: '2026-01-01',
+                });
+                await confirm(on, shown);
+              }
+            }
+            await publishedEarlier(w, '2026-01-01');
+            for (const [ones, cents] of [
+              [[front, rear], 23000], // 3 x 10, and 200 once
+              [[rear, front], 409000], // 3 x 30, and 4,000 once
+            ] as const) {
+              const [from, until] = lineFor(FROM, 3 * DAY);
+              const part = await ask(PAIRS, [[from, until, '', ...ones]]);
+              const said = linesOf(part)[0]!.split(' | ')[0];
+              const on = await pair(FROM, ones);
+              await on.elapsed(4 * DAY);
+              await on.generate();
+              const drafted = (await on.lines()).map((one) =>
+                Number(one.cents),
+              );
+              assert.equal(drafted.length, 2);
+              assert.equal(
+                drafted.reduce((sum, one) => sum + one, 0),
+                cents,
+              );
+              assert.equal(said, amountText(cents));
+            }
           },
         );
       },

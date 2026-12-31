@@ -11,13 +11,19 @@ export interface PricedAsk {
   /** The box of a line it is typed in. */
   readonly id: string;
   readonly entityId: string;
-  /** The link of the billed record that would hold it; else it is booked. */
+  /** The link of the billed record that would hold it. */
   readonly relationId?: string;
+  /** Else the place on it that is booked. */
+  readonly slotId?: string;
 }
 
 function thingOf({ item, group }: BillingPricedBy) {
   if (item?.source.kind === 'booked')
-    return { key: `booked ${item.source.slotId}`, entityId: item.entityId };
+    return {
+      key: `booked ${item.source.slotId}`,
+      entityId: item.entityId,
+      slotId: item.source.slotId,
+    };
   const link = item
     ? {
         relationId: (item.source as { relationId: string }).relationId,

@@ -22,6 +22,10 @@ Branch `packet/OUTSIDE-1-B3` from `packet/OUTSIDE-1-B2` at `3e4796b1f8` (accepte
 3. Above the highest number an amount says "More than may be asked for here."; the label says which half finds how many there are.
 4. An unexpected failure is logged by its kind and code, without its message.
 
+## From its own read (ACCEPT at `5379fa3569`), both shoulds cured
+1. A box is called as the record calls that link or booked place; two that would still read alike each say which rule they are for. Tested with two things of one type on one record, each with its own rule, beside the draft of the bill.
+2. The sentence about the group stands only where a rule has an item and a group.
+
 ## Decisions, one line each
 - What a rule prices by must be said, also where the link may stay empty on a record.
 - A group moved later, a price published later and a list given later may change the bill; the question says so.
@@ -39,11 +43,11 @@ On a type whose price rule goes by the booked one and its kind: Customize, "A pa
 25 lines with four different things, the most there can be: 186 to 282 ms (without things 75 ms).
 
 ## What ran on this tree
-- **PostgreSQL, at most three at once, green:** the three new files (`try-it-price-things`, `-bills`, `-linked`: 8 random bills, 3 worked out by hand, one week by week), `try-it-price`, `try-it`, `-count`, `-clicks`, `charge-so-far`, `price-of-time`, `price-of-new-dates`, `price-kind`, `price-kind-work`, `application-grants`, `engine-grants-explicit`, `migrations`.
-- **Unit and architecture:** `try-it-price`, `try-it`; both type projects, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`. In `test/architecture` four "matrix ..." cases want a real Docker and are red in this sandbox for that alone.
+- **PostgreSQL, at most three at once, green:** the three new files (`try-it-price-things`, `-bills`, `-linked`: 8 random bills, 5 worked out by hand, one week by week), `try-it-price`, `try-it`, `-count`, `-clicks`, `charge-so-far`, `price-of-time`, `price-of-new-dates`, `price-kind`, `price-kind-work`, `application-grants`, `engine-grants-explicit`, `migrations`.
+- **Unit and architecture:** `try-it-price`, `try-it`; both type projects, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`. `test/architecture` whole: green but for the six cases B2 names, which this sandbox cannot run (four "matrix ...", two about a lease).
 - Not run: the full run is GitHub's.
 
 ## Limits, and for whoever opens or joins it
-- **Seen, not mine, on the board (`open-two-priced-rules-cannot-issue`):** a record with two rules that both price by something cannot issue a bill with a line of each. The answer is right; the bill is refused.
+- A record with two rules that both price by something cannot issue its bill until TWO-PRICED-RULES-1 (accepted) is in; so that test goes by the draft of the bill.
 - B1's conditions for C7 hold for the thing as for the customer: outside it must come from the shown view.
-- **For the joiner:** migration 0421 takes the next free number; it stands on `billing_selector_fits`, `billing_link_at` (0290) and the checks of 0336. `billing-quote.ts`: `PricedRead` has `unsaved`, `workedOut` has `thing`; `beforeWork` may be waited for. Shards 879 to 881 are provisional.
+- **For the joiner:** migration 0421 takes the next free number; it stands on `billing_selector_fits`, `billing_link_at` (0290) and the checks of 0336. `billing-quote.ts`: `PricedRead` has `unsaved`, `workedOut` has `thing`; `beforeWork` may be waited for. Shards 879 to 881 are provisional. A test that asks on a test clock adds `billing_quote_terms_of` to the lists in `rate-hires.ts` and `proof-world.ts`.
