@@ -544,6 +544,56 @@ const visit = (permit: boolean) => {
   ]);
 };
 
+/** Joiner: a part that is set stays as it is once its order is agreed (`kept`),
+ * and Fit writes a note on it then. Made after world 700146 of the machine. */
+const fitting = (kept: boolean) =>
+  designOf([
+    type('Order'),
+    stages('order', ['New', 'Agreed', 'Agree']),
+    type('Part', [f('text', 'Note')]),
+    link('part', 'Order', 'order', true),
+    stages('part', ['Planned', 'Set', 'Set it']),
+    ...(kept
+      ? [
+          {
+            kind: 'declareKeptWhile',
+            entity: entity('part'),
+            link: relation('part_order'),
+            linkedStates: [state('order', 'agreed')],
+            states: [state('part', 'set')],
+            actions: [],
+          },
+        ]
+      : []),
+    type('Fitting'),
+    link('fitting', 'Part', 'part', true),
+    link('fitting', 'Order', 'order', true),
+    stages('fitting', ['Asked', 'Fitted', 'Fit']),
+    waits('fitting', 'Fit', {
+      kind: 'linksAgree',
+      link: relation('fitting_part'),
+      theirs: relation('part_order'),
+      own: relation('fitting_order'),
+      saves: true,
+    }),
+    waits('fitting', 'Fit', {
+      kind: 'linkedIn',
+      link: relation('fitting_order'),
+      states: ['Agreed'],
+    }),
+    waits('fitting', 'Fit', {
+      kind: 'linkedIn',
+      link: relation('fitting_part'),
+      states: ['Set'],
+    }),
+    step('fitting', 'Fit', 'fitting_part', 'part_update', {
+      setField: {
+        fieldId: field('part_note'),
+        value: { kind: 'fixed', value: 'Fitted' },
+      },
+    }),
+  ]);
+
 const FALSE_CLEAN =
   'wrong: nothing found, though refused; right: nothing found';
 export const DESIGNS: readonly Design[] = [
@@ -835,5 +885,22 @@ export const DESIGNS: readonly Design[] = [
     wrong: () => [visit(true)],
     right: () => [visit(false)],
     press: () => [],
+  },
+  {
+    key: 'V05 Fit writes on a part that is kept as it is',
+    meets:
+      'a set part of an agreed order takes no note; nothing is ever fitted',
+    expect: FALSE_CLEAN,
+    types: ['order', 'part', 'fitting'],
+    wrong: () => [fitting(true)],
+    right: () => [fitting(false)],
+    press: () => [
+      { make: 'order' },
+      { make: 'part', links: { order: 'order' } },
+      { make: 'fitting', links: { part: 'part', order: 'order' } },
+      { press: 'set_it', on: 'part' },
+      { press: 'agree', on: 'order' },
+      { press: 'fit', on: 'fitting' },
+    ],
   },
 ];
