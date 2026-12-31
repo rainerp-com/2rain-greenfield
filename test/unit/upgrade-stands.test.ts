@@ -150,20 +150,17 @@ test('every state a newer version can stand in, and its sentence', () => {
 });
 
 test('storage that waits with it is said only where it does', () => {
-  for (const [approved, says] of [
-    [
-      false,
-      /once somebody has decided on the new version, or after 23 hours\./u,
-    ],
-    [true, /once the new version is live, or after 23 hours\./u],
-  ] as const) {
-    const at = (storage: boolean) =>
-      upgradeNotice(
-        upgradeStandsOf({ waiting: { ...waiting, approved, storage } }),
-      );
-    assert.match(at(true), says);
-    assert.doesNotMatch(at(false), /adds a field/u);
-  }
+  const at = (approved: boolean, storage: boolean) =>
+    upgradeNotice(
+      upgradeStandsOf({ waiting: { ...waiting, approved, storage } }),
+    );
+  assert.match(
+    at(true, true),
+    /once the new version is live, or after 23 hours\./u,
+  );
+  assert.doesNotMatch(at(true, false), /adds a field/u);
+  // Nobody approved it: a change of the company goes first.
+  assert.doesNotMatch(at(false, true), /adds a field/u);
 });
 
 test('the signed-in page shows it, and nothing where there is none', async () => {

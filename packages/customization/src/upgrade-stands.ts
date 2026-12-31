@@ -9,9 +9,10 @@ export type UpgradeStands =
   | { readonly state: 'preparing' }
   /** Prepared; the worker has not put it up for a decision yet. */
   | { readonly state: 'prepared' }
-  /** A person decides. `storage`: no other change that adds storage can be
-   * prepared until then. */
-  | { readonly state: 'waits' | 'approved'; readonly storage?: true }
+  /** A person decides. A change of the company goes before it. */
+  | { readonly state: 'waits' }
+  /** `storage`: no change that adds storage can be prepared until it is live. */
+  | { readonly state: 'approved'; readonly storage?: true }
   /** Prepared, and it could not be put up for a decision. */
   | { readonly state: 'notPutUp' }
   /** It waits until what is handed over has come back. */
@@ -81,11 +82,14 @@ export function upgradeStandsOf({
       : { state: 'stopped' };
   }
   if (!waiting) return { state: 'preparing' };
-  const storage = waiting.storage && { storage: true as const };
-  if (waiting.approved) return { state: 'approved', ...storage };
+  if (waiting.approved)
+    return {
+      state: 'approved',
+      ...(waiting.storage && { storage: true as const }),
+    };
   if (told)
     return {
       state: told.code === UNITS_OUT ? 'unitsOut' : 'notPutUp',
     };
-  return waiting.putUp ? { state: 'waits', ...storage } : { state: 'prepared' };
+  return { state: waiting.putUp ? 'waits' : 'prepared' };
 }

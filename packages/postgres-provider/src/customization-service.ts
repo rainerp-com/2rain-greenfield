@@ -773,7 +773,7 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
     'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again. If it is refused under another label too, a new label does not help: ask whoever runs the staff worker, whose log says what has to be cleared',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
-    'it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions, or after 23 hours',
+    'it adds a field or a record type, and something else that does so is under way: another change that waits for a decision, or a new version of the application that is approved. Only one can be prepared at a time; send it again once that one is decided or live, or after 23 hours',
   ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
   POSTING_CONFLICT: 'its postings no longer match the application',
   OWNER_SEAT_REQUIRED:
@@ -6013,6 +6013,44 @@ export class PostgresCustomizationService {
       await this.#retireGeneration(stale.generation_id);
   }
 
+  /**
+   * UPGRADE-REPAIR-1 (SLICE 1b): prepared storage holds the only place there is.
+   * An upgrade of ours that nobody approved gives it back, by letting the time of
+   * its storage run out now, as it would by itself after 23 hours: it can still
+   * be approved, and goes live with that storage. The lock is the one every
+   * approval of this company is recorded under, so one that is being recorded is
+   * seen, and keeps its place.
+   */
+  async #upgradeStepsAside(
+    admin: pg.PoolClient,
+    context: TrustedRequestContext,
+    live: MintedUuid,
+  ): Promise<boolean> {
+    await admin.query('BEGIN');
+    try {
+      await admin.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended('northstar.release-approval-authority:'||$1::text,0))`,
+        [context.tenantId],
+      );
+      const { rowCount } = await admin.query(
+        `UPDATE north_star_internal.module_storage_generations g SET expires_at=clock_timestamp()
+           FROM platform.release_activation_preparations p
+          WHERE (g.tenant_id,g.environment_id,g.source_release_id,g.state)=($1,$2,$3,'PREPARED')
+            AND g.expires_at>clock_timestamp()
+            AND (p.tenant_id,p.environment_id,p.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id)
+            AND north_star_internal.staff_upgrade_plan_preparation(p)
+            AND NOT EXISTS (SELECT FROM platform.release_approvals a
+              WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id))`,
+        [context.tenantId, context.environmentId, live],
+      );
+      await admin.query('COMMIT');
+      return (rowCount ?? 0) > 0;
+    } catch (error) {
+      await admin.query('ROLLBACK');
+      throw error;
+    }
+  }
+
   async #prepareRequest(
     request: {
       readonly request_id: string;
@@ -6213,10 +6251,21 @@ export class PostgresCustomizationService {
       // ANOTHER_REVIEW_PENDING (review r2 R2: the TypeScript duplicate that
       // asked it here first is gone; this is the only place it is asked
       // before staging, and it is asked where that check stood).
-      const [asked] = await call<{ refusal: string | null }>(
-        'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',
-        [request.request_id, request.claim_token, !withoutStorage],
-      );
+      const ask = async () =>
+        (
+          await call<{ refusal: string | null }>(
+            'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',
+            [request.request_id, request.claim_token, !withoutStorage],
+          )
+        )[0];
+      let asked = await ask();
+      // UPGRADE-REPAIR-1: the company's own change goes before a new version of
+      // ours that nobody has approved.
+      if (
+        asked?.refusal === 'ANOTHER_REVIEW_PENDING' &&
+        (await this.#upgradeStepsAside(admin, context, active.releaseId))
+      )
+        asked = await ask();
       if (asked?.refusal === 'UNCLAIMED' || asked?.refusal === 'EXPIRED')
         return asked.refusal;
       if (asked?.refusal) {

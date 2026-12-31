@@ -8,8 +8,6 @@ import type { UpgradeStands } from '../../../packages/customization/src/upgrade-
 const KEEPS =
   'Your current version keeps working, and you can go on changing it.';
 const WHY = 'Whoever runs your application can see why.';
-const STORAGE =
-  'A change that adds a field or a record type can be sent for review once somebody has decided on the new version, or after 23 hours.';
 
 const SAYS: {
   readonly [State in UpgradeStands['state']]: (
@@ -20,8 +18,8 @@ const SAYS: {
     `A new version of the application is being prepared. ${KEEPS}`,
   prepared: () =>
     `A new version of the application is ready and will be put up for a decision. ${KEEPS}`,
-  waits: ({ storage }) =>
-    `A new version of the application is ready. ${KEEPS} Whoever may approve it finds it under Decisions.${storage ? ` ${STORAGE}` : ''}`,
+  waits: () =>
+    `A new version of the application is ready. ${KEEPS} Whoever may approve it finds it under Decisions.`,
   approved: ({ storage }) =>
     `A new version of the application is approved and not live yet. ${KEEPS}${storage ? ' A change that adds a field or a record type can be sent for review once the new version is live, or after 23 hours.' : ''}`,
   notPutUp: () =>
