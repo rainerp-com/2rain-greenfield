@@ -277,3 +277,49 @@ export const jigSteps = ({
     : []),
 ];
 export const JIG_STEPS = jigSteps();
+
+/** COUNT-BUTTON-1: the same job gets lines afterwards, and each line books a
+ * jig by its name or by kind, like the job itself. */
+export const JOB_LINE = `${JOB}_lines`;
+export const LINED_JOB_STEPS: readonly Step[] = [
+  ...JIG_STEPS,
+  {
+    name: 'A job gets lines',
+    draft: () => ({
+      kind: 'addLineTable',
+      entity: entity(JOB),
+      label: 'Parts',
+      fields: [{ label: 'What', type: 'text', required: true }],
+    }),
+  },
+  {
+    name: 'A line books one jig',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: entity(JOB_LINE),
+            resourceEntityId: entity(JIG),
+            role: 'jig',
+            roleLabel: 'Jig',
+            fulfilment: 'tracked',
+            maxBackdateDays: 1,
+          },
+        },
+      ),
+  },
+  {
+    name: 'A line asks for a jig by kind',
+    draft: (authored) =>
+      draftSlotKind(slotKindTargets(authored), {
+        action: 'askByKind',
+        slotId: `${N}slot.${JOB_LINE}_jig`,
+        kind: entity(JIG_KIND),
+        short: 'stop',
+      }),
+  },
+];

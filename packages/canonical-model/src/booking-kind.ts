@@ -34,6 +34,24 @@ export function kindsNameTheirMembers(
   );
 }
 
+/**
+ * COUNT-BUTTON-1: whether the records of this type are lines of another
+ * record. Only a line may ask for more than one of a kind, because the others
+ * are picked onto its sister lines. Asked by the refusal, of the stored links,
+ * and by the page that offers the button, of the design's.
+ */
+export const isLineType = (
+  relations: readonly unknown[],
+  entity: unknown,
+): boolean =>
+  relations.some(
+    (r) =>
+      record(r) &&
+      r.ownership === 'parentScopedChild' &&
+      (record(r.sourceEntity) ? r.sourceEntity.targetId : r.sourceEntityId) ===
+        entity,
+  );
+
 /** KIND-COUNT-1: whether a booking by kind belongs to a role that books by
  * name, whose rules it takes over; its slot has the pick. */
 export const followsRole = (
