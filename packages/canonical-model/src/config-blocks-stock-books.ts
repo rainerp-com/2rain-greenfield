@@ -6,7 +6,7 @@
  * `packages/postgres-provider/src/inventory-posting-service.ts`, `N`
  * `stock_check_document` (0301) with `document-stock-cost-inputs.ts`.
  *
- * What is stated was pressed on PostgreSQL (`config-books.proof.ts`), in a
+ * What is stated was pressed on PostgreSQL (`config-stock-books.proof.ts`), in a
  * company whose books are kept in one currency. Closed books refuse no arrival:
  * its entry waits, and so do the goods for whoever takes them.
  */
@@ -175,6 +175,7 @@ export function inBooks(
   const posting = op.documentPosting as Json | undefined;
   if (!stated || !posting || !act?.inside) return stated;
   const { contract } = act.inside;
+  const books = choiceOf(design, op);
   return {
     ...stated,
     act: {
@@ -190,7 +191,15 @@ export function inBooks(
       ],
       inside: {
         ...act.inside,
-        contract: { ...contract, ...choiceOf(design, op) },
+        // What else its engine asks of the company stays asked.
+        contract: {
+          ...contract,
+          ...books,
+          choices: [
+            ...books.choices,
+            ...contract.choices.filter(({ id }) => id !== STOCK_CHOICE.id),
+          ],
+        },
       },
     },
   };

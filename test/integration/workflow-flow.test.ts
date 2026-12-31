@@ -569,6 +569,92 @@ test('an act that cannot be a prepared press is refused when it is drafted, and 
     ),
     /needs an approval/u,
   );
+  // STANDING-YES-1A: what it asks of a person needs a box where they say yes.
+  const writeDown = (asked: unknown) => [
+    asked,
+    {
+      kind: 'extendLifecycle',
+      entity: entity('zibbet'),
+      states: [],
+      transitions: [
+        {
+          label: 'Write down',
+          from: 'Ready',
+          to: 'In service',
+          asks: [field('zibbet_seat')],
+        },
+      ],
+    },
+    save(operation('zibbet_action_write_down')),
+  ];
+  const typed = (asked: object) => ({
+    kind: 'addField',
+    entity: entity('zibbet'),
+    field: { label: 'Seat', ...asked },
+  });
+  assert.equal(refusal(writeDown(typed({ type: 'text' }))), null);
+  // An amount of a type of the company's own is a number with a currency.
+  assert.equal(
+    refusal(
+      writeDown(
+        typed({ type: 'money', currency: { kind: 'fixed', code: 'USD' } }),
+      ),
+    ),
+    null,
+  );
+  assert.match(
+    String(
+      refusal(
+        writeDown({
+          kind: 'addAddressField',
+          schemaVersion: 'v6',
+          entity: entity('zibbet'),
+          fieldId: field('zibbet_seat'),
+          label: 'Seat',
+          required: false,
+        }),
+      ),
+    ),
+    /asks for something that cannot be filled in where a person says yes/u,
+  );
+});
+
+test('a body never says what an act asks of whoever says yes', async () => {
+  const asking = flowRelease([
+    {
+      kind: 'extendLifecycle',
+      entity: entity('quillon'),
+      states: [{ label: 'Scrapped' }],
+      transitions: [
+        {
+          label: 'Scrap',
+          from: 'Cut',
+          to: 'Scrapped',
+          asks: [field('quillon_promised')],
+        },
+      ],
+    },
+  ]);
+  const act = operation('quillon_action_scrap');
+  const made = generateWorkflowSdk(
+    await flowView(asking.compiled),
+    { operations: [], queries: [], proposes: [act] },
+    undefined,
+    undefined,
+    trigger as never,
+  );
+  assert.doesNotMatch(made.declarations, /arguments/u);
+  const call = (input: object) =>
+    made.admitCall({ kind: 'propose', act, input, says: 'It broke.' });
+  assert.doesNotThrow(() => call({ recordId: zibbet }));
+  assert.throws(
+    () =>
+      call({
+        recordId: zibbet,
+        arguments: { [field('quillon_promised')]: '2026-12-30' },
+      }),
+    /unexpected "arguments"/u,
+  );
 });
 
 test('the approver reads each act by its button and its record type', () => {

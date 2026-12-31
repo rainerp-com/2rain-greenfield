@@ -1,4 +1,4 @@
-// postgres-suite: postgres-720 (estimate 150 s)
+// postgres-suite: postgres-720 (estimate 161 s)
 /**
  * MADE-COST-1, parts 1 and 2: hours, overhead and other costs go into what is
  * made. By hand, two carts of 653.00 of parts and outside work:

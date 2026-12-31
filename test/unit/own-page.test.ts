@@ -291,6 +291,16 @@ test('one list of parts says for whom each is, and keeps its spelling', () => {
       { kind: 'records', viewId: 'a.b:outside_view.c', as: 'cards' },
       'cards a.b:outside_view.c',
     ],
+    // OUTSIDE-1-C6: likewise, and only before everyone.
+    [{ kind: 'form', formId: 'a.b:outside_form.c' }, 'form a.b:outside_form.c'],
+    [
+      { kind: 'dates', formId: 'a.b:outside_form.c' },
+      'dates a.b:outside_form.c',
+    ],
+    [
+      { kind: 'basket', formId: 'a.b:outside_form.c' },
+      'basket a.b:outside_form.c',
+    ],
     [{ kind: 'late' }, 'late'],
     [
       {
@@ -316,16 +326,26 @@ test('one list of parts says for whom each is, and keeps its spelling', () => {
       readers.includes('staff') && part.kind !== 'late',
     );
     assert.equal(outside.safeParse(part).success, readers.includes('everyone'));
-    assert.equal(readers.includes('everyone'), readers.includes('customer'));
+    assert.equal(
+      readers.includes('customer'),
+      readers.includes('everyone') && !('formId' in part),
+    );
     if (key !== null) assert.equal(pagePartKey(part as never), key);
   }
 });
 
-test('outside-kinds-by-name: the three kinds of the outside door, by hand', () => {
+test('outside-kinds-by-name: the kinds of the outside door, by hand', () => {
   const outside = outsidePartSchema(CanonicalIdSchema);
   // Written out here and not read from the table: one wrong yes opens nothing.
   const kinds = outside.options.map((one) => one.shape.kind.value);
-  assert.deepEqual([...kinds].sort(), ['page', 'records', 'words']);
+  assert.deepEqual([...kinds].sort(), [
+    'basket',
+    'dates',
+    'form',
+    'page',
+    'records',
+    'words',
+  ]);
   // The door signs a digest of the stored part: these are the bytes of each,
   // with nothing filled in and nothing trimmed but the ends of the words.
   for (const [given, stored] of [
@@ -340,6 +360,18 @@ test('outside-kinds-by-name: the three kinds of the outside door, by hand', () =
     [
       { kind: 'records', viewId: 'a.b:outside_view.custom_c', as: 'table' },
       '{"kind":"records","viewId":"a.b:outside_view.custom_c","as":"table"}',
+    ],
+    [
+      { kind: 'form', formId: 'a.b:outside_form.custom_c' },
+      '{"kind":"form","formId":"a.b:outside_form.custom_c"}',
+    ],
+    [
+      { kind: 'dates', formId: 'a.b:outside_form.custom_c' },
+      '{"kind":"dates","formId":"a.b:outside_form.custom_c"}',
+    ],
+    [
+      { kind: 'basket', formId: 'a.b:outside_form.custom_c' },
+      '{"kind":"basket","formId":"a.b:outside_form.custom_c"}',
     ],
   ] as const)
     assert.equal(JSON.stringify(outside.parse(given)), stored);

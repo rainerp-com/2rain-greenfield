@@ -35,6 +35,7 @@ import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   booksAuthored,
   type Json,
+  today,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
@@ -506,7 +507,7 @@ test(
               to: '2150',
               amount: '25',
               currency: 'CAD',
-              day: '2026-04-20',
+              day: today(),
             };
             const review = await move.review(asked);
             assert.equal(review.status, 200, review.text.slice(0, 900));

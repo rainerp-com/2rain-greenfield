@@ -203,6 +203,11 @@
           "file": "test/postgres/books-ease-written.test.ts",
           "name": "a bank fee is named by its day, words and amount, on the account of the form",
           "expected": "Something changed"
+        },
+        {
+          "file": "test/postgres/books-ease-written.test.ts",
+          "name": "two open statements on one account, each in its own currency",
+          "expected": "Something else"
         }
       ]
     },

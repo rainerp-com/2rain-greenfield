@@ -1,4 +1,4 @@
-// postgres-suite: postgres-871 (estimate 60 s)
+// postgres-suite: postgres-495 (estimate 38 s)
 /**
  * BANK-RULES-1: money is moved between two own accounts also in a company whose journal
  * lines name what they cost. The Post of such a journal takes only a yes that comes from

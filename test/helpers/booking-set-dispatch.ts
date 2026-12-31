@@ -30,7 +30,12 @@ export async function withSetDispatch(
   chain: readonly CustomizationPatch[],
   units: readonly (readonly [type: string, name: string, values?: Values])[],
   owners: readonly string[],
-  run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>,
+  run: (
+    f: Awaited<ReturnType<typeof fixture>> & {
+      /** The release it was installed with. */
+      readonly envelope: ReturnType<typeof dispatchRelease>;
+    },
+  ) => Promise<void>,
 ) {
   const base = readBase();
   const applied = applyCustomizationPatches(base, chain);
@@ -52,9 +57,17 @@ export async function withSetDispatch(
         tenantSlug: 'booking-serving',
       });
       try {
-        await run(
-          await fixture(app, databaseUrl, admin, opened.service, units, owners),
-        );
+        await run({
+          ...(await fixture(
+            app,
+            databaseUrl,
+            admin,
+            opened.service,
+            units,
+            owners,
+          )),
+          envelope,
+        });
       } finally {
         await opened.close?.();
         await admin.end();

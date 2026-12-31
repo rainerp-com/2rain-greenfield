@@ -1,10 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type pg from 'pg';
 import { escapeHtml } from '../../web/src/html.js';
-import { DOCUMENT_BLOB_MAX_BYTES } from '../../../packages/canonical-model/src/documents.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENT_LARGE_BYTES,
+  transferMilliseconds,
+} from '../../../packages/canonical-model/src/documents.js';
+import {
+  fileTakenIn,
+  mostOnTheWay,
+} from '../../../packages/postgres-provider/src/file-taken-in.js';
 import {
   documentDigest,
-  validateDocumentContent,
   type StagedDocumentScanner,
 } from '../../../packages/postgres-provider/src/document-content.js';
 import { DocumentRequestError } from '../../../packages/runtime/src/document-gateway.js';
@@ -18,7 +26,7 @@ import { WHOLE_ID } from '../../../packages/canonical-model/src/record-id.js';
 // separate scanner process inspected the staged copy and publication rechecked
 // the live grant.
 const sessionCookie = '__Host-contact-session';
-const contentTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const contentTypes = new Set<string>(DOCUMENT_CONTENT_TYPES);
 
 export const contactUploadScript = `
 const csrfToken=document.querySelector('meta[name=csrf]').content;
@@ -61,6 +69,7 @@ export function contactUploads(
   scanner: StagedDocumentScanner,
 ) {
   let active = 0;
+  let large = false;
   const scope = (handle: string, grant: string) => [
     realm.tenantId,
     realm.environmentId,
@@ -103,7 +112,12 @@ export function contactUploads(
     // retry key and the file name.
     async upload(req: IncomingMessage, res: ServerResponse, grant: string) {
       const handle = cookieValue(req.headers.cookie, sessionCookie);
-      const declared = req.headers['content-type']?.split(';')[0] ?? '';
+      // What a computer does not know, or calls by another name, is told by its
+      // bytes; the slot says which kinds it takes.
+      const said = req.headers['content-type']?.split(';')[0] ?? '';
+      const declared = contentTypes.has(said)
+        ? said
+        : 'application/octet-stream';
       const category = req.headers['x-upload-category'];
       const key = req.headers['x-upload-key'];
       const name = decodeURIComponent(
@@ -114,7 +128,6 @@ export function contactUploads(
       check(
         handle &&
           req.headers['x-contact-csrf'] === csrf(handle) &&
-          contentTypes.has(declared) &&
           typeof category === 'string' &&
           category.length <= 180 &&
           typeof key === 'string' &&
@@ -132,30 +145,32 @@ export function contactUploads(
       const slot = slots.find((s) => s.category === category);
       check(slot);
       const limit = Math.min(DOCUMENT_BLOB_MAX_BYTES, slot.max_bytes);
-      if (active >= 2) {
+      const length = req.headers['content-length'];
+      const isLarge = !(length && Number(length) <= DOCUMENT_LARGE_BYTES);
+      if (isLarge ? large : active >= 2) {
         res.statusCode = 429;
         res.end();
         return;
       }
-      active++;
+      if (isLarge) large = true;
+      else active++;
       try {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
           const part = Buffer.from(chunk as Buffer);
           size += part.length;
-          if (size > limit) {
+          if (size > mostOnTheWay(limit, slot.content_types)) {
             res.statusCode = 413;
             json(res, { message: 'The file exceeds this upload limit.' });
             return;
           }
           chunks.push(part);
         }
-        const bytes = Buffer.concat(chunks);
-        const signal = AbortSignal.timeout(60000);
-        const contentType = await validateDocumentContent(
-          bytes,
-          declared,
+        const signal = AbortSignal.timeout(60000 + transferMilliseconds(size));
+        const { bytes, contentType, fileName } = await fileTakenIn(
+          { bytes: Buffer.concat(chunks), declared, fileName: name },
+          { most: limit, takes: slot.content_types },
           signal,
         );
         const staged = await reader.query<{
@@ -164,7 +179,14 @@ export function contactUploads(
           receipt: unknown;
         }>(
           'SELECT * FROM platform.contact_upload_stage($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-          [...scope(handle, grant), key, category, name, contentType, bytes],
+          [
+            ...scope(handle, grant),
+            key,
+            category,
+            fileName,
+            contentType,
+            bytes,
+          ],
         );
         const stage = staged.rows[0];
         check(stage);
@@ -204,7 +226,8 @@ export function contactUploads(
             : 403;
         json(res, { message: 'This request is unavailable.' });
       } finally {
-        active--;
+        if (isLarge) large = false;
+        else active--;
       }
     },
   };

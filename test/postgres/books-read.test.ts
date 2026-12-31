@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 90 s)
+// postgres-suite: postgres-360 (estimate 156 s)
 /**
  * BOOKS-READ-1: what the assistant reads is whole. A made-up type with 300 wide
  * records, one of them with 500 lines: read in pages of any size, each comes

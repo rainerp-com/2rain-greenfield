@@ -12,185 +12,42 @@
  * What cannot be told is no answer, and it asks. Only a condition that plainly
  * does not hold leaves a step out.
  */
-import {
-  approvalAmountChoices,
-  compiledApprovalAmount,
-  type CompiledApprovalStep,
-} from './approval-amount.js';
+import type { CompiledApprovalStep } from './approval-amount.js';
 import {
   asksToday,
   conditionProblem,
   conditionReads,
-  conditionTruth,
   conditionWords,
   operandKey,
   type Condition,
   type ConditionValue,
 } from './condition.js';
-import {
-  type ApprovalInOrder,
-  type CompiledInOrder,
-  type CompiledKnown,
+import type {
+  ApprovalInOrder,
+  CompiledInOrder,
+  CompiledKnown,
 } from './approval-steps-schema.js';
-import type { ValidationScalar } from './formula-validation.js';
-import { oneLinksOf } from './linked-record-facts.js';
-import { listConditionValues } from './list-conditions.js';
-import { recordGetOf, rows, stateFieldIdOf } from './record-fact.js';
+import { recordGetOf, rows } from './record-fact.js';
+import {
+  compiledKnown,
+  knownTruth,
+  offeredValues,
+  ownStageIds,
+  type KnownNow,
+} from './record-known.js';
 
 export * from './approval-steps-schema.js';
-
-type Design = Parameters<typeof approvalAmountChoices>[0] & {
-  readonly entities?: readonly unknown[] | undefined;
-};
-interface Offered {
-  readonly value: ConditionValue;
-  readonly from: CompiledKnown['from'];
-}
+export type { KnownNow } from './record-known.js';
 
 const OWN_STAGE =
   'A step cannot go by the record’s own Status: an action starts from one stage, so the answer would always be the same. To ask only when a record comes from one stage, put the approval on the action that starts there.';
-const TAXED = 'Total with taxes and charges';
-const operand = (fieldId: string) =>
-  ({ kind: 'field', schemaVersion: 'v6', fieldId, select: 'value' }) as const;
-
-/** The record's own stage. An action starts from one stage, so a step that goes
- * by it would be asked always or never, and the action itself changes it. */
-const ownStageIds = (design: Design, entityId: string): ReadonlySet<string> =>
-  new Set(
-    rows(design, 'stateMachines').flatMap((machine) =>
-      (machine.entity as { targetId?: unknown } | undefined)?.targetId ===
-      entityId
-        ? [
-            stateFieldIdOf(machine),
-            // As the list of values names it.
-            String(machine.machineId).replace(':', ':derived_state_field.'),
-          ]
-        : [],
-    ),
-  );
-
-/** Everything a step of this record type can be asked by, and where it stands. */
-function offered(design: Design, entityId: string): readonly Offered[] {
-  const links = oneLinksOf(design, entityId);
-  const labelled = [
-    ...rows(design, 'fields'),
-    ...rows(design, 'rollups'),
-    ...rows(design, 'derivedTotals'),
-  ];
-  const totals = approvalAmountChoices(design, entityId).flatMap(
-    ({ fieldId }): Offered[] => {
-      const declared = fieldId === undefined ? {} : { fieldId };
-      const plain = compiledApprovalAmount(design, entityId, declared);
-      const made =
-        'rule' in plain
-          ? compiledApprovalAmount(design, entityId, {
-              ...declared,
-              // Which one is no matter: the condition names its own.
-              currencyCode: 'CAD',
-            })
-          : plain;
-      if ('rule' in made || made.kind === 'field') return [];
-      const { currencyFieldId, currencyCode } = made;
-      const { currencyCode: named, ...stored } = made;
-      void named;
-      return [
-        {
-          value: {
-            operand: operand(made.fieldId),
-            label:
-              fieldId === undefined
-                ? TAXED
-                : String(
-                    labelled.find((one) => one.fieldId === fieldId)?.label ??
-                      fieldId,
-                  ),
-            ...(currencyFieldId
-              ? {
-                  kind: 'money' as const,
-                  currency: {
-                    kind: 'stored' as const,
-                    by: currencyFieldId,
-                    codes: [],
-                  },
-                }
-              : currencyCode
-                ? {
-                    kind: 'money' as const,
-                    currency: { kind: 'fixed' as const, code: currencyCode },
-                  }
-                : { kind: 'number' as const }),
-          },
-          from: { kind: 'total', amount: currencyFieldId ? stored : made },
-        },
-      ];
-    },
-  );
-  // A total is no column of the record, and what the books write when a
-  // document is issued is not there before that; nor is its own stage a question.
-  const item = rows(design, 'openItems').find(
-    (one) => one.entityId === entityId,
-  );
-  const away = new Set([
-    ...ownStageIds(design, entityId),
-    ...totals.map(({ value }) => operandKey(value.operand)),
-    ...[...rows(design, 'rollups'), ...rows(design, 'derivedTotals')].map(
-      (one) => String(one.fieldId),
-    ),
-    ...['subtotal', 'total', 'applied', 'balance'].flatMap((name) => {
-      const written = item?.[`${name}FieldId`];
-      return typeof written === 'string' ? [written] : [];
-    }),
-  ]);
-  const byLink = new Map(links.map((one) => [one.relationId, one]));
-  const values = listConditionValues(
-    design as Parameters<typeof listConditionValues>[0],
-    entityId,
-    links.map(({ relationId, label, readQueryId }) => ({
-      field: relationId,
-      label,
-      relation: true,
-      reference: { query: { targetId: readQueryId } },
-    })),
-    undefined,
-    () => true,
-  );
-  const stored = values.flatMap((value): Offered[] => {
-    const read = value.operand;
-    if (read.kind === 'field')
-      return away.has(read.fieldId)
-        ? []
-        : [{ value, from: { kind: 'own', fieldId: read.fieldId } }];
-    if (read.kind === 'link')
-      return [{ value, from: { kind: 'link', relationId: read.relationId } }];
-    if (read.kind !== 'path') return [];
-    const link = byLink.get(read.relationIds[0]!)!;
-    // A total of the linked record is made of others.
-    return [...rows(design, 'rollups'), ...rows(design, 'derivedTotals')].some(
-      (one) => one.fieldId === read.fieldId,
-    )
-      ? []
-      : [
-          {
-            value,
-            from: {
-              kind: 'linked',
-              relationId: link.relationId,
-              entityId: link.targetEntityId,
-              fieldId: read.fieldId,
-              queryId: link.readQueryId,
-            },
-          },
-        ];
-  });
-  return [...stored, ...totals];
-}
 
 /** What the form and the assistant offer for the conditions of steps. */
 export const approvalStepValues = (
   design: unknown,
   entityId: string,
 ): readonly ConditionValue[] =>
-  offered(design as Design, entityId).map(({ value }) => value);
+  offeredValues(design, entityId).map(({ value }) => value);
 
 /** Whether each record of the type belongs to one company. */
 export const belongsToCompany = (design: unknown, entityId: string): boolean =>
@@ -225,7 +82,7 @@ export function compiledStepsInOrder(
       rule: 'The same step stands there twice: the same approver by the same condition. Give each once.',
     };
   const ofCompany = belongsToCompany(design, entityId);
-  const offer = offered(design as Design, entityId);
+  const offer = offeredValues(design, entityId);
   const values = offer.map(({ value }) => value);
   const rowLabel = String(
     rows(design, 'entities').find((one) => one.entityId === entityId)?.label ??
@@ -234,7 +91,7 @@ export function compiledStepsInOrder(
   const byKey = new Map(
     offer.map((one) => [operandKey(one.value.operand), one]),
   );
-  const stages = ownStageIds(design as Design, entityId);
+  const stages = ownStageIds(design, entityId);
   const used = new Map<string, CompiledKnown>();
   const steps: CompiledApprovalStep[] = [];
   let round = 0;
@@ -276,24 +133,7 @@ export function compiledStepsInOrder(
         return {
           rule: `${rowLabel} belongs to every company, and each has its own day. ${value.label} cannot say when a step is asked.`,
         };
-      used.set(key, {
-        key,
-        label: value.label,
-        kind: value.kind,
-        ...(value.options && {
-          options: value.options.map(({ optionId, label }) => ({
-            optionId,
-            label,
-          })),
-        }),
-        ...(value.currency && {
-          currency:
-            value.currency.kind === 'fixed'
-              ? { code: value.currency.code }
-              : { fieldId: value.currency.by },
-        }),
-        from,
-      });
+      used.set(key, compiledKnown({ value, from }) as CompiledKnown);
       dated ||= value.kind === 'moment';
     }
     dated ||= asksToday(when);
@@ -319,17 +159,6 @@ export function compiledStepsInOrder(
       ...(declared.severalByOne && { severalByOne: true as const }),
     },
   };
-}
-
-/** One value as the record, or the record it names, has it now. */
-export interface KnownNow {
-  /** As stored: a day as `YYYY-MM-DD`, an exact number, `true`. */
-  readonly value: string | null;
-  readonly currency?: string | null;
-  /** Which record the link names: another one in the same country is another. */
-  readonly record?: string | null;
-  /** It could not be read: `gone`: the linked record is archived or away. */
-  readonly unread?: 'gone' | 'failed';
 }
 
 /** One step as the record is now. */
@@ -389,65 +218,6 @@ function shownOf(known: CompiledKnown, now: KnownNow): string {
   }
 }
 
-function scalarOf(
-  { kind }: CompiledKnown,
-  { value, currency }: KnownNow,
-): ValidationScalar | null {
-  if (value === null) return null;
-  switch (kind) {
-    case 'day':
-    case 'moment':
-      return { kind: 'date', value };
-    case 'yesNo':
-      return { kind: 'boolean', value: value === 'true' };
-    case 'number':
-    case 'money':
-      return {
-        kind: 'decimal',
-        value,
-        precision: 38,
-        scale: 18,
-        currency: kind === 'money' ? (currency ?? null) : null,
-        unit: null,
-      };
-    default:
-      return { kind: 'text', value };
-  }
-}
-
-/** Whether something is filled in cannot be told of what could not be read. */
-function askedOfUnread(
-  condition: Condition,
-  unread: ReadonlySet<string>,
-): Condition {
-  switch (condition.kind) {
-    case 'all':
-    case 'any':
-      return {
-        ...condition,
-        terms: condition.terms.map((one) => askedOfUnread(one, unread)),
-      };
-    case 'not':
-      return { ...condition, term: askedOfUnread(condition.term, unread) };
-    case 'required':
-      return unread.has(operandKey(condition.operand))
-        ? {
-            kind: 'comparison',
-            schemaVersion: 'v6',
-            operator: 'equal',
-            left: condition.operand,
-            right: {
-              kind: 'literal',
-              schemaVersion: 'v6',
-              scalar: { kind: 'text', value: '' },
-            },
-          }
-        : condition;
-    default:
-      return condition;
-  }
-}
-
 /** The amounts a condition compares in a currency, with that currency. */
 function comparedIn(
   condition: Condition,
@@ -497,16 +267,7 @@ export function stepsInOrderNow(
     };
     const kept = only ? { only } : {};
     if (!when) return { ...base, asked: true, because: 'always' };
-    const unread = new Set(reads.filter((key) => at(key).unread));
-    const truth = conditionTruth(
-      askedOfUnread(when, unread),
-      (operand) => {
-        const key = operandKey(operand);
-        const one = known.get(key);
-        return one ? scalarOf(one, at(key)) : null;
-      },
-      today,
-    );
+    const truth = knownTruth(when, known, now, today);
     if (truth === 'false')
       return { ...base, ...kept, asked: false, because: 'not' };
     if (truth === 'true')

@@ -3,6 +3,7 @@
  * paid" (customize-screen.ts).
  */
 import type { BillsPaidRequirement } from '../../../packages/customization/src/bills-paid-draft.js';
+import { paidAmountSubmission } from './paid-amount-form.js';
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
 
 /** The tick of a kind of held money: this, then the kind. */
@@ -17,6 +18,7 @@ export function billsPaidSubmission(
   const through = target.moves.find(
     (move) => move.operationId === form.letThrough,
   );
+  const amount = paidAmountSubmission(form);
   const share = typeof form.share === 'string' ? form.share.trim() : '';
   // By the kind itself, never by its place in the list, which another change
   // may have moved since; one that is gone is refused in words by the change.
@@ -28,6 +30,7 @@ export function billsPaidSubmission(
   return {
     kind: 'billsPaid',
     ...(share && share !== '100' ? { share } : {}),
+    ...(amount ? { amount } : {}),
     ...(held.length ? { held } : {}),
     ...(target.billsPaid.goesOut && form.atOut === 'yes'
       ? { atOut: true as const }

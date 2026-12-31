@@ -8,6 +8,7 @@
  * with a part that was not is “not known”, and `billGap` says which part.
  */
 import { billStagesOf } from './bill-stages.js';
+import { operandsOf } from './config-condition.js';
 import {
   OWN,
   registerConfigBlock,
@@ -18,6 +19,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 const live = (design: unknown, section: string) =>
@@ -61,10 +63,83 @@ const typeOfLines = (design: unknown, relationId: unknown) =>
     live(design, 'relations').find((one) => one.relationId === relationId)
       ?.sourceEntity,
   );
+const typeOfLink = (design: unknown, relationId: unknown) =>
+  target(
+    live(design, 'relations').find((one) => one.relationId === relationId)
+      ?.targetEntity,
+  );
 const itemOf = (design: unknown, goal: Json) =>
   live(design, 'openItems').find(
     ({ entityId }) => entityId === goal.documentEntityId,
   );
+/** Every field that an expression reads, however deep. */
+const fieldsIn = (term: unknown): readonly string[] =>
+  !term || typeof term !== 'object'
+    ? []
+    : [
+        ...(Array.isArray(term) || typeof (term as Json).fieldId !== 'string'
+          ? []
+          : [String((term as Json).fieldId)]),
+        ...Object.values(term).flatMap(fieldsIn),
+      ];
+/** The boxes that a check or a program of the company has a say in: those it
+ * names, and with one that is worked out all that it is worked out from. */
+function ruledBoxes(design: unknown): ReadonlySet<string> {
+  const ruled = new Set([
+    ...live(design, 'formulaRules').flatMap(({ predicate }) =>
+      operandsOf(predicate).map((one) => one.fieldId ?? one.relationId),
+    ),
+    ...live(design, 'logicBlocks').flatMap((block) =>
+      rows(block, 'uses').flatMap((use) =>
+        [...rows(use, 'inputs'), ...rows(use, 'sets')].map(
+          ({ fieldId }) => fieldId,
+        ),
+      ),
+    ),
+  ]);
+  const worked = [
+    ...['derivedDecimals', 'derivedTotals'].flatMap((section) =>
+      live(design, section).map((one) => [
+        ...[one.fieldId, ...fieldsIn(one.expression)],
+        ...['amountOffFieldId', 'percentOffFieldId'].map(
+          (key) => (one.pricing as Json | undefined)?.[key],
+        ),
+      ]),
+    ),
+    ...live(design, 'rollups').map((one) => [
+      one.fieldId,
+      one.aggregandFieldId,
+    ]),
+    ...live(design, 'resolvedValues').map((one) => [
+      ...[one.fieldId, one.referenceValueFieldId, one.basisFieldId],
+    ]),
+  ].map((all) => all.filter((id) => id !== undefined));
+  for (let before = -1; before !== ruled.size;) {
+    before = ruled.size;
+    for (const all of worked)
+      if (all.some((id) => ruled.has(id))) for (const id of all) ruled.add(id);
+  }
+  return ruled as ReadonlySet<string>;
+}
+/** Whoever does it can keep to what an engine takes only where nothing else has
+ * a say in these boxes. Beside a check or a program of the company both have to
+ * be possible at once, and the check of a design does not hold a limit against
+ * them: “not known”. */
+export function keptTo(
+  design: unknown,
+  boxes: readonly string[],
+  limit: Want,
+): Want {
+  const ruled = boxes.length ? ruledBoxes(design) : undefined;
+  const box = boxes.find((id) => ruled!.has(id));
+  return box === undefined
+    ? limit
+    : {
+        kind: 'open',
+        why: `A check or a program of the company has a say in ${nameOf(design, box)} too; whether it leaves anything that this act takes is not followed.`,
+      };
+}
+
 /** What the engine says in a sentence of its own, all under one code. */
 const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID';
 /** What a button may say of itself and of its lines, as it was pressed. */
@@ -138,6 +213,9 @@ export function statedBill(
 ): {
   readonly needs: readonly Need[];
   readonly alsoMakes: readonly Makes[];
+  /** Types whoever presses it has to be able to read: a line says only what
+   * they may (`readableWords`). */
+  readonly sees: readonly string[];
   /** `billStop`: a button that names no stages bills in all but those in which
    * the work was called off. Absent: the button says them, or there are none. */
   readonly from?: readonly string[];
@@ -156,7 +234,10 @@ export function statedBill(
       otherwise: 'refuse',
     });
   const keeps = (says: string, cure: string, ...values: readonly string[]) =>
-    ask(says, { kind: 'limit', values }, cure);
+    ask(says, keptTo(design, values, { kind: 'limit', values }), cure);
+  /** The same of a box on its lines: what is typed there is not looked up. */
+  const onEach = (box: string, says: string, cure: string) =>
+    ask(says, keptTo(design, [box], { kind: 'limit', values: [] }), cure);
   const currency = String((goal.currency as Json).fieldId);
   const customer = String(goal.counterpartyRelationId);
   // B, “has no customer or currency to bill”.
@@ -192,7 +273,8 @@ export function statedBill(
       `Show ${nameOf(design, id)} on the lines.`,
       { ...here, none: 'meets' },
     );
-    keeps(
+    onEach(
+      id,
       `${nameOf(design, id)} has to be filled in on every line it bills, ${why}`,
       `Make ${nameOf(design, id)} a must on the lines.`,
     );
@@ -206,11 +288,13 @@ export function statedBill(
     `Show ${nameOf(design, amount)} on the lines.`,
     { ...here, none: 'meets' },
   );
-  keeps(
+  onEach(
+    amount,
     `one line at least needs a ${nameOf(design, amount)} above nothing`,
     'Type an amount on a line.',
   );
-  keeps(
+  onEach(
+    amount,
     `${nameOf(design, amount)} of a line may not be below nothing, nor have more than 2 decimals`,
     'Type an amount of nothing or more; what is given back is credited.',
   );
@@ -249,11 +333,25 @@ export function statedBill(
       onLines(from, 'because the line of the paper needs it');
   // B, “has no words for …, which the invoice line requires”.
   const words = lines.words as Json | undefined;
+  const chosen = words?.link as Json | undefined;
+  const sees: string[] = [];
   if (words && isMust(design, words.toFieldId)) {
-    const from = [
-      words.ownFieldId,
-      (words.link as Json | undefined)?.relationId,
-    ].filter((one) => typeof one === 'string');
+    const from = [words.ownFieldId, chosen?.relationId].filter(
+      (one) => typeof one === 'string',
+    );
+    sees.push(
+      ...(words.ownFieldId === undefined ? [] : [linesOf]),
+      ...(chosen ? [typeOfLink(design, chosen.relationId)] : []),
+    );
+    // `lineWords`: the name of the one it chose, and else its code.
+    const names = [chosen?.nameFieldId, chosen?.codeFieldId].filter(
+      (one) => typeof one === 'string',
+    );
+    if (names.length && !names.some((id) => isMust(design, id)))
+      keeps(
+        `what a line chose has to have ${names.map((id) => nameOf(design, id)).join(' or ')}${words.ownFieldId === undefined ? '' : ', or the line says itself what it is'}`,
+        `Make ${nameOf(design, names[0])} a must there.`,
+      );
     // One of them will do, and the first that a form shows is asked for.
     onLines(
       from.find((one) => isShown(design, one)) ?? from[0]!,
@@ -280,7 +378,7 @@ export function statedBill(
   const itsLines = typeOfLines(design, into.relationId);
   const stages = billStagesOf(design, String(button.sourceEntityId));
   return {
-    needs,
+    ...{ needs, sees },
     ...(button.gateStateIds || !stages.length
       ? {}
       : {
@@ -355,6 +453,66 @@ const backOf = (
     .map(({ operationId }) => String(operationId));
 };
 
+/** Where a record can stand after it was billed, and what issuing its bill is
+ * refused for there (`#suppliedFence`: its stage, and the values it froze). */
+function sinceBilled(
+  design: unknown,
+  button: Json,
+): {
+  /** Stages that hold no line of it, though the work goes on. */
+  readonly lost: readonly string[];
+  /** Whether the work can be called off. */
+  readonly off: boolean;
+  /** An action that writes a frozen value where the button is there no more. */
+  readonly writes?: string;
+} {
+  const goal = button.target as Json;
+  const stages = billStagesOf(design, String(button.sourceEntityId));
+  const billed = (button.gateStateIds ??
+    stages.filter((one) => !one.cancelled).map(({ id }) => id)) as string[];
+  const holds = (
+    (goal.holdStateIds as string[] | undefined)?.length
+      ? goal.holdStateIds
+      : billed
+  ) as readonly string[];
+  const merged = mergedSteps(design);
+  const moves = rows(
+    live(merged, 'stateMachines').find(
+      (one) => target(one.entity) === button.sourceEntityId,
+    ),
+    'transitions',
+  );
+  const there = new Set(billed);
+  for (const stage of there)
+    for (const move of moves)
+      if (target(move.fromState) === stage) there.add(target(move.toState));
+  const gone = stages.filter(({ id }) => there.has(id) && !holds.includes(id));
+  const frozen = [
+    ...[goal.counterpartyRelationId, (goal.currency as Json).fieldId],
+    ...((goal.fenceFieldIds as string[] | undefined) ?? []),
+    ...((goal.earned as Json).kind === 'field'
+      ? [(goal.earned as Json).fieldId]
+      : []),
+  ];
+  const writes = moves.find(
+    (move) =>
+      there.has(target(move.fromState)) &&
+      !billed.includes(target(move.toState)) &&
+      [
+        ...rows(move, 'argumentFields').map(target),
+        ...rows(move.approval, 'argumentFields').map(target),
+        ...stepsOfMove(merged, move).map(
+          (step) => (step.setField as Json | undefined)?.fieldId,
+        ),
+      ].some((id) => frozen.includes(id)),
+  );
+  return {
+    lost: gone.filter((one) => !one.cancelled).map(({ label }) => label),
+    off: gone.some((one) => one.cancelled),
+    ...(writes ? { writes: String(writes.label) } : {}),
+  };
+}
+
 const BILLS: Nature = {
   ...{ money: true, stock: false, givesRight: true },
   changed: {
@@ -372,10 +530,11 @@ registerConfigBlock({
   reads: {
     documentGenerations: `operationId label lifecycle sourceEntityId
       target:bill(documentEntityId counterpartyRelationId currency(fieldId)
-        draftNameFieldId
+        draftNameFieldId fenceFieldIds holdStateIds
         earned:field(fieldId) earned:pressDay
         lines:relation(relationId amountFieldId copy(from to)
-          words(toFieldId ownFieldId link(relationId)) lock=notIssued|notOnInvoice))`,
+          words(toFieldId ownFieldId link(relationId nameFieldId codeFieldId))
+          lock=notIssued|notOnInvoice))`,
     openItems: `entityId counterpartyRelationId currencyFieldId lifecycle
       lines(relationId amountFieldId) issue(operationId)`,
     operations: `operationId lifecycle
@@ -383,15 +542,18 @@ registerConfigBlock({
       effect:transitionStateEffect(transition@ref)`,
     surfaces: 'dataSource@ref lifecycle=active|retired form(omit)',
     queries: 'queryId sourceEntity@ref lifecycle=active|retired',
-  },
-  quiet: {
-    'when it has to be written once more before it is issued': {
-      documentGenerations: 'target:bill(fenceFieldIds holdStateIds)',
-    },
-    'what the thing it chose is called: that has a name': {
-      documentGenerations:
-        'target:bill(lines:relation(words(link(nameFieldId codeFieldId))))',
-    },
+    stateMachines: `entity@ref initialState@ref lifecycle=active|retired
+      states(stateId label) transitions(transitionId label meaning=cancels
+        fromState@ref toState@ref argumentFields@ref
+        approval(argumentFields@ref) linkedSteps(setField(fieldId)))`,
+    // `ruledBoxes`.
+    formulaRules: 'predicate@condition lifecycle',
+    logicBlocks: 'uses(inputs(fieldId) sets(fieldId))',
+    derivedDecimals: `fieldId lifecycle expression@expression
+      pricing(amountOffFieldId percentOffFieldId)`,
+    derivedTotals: 'fieldId lifecycle expression@expression',
+    rollups: 'fieldId lifecycle aggregandFieldId',
+    resolvedValues: 'fieldId referenceValueFieldId basisFieldId lifecycle',
   },
   open: Object.fromEntries(
     Object.entries({
@@ -416,20 +578,34 @@ registerConfigBlock({
         String(button.sourceEntityId),
         typeOfLines(design, lines.relationId),
       ] as const;
+      const asks = (
+        actId: unknown,
+        refusal: string,
+        says: string,
+        cure: string,
+        want: Want,
+      ) => ({
+        actId: String(actId),
+        need: {
+          ...{ block: 'billed lines', says, cure, refusal, where: OWN, want },
+          otherwise: 'refuse',
+        } satisfies Need,
+      });
       const keeps = (
         actId: unknown,
         refusal: string,
         says: string,
         cure: string,
         ...values: readonly string[]
-      ) => ({
-        actId: String(actId),
-        need: {
-          ...{ block: 'billed lines', says, cure, refusal, where: OWN },
-          want: { kind: 'limit', values },
-          otherwise: 'refuse',
-        } satisfies Need,
-      });
+      ) =>
+        asks(
+          ...([actId, refusal, says, cure] as const),
+          keptTo(design, values, { kind: 'limit', values }),
+        );
+      const press = `“${String(button.label)}”`;
+      const issue = (item.issue as Json).operationId;
+      const since = sinceBilled(design, button);
+      const work = labelOf(design, source);
       const paper = labelOf(design, item.entityId);
       const day = item.documentDateFieldId;
       const posted = live(design, 'openItemPostings').some(
@@ -444,11 +620,51 @@ registerConfigBlock({
       return [
         // `suppliedLineRefusal`: edited, removed, header, source, stage.
         keeps(
-          (item.issue as Json).operationId,
+          issue,
           SAID,
-          `what a line was billed from has to be as it was when “${String(button.label)}” wrote it`,
-          `Press “${String(button.label)}” once more; it writes the line again.`,
+          `what a line was billed from has to be as it was when ${press} wrote it`,
+          `Press ${press} once more, where the ${work} still has that button: it writes the line again.`,
         ),
+        // The same, of the stage. Nobody holds a record back until its bill is
+        // issued; pressed once more the button takes the line off.
+        ...(since.lost.length
+          ? [
+              asks(
+                issue,
+                SAID,
+                `the ${work} it bills has to stand in a stage that holds its lines`,
+                `Let ${press} hold its lines in every stage that comes after it, or issue before the ${work} moves on.`,
+                {
+                  kind: 'open',
+                  why: `${press} does not hold its lines while the ${work} is ${since.lost.join(' or ')}, and it can get there before this is issued; then it is refused.`,
+                },
+              ),
+            ]
+          : []),
+        ...(since.writes === undefined
+          ? []
+          : [
+              asks(
+                issue,
+                SAID,
+                `what ${press} froze of the ${work} has to stay as it is`,
+                `Let “${since.writes}” ask for nothing that ${press} freezes, or issue before.`,
+                {
+                  kind: 'open',
+                  why: `“${since.writes}” writes a value that ${press} froze, and the button is not there afterwards; then it is refused.`,
+                },
+              ),
+            ]),
+        ...(since.off
+          ? [
+              keeps(
+                issue,
+                SAID,
+                `the ${work} it bills may not be called off since`,
+                `Take the line off, or put the draft away: what is called off is not billed.`,
+              ),
+            ]
+          : []),
         // `platform.open_item_post`, where it books.
         ...(posted && typeof day === 'string'
           ? [

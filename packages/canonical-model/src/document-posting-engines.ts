@@ -1,3 +1,5 @@
+import { declaresLinkedHas } from './linked-has.js';
+import { LINKED_HAS_OPERATION_READER } from './linked-has-schema.js';
 import {
   AMOUNT_MATCHING_OPERATION_READER,
   declaresAmountMatching,
@@ -17,6 +19,7 @@ import {
 } from './move-approval.js';
 import { hasOwnLines } from './own-lines.js';
 import { waitsThroughLines } from './record-fact.js';
+import { ASKED_WHEN_OPERATION_READER } from './asked-when-schema.js';
 import {
   declaresLinkedRecordFacts,
   LINKED_RECORD_OPERATION_READER,
@@ -73,6 +76,14 @@ import {
   PARTNER_CODE_OPERATION_READER,
   declaresPartnerCodes,
 } from './partner-codes.js';
+import {
+  declaresOtherNames,
+  OTHER_NAMES_OPERATION_READER,
+} from './other-names.js';
+import {
+  declaresRecordTrees,
+  RECORD_TREE_OPERATION_READER,
+} from './record-tree.js';
 import {
   RECORD_CODE_OPERATION_READER,
   declaresRecordCodes,
@@ -132,10 +143,16 @@ import {
   BANK_MATCHED_OPERATION_READER,
   declaresBankMatched,
   declaresHasLine,
+  declaresAskedWhen,
+  declaresManyConditions,
   declaresNoOther,
+  declaresPlanHolds,
+  declaresWordsAgreed,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
   NO_OTHER_OPERATION_READER,
+  PLAN_HOLDS_OPERATION_READER,
+  WORDS_AGREED_OPERATION_READER,
   BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
@@ -150,6 +167,8 @@ import {
 } from './record-stays.js';
 import { declaresCreditLimit } from './credit-limit.js';
 import { declaresBillsPaid } from './bills-paid.js';
+import { declaresPaidAmount } from './paid-amount.js';
+import { PAID_AMOUNT_OPERATION_READER } from './paid-amount-schema.js';
 import {
   declaresFieldChanged,
   FIELD_CHANGED_OPERATION_READER,
@@ -331,6 +350,8 @@ import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
   BOOKING_LATE_END_OPERATION_READER,
+  BOOKING_SET_TIMES_OPERATION_READER,
+  hasBookingSetTimes,
   hasLateEnd,
   BOOKING_MOMENTS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
@@ -451,11 +472,13 @@ import {
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
+  ROLE_ERASING_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
   ROLE_APPS_OPERATION_READER,
   declaresRoleApps,
   declaresRoleChoices,
   declaresRolePapers,
+  declaresRoleHolds,
   declaresRoleSends,
 } from './role-choices.js';
 import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
@@ -606,14 +629,26 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_RECORD_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  // OUTSIDE-1-A1: a lower runtime would refuse the catalogue as malformed.
+  if (declaresAskedWhen(revision) || declaresManyConditions(revision))
+    declared.push(ASKED_WHEN_OPERATION_READER);
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
+  // OUTSIDE-1-A3: a lower runtime would refuse the catalogue as malformed.
+  if (declaresLinkedHas(revision)) declared.push(LINKED_HAS_OPERATION_READER);
   // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
   if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);
   // PAY-FILE-1: a lower runtime would pay without naming what was changed.
   if (declaresFieldChanged(revision))
     declared.push(FIELD_CHANGED_OPERATION_READER);
+  // ROUTES-3: a runtime below this rung would let a trip go that does not hold.
+  if (declaresPlanHolds(revision)) declared.push(PLAN_HOLDS_OPERATION_READER);
+  // OUTSIDE-1-A4: a lower runtime would refuse the catalogue as malformed.
+  if (declaresWordsAgreed(revision))
+    declared.push(WORDS_AGREED_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
+  // OUTSIDE-1-A7: a lower runtime would refuse the catalogue as malformed.
+  if (declaresPaidAmount(revision)) declared.push(PAID_AMOUNT_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))
@@ -815,6 +850,8 @@ export function postingOperationReaderFloors(
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
   if (hasLateEnd(revision)) declared.push(BOOKING_LATE_END_OPERATION_READER);
+  if (hasBookingSetTimes(revision))
+    declared.push(BOOKING_SET_TIMES_OPERATION_READER);
   if (hasBookingKindChoice(revision))
     declared.push(BOOKING_KIND_OPERATION_READER);
   // RENT-STOPS-1: also a record that follows the stop of a charge.
@@ -889,6 +926,8 @@ export function postingOperationReaderFloors(
     declared.push(ROLE_SENDS_OPERATION_READER);
   // DOOR-1: nor that a role is for an app and for no person.
   if (declaresRoleApps(revision)) declared.push(ROLE_APPS_OPERATION_READER);
+  // OUTSIDE-1, E: nor that a role may press "Do not erase".
+  if (declaresRoleHolds(revision)) declared.push(ROLE_ERASING_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
@@ -952,6 +991,11 @@ export function postingOperationReaderFloors(
   // PARTNER-CODES-1: one below this would let a code stand for two records.
   if (declaresPartnerCodes(revision))
     declared.push(PARTNER_CODE_OPERATION_READER);
+  // OTHER-NAMES-1: one below this would find nothing by them.
+  if (declaresOtherNames(revision)) declared.push(OTHER_NAMES_OPERATION_READER);
+  // RECORD-TREE-1: one below this would let a record stand inside itself.
+  if (declaresRecordTrees(revision))
+    declared.push(RECORD_TREE_OPERATION_READER);
   // CLOSE-LIST-1: a runtime below this rung would let the press through.
   if (declaresReadyBefore(revision))
     declared.push(READY_BEFORE_OPERATION_READER);

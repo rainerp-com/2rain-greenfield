@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "HAND-SCREENS-1",
+  "entries": [
+    {
+      "name": "hs-withheld-told-as-nothing-moved",
+      "claim": "Whoever may not see the stock movements of a company is told that, and never that nothing moved under the number.",
+      "file": "apps/web/src/engine-answers/numbers.ts",
+      "original": "      ...(trace.found.length || trace.withheld.length === companies.size\n",
+      "replacement": "      ...(trace.found.length\n",
+      "test": {
+        "files": ["test/unit/hand-screens-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "a company whose movements may not be seen is said, and is never \"nothing moved\"",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hs-pay-rates-open-at-once",
+      "claim": "Pay rates stay closed on the page until the person who may read them opens them.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "answer.folded && rows ?",
+      "replacement": "!answer.folded && rows ?",
+      "test": {
+        "files": ["test/unit/hand-screens-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "pay rates stay closed until their holder opens them, and nobody else is told of any",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "hs-notice-told-twice",
+      "claim": "A page arranged before the notices were parts shows each of them once, also after one got a place of its own.",
+      "file": "packages/canonical-model/src/record-part-defaults.ts",
+      "original": "        !one.entries.some(({ source }) => placed.has(source)),\n",
+      "replacement": "        one.entries.length > 0,\n",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a page arranged while the notices were drawn by hand keeps them, each once",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hs-pay-rates-left-behind",
+      "claim": "A page arranged while the pay rates were drawn by hand keeps them.",
+      "file": "packages/canonical-model/src/record-part-defaults.ts",
+      "original": "        (one.stands === 'notices' || one.wasByHand) &&\n",
+      "replacement": "        one.stands === 'notices' &&\n",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a page arranged while the notices were drawn by hand keeps them, each once",
+          "expected": "evaluated to a falsy value"
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,10 @@
  * never by its figures: those stand in sections with rights of their own.
  */
 import {
+  agreedWordsSaid,
+  isAgreedEntry,
+} from '../../canonical-model/src/words-agreed.js';
+import {
   PRESS_UNDONE,
   pressUndoneWords,
 } from '../../canonical-model/src/press-undo.js';
@@ -76,6 +80,7 @@ import {
 } from './record-labels.js';
 import { readPressHistory, type PressTelling } from './press-history.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { consentDigest } from './signature-receipt.js';
 
 /** How many accepted changes one page tells, and how many when asked for all. */
 export const CHANGES_ON_PAGE = 25;
@@ -339,6 +344,17 @@ export function changesFrom(input: {
             label: linesMovedWords(newState.value, (id) =>
               input.linkName(own.type.entityId, id),
             ),
+          },
+        });
+        continue;
+      }
+      // OUTSIDE-1-A4: words somebody agreed to, as they were kept then.
+      if (isAgreedEntry(audit)) {
+        rows.push({
+          ...base(own),
+          what: {
+            kind: 'action',
+            label: agreedWordsSaid(audit, newState.value, consentDigest),
           },
         });
         continue;

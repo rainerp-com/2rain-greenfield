@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 600 s)
+// postgres-suite: postgres-280 (estimate 300 s)
 /**
  * DOOR-1, slice 1c: the yes keeps the fields that it told, and every other one
  * waits for the next: one that was hidden, one that was added, one that the

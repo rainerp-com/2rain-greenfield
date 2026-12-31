@@ -14,6 +14,7 @@ import { statedCredit } from './config-blocks-back.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
 import { inBooks, statedTakeBack } from './config-blocks-stock-books.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
+import { statedLedgerAct } from './config-blocks-ledger.js';
 import { statedLinesAct } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import {
@@ -868,7 +869,8 @@ const statedOf = (design: unknown, op: Json) =>
     statedGoodsAct(design, op) ??
       statedLinesAct(design, op) ??
       statedTakeBack(design, op),
-  );
+  ) ??
+  statedLedgerAct(design, op);
 /** Of one that is stated: who makes the moves of its own documents with it. */
 const ownSteps = (stated: ReturnType<typeof statedOf>): string | undefined =>
   stated && 'steps' in stated && typeof stated.steps === 'string'
@@ -2231,12 +2233,12 @@ registerConfigBlock({
         block: 'button',
         label: String(one.label),
         entityId,
-        by: credit
-          ? withRights(
-              person(design, op, narrowed),
-              credit.sees.map((id) => target(readOf(design, id)?.permission)),
-            )
-          : person(design, op, narrowed),
+        by: withRights(
+          person(design, op, narrowed),
+          [...(bill?.sees ?? []), ...(credit?.sees ?? [])].map((id) =>
+            target(readOf(design, id)?.permission),
+          ),
+        ),
         ...unattended(op),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }
@@ -2685,7 +2687,6 @@ for (const [place, because] of [
   ],
   ['companyBudget', 'which accounts a budget is read against'],
   ['connectorBindings', 'an outside service that fills an address'],
-  ['costObjects', 'engine: what a posting has to name'],
   ['customerLinks', 'a customer who answers over a link; it ends by itself'],
   ['documentFields', 'a file or a signature: who gives it, and in which stage'],
   ['documentTaxes', 'engine: the tax code of a line before it is issued'],
@@ -2694,7 +2695,6 @@ for (const [place, because] of [
   ['ledgerDimensions', 'engine: a name on an entry'],
   ['lineFills', 'a button that fills in lines from another record'],
   ['meterReadings', 'engine: a reading needs its record, day and number'],
-  ['monthlyBooks', 'which totals are booked each month'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],
@@ -2702,7 +2702,6 @@ for (const [place, because] of [
   ['outsideViews', 'what a customer sees, and in which stages'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
   ['partnerCodes', 'a code that has to be known of a partner'],
-  ['postingRules', 'engine: which values a posting needs'],
   ['progressLinks', 'a count: a line may not take more than is left'],
   ['progressMeasures', 'a count: what is left, and of what'],
   ['recordCopies', 'a button that copies a record: its required values'],

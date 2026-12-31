@@ -1167,7 +1167,8 @@ and one without it keeps its bytes, its declarations and its digests.
 row (migration 0394) and nothing else. The act is an operation whose entry in `STEP_CATALOG`
 has `workflowMayPrepare`; it is done whole in one transaction. A person reads the act's own
 run, rolled back at its end, and their yes is that run again, committed, through the ordinary
-door and with their own rights. The robot has no part in it. An act that needs an approval, a
+door and with their own rights. The robot has no part in it. What the act asks of whoever does it, a reason for example, that
+person fills in on its review; no code says it for them (STANDING-YES-1A). An act that needs an approval, a
 move that does other steps, and an act that pays, posts or sends by an entry of its own cannot
 be prepared. `done` says that a person did it, never that somebody agreed to what it rests on.
 

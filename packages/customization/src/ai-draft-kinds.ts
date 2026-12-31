@@ -1,3 +1,5 @@
+import { ASKED_WHEN_GUIDANCE } from './asked-when-draft.js';
+import { AskedWhenSchema } from '../../canonical-model/src/asked-when-schema.js';
 import { RecordPartEntrySchema } from '../../canonical-model/src/record-parts.js';
 import { AuthoredLogicBlockSchema } from '../../canonical-model/src/logic-block.js';
 import { StockLeaves } from '../../canonical-model/src/move-condition.js';
@@ -364,6 +366,8 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     when: RecordFact.optional(),
     then: RecordFact.optional(),
     message: z.string().min(1).max(240).optional(),
+    /** Of which records it is asked at all; null: of every one again. */
+    askedWhen: AskedWhenSchema.nullable().optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
@@ -393,12 +397,12 @@ export const DRAFTER_KINDS = {
   declareBookableResource: {
     input: BookableResourceDraft,
     guidance:
-      'Make a record type bookable by named record: each record has its own diary and can be held for one job at a time. Declaring a resource on its own changes nothing in the published app; it becomes bookable when the first role that books it is published. Use declareBookingClass instead when units are interchangeable and assigned later. holdSeconds (default 900, at most 86400) is how long a hold lasts before it expires.',
+      'Make a record type bookable: each record has a diary and can be held for one job at a time. Declaring a resource on its own changes nothing in the published app; it becomes bookable when the first role that books it is published. Use declareBookingClass instead when units are interchangeable and assigned later. holdSeconds (default 900, at most 86400) is how long a hold lasts before it expires.',
   },
   declareBookingSlot: {
     input: BookingSlotDraft,
     guidance:
-      "Let one company-owned owner record book one named resource in a role (a rental books one unit; a visit a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice: set it with limitBookingStates. A role name and its fulfilment are permanent.",
+      "Let a company-owned record book one named resource in a role (a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice: set it with limitBookingStates. A role name and its fulfilment are permanent.",
   },
   limitBookingStates: {
     input: BookingStatesDraft,
@@ -532,7 +536,7 @@ export const DRAFTER_KINDS = {
   declareDocumentMatch: {
     input: member('declareDocumentMatch'),
     guidance:
-      "Check a listed matchable document's prices against its order (and, for goods, its delivery) to the cent, so a price difference beyond the owner's tolerance holds the document for approval. Name only IDs listed for that document type: its line quantity, unit price and optional discount and unit fields; one order link with that order line's unit price, quantity, optional discount and unit fields, its parentRelationId and a header currency field; optionally one progress link as the delivery with a delivery unit cost and header currency field; a decider. Use priceBasis order unless a delivery unit cost is named. Never compute prices, tolerances or variances yourself. For any other record type return unsupported.",
+      "Check a listed matchable document's prices against its order (and, for goods, its delivery) to the cent. A price difference beyond the owner's tolerance holds the document for approval. Name only IDs listed for that document type: its line quantity, unit price and optional discount and unit fields; one order link with that order line's unit price, quantity, optional discount and unit fields, its parentRelationId and a header currency field; optionally one progress link as the delivery with a delivery unit cost and header currency field; a decider. Use priceBasis order unless a delivery unit cost is named. Never compute prices, tolerances or variances yourself. For any other record type return unsupported.",
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
@@ -557,7 +561,7 @@ export const DRAFTER_KINDS = {
   declareLineFill: {
     input: DRAFTER_SELECTION_SCHEMAS.declareLineFill,
     guidance:
-      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number; a listed amount, such as a price, is copied only where both sides have the same currency, else left empty and said) and the states where the button is offered. append: true adds after the lines a record already has (the same source once until it changes); roundUp: true rounds multiplied numbers up to whole units (bolts, sheets). A person reviews the lines before they are added; the copy does not follow later changes to the source.",
+      "Fill a record's lines from the lines of a record it links to, times a quantity: a work order from its parts list. Or a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number; a listed amount, such as a price, is copied only where both sides have the same currency, else left empty and said) and the states where the button is offered. append: true adds after the lines a record already has (the same source once until it changes); roundUp: true rounds multiplied numbers up to whole units (bolts, sheets). A person reviews the lines before they are added; the copy does not follow later changes to the source.",
   },
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
@@ -567,13 +571,15 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too (only textGiven and numberGiven, below, are for their own action alone). If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". With notBooked, nobodyHas true also looks at everything else that has it now, such as a check or a repair ("Sell only what is free and at home"); for a type marked stock, stockLeaves sale or adjustment says which slip takes it out of stock, only when the person said so: the action itself moves no stock. otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow; stays true, where the list says it can stay so, also refuses to add or reopen an unfinished line once the record is finished. partsTaken true waits until everything the lines ask for was taken from stock, clocksStopped true until nobody is clocked in on the record, partsBack true until nothing taken from stock is still out ("Cancel a job only when its parts are back"), and partsBilled true until nothing taken and still out is missing from an issued invoice; each only where the target lists it. ' +
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too (only textGiven, numberGiven and wordsAgreed, below, are for their own action alone). If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". With notBooked, nobodyHas true also looks at everything else that has it now, such as a check or a repair ("Sell only what is free and at home"); for a type marked stock, stockLeaves sale or adjustment says which slip takes it out of stock, only when the person said so: the action itself moves no stock. otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow; stays true, where the list says it can stay so, also refuses to add or reopen an unfinished line once the record is finished. partsTaken true waits until everything the lines ask for was taken from stock, clocksStopped true until nobody is clocked in on the record, partsBack true until nothing taken from stock is still out ("Cancel a job only when its parts are back"), and partsBilled true until nothing taken and still out is missing from an issued invoice; each only where the target lists it. ' +
       RECORD_FACT_GUIDANCE +
       ' ' +
       CREDIT_LIMIT_GUIDANCE +
       ' ' +
       BILLS_PAID_GUIDANCE +
-      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, hasLine, noOther, creditLimit, billsPaid or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. Needs its own draft.',
+      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, wordsAgreed, hasLine, noOther, linkedHas, planHolds, creditLimit, billsPaid or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. ' +
+      ASKED_WHEN_GUIDANCE +
+      ' Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -607,7 +613,7 @@ export const DRAFTER_KINDS = {
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
     guidance:
-      'A named measure on a listed report source, such as "Invoiced rent": one operator over an offered field, optionally with filters. Draft status trial first; the owner approves the trialled measure later with status approved and the same measureId and no operator. Retire with status retired. Needs its own draft.',
+      'A named measure on a listed report source ("Invoiced rent"): one operator over an offered field, filters if wanted. Draft status trial first; the owner approves the trialled measure later with status approved and the same measureId and no operator. Retire with status retired. Needs its own draft.',
   },
   addPresentationRevision: {
     input: PresentationDraftSchema,
@@ -659,7 +665,7 @@ export const DRAFTER_KINDS = {
   addDocumentField: {
     input: DRAFTER_SELECTION_SCHEMAS.addDocumentField,
     guidance:
-      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG). With type "signature": a signature slot on a record type listed under signature targets: the contact named on the record signs one generated document by typing their name and confirming with a passkey. template is a listed revision ID and signer a listed contact link ID of that record type (each may be left out when only one is listed); consentText is the plain-text agreement the signer accepts; write it for the business, at least 20 characters. It drafts the slot and its sign link together; the platform picks the consent revision.',
+      'A files field (attachments: PDF, pictures, Word, Excel or text) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG). With type "signature": a signature slot on a record type listed under signature targets: the contact named on the record signs one generated document by typing their name and confirming with a passkey. template is a listed revision ID and signer a listed contact link ID of that record type (each may be left out when only one is listed); consentText is the plain-text agreement the signer accepts; write it for the business, at least 20 characters. It drafts the slot and its sign link together; the platform picks the consent revision.',
   },
   amendSignatureConsent: {
     input: DRAFTER_SELECTION_SCHEMAS.amendSignatureConsent,
@@ -689,7 +695,7 @@ export const DRAFTER_KINDS = {
   declareOpenItemApplication: {
     input: member('declareOpenItemApplication'),
     guidance:
-      "A record type that moves an amount from a credit-side document (source: its required link to it) to a debit-side document of the same direction (target: its required link to it), such as a payment application or a credit applied to an invoice. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
+      "A record type that moves an amount between two documents, such as a payment or a credit applied to an invoice. source is its required link to the credit-side document, target its required link to the debit-side document of the same direction. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
   },
   narrowPermission: {
     input: member('narrowPermission'),
@@ -705,7 +711,7 @@ export const DRAFTER_KINDS = {
   saveStaffRole: {
     input: member('saveStaffRole'),
     guidance:
-      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Set role.sharedNames to true only when the person asks that the role sees the names of items, contacts, locations, tax codes or price lists, which every company shares: it shows the name, code or number and unit of the shared types whose read permission the role also lists (contacts then include the customers of every company), and never credit limits, costs, prices, addresses, phone numbers or notes; record types the owner built, and their line tables, stay hidden, so never set it for those; leave it out otherwise, and keep it when changing a role that has it. Set role.choices, sorted, only to what the person asks for in so many words, and keep the ones a role has: customers (customers and suppliers, credit limit and hold included), items, locations (the whole shared record, without costs and without fields the company added), takeStock (takes and puts back stock without being shown its cost), openFiles, addFiles (needs openFiles), makePapers (makes and opens the PDF of records of which the role may read everything on the paper), sendPapers (sends customers such a PDF by email or by a link, after a yes of that person each time; needs makePapers), ownResult (the result of the one shop, department or place that names the person; it needs person in declareResultMark), reportFigures (figures in reports over records the role may read), addParties (adds customers and suppliers for its own company and corrects the name, contact text and address of one that no other company uses; needs customers; never a limit, terms or a tax code), prepareMonth (books the due costs of the month and prepares the bank match of its own company, never completes or closes anything), closeMonth (closes the books of its own company through a day, never opens them again; needs the right to read the posted books), readBank (reads the bank lists and matches nothing), seeCompany (opens the page of its own company, with the statements it may read), app (the role is for an app: it reads, and asks a person for each act it names: to make, change or move a record of one company; no other choice but appAlone: it does by itself what needs no person, and appShared: it reads whole lists all companies share). Leave role.choices out otherwise; when one could be meant, name it in your answer instead of setting it. Nobody holds the role until an owner assigns it. Needs its own draft.',
+      'A company staff role made of listed application permission IDs (role.applicationPermissions), with a lower-case hyphenated roleKey and a label. A new roleKey adds a role; the roleKey of an existing role made of selected permissions replaces its selection. Only permissions the author holds are accepted, never staff management or all permissions. Set role.sharedNames to true only when the person asks that the role sees the names of items, contacts, locations, tax codes or price lists, which every company shares: it shows the name, code or number and unit of the shared types whose read permission the role also lists (contacts then include the customers of every company), and never credit limits, costs, prices, addresses, phone numbers or notes; record types the owner built, and their line tables, stay hidden, so never set it for those; leave it out otherwise, and keep it when changing a role that has it. Set role.choices, sorted, only to what the person asks for in so many words, and keep the ones a role has: customers (customers and suppliers, credit limit and hold included), items, locations (the whole shared record, without costs and without fields the company added), takeStock (takes and puts back stock without being shown its cost), openFiles, addFiles (needs openFiles), makePapers (makes and opens the PDF of records of which the role may read everything on the paper), sendPapers (sends customers such a PDF by email or by a link, after a yes of that person each time; needs makePapers), ownResult (the result of the one shop, department or place that names the person; it needs person in declareResultMark), reportFigures (figures in reports over records the role may read), addParties (adds customers and suppliers for its own company and corrects the name, contact text and address of one that no other company uses; needs customers; never a limit, terms or a tax code), prepareMonth (books the due costs of the month and prepares the bank match of its own company, never completes or closes anything), holdErasing (presses “Do not erase” on records it reads), closeMonth (closes the books of its own company through a day, never opens them again; needs the right to read the posted books), readBank (reads the bank lists and matches nothing), seeCompany (opens the page of its own company, with the statements it may read), app (the role is for an app: it reads, and asks a person for each act it names: to make, change or move a record of one company; no other choice but appAlone: it does by itself what needs no person, and appShared: it reads whole lists all companies share). Leave role.choices out otherwise; when one could be meant, name it in your answer instead of setting it. Nobody holds the role until an owner assigns it. Needs its own draft.',
   },
   saveWorkflow: {
     input: WorkflowDrafterInputSchema,
@@ -798,6 +804,10 @@ export const DRAFTER_MEMBER_KINDS = Object.freeze(
 
 type Json = Record<string, unknown>;
 
+const NODE_INSIDE = {
+  type: 'object',
+  description: 'condition: one more node of these kinds',
+};
 function jsonSchema(schema: z.ZodType): Json {
   const out = z.toJSONSchema(schema, {
     io: 'input',
@@ -806,6 +816,17 @@ function jsonSchema(schema: z.ZodType): Json {
     // the conditionOnRecord trigger line; the patch parser still checks every
     // node against the member's own schema.
     override: (context) => {
+      // OUTSIDE-1-A1: with lines the same nodes would be written out at each
+      // depth, a line's again within each of them: once is enough here too.
+      if ((context.zodSchema as unknown) === AskedWhenSchema) {
+        for (const node of (context.jsonSchema.oneOf ?? []) as Json[]) {
+          const inner = node.properties as Json;
+          if ('term' in inner) inner.term = NODE_INSIDE;
+          if ('terms' in inner)
+            inner.terms = { ...(inner.terms as Json), items: NODE_INSIDE };
+        }
+        return;
+      }
       // SMART-LIST-1: the one language of conditions has the same nodes.
       if (
         (context.zodSchema as unknown) !== ConditionPredicateSchema &&

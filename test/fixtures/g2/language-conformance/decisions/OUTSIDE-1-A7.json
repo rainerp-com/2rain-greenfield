@@ -1,0 +1,9 @@
+{
+  "packet": "OUTSIDE-1-A7",
+  "rationale": {
+    "unobserved": "OUTSIDE-1-A7: that so much is paid before an action (`conditions[].amount`) is written only by guardMove for record types an owner built; no coverage sample binds any. test/unit/paid-amount.test.ts declares a fixed amount and an amount of the record; test/postgres/paid-amount.test.ts acts by both."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].amount.$presence"
+  ]
+}

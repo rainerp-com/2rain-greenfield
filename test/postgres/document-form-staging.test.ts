@@ -111,6 +111,31 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
         port: 0,
         documentDemoScanner: true,
       });
+      // FILE-ROOM-1: the numbers themselves are asked here, as they stand; what
+      // they do is tried below with small ones, for a test database is small.
+      const LIVE = {
+        tenant_cap: [400, 40],
+        shared_cap: [300, 20],
+        form_pool: [120, 12],
+        uploader_cap: [40, 10],
+        form_file_max: [20, 10],
+      } as const;
+      const said = (
+        await pool.query<{ said: string }>(
+          `SELECT pg_get_functiondef(p.oid) AS said FROM pg_proc p
+            WHERE p.pronamespace='platform'::regnamespace AND p.proname='stage_document_upload'`,
+        )
+      ).rows[0]!.said;
+      let tried = said;
+      for (const [name, [stands, here]] of Object.entries(LIVE)) {
+        const line = `${name} CONSTANT bigint := ${String(stands * MiB)};`;
+        assert.ok(said.includes(line), `${name} is not ${String(stands)} MiB`);
+        tried = tried.replace(
+          line,
+          `${name} CONSTANT bigint := ${String(here * MiB)};`,
+        );
+      }
+      await pool.query(tried);
       const customizations: Awaited<ReturnType<typeof openCustomizeService>>[] =
         [];
       for (const options of [first, second]) {
@@ -837,7 +862,7 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
           );
         });
 
-        // Of the 40 MiB tenant cap, form stages stop at 12 MiB of their own, and at 20 MiB
+        // With the small numbers from above: of a 40 MiB tenant cap, form stages stop at 12 MiB of their own, and at 20 MiB
         // counted together with every other stage (staff attach stages included).
         await t.test(
           'forms full: a 20 MiB staff upload still succeeds',

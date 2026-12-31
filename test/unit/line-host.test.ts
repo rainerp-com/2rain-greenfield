@@ -77,6 +77,7 @@ import {
   SIDE_PAGE_SURFACE_READER,
 } from '../../packages/canonical-model/src/own-page.js';
 import { FORM_PART_SURFACE_READER } from '../../packages/canonical-model/src/record-parts.js';
+import { RECORD_TREE_OPERATION_READER } from '../../packages/canonical-model/src/record-tree.js';
 import { MENU_COUNT_SURFACE_READER } from '../../packages/canonical-model/src/menu-count.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
@@ -86,7 +87,10 @@ import {
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
+import { OUTSIDE_FORM_SURFACE_READER } from '../../packages/canonical-model/src/outside-form.js';
 import { OUTSIDE_VIEW_SURFACE_READER } from '../../packages/canonical-model/src/outside-view.js';
+import { ERASING_SURFACE_READER } from '../../packages/canonical-model/src/erasing.js';
+import { ROLE_ERASING_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
 import { LINE_MOVE_SURFACE_READER } from '../../packages/canonical-model/src/line-move.js';
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
@@ -100,8 +104,18 @@ import {
   RECORDS_APART_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import { LINKED_HAS_OPERATION_READER } from '../../packages/canonical-model/src/linked-has-schema.js';
+import { ASKED_WHEN_OPERATION_READER } from '../../packages/canonical-model/src/asked-when-schema.js';
+import { PAID_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/paid-amount-schema.js';
+import {
+  PLACE_PLAN_DAY_SURFACE_READER,
+  PLACE_PLAN_SURFACE_READER,
+} from '../../packages/canonical-model/src/place-plan-schema.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
-import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import {
+  BOOKING_LATE_END_OPERATION_READER,
+  BOOKING_SET_TIMES_OPERATION_READER,
+} from '../../packages/canonical-model/src/booking.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
 import { CONDITION_WORDS_OPERATION_READER } from '../../packages/canonical-model/src/condition.js';
 import { ROW_RULE_OPERATION_READER } from '../../packages/canonical-model/src/row-rule.js';
@@ -162,12 +176,14 @@ import {
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/source-beside.js';
+import { FILE_KINDS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import { EXPLAIN_SURFACE_READER } from '../../packages/canonical-model/src/source-explain-schema.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
 import { ROW_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/row-papers.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
+import { OTHER_NAMES_OPERATION_READER } from '../../packages/canonical-model/src/other-names.js';
 import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import { ODD_RULE_OPERATION_READER } from '../../packages/canonical-model/src/odd-rules.js';
@@ -186,6 +202,8 @@ import {
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
   NO_OTHER_OPERATION_READER,
+  PLAN_HOLDS_OPERATION_READER,
+  WORDS_AGREED_OPERATION_READER,
   NOBODY_HAS_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
 import { LINE_FILL_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/line-fill.js';
@@ -211,6 +229,7 @@ import {
   bindLineTotals,
   parseCompiledRollups,
 } from '../../packages/canonical-model/src/line-totals.js';
+import { DOCGEN_FILES_SURFACE_READER } from '../../packages/canonical-model/src/created-files.js';
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_LISTS_SURFACE_READER,
@@ -583,6 +602,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINE_STOCK_SETS_OPERATION_READER,
     // PARTNER-CODES-1.
     PARTNER_CODE_OPERATION_READER,
+    // OTHER-NAMES-1.
+    OTHER_NAMES_OPERATION_READER,
     // CLOSE-LIST-1.
     READY_BEFORE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
@@ -593,6 +614,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DOCGEN_LISTS_SURFACE_READER,
     // EXPLAIN-1, in the family of pages.
     EXPLAIN_SURFACE_READER,
+    // OUTSIDE-1-A6, the same.
+    DOCGEN_FILES_SURFACE_READER,
+    // FILE-ROOM-1, in the family of pages.
+    FILE_KINDS_SURFACE_READER,
     // NEW-BESIDE-1, in the family of pages.
     NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
@@ -615,10 +640,13 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_RIGHT_ACTION_SURFACE_READER,
     // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
-    // OUTSIDE-1, in the family of pages.
+    // OUTSIDE-1, two in the family of pages and one in that of operations.
     OUTSIDE_VIEW_SURFACE_READER,
+    OUTSIDE_FORM_SURFACE_READER,
     // DOOR-1, in the family of operations.
     ROLE_APPS_OPERATION_READER,
+    ERASING_SURFACE_READER,
+    ROLE_ERASING_OPERATION_READER,
     // LOOK-ONLY-1, in the family of operations.
     ROLE_LOOKS_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
@@ -657,6 +685,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_PAGE_SURFACE_READER,
     FORM_PART_SURFACE_READER,
     SIDE_PAGE_SURFACE_READER,
+    // RECORD-TREE-1.
+    RECORD_TREE_OPERATION_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
     // YEAR-SLIPS-1, in the family of pages.
@@ -669,6 +699,19 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,
     NO_OTHER_OPERATION_READER,
+    // OUTSIDE-1-A1.
+    ASKED_WHEN_OPERATION_READER,
+    // OUTSIDE-1-A3.
+    LINKED_HAS_OPERATION_READER,
+    // OUTSIDE-1-A4.
+    WORDS_AGREED_OPERATION_READER,
+    // OUTSIDE-1-A7.
+    PAID_AMOUNT_OPERATION_READER,
+    // ROUTES-3: two in the family of pages, two in that of operations.
+    PLACE_PLAN_SURFACE_READER,
+    PLACE_PLAN_DAY_SURFACE_READER,
+    PLAN_HOLDS_OPERATION_READER,
+    BOOKING_SET_TIMES_OPERATION_READER,
     // TOTALS-RULE-1, in the family of operations.
     TAKEN_LIMIT_OPERATION_READER,
     // PAPERS-GAPS-1, in the family of pages.

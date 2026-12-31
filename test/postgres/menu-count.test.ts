@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 200 s)
+// postgres-suite: postgres-421 (estimate 104 s)
 /**
  * MENU-COUNT-1 over HTTP, on types a company made: whose rows a number in the
  * menu tells, when it is asked, and what happens when one cannot be counted.

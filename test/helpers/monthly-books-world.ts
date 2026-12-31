@@ -60,7 +60,7 @@ export interface Page {
 }
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];
-function fieldsOf(html: string): Record<string, string> {
+export function fieldsOf(html: string): Record<string, string> {
   // One without an address of its own, or that of the ticked rows.
   const form =
     /<form method="post"(?:>| action="[^"]*"[^>]*>(?=<input type="hidden" name="tickButton"))[\s\S]*?<\/form>/u.exec(
@@ -87,6 +87,7 @@ export async function withMonthlyBooks(
   run: (w: MonthlyBooksWorld) => Promise<void>,
   {
     authored = booksAuthored(chain),
+    booksStart = firstOf(-8),
     ...more
   }: Pick<
     ComposedApplicationServerOptions,
@@ -98,6 +99,8 @@ export async function withMonthlyBooks(
   > & {
     /** The same company on another base, as it is before its changes. */
     authored?: ReturnType<typeof booksAuthored>;
+    /** The first day of the books, for a company whose papers have fixed days. */
+    booksStart?: string;
   } = {},
 ) {
   const compiledApplication = rentalApplication(
@@ -121,7 +124,7 @@ export async function withMonthlyBooks(
       });
       try {
         await run({
-          ...(await worldOf(app, pool, slug, databaseUrl)),
+          ...(await worldOf(app, pool, slug, databaseUrl, booksStart)),
           compiledApplication,
           databaseUrl,
           /** For a second start on the same database, with another design. */
@@ -146,6 +149,7 @@ async function worldOf(
   pool: Pool,
   slug: string,
   databaseUrl: string,
+  booksStart: string,
 ) {
   const world = worldOver(app.runtime, slug, databaseUrl, slug);
   const { tenantId, environmentId } = app.runtime.identity;
@@ -194,7 +198,7 @@ async function worldOf(
       );
     }
   };
-  await openBooks(COMPANY);
+  await openBooks(COMPANY, booksStart);
   const { rows } = await pool.query<{
     plan: StorageTargetPayloadV1;
     id: string;

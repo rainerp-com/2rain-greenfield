@@ -283,6 +283,7 @@ test('the PDF subprocess inherits the OS resource limits', async (t) => {
           !/^Max cpu time\\s+4\\s+4/m.test(limits) ||
           !/^Max core file size\\s+0\\s+0/m.test(limits)) process.exitCode = 1;
       for await (const chunk of process.stdin) { void chunk; }
+      process.stdout.write('{"pages":1}');
     `;
       return spawn(
         command,

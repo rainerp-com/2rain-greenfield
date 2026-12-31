@@ -14,26 +14,39 @@ import {
   accountFor,
   BOOKS_BEGUN,
   BOOKS_SETTING,
+  CURRENCY_NONE,
+  CURRENCY_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
 import {
+  NUMBERS_SETTING,
   STOCK_OUTSIDE,
   STOCK_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-goods.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
-import { field, operation } from '../helpers/config-made-up.js';
+import {
+  designOf,
+  field,
+  operation,
+  relation,
+} from '../helpers/config-made-up.js';
 import { booksOf, goodsOf, papersOf } from '../helpers/config-papers-world.js';
 import {
   eachLineSays,
   jobCredits,
+  jobsWith,
   kindOfAccount,
   LINE_KINDS,
+  namedJobs,
   oilCredits,
   oilPapers,
   papersDesign,
+  signOf,
   wickGoods,
   wickJobs,
   wickPapers,
+  withRightsOnly,
+  withRole,
 } from '../helpers/config-papers.js';
 import { goodsBillsDesign } from '../helpers/config-goods-bills.js';
 import { pressWay, sayWay } from '../helpers/config-ways.js';
@@ -88,6 +101,10 @@ const LACKING: readonly (readonly [
   ],
 ];
 
+const KINDS = [
+  ...['expense', 'payable', 'cash', 'revenue', 'receivable'],
+  'undeposited_funds',
+];
 /** A kind of account, or several of which one will do. */
 type Kind = string | readonly string[];
 /** What a person reads where the engine turns the code into a sentence. */
@@ -97,6 +114,7 @@ const IN_WORDS: Readonly<Record<string, string>> = {
   'openItemPost.lineAccountRetired': 'is switched off',
   'openItemPost.lineAccountKind': 'is not of the kind',
   'openItemPost.lineAccountRole': 'which this document does not post to',
+  'openItemPost.lineAccountReserved': 'is set aside for dealings with another',
   'ledger.ambiguousRole': 'has more than one of the kind',
   'openItemPost.creditInvoiceNotPosted': 'has no entry in the books',
   'openItemPost.creditInvoiceUnavailable': 'is not an issued',
@@ -142,6 +160,10 @@ interface Desk {
     said: string,
     code: string | null,
   ) => void;
+  /** All that came out otherwise so far. */
+  readonly no: readonly string[];
+  /** Whether the check says “not known” of an act, all being set up. */
+  readonly open: (actId: string) => boolean;
   /** The driver itself, and every way that the check gives. */
   readonly driver: ConfigDriver;
   readonly ways: (begun: string, ...kinds: readonly Kind[]) => Promise<void>;
@@ -168,6 +190,8 @@ const at = (
           settings: {
             [BOOKS_SETTING]: begun,
             [STOCK_SETTING]: STOCK_OUTSIDE,
+            [CURRENCY_SETTING]: CURRENCY_NONE,
+            [NUMBERS_SETTING]: 'yes',
           },
           setUp: [
             CALENDAR.id,
@@ -213,7 +237,11 @@ const at = (
           code,
         );
       await work({
-        ...{ papers, press, driver, met, books: booksOf(world) },
+        ...{ papers, press, driver, met, no, books: booksOf(world) },
+        open: (actId) =>
+          checkConfig(made, company(BOOKS_BEGUN, KINDS)).findings.some(
+            ({ subject, answer }) => subject === actId && answer === 'notKnown',
+          ),
         goes: (type, does, begun, ...kinds) =>
           !checkConfig(made, company(begun, kinds)).findings.some(
             ({ subject, answer }) =>
@@ -1059,7 +1087,509 @@ const sentBack = async ({ papers, books, goes, press }: Desk) => {
     move(what, code, out, two.arrival, moment, [some(two.came)]);
   await other('a closed month', 'INVENTORY_PERIOD_CLOSED', at(1, '14:00'));
 };
+/** A job billed by its button, with the day on its bill, as a draft. */
+const drafted = async (
+  { papers }: Desk,
+  row: Record<string, string> = DONE,
+  before: readonly string[] = [],
+) => {
+  const { id: job, lineIds } = await papers.job('wick_jobs', { rows: [row] });
+  const does = async (act: string) => {
+    assert.equal(
+      await papers.act('wick_jobs', `action_${act}`, job),
+      'succeeded',
+      act,
+    );
+  };
+  for (const act of before) await does(act);
+  const again = () => papers.act('wick_jobs', 'job_bills_generate', job);
+  const bill = await papers.madeBy('job_bills', async () => {
+    assert.equal(await again(), 'succeeded');
+  });
+  assert.equal(
+    await papers.act('job_bills', 'update', bill, { document_date: DAY }),
+    'succeeded',
+  );
+  return { job, line: lineIds[0]!, bill, does, again };
+};
+const sold = async ({ books }: Desk) => {
+  await books.start('2026-01-01');
+  for (const one of ['revenue', 'receivable']) await books.account(one);
+};
+/** What was billed goes on: to a stage that holds it, and is changed there. */
+const movedOn = async (desk: Desk) => {
+  await sold(desk);
+  await desk.ways(BOOKS_BEGUN, 'revenue', 'receivable');
+  const { papers, press, met } = desk;
+  const issue = (what: string, bill: string, code: string | null) =>
+    press(what, 'job_bills', 'issue', bill, code);
+  const held = await drafted(desk, DONE, ['finish']);
+  await held.does('close');
+  await issue('its job is closed since, and holds it', held.bill, null);
+  const other = await drafted(desk);
+  assert.equal(
+    await papers.act('wick_jobs', 'update', other.job, { their_number: '7' }),
+    'succeeded',
+  );
+  await issue('a frozen value changed', other.bill, `${SAID}lineSourceChanged`);
+  assert.equal(await other.again(), 'succeeded');
+  await issue('and pressed once more', other.bill, null);
+  const late = await drafted(desk, DONE, ['finish']);
+  await late.does('close');
+  // Its last stage locks its lines, so nothing can change there.
+  assert.match(
+    await papers.act('wick_jobs_lines', 'update', late.line, { amount: '7' }),
+    /PRECONDITION_REFUSED/u,
+  );
+  await issue('nor can it be changed there', late.bill, null);
+
+  const { part, amount } = DONE;
+  const call = await papers.job('wick_calls', { rows: [{ part, amount }] });
+  const bill = await papers.madeBy('call_bills', async () => {
+    met(
+      'all there',
+      operation('wick_calls_call_bills_generate'),
+      await papers.act('wick_calls', 'call_bills_generate', call.id),
+      null,
+    );
+  });
+  const document_date = new Date().toISOString().slice(0, 10);
+  await papers.act('call_bills', 'update', bill, { document_date });
+  assert.equal(
+    await papers.act('wick_calls', 'action_call_off', call.id),
+    'succeeded',
+  );
+  await press('called off since', 'call_bills', 'issue', bill, `${SAID}line`);
+};
+/** W1 and LATER: a button that holds in too few stages. The check cannot say
+ * that the bill goes, and the application refuses it for good. */
+const lost =
+  (before: readonly string[], after: readonly string[]) =>
+  async (desk: Desk) => {
+    await sold(desk);
+    const one = await drafted(desk, DONE, before);
+    for (const act of after) await one.does(act);
+    const issue = (what: string, code: string) =>
+      desk.press(what, 'job_bills', 'issue', one.bill, code);
+    await issue('its job stands where it is not held', `${SAID}lineSource`);
+    // The button once more takes the line off: no cure.
+    assert.equal(await one.again(), 'succeeded');
+    await issue('pressed once more', 'openItem.noLines');
+    assert.ok(desk.open(operation('job_bills_action_issue')));
+  };
+/** A line that says what it is by what it chose, which may have no name. */
+const named = async (desk: Desk) => {
+  await sold(desk);
+  const { papers, met } = desk;
+  const kind = async (short_name: string) =>
+    (
+      await papers.create(operation('wick_kinds_create'), {
+        [field('wick_kinds_name')]: 'A kind',
+        ...(short_name && { [field('wick_kinds_short_name')]: short_name }),
+      })
+    ).recordId;
+  const JOB = operation('wick_jobs_job_bills_generate');
+  for (const [what, name, code] of [
+    ['what it chose has a name', 'Long', null],
+    ['what it chose has none', '', `${SAID}has no words for`],
+  ] as const) {
+    const { id } = await papers.job('wick_jobs', {
+      rows: [DONE],
+      links: { [relation('wick_jobs_lines_kind')]: await kind(name) },
+    });
+    met(
+      what,
+      JOB,
+      await papers.act('wick_jobs', 'job_bills_generate', id),
+      code,
+    );
+  }
+};
+/** W3E and W4: a check of the company's own that asks for the opposite. */
+const opposed = async ({ papers, books, press, met, open }: Desk) => {
+  await books.start('2026-01-01');
+  for (const one of ['revenue', 'receivable', 'expense', 'payable', 'cash'])
+    await books.account(one);
+  const JOB = operation('wick_jobs_job_bills_generate');
+  const { id } = await papers.job('wick_jobs', {
+    rows: [{ ...DONE, amount: '-5' }],
+  });
+  met(
+    'below nothing, as its check asks',
+    JOB,
+    await papers.act('wick_jobs', 'job_bills_generate', id),
+    `${SAID}has a negative amount`,
+  );
+  const out = await papers.paper('oil_paid', {
+    values: { document_date: DAY, amount: '-3' },
+  });
+  await press(
+    'below nothing, as its check asks',
+    ...(['oil_paid', 'issue', out, 'openItem.amountNegative'] as const),
+  );
+  await assert.rejects(papers.paper('oil_paid', PAID));
+  for (const act of [JOB, operation('oil_paid_action_issue')])
+    assert.ok(open(act), act);
+};
+/** Other currencies, a statement of the bank, an account that is kept for
+ * another company, and books that are closed: of each act that books. */
+const DOLLARS = { currency: 'USD' };
+const abroad = async (desk: Desk) => {
+  const { papers, books, press, met, use, issue } = desk;
+  const today = new Date().toISOString().slice(0, 10);
+  await books.start('2026-01-01');
+  for (const one of ['revenue', 'receivable', 'undeposited_funds'])
+    await books.account(one);
+  await books.account('cash', '1000');
+  await books.home('CAD');
+  // In the money of the books a use books nothing, closed books or not.
+  const home = await issue('at home', 'wick_bills', BILL, null);
+  const paid = await issue('at home', 'wick_money', PAID, null);
+  const banked = await issue('at home', 'wick_bank', PAID, null);
+  const finished = await issue('at home', 'wick_bank', PAID, null);
+  await books.retire('1000');
+  await press(
+    'its account is used no more',
+    ...(['wick_bank', 'void'] as const),
+    await issue(
+      'no account for it',
+      'wick_bank',
+      PAID,
+      'ledger.unmappedRole',
+    ).then(() => finished),
+    null,
+  );
+  await books.account('cash', '1001');
+  const matched = await issue('at home', 'wick_bank', PAID, null);
+  await books.onStatement(banked, false);
+  await press(
+    'matched to the statement',
+    ...(['wick_bank', 'void', banked, 'bank.entryMatched'] as const),
+  );
+  await books.onStatement(matched, true);
+  await press(
+    'on a statement that is finished',
+    ...(['wick_bank', 'void', matched, 'bank.entryFinished'] as const),
+  );
+  await books.dollars([DAY, '1.3'], ['2026-06-03', '1.4'], [today, '1.4']);
+  const bill = await issue(
+    'in dollars',
+    'wick_bills',
+    { values: { document_date: DAY, ...DOLLARS }, amounts: ['5'] },
+    null,
+  );
+  const money = await issue(
+    'in dollars',
+    'wick_money',
+    { values: { document_date: '2026-06-03', amount: '3', ...DOLLARS } },
+    null,
+  );
+  const used = await use('in dollars', 'wick_uses', money, bill, '3', null);
+  // Straight to a bank account in the money of the books.
+  const direct = await papers.paper('wick_bank', {
+    values: { document_date: '2026-06-03', amount: '2', ...DOLLARS },
+  });
+  assert.match(
+    await papers.press('wick_bank', 'issue', direct),
+    /ambiguousRole|more than one|which/u,
+  );
+  await books.closeAnyhow(today);
+  const applied = await use('at home', 'wick_uses', paid, home, '1', null);
+  met(
+    'at home, the books closed',
+    operation('wick_uses_archive'),
+    await papers.takeOff('wick_uses', paid, applied),
+    null,
+  );
+  met(
+    'in dollars, the books closed',
+    operation('wick_uses_archive'),
+    await papers.takeOff('wick_uses', money, used),
+    'ledger.closedBooks',
+  );
+};
+const keptAccount = async ({ books, issue }: Desk) => {
+  await books.start('2026-01-01');
+  await books.account('receivable');
+  await books.account('other_income', '7000');
+  await books.account('other_income', '7100');
+  await books.keepForOther('7000', '7100');
+  await issue(
+    'an account that is kept for another company',
+    'wick_bills',
+    {
+      ...BILL,
+      line: {
+        posting_role: kindOfAccount('other_income'),
+        account_number: '7000',
+      },
+    },
+    'openItemPost.lineAccountReserved',
+  );
+};
+/** Everybody holds the rights that the check says an act takes, and not one
+ * more; `less`: and somebody else all but these. */
+const clerksOf = (
+  design: Row,
+  acts: readonly string[],
+  less: Readonly<Record<string, readonly string[]>> = {},
+): Row => {
+  const known = together(design).acts;
+  const rightsOf = (act: string) => {
+    const { by } = known.get(operation(act))!;
+    assert.ok(by.kind === 'person');
+    return by.rights.map(({ permissionId }) => permissionId);
+  };
+  return designOf(
+    [
+      ...acts.map((act, n) =>
+        withRightsOnly(`clerk${String(n)}`, act, rightsOf(act)),
+      ),
+      ...Object.entries(less).map(([act, without], n) => {
+        const all = rightsOf(act);
+        const left = all.filter(
+          (right) => !without.some((one) => right.endsWith(one)),
+        );
+        assert.equal(left.length, all.length - without.length, all.join(' '));
+        return withRightsOnly(`less${String(n)}`, `less ${act}`, left);
+      }),
+    ],
+    design,
+  );
+};
+const PAPER_ACTS = [
+  ...['oil_bills_action_issue', 'oil_bills_action_void', 'oil_uses_create'],
+  ...['oil_uses_archive', 'oil_credits_action_issue'],
+  ...['oil_credits_action_void', 'wick_calls_call_bills_generate'],
+  'wick_jobs_job_bills_generate',
+];
+const PAPER_LESS = {
+  wick_calls_call_bills_generate: ['wick_calls_lines_read'],
+};
+const clerks = async (desk: Desk) => {
+  const { papers, books, met, issue } = desk;
+  await books.start('2026-01-01');
+  for (const one of ['revenue', 'receivable', 'expense', 'payable', 'cash'])
+    await books.account(one);
+  /** As the clerk of this act; `less`: as the one who lacks a right. */
+  const as = async (
+    act: string,
+    press: () => Promise<string>,
+    less = false,
+  ) => {
+    papers.be(withRole(`${less ? 'less ' : ''}${act}`));
+    const said = await press();
+    papers.be();
+    if (less) assert.notEqual(said, 'succeeded', act);
+    else met('with these rights alone', operation(act), said, null);
+    return said;
+  };
+  const bill = await papers.paper('oil_bills', BILL);
+  await as('oil_bills_action_issue', () =>
+    papers.press('oil_bills', 'issue', bill),
+  );
+  const paid = await issue('all there', 'oil_paid', PAID, null);
+  let use = '';
+  await as('oil_uses_create', async () => {
+    const made = await papers.use('oil_uses', paid, bill, '1');
+    use = made.recordId;
+    return made.said;
+  });
+  await as('oil_uses_archive', () => papers.takeOff('oil_uses', paid, use));
+  const [line] = await papers.linesOf('oil_bills', bill);
+  const credit = await papers.credit('oil_credits', bill, [[line!, '1']], {
+    document_date: DAY,
+  });
+  for (const does of ['issue', 'void'])
+    await as(`oil_credits_action_${does}`, () =>
+      papers.press('oil_credits', does, credit),
+    );
+  await as('oil_bills_action_void', () =>
+    papers.press('oil_bills', 'void', bill),
+  );
+  const { part, amount } = DONE;
+  const job = await papers.job('wick_jobs', { rows: [DONE] });
+  await as('wick_jobs_job_bills_generate', () =>
+    papers.act('wick_jobs', 'job_bills_generate', job.id),
+  );
+  const call = await papers.job('wick_calls', { rows: [{ part, amount }] });
+  const billing = () =>
+    papers.act('wick_calls', 'call_bills_generate', call.id);
+  await as('wick_calls_call_bills_generate', billing, true);
+  await as('wick_calls_call_bills_generate', billing);
+};
+/** R3 and W2: goods at a cost, taken in by a keeper; the switch for numbers;
+ * and what a draft names, that nobody can put away. */
+const RECEIVES = 'wick_arrivals_action_receive_stock';
+const keepers = async ({ papers, books, met, press }: Desk) => {
+  const { recordId: order } = await papers.create(
+    operation('wick_orders_create'),
+    { [field('wick_orders_name')]: 'An order' },
+  );
+  let codes = 0;
+  const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const ware = (more: Record<string, string> = {}) =>
+    papers.common('item', {
+      ...{ sku: `P${String((codes += 1))}`, name: 'A ware', base_unit: 'ea' },
+      ...more,
+    });
+  const place = () =>
+    papers.common('location', {
+      ...{ code: `W${String((codes += 1))}`, name: 'A place' },
+      type: 'northstar.app:option.warehouse',
+    });
+  const shelf = await place();
+  const ready = async (item: string, at = shelf, more = {}) => {
+    const id = await papers.arrival(
+      ...([order, at, day] as const),
+      [[item, { unit_cost: '3', ...more }]],
+      { currency: 'CAD' },
+    );
+    assert.equal(
+      await papers.act('wick_arrivals', 'action_mark_ready', id),
+      'succeeded',
+    );
+    return id;
+  };
+  const receive = (id: string) =>
+    papers.press('wick_arrivals', 'receive_stock', id);
+  const one = await ready(await ware());
+  papers.be(withRole(`less ${RECEIVES}`));
+  assert.match(await receive(one), /stockCost/u);
+  papers.be(withRole(RECEIVES));
+  met('with these rights alone', operation(RECEIVES), await receive(one), null);
+  papers.be();
+
+  const refused = async (
+    what: string,
+    id: string,
+    code: string | null,
+  ): Promise<void> => press(what, 'wick_arrivals', 'receive_stock', id, code);
+  // What a draft of an arrival names is put away by nobody.
+  const kept = await ware();
+  await ready(kept);
+  for (const said of [
+    await papers.putAway('item', kept),
+    await papers.putAway('location', shelf),
+  ])
+    assert.match(said, /MODULE_ARCHIVE_RESTRICTED/u);
+
+  await books.trackNumbers();
+  const lot = await ware({
+    tracking: 'northstar.app:option.item_tracking_batch',
+  });
+  const [off, on] = [
+    await ready(lot, shelf, { lot: 'X1' }),
+    await ready(lot, shelf, { lot: 'X2' }),
+  ];
+  await refused('numbers turned on', on, null);
+  await books.noNumbers();
+  await refused('never turned on', off, 'INVENTORY_TRACKING_SWITCH_OFF');
+};
+const BACK = 'oil_returned_action_move_goods';
+const backKeeper = async ({ papers, met }: Desk) => {
+  const day = (back: number) =>
+    new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+  const ware = await papers.common('item', {
+    ...{ sku: 'P1', name: 'A ware', base_unit: 'ea' },
+  });
+  const place = await papers.common('location', {
+    ...{ code: 'W1', name: 'A place', type: 'northstar.app:option.warehouse' },
+  });
+  const goods = goodsOf(papers, place);
+  const came = await goods.came(await goods.seller(), ware, day(3));
+  const back = await goods.back(
+    ...(['oil_returned', came.arrival, `${day(2)}T10:00`] as const),
+    [[came.came, came.asked, '1']],
+  );
+  await papers.act('oil_returned', 'action_mark_ready', back.id);
+  papers.be(withRole(`less ${BACK}`));
+  assert.match(
+    await papers.press('oil_returned', 'move_goods', back.id),
+    /stockCost/u,
+  );
+  papers.be(withRole(BACK));
+  met(
+    'with these rights alone',
+    operation(BACK),
+    await papers.press('oil_returned', 'move_goods', back.id),
+    null,
+  );
+};
 void describe('papers', { concurrency: 3 }, () => {
+  at(
+    'Billed, and the job goes on',
+    () => papersDesign(jobsWith(['open', 'done'], ['open', 'done', 'closed'])),
+    movedOn,
+  );
+  at(
+    'Billed when closed, held while open',
+    () => papersDesign(jobsWith(['closed'], ['open'])),
+    lost(['finish', 'close'], []),
+  );
+  at(
+    'Billed when done, closed before it is issued',
+    () => papersDesign(jobsWith(['done'])),
+    lost(['finish'], ['close']),
+  );
+  at(
+    'Lines named by what they chose',
+    () => papersDesign(namedJobs(false)),
+    named,
+  );
+  at(
+    'A check that asks for the opposite',
+    () =>
+      papersDesign([
+        ...wickJobs(true),
+        signOf('wick_jobs_lines', 'amount', 'lessThan'),
+        ...oilPapers(),
+        signOf('oil_paid', 'amount', 'lessThan'),
+      ]),
+    opposed,
+  );
+  at(
+    'Other currencies, the bank, closed books',
+    () => papersDesign(wickPapers()),
+    abroad,
+  );
+  at(
+    'An account that is kept for another company',
+    () =>
+      papersDesign(
+        eachLineSays(
+          wickPapers().filter(
+            (one) => !JSON.stringify(one).includes('wick_bank'),
+          ),
+        ),
+      ),
+    keptAccount,
+  );
+  at(
+    'Clerks, papers',
+    () =>
+      clerksOf(
+        papersDesign([...oilPapers(), ...oilCredits(), ...wickJobs(true)]),
+        ...([PAPER_ACTS, PAPER_LESS] as const),
+      ),
+    clerks,
+  );
+  at(
+    'Keepers, goods that come in',
+    () =>
+      clerksOf(papersDesign(wickGoods(true)), [RECEIVES], {
+        [RECEIVES]: ['inventory_movement_read'],
+      }),
+    keepers,
+  );
+  at(
+    'Keepers, goods sent back',
+    () =>
+      clerksOf(goodsBillsDesign(true), [BACK], {
+        [BACK]: ['inventory_movement_read'],
+      }),
+    backKeeper,
+  );
   at('Goods sent back', () => goodsBillsDesign(true), sentBack);
   at('Bills of goods', () => goodsBillsDesign(), goodsBilled);
   at(

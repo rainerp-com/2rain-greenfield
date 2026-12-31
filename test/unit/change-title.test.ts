@@ -98,7 +98,15 @@ test('Customize and Decisions say the same words for the same change', () => {
     customizeDecisionTitle(terms),
     'Outgoing funds: new record type and 2 more changes',
   );
-  // An upgrade's several patches read as one change set.
+  // UPGRADE-REPAIR-1: a new version of ours carries every change of the company
+  // and is called by what is new.
+  assert.equal(
+    customizeDecisionTitle({
+      targets: [{ upgrade: 'u', patches: [{ change: design.patches[0] }] }],
+    }),
+    'New version of the application',
+  );
+  // Several patches of one design read as one change set.
   assert.equal(
     customizeDecisionTitle({
       targets: [

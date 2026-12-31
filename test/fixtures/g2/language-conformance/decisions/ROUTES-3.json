@@ -1,0 +1,25 @@
+{
+  "packet": "ROUTES-3",
+  "rationale": {
+    "unobserved": "ROUTES-3: work that is at a place, with what may stand on what (`placePlans`), is written only by declarePlacePlan and declareLoadLimits for record types an owner built; no coverage sample binds any. test/unit/declare-place-plan-customize.test.ts declares, changes and takes off all of it for two trades and one made-up type; test/unit/place-plan-route.test.ts works the figures by hand; test/postgres/place-plan.test.ts reads real records by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.placePlans.$presence",
+    "authoredLanguage:$.placePlans[].backFieldId.$presence",
+    "authoredLanguage:$.placePlans[].books.$presence",
+    "authoredLanguage:$.placePlans[].carriers[].asideMinutes.$presence",
+    "authoredLanguage:$.placePlans[].carriers[].reach",
+    "authoredLanguage:$.placePlans[].carriers[].when.$presence",
+    "authoredLanguage:$.placePlans[].carriers[].when.optionId.$presence",
+    "authoredLanguage:$.placePlans[].does.$presence",
+    "authoredLanguage:$.placePlans[].ends",
+    "authoredLanguage:$.placePlans[].fromFieldId.$presence",
+    "authoredLanguage:$.placePlans[].limits[].kind",
+    "authoredLanguage:$.placePlans[].limits[].passing",
+    "authoredLanguage:$.placePlans[].limits[].ungiven",
+    "authoredLanguage:$.placePlans[].minutesFieldId.$presence",
+    "authoredLanguage:$.placePlans[].schemaVersion",
+    "authoredLanguage:$.placePlans[].untilFieldId.$presence",
+    "authoredLanguage:$.placePlans[].within"
+  ]
+}

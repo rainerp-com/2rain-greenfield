@@ -1,4 +1,4 @@
-// postgres-suite: postgres-884 (estimate 260 s)
+// postgres-suite: postgres-140 (estimate 324 s)
 /**
  * SETS-1 on PostgreSQL: an order whose priced lines take plain goods from the
  * shelf, turned on while orders stand. Plain goods leave from their own line, a

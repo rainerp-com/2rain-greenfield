@@ -40,6 +40,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 5,
     reason: 'Tenant, environment and local demo policy rows (platform tables).',
   },
+  'apps/api/src/staff-file-room.ts': {
+    count: 3,
+    reason:
+      'How much a company, or the server, may keep in files (platform tables).',
+  },
   'packages/postgres-provider/src/upgrade-refusal.ts': {
     count: 1,
     reason: 'An upgrade refusal row (platform table).',
@@ -62,6 +67,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 1,
     reason:
       'OUTSIDE-1: the host of a company’s site, written by the installer’s command (platform table).',
+  },
+  'apps/api/src/staff-erasing.ts': {
+    count: 1,
+    reason:
+      'How long backups stay and where the copy stands, by the installer (platform table).',
   },
   'apps/api/src/staff-decisions.ts': {
     count: 1,

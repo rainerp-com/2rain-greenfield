@@ -9,13 +9,18 @@ import {
 } from '../../packages/customization/src/linked-document-draft.js';
 import type { Row } from './company-rule-fixture.js';
 import {
+  check,
+  compare,
   designOf,
   entity,
   field,
+  fixed,
   id,
   lines,
   link,
+  own,
   relation,
+  role,
   stages,
   type,
 } from './config-made-up.js';
@@ -324,3 +329,101 @@ export const wickGoods = (priced: boolean): readonly unknown[] => [
     },
   },
 ];
+
+/** SAY-1-CURE: the reader's designs. The button of the jobs is there in other
+ * stages, and holds what it billed in these; `more`: what else it says. */
+export const jobsWith = (
+  gate: readonly string[],
+  hold?: readonly string[],
+  more: Row = {},
+): readonly unknown[] =>
+  wickJobs(true).map((one) => {
+    const patch = one as Row;
+    return patch.kind === 'declareDocumentGeneration' &&
+      patch.source === entity('wick_jobs')
+      ? {
+          ...patch,
+          gate: { states: gate.map((at) => stage('wick_jobs', at)) },
+          target: {
+            ...(patch.target as Row),
+            holdStates: hold?.map((at) => stage('wick_jobs', at)),
+            ...more,
+          },
+        }
+      : patch;
+  });
+/** Jobs whose lines say what they are by the name of the wick they choose. */
+export const namedJobs = (sure: boolean): readonly unknown[] => [
+  type('Wick kinds', [{ label: 'Short name', type: 'text', required: sure }]),
+  ...jobsWith(['open', 'done'], ['open', 'done', 'closed']).flatMap((one) => {
+    const patch = one as Row;
+    if (
+      patch.kind !== 'declareDocumentGeneration' ||
+      patch.source !== entity('wick_jobs')
+    )
+      return [patch];
+    const goal = patch.target as Row;
+    const lines = Object.fromEntries(
+      Object.entries(goal.lines as Row).filter(([key]) => key !== 'copy'),
+    );
+    return [
+      link('wick_jobs_lines', 'Kind', 'wick_kinds'),
+      {
+        ...patch,
+        target: {
+          ...goal,
+          lines: {
+            ...lines,
+            words: {
+              into: field('job_bills_lines_item'),
+              link: {
+                relation: relation('wick_jobs_lines_kind'),
+                name: field('wick_kinds_short_name'),
+              },
+            },
+          },
+        },
+      },
+    ];
+  }),
+];
+/** A check of the company's own, that an amount is below nothing, or is not. */
+export const signOf = (
+  owner: string,
+  box: string,
+  operator: 'lessThan' | 'greaterThanOrEqual',
+) =>
+  check(
+    owner,
+    operator === 'lessThan' ? 'below_nothing' : 'nothing_or_more',
+    compare(
+      own(`${owner}_${box}`),
+      operator,
+      fixed({
+        ...{ kind: 'decimal', value: '0', precision: 18, scale: 2 },
+        ...{ currency: null, unit: null },
+      }),
+    ),
+  );
+/** A role with these whole rights, and nothing else but to see its company. */
+export const withRightsOnly = (
+  roleKey: string,
+  label: string,
+  rights: readonly string[],
+) => {
+  const one = role(roleKey, label, []);
+  return {
+    ...one,
+    role: {
+      ...one.role,
+      applicationPermissions: [
+        ...one.role.applicationPermissions,
+        ...rights.filter(
+          (right) => !one.role.applicationPermissions.includes(right),
+        ),
+      ],
+    },
+  };
+};
+/** The words by which the check, and the world, call whoever has a role. */
+export const withRole = (label: string) => `somebody with the role “${label}”`;

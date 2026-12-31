@@ -54,7 +54,7 @@ export const formsOf = (html: string) =>
       ),
     );
 
-async function office(
+export async function office(
   app: Awaited<ReturnType<typeof startComposedApplication>>,
   pool: Pool,
   database: string,

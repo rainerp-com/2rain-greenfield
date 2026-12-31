@@ -1,0 +1,10 @@
+{
+  "packet": "OUTSIDE-1-A1",
+  "rationale": {
+    "unobserved": "OUTSIDE-1-A1 adds to what an action asks, a condition of the move or a guard rule, of which records it is asked. No corpus package names it. test/unit/asked-when.test.ts covers the compiled shape, what is refused and what cannot be told; test/postgres/asked-when.test.ts and asked-when-clicks.test.ts run it on PostgreSQL for record types a company made."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.formulaRules[].askedWhen.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].askedWhen.$presence"
+  ]
+}

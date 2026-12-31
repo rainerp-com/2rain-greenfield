@@ -1,4 +1,4 @@
-// postgres-suite: postgres-868 (estimate 55 s)
+// postgres-suite: postgres-205 (estimate 55 s)
 /**
  * CARD-1, asked of the ledger itself, past every page: who sees which line, who puts a
  * record on it, and that one purchase never stands in the books twice. Every case stands

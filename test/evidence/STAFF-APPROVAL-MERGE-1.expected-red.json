@@ -113,7 +113,7 @@
       "name": "downgrade-judged-by-version",
       "claim": "A staff worker whose platform package version is lower than the live base never stages the way back for a decision (OWNER-SEAT-3 review M2).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "    return comparePackageVersions(mine, theirs) < 0;\n",
+      "original": "    return order < 0 || (order === 0 && stored.given_first);\n",
       "replacement": "    return false;\n",
       "test": {
         "files": ["test/postgres/staff-second-approver.test.ts"]

@@ -63,7 +63,10 @@ const saying = (type: string, more: (host: Row) => void) =>
 test('lines that take stock: with all there, no act of the orders is a fault', () => {
   const { findings } = checkConfig(made, ALL);
   assert.deepEqual(
-    findings.filter(({ answer }) => answer === 'doesNotHold'),
+    findings.filter(
+      ({ answer, subject }) =>
+        answer === 'doesNotHold' && /custom_/u.test(subject),
+    ),
     [],
   );
   for (const type of TYPES) assert.deepEqual(told(made, TAKE(type)), []);

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-907 (estimate 120 s)
+// postgres-suite: postgres-385 (estimate 147 s)
 /**
  * REPORT-TWO-1, clicked in a real browser: on record types made up for it an
  * owner opens a list in Customize, chooses what stands beside it, says how the
