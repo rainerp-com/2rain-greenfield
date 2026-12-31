@@ -20,10 +20,11 @@ import {
   GROUP,
   HOLD,
   KEEP,
+  keepAsks,
   ROOM,
   SCHOOL_STEPS,
 } from '../helpers/asked-short-world.js';
-import { N, withProofWorld, words } from '../helpers/proof-world.js';
+import { entity, N, withProofWorld, words } from '../helpers/proof-world.js';
 import { readyList, readSourceView } from '../helpers/source-lists.js';
 
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -303,6 +304,24 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
         /more was asked for than is written down/u,
       );
     });
+
+    await t.test(
+      'the database keeps the choice closed, alone and in a set',
+      async () => {
+        const member = keepAsks(entity(EVENING));
+        const plain = { ...member, of: undefined };
+        const closed = async (one: object) =>
+          (
+            await w.pool.query<{ alone: boolean; inSet: boolean }>(
+              `SELECT north_star_internal.staff_member_closed_part($1) AS alone,
+                    north_star_internal.staff_part_waits(gen_random_uuid(), gen_random_uuid(), $2) AS "inSet"`,
+              [one, { kind: 'changeSet', patches: [one] }],
+            )
+          ).rows[0];
+        assert.deepEqual(await closed(member), { alone: true, inSet: true });
+        assert.deepEqual(await closed(plain), { alone: false, inSet: false });
+      },
+    );
 
     await t.test(
       'no login reaches the table, and nothing in it goes',
