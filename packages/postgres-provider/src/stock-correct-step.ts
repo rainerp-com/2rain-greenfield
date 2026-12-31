@@ -110,6 +110,8 @@ interface Correction {
   readonly place: string;
   readonly number: string | null;
   readonly quantity: string;
+  /** As it was read: the product's own. */
+  readonly unit: string;
   readonly reason: string | null;
   readonly happened: string | null;
   readonly cost: string | null;
@@ -348,8 +350,8 @@ export function stockCorrectEngines(options: {
     way: Way,
     one: Pick<
       Correction,
-      'company' | 'item' | 'place' | 'number' | 'quantity' | 'cost'
-    > & { readonly unit: string },
+      'company' | 'item' | 'place' | 'number' | 'quantity' | 'unit' | 'cost'
+    >,
   ): Promise<TaskStepPreview | null> => {
     const context = trustedContextForRequestRuntimeView(view);
     const line = uuidV5(one.item, `${PRESS}|figures`);
@@ -516,7 +518,7 @@ export function stockCorrectEngines(options: {
       if (made.length) throw new Refuses(no('changed'));
       // Behind the lock: what was filled in has still one possible answer.
       const now = await standing(client, view, target, one.company, one.item);
-      if (!now?.unit) throw new Refuses(no('changed'));
+      if (now?.unit !== one.unit) throw new Refuses(no('changed'));
       if (one.filled.place && now.places.join() !== one.place) {
         const other = now.places.find((id) => id !== one.place);
         const name =
@@ -566,7 +568,7 @@ export function stockCorrectEngines(options: {
             line: '1',
             itemId: one.item,
             locationId: one.place,
-            unitId: now.unit,
+            unitId: one.unit,
             quantity: `${way === 'takeOff' ? '-' : ''}${one.quantity}`,
             number: one.number,
           },
@@ -919,7 +921,7 @@ export function stockCorrectEngines(options: {
               kind: 'changes' as const,
               rows: [
                 {
-                  label: number ? 'Of this number there' : 'There',
+                  label: number ? 'Of this number there now' : 'There now',
                   now: `${here} ${whole.unit}`,
                   becomes: `${sumOf(here, quantity, signed)} ${whole.unit}`,
                 },

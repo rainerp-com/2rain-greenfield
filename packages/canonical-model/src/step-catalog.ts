@@ -1915,10 +1915,7 @@ const correctsStock = (
       },
       again: 'A second press of the same form changes nothing.',
       undo: { entry: undo },
-      compared: {
-        before:
-          'How many are there now is told, and not agreed to: Post itself lets nothing go below what is there. All that was filled in, and what it books, is read again behind the stock lock.',
-      },
+      compared: 'underLocks',
       keys: 'derived',
     },
   });
