@@ -181,6 +181,10 @@ interface TripsAsked {
   readonly since: string | null;
   /** These alone. */
   readonly tripIds?: readonly string[] | undefined;
+  /** ROUTES-3C: trips that may leave on this very day, and of their stops how
+   * urgent each is and whether it stays. */
+  readonly on?: string;
+  readonly forDay?: boolean;
   readonly hidden?: ReadonlySet<string>;
 }
 /** Every trip that is asked for, worked out. */
@@ -267,6 +271,8 @@ export async function readTripRows(
     company: { company, zone, boundary },
     since,
     tripIds,
+    on,
+    forDay = false,
     hidden = new Set<string>(),
   }: TripsAsked,
 ): Promise<readonly TripRow[]> {
@@ -297,6 +303,10 @@ export async function readTripRows(
   const leaves = `r.${trips.own.column(plan.leavesFieldId)}`;
   const where = [trips.own.live('r')];
   if (tripIds) where.push(`r.${trips.own.id} = ANY(${bind(tripIds)}::uuid[])`);
+  if (on !== undefined)
+    where.push(
+      `(${leaves} AT TIME ZONE ${bind(zone)} - ${bind(boundary)}::time)::date = ${bind(on)}::date`,
+    );
   if (since !== null)
     where.push(
       `(${leaves} IS NULL OR (${leaves} AT TIME ZONE ${bind(zone)} - ${bind(boundary)}::time)::date >= ${bind(since)}::date)`,
@@ -314,6 +324,7 @@ export async function readTripRows(
   const byTrip = await readStops(client, storage, plan, {
     company,
     by: { trips: tripRows.rows.map(({ id }) => id) },
+    forDay,
     hidden,
   });
   const bookings = plan.books?.length
@@ -369,12 +380,22 @@ export async function readStops(
   {
     company,
     by,
+    forDay = false,
     hidden = new Set<string>(),
   }: {
     readonly company: string;
     readonly by:
       | { readonly trips: readonly string[] }
-      | { readonly ids: readonly string[] };
+      | { readonly ids: readonly string[] }
+      /** ROUTES-3C: in no trip, and it can be done on this day; `any`: in no
+       * trip, and it says no day at all. `most` and one more are read. */
+      | {
+          readonly none: 'on' | 'any';
+          readonly day: CompanyDay;
+          readonly most: number;
+        };
+    /** How urgent it is and whether it stays are read as well. */
+    readonly forDay?: boolean;
     readonly hidden?: ReadonlySet<string>;
   },
 ): Promise<ReadonlyMap<string, readonly PlanStopRow[]>> {
@@ -398,6 +419,14 @@ export async function readStops(
         ? null
         : stops.text(plan.minutesFieldId),
     says: new Map([...says.keys()].map((id) => [id, stops.text(id)])),
+    urgent:
+      forDay && plan.day?.urgentFieldId !== undefined
+        ? stops.text(plan.day.urgentFieldId)
+        : null,
+    keep:
+      forDay && plan.day?.keepFieldId !== undefined
+        ? stops.text(plan.day.keepFieldId)
+        : null,
     numbers: new Map(
       plan.limits
         .flatMap((one) => one.amount)
@@ -407,27 +436,50 @@ export async function readStops(
   const stopNumbers = new Map(
     [...s.numbers].map(([key, one]) => [key, stops.number(one)]),
   );
-  const of =
-    'trips' in by
-      ? `r.${stops.own.column(plan.tripRelationId)}`
-      : `r.${stops.own.id}`;
-  const stopValues: unknown[] = [
-    company,
-    'trips' in by ? by.trips : by.ids,
-    ...(plan.leftOut.length && plan.stateFieldId ? [plan.leftOut] : []),
-  ];
+  const stopValues: unknown[] = [company];
+  const bind = (value: unknown) => `$${String(stopValues.push(value))}`;
+  const where = [stops.own.live('r')];
+  const tripColumn = `r.${stops.own.column(plan.tripRelationId)}`;
+  if ('none' in by) {
+    where.push(`${tripColumn} IS NULL`);
+    const [from, until] = [plan.fromFieldId, plan.untilFieldId].map((id) =>
+      id === undefined ? null : `r.${stops.own.column(id)}`,
+    );
+    const known = [from, until].filter((one) => one != null);
+    const { zone, boundary, day } = by.day;
+    const dayOf = (one: string) =>
+      `(${one} AT TIME ZONE ${bind(zone)} - ${bind(boundary)}::time)::date`;
+    if (by.none === 'any') where.push(...known.map((one) => `${one} IS NULL`));
+    else {
+      where.push(
+        known.length ? `COALESCE(${known.join(', ')}) IS NOT NULL` : 'FALSE',
+      );
+      if (from)
+        where.push(`(${from} IS NULL OR ${dayOf(from)} <= ${bind(day)}::date)`);
+      if (until)
+        where.push(
+          `(${until} IS NULL OR ${dayOf(until)} >= ${bind(day)}::date)`,
+        );
+    }
+  } else
+    where.push(
+      'trips' in by
+        ? `${tripColumn} = ANY(${bind(by.trips)}::uuid[])`
+        : `r.${stops.own.id} = ANY(${bind(by.ids)}::uuid[])`,
+    );
+  if (plan.leftOut.length && plan.stateFieldId)
+    where.push(
+      `r.${stops.own.column(plan.stateFieldId)} <> ALL(${bind(plan.leftOut)}::text[])`,
+    );
+  const most = 'none' in by ? by.most : ROUTE_LIMIT;
   const stopRows = await client.query<Row & { readonly id: string }>(
     `SELECT r.${stops.own.id}::text AS id, ${stops.columns.join(', ')}
        FROM ${stops.own.table} r ${stops.joins.join(' ')}
-      WHERE ${stops.own.live('r')} AND ${of} = ANY($2::uuid[])${
-        plan.leftOut.length && plan.stateFieldId
-          ? ` AND r.${stops.own.column(plan.stateFieldId)} <> ALL($3::text[])`
-          : ''
-      }
-      LIMIT ${String(ROUTE_LIMIT + 1)}`,
+      WHERE ${where.join(' AND ')}
+      LIMIT ${String(most + 1)}`,
     stopValues,
   );
-  if (stopRows.rows.length > ROUTE_LIMIT) throw new TooManyStops();
+  if (!('none' in by) && stopRows.rows.length > most) throw new TooManyStops();
   const kept = plan.titleFieldIds.some((id) => hidden.has(id));
   const byTrip = new Map<string, PlanStopRow[]>();
   for (const row of stopRows.rows) {
@@ -441,6 +493,10 @@ export async function readStops(
       minutes: s.minutes === null ? null : (row[s.minutes] ?? null),
       says: numbersOf(row, s.says),
       numbers: numbersOf(row, stopNumbers),
+      ...(forDay && {
+        urgent: second(row, s.urgent) ?? 0,
+        keep: s.keep !== null && row[s.keep] === 'true',
+      }),
     };
     const trip = row[s.trip] ?? '';
     const list = byTrip.get(trip);

@@ -61,7 +61,10 @@ export class RouteSearchTooLarge extends Error {
 export interface RouteGoods extends Omit<RouteLoad, 'carrierId'> {
   /** A stop of the same work, the base, or on board already. */
   readonly from: { readonly stopId: string } | 'base' | 'aboard';
-  readonly to: { readonly stopId: string } | 'base';
+  /** `end`: it stays on board to the end of the route. */
+  readonly to: { readonly stopId: string } | 'base' | 'end';
+  /** It stands on this one; none: on any that has room for it. */
+  readonly carrierId?: string;
 }
 
 export interface RouteShares {
@@ -102,7 +105,11 @@ export interface RouteRunner {
         RouteStop,
         'placeId' | 'windows' | 'within' | 'mayBeLate' | 'seconds'
       > &
-        RouteShares)
+        RouteShares & {
+          /** It loads there before it goes out, and never comes back for more
+           * on the way. */
+          readonly once?: true;
+        })
     | null;
   readonly carriers: readonly RouteCarrier[];
   readonly limits: readonly RouteLimit[];
@@ -429,7 +436,7 @@ class Search {
     const number = new Map(this.stops.map(({ stop }, n) => [stop.id, n]));
     this.moves = this.goods.map(({ work, goods: { from, to } }) => {
       const own = this.stopsOf[work]!;
-      const off = to === 'base' ? own.at(-1)! : number.get(to.stopId)!;
+      const off = typeof to === 'object' ? number.get(to.stopId)! : own.at(-1)!;
       const on = typeof from === 'object' ? number.get(from.stopId)! : off;
       if (from === 'base') this.fromBase.add(on);
       // It goes back with the base that comes next after it went on.
@@ -464,8 +471,13 @@ class Search {
         const has = (end: string) =>
           work.goods.some((one) => one.from === end || one.to === end);
         if (
-          !runner.carriers.length &&
-          work.goods.some((one) => one.from !== 'aboard')
+          work.goods.some(
+            ({ from, carrierId }) =>
+              from !== 'aboard' &&
+              !runner.carriers.some(
+                ({ id }) => carrierId === undefined || id === carrierId,
+              ),
+          )
         ) {
           if (!this.lacks.has(n)) this.lacks.set(n, 'noCarrier');
           return null;
@@ -542,7 +554,7 @@ class Search {
       };
       for (const { id, from, to } of one.goods) {
         const comes = typeof from === 'object' ? at(from.stopId) : -1;
-        const goes = to === 'base' ? one.stops.length : at(to.stopId);
+        const goes = typeof to === 'object' ? at(to.stopId) : one.stops.length;
         if (comes >= goes || (from === 'base' && to === 'base'))
           throw new RouteInputError('goods come off before they go on');
         if (
@@ -634,11 +646,12 @@ class Search {
     for (const [n, carrier] of day.on) {
       const { goods } = this.goods[n]!;
       const move = this.moves[n]!;
-      put(
-        off,
-        goods.to === 'base' ? -2 - roundOf.get(move.off)! : move.off,
-        goods.id,
-      );
+      if (goods.to !== 'end')
+        put(
+          off,
+          goods.to === 'base' ? -2 - roundOf.get(move.off)! : move.off,
+          goods.id,
+        );
       if (goods.from === 'aboard') continue;
       const { id: carrierId } = runner.carriers[carrier]!;
       let load = move.loads.get(carrierId);
@@ -996,13 +1009,16 @@ class Search {
     day: Tried,
     work: number,
     wide: boolean,
+    once: boolean,
   ): { list: number[][]; all: boolean } {
     const parts = this.stopsOf[work]!;
     // Also for what the others in it bring or take back: to unload on the way
     // to this one may be shorter than after it.
-    const loads = [...parts, ...day.order].some(
-      (n) => this.fromBase.has(n) || this.toBase.has(n),
-    );
+    const loads =
+      !once &&
+      [...parts, ...day.order].some(
+        (n) => this.fromBase.has(n) || this.toBase.has(n),
+      );
     // Once its steps are used up it only finishes what it has to.
     const most = this.steps < this.budget ? ORDERS : ORDERS / 10;
     const list: number[][] = [];
@@ -1082,7 +1098,8 @@ class Search {
     work: number,
     wide = true,
   ): { readonly list: readonly Tried[]; readonly all: boolean } {
-    const orders = this.orders(day, work, wide);
+    const once = this.runners[at]!.base?.once === true;
+    const orders = this.orders(day, work, wide, once);
     const stands = this.standings(this.runners[at]!, this.goodsOf[work]!);
     return {
       list: orders.list.flatMap((order) =>
@@ -1106,8 +1123,11 @@ class Search {
       .sort((a, b) => (a.id < b.id ? -1 : 1))
       .map(({ c }) => c);
     const each = goods.map((n) => {
-      const { id, from } = this.goods[n]!.goods;
-      if (from !== 'aboard') return carriers;
+      const { id, from, carrierId: own } = this.goods[n]!.goods;
+      if (from !== 'aboard')
+        return own === undefined
+          ? carriers
+          : [runner.carriers.findIndex((one) => one.id === own)];
       const { carrierId } = runner.onBoard.find((one) => one.id === id)!;
       return [runner.carriers.findIndex((one) => one.id === carrierId)];
     });

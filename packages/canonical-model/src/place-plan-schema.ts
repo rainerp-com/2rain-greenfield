@@ -8,6 +8,9 @@ import { z } from 'zod';
  * routing engine works out from the records whether the order that stands works.
  */
 export const PLACE_PLAN_SURFACE_READER = 412;
+/** ROUTES-3C: a plan says how a whole day is planned; an older reader would
+ * refuse the key without a word a person can use. */
+export const PLACE_PLAN_DAY_SURFACE_READER = 416;
 export const MAX_PLACE_PLANS = 32;
 export const MAX_PLAN_CARRIERS = 8;
 export const MAX_PLAN_LIMITS = 24;
@@ -15,6 +18,10 @@ export const MAX_PLAN_LIMITS = 24;
 export const MOST_PLAN_SPEED = 200;
 export const MOST_ASIDE_MINUTES = 1_440;
 export const MAX_PLAN_BOOKS = 20;
+/** What one more trip on the road is worth at most: a day, in minutes. */
+export const MOST_TRIP_COSTS = 1_440;
+/** What a minute of something is worth in minutes of driving: "0.5", "2". */
+export const PLAN_WEIGHT = /^(?:100|\d{1,2}(?:\.\d{1,2})?)$/u;
 
 export const placePlanSchemas = (id: z.ZodType<string>) => {
   /** A yes/no that says yes, or one option of a choice. */
@@ -90,6 +97,25 @@ export const placePlanSchemas = (id: z.ZodType<string>) => {
             .array(z.strictObject({ relationId: id, slotId: id }))
             .min(1)
             .max(MAX_PLAN_BOOKS)
+            .optional(),
+          /** ROUTES-3C: what counts when a whole day is planned. */
+          day: z
+            .strictObject({
+              /** A whole number of the stop: higher goes first. */
+              urgentFieldId: id.optional(),
+              /** A yes/no of the stop: it stays where it is. */
+              keepFieldId: id.optional(),
+              /** Minutes that one more trip on the road is worth. */
+              tripCosts: z.int().min(1).max(MOST_TRIP_COSTS).optional(),
+              /** Of one minute of waiting; absent: as much as one of driving. */
+              waitCosts: z.string().regex(PLAN_WEIGHT).optional(),
+              /** Of each minute the longest trip is longer than the shortest. */
+              unevenCosts: z.string().regex(PLAN_WEIGHT).optional(),
+            })
+            .refine(
+              (one) => Object.keys(one).length > 0,
+              'placePlans: empty day',
+            )
             .optional(),
         }),
       )

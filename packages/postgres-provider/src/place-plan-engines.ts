@@ -305,11 +305,34 @@ export function placePlanEngines(
       (one) => own.includes(one) || groups.has(one.groupId ?? ''),
     );
   };
+  /** Of the two dates of a role that is not named, the ones that a named role
+   * of this trip writes as well: the record has one of each, so what is booked
+   * by it moves along. The same hours alone are no such thing. */
+  const sharedDates = (
+    view: RequestRuntimeView,
+    plan: BoundPlacePlan,
+    row: TripRow,
+    booking: TripBooking,
+  ): { readonly start: boolean; readonly end: boolean } => {
+    const own = named(plan, booking)
+      ? null
+      : ownerDatesOf(view, booking.slotId);
+    const others = own
+      ? row.bookings.flatMap(
+          (one) => (named(plan, one) && ownerDatesOf(view, one.slotId)) || [],
+        )
+      : [];
+    return {
+      start: others.some((one) => one.start === own?.start),
+      end: others.some((one) => one.end === own?.end),
+    };
+  };
   /** The booking moves with these times. `grows`: all that goes along, and
-   * never shorter than it is. Else what the plan names alone: whoever was
-   * booked with it for a whole shift keeps that, and a start that has passed
-   * stays. */
+   * never shorter than it is. Else what the plan names, and who stands by the
+   * same dates of the record: whoever else was booked with it for a whole
+   * shift keeps that, and a start that has passed stays. */
   const movesFor = (
+    view: RequestRuntimeView,
     plan: BoundPlacePlan,
     row: TripRow,
     begins: number,
@@ -318,16 +341,28 @@ export function placePlanEngines(
   ): Move[] => {
     const [from, until] = [minute(begins, false), minute(ends, true)];
     const past = row.trip.booked?.now ?? 0;
-    const all = alongOf(plan, row).map((booking): Move => {
+    const starts = ({ from: at }: TripBooking) => (at <= past ? at : from);
+    const along = alongOf(plan, row);
+    // Nobody follows a named role that stays as it is.
+    const goes = along.some(
+      (one) =>
+        named(plan, one) && (starts(one) !== one.from || until !== one.until),
+    );
+    const all = along.map((booking): Move => {
       if (grows)
         return {
           booking,
           from: Math.min(from, booking.from),
           until: Math.max(until, booking.until),
         };
-      return named(plan, booking)
-        ? { booking, from: booking.from <= past ? booking.from : from, until }
-        : { booking, from: booking.from, until: booking.until };
+      if (named(plan, booking))
+        return { booking, from: starts(booking), until };
+      const shared = sharedDates(view, plan, row, booking);
+      return {
+        booking,
+        from: goes && shared.start ? starts(booking) : booking.from,
+        until: goes && shared.end ? until : booking.until,
+      };
     });
     const moved = ({ booking, from: a, until: b }: Move) =>
       a !== booking.from || b !== booking.until;
@@ -900,6 +935,37 @@ export function placePlanEngines(
     ];
   };
 
+  /** Said before the yes: what brings back what stands now, and whom that does
+   * not set back, with the time they have now. */
+  const wayBack = (
+    view: RequestRuntimeView,
+    plan: BoundPlacePlan,
+    row: TripRow,
+    moves: readonly Move[],
+    clock: Clock,
+  ): StepPart => ({
+    kind: 'follows',
+    title: 'To undo it later',
+    sentences: [
+      `Take it out again by changing its link to “${plan.tripLabel}”.`,
+      ...(moves.length
+        ? [
+            'Then “Book the new times” sets back what the plan names, and who is booked by the same dates.',
+          ]
+        : []),
+      ...moves.flatMap(({ booking, from, until }) => {
+        if (named(plan, booking)) return [];
+        const shared = sharedDates(view, plan, row, booking);
+        return (from === booking.from || shared.start) &&
+          (until === booking.until || shared.end)
+          ? []
+          : [
+              `It does not set back “${roleOf(view, plan, booking)}”: change that by itself to ${clock(booking.from)} to ${clock(booking.until)}.`,
+            ];
+      }),
+    ],
+  });
+
   /** Whether the end of the trip is a date that moves with what is booked. */
   const backMoves = (
     view: RequestRuntimeView,
@@ -969,7 +1035,6 @@ export function placePlanEngines(
     place: Pick<Found, 'at' | 'orders' | 'planned' | 'added'>,
     clock: Clock,
   ): Found => {
-    void view;
     const { leaves, back } = place.planned;
     return {
       ...place,
@@ -977,7 +1042,7 @@ export function placePlanEngines(
       clock,
       moves:
         plan.books?.length && leaves !== null && back !== null
-          ? movesFor(plan, row, leaves, back, true)
+          ? movesFor(view, plan, row, leaves, back, true)
           : [],
     };
   };
@@ -1122,6 +1187,7 @@ export function placePlanEngines(
               ],
             },
             ...planParts(view, plan, before, tried, titles, clock, found.moves),
+            wayBack(view, plan, row, found.moves, clock),
           ],
           agreed: {
             facts: tried.facts,
@@ -1335,7 +1401,7 @@ export function placePlanEngines(
         now,
         moves:
           now.leaves !== null && now.back !== null
-            ? movesFor(plan, row, now.leaves, now.back, false)
+            ? movesFor(view, plan, row, now.leaves, now.back, false)
             : [],
       };
     });
@@ -1413,6 +1479,19 @@ export function placePlanEngines(
                 `“${roleOf(view, plan, booking)}” is not named by the plan and stays booked from ${clock(from)} to ${clock(until)}: change that by itself.`,
             ),
         ];
+        /** Whoever is booked for longer than it goes out: no fault, but said. */
+        const longer = moves
+          .filter(
+            ({ booking, from, until }) =>
+              !named(plan, booking) &&
+              from <= leaves &&
+              until >= back &&
+              (from < minute(leaves, false) || until > minute(back, true)),
+          )
+          .map(
+            ({ booking, from, until }) =>
+              `“${roleOf(view, plan, booking)}” is not named by the plan and stays booked from ${clock(from)} to ${clock(until)}, longer than it goes out. If that is too long, change it by itself.`,
+          );
         return {
           kind: 'review',
           parts: [
@@ -1431,6 +1510,15 @@ export function placePlanEngines(
                     kind: 'follows' as const,
                     title: 'What does not hold even so',
                     sentences: left,
+                  },
+                ]
+              : []),
+            ...(longer.length
+              ? [
+                  {
+                    kind: 'follows' as const,
+                    title: 'Who stays booked for longer',
+                    sentences: longer,
                   },
                 ]
               : []),
