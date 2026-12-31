@@ -273,6 +273,11 @@
           "expected": "'closeMonth'"
         },
         {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the form names every right that does nothing for a role of one company",
+          "expected": "bookkeeping_books_close"
+        },
+        {
           "file": "test/postgres/closing-by-name.test.ts",
           "name": "the box closes, and opens nothing again",
           "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
