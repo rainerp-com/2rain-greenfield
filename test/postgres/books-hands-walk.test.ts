@@ -358,7 +358,7 @@ test('the assistant does, leaves to a person or cannot do each act as it is writ
         // The three numbers of the record: does, a person's, not yet.
         assert.deepEqual(
           count(kinds.map((kind) => STEP_ANSWERS[kind])),
-          [15, 69, 64],
+          [15, 73, 64],
         );
         assert.deepEqual(
           count(operations.map((one) => OPERATION_ANSWERS[actOf(one)]!)),
