@@ -1107,11 +1107,11 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   creditLimit: creditLimitFact,
   billsPaid: (asked) => billsPaidFact(asked),
   planHolds: async (asked) => {
-    const refuses = asked.condition.otherwise === 'refuse';
+    const holds = holdsStill(asked);
     try {
       return await planHoldsFact(
         asked,
-        refuses
+        holds
           ? async (plan) =>
               (
                 await hangingOn(
@@ -1124,7 +1124,7 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
           : null,
       );
     } catch (error) {
-      if (refuses && (error as { code?: unknown }).code === '55P03')
+      if (holds && (error as { code?: unknown }).code === '55P03')
         throw busy(asked.given.subject);
       throw error;
     }
