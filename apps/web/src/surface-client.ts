@@ -58,6 +58,47 @@ const smallerPhoto = async (file, large, drawings) => {
   });
 })();
 (() => {
+  // LIST-LOOK-1: a list wider than its card says so above its rows, and turns
+  // to its further columns by a button: by mouse, by key or by touch.
+  if (typeof ResizeObserver !== 'function') return;
+  const tables = '[data-declared-list] > .data-table-wrap';
+  const seen = new WeakSet();
+  const say = (wrap) => {
+    const button = wrap.parentElement?.querySelector('[data-more-columns]');
+    if (!button) return;
+    const wide = wrap.scrollWidth - wrap.clientWidth;
+    // Without a side scroll the rows are cards, or all of it is there.
+    if (wide < 2 || getComputedStyle(wrap).overflowX === 'visible') { button.hidden = true; return; }
+    button.hidden = false;
+    const back = Math.abs(wrap.scrollLeft) >= wide - 1;
+    button.setAttribute('data-more-columns', back ? 'back' : 'on');
+    const words = back ? '← First columns' : 'More columns →';
+    if (button.textContent !== words) button.textContent = words;
+  };
+  const sizes = new ResizeObserver((changed) => { for (const { target } of changed) say(target.closest('.data-table-wrap')); });
+  const find = () => {
+    // The view that is open stands in sight, however many come before it.
+    for (const strip of document.querySelectorAll('.view-tabs ul')) {
+      const now = strip.querySelector('[aria-current]')?.parentElement;
+      if (now && strip.scrollWidth > strip.clientWidth) strip.scrollLeft += now.getBoundingClientRect().right - strip.getBoundingClientRect().right + 24;
+    }
+    for (const wrap of document.querySelectorAll(tables)) {
+      if (seen.has(wrap)) continue;
+      seen.add(wrap);
+      sizes.observe(wrap);
+      if (wrap.firstElementChild) sizes.observe(wrap.firstElementChild);
+      wrap.addEventListener('scroll', () => say(wrap), { passive: true });
+      wrap.parentElement.querySelector('[data-more-columns]')?.addEventListener('click', (event) => {
+        const back = event.currentTarget.getAttribute('data-more-columns') === 'back';
+        const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        wrap.scrollTo({ left: back ? 0 : wrap.scrollLeft + wrap.clientWidth * 0.8, behavior: calm ? 'auto' : 'smooth' });
+      });
+    }
+  };
+  find();
+  document.addEventListener('northstar-parts-changed', find);
+})();
+(() => {
   // SMALL-FIXES-1: menus lie over the page, so one that opens closes the others.
   // One inside another, or around it, stays open.
   const menus = 'details:has(> .action-overflow__menu), details.shell-account';

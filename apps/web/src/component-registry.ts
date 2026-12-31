@@ -379,6 +379,7 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { createStandsOnPage } from './own-page.js';
 import { reportBox } from './source-report.js';
 import {
   DAY_MISSING,
@@ -1674,9 +1675,11 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     surfaceSlotRegistry['board:' + context.slot.slot]?.className ?? '',
   );
 }
-function listCreateLink(
-  context: SurfaceComponentContext,
-): { readonly href: string; readonly label: string } | null {
+function listCreateLink(context: SurfaceComponentContext): {
+  readonly href: string;
+  readonly label: string;
+  readonly stands: boolean;
+} | null {
   if (!operationForIntent(context, 'create')) return null;
   if (!isRecordTypesOwnList(context)) return null;
   const form = relatedSurface(context, 'form');
@@ -1692,8 +1695,35 @@ function listCreateLink(
     return null;
   return {
     href: surfaceHref(form, undefined, false, context),
-    label: entityLabel(form),
+    label: newRecordLabel(form, context.surfaces ?? []),
+    stands: createStandsOnPage(form.surfaceId),
   };
+}
+
+/**
+ * LIST-LOOK-1: what a button that makes one record says. The word for one is
+ * the name of the type's form. Where the design calls the form as it calls the
+ * list, it has no word for one, and none is guessed by cutting letters.
+ */
+export function newRecordLabel(
+  form: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): string {
+  const one = entityLabel(form);
+  const same = surfaces.some(
+    ({ lifecycle, surfaceRole, list, label }) =>
+      lifecycle === 'active' &&
+      surfaceRole === 'list' &&
+      list !== undefined &&
+      label.toLowerCase() === one.toLowerCase(),
+  );
+  return same ? `New: ${one}` : `New ${one.toLowerCase()}`;
+}
+
+/** The same where the page has no such button of its own beside this list. */
+function offeredCreateLink(context: SurfaceComponentContext) {
+  const create = listCreateLink(context);
+  return create?.stands ? null : create;
 }
 
 /**
@@ -1765,7 +1795,7 @@ function renderListTitle(context: SurfaceComponentContext): string {
 
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create && !create.stands ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context) +
       (context.data && 'keptFiles' in context.data
         ? (context.data.keptFiles?.made ?? '')
@@ -1970,7 +2000,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           ...(context.data?.status === 'READY' && context.data.keptFiles
             ? { makeFile: context.data.keptFiles.press }
             : {}),
-          createLink: source ? null : listCreateLink(context),
+          createLink: source ? null : offeredCreateLink(context),
           list: totalled.list,
           ...(context.surface.presentation
             ? { presentation: context.surface.presentation }
@@ -2112,14 +2142,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     data.status === 'EMPTY'
       ? context.queryParameterValues?.q
         ? `<section class="panel data-empty" data-data-state="empty">${narrowedListBody(unfilteredListHref(context))}</section>`
-        : emptyDataPanel(listCreateLink(context))
+        : emptyDataPanel(offeredCreateLink(context))
       : renderListSurfaceContent(
           context.surface,
           records,
           data.status === 'READY' ? data.result : undefined,
           relatedSurface(context, 'record'),
           context,
-          listCreateLink(context),
+          offeredCreateLink(context),
         );
   return slotPanel(
     context,
@@ -8861,7 +8891,7 @@ function emptyCreateLink(create: {
   readonly href: string;
   readonly label: string;
 }): string {
-  return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">New ${escapeHtml(create.label.toLowerCase())}</a>`;
+  return `<a class="primary-action" data-empty-create href="${escapeHtml(create.href)}">${escapeHtml(create.label)}</a>`;
 }
 
 function narrowedListBody(unfilteredHref: string | undefined): string {
@@ -11371,7 +11401,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${input.drawing && 'note' in input.drawing ? input.drawing.note : ''}${empty}${drawn && !empty ? drawn.html : ''}${input.records.length > 0 && !drawn ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}${input.records.length > 0 && !drawn ? '<button type="button" class="secondary-action" data-more-columns="on" hidden>More columns →</button>' : ''}</div></div>${withheld}${toneNote}${controlBar}${input.drawing && 'note' in input.drawing ? input.drawing.note : ''}${empty}${drawn && !empty ? drawn.html : ''}${input.records.length > 0 && !drawn ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
 }
 
 export function renderDocumentSection(

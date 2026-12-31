@@ -813,6 +813,7 @@ export const reachabilityProducers = [
     'test/unit/reviewed-text.test.ts',
     'test/unit/staff-programs.test.ts',
     'test/unit/program-process.test.ts',
+    'test/unit/list-look.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
