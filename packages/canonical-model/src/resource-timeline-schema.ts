@@ -57,6 +57,20 @@ const planned = resource.extend({
   afterRelationId: id.optional(),
   /** PLAN-DATES-1: another such link: the work it starts together with. */
   withRelationId: id.optional(),
+  /** SHOP-PLAN-3: a list on the work; each of its rows names one it waits for. */
+  afterRows: z
+    .strictObject({
+      entityId: id,
+      getQueryId: id,
+      /** From the row to the work it stands on. */
+      rowRelationId: id,
+      /** From the row to the work that is waited for. */
+      afterRelationId: id,
+    })
+    .optional(),
+  /** Another single link to the type itself, read from the other side: this
+   * work goes into that one, which waits for all that goes into it. */
+  intoRelationId: id.optional(),
   earliestFieldId: id.optional(),
   fixedFieldId: id.optional(),
   dueFieldId: id.optional(),

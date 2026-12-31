@@ -685,3 +685,77 @@ test('work that has begun: its written start stays, and nothing “no longer fit
     false,
   ]);
 });
+
+// SHOP-PLAN-3: who reads what of the several that work waits for.
+const waiting = async (
+  waits: WorkRow['waits'],
+  seen: Partial<Record<'leg' | 'rail', boolean>> = {},
+  more: Partial<WorkRow> = {},
+) => {
+  const ids = ['one', 'two', 'three'];
+  const page = await planAroundDiary(
+    facts(
+      [
+        row('leg', '3', { resourceId: 'one', visible: seen.leg ?? true }),
+        row('rail', '9', { resourceId: 'two', visible: seen.rail ?? true }),
+        row('frame', '3', {
+          resourceId: 'three',
+          ...(waits && { waits }),
+          ...more,
+        }),
+      ],
+      {
+        resources: ids.map((recordId) => ({
+          recordId,
+          label: recordId,
+          atOnce: null,
+          hours: null,
+        })),
+      },
+    ),
+    () => Promise.resolve({ spans: [], down: [], cursor: null, named: true }),
+    () => Promise.resolve(new Map()),
+  );
+  assert.ok(typeof page !== 'string');
+  return page.lines.find((l) => l.recordId === 'frame')!;
+};
+const told = (id: string) => ({ id, told: true });
+
+test('a hidden piece is only “other work”: no name, no number, no mark; the day is the same', async () => {
+  const both = [told('leg'), told('rail')];
+  const open = await waiting(both);
+  assert.equal(open.start, '2026-11-04');
+  assert.deepEqual(open.after, {
+    recordId: 'rail',
+    label: 'rail',
+    end: '2026-11-03',
+  });
+  assert.deepEqual(open.waits, { count: 2, other: false });
+  // The one that decides is hidden, by its own right or by that of the list.
+  for (const line of [
+    await waiting(both, { rail: false }),
+    await waiting([told('leg'), { id: 'rail', told: false }]),
+  ]) {
+    assert.equal(line.start, open.start);
+    assert.deepEqual(line.after, { recordId: null, label: null, end: null });
+    assert.deepEqual(line.waits, { count: 1, other: true });
+    assert.ok(!/rail|2026-11-03/u.test(JSON.stringify(line)));
+  }
+  // The one that decides is known, another is not.
+  const other = await waiting(both, { leg: false });
+  assert.equal(other.after!.recordId, 'rail');
+  assert.deepEqual(other.waits, { count: 1, other: true });
+  assert.ok(!/"leg"/u.test(JSON.stringify(other)));
+  // Beside a day of its own no kind of cause is told either.
+  const asked = { earliest: '2026-11-03' };
+  assert.equal((await waiting(both, {}, asked)).begins!.by, 'before');
+  const dated = await waiting(both, { rail: false }, asked);
+  assert.equal(dated.begins!.by, 'partner');
+  assert.equal(dated.begins!.on, null);
+  // A circle through a list that may not be read names nobody else.
+  const circle = await waiting([{ id: 'frame', told: false }]);
+  assert.equal(circle.notPlanned, 'circle');
+  // Without such links in the plan the line has none of this.
+  const plain = await waiting(undefined, {}, { afterId: 'rail' });
+  assert.ok(!('waits' in plain));
+});

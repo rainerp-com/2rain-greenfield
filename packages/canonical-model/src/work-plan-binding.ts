@@ -256,6 +256,36 @@ export function workPlanProblem(
   for (const { fieldId, kinds } of workPlanFields(source))
     if (!fieldOf(fieldId, body.entityId, kinds) || !reads.includes(fieldId))
       return fieldId;
+  if (
+    source.intoRelationId !== undefined &&
+    !single(source.intoRelationId, body.entityId)
+  )
+    return source.intoRelationId;
+  if (source.afterRows) {
+    const { entityId, getQueryId, rowRelationId, afterRelationId } =
+      source.afterRows;
+    const query = model.queries.find((q) => q.queryId === getQueryId);
+    if (
+      !active(query) ||
+      query.queryType !== 'get' ||
+      query.readModel ||
+      ref(query.sourceEntity) !== entityId
+    )
+      return getQueryId;
+    const link = (relationId: string, ownership: string) =>
+      model.relations?.some(
+        (r) =>
+          r.relationId === relationId &&
+          active(r) &&
+          r.cardinality === 'manyToOne' &&
+          r.ownership === ownership &&
+          ref(r.sourceEntity) === entityId &&
+          ref(r.targetEntity) === body.entityId,
+      );
+    if (entityId === body.entityId || !link(rowRelationId, 'parentScopedChild'))
+      return rowRelationId;
+    if (!link(afterRelationId, 'reference')) return afterRelationId;
+  }
   const optionIn = ({ fieldId, optionId }: PlanSays) => {
     const type = model.fields?.find((f) => f.fieldId === fieldId)?.fieldType as
       Row | undefined;
@@ -268,6 +298,7 @@ export function workPlanProblem(
   const links = [
     source.afterRelationId,
     source.withRelationId,
+    source.intoRelationId,
     ...planPlaces(source).map((p) => p.relationId),
   ].filter((relationId) => relationId !== undefined);
   const twice = links.find((one, n) => links.indexOf(one) !== n);

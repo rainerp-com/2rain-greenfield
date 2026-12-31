@@ -63,6 +63,8 @@ const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
     'Somebody was booking while the plan was being worked out. Open the page again.',
   tooManyChoices:
     'There are too many machines and people to choose from for this much work. Choose more of them by hand, or leave out quoted work.',
+  tooManyLinks:
+    'Open work waits for other work in more than 20,000 places. Finish or archive old work, or take off some of what it waits for.',
   bookingsHidden:
     'You may not see when this is booked, so booked time would look free.',
 };
@@ -366,7 +368,18 @@ export function workPlanBody(
     const row = plan.rows.find((r) => r.recordId === id);
     return row ? row.label : '–';
   };
-  const after = (line: WorkPlanLine) =>
+  /** SHOP-PLAN-3: beside the one that decided: how many, and that others are. */
+  const others = ({ waits, quotes }: WorkPlanLine) =>
+    (waits && waits.count > 1
+      ? `<p>The last of ${String(waits.count)} it waits for${waits.other ? ', and other work' : ''}</p>`
+      : waits?.count && waits.other
+        ? '<p>And other work</p>'
+        : '') +
+    (quotes && some(quotes)
+      ? `<p>${namesIn(quotes, href)}: not agreed yet, so it does not hold this work</p>`
+      : '');
+  const after = (line: WorkPlanLine) => waitsFor(line) + others(line);
+  const waitsFor = (line: WorkPlanLine) =>
     !line.after
       ? '–'
       : line.after.recordId !== null

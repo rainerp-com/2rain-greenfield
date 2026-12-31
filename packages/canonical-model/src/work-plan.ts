@@ -18,7 +18,18 @@ export const WORK_PLAN_HORIZON_DAYS = 366;
 /** More open work than this is refused whole; a part is never shown as all. */
 export const WORK_PLAN_MAXIMUM = 2_000;
 
+/** SHOP-PLAN-3: more links between open work than this: no plan at all. */
+export const WORK_PLAN_LINKS = 20_000;
+
 export type WorkPhase = 'quoted' | 'agreed' | 'started';
+/** Work that other work waits for; `finished` when it is done. */
+export interface WorkAwaited {
+  readonly id: string;
+  readonly finished: boolean;
+  /** SHOP-PLAN-3: a quote that says itself that it goes into this work. It
+   * never holds agreed work. */
+  readonly quoteInto?: boolean;
+}
 export interface WorkItem {
   readonly id: string;
   readonly phase: WorkPhase;
@@ -29,8 +40,10 @@ export interface WorkItem {
   readonly done: number;
   /** Somebody worked on it, whatever its stage says, or it is not known. */
   readonly begun?: boolean;
-  /** The work this waits for; `finished` when that work is done. */
-  readonly after: { readonly id: string; readonly finished: boolean } | null;
+  readonly after: WorkAwaited | null;
+  /** SHOP-PLAN-3: all it waits for beside `after`: what a list on it names and
+   * what goes into it. Present, also empty, where the plan has such links. */
+  readonly waits?: readonly WorkAwaited[];
   /** PLAN-DATES-1: the work it starts together with. */
   readonly with?: { readonly id: string; readonly finished: boolean } | null;
   readonly earliest: string | null;
@@ -207,13 +220,18 @@ export interface PlannedWork {
   readonly together?: WorkTogether;
   /** SHOP-PLAN-2: its time of day and all who do it, where the plan knows. */
   readonly places?: WorkPlaces;
+  /** SHOP-PLAN-3, only for work with `waits`: of all it waits for, that which
+   * lets it go last, and that which ends only after its own booking. */
+  readonly last?: readonly string[];
+  readonly tooEarly?: readonly string[];
 }
 export interface WorkPlan {
   readonly planned: readonly PlannedWork[];
   readonly notPlanned: readonly {
     readonly id: string;
     readonly reason: WorkNotPlanned;
-    /** The records that wait for each other, or the partners that stop it. */
+    /** The records that wait for each other, or the partners that stop it, or
+     * (SHOP-PLAN-3) all it waits for that is outside the plan or not planned. */
     readonly of?: readonly string[];
   }[];
 }
@@ -265,8 +283,17 @@ function workLinks(
   items: ReadonlyMap<string, WorkItem>,
 ) {
   // Started work has started: what it waited for no longer holds it.
-  const awaited = (w: WorkItem) =>
-    w.phase === 'started' || !w.after || w.after.finished ? null : w.after.id;
+  const waits = new Map(
+    work.map((w) => {
+      const all = w.after ? [w.after, ...(w.waits ?? [])] : (w.waits ?? []);
+      const held = all.filter(
+        (a) => !a.finished && !(a.quoteInto && w.phase !== 'quoted'),
+      );
+      const ids = [...new Set(held.map((a) => a.id))].sort();
+      return [w.id, w.phase === 'started' ? [] : ids] as const;
+    }),
+  );
+  const awaited = (w: WorkItem) => waits.get(w.id)!;
   /** Every piece of work to its group; work alone is a group of one. */
   const groupOf = new Map(work.map((w) => [w.id, [w.id]]));
   const begun = new Map<string, string[]>();
@@ -314,8 +341,7 @@ function workLinks(
   const onStack = new Set<Group>();
   const next = (group: Group) =>
     group.flatMap((id) => {
-      const via = awaited(items.get(id)!);
-      return [...(via === null ? [] : [via]), ...(leads.get(id) ?? [])].flatMap(
+      return [...awaited(items.get(id)!), ...(leads.get(id) ?? [])].flatMap(
         (to) => (groupOf.has(to) ? [groupOf.get(to)!] : []),
       );
     });
@@ -403,6 +429,7 @@ interface Moment {
 }
 const later = (a: Moment, b: Moment) =>
   a.at - b.at || (a.second === b.second ? 0 : a.second < b.second ? -1 : 1);
+const latest = (a: Moment, b: Moment) => (later(b, a) > 0 ? b : a);
 
 export function planWork(input: {
   readonly today: string;
@@ -477,19 +504,28 @@ export function planWork(input: {
       if (w.phase !== 'quoted' && w.booked?.length && !refused.has(w.id))
         placer.holdBooked(w);
 
-  /** The first day on which `resource` may go on after `id` (0 is today). */
-  const freeAfter = (id: string, resource: string): number => {
+  /** When `resource` may go on after `id`: the first day (0 is today), and the
+   * second of it where that is known. */
+  const ready = new Map<string, Moment>();
+  const freeAfter = (id: string, resource: string): Moment => {
+    const key = `${resource} ${id}`;
+    const known = ready.get(key);
+    if (known) return known;
     const before = planned.get(id)!;
-    if (before.remaining === 0) {
-      // Nothing is left to do: it holds others only by what it waits for.
-      const w = items.get(id)!;
-      const via = awaited(w);
-      return Math.max(from(w), via === null ? 0 : freeAfter(via, resource));
-    }
-    return before.resourceId === resource &&
-      resources.get(resource)!.atOnce === 1
-      ? lastDay.get(id)!
-      : lastDay.get(id)! + 1;
+    const w = items.get(id)!;
+    const same =
+      before.resourceId === resource && resources.get(resource)!.atOnce === 1;
+    const result =
+      before.remaining === 0
+        ? // Nothing is left to do: it holds others only by what it waits for.
+          awaited(w)
+            .map((via) => freeAfter(via, resource))
+            .reduce(latest, { at: from(w), second: -Infinity })
+        : same
+          ? { at: lastDay.get(id)!, second: endsAt.get(id) ?? -Infinity }
+          : { at: lastDay.get(id)! + 1, second: -Infinity };
+    ready.set(key, result);
+    return result;
   };
   /** The later of the two typed days: "not before" never gives way. */
   const typed = (w: WorkItem) =>
@@ -533,12 +569,27 @@ export function planWork(input: {
   }
   /** What is known of a start before the work is placed. */
   function beginning(w: WorkItem) {
-    const via = awaited(w);
     const own = from(w);
     // Where the plan chooses, nobody knows yet that it is the same machine.
-    const before = via === null ? 0 : freeAfter(via, w.resourceId ?? '');
+    const vias = awaited(w).map((id) => ({
+      id,
+      go: freeAfter(id, w.resourceId ?? ''),
+    }));
+    const top = vias
+      .map((v) => v.go)
+      .reduce(latest, { at: 0, second: -Infinity });
+    const before = top.at;
     const asked = typed(w);
-    return { via, own, before, asked, first: Math.max(own, before) };
+    return {
+      vias,
+      own,
+      before,
+      /** The end of work before it on the same machine, where that counts. */
+      end: before >= own ? top.second : -Infinity,
+      last: vias.filter((v) => later(v.go, top) === 0).map((v) => v.id),
+      asked,
+      first: Math.max(own, before),
+    };
   }
   function startsBy(b: ReturnType<typeof beginning>): WorkStartsBy {
     return b.before > b.own
@@ -593,7 +644,11 @@ export function planWork(input: {
         : 0;
     const marks: WorkMark[] = [];
     if (remaining === 0) marks.push('hoursUsed');
-    if (promised !== null && promised < b.before) marks.push('bookedTooEarly');
+    const tooEarly =
+      promised === null
+        ? []
+        : b.vias.filter((v) => promised < v.go.at).map((v) => v.id);
+    if (tooEarly.length) marks.push('bookedTooEarly');
     if (timed?.places?.missing.length || timed?.places?.short)
       marks.push('bookedAlone');
     if (w.also?.some((p) => !p.resourceId && !p.of && p.needed))
@@ -681,7 +736,7 @@ export function planWork(input: {
         early > 0 ||
         // A quote that misses its fixed day: agreed work went before it.
         (w.phase === 'quoted' && marks.includes('fixedMissed')) ||
-        (b.via !== null && b.asked !== null)) && { begins }),
+        (b.vias.length > 0 && b.asked !== null)) && { begins }),
       ...(together && {
         together: {
           // Filled in at the end, once it is known who starts with whom.
@@ -695,6 +750,7 @@ export function planWork(input: {
         },
       }),
       ...(timed?.places && { places: timed.places }),
+      ...(w.waits && { last: b.last, tooEarly }),
     });
   }
 
@@ -708,15 +764,11 @@ export function planWork(input: {
     });
     const floorOf = (w: WorkItem) => {
       const b = beginning(w);
-      const end =
-        b.via !== null && b.before >= b.own
-          ? endOf(b.via, w.resourceId ?? '')
-          : -Infinity;
       return {
         id: w.id,
-        by: end > -Infinity ? ('before' as const) : startsBy(b),
+        by: b.end > -Infinity ? ('before' as const) : startsBy(b),
         at: b.first,
-        t: Math.max(end, midnights[Math.min(b.first, midnights.length - 1)]!),
+        t: Math.max(b.end, midnights[Math.min(b.first, midnights.length - 1)]!),
       };
     };
     const floors = (free: readonly WorkItem[], booked: readonly WorkItem[]) => [
@@ -936,19 +988,6 @@ export function planWork(input: {
     }
     return null;
   };
-  /** The end, in its last day, of work that `resource` goes on after. */
-  function endOf(id: string, resource: string): number {
-    const before = planned.get(id)!;
-    if (before.remaining === 0) {
-      const via = awaited(items.get(id)!);
-      return via === null ? -Infinity : endOf(via, resource);
-    }
-    return before.resourceId === resource &&
-      resources.get(resource)!.atOnce === 1
-      ? (endsAt.get(id) ?? -Infinity)
-      : -Infinity;
-  }
-
   /** Work that begins at one moment, each on its own resource; also one piece
    * of work behind other work that has a time, and a quote on its own that is
    * to start with agreed work. */
@@ -981,15 +1020,11 @@ export function planWork(input: {
     const floors: (Moment & { id: string; by: WorkStartsBy })[] = [
       ...free.map((w) => {
         const b = beginning(w);
-        const second =
-          b.via !== null && b.before >= b.own
-            ? endOf(b.via, w.resourceId!)
-            : -Infinity;
         return {
           id: w.id,
-          by: second > -Infinity ? ('before' as const) : startsBy(b),
+          by: b.end > -Infinity ? ('before' as const) : startsBy(b),
           at: b.first,
-          second: Math.max(second, dayOpens(b.first)),
+          second: Math.max(b.end, dayOpens(b.first)),
         };
       }),
       ...booked.map((w) => ({
@@ -1147,14 +1182,14 @@ export function planWork(input: {
   const needed = new Set<string>();
   const need = input.work.filter((w) => w.phase !== 'quoted');
   for (let w = need.pop(); w; w = need.pop())
-    for (const id of groupOf.get(w.id)!) {
-      const via = awaited(items.get(id)!);
-      if (via === null || needed.has(via) || !items.has(via)) continue;
-      for (const other of groupOf.get(via)!) {
-        needed.add(other);
-        need.push(items.get(other)!);
+    for (const id of groupOf.get(w.id)!)
+      for (const via of awaited(items.get(id)!)) {
+        if (needed.has(via) || !items.has(via)) continue;
+        for (const other of groupOf.get(via)!) {
+          needed.add(other);
+          need.push(items.get(other)!);
+        }
       }
-    }
   const spare = (w: WorkItem) => w.phase === 'quoted' && !needed.has(w.id);
   let waiting = input.work
     .filter((w) => !refused.has(w.id))
@@ -1162,10 +1197,8 @@ export function planWork(input: {
   const known = (id: string) =>
     !items.has(id) || planned.has(id) || refused.has(id);
   const settled = (w: WorkItem) => {
-    const via = awaited(w);
     return (
-      (via === null || known(via)) &&
-      (links.leads.get(w.id) ?? []).every((id) => known(id))
+      awaited(w).every(known) && (links.leads.get(w.id) ?? []).every(known)
     );
   };
   while (waiting.length) {
@@ -1183,9 +1216,14 @@ export function planWork(input: {
     );
     const all = group.map((id) => items.get(id)!);
     for (const x of all) {
-      const via = awaited(x);
-      if (via !== null && !items.has(via)) refuse(x.id, 'waitsOutside');
-      else if (via !== null && refused.has(via)) refuse(x.id, 'waitsUnplanned');
+      const outside = awaited(x).filter((id) => !items.has(id));
+      const unplanned = awaited(x).filter((id) => refused.has(id));
+      if (outside.length || unplanned.length)
+        refuse(
+          x.id,
+          outside.length ? 'waitsOutside' : 'waitsUnplanned',
+          x.waits && [...outside, ...unplanned],
+        );
       const lost = links.leads.get(x.id)?.filter((id) => refused.has(id));
       if (lost?.length) refuse(x.id, 'togetherUnplanned', lost);
     }
@@ -1194,15 +1232,10 @@ export function planWork(input: {
       placer.place(all);
       continue;
     }
-    const via = awaited(w);
     if (
       group.length > 1 ||
       links.leads.has(w.id) ||
-      (via !== null &&
-        !w.booked?.length &&
-        w.needed! > w.done &&
-        freeAfter(via, w.resourceId!) >= from(w) &&
-        endOf(via, w.resourceId!) > -Infinity)
+      (!w.booked?.length && w.needed! > w.done && beginning(w).end > -Infinity)
     )
       placeTogether(all);
     else place(w);

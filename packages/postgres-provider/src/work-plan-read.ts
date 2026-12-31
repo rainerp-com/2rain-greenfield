@@ -30,6 +30,9 @@ export interface WorkRow {
   readonly afterId: string | null;
   /** PLAN-DATES-1: what it starts together with. */
   readonly withId?: string | null;
+  /** SHOP-PLAN-3: what a list on it names and what goes into it; present where
+   * the plan has such links. Only work that is not done stands here. */
+  readonly waits?: readonly WorkWaitRow[];
   readonly earliest: string | null;
   readonly fixed: string | null;
   readonly due: string | null;
@@ -68,6 +71,13 @@ export interface WorkRow {
     readonly closed?: true;
     readonly begun?: 'yes' | 'below' | 'unseen';
   };
+}
+export interface WorkWaitRow {
+  readonly id: string;
+  /** The reader may read the list or the link that says so. */
+  readonly told: boolean;
+  /** A quote that says itself that it goes into this work. */
+  readonly quoteInto?: boolean;
 }
 export interface WorkResourceRow {
   readonly recordId: string;
@@ -383,6 +393,13 @@ export function placeWork(
       w.withId == null
         ? null
         : { id: w.withId, finished: facts.finished.has(w.withId) },
+    ...(w.waits && {
+      waits: w.waits.map(({ id, quoteInto }) => ({
+        id,
+        finished: false,
+        ...(quoteInto && { quoteInto }),
+      })),
+    }),
     earliest: w.earliest,
     fixed: w.fixed,
     due: w.due,
@@ -475,6 +492,10 @@ export function workPlanPage(
     });
     return { work: may, other: may.length < ids.length };
   };
+  /** SHOP-PLAN-3: what this work waits for in `waits`, and that it does so. */
+  const toldOf = (w: WorkRow, id: string) =>
+    (rows.has(id) ? rows.get(id)!.visible : names.has(id)) &&
+    (w.afterId === id || !!w.waits?.some((x) => x.id === id && x.told));
   const axis = new CivilCalendar(facts.zone);
   const clock = (second: number) =>
     new Date(axis.wallAt(second * 1000)).toISOString().slice(11, 16);
@@ -494,7 +515,10 @@ export function workPlanPage(
       const w = rows.get(id)!;
       return (
         p.begins!.by !== 'before' ||
-        (w.visible && rows.get(w.afterId!)?.visible === true)
+        (w.visible &&
+          (w.waits
+            ? !!planned.get(id)?.last?.some((one) => toldOf(w, one))
+            : rows.get(w.afterId!)?.visible === true))
       );
     };
     const elsewhere = {
@@ -529,6 +553,27 @@ export function workPlanPage(
       },
     };
   };
+  /** Who stops it. SHOP-PLAN-3: a link this reader may not read is not told by
+   * naming what it leads to. */
+  const stoppers = (
+    id: string,
+    reason: WorkNotPlanned | null,
+    of: readonly string[],
+  ): WorkPlanNames => {
+    const w = rows.get(id)!;
+    const told =
+      reason === 'circle'
+        ? of.some((one) =>
+            rows.get(one)?.waits?.some((x) => !x.told && of.includes(x.id)),
+          )
+          ? [id]
+          : of
+        : w.waits && (reason === 'waitsOutside' || reason === 'waitsUnplanned')
+          ? of.filter((one) => toldOf(w, one))
+          : of;
+    const names = namesOf(told);
+    return { ...names, other: names.other || told.length < of.length };
+  };
   const line = (
     id: string,
     notPlanned: WorkNotPlanned | null,
@@ -540,7 +585,27 @@ export function workPlanPage(
       w.afterId !== null &&
       w.phase !== 'started' &&
       !facts.finished.has(w.afterId);
-    const before = waits ? rows.get(w.afterId!) : undefined;
+    /** SHOP-PLAN-3: with several, that of them which lets it go last. */
+    const held =
+      w.phase === 'started'
+        ? []
+        : [
+            ...new Set([
+              ...(waits ? [w.afterId!] : []),
+              ...(w.waits ?? []).flatMap((x) =>
+                x.quoteInto && w.phase !== 'quoted' ? [] : [x.id],
+              ),
+            ]),
+          ];
+    const quotes =
+      w.phase === 'agreed'
+        ? (w.waits ?? []).filter((x) => x.quoteInto && !held.includes(x.id))
+        : [];
+    const beforeId = w.waits
+      ? p?.last?.find((one) => toldOf(w, one))
+      : w.afterId!;
+    const before =
+      held.length && beforeId !== undefined ? rows.get(beforeId) : undefined;
     const hours = neededSeconds(w);
     return {
       recordId: id,
@@ -558,12 +623,17 @@ export function workPlanPage(
       due: w.due,
       spare: p?.spare ?? null,
       marks: [
-        ...(p?.marks ?? []),
+        ...(p?.marks ?? []).filter(
+          (mark) =>
+            mark !== 'bookedTooEarly' ||
+            !p?.tooEarly ||
+            p.tooEarly.some((one) => toldOf(w, one)),
+        ),
         ...(placed.twice.has(id) ? (['bookedTwice'] as const) : []),
         ...(placed.outside.has(id) ? (['bookedOutside'] as const) : []),
       ],
       notPlanned,
-      after: waits
+      after: held.length
         ? {
             recordId: before?.visible ? before.recordId : null,
             label: before?.visible ? before.label : null,
@@ -575,8 +645,17 @@ export function workPlanPage(
               w.phase === 'agreed' && { quoted: true as const }),
           }
         : null,
+      ...(w.waits && {
+        waits: {
+          count: held.filter((one) => toldOf(w, one)).length,
+          other: held.some((one) => !toldOf(w, one)),
+        },
+      }),
+      ...(quotes.length && {
+        quotes: namesOf(quotes.map((x) => x.id)),
+      }),
       ...(p && beginning(p)),
-      ...(stoppedBy && { stoppedBy: namesOf(stoppedBy) }),
+      ...(stoppedBy && { stoppedBy: stoppers(id, notPlanned, stoppedBy) }),
       ...(p?.places && {
         places: {
           startsAt: clock(p.places.starts),
@@ -915,7 +994,13 @@ export async function planAroundDiary(
       ...placed.plan.planned.flatMap((p) => p.together?.begun ?? []),
       // Nor is one that was given up.
       ...placed.plan.notPlanned.flatMap((n) =>
-        n.reason === 'togetherOutside' ? (n.of ?? []) : [],
+        n.reason === 'togetherOutside' || n.reason === 'waitsOutside'
+          ? (n.of ?? [])
+          : [],
+      ),
+      // SHOP-PLAN-3: nor is a quote that goes into it, where quotes are left out.
+      ...facts.work.flatMap((w) =>
+        (w.waits ?? []).flatMap((x) => (x.quoteInto ? [x.id] : [])),
       ),
     ]),
   ].filter((id) => !placesOf.has(id));

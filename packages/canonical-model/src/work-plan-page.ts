@@ -35,6 +35,12 @@ export interface WorkPlanLine {
     /** Only on agreed work that waits for a quote the reader may read. */
     readonly quoted?: true;
   } | null;
+  /** SHOP-PLAN-3, only where the plan has such links: `after` is that of all it
+   * waits for which lets it go last. How many of them the reader may read, and
+   * whether there are others. */
+  readonly waits?: { readonly count: number; readonly other: boolean };
+  /** Quotes that go into this agreed work: a quote never holds it. */
+  readonly quotes?: WorkPlanNames;
   /** PLAN-DATES-1: which day decided the start; only for work with a typed day
    * beside work before it, and for work that starts together with other work. */
   readonly begins?: WorkStart;
@@ -134,6 +140,8 @@ export interface WorkPlanPage {
     | 'tooManyBookings'
     | 'bookingsHidden'
     | 'tooManyChoices'
+    /** SHOP-PLAN-3: more links between open work than are read. */
+    | 'tooManyLinks'
     | 'bookingsChanged'
     | null;
   /** How many resources without work are not listed. */

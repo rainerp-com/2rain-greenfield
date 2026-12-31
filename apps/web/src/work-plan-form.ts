@@ -115,6 +115,22 @@ export function workPlanForm(offer: WorkPlanOffer): string {
   const firstSays = ready.flatMap((l) =>
     l.says.map((c) => ({ id: c.id, label: `${l.resourceLabel}: ${c.label}` })),
   );
+  // SHOP-PLAN-3: what most companies do not need stands folded.
+  const several = [
+    offer.lists.length
+      ? select(
+          'afterRowsRelationId',
+          'A list of what it waits for',
+          offer.lists,
+          was?.afterRowsRelationId,
+          'None',
+        )
+      : '',
+    optional('intoRelationId', 'What it goes into', offer.waits),
+  ].join('');
+  const more = several
+    ? `<details><summary>More: waiting and places</summary>${several}</details>`
+    : '';
   return (
     `<form method="post" class="panel">${hidden('action', 'draft')}${hidden('kind', 'addWorkPlan')}${hidden('entity', offer.entityId)}${hidden('source', token(offer))}` +
     `<label>Name <input name="label" required maxlength="240" value="${h(live ? offer.plan.label : offer.label + ' work plan')}"></label>` +
@@ -219,6 +235,7 @@ export function workPlanForm(offer: WorkPlanOffer): string {
         ),
       )
       .join('')}</fieldset>` +
+    more +
     '<button class="primary-action" name="lifecycle" value="active">Draft work plan</button>' +
     (live
       ? '<button name="lifecycle" value="retired">Draft removal</button>'
@@ -244,6 +261,7 @@ export function workPlanSubmission(
     relationId: form.relationId ?? '',
     neededFieldId: form.neededFieldId ?? '',
     ...Object.fromEntries(WORK_PLAN_OPTIONS.map((k) => [k, form[k] ?? ''])),
+    afterRowsRelationId: form.afterRowsRelationId ?? '',
     anyOf: form.anyOf ?? '',
     whole: form.whole ?? '',
     clockedBy: (form.clockedBy ?? '') as '' | 'also' | 'all',

@@ -96,6 +96,10 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'addDocumentTemplateRevision $.**.words',
   ],
   'TOGETHER-1': ['declareDocumentGeneration $.**.eachCustomer'],
+  'SHOP-PLAN-3': [
+    'addWorkPlan $.**.afterRows',
+    'addWorkPlan $.**.intoRelationId',
+  ],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],

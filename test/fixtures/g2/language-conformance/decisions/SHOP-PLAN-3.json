@@ -1,0 +1,11 @@
+{
+  "packet": "SHOP-PLAN-3",
+  "rationale": {
+    "unobserved": "The workshop and the bakery of the packet declare the optional parts of a planned-work source, the shops of SHOP-PLAN-1 and SHOP-PLAN-2 leave them out; work-plan-waits (PostgreSQL) serves both trades, and work-plan-waits and customization-work-plan-waits (unit) take every choice.",
+    "observedOutsideRelationScope": "The first-party sample projections omit the optional calendarResourceRows layout."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].afterRows.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].intoRelationId.$presence"
+  ]
+}

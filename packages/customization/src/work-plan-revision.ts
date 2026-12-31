@@ -30,6 +30,7 @@ import {
   type Catalog,
   type TimelineViewLink,
 } from './timeline-view-revision.js';
+import { relationLabels } from './relation-labels.js';
 import type { SingleCustomizationPatch } from './patch.js';
 
 /**
@@ -60,6 +61,7 @@ const stages = z.strictObject({
 export const WORK_PLAN_OPTIONS = [
   'afterRelationId',
   'withRelationId',
+  'intoRelationId',
   'earliestFieldId',
   'fixedFieldId',
   'dueFieldId',
@@ -83,6 +85,10 @@ export const WorkPlanDraft = z.strictObject({
   neededFieldId: optional,
   afterRelationId: optional,
   withRelationId: optional,
+  /** SHOP-PLAN-3: the listed link of a list on the work, whose rows name what
+   * it waits for; and the link that says what this work goes into. */
+  afterRowsRelationId: optional,
+  intoRelationId: optional,
   earliestFieldId: optional,
   fixedFieldId: optional,
   dueFieldId: optional,
@@ -128,6 +134,7 @@ export const WORK_PLAN_REFUSALS = {
   field: 'Choose a listed field for {what}.',
   links:
     'Choose two different links: one for what it waits for, one for what it starts together with.',
+  into: 'Choose another link for what it goes into: this one already says what it waits for or starts together with.',
   stages:
     'Give each stage one meaning at most, with at least one stage that means done and one that means agreed or started.',
   places:
@@ -173,6 +180,9 @@ interface Choice {
 interface SaysChoice extends Choice {
   readonly says: PlanSays;
 }
+interface RowsChoice extends Choice {
+  readonly rows: NonNullable<PlannedWorkSource['afterRows']>;
+}
 export interface WorkPlanOffer {
   readonly frame: Omit<TimelineBody, 'version' | 'sources' | 'axis' | 'facts'>;
   readonly entityId: string;
@@ -190,6 +200,8 @@ export interface WorkPlanOffer {
   readonly numbers: readonly Choice[];
   /** Single links to its own type. */
   readonly waits: readonly Choice[];
+  /** SHOP-PLAN-3: lists on the work whose rows link to its own type. */
+  readonly lists: readonly RowsChoice[];
   readonly links: readonly {
     readonly id: string;
     readonly label: string;
@@ -259,6 +271,47 @@ function saysOf(
             };
           });
   });
+}
+/** Every link back to the type in a list that stands on it. */
+function listsOf(source: Catalog, entityId: string): RowsChoice[] {
+  const links = (source.relations ?? []).filter(
+    (r) =>
+      active(r) &&
+      r.cardinality === 'manyToOne' &&
+      target(r.targetEntity) === entityId &&
+      target(r.sourceEntity) !== entityId,
+  );
+  const found = links.flatMap((r) => {
+    const rows = target(r.sourceEntity)!;
+    const parent = links.find(
+      (p) =>
+        p.ownership === 'parentScopedChild' && target(p.sourceEntity) === rows,
+    );
+    const get = source.queries.find(
+      (q) =>
+        q.lifecycle !== 'retired' &&
+        q.queryType === 'get' &&
+        !q.readModel &&
+        target(q.sourceEntity) === rows,
+    );
+    return parent && get && r.ownership === 'reference'
+      ? [
+          {
+            entityId: rows,
+            getQueryId: String(get.queryId),
+            rowRelationId: String(parent.relationId),
+            afterRelationId: String(r.relationId),
+          },
+        ]
+      : [];
+  });
+  if (!found.length) return [];
+  const label = relationLabels(source);
+  return found.map((rows) => ({
+    id: rows.afterRelationId,
+    label: `${labelOf(source, rows.entityId)}: ${label(rows.afterRelationId)}`,
+    rows,
+  }));
 }
 const saysId = (says: PlanSays) => says.optionId ?? says.fieldId;
 const HOURS = ['exactDecimalFieldType', 'integerFieldType'] as const;
@@ -375,6 +428,7 @@ export function workPlanOffers(
                 r.relationId,
             ),
           })),
+        lists: listsOf(source, entityId),
         links,
         clocked: ((source as BoardSource).operations ?? []).some(
           (op) =>
@@ -398,6 +452,7 @@ export function workPlanChoices(body: TimelineBody) {
     ...Object.fromEntries(
       WORK_PLAN_OPTIONS.flatMap((key) => (s[key] ? [[key, s[key]]] : [])),
     ),
+    ...(s.afterRows && { afterRowsRelationId: s.afterRows.afterRelationId }),
     ...(s.anyOf && { anyOf: saysId(s.anyOf) }),
     ...(s.also && {
       also: s.also.map((p) => ({
@@ -449,6 +504,7 @@ function bodyFor(
     neededFieldId: [offer.hours, 'the hours it needs'],
     afterRelationId: [offer.waits, 'what it waits for'],
     withRelationId: [offer.waits, 'what it starts together with'],
+    intoRelationId: [offer.waits, 'what it goes into'],
     earliestFieldId: [offer.dates, 'the earliest date'],
     fixedFieldId: [offer.dates, 'the fixed date'],
     dueFieldId: [offer.dates, 'the due date'],
@@ -472,6 +528,20 @@ function bodyFor(
   }
   if (chosen.withRelationId && chosen.withRelationId === chosen.afterRelationId)
     return { cause: 'links', subject: chosen.withRelationId };
+  if (
+    chosen.intoRelationId &&
+    [chosen.afterRelationId, chosen.withRelationId].includes(
+      chosen.intoRelationId,
+    )
+  )
+    return { cause: 'into', subject: chosen.intoRelationId };
+  const list = offer.lists.find((l) => l.id === draft.afterRowsRelationId);
+  if (draft.afterRowsRelationId && !list)
+    return {
+      cause: 'field',
+      subject: draft.afterRowsRelationId,
+      words: { what: 'the list of what it waits for' },
+    };
   const written = [chosen.startFieldId, chosen.endFieldId].filter(
     (fieldId) => fieldId !== undefined,
   );
@@ -563,6 +633,7 @@ function bodyFor(
         relationId: link.id,
         windowQueryId: link.windowQueryId,
         ...chosen,
+        ...(list && { afterRows: list.rows }),
         ...(anyOf && { anyOf }),
         ...(also.length && { also }),
         ...(clockedBy && { clockedBy }),
@@ -777,7 +848,9 @@ export function workPlanSentences(
     (columns.find((c) => c.field === relationId)?.label ??
       String(
         source.relations?.find((r) => r.relationId === relationId)?.label ??
-          fallback,
+          (relationId === s.afterRows?.afterRelationId
+            ? relationLabels(source)(relationId)
+            : fallback),
       )) +
     '”';
   const machine = (source as BoardSource).stateMachines?.find(
@@ -877,6 +950,21 @@ export function workPlanSentences(
     ...(s.afterRelationId
       ? [
           `Work with a ${link(s.afterRelationId, Owner)} starts after that ${Owner} ends: the same day only on the same ${Resource}, otherwise the next day.`,
+        ]
+      : []),
+    ...(s.afterRows
+      ? [
+          `A ${Owner} waits for every ${Owner} that its list “${labelOf(source, s.afterRows.entityId)}” names in ${link(s.afterRows.afterRelationId, Owner)}, and starts after the last of them. A person who may not read that list sees the same dates and only “other work”.`,
+        ]
+      : []),
+    ...(s.intoRelationId
+      ? [
+          `A ${Owner} waits for every ${Owner} that names it in ${link(s.intoRelationId, Owner)}, and starts after the last of them.${s.stages.quoted.length ? ' A quote that names agreed work there does not hold it, and the page says so.' : ''}`,
+        ]
+      : []),
+    ...(s.afterRows || s.intoRelationId
+      ? [
+          `Whatever is named twice counts once; what is done or archived holds nothing; one that is neither done nor in the plan stops the ${Owner}, and the page names it.`,
         ]
       : []),
     ...(s.withRelationId

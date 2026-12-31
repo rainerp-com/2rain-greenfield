@@ -42,6 +42,8 @@ export interface SeveralShop {
   readonly fields: readonly Row[];
   /** The choices of the plan, beside those of `planInput`. */
   readonly choices: Row;
+  /** "Places" on the second kind says how many it holds at once. */
+  readonly capacity?: true;
 }
 const field = (type: string, name: string) => id('field', `${type}_${name}`);
 export const FABRICATION: SeveralShop = {
@@ -209,6 +211,11 @@ export function severalChain(
         values: [status.values.find((v) => v.label === 'Away')!.valueId],
         plan: {
           calendar: { days: [1, 2, 3, 4, 5], from: trade.from, to: trade.to },
+          ...(trade.capacity && {
+            capacityFieldId: block.capacityFields.find(
+              (f) => f.label === 'Places',
+            )!.fieldId,
+          }),
           timeOff: {
             entityId: off.entityId,
             relationId: off.relationId,

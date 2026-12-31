@@ -101,6 +101,7 @@ import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   TIME_ENTRIES_READ_CAPABILITY,
+  WORK_PLAN_LINKS,
   WORK_PLAN_MAXIMUM,
   bookingRolesOf,
   derivedStateFieldId,
@@ -125,6 +126,7 @@ import {
   type TimeOffRow,
   type WorkResourceRow,
   type WorkRow,
+  type WorkWaitRow,
 } from './work-plan-read.js';
 import { standingAuthorityOf } from '@north-star/runtime';
 import { madeByPerson } from './line-maker.js';
@@ -23309,6 +23311,75 @@ function saysSql(
 }
 
 /**
+ * SHOP-PLAN-3: what these open pieces of work wait for, beside the one link:
+ * what the rows of their list name, and what says that it goes into them. Only
+ * what is not done; an archived row, and an archived piece that goes into one,
+ * do not count. One link more than `most` is read, to tell that there are more.
+ */
+async function awaitedBySeveral(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  plan: PlannedWorkSource,
+  open: readonly string[],
+  most: number,
+): Promise<
+  readonly {
+    readonly work: string;
+    readonly id: string;
+    readonly into: boolean;
+    readonly quote: boolean;
+  }[]
+> {
+  if (!open.length) return [];
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  const pk = quoted(entity.recordIdentity.column);
+  const state = quoted(
+    entity.columns.find(
+      (c) => c.canonicalFieldId === derivedStateFieldId(plan.stages.machineId),
+    )!.physicalName,
+  );
+  const live = (of: StorageEntity) => archivePredicate(of, false).join(' AND ');
+  const parts: string[] = [];
+  if (plan.afterRows) {
+    const { entityId, rowRelationId, afterRelationId } = plan.afterRows;
+    const rows = requiredEntity(storage, entityId);
+    const [on, after] = [rowRelationId, afterRelationId].map((relationId) =>
+      quoted(relationTargetPlans(storage, rows, [relationId])[0]!.column),
+    );
+    parts.push(
+      `SELECT ${on!} AS work, ${after!} AS id, false AS into
+         FROM north_star_module.${quoted(rows.physicalTableName)}
+        WHERE ${live(rows)} AND ${on!} = ANY($1::uuid[]) AND ${after!} IS NOT NULL`,
+    );
+  }
+  if (plan.intoRelationId) {
+    const into = quoted(
+      relationTargetPlans(storage, entity, [plan.intoRelationId])[0]!.column,
+    );
+    parts.push(
+      `SELECT ${into} AS work, ${pk} AS id, true AS into
+         FROM ${table} WHERE ${live(entity)} AND ${into} = ANY($1::uuid[])`,
+    );
+  }
+  const { rows } = await client.query<{
+    work: string;
+    id: string;
+    into: boolean;
+    quote: boolean;
+  }>(
+    `SELECT link.work::text AS work, link.id::text AS id, link.into,
+            (one.${state}::text = ANY($3::text[])) IS TRUE AS quote
+       FROM (${parts.join(' UNION ')}) link
+       JOIN ${table} one ON one.${pk} = link.id
+      WHERE (one.${state}::text = ANY($2::text[])) IS NOT TRUE
+      LIMIT ${String(most + 1)}`,
+    [open, plan.stages.done, plan.stages.quoted],
+  );
+  return rows;
+}
+
+/**
  * SHOP-PLAN-1: the open work of every type planned on this resource type,
  * placed day by day, all under one snapshot. One statement for each record
  * type reads the work, one the resources, one their days off; one call asks
@@ -23405,6 +23476,8 @@ async function readWorkPlan(
     })[] = [];
     const finished = new Set<string>();
     const quotes = new Set<string>();
+    /** SHOP-PLAN-3: how many more links between open work may be read. */
+    let links = WORK_PLAN_LINKS;
     let outside = 0;
     for (const { body, source: plan } of plans) {
       const entity = requiredEntity(storage, body.entityId);
@@ -23557,6 +23630,34 @@ async function readWorkPlan(
             )
           ).rows[0]!.n,
         );
+      }
+      if (plan.afterRows || plan.intoRelationId) {
+        const more = await awaitedBySeveral(
+          client,
+          storage,
+          entity,
+          plan,
+          found.rows
+            .filter((r) => phases.get(r.state) !== 'started')
+            .map((r) => r.id),
+          links,
+        );
+        links -= more.length;
+        if (links < 0) return 'tooManyLinks';
+        const told = mine && !req.awaitedWithheld;
+        const waits = new Map<string, WorkWaitRow[]>();
+        for (const link of more) {
+          const list = waits.get(link.work) ?? [];
+          list.push({
+            id: key(link.id),
+            told: mine && (link.into || told),
+            ...(link.into && link.quote && { quoteInto: true }),
+          });
+          waits.set(link.work, list);
+        }
+        for (const [n, w] of work.entries())
+          if (w.entityId === entity.entityId)
+            work[n] = { ...w, waits: waits.get(w.storedId) ?? [] };
       }
       // Linked work that is not open: done lets the work on this side go on.
       const open = new Set(found.rows.map((r) => r.id));
@@ -23737,7 +23838,7 @@ async function readWorkPlan(
   const without = (reason: NonNullable<WorkPlanPage['noPlan']>) =>
     answer(withoutPlan(cal.zone, now, quotedLeftOut, reason));
   if (!read) return without('tooMuchWork');
-  if (read === 'tooManyChoices') return without(read);
+  if (typeof read === 'string') return without(read);
 
   // The hours done, one call per type, each record in its own company. A
   // record whose time the reader may not see is not answered for.
