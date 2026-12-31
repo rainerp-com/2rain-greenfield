@@ -249,25 +249,33 @@ export function compileCustomizationCandidate(input: {
   const normalized = parseNormalizedApplicationPackageJson(
     normalizedDefinitionBytes,
   );
+  const parent = JSON.parse(
+    new TextDecoder().decode(input.parent.normalizedDefinitionBytes),
+  ) as {
+    documentFields?: unknown[];
+    permissions: readonly { readonly permissionId: string }[];
+  };
   // SIGN-SLOT-CUSTOMIZE S1: the publish edge keeps L1-L4 (section 4.1).
-  const consentChange = signatureLineageRefusal(
-    JSON.parse(
-      new TextDecoder().decode(input.parent.normalizedDefinitionBytes),
-    ) as { documentFields?: unknown[] },
-    normalized,
-  )?.publish;
+  const consentChange = signatureLineageRefusal(parent, normalized)?.publish;
   if (consentChange)
     return Object.freeze({
       diagnostics: [{ subjectId: 'consent', message: consentChange }],
       message: consentChange,
       status: 'rejected' as const,
     });
-  const acknowledgement = input.historical
-    ? narrowAcknowledgementToDeclared(
-        input.acknowledgement,
-        new Set(normalized.permissions.map((p) => p.permissionId)),
-      )
-    : input.acknowledgement;
+  // The list is of the release this server ships. A company may stand on an
+  // older one, which does not know every right on it: an entry of neither the
+  // design it stands on nor the one it makes says nothing about this change.
+  // One that the design had and the change lost is still refused as stale.
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    input.acknowledgement,
+    new Set(
+      [
+        ...normalized.permissions,
+        ...(input.historical ? [] : parent.permissions),
+      ].map(({ permissionId }) => permissionId),
+    ),
+  );
   let result: ReturnType<typeof compileApplicationRelease>;
   try {
     result = compileApplicationRelease(
