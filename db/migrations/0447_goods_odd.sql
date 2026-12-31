@@ -579,12 +579,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addDerivedValue','$.**.kind ? (@ == "made")'),
       -- BILL-PRICE-1: a bill at another price than its goods came in at.
       ('declareStockCosts','$.**.billPrice'),
-      -- GOODS-ODD-1: refused goods on the lines of an arrival; and the buttons of goods beyond the list and of
-      -- another cost for one record, by their own names beside that of every such button.
+      -- GOODS-ODD-1: refused goods on the lines of an arrival. The three buttons are closed as every engine's is.
       ('declareStockCosts','$.**.refused'),
-      ('addPopupActionRevision','$.**.action ? (@ == "useBeyond")'),
-      ('addPopupActionRevision','$.**.action ? (@ == "settleBeyond")'),
-      ('addPopupActionRevision','$.**.action ? (@ == "sayWorkCost")'),
       -- PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
       ('addDerivedValue','$.**.savedRecords'),
       -- BATCH-276: a credit that lowers the account each of its lines was billed to.

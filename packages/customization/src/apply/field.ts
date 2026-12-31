@@ -7,7 +7,6 @@ import type {
   CustomizationPatch,
   SingleCustomizationPatch,
 } from '../patch.js';
-import { unsupported } from '../patch.js';
 import {
   editorField,
   linkTarget,
@@ -33,6 +32,7 @@ import {
   refusal,
   slug,
   tierBoundary,
+  unsupported,
   version,
 } from './shared.js';
 

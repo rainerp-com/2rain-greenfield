@@ -17,10 +17,13 @@ export const BEARER = {
   supplier: `${BEARS}supplier`,
   good: `${BEARS}good_ones`,
 } as const;
-export const refusedGoodsDesign = (from: Json = billPriceDesign()): Json =>
+export const refusedGoodsDesign = (
+  from: Json = billPriceDesign(),
+  entity: string = ARRIVALS,
+): Json =>
   changed(from, {
     kind: 'declareStockCosts',
-    entity: ARRIVALS,
+    entity,
     refused: true,
   });
 

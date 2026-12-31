@@ -85,13 +85,31 @@ export async function oddWorld(
     await partForRecordStepsOf(app.runtime as never, connection, pool),
     pool,
   );
+  return {
+    ...(await oddSteps(w, app.runtime, pool, authored)),
+    app,
+    close: () => app.close(),
+  };
+}
+
+/** What a person does with goods used on a record, in a business that runs. */
+export async function oddSteps<
+  World extends Awaited<
+    ReturnType<
+      typeof finishSteps<Awaited<ReturnType<typeof partForRecordStepsOf>>>
+    >
+  >,
+>(
+  w: World,
+  runtime: Awaited<ReturnType<typeof startComposedApplication>>['runtime'],
+  pool: Pool,
+  authored: Json,
+) {
   const as = (actor: DemoActor) => ({
     headers: { cookie: `northstar-demo-actor=${actor}` },
   });
   const principalOf = (actor: DemoActor) =>
-    app.runtime.entry.run(as(actor), (view) =>
-      Promise.resolve(view.principalId),
-    );
+    runtime.entry.run(as(actor), (view) => Promise.resolve(view.principalId));
   const open = async (opened: boolean, ...kinds: readonly string[]) => {
     await pool.query(
       "INSERT INTO platform.staff_relying_parties VALUES($1,$2,'localhost','https://localhost:6100','https://erp.localhost:6101') ON CONFLICT DO NOTHING",
@@ -104,20 +122,20 @@ export async function oddWorld(
       { kinds, ruling: 'test ruling: the owner on goods used' },
     );
   };
-  const gateway = engineGateway(app.runtime);
+  const gateway = engineGateway(runtime);
   const pressing = async (
     press: StepPress,
     answers: Readonly<Record<string, string>>,
     actor: DemoActor = 'manager',
     key: string = randomUUID(),
   ) =>
-    app.runtime.entry.run(as(actor), async (view) => {
+    runtime.entry.run(as(actor), async (view) => {
       const seen = await gateway.read(view, press, answers);
       return {
         seen,
         yes: () =>
           seen?.kind === 'review'
-            ? app.runtime.entry.run(as(actor), (again) =>
+            ? runtime.entry.run(as(actor), (again) =>
                 gateway.agree(again, press, answers, seen, key),
               )
             : Promise.resolve(seen),
@@ -166,9 +184,9 @@ export async function oddWorld(
     actor: DemoActor = 'manager',
     company: string = COMPANY,
   ) =>
-    app.runtime.entry.run(as(actor), (view) =>
+    runtime.entry.run(as(actor), (view) =>
       readSourceView(
-        app.runtime.queryGateway,
+        runtime.queryGateway,
         view as never,
         USED_LIST,
         label,
@@ -215,7 +233,6 @@ export async function oddWorld(
     ).rows[0]!;
   return {
     ...w,
-    app,
     as,
     principalOf,
     open,
@@ -227,7 +244,6 @@ export async function oddWorld(
     used,
     onHand,
     booked,
-    close: () => app.close(),
   };
 }
 export type OddWorld = Awaited<ReturnType<typeof oddWorld>>;

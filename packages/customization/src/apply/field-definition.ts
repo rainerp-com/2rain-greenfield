@@ -1,13 +1,14 @@
 export { fieldDefinition } from '../../../canonical-model/src/record-field.js';
 import { logicalUnitId } from '@north-star/canonical-model';
 import type { CustomField } from '../patch.js';
-import { STORED_MONEY_CURRENCIES, unsupported } from '../patch.js';
+import { STORED_MONEY_CURRENCIES } from '../../../canonical-model/src/record-members.js';
 import {
   type Json,
   type Outcome,
   list,
   namespaceOf,
   refusal,
+  unsupported,
   version,
 } from './shared.js';
 

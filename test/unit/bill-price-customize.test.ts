@@ -120,13 +120,16 @@ test('only a bill compared with arrivals takes it: Customize and the compiler', 
 });
 
 test('the form offers both ways on such a bill, and the drafter writes the same member', () => {
+  // What the choice says of an arrival is GOODS-ODD-1's, with its own test.
   const offers = (a: Json) =>
-    customization.changeKindOffers(
-      stockCostsKind,
-      customization.customizationTargets(
-        normalizeApplicationPackage(structuredClone(a) as never) as never,
-      ),
-    );
+    customization
+      .changeKindOffers(
+        stockCostsKind,
+        customization.customizationTargets(
+          normalizeApplicationPackage(structuredClone(a) as never) as never,
+        ),
+      )
+      .filter((offer) => !(offer as { refused?: true }).refused);
   assert.deepEqual(offers(chosen), []);
   const label = (offer: unknown) => stockCostsKind.builder.offerLabel!(offer);
   assert.deepEqual(offers(base).map(label), [

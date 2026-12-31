@@ -27,6 +27,7 @@ import {
   namespaceOf,
   type Outcome,
   refusal,
+  slug,
   version,
 } from './shared.js';
 import { addValidation } from './validation.js';
@@ -39,6 +40,15 @@ export const REFUSED_GOODS_FIELDS = {
   price: 'Price of one',
   paid: 'Paid for',
 } as const;
+/** What each is called where the line has a field of that name already: one that
+ * counts what arrived is often called just that. */
+const OTHERWISE: Readonly<Record<keyof typeof REFUSED_GOODS_FIELDS, string>> = {
+  arrived: 'Arrived in all',
+  refused: 'Refused of these',
+  bearer: 'Who bears the refused goods',
+  price: 'Price of one, as billed',
+  paid: 'Paid for in all',
+};
 export const REFUSED_GOODS_BEARERS = {
   supplier: 'The supplier',
   good: 'The good ones',
@@ -111,26 +121,45 @@ function declare(
   };
   const counted = places(quantity);
   const kept = places(unitCost);
+  const taken = new Set(
+    list(authored, 'fields').flatMap((f) =>
+      String(f.fieldId).startsWith(id('field', ''))
+        ? [f.fieldId, id('field', slug(String(f.label)))]
+        : [],
+    ),
+  );
+  const called = Object.fromEntries(
+    Object.entries(REFUSED_GOODS_FIELDS).map(([name, label]) => [
+      name,
+      taken.has(id('field', slug(label)))
+        ? OTHERWISE[name as keyof typeof OTHERWISE]
+        : label,
+    ]),
+  ) as Readonly<Record<keyof typeof REFUSED_GOODS_FIELDS, string>>;
+  const at = (name: keyof typeof called) => id('field', slug(called[name]));
   const F = {
-    arrived: id('field', 'arrived'),
-    refused: id('field', 'refused'),
-    bearer: id('field', 'refused_goods_are_borne_by'),
-    price: id('field', 'price_of_one'),
-    paid: id('field', 'paid_for'),
+    arrived: at('arrived'),
+    refused: at('refused'),
+    bearer: at('bearer'),
+    price: at('price'),
+    paid: at('paid'),
   };
-  const bornByGood = id('option', 'refused_goods_are_borne_by_the_good_ones');
+  const bornByGood = id(
+    'option',
+    `${slug(called.bearer)}_${slug(REFUSED_GOODS_BEARERS.good)}`,
+  );
   // A coarse cost would lose cents of what the good ones bear.
   if (kept < 9) return fail(REFUSED_GOODS_SENTENCES.notOffered);
   for (const field of [
-    { label: REFUSED_GOODS_FIELDS.arrived, type: 'decimal', scale: counted },
-    { label: REFUSED_GOODS_FIELDS.refused, type: 'decimal', scale: counted },
+    { label: called.arrived, type: 'decimal', scale: counted },
+    { label: called.refused, type: 'decimal', scale: counted },
     {
-      label: REFUSED_GOODS_FIELDS.bearer,
+      label: called.bearer,
       type: 'choice',
       options: Object.values(REFUSED_GOODS_BEARERS),
     },
-    { label: REFUSED_GOODS_FIELDS.price, type: 'decimal', scale: 6 },
-    { label: REFUSED_GOODS_FIELDS.paid, type: 'decimal', scale: counted },
+    { label: called.price, type: 'decimal', scale: 6 },
+    { label: called.paid, type: 'decimal', scale: counted },
   ]) {
     const refused = addField(
       authored,

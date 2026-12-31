@@ -249,15 +249,14 @@ test(
                 ['3 open 0.00 12.00'],
               );
               // Nothing may put the record away while they stand open.
-              const put = await w.invoke(
-                'custom_jobs_archive',
-                await w
-                  .read('custom_jobs', one.recordId)
-                  .then(({ revision }) => ({
-                    recordId: one.recordId,
-                    expectedRevision: revision,
-                  })),
+              const { revision } = await w.world.read(
+                'custom_jobs',
+                one.recordId,
               );
+              const put = await w.world.invoke('custom_jobs_archive', {
+                recordId: one.recordId,
+                expectedRevision: revision,
+              });
               assert.match(JSON.stringify(put), /nobody settled them yet/u);
               assert.equal((await w.reconciled())[0]!.difference, '0');
             },
