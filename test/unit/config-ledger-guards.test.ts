@@ -24,15 +24,18 @@ import {
 } from '../helpers/config-ledger.js';
 import { bookkeeping } from '../helpers/config-ledger-world.js';
 import {
-  gapsOf,
-  LOOKS,
+  gapsOf as gapsIn,
   reachFrom,
-  RULE_LOOKS,
   theDatabase,
+  type Look,
   type Said,
-} from '../helpers/config-ledger-guards.js';
+  type Snapshot,
+} from '../helpers/config-guards.js';
+import { LEDGER, LOOKS, RULE_LOOKS } from '../helpers/config-ledger-guards.js';
 
 const db = theDatabase();
+const gapsOf = (from: Snapshot, look: Look, said: Said) =>
+  gapsIn(from, look, said, LEDGER);
 type Acts = ReturnType<typeof together>['acts'];
 const saidOf = (design: Row, pick: (acts: Acts) => readonly string[]): Said => {
   const { acts } = together(design);

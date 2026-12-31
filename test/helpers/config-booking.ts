@@ -431,3 +431,32 @@ export const errands = (chosen = false): readonly Change[] => [
     states: [id('state.custom_chore_open')],
   },
 ];
+/** The same with every setting that a hold can have as well: a lamp stands where
+ * it is not booked, has hours, days off and places, and has to be of the harbour
+ * of its watch. */
+export const wholeWatch = (): readonly Change[] => {
+  const harbour = { label: 'Harbour', type: 'text', required: true };
+  const [make, , madeOf, , , , ...more] = fullWatch();
+  return [
+    ...[make!, type('Lamp', [harbour, { label: 'Places', type: 'number' }])],
+    ...[madeOf!, type('Watch', [harbour])],
+    stages('lamp', ['Ready', 'Down', 'Break'], ['Down', 'Ready', 'Mend']),
+    type('Rest', [
+      { label: 'From', type: 'date', required: true },
+      { label: 'To', type: 'date', required: true },
+    ]),
+    link('rest', 'Lamp', 'lamp', true),
+    books('watch', 'lamp'),
+    datesCanChange('watch', 'lamp'),
+    ...more,
+    sameAs('watch', 'lamp', ['watch_harbour'], 'lamp_harbour'),
+    stops('lamp', ['down'], {
+      calendar: { days: [1, 2, 3, 4, 5, 6, 7], from: '08:00', to: '18:00' },
+      capacityFieldId: field('lamp_places'),
+      timeOff: {
+        ...{ entityId: entity('rest'), relationId: relation('rest_lamp') },
+        ...{ fromFieldId: field('rest_from'), toFieldId: field('rest_to') },
+      },
+    }),
+  ];
+};

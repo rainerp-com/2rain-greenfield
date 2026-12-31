@@ -17,6 +17,11 @@ import {
   labelOf,
   live,
   machineOf,
+  movesOf,
+  notFollowed,
+  sayerOf,
+  withLines,
+  type OnAct,
   type StatedBooking,
 } from './config-blocks-booking.js';
 import {
@@ -32,6 +37,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { rows, target, type Json } from './record-fact.js';
 
 /** Whoever clocks in is a worker: their sign-in is tied to the record of one
@@ -52,10 +58,18 @@ const clocks = (design: unknown) =>
 const STATED = ['clockIn', 'clockOut', 'correct', 'setRate'] as const;
 type Stated = (typeof STATED)[number];
 const LEFT = {
-  asks: 'engine: what a clock asks of whoever stops it, and which breaks it knows',
+  asks: 'engine: what a clock asks of whoever clocks',
   named: 'engine: work that whoever clocks in names there and then',
   startsWithJob: 'engine: a day that starts with the first job',
   jobAtEnd: 'engine: what the end of a day does with a job',
+} as const;
+/** What it may ask, each by its own name. */
+const ASKED = {
+  atEnd: 'what a clock asks of whoever stops it',
+  breaks: 'which breaks a clock knows',
+  late: 'why somebody is late',
+  over: 'why it took longer than was planned',
+  approve: 'that hours are approved, and stay as they are from then on',
 } as const;
 /** Why this act is not stated; null: it is, and nothing is left out. */
 function gapOf(design: unknown, clock: Json): string | null {
@@ -275,6 +289,11 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
         'Type an end that has passed.',
       ],
       [
+        'timeClock.statedTimeTwice',
+        'an hour that comes twice, on the day the clocks change, cannot be typed',
+        'Type a time beside that hour.',
+      ],
+      [
         'timeClock.overlapsOtherEntry',
         'the hours may not meet other hours of the same person',
         'Type hours beside them, or put the others right first.',
@@ -400,16 +419,13 @@ export function statedClockAct(
     keeps: (refusal, says, cure, ...values) =>
       ask(refusal, says, { kind: 'limit', values }, cure),
   });
-  if (does === 'clockOut' && !followed(design, entityId))
-    ask(
-      'timeClock.notYourEntry',
-      'a clock of whoever presses it has to run on it',
-      {
-        kind: 'open',
-        why: 'Whether one runs is followed only for a record that has no stages of its own and books nothing.',
-      },
-      'Let the clock state its stages beside those of the record.',
-    );
+  // Said once for a type: by its booking, where it has one that can say it.
+  const beside =
+    does === 'clockOut' && sayerOf(design, entityId) === undefined
+      ? notFollowed(design, entityId)
+      : undefined;
+  if (beside)
+    ask('timeClock.notYourEntry', beside.says, beside.want, beside.cure);
   const { buttons, shows, fills } = boxesOf(design, operationId);
   if (!buttons.length)
     ask(
@@ -434,6 +450,59 @@ export function statedClockAct(
   };
 }
 
+/** SAY-BOOK-CURE: a record does not end, and is not called off, while somebody is
+ * clocked in on it or on its lines (`finishRefusal`, record-finish.ts:633); but
+ * for an action that waits for the clocks itself, which asks by its own rule. */
+function keptClocked(design: unknown): readonly OnAct[] {
+  const outs = clocks(design).filter(
+    ({ clock }) => clock.operation === 'clockOut',
+  );
+  const merged = mergedSteps(design);
+  return live(design, 'stateMachines').flatMap((machine) => {
+    const entityId = target(machine.entity);
+    const near = withLines(design, entityId);
+    const here = outs.filter(({ clock }) =>
+      near.includes(String(clock.entityId)),
+    );
+    if (!here.length) return [];
+    return movesOf(design, entityId).flatMap(({ move, acts, ends }) => {
+      if (!ends && move.meaning !== 'cancels') return [];
+      if (
+        rows(move, 'conditions').some(
+          (one) =>
+            one.kind === 'clocksStopped' &&
+            one.otherwise === 'refuse' &&
+            one.askedWhen === undefined,
+        )
+      )
+        return [];
+      const steps = stepsOfMove(
+        merged,
+        rows(merged, 'stateMachines')
+          .flatMap((one) => rows(one, 'transitions'))
+          .find((one) => one.transitionId === move.transitionId),
+      );
+      const by = here.map(({ op }) => String(op.operationId));
+      // STEPS-1: an action may stop the clock of whoever presses it by itself.
+      const own = steps.some(
+        (step) =>
+          step.operationKind === 'action' &&
+          !step.relationId &&
+          by.includes(step.operationId),
+      );
+      const lines = here.some(({ clock }) => clock.entityId !== entityId);
+      const need: Need = {
+        ...{ block: 'clock', where: OWN, otherwise: 'refuse' },
+        says: `nobody${own ? ' else' : ''} may still be clocked in on it${lines ? ' or on one of its lines' : ''}`,
+        want: { kind: 'settled', by },
+        cure: 'Let whoever is clocked in press Clock out first.',
+        refusal: 'MODULE_RECORD_STILL_HAS',
+      };
+      return acts.map((actId) => ({ actId, need }));
+    });
+  });
+}
+
 /** The acts stand with those of all engines (`engine act`). */
 registerConfigBlock({
   block: 'clock',
@@ -456,9 +525,11 @@ registerConfigBlock({
     relations: `relationId sourceEntity@ref ownership=parentScopedChild|reference
       lifecycle=active|retired`,
     entities: 'entityId label lifecycle=active|retired',
-    stateMachines: `entity@ref initialState@ref lifecycle=active|retired
-      stateField(fieldId) states(stateId label)
-      transitions(fromState@ref toState@ref meaning=cancels)`,
+    stateMachines: `machineId entity@ref initialState@ref
+      lifecycle=active|retired stateField(fieldId) states(stateId label)
+      transitions(transitionId fromState@ref toState@ref meaning=cancels
+        linkedSteps(operationKind=action relationId operationId)
+        conditions:clocksStopped(otherwise=refuse askedWhen))`,
     surfaces: `lifecycle=active|retired composition(actions(
       inputs(inputId required) steps(operation@ref bindings(path value@given))))`,
   },
@@ -472,9 +543,15 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      Object.entries(LEFT).map(([key, why]) => [
-        `operations.timeClock.${key}`,
-        why,
+      Object.entries(LEFT)
+        // Named part by part below.
+        .filter(([key]) => key !== 'asks')
+        .map(([key, why]) => [`operations.timeClock.${key}`, why]),
+    ),
+    ...Object.fromEntries(
+      Object.entries(ASKED).map(([key, why]) => [
+        `operations.timeClock.asks.${key}`,
+        `engine: ${why}`,
       ]),
     ),
     'operations.timeClock.by': 'engine: a rate that stands for a sort of work',
@@ -513,7 +590,7 @@ registerConfigBlock({
         values.push({ id: stateId, label, entityId, is: 'inAct' });
     }
     return {
-      ...{ values, stages },
+      ...{ values, stages, needs: keptClocked(design) },
       // Without the rules of the whole business no clock starts (T).
       open:
         all.length && (design as Json).timeClockRules === undefined

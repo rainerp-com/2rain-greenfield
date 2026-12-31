@@ -12,6 +12,8 @@ import {
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
 import { BUSINESS_ZONE } from '../../packages/canonical-model/src/config-blocks-booking.js';
+import { LINKED_WORKER } from '../../packages/canonical-model/src/config-blocks-clock.js';
+import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
   beaconVoyage,
@@ -23,7 +25,14 @@ import {
   lampWatch,
   linedRound,
 } from '../helpers/config-booking.js';
-import { entity, operation, role, type } from '../helpers/config-made-up.js';
+import { readerDesign } from '../helpers/config-booking-reader.js';
+import {
+  entity,
+  field,
+  operation,
+  role,
+  type,
+} from '../helpers/config-made-up.js';
 
 const ALL: CheckInput = {
   companies: [{ name: 'north', setUp: [BUSINESS_ZONE.id] }],
@@ -166,15 +175,23 @@ test('One that nobody hands over ends with its hours, and dates without a button
   assert.equal(types.get(entity('watch')), 'holds');
   assert.ok(!findings.some(({ subject }) => /watch/u.test(subject)));
 });
-test('A booking of a record with stages is “not known”, act by act, by its own name', () => {
-  for (const does of NAMES.filter((one) => one !== 'change_interval')) {
-    const [only, ...more] = told(beacon, operation(`voyage_beacon_${does}`));
-    assert.deepEqual([only?.[0], more.length], ['notKnown', 0], does);
-    assert.match(
-      only?.[2] ?? '',
-      /a Beacon has to be .* for it\. Where a booking stands/u,
-    );
-  }
+test('A booking of a record with stages is “not known”, in one sentence for the type', () => {
+  const all = NAMES.flatMap((does) =>
+    told(beacon, operation(`voyage_beacon_${does}`)),
+  );
+  assert.deepEqual(
+    all.map(([answer, , story]) => [answer, story]),
+    [
+      [
+        'notKnown',
+        '“Confirm Beacon”: this check cannot yet follow a Voyage that has stages and a booking. Try it once yourself.',
+      ],
+    ],
+  );
+  assert.equal(
+    checkConfig(conditionless(beacon), ALL).types.get(entity('voyage')),
+    'notKnown',
+  );
 });
 test('Two things for one record are “not known” too', () => {
   const design = bookingDesign([
@@ -182,9 +199,15 @@ test('Two things for one record are “not known” too', () => {
     type('Whistle'),
     books('watch', 'whistle'),
   ]);
-  assert.equal(
-    checkConfig(conditionless(design), ALL).types.get(entity('watch')),
-    'notKnown',
+  const { types, findings } = checkConfig(conditionless(design), ALL);
+  assert.equal(types.get(entity('watch')), 'notKnown');
+  assert.deepEqual(
+    findings
+      .map(({ story }) => story)
+      .filter((story) => story.includes('cannot yet follow')),
+    [
+      '“Confirm Lamp”: this check cannot yet follow a Watch that has more than one booking. Try it once yourself.',
+    ],
   );
 });
 test('Confirm, a planted fault: the button does not say which booking', () => {
@@ -236,6 +259,11 @@ test('What is still booked keeps the record from being called off, and from its 
   assert.match(
     waits(beacon, operation('voyage_action_call_off')),
     /nothing may still be booked/u,
+  );
+  // It ends by an ordinary action: only what is out keeps it from that.
+  assert.match(
+    waits(beacon, operation('voyage_action_end')),
+    /no Beacon may still be out for it/u,
   );
   assert.doesNotMatch(waits(beacon, operation('voyage_action_end')), /booked/u);
   const strict = bookingDesign(beaconVoyage({ release: true }));
@@ -371,4 +399,140 @@ test('A thing on lines, two at once, and one that is checked for a while', () =>
         /nothing may still be booked/u.test(story),
     ),
   );
+});
+
+// ------------------------------------------------- the reader of SAY-BOOK
+
+const COMPANY: CheckInput = {
+  companies: [
+    { name: 'north', setUp: [BUSINESS_ZONE.id, LINKED_WORKER.id, CALENDAR.id] },
+  ],
+};
+/** Everything the check tells of an act. */
+const heard = (design: Row, act: string) => {
+  const { findings, hints } = checkConfig(design, COMPANY);
+  return [...findings, ...hints]
+    .filter(({ subject }) => subject === operation(act))
+    .map(({ story }) => story)
+    .join('\n');
+};
+const verdict = (design: Row, type: string) =>
+  checkConfig(conditionless(design), COMPANY).types.get(entity(type));
+
+test('B1: a record that ends by an ordinary action gives back what is out first, on its lines too', () => {
+  const ending = readerDesign('ending');
+  const rental = readerDesign('rental');
+  assert.match(
+    heard(rental, 'rental_action_finish'),
+    /no Tool may still be out/u,
+  );
+  // Only at the end: the action before it leads on.
+  assert.doesNotMatch(heard(rental, 'rental_action_agree'), /out for it/u);
+  assert.match(
+    heard(ending, 'party_action_end'),
+    /no Tent may still be out for it or for one of its lines/u,
+  );
+  for (const does of ['finish', 'call_off'])
+    assert.match(
+      heard(ending, `repair_action_${does}`),
+      /nobody may still be clocked in on it or on one of its lines/u,
+      does,
+    );
+  // One that always leads on never ends; and one whose action waits for the
+  // clocks by a rule of its own says so once, by that rule.
+  for (const does of ['hang_up', 'rinse_again'])
+    assert.doesNotMatch(heard(ending, `wash_action_${does}`), /clocked in/u);
+  assert.deepEqual(
+    heard(ending, 'polish_action_buff').match(/clocked in/gu)?.length,
+    1,
+  );
+  // What the action moves itself may be given back by that.
+  assert.match(
+    heard(readerDesign('moved'), 'trip_action_end'),
+    /The action moves it itself; whether it is given back by that is not followed/u,
+  );
+  assert.equal(verdict(readerDesign('bikes'), 'hire'), 'holds');
+});
+test('B2: a thing that is out past its hours is told at Hold, Change hours and Exchange', () => {
+  for (const does of ['hold', 'change_interval', 'exchange', 'start'])
+    assert.match(
+      heard(full, `watch_lamp_${does}`),
+      /may not still be out with somebody else/u,
+      does,
+    );
+  assert.doesNotMatch(heard(full, 'watch_lamp_confirm'), /still be out/u);
+  assert.match(
+    heard(full, 'watch_lamp_start'),
+    /nobody else may have the Lamp until the new end/u,
+  );
+});
+test('S1: two lists of answers that share none are a fault, once; two boxes that are typed are none', () => {
+  const design = readerDesign('twoLists');
+  assert.equal(verdict(design, 'hire'), 'doesNotHold');
+  const [only, ...more] = checkConfig(design, COMPANY).findings.filter(
+    ({ answer, subject }) =>
+      answer === 'doesNotHold' && subject.includes('custom_hire'),
+  );
+  assert.deepEqual(
+    [only?.subject, only?.question, more.length],
+    [operation('hire_bike_hold'), 'what', 0],
+  );
+  assert.match(only!.story, /a list of answers of its own/u);
+  assert.equal(verdict(readerDesign('bothTyped'), 'hire'), 'holds');
+  // Beside a check of the company the limit is not held against it.
+  assert.equal(verdict(readerDesign('checked'), 'hire'), 'notKnown');
+  assert.match(
+    heard(readerDesign('checked'), 'hire_bike_hold'),
+    /has a say in “Size” too/u,
+  );
+});
+test('S1: a list and a typed box, and a list that shares an answer', () => {
+  const swap = (work: (thing: Row, own: Row) => void) => {
+    const design = structuredClone(readerDesign('twoLists'));
+    const typeOf = (local: string) =>
+      (design.fields as Row[]).find((one) => one.fieldId === field(local))!;
+    work(typeOf('bike_size'), typeOf('hire_size'));
+    return design;
+  };
+  assert.match(
+    heard(
+      swap((bike) => (bike.fieldType = { kind: 'textFieldType' })),
+      'hire_bike_hold',
+    ),
+    /can ever say the same is not followed/u,
+  );
+  const shared = swap((bike, hire) => {
+    const [first] = (hire.fieldType as { options: Row[] }).options;
+    (bike.fieldType as { options: Row[] }).options.push(first!);
+  });
+  assert.doesNotMatch(heard(shared, 'hire_bike_hold'), /list of answers/u);
+});
+test('S2: the hours that may not be over are those of one that is not out', () => {
+  assert.match(
+    heard(lamp, 'watch_lamp_change_interval'),
+    /the hours of a Lamp that is only held or confirmed may not be over/u,
+  );
+});
+test('How long a hold lasts is told as it was set', () => {
+  for (const [seconds, words] of [
+    [1, '1 second'],
+    [20, '20 seconds'],
+    [60, '1 minute'],
+    [90, '90 seconds'],
+    [900, '15 minutes'],
+  ] as const) {
+    const [first, second] = [type('Lamp'), type('Watch')];
+    const design = bookingDesign([
+      ...[first, second],
+      books('watch', 'lamp', 'lamp', undefined, seconds),
+    ]);
+    assert.match(
+      heard(design, 'watch_lamp_confirm'),
+      new RegExp(`confirmed within ${words}, and`, 'u'),
+    );
+  }
+});
+test('A clock at a stage that nothing leads to is a fault; its twin is none', () => {
+  assert.equal(verdict(readerDesign('nowhere'), 'repair'), 'doesNotHold');
+  assert.equal(verdict(readerDesign('onTheStand'), 'repair'), 'notKnown');
 });

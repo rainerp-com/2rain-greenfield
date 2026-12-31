@@ -13,6 +13,7 @@
  * books one thing, the stages of its booking are its stages, and it is followed
  * press by press; everywhere else whether one stands there is “not known”.
  */
+import { keptTo } from './config-blocks-bills.js';
 import {
   OWN,
   registerConfigBlock,
@@ -27,6 +28,8 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { blockedStatesOf, stepDoes } from './record-hold.js';
 import {
   active,
   rows,
@@ -145,6 +148,42 @@ const followed = (design: unknown, { ownerEntity, slotId }: Json): boolean =>
   bookings(design)
     .filter(({ booking }) => booking.slotId === slotId)
     .every(({ booking }) => gapOf(booking) === null);
+/** SAY-BOOK-CURE: a record with stages of its own and a booking, or with two
+ * bookings, or with a booking and a clock, has more rows of stages than are
+ * followed. That is said once, by one act of the type, and not by each. */
+export function notFollowed(design: unknown, entityId: string) {
+  const machine = machineOf(design, entityId);
+  const slots = slotsOf(design, entityId).length;
+  const clock = live(design, 'operations').some(
+    ({ timeClock }) => (timeClock as Json | undefined)?.entityId === entityId,
+  );
+  const has = [
+    ...(machine ? ['stages'] : []),
+    ...(slots ? [slots > 1 ? 'more than one booking' : 'a booking'] : []),
+    ...(clock ? ['a clock'] : []),
+  ];
+  return has.length < 2 && slots < 2
+    ? undefined
+    : ({
+        says: `this check cannot yet follow a ${labelOf(design, entityId)} that has ${has.length < 2 ? has.join('') : `${has.slice(0, -1).join(', ')} and ${has.at(-1)!}`}`,
+        want: { kind: 'open', why: 'Try it once yourself.' },
+        cure: 'Go through it once from the beginning to the end, before anybody works with it.',
+      } satisfies { says: string; want: Want; cure: string });
+}
+/** The one act that says so: the first after Hold that a button presses. */
+export const sayerOf = (
+  design: unknown,
+  entityId: string,
+): string | undefined => {
+  const one = bookings(design).find(
+    ({ op, booking }) =>
+      booking.ownerEntity === entityId &&
+      booking.operation !== 'hold' &&
+      gapOf(booking) === null &&
+      buttonsOf(design, String(op.operationId)).length > 0,
+  );
+  return one && String(one.op.operationId);
+};
 /** From which of them an act goes, and to which. */
 const MOVES: Readonly<
   Record<Stated, { readonly from: readonly Stage[]; readonly to?: Stage }>
@@ -319,7 +358,16 @@ function unblocked({ design, booking, thing, ask, keeps }: At, now: boolean) {
         .filter(active)
         .some(({ optionId }) => !values.includes(String(optionId)));
   const says = `the ${thing} may not stand where ${label} stops bookings`;
-  if (free) keeps('booking.resourceBlocked', says, `Choose another ${thing}.`);
+  if (free)
+    ask(
+      'booking.resourceBlocked',
+      says,
+      keptTo(design, staged ? [] : [String(blocks.fieldId)], {
+        kind: 'limit',
+        values: [],
+      }),
+      `Choose another ${thing}.`,
+    );
   else
     ask(
       'booking.resourceBlocked',
@@ -343,6 +391,14 @@ function unblocked({ design, booking, thing, ask, keeps }: At, now: boolean) {
       `Make ${label} a must.`,
     );
 }
+/** `booking_check_remaining` (0059): a thing that is out past its hours counts
+ * as out for ever, so nobody gets any later hours until it is back. */
+const overdue = ({ thing, keeps }: At, which = `the ${thing}`) =>
+  keeps(
+    'booking.capacityTaken',
+    `${which} may not still be out with somebody else past the hours it was booked for: until it is back nobody gets it, for a later day neither`,
+    `Take the ${thing} back from there first.`,
+  );
 /** Its hours, its days off, and how many may have it at once (P). */
 function planned(
   { design, booking, thing, keeps }: At,
@@ -386,20 +442,56 @@ function planned(
     ...hours,
   );
 }
-/** What the record and the thing have to say alike (0091). */
-function alike({ design, booking, thing, ask, keeps }: At) {
-  const rule = bookings(design).find(
+const ruleOf = ({ design, booking }: At) =>
+  bookings(design).find(
     (one) =>
       one.booking.slotId === booking.slotId &&
       one.booking.operation === 'hold' &&
       one.booking.resourceEligibility !== undefined,
   )?.booking.resourceEligibility as Json | undefined;
+/** What the record and the thing have to say alike (0091). */
+function alike(at: At) {
+  const { design, thing, ask } = at;
+  const rule = ruleOf(at);
   // One that is no must only narrows the list that a person chooses from.
   if (rule?.required !== true) return;
   const own = rule.workFields as readonly string[];
   const REFUSED = 'booking.resourceIneligible';
   const theirs = nameOf(design, rule.fieldId);
   const names = own.map((one) => nameOf(design, one)).join(' or ');
+  // `booking_eligible` holds the answers themselves against each other, by what
+  // they are and not by how they read.
+  const answers = (id: unknown): readonly unknown[] | undefined => {
+    const type = fieldOf(design, id)?.fieldType as Json | undefined;
+    return type?.options === undefined
+      ? undefined
+      : rows(type, 'options')
+          .filter(active)
+          .map(({ optionId }) => optionId);
+  };
+  const his = answers(rule.fieldId);
+  const meet = own.map((one) => {
+    const mine = answers(one);
+    if (!mine || !his) return mine === his ? 'may' : 'open';
+    return mine.some((option) => his.includes(option)) ? 'may' : 'never';
+  });
+  // Hold is refused by that, so nothing is ever held that a later act is about.
+  if (!meet.includes('may') && at.booking.operation !== 'hold') return;
+  if (!meet.includes('may'))
+    return ask(
+      REFUSED,
+      `${theirs} of the ${thing} has to be what ${names} says`,
+      meet.includes('open')
+        ? {
+            kind: 'open',
+            why: 'Whether a list of answers and a box that is typed can ever say the same is not followed.',
+          }
+        : {
+            kind: 'never',
+            why: 'Each has a list of answers of its own, and no answer of the one is an answer of the other, however alike they read.',
+          },
+      'Compare two boxes in which the same is typed, or let it only narrow the list.',
+    );
   if (own.length === 1)
     ask(
       REFUSED,
@@ -415,11 +507,14 @@ function alike({ design, booking, thing, ask, keeps }: At) {
       'Compare one box alone.',
     );
   if (fieldOf(design, rule.fieldId)?.presence === 'required')
-    keeps(
+    ask(
       REFUSED,
       `${theirs} of the ${thing} has to be what ${names} says`,
+      keptTo(design, [...own, String(rule.fieldId)], {
+        kind: 'limit',
+        values: own,
+      }),
       `Choose a ${thing} that says the same.`,
-      ...own,
     );
   else
     ask(
@@ -507,6 +602,48 @@ function earlier({ booking, keeps }: At, note: string) {
     note,
   );
 }
+/** `booking_check_use` (0059): only with a time that is typed, for nothing lies
+ * between now and now. */
+function elsewhere({ booking, keeps }: At, which: string) {
+  if (Number(booking.maxBackdateDays))
+    keeps(
+      'booking.historicalOverlap',
+      `with an earlier time that is typed, ${which} may have been with nobody else since then`,
+      'Type a later time, or let it stay empty: then it is now.',
+    );
+}
+/** X, `#settleExchange`: where an action of the record moves what it has over a
+ * link, the other one is brought to the same stage, by an action of its own. */
+function movedAlong({ design, booking, thing, ask }: At) {
+  const links = live(design, 'relations')
+    .filter(
+      (one) =>
+        target(one.sourceEntity) === booking.ownerEntity &&
+        target(one.targetEntity) === booking.resourceEntity,
+    )
+    .map(({ relationId }) => relationId);
+  const merged = mergedSteps(design);
+  const moves = rows(merged, 'stateMachines')
+    .filter((one) => active(one) && target(one.entity) === booking.ownerEntity)
+    .flatMap((one) => rows(one, 'transitions'));
+  if (
+    moves.some((move) =>
+      stepsOfMove(merged, move).some(
+        (step) =>
+          step.operationKind === 'move' && links.includes(step.relationId),
+      ),
+    )
+  )
+    ask(
+      'booking.exchangeNoStage',
+      `the other ${thing} has to come to the stage that the first one was brought to`,
+      {
+        kind: 'open',
+        why: 'Whether an action leads there from where it stands, and whoever exchanges may press it, is not followed.',
+      },
+      `Let an action of a ${thing} lead there from each stage in which it is booked.`,
+    );
+}
 /** What is recorded of one that is out: the one word of its button. */
 function recorded(at: At) {
   pinned(at);
@@ -543,6 +680,8 @@ function lately({ operationId, booking, keeps }: At) {
     'Type a time that fits the others.',
   );
 }
+const began = ({ keeps }: At, says: string) =>
+  keeps('booking.invalidPause', says, 'Type a later time.');
 /** An entry that is put right: which one, and why. */
 function entry(at: At) {
   const { operationId, booking, ask, keeps } = at;
@@ -597,6 +736,12 @@ function oneOf({ design, operationId, ask }: At, all: readonly string[]) {
     );
   }
 }
+/** Told as it was set: a minute and a half is no two minutes. */
+const lasting = (seconds: number): string => {
+  const [many, one] =
+    seconds % 60 ? [seconds, 'second'] : [seconds / 60, 'minute'];
+  return `${String(many)} ${one}${many === 1 ? '' : 's'}`;
+};
 const BY: Readonly<Record<Stated, (at: At) => void>> = {
   hold: (at) => {
     const { design, operationId, booking, thing, ask, keeps } = at;
@@ -663,6 +808,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
     unblocked(at, false);
     alike(at);
     planned(at, hours);
+    overdue(at);
     keeps(
       'booking.slotOccupied',
       `it may have only one ${thing} at a time here`,
@@ -675,7 +821,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
     // `booking_expire`: a hold lasts so many seconds, and then it is over.
     keeps(
       'booking.closed',
-      `it has to be confirmed within ${String(Math.round(Number(booking.holdSeconds) / 60))} minutes, and before its hours are over`,
+      `it has to be confirmed within ${lasting(Number(booking.holdSeconds))}, and before its hours are over`,
       `Hold the ${thing} once more.`,
     );
     unblocked(at, false);
@@ -689,7 +835,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
     const hours = typedHours(at, true);
     keeps(
       'booking.closed',
-      `the hours of the ${thing} may not be over`,
+      `the hours of a ${thing} that is only held or confirmed may not be over`,
       `Hold the ${thing} once more.`,
     );
     keeps(
@@ -711,6 +857,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
     unblocked(at, false);
     alike(at);
     planned(at, hours);
+    overdue(at);
   },
   start: (at) => {
     const { operationId, thing, keeps } = at;
@@ -739,6 +886,27 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
         'the start of a late hand-over stays as it was booked',
         'Change the end alone.',
       );
+      keeps(
+        'booking.unresolvedBoundary',
+        'a new end that comes twice, or not at all, on the day the clocks change has to be told apart',
+        'Say which of the two it is, or type another hour.',
+      );
+      keeps(
+        'booking.newEndTaken',
+        `nobody else may have the ${thing} until the new end`,
+        'Type an earlier end, or have the other booking changed first.',
+      );
+      // `booking_may_go_out_late` (0397).
+      keeps(
+        'booking.closed',
+        `its hours may not have been over for more than ${String(Math.max(31, Number(at.booking.maxBackdateDays)))} days, and nothing else may have been booked for it since`,
+        `Hold the ${thing} once more.`,
+      );
+      keeps(
+        'booking.newEndNotPermitted',
+        'a new end is given only by who may change the hours as well',
+        'Let somebody with that right hand it over.',
+      );
       if (followsDates(at.design, changeOf(at.design, at.booking)))
         at.ask(
           'booking.datesReviewRequired',
@@ -762,6 +930,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       `Take the ${thing} back from there first.`,
     );
     earlier(at, act(operationId, 'reason'));
+    elsewhere(at, `the ${thing}`);
     unblocked(at, true);
     alike(at);
   },
@@ -800,6 +969,9 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
     unblocked(at, false);
     alike(at);
     planned(at);
+    overdue(at, `the other ${thing}`);
+    elsewhere(at, `the other ${thing}`);
+    movedAlong(at);
     const asks = booking.asks as Json | undefined;
     if (asks?.reason === true)
       ask(
@@ -830,6 +1002,12 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
         );
     }
     earlier(at, act(operationId, 'reason'));
+    if (Number(booking.maxBackdateDays))
+      keeps(
+        'booking.inconsistentTimeline',
+        'it may not be exchanged before it was handed over',
+        'Type a time after the hand-over.',
+      );
   },
   'pause:pauses': (at) => {
     recorded(at);
@@ -838,6 +1016,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
   'resume:pauses': (at) => {
     pinned(at);
     lately(at);
+    began(at, 'it may not work again before it was down');
   },
   'correctActuals:pauses': (at) => {
     entry(at);
@@ -855,6 +1034,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
   'resume:chargeStops': (at) => {
     pinned(at);
     lately(at);
+    began(at, 'the charge may not go on before it stopped');
     at.keeps(
       'booking.stopInvoiced',
       'no invoice may have been issued for the time after the stop',
@@ -864,6 +1044,11 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
   'pause:moments': (at) => {
     recorded(at);
     lately(at);
+    at.keeps(
+      'booking.momentOrder',
+      'it may not be collected before the charge stopped',
+      'Type a time that fits the other one.',
+    );
   },
   'correctActuals:moments': (at) => {
     entry(at);
@@ -872,6 +1057,16 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       'booking.momentOrder',
       'the charge may not stop after it was collected',
       'Type a time that fits the other one.',
+    );
+    at.keeps(
+      'booking.correctionNotLast',
+      'only the stop and the collection that count now can be put right, and not one after which the charge went on again',
+      'Leave it as it is: the time after it is charged.',
+    );
+    at.keeps(
+      'booking.inconsistentTimeline',
+      'the charge may not stop again before an earlier stop was over',
+      'Type a later time.',
     );
   },
   correctActuals: (at) => {
@@ -898,6 +1093,18 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       `the ${thing} may not have been with somebody else then`,
       'Type hours in which nobody else had it.',
     );
+    // One that never came back has its hours again (`booking_fulfil`).
+    keeps(
+      'booking.noLongerAvailable',
+      `where a return is taken back, nobody else may have booked the ${thing} since for the hours it had`,
+      'Have the other booking changed first.',
+    );
+    if (ruleOf(at)?.required === true)
+      keeps(
+        'booking.resourceIneligible',
+        `where a return is taken back, the ${thing} still has to say the same as the record`,
+        'Put right what the two say first.',
+      );
   },
 };
 
@@ -1030,16 +1237,9 @@ export function statedBookingAct(
       },
       'Give the page of the record a button for it.',
     );
-  if (!stages && does !== 'hold')
-    ask(
-      'booking.invalidState',
-      `a ${thing} has to be ${MOVES[does].from.map((one) => SAID[one]).join(' or ')} for it`,
-      {
-        kind: 'open',
-        why: 'Where a booking stands is followed only for a record that has no stages of its own and books one thing.',
-      },
-      'Let the booking state its stages beside those of the record.',
-    );
+  const beside = stages ? undefined : notFollowed(design, entityId);
+  if (beside && sayerOf(design, entityId) === operationId)
+    ask('booking.invalidState', beside.says, beside.want, beside.cure);
   return {
     block: 'booking',
     act: {
@@ -1051,7 +1251,86 @@ export function statedBookingAct(
   };
 }
 
-type OnAct = NonNullable<Statement['needs']>[number];
+export type OnAct = NonNullable<Statement['needs']>[number];
+/** A record and its lines: each may have booked something, or be clocked on. */
+export const withLines = (design: unknown, entityId: string) => [
+  entityId,
+  ...live(design, 'relations')
+    .filter(
+      (one) =>
+        one.ownership === 'parentScopedChild' &&
+        target(one.targetEntity) === entityId,
+    )
+    .map((one) => target(one.sourceEntity)),
+];
+/** Every move of a type, with the acts that make it, and whether the record ends
+ * by it: no action leads on from there (`finishes`, record-finish.ts). */
+export function movesOf(design: unknown, entityId: string) {
+  const ops = live(design, 'operations');
+  const machines = live(design, 'stateMachines').filter(
+    (one) => target(one.entity) === entityId,
+  );
+  const makes = (id: string) =>
+    ops.flatMap(({ operationId, effect }) => {
+      const one = effect as Json;
+      if (target(one.transition) === id) return [String(operationId)];
+      return rows(one, 'transitions').some((ref) => target(ref) === id)
+        ? // One that is stated goes by its own name, another by its move too.
+          [String(operationId), `${String(operationId)} ${id}`]
+        : [];
+    });
+  const moves = machines.flatMap((machine) =>
+    rows(machine, 'transitions').map((move) => ({
+      move,
+      acts: makes(String(move.transitionId)),
+    })),
+  );
+  return moves.map(({ move, acts }) => ({
+    ...{ move, acts },
+    ends: !moves.some(
+      (next) =>
+        next.acts.length > 0 &&
+        target(next.move.fromState) === target(move.toState) &&
+        target(next.move.toState) !== target(move.toState),
+    ),
+  }));
+}
+/** Whether this action moves a thing of that type itself, so that it may give it
+ * back by that (`mustGiveBack`, record-finish.ts). Its own Return comes too late:
+ * the steps run once the record has moved. */
+function givesBack(design: unknown, move: Json, resourceEntity: unknown) {
+  const merged = mergedSteps(design);
+  const own = rows(merged, 'stateMachines')
+    .flatMap((one) => rows(one, 'transitions'))
+    .find((one) => one.transitionId === move.transitionId);
+  const machine = machineOf(design, String(resourceEntity));
+  if (!machine) return false;
+  const stopped = blockedStatesOf(
+    live(design, 'operations'),
+    String(resourceEntity),
+    stateFieldIdOf(machine),
+  );
+  return stepsOfMove(merged, own).some((step) => {
+    if (step.operationKind !== 'move' || !step.relationId) return false;
+    const op = live(design, 'operations').find(
+      ({ operationId }) => operationId === step.operationId,
+    );
+    const to = rows(machine, 'transitions').find(
+      ({ transitionId }) =>
+        transitionId === target((op?.effect as Json | undefined)?.transition),
+    );
+    if (!to) return false;
+    const does = stepDoes(
+      {
+        ...{ from: target(to.fromState), to: target(to.toState) },
+        ...{ keeps: step.keeps, asked: step.rule !== undefined },
+      },
+      move.meaning === 'cancels',
+      stopped,
+    );
+    return does === 'lets' || does === 'asked';
+  });
+}
 /** What a booking that still stands keeps from being done: Archive of the
  * record that booked and of what is booked (`require_record_archivable`), and a
  * move that calls the record off, or out of the stages in which it may have one
@@ -1094,24 +1373,16 @@ function keptBooked(design: unknown): readonly OnAct[] {
         ),
       });
   }
-  /** Its lines may have booked something too. */
-  const withLines = (entityId: string) => [
-    entityId,
-    ...live(design, 'relations')
-      .filter(
-        (one) =>
-          one.ownership === 'parentScopedChild' &&
-          target(one.targetEntity) === entityId,
-      )
-      .map((one) => target(one.sourceEntity)),
-  ];
   for (const machine of live(design, 'stateMachines')) {
     const entityId = target(machine.entity);
-    const near = withLines(entityId).filter((one) =>
+    const near = withLines(design, entityId).filter((one) =>
       all.some(({ booking }) => booking.ownerEntity === one),
     );
     if (!near.length) continue;
-    for (const move of rows(machine, 'transitions')) {
+    for (const { move, acts, ends } of movesOf(design, entityId)) {
+      const add = (need: Need) =>
+        found.push(...acts.map((actId) => ({ actId, need })));
+      const cancels = move.meaning === 'cancels';
       const slots = all
         .filter(
           ({ op, booking }) =>
@@ -1121,28 +1392,61 @@ function keptBooked(design: unknown): readonly OnAct[] {
             !stagesNamed(op).has(target(move.toState)),
         )
         .map(({ booking }) => booking.slotId);
-      const by = lets((one) =>
-        move.meaning === 'cancels'
-          ? near.includes(String(one.ownerEntity))
-          : slots.includes(one.slotId),
+      if (cancels || slots.length)
+        add(
+          free(
+            'nothing may still be booked for it',
+            'MODULE_MOVE_BOOKINGS_OPEN',
+            lets((one) =>
+              cancels
+                ? near.includes(String(one.ownerEntity))
+                : slots.includes(one.slotId),
+            ),
+          ),
+        );
+      if (cancels || !ends) continue;
+      // It ends by an ordinary action (`finishRefusal`): what is only held or
+      // confirmed does not stop that, and what has no Return is never asked for.
+      const out = all.filter(
+        ({ booking }) =>
+          booking.operation === 'return' &&
+          near.includes(String(booking.ownerEntity)) &&
+          !slots.includes(booking.slotId),
       );
-      if (move.meaning !== 'cancels' && !slots.length) continue;
-      const need = free(
-        'nothing may still be booked for it',
-        'MODULE_MOVE_BOOKINGS_OPEN',
-        by,
-      );
-      const id = String(move.transitionId);
-      for (const { operationId, effect } of live(design, 'operations')) {
-        const one = effect as Json;
-        if (target(one.transition) === id)
-          found.push({ actId: String(operationId), need });
-        else if (rows(one, 'transitions').some((ref) => target(ref) === id))
-          for (const actId of [
-            String(operationId),
-            `${String(operationId)} ${id}`,
-          ])
-            found.push({ actId, need });
+      const itself = (one: Json) =>
+        one.ownerEntity === entityId &&
+        givesBack(design, move, one.resourceEntity);
+      for (const [some, open] of [
+        [out.filter(({ booking }) => !itself(booking)), false],
+        [out.filter(({ booking }) => itself(booking)), true],
+      ] as const) {
+        if (!some.length) continue;
+        const things = [
+          ...new Set(
+            some.map(({ booking }) =>
+              labelOf(design, String(booking.resourceEntity)),
+            ),
+          ),
+        ].join(' and no ');
+        const lines = some.some(
+          ({ booking }) => booking.ownerEntity !== entityId,
+        );
+        add({
+          ...free(
+            `no ${things} may still be out for it${lines ? ' or for one of its lines' : ''}`,
+            'MODULE_MOVE_BOOKINGS_OPEN',
+            some.map(({ op }) => String(op.operationId)),
+          ),
+          ...(open
+            ? {
+                want: {
+                  kind: 'open',
+                  why: 'The action moves it itself; whether it is given back by that is not followed.',
+                },
+              }
+            : {}),
+          cure: 'Return it first.',
+        });
       }
     }
   }
@@ -1179,9 +1483,10 @@ registerConfigBlock({
       resourceBlocks(fieldId values later)
       resourcePlan(calendar capacityFieldId
         timeOff(entityId toFieldId)))`,
-    stateMachines: `entity@ref initialState@ref lifecycle=active|retired
-      stateField(fieldId) states(stateId)
-      transitions(transitionId toState@ref meaning=cancels)`,
+    stateMachines: `machineId entity@ref initialState@ref
+      lifecycle=active|retired stateField(fieldId) states(stateId)
+      transitions(transitionId fromState@ref toState@ref meaning=cancels
+        linkedSteps(operationKind=move relationId operationId keeps))`,
     surfaces: `lifecycle=active|retired composition(actions(label
       inputs(inputId required periodOf(record)) steps(operation@ref bindings(path value@given))))`,
     relations: `relationId required sourceEntity@ref targetEntity@ref
