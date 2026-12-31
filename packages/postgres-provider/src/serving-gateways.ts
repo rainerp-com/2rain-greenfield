@@ -76,6 +76,7 @@ import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { programAppEngines } from './program-app-acts.js';
 import { appUndoEngine } from './program-app-did.js';
+import type { StandingYesHost } from './standing-yes.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
 import { sendEngine } from './send-step.js';
@@ -1689,6 +1690,13 @@ export function composeServingGateways(
   });
   return {
     workflowAnswers,
+    // STANDING-YES-1: the same pool, so that an act and its yes are one transaction.
+    standingYesHost: {
+      pool: runtimePool,
+      operationGateway,
+      operationMediation,
+      policy: new PostgresCurrentPolicyGateway(runtimePool, []),
+    } satisfies StandingYesHost,
     repeats,
     // SAY-ENTRY-1: the local demo only, until its own opening is agreed.
     assistantActs: options.localDemoIdentity

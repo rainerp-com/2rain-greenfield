@@ -18,6 +18,7 @@ import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
+import type { StandingYesHost } from './standing-yes.js';
 import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
 import type { repeatingJournals } from './repeating-journals.js';
@@ -433,6 +434,8 @@ export interface ComposedApplicationRuntime {
   readonly linkChanges: LinkChangeGateway;
   /** CODE-FLOW-1. */
   readonly workflowAnswers: WorkflowAnswers;
+  /** STANDING-YES-1: what does an act under a yes that an owner signed. */
+  readonly standingYesHost: StandingYesHost;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
   /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
@@ -819,6 +822,7 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       companiesTogether,
       workflowAnswers,
+      standingYesHost,
       engines,
       ledgerFiles,
       stepButtons,
@@ -952,6 +956,7 @@ export async function createComposedApplicationRuntime(
       linkChanges,
       ownCompanyBills,
       workflowAnswers,
+      standingYesHost,
       engines,
       // AI-SEND-1: the same engines for the AI of a person, where chats are kept.
       stepButtons,

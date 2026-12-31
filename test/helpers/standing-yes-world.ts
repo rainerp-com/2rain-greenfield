@@ -10,7 +10,6 @@ import pg, { type Pool, type PoolConfig } from 'pg';
 import { standingActs } from '../../packages/canonical-model/src/standing-acts.js';
 import { CustomizationPatchSchema } from '../../packages/customization/src/index.js';
 import { provisionLocalDemoAuthorization } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import {
   answerAlone,
@@ -206,12 +205,15 @@ export async function standingYesWorld(
     kind: STANDING_YES_GO_ON_DECISION,
     outcome: 'grant',
   });
+  /** What the worker could not say of an act. */
+  const faults: unknown[] = [];
   const host = {
-    pool: runtimePool,
-    operationGateway: runtime.operationGateway,
-    operationMediation: runtime.operationMediation,
-    policy: new PostgresCurrentPolicyGateway(runtimePool, []),
+    ...runtime.standingYesHost,
+    reportFault: (error: unknown) => {
+      faults.push(error);
+    },
   };
+
   const acts = () => standingActs(zarfRelease(more).authored);
   const asOwner = async <T extends pg.QueryResultRow>(
     text: string,
@@ -320,6 +322,7 @@ export async function standingYesWorld(
     signing,
     going,
     host,
+    faults,
     acts,
     asOwner,
     prepare,

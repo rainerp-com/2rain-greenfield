@@ -39,6 +39,7 @@ test(
             const small = await w.nudge('agree', await w.zarf('85'));
             const large = await w.nudge('agree', await w.zarf('340'));
             await w.pass();
+            assert.deepEqual(w.faults, []);
             assert.deepEqual(
               await w.ask(small),
               { state: 'done', why: null, figure: '8500', n: 1, sum: '8500' },

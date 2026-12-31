@@ -67,6 +67,8 @@ export interface StandingYesHost {
     'issueInvocation'
   >;
   readonly policy: CurrentPolicyGateway;
+  /** A fault that says nothing of the act; it is leased again. */
+  readonly reportFault?: (error: unknown) => void;
 }
 export interface LeasedAsk {
   readonly scope: ScheduleScope;
@@ -285,7 +287,10 @@ export async function answerAlone(
       return { kind: 'waits', why: error.why, dayFull: error.dayFull };
     // A fault says nothing of the act: the lease ends, and it is looked at again.
     // If it was done after all, the proposal is not open any more.
-    if (operationFaultOf(error)) return { kind: 'again' };
+    if (operationFaultOf(error)) {
+      host.reportFault?.(error);
+      return { kind: 'again' };
+    }
     const known = error instanceof Error ? SAID[error.message] : undefined;
     return {
       kind: 'waits',
