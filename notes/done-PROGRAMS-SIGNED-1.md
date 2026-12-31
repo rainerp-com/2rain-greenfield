@@ -1,0 +1,3 @@
+by PROGRAMS-SIGNED-1, 2026-12-31T22:38Z
+
+A company's own programs walked in the real sign-in from the making to a person's yes, all shut by the one word code_open('programs'): a522667b3e75ae0385094cf1b709194c82aa5fdc on packet/PROGRAMS-SIGNED-1 (read ACCEPT at 0884c52298, finding read-PROGRAMS-SIGNED-1-2; after it only words of the record). PROGRAMS-APPS-SIGNED-1 at ff1a13a56a is in it. Migrations 0499 and 0500 are provisional; they go after STANDING-YES-1 slice 2. Record: docs/execution/packets/PROGRAMS-SIGNED-1.md, with the question for the owner on top. It is to be asked once PROGRAMS-ROLE-1 is accepted too, for without a role a workflow that a record starts can do nothing. That is APP-COMPARISON's to say.
