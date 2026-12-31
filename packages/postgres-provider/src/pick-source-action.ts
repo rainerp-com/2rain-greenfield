@@ -20,17 +20,42 @@ type Stock = Pick<
 /** One unit of a type and one way to say where it is kept, as one tick. */
 const kept = (unit: string, link: string) => `${unit}~${link}`;
 
-/** What is chosen for one kind of record, in the words of the pages. */
+const goneKind = (view: RequestRuntimeView, entityId: string) =>
+  `${typeLabel(view, entityId)} (not there any more, or not shown to you)`;
+/** The link that counts for a type of unit, as the list reads it: the only one
+ * there is, whatever was chosen, unless these units are left off. */
+const linkOf = (
+  { unitPlaces }: PickSource,
+  { entityId, links }: PickSourceOffer['units'][number],
+): string | undefined => {
+  const chosen = unitPlaces[entityId];
+  return chosen !== UNITS_OFF && links.length === 1 ? links[0]!.id : chosen;
+};
+/** What a choice comes to, to tell two of them apart by more than their words. */
+const comesTo = (source: PickSource, offer: PickSourceOffer | undefined) =>
+  JSON.stringify([
+    source.stages.toSorted(),
+    source.dayField,
+    (offer?.units ?? []).map((unit) => linkOf(source, unit) ?? null),
+  ]);
+
+/** What is chosen for one kind of record, in the words of the pages; and what of
+ * it is not in the design any more. */
 export function pickSourceWords(
   view: RequestRuntimeView,
   source: PickSource,
   offer: PickSourceOffer | undefined,
 ) {
   return {
-    kind: offer?.label ?? typeLabel(view, source.entityId),
+    kind: offer?.label ?? goneKind(view, source.entityId),
     stages: source.stages
       .map(
-        (id) => optionLabel(view, id) ?? stateLabelFromId(id, source.entityId),
+        (id) =>
+          `${optionLabel(view, id) ?? stateLabelFromId(id, source.entityId)}${
+            offer && !offer.stages.some((one) => one.id === id)
+              ? ' (not there any more)'
+              : ''
+          }`,
       )
       .join(', '),
     by:
@@ -38,15 +63,15 @@ export function pickSourceWords(
         ? 'No date: every open one, on any day'
         : (offer?.days.find(({ fieldId }) => fieldId === source.dayField)
             ?.label ??
-          fieldLabel(view, source.dayField) ??
-          'A date that is not there any more'),
+          `${fieldLabel(view, source.dayField) ?? 'A date'}${offer ? ' (not there any more)' : ''}`),
     units: (offer?.units ?? [])
-      .map(({ entityId, label, links }) => {
-        const link = source.unitPlaces[entityId];
-        return `${label}: ${
+      .map((unit) => {
+        const link = linkOf(source, unit);
+        return `${unit.label}: ${
           link === UNITS_OFF
             ? 'left off'
-            : (links.find(({ id }) => id === link)?.label ?? 'no place known')
+            : (unit.links.find(({ id }) => id === link)?.label ??
+              'no place known')
         }`;
       })
       .join('; '),
@@ -79,7 +104,7 @@ export function pickSourceEngine({
           .filter((one) => !offers.some((o) => o.entityId === one.entityId))
           .map(({ entityId }) => ({
             id: entityId,
-            label: `${typeLabel(view, entityId)} (not there any more, or not shown to you)`,
+            label: goneKind(view, entityId),
           })),
       ];
       const type = kinds.find(({ id }) => id === answers.type);
@@ -141,7 +166,12 @@ export function pickSourceEngine({
       });
       if (!filled || !type)
         return ask(filled ? 'Choose a kind of record.' : null);
+      // On the first form it is not asked yet: no answer is not a "no".
+      if (answers.on !== 'yes' && answers.on !== 'no')
+        return ask('Say whether what it needs is taken from stock.');
       const on = answers.on === 'yes';
+      if (on && !offer)
+        return ask(`“${type.label}”: say No to take it off the list.`);
       const ticked = tickedIn(answers.places ?? '').map((one) => {
         const at = one.indexOf('~');
         return [one.slice(0, at), one.slice(at + 1)] as const;
@@ -162,7 +192,7 @@ export function pickSourceEngine({
         );
       const was = now && words(now);
       const becomes = on ? words(next) : undefined;
-      if (JSON.stringify(was) === JSON.stringify(becomes))
+      if (on ? now && comesTo(now, offer) === comesTo(next, offer) : !now)
         return {
           kind: 'nothing',
           says: on
@@ -200,7 +230,8 @@ export function pickSourceEngine({
             ],
           },
         ],
-        agreed: { company, ...next, on },
+        // Another owner's choice in between is looked at again, not replaced.
+        agreed: { company, ...next, on, was: now ?? null },
         locks: null,
         run: async () => {
           // Kept for this company from the first choice on.

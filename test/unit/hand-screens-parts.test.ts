@@ -257,7 +257,12 @@ test('which records take from stock is told to an owner alone, in the words of t
   const [mine] = await told(true, one);
   assert.deepEqual(
     Object.values(mine!.rows[0]!.cells).map((cell) => cell.text),
-    ['Job', 'Open', 'No date: every open one, on any day', ''],
+    [
+      'Job (not there any more, or not shown to you)',
+      'Open',
+      'No date: every open one, on any day',
+      '',
+    ],
   );
   const [none] = await told(true, () => Promise.resolve([]));
   assert.match(none!.say.join(), /No kind of record takes goods/u);

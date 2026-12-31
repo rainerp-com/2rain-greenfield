@@ -52,6 +52,40 @@
           "expected": "strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "hs3-no-answer-is-no",
+      "claim": "Review on the first form, where only the kind is asked, takes nothing off the list.",
+      "file": "packages/postgres-provider/src/pick-source-action.ts",
+      "original": "answers.on !== 'yes' && answers.on !== 'no'",
+      "replacement": "false as boolean",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "HAND-SCREENS-3 what takes from stock: an owner alone, one place for each unit, and what is gone can only go",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "hs3-old-choice-not-agreed",
+      "claim": "A choice that another owner changed after the review is not replaced by the yes.",
+      "file": "packages/postgres-provider/src/pick-source-action.ts",
+      "original": ", was: now ?? null }",
+      "replacement": " }",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "HAND-SCREENS-3 what takes from stock: an owner alone, one place for each unit, and what is gone can only go",
+          "expected": "not deep-equal"
+        }
+      ]
     }
   ]
 }

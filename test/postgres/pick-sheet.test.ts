@@ -18,6 +18,12 @@ import {
   openDailyStock,
   sheetRows,
 } from '../helpers/daily-stock-world.js';
+import {
+  engineHttp,
+  placedButton,
+  pressOnPage,
+} from '../helpers/engine-press.js';
+import { companyPage } from '../helpers/lot-press.js';
 import { ent } from '../helpers/line-stock-fixture.js';
 import { MANAGER, NS } from '../helpers/line-stock-world.js';
 import { MONDAY, TUESDAY, withPickSheet } from '../helpers/pick-sheet-world.js';
@@ -108,6 +114,22 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
             stages: [`${NS}state.custom_repair_order_cancelled`],
           });
           assert.equal(cancelled.given, false);
+          assert.match(
+            cancelled.said,
+            /have other stages now, or a cancelled one was named/u,
+          );
+          // Review on the first form, where only the kind is asked.
+          const early = await pressOnPage(
+            (form) =>
+              engineHttp(base, MANAGER.headers).post(
+                companyPage(COMPANY),
+                form,
+              ),
+            placedButton('takesFromStock', 'legal_entity', 'detail'),
+            { type: ent('repair_order') },
+          );
+          assert.match(words(early.done.html), /Say whether what it needs/u);
+          assert.doesNotMatch(early.done.html, / data-step-review/u);
           assert.equal(
             (await choosePicks(base, ent('repair_order'), STAGES)).given,
             true,

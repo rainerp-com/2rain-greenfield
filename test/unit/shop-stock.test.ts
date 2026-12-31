@@ -12,6 +12,7 @@ import { pickSourceEngine } from '../../packages/postgres-provider/src/pick-sour
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
 import type {
   PickSheet,
+  PickSource,
   PickSheetLine,
 } from '../../packages/postgres-provider/src/pick-sheet-read.js';
 import {
@@ -167,7 +168,7 @@ test('HAND-SCREENS-3 what takes from stock: an owner alone, one place for each u
   const VAN = 'reed:entity.custom_van';
   const OPEN = 'reed:state.custom_job_open';
   const written: unknown[] = [];
-  const chosen = [
+  const chosen: PickSource[] = [
     {
       entityId: 'reed:entity.custom_old',
       stages: [],
@@ -282,6 +283,48 @@ test('HAND-SCREENS-3 what takes from stock: an owner alone, one place for each u
     ],
   ]);
   assert.equal((await read({ type: JOB, on: 'no' })).kind, 'nothing');
+  // The first form asks the kind alone: Review there takes nothing off.
+  const unsaid = /^Say whether what it needs is taken from stock/u;
+  assert.match((await problem({ on: '' }))!, unsaid);
+  const old = 'reed:entity.custom_old';
+  assert.match((await problem({ type: old, on: '' }))!, unsaid);
+  assert.match((await problem({ type: old }))!, /say No to take it off/u);
+  // What counted when it was read is part of the yes.
+  const answers = {
+    type: JOB,
+    on: 'yes',
+    stages: OPEN,
+    by: 'reed:field.day',
+  };
+  const agreed = async () => {
+    const seen = await read(answers);
+    assert.ok(seen.kind === 'review');
+    return seen.agreed;
+  };
+  const before = await agreed();
+  const theirs: PickSource = {
+    entityId: JOB,
+    stages: [OPEN],
+    dayField: null,
+    unitPlaces: {},
+  };
+  chosen.push(theirs);
+  assert.notDeepEqual(await agreed(), before);
+  // The only link there is counts, whatever was chosen; and it is said so.
+  const seen = await read(answers);
+  assert.ok(seen.kind === 'review');
+  assert.doesNotMatch(JSON.stringify(seen.parts), /no place known/u);
+  assert.equal((await read({ ...answers, by: '' })).kind, 'nothing');
+  // A stage and a date that are gone are not told as if they were there.
+  chosen[1] = {
+    ...theirs,
+    stages: ['reed:state.custom_job_shut'],
+    dayField: 'reed:field.gone',
+  };
+  assert.match(
+    JSON.stringify(await read(answers)),
+    /Shut \(not there any more\).*A date \(not there any more\)/u,
+  );
   assert.equal(
     (await read({ type: 'reed:entity.custom_old', on: 'no' })).kind,
     'review',
