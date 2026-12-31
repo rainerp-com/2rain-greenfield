@@ -88,12 +88,12 @@
         {
           "file": "test/postgres/record-under-companies.test.ts",
           "name": "two currencies are not added up, and it says so",
-          "expected": "Expected values to be strictly equal"
+          "expected": "SOURCE_LIST_TOO_MANY"
         },
         {
           "file": "test/postgres/record-under-companies.test.ts",
           "name": "many records, and one too many",
-          "expected": "Expected values to be strictly equal"
+          "expected": "SOURCE_LIST_TOO_MANY"
         }
       ]
     },
