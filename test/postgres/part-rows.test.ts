@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 90 s)
+// postgres-suite: postgres-880 (estimate 90 s)
 /**
  * PARTS-2, slice 1: who may write that a company has a part, what the one question
  * answers, a thing that two companies follow in two ways, and two people in the same
