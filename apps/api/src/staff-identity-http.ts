@@ -321,7 +321,7 @@ form.addEventListener('submit',async event=>{
             note.append(strong,link,document.createTextNode('.'));
             // Review L8: naming a reviewer starts with inviting the person.
             const help=document.createElement('p');help.setAttribute('data-own-approval-help','');
-            help.textContent=ours?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve a new version, nor the step back from one.':'Invite the person on Staff first, then name them a reviewer here on Decisions.';
+            help.textContent=ours?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve '+(item.stepBack?'the step back from a new version.':'a new version.'):'Invite the person on Staff first, then name them a reviewer here on Decisions.';
             // Ruling 4: everyone who could approve and stopped counting in the last 30 days.
             for(const gone of item.ownApproval.departures||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-departure','');
               line.textContent=' In the last 30 days '+(gone.name||gone.person)+' was '+gone.how+' by '+(gone.byName||gone.by||'an operator')+' at '+gone.at+'.';help.append(line);}
