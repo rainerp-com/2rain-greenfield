@@ -880,7 +880,6 @@ const PINNED_UNCLASSIFIED = [
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
   'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)
   'x38-edition-across-definitions', // unnamed UNIQUE (0124 customer_statement_captures)
-  'xp1-every-pair', // a setting of a function (0446 ledger_source_lines; nothing later restates it)
 ];
 
 test('every migration-targeted expected-red control mutates the live definition', () => {

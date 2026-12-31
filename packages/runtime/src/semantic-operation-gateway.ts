@@ -1331,7 +1331,7 @@ export interface SemanticOperationExecutor {
    */
   ownsRecords?(request: OwnedRecordsRequest): Promise<boolean>;
   /** The companies in which a record with this ID stands; none: nowhere. */
-  /** Whether what is done here is one of several steps in one transaction. */
+  /** Whether what is done here is one of several steps that go together. */
   insideSteps?(): boolean;
   recordCompanies?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -7395,7 +7395,7 @@ export class SemanticOperationGateway {
       definition.effect.kind === 'createRecordEffect' ||
       typeof recordId !== 'string' ||
       invocation.tickCompanyId !== undefined ||
-      // BATCH-301: the transaction of several steps is over with the refusal of
+      // BATCH-301: what several steps do together is over with the refusal of
       // one, and nothing can be asked in it. Whoever put the steps together asked
       // the rights of each before, and words the refusal.
       this.executor?.insideSteps?.() ||
