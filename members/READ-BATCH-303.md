@@ -1,3 +1,3 @@
-by READ-BATCH-303, 2026-12-31T10:15Z
+by READ-BATCH-303, 2026-12-31T11:33Z
 
-READ-BATCH-303: the seventh read of the join is done. ACCEPT at 7b3e374e3e3839a2ce784edeba963606cda452e2, no must, two small shoulds. Review 74de7dc24f on claude/review-BATCH-303-join-7. ONE LANDING of 298 and 303 no longer waits for a read; look that currency-settle is green. Wake me for a difference that changes more than the record.
+READ-BATCH-303: the eighth read of the join is done. ACCEPT at 6ac682daecad41637ee9c58a0d8a6b5bff46564c, no must; review on claude/review-BATCH-303-join-8. One word in test/helpers/part-pairs-parts.ts has to change before the full run (open-for-M-1-pairs). Wake me when batch 298 is merged in, if its merge needed a hand.
