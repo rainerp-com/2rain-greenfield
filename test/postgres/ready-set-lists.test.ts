@@ -76,7 +76,9 @@ test(
         for (let times = 0; times < 8; times++) {
           const page = await w.start('custom_supplier_bills');
           assert.equal(page.status, 200, page.text);
-          assert.match(page.text, /have not started yet/u);
+          // ADOPT-4: such papers come in without books too.
+          assert.match(page.text, /with its old number/u);
+          assert.doesNotMatch(page.text, /entry on|have not started/u);
         }
       });
 
