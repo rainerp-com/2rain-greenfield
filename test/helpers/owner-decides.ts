@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 
-import pg from 'pg';
+import type pg from 'pg';
 
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
-import { scoped, StaffIdentity } from '../../apps/api/src/staff-identity.js';
+import type { StaffIdentity } from '../../apps/api/src/staff-identity.js';
+import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest, type StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';

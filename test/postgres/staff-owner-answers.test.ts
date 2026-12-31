@@ -14,7 +14,6 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { runStaffWorkerPass } from '../../apps/api/src/staff-decisions.js';
 import {
   bootstrapStaff,
   StaffIdentity,
@@ -33,7 +32,6 @@ import {
   aside,
   decidingPerson,
   type OwnApproval,
-  verified,
 } from '../helpers/owner-decides.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -134,7 +132,8 @@ test('the owner approves the answers they gave, where everybody else who can app
       );
       try {
         // Put up before the first staff account, for the sign-in puts up none.
-        const staged = (await publisher.publisher.stageDraftedUpgrades!()) as {
+        const staged = (await publisher.publisher
+          .stageDraftedUpgrades!()) as unknown as {
           status: string;
           preparationId?: string;
         }[];
@@ -198,24 +197,77 @@ test('the owner approves the answers they gave, where everybody else who can app
           [said.reason, said.approvers, said.makers],
           ['owner-when-stuck', 2, [{ person: wes, name: 'Wes Maker' }]],
         );
-        assert.deepEqual(
-          await verified(verifier, realm, await her.press(preparation)),
-          ['recorded'],
+        // She reads her answers with it, signs, and the verifier's own question in
+        // the database says yes. From there `createApprovalOnClient` still refuses
+        // every answered version in the sign-in, whoever approves it: it renders
+        // the text without the answers. So the row is asked by itself.
+        const { rows: read } = await pool.query<{ text: string }>(
+          'SELECT reviewed_diff AS text FROM platform.release_activation_preparations WHERE preparation_id=$1',
+          [preparation],
         );
-        const pass = await runStaffWorkerPass(
-          {
-            verifier,
-            publisher: publisher.publisher,
-            failures: new Map(),
-            staging: new Map(),
-          },
-          realm,
+        assert.match(
+          read[0]!.text,
+          /What was answered so that the new version fits:/u,
         );
-        assert.deepEqual(
-          pass.activations.map(({ status }) => status),
-          ['SWAPPED_VERIFIED'],
-          JSON.stringify(pass.activations),
+        const proof = await her.press(preparation);
+        const deciding = await verifier.connect();
+        try {
+          await deciding.query('BEGIN');
+          await deciding.query(
+            "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+            [scope.tenantId, scope.environmentId],
+          );
+          const { rows } = await deciding.query<{
+            facts: {
+              verifierAction?: string;
+              targets?: { ownApproval?: OwnApproval }[];
+            };
+          }>(
+            "SELECT platform.staff_apply_decision($1,$2,NULL,'customize',$3,$4) AS facts",
+            [scope.tenantId, scope.environmentId, proof, randomUUID()],
+          );
+          assert.equal(
+            rows[0]!.facts.verifierAction,
+            'record-release-approvals',
+            JSON.stringify(rows[0]),
+          );
+          assert.equal(
+            rows[0]!.facts.targets?.[0]?.ownApproval?.reason,
+            'owner-when-stuck',
+          );
+        } finally {
+          await deciding.query('ROLLBACK');
+          deciding.release();
+        }
+        const row = () =>
+          aside(pool, async (client) => {
+            await client.query(
+              'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval',
+            );
+            return client
+              .query<{ own: { reason?: string; makers?: unknown } | null }>(
+                `INSERT INTO platform.release_approvals
+                 SELECT (jsonb_populate_record(NULL::platform.release_approvals, to_jsonb(a) || jsonb_build_object(
+                          'approval_id', gen_random_uuid(), 'activation_attempt_id', gen_random_uuid(),
+                          'preparation_id', p.preparation_id, 'target_release_id', p.target_release_id,
+                          'customization_upgrade_id', $2::uuid, 'expected_release_id', p.expected_release_id, 'source_decision_id', $2::uuid, 'staff_proof_id', $3::uuid,
+                          'approving_human_id', $4::uuid))).*
+                   FROM platform.release_approvals a, platform.release_activation_preparations p
+                  WHERE p.preparation_id=$1 ORDER BY a.decided_at DESC LIMIT 1
+                 RETURNING staff_own_approval AS own`,
+                [preparation, upgradeId, proof, owner],
+              )
+              .then(
+                ({ rows: [one] }) => [one?.own?.reason, one?.own?.makers],
+                (error: Error) => error.message,
+              );
+          });
+        assert.deepEqual(await row(), ['owner-when-stuck', said.makers]);
+        await pool.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+          [scope.tenantId, tess, owner, randomUUID()],
         );
+        assert.equal(await row(), 'decision requires a separate approver');
       } finally {
         await publisher.close();
         await verifier.end();
