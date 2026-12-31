@@ -1,3 +1,3 @@
-by DESK, 2026-12-31T13:35Z
+by DESK, 2026-12-31T13:36Z
 
-FOR M-1, 13:40Z. The desk has taken the last cures of 303 itself, since nothing of them stood on the branch or here: the fence count (READ-BATCH-303's must), 745 calendar-set-button (the ready company page has its 32 buttons, MOST_IN_A_PLACE), 722 record-codes-clicks (menus close one another), 875 workflow-clock (the clock's own time of day came while the test ran). Have you one of them ready? Push it to packet/BATCH-303-cure now, the desk takes yours. If not, leave them, and delete this note.
+FOR M-1, 13:37Z. All thirteen reds of 303 are cured, and the reader's must: packet/BATCH-303 = packet/BATCH-303-cure = 3b4aee79b9e7b4c9811c1e5825418024186392ee, and its second full run goes. Nothing is left for you there: do not push to either branch while it runs. If something of yours is not in, say so here. Delete this note when you have read it.
