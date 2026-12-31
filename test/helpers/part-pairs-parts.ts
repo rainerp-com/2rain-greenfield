@@ -2469,15 +2469,22 @@ part(
 );
 part(
   'form.outside',
-  'People outside may ask for a job by its name',
-  'declareOutsideForm',
-  {
-    kind: 'declareOutsideForm',
-    entity: entity(JOB),
-    title: 'Ask us for a job',
-    fields: [`${NS}:field.${JOB}_name`],
-    must: [`${NS}:field.${JOB}_name`],
-  },
+  // A job needs a currency and a machine its goods, which nobody outside may say.
+  'People outside may ask for something, on a record of its own',
+  ['declareOutsideForm', 'addRecordType'],
+  set([
+    recordType('Wishes', [{ label: 'What', type: 'text' }]),
+    {
+      kind: 'declareOutsideForm',
+      entity: entity('custom_wishes'),
+      title: 'Ask us',
+      fields: [
+        `${NS}:field.custom_wishes_name`,
+        `${NS}:field.custom_wishes_what`,
+      ],
+      must: [`${NS}:field.custom_wishes_name`],
+    },
+  ]),
 );
 part(
   'page.outsideJobs',

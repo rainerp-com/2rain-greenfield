@@ -81,6 +81,7 @@ import type {
   RequestRuntimeView,
 } from './request-runtime-view.js';
 import type { restsAsker } from './engine-rests.js';
+import { SHARED_LIST_QUERY_VERSION } from './list-behavior/index.js';
 import { reportBodyFields, reportCollection } from './report-authorization.js';
 import { besideRows, whatChanged } from './source-answer-changes.js';
 import {
@@ -131,6 +132,27 @@ export interface TypedRows extends Pick<
   /** What the source says of its answer itself. */
   readonly said: string | null;
 }
+/** FILE-SEARCH-1: how the first page of what typed words find is asked. */
+export const typedRowsAsked = (
+  { order, sourceId }: ProvidedSource,
+  text: string,
+  most: number,
+) => ({
+  includeArchived: false,
+  list: {
+    schemaVersion: SHARED_LIST_QUERY_VERSION,
+    cursor: null,
+    pageSize: most,
+    search: text,
+    matchMode: 'substring',
+    sort: order.map(({ columnId, direction }) => ({
+      fieldId: columnId,
+      direction,
+    })),
+    relationLabels: [],
+    source: sourceId,
+  },
+});
 type SourceNone =
   | { readonly kind: 'days' | 'hidden' | 'narrow' | 'unavailable' }
   | { readonly kind: 'refused'; readonly why: string };

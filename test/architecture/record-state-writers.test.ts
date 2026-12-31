@@ -40,6 +40,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 5,
     reason: 'Tenant, environment and local demo policy rows (platform tables).',
   },
+  'apps/api/src/staff-file-room.ts': {
+    count: 3,
+    reason:
+      'How much a company, or the server, may keep in files (platform tables).',
+  },
   'packages/postgres-provider/src/upgrade-refusal.ts': {
     count: 1,
     reason: 'An upgrade refusal row (platform table).',

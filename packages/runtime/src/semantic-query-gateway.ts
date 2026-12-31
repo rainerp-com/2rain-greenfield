@@ -84,6 +84,7 @@ import {
   type SourceAskAnswer,
   type SourceQuestion,
   type SourceTaking,
+  typedRowsAsked,
 } from './sources-answer.js';
 import {
   reportBodyFields,
@@ -177,7 +178,6 @@ import {
   parseSharedListArguments,
   requireSharedListEcho,
   requireSharedListResult,
-  SHARED_LIST_QUERY_VERSION,
   SharedListContractError,
   sharedListSupplyReads,
   type SharedListQueryRequest,
@@ -2104,35 +2104,20 @@ export class SemanticQueryGateway {
         return !!report && report.linkLists.every(({ hidden }) => !hidden);
       },
       readable,
-      typed: async (source, text) => {
+      typed: async (one, text) => {
         const query = parseSharedListArguments(
-          {
-            includeArchived: false,
-            list: {
-              schemaVersion: SHARED_LIST_QUERY_VERSION,
-              cursor: null,
-              pageSize: SOURCE_LIST_PAGE,
-              search: text,
-              matchMode: 'substring',
-              sort: source.order.map(({ columnId, direction }) => ({
-                fieldId: columnId,
-                direction,
-              })),
-              relationLabels: [],
-              source: source.sourceId,
-            },
-          },
+          typedRowsAsked(one, text, SOURCE_LIST_PAGE),
           {
             declaredParameterIds: [],
             exportMaximumResultCount: SOURCE_LIST_EXPORT,
             maximumResultCount: SOURCE_LIST_PAGE,
-            queryId: source.sourceId,
+            queryId: one.sourceId,
           },
         );
         const read =
           query &&
           (await this.#sources?.read(view, {
-            queryId: source.sourceId,
+            queryId: one.sourceId,
             company,
             query,
           }));
@@ -2140,7 +2125,7 @@ export class SemanticQueryGateway {
         const { listCoverage: told } = requireSharedListResult(read);
         const kept = await this.previewSourceColumns(
           view,
-          source.sourceId,
+          one.sourceId,
           company,
         );
         return {
