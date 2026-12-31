@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path';
 import pg from 'pg';
 import { z } from 'zod';
 import { transferMilliseconds } from '../../../packages/canonical-model/src/documents.js';
+import { saysWhatItLeftOut } from './scanner-limits.js';
 import { pilotDocumentScanner } from './contact-document-scanner.js';
 
 const binding = z.strictObject({
@@ -23,6 +24,7 @@ export async function startDocumentScanner(
   if (!isAbsolute(socketPath))
     throw new Error('Configure an absolute worker socket path.');
   const scanner = pilotDocumentScanner(clamSocket, revision);
+  const trusted = saysWhatItLeftOut(scanner);
   const pool = new pg.Pool({
     connectionString: databaseUrl,
     max: 2,
@@ -54,15 +56,18 @@ export async function startDocumentScanner(
           b.uploadId,
           b.digest,
         ];
+        await trusted();
+        const verdictNow = async () =>
+          (
+            await client!.query<{ clean: boolean | null }>(
+              'SELECT platform.lock_document_scan($1,$2,$3,$4,$5,$6) AS clean',
+              [...keys, scanner.policyVersion],
+            )
+          ).rows[0]!.clean;
         client = await pool.connect();
         await client.query('BEGIN');
         await client.query("SET LOCAL statement_timeout='25s'");
-        let clean = (
-          await client.query<{ clean: boolean | null }>(
-            'SELECT platform.lock_document_scan($1,$2,$3,$4,$5,$6) AS clean',
-            [...keys, scanner.policyVersion],
-          )
-        ).rows[0]!.clean;
+        let clean = await verdictNow();
         if (clean === null) {
           const stage = (
             await client.query<{ bytes: Buffer; content_type: string }>(
@@ -70,6 +75,10 @@ export async function startDocumentScanner(
               keys,
             )
           ).rows[0]!;
+          // FILE-ROOM-1: a large file is looked at for a minute and more, and
+          // nobody who changes a design or a right waits for that. All is
+          // asked again afterwards; of two tries at once the first one counts.
+          await client.query('COMMIT');
           const verdict = await scanner.scan({
             bytes: stage.bytes,
             contentType: stage.content_type,
@@ -80,11 +89,16 @@ export async function startDocumentScanner(
           });
           if (verdict.digest !== b.digest)
             throw new Error('Staged content changed.');
-          clean = verdict.clean;
-          await client.query(
-            'SELECT platform.record_document_scan($1,$2,$3,$4,$5,$6,$7)',
-            [...keys, scanner.policyVersion, clean],
-          );
+          await client.query('BEGIN');
+          await client.query("SET LOCAL statement_timeout='25s'");
+          clean = await verdictNow();
+          if (clean === null) {
+            clean = verdict.clean;
+            await client.query(
+              'SELECT platform.record_document_scan($1,$2,$3,$4,$5,$6,$7)',
+              [...keys, scanner.policyVersion, clean],
+            );
+          }
         }
         await client.query('COMMIT');
         res.statusCode = clean ? 204 : 422;
@@ -110,6 +124,8 @@ export async function startDocumentScanner(
       server.once('error', reject).listen(socketPath, resolve),
     );
     await chmod(socketPath, 0o660);
+    // Told at the start; asked again with the first file if it was not there yet.
+    void trusted().catch(() => undefined);
     return {
       close: async () => {
         await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -196,7 +196,7 @@ test(
         'the count is the sum of the files, papers made here too, and the same bytes on two records count twice',
         async () => {
           const before = await kept();
-          assert.equal(before[0], before[1]);
+          assert.equal(before[0], before[1], 'the count is not what is kept');
           const [one, two] = [await w.record('Loads'), await w.record('Loads')];
           const same = photo(200, 100);
           await add(one, same);
@@ -213,6 +213,7 @@ test(
       await t.test(
         'people are told from four fifths on; at the end nothing goes in and nothing is lost; the installer gives one company more',
         async () => {
+          await w.hold(['addFiles', 'openFiles']);
           const [now] = await kept();
           const next = await w.record('Loads');
           await roomOf(now! * 2);

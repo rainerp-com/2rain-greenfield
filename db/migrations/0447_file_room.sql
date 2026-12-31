@@ -233,13 +233,16 @@ RETURNS TABLE (copy bytea, why text) LANGUAGE sql STABLE SECURITY DEFINER SET se
    WHERE o.mime IN ('image/jpeg', 'image/png')
 $$;
 
+-- Only while the bytes are there, their row held: a copy never comes after its file went.
 CREATE FUNCTION platform.file_small_picture_keep(scope text, entity text, record_key uuid, link uuid, version uuid,
   made bytea, reason text) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   INSERT INTO platform.file_small_pictures (tenant_id, environment_id, owner_scope, digest, copy, why)
   SELECT o.tenant_id, o.environment_id, o.owner_scope, o.digest, made, reason
     FROM north_star_internal.file_open(scope, entity, record_key, link, version) o
-   WHERE o.mime IN ('image/jpeg', 'image/png')
+    JOIN platform.document_blobs b USING (tenant_id, environment_id, owner_scope, digest)
+   WHERE o.mime IN ('image/jpeg', 'image/png') AND b.bytes IS NOT NULL
+     FOR SHARE OF b
   ON CONFLICT DO NOTHING
 $$;
 

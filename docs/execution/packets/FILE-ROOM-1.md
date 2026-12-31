@@ -14,14 +14,15 @@ Which blocks make this, and can a company build the same without us? The files f
 - Add 100 MB manuals, Word, Excel, text and CSV beside PDF and pictures; PDFs as makers send them, with links and scans.
 - Take photos with a phone and add them: they are made smaller before they are sent. A list shows small pictures at once.
 - Read beside the field, from 80 % on, that the room fills up.
-**Try it:** on any record with a files field, add a phone photo and a manual of 60 MB. Open the photo: it is 2000 points long. Then `staff file-room` shows what is kept.
+**Try it:** under "Files" of any record, or in a new files field, add a phone photo and a manual of 60 MB. A kind of file (category) that stood before keeps the kinds and the 20 MB it was made with. Open the photo: it is 2000 points long. Then `staff file-room` shows what is kept.
 
 ## FOR THE OWNER, one list, checked against migration `0447`
 - Tables `file_room` (what a company may keep and keeps), `file_room_server` (the same for the whole server, one line), `file_small_pictures`. No login may read or write them.
 - The application's login may run three functions more: `file_room_told` (how full, in percent, from 80 on, to who may add files there), `file_small_picture` and `file_small_picture_keep` (the small copy, to who may open the file itself).
 - Nobody may run: `file_room_usual`, `file_rooms`, `file_room_left`, `file_room_count`, `file_bytes_gone`, `file_open`, `file_piece`.
 - No role, no right of a person, no login more. Nothing reaches outside. Nothing is erased.
-- Changed in place, one passage each: `document_publish_stage`, `contact_upload_publish`, `time_picture_possible` (ask the room), `stage_document_upload`, `contact_upload_stage` (what may wait), `record_document_scan` (a refused file gives its bytes back at once).
+- Changed in place, one passage each: `document_publish_stage`, `contact_upload_publish`, `time_picture_possible` (ask the room), `stage_document_upload`, `contact_upload_stage` (what may wait), `record_document_scan` (a refused file gives its bytes back at once), `apply_form_documents` (it is still told as refused).
+- Word, Excel, text and CSV can also come from customers by a link, where a category for customers names them. Customize itself offers customers pictures alone, as before.
 - Command of the installer: `staff file-room [--gib N] [--server-gib N] --ruling "..."`.
 **Small choices, to change if you like:**
 1. A company has 100 GiB once the installer has said what the whole server may keep, and 2 GiB until then.
@@ -60,13 +61,17 @@ Which blocks make this, and can a company build the same without us? The files f
 5. A number for the whole server ends every room; without it a company has 2 GiB.
 **Its shoulds:** done are 1 (said above), 2, 3, 4, 5 (PNG stays), 6, 7, 8, 9, 10. Of 3: one large place for each process, not for each company.
 
+## The read of the code at `4bdd7f15fd`: REVISE, one must
+The virus check, as above. All six shoulds are done: a large file on its way out has a place of its own; `staff file-room` takes its locks as an upload does; no small copy is kept after its file went; what older categories take is said above; nobody who changes a design or a right waits for a scan; of a PNG only what its picture needs is kept.
+
 ## For the join
+- `0447` changes eight texts in place, so it comes after every migration that states one of them whole.
 - `0447` and reader 324 are provisional. `carry_record_files` (0448 of BATCH-302) holds the old number: `taken > north_star_internal.file_room_left(...)` instead of its sums. The migration refuses until then.
 - Once `program_guard_tables` stands before it, the last lines of `0447` become a plain call. OUTSIDE-1-E1 needs answers for `file_room`, `file_room_server`, `file_small_pictures`.
 - `file_room_server` joins the governed list of tables without a tenant, as `workflow_start_limits` did: one line, one number.
 
 ## Not checked
-- ClamAV itself with 100 MB: the installer must set three numbers (`docs/operations/staff-signin.md`); without them large files are refused, never let through.
+- ClamAV itself, which is not on this machine. It leaves out what is over its limits and still answers "clean" unless `AlertExceedsMax yes` is set, so the scanner service tries it once with a harmless file and takes no file until it says so. The four lines stand in `docs/operations/staff-signin.md`.
 - HEIC on a real iPhone. The full run on GitHub.
 
 ## When to move the files out of PostgreSQL

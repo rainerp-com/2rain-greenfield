@@ -25,7 +25,7 @@
       "file": "db/migrations/0447_file_room.sql",
       "claim": "What a company keeps is counted with every file, whichever way it came in.",
       "original": "DO UPDATE SET kept_bytes = r.kept_bytes + excluded.kept_bytes;",
-      "replacement": "DO UPDATE SET kept_bytes = excluded.kept_bytes;",
+      "replacement": "DO UPDATE SET kept_bytes = r.kept_bytes + excluded.kept_bytes - 1;",
       "test": {
         "files": ["test/postgres/file-room.test.ts"],
         "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"

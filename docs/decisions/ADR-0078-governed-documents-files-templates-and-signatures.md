@@ -49,7 +49,8 @@ branded printouts and in-place signing. The implementation follows the
   then. What is kept is counted as it comes in. Staging has 400 MiB for each tenant and
   environment; of it unsaved forms have 120 MiB, one person's forms 40 MiB, one file on an
   unsaved form 20 MiB, and uploads by customers 120 MiB of their own. A file the scanner refused
-  gives its bytes back at once. Every clock on the way in, through the scan and out adds one
+  gives its bytes back at once. No lock is held while it scans, and a scanner that calls clean what
+  it left out is trusted with nothing. Every clock on the way in, through the scan and out adds one
   second for each MiB to its 30 seconds or less. A file over 20 MiB has one place of its own in
   each process beside the two. A photo is stored at most 2000 points long and drawn anew from
   its points; a small one and every PNG lose their notes (place, device, time). Lists show a small

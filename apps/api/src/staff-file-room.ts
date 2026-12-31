@@ -78,6 +78,12 @@ export async function fileRoom(
     );
     if (installed.rowCount !== 1)
       refuse('No staff sign-in is installed here. Nothing was changed.');
+    // The lock every new file takes, and as it does before the line of the room:
+    // the two never wait for each other.
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('documents:'||$1::uuid||':'||$2::uuid, 0))",
+      scope,
+    );
     if (serverGib !== undefined)
       await client.query(
         `INSERT INTO north_star_internal.file_room_server (most_bytes,most_by) VALUES ($1,$2)
@@ -93,12 +99,7 @@ export async function fileRoom(
            most_by=excluded.most_by, most_since=excluded.most_since`,
         [...scope, gib * GiB, ruling],
       );
-    // Counted anew, behind the lock every new file takes: also after a company
-    // was put back alone from a copy.
-    await client.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended('documents:'||$1::uuid||':'||$2::uuid, 0))",
-      scope,
-    );
+    // Counted anew: also after a company was put back alone from a copy.
     await client.query(
       `INSERT INTO platform.file_room AS r (tenant_id,environment_id,kept_bytes)
        SELECT $1,$2,(SELECT coalesce(sum(b.byte_length),0) FROM platform.document_versions v

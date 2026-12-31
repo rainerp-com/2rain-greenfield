@@ -619,6 +619,7 @@ const suiteDefinitions = [
       'test/unit/sales-tax-page.test.ts',
       'test/unit/same-name-customize.test.ts',
       'test/unit/same-record.test.ts',
+      'test/unit/scanner-limits.test.ts',
       'test/unit/schedule-spread.test.ts',
       'test/unit/schedule-work.test.ts',
       'test/unit/search-key.test.ts',

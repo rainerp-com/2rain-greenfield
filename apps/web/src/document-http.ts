@@ -58,6 +58,7 @@ export function mountDocumentHttp(
   let writes = 0;
   // FILE-ROOM-1: a place of its own for a large file, for minutes at a time.
   let large = false;
+  let largeOut = false;
   // OUTSIDE-1: a page of pictures asks for all of them at once. They have one
   // place of their own and wait for it, so none is refused as busy and nobody's
   // download waits behind them.
@@ -177,6 +178,7 @@ export function mountDocumentHttp(
       documentError(response, 429, 'File transfers are busy. Try again.');
       return;
     }
+    let isLargeOut = false;
     if (isLarge) large = true;
     else if (write) writes++;
     if (read) reads++;
@@ -525,6 +527,17 @@ export function mountDocumentHttp(
             url.searchParams.get('version') ?? '',
             (metadata, bytes) => {
               remainingMilliseconds();
+              // As on the way in: two slow lines never stop what others open.
+              if (bytes.length > DOCUMENT_LARGE_BYTES) {
+                if (largeOut)
+                  throw new DocumentRequestError(
+                    429,
+                    'Another large file is under way. Try again in a minute.',
+                  );
+                largeOut = true;
+                isLargeOut = true;
+                reads--;
+              }
               clearTimeout(timer);
               timer = setTimeout(
                 expire,
@@ -563,7 +576,8 @@ export function mountDocumentHttp(
       response.off('close', close);
       if (isLarge) large = false;
       else if (write) writes--;
-      if (read) reads--;
+      if (isLargeOut) largeOut = false;
+      else if (read) reads--;
       if (picture) passOn();
     }
   };

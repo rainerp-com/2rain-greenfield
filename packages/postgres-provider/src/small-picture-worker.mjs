@@ -245,7 +245,10 @@ function jpegWithoutNotes(bytes) {
   }
 }
 
-const PNG_NOTES = ['tEXt', 'zTXt', 'iTXt', 'eXIf', 'tIME'];
+/** What the points and their colours need. A part whose name begins with a large
+ * letter is needed too, and one that moves is refused by the check. */
+const PNG_STAYS =
+  /^(?:[A-Z]...|tRNS|gAMA|cHRM|sRGB|iCCP|cICP|sBIT|bKGD|pHYs|acTL|fcTL|fdAT)$/u;
 /** A PNG as it is, but for its notes; null when it says it is to be turned. */
 function pngWithoutNotes(bytes) {
   const kept = [PNG];
@@ -255,7 +258,7 @@ function pngWithoutNotes(bytes) {
     if (end > bytes.length) refuse('broken');
     if (type === 'eXIf' && turnOf(bytes.subarray(at + 8, end - 4)) !== 1)
       return null;
-    if (!PNG_NOTES.includes(type)) kept.push(bytes.subarray(at, end));
+    if (PNG_STAYS.test(type)) kept.push(bytes.subarray(at, end));
     if (type === 'IEND') return Buffer.concat(kept);
     at = end;
   }

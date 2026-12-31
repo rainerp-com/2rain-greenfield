@@ -205,7 +205,10 @@ test('FILES-DROPZONE-1: help and error words come from the accepted types', () =
     recordId: 'r1',
     uploads: true,
   });
-  assert.match(none, /Up to 1 file, PDF, JPG, PNG, Word \(\.docx\), Excel \(\.xlsx\), text or CSV, 100 MB/u);
+  assert.match(
+    none,
+    /Up to 1 file, PDF, JPG, PNG, Word \(\.docx\), Excel \(\.xlsx\), text or CSV, 100 MB/u,
+  );
 });
 
 test('FILES-DROPZONE-1: a saved record with no upload address says uploads are not available, never "save first"', () => {

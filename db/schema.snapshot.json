@@ -206014,7 +206014,7 @@
       "language": "sql",
       "owner": "postgres",
       "result_type": "void",
-      "definition": "CREATE OR REPLACE FUNCTION platform.file_small_picture_keep(scope text, entity text, record_key uuid, link uuid, version uuid, made bytea, reason text)\n RETURNS void\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  INSERT INTO platform.file_small_pictures (tenant_id, environment_id, owner_scope, digest, copy, why)\n  SELECT o.tenant_id, o.environment_id, o.owner_scope, o.digest, made, reason\n    FROM north_star_internal.file_open(scope, entity, record_key, link, version) o\n   WHERE o.mime IN ('image/jpeg', 'image/png')\n  ON CONFLICT DO NOTHING\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.file_small_picture_keep(scope text, entity text, record_key uuid, link uuid, version uuid, made bytea, reason text)\n RETURNS void\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  INSERT INTO platform.file_small_pictures (tenant_id, environment_id, owner_scope, digest, copy, why)\n  SELECT o.tenant_id, o.environment_id, o.owner_scope, o.digest, made, reason\n    FROM north_star_internal.file_open(scope, entity, record_key, link, version) o\n    JOIN platform.document_blobs b USING (tenant_id, environment_id, owner_scope, digest)\n   WHERE o.mime IN ('image/jpeg', 'image/png') AND b.bytes IS NOT NULL\n     FOR SHARE OF b\n  ON CONFLICT DO NOTHING\n$function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
