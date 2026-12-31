@@ -692,7 +692,7 @@ export class ConfigDriver {
     decide: readonly Run[],
   ): Promise<string | null> {
     const { recordApprovals } = this.at.runtime;
-    const asked = await this.at.people.get(words)!((view) =>
+    let asked = await this.at.people.get(words)!((view) =>
       recordApprovals.submit(view, act.actId, given, COMPANY),
     );
     // A step that is asked only in some cases may not be asked in this one.
@@ -702,6 +702,13 @@ export class ConfigDriver {
         recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
       );
       if (said !== 'nextStep') break;
+      // Each step is asked for as a request of its own.
+      const { rows } = await this.at.pool.query<{ id: string }>(
+        `SELECT approval_id::text AS id FROM platform.record_move_approvals
+          WHERE record_id = $1 AND status = 'PENDING' AND withdrawn_at IS NULL`,
+        [given.recordId],
+      );
+      asked = rows[0]!.id;
     }
     return said === 'decided' ? null : `decide: ${said}`;
   }

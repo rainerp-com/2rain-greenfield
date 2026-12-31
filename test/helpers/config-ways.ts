@@ -80,22 +80,15 @@ export async function pressWay(
           taken.push(one);
           return of.get(one)!;
         });
-        // A change that needs a yes is proposed, and made by the last yes.
-        const edits = driver.actOf(act.actId.replace(/^propose /u, ''));
-        const [first] = edits.shows.filter(({ value }) =>
-          driver.isField(value),
-        );
-        const change = edits !== act || (act.to === undefined && first);
+        // A change that needs a yes is made by the last yes.
+        const change =
+          act.to === undefined &&
+          act.shows.find(({ value }) => driver.isField(value));
         const patch = change
-          ? { patch: { [first!.value]: driver.value(first!.value)! } }
+          ? { patch: { [change.value]: driver.value(change.value)! } }
           : {};
         const given = { ...(await input()), ...patch };
-        const said = await driver.approve(
-          { ...act, actId: edits.actId },
-          given,
-          by,
-          decide,
-        );
+        const said = await driver.approve(act, given, by, decide);
         return (
           said ??
           (change
