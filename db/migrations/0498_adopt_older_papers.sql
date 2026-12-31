@@ -169,18 +169,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
   SELECT q.record, q.why INTO bad FROM (SELECT p.record, CASE
       -- Not there, of another company, or of a kind this person may not issue: one answer, which tells nothing.
-      WHEN f.record IS NULL OR f.company IS DISTINCT FROM of_company OR f.permitted IS NOT TRUE THEN 'paperUnavailable'
-      WHEN carried.grant_id IS NOT NULL OR issued.entry_id IS NOT NULL THEN 'alreadyIn'
-      WHEN f.standing = 'void' THEN 'paperVoid'
-      WHEN issued.grant_id IS NULL OR f.standing IS NULL OR f.standing NOT IN ('open', 'partiallySettled', 'settled') THEN 'notIssued'
-      WHEN NOT f.item ? 'posting' OR issued.not_posted = 'undeclared' THEN 'neverBooked'
-      WHEN issued.not_posted IS DISTINCT FROM 'booksNotStarted' OR coalesce(f.total, 0) <= 0 THEN 'nothingOnIt'
-      WHEN (f.revision, f.total, f.balance) IS DISTINCT FROM (p.revision, p.total, p.left) THEN 'paperChanged'
-      WHEN f.day IS NULL OR f.day >= start THEN 'datedInsideTheBooks'
-      WHEN f.party_live IS NOT TRUE THEN 'nameUnavailable'
-      WHEN north_star_internal.open_item_adopt_taxed(p.entity, p.record) THEN 'taxInside'
+      WHEN f.record IS NULL OR f.company IS DISTINCT FROM of_company OR f.permitted IS NOT TRUE THEN 'openItemAdopt.paperUnavailable'
+      WHEN carried.grant_id IS NOT NULL OR issued.entry_id IS NOT NULL THEN 'openItemAdopt.alreadyIn'
+      WHEN f.standing = 'void' THEN 'openItemAdopt.paperVoid'
+      WHEN issued.grant_id IS NULL OR f.standing IS NULL OR f.standing NOT IN ('open', 'partiallySettled', 'settled') THEN 'openItemAdopt.notIssued'
+      WHEN NOT f.item ? 'posting' OR issued.not_posted = 'undeclared' THEN 'openItemAdopt.neverBooked'
+      WHEN issued.not_posted IS DISTINCT FROM 'booksNotStarted' OR coalesce(f.total, 0) <= 0 THEN 'openItemAdopt.nothingOnIt'
+      WHEN (f.revision, f.total, f.balance) IS DISTINCT FROM (p.revision, p.total, p.left) THEN 'openItemAdopt.paperChanged'
+      WHEN f.day IS NULL OR f.day >= start THEN 'openItemAdopt.datedInsideTheBooks'
+      WHEN f.party_live IS NOT TRUE THEN 'openItemAdopt.nameUnavailable'
+      WHEN north_star_internal.open_item_adopt_taxed(p.entity, p.record) THEN 'openItemAdopt.taxInside'
       WHEN (f.item->>'side' IN ('debit', 'credit') AND f.item->>'direction' IN ('receivable', 'payable')) IS NOT TRUE
-        OR f.places IS NULL OR f.total <> round(f.total, f.places) OR f.number IS NULL OR f.number = '' THEN 'kindUnknown' END AS why
+        OR f.places IS NULL OR f.total <> round(f.total, f.places) OR f.number IS NULL OR f.number = '' THEN 'openItemAdopt.kindUnknown' END AS why
     FROM jsonb_to_recordset(papers) p("group" integer, entity text, record uuid, revision bigint, total numeric, "left" numeric)
     LEFT JOIN jsonb_to_recordset(facts) f(entity text, record uuid, company uuid, item jsonb, permitted boolean, revision bigint, standing text,
         total numeric, balance numeric, day date, number text, party_live boolean, places smallint)
@@ -189,7 +189,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       = (t, e, p.entity, p.record, 'openItem.issue')
     LEFT JOIN platform.open_item_post_dispositions carried ON (carried.tenant_id, carried.environment_id, carried.entity_id, carried.record_id, carried.reason_code)
       = (t, e, p.entity, p.record, 'openItem.carryIn')) q WHERE q.why IS NOT NULL ORDER BY q.record LIMIT 1;
-  IF bad.why IS NOT NULL THEN RAISE EXCEPTION 'openItemAdopt.%: %', bad.why, bad.record; END IF;
+  IF bad.why IS NOT NULL THEN RAISE EXCEPTION '%: %', bad.why, bad.record; END IF;
 
   -- Papers that hold each other's money enter together, and each says of its money what its uses say.
   WITH listed AS (SELECT * FROM jsonb_to_recordset(papers) p("group" integer, entity text, record uuid)),
@@ -197,15 +197,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     ends AS (SELECT u.use_id, u.source_entity AS entity, u.source_id AS record, u.target_entity AS other_entity, u.target_id AS other, u.amount FROM uses u
       UNION ALL SELECT u.use_id, u.target_entity, u.target_id, u.source_entity, u.source_id, u.amount FROM uses u)
   SELECT q.record, q.why INTO bad FROM (SELECT l.record, CASE WHEN EXISTS (SELECT FROM ends x WHERE (x.entity, x.record) = (l.entity, l.record) AND NOT EXISTS (SELECT FROM listed o
-          WHERE (o.entity, o.record, o."group") = (x.other_entity, x.other, l."group"))) THEN 'usedOutside'
-      WHEN (f.applied, f.total - f.balance) IS DISTINCT FROM (s.used, s.used) THEN 'figuresDiffer'
+          WHERE (o.entity, o.record, o."group") = (x.other_entity, x.other, l."group"))) THEN 'openItemAdopt.usedOutside'
+      WHEN (f.applied, f.total - f.balance) IS DISTINCT FROM (s.used, s.used) THEN 'openItemAdopt.figuresDiffer'
       -- An older use has no worth at home, so such a paper could take no new money and never lose the use.
-      WHEN s.used > 0 AND books.home_currency <> f.currency THEN 'useInOtherCurrency' END AS why
+      WHEN s.used > 0 AND books.home_currency <> f.currency THEN 'openItemAdopt.useInOtherCurrency' END AS why
     FROM listed l JOIN jsonb_to_recordset(facts) f(entity text, record uuid, currency text, total numeric, applied numeric, balance numeric)
       ON (f.entity, f.record) = (l.entity, l.record)
     CROSS JOIN LATERAL (SELECT coalesce(sum(x.amount), 0) AS used FROM ends x WHERE (x.entity, x.record) = (l.entity, l.record)) s) q
     WHERE q.why IS NOT NULL ORDER BY q.record LIMIT 1;
-  IF bad.why IS NOT NULL THEN RAISE EXCEPTION 'openItemAdopt.%: %', bad.why, bad.record; END IF;
+  IF bad.why IS NOT NULL THEN RAISE EXCEPTION '%: %', bad.why, bad.record; END IF;
 
   -- The accounts that were read: each that is needed here is among them, and still the one the books would take.
   SELECT coalesce(jsonb_agg(jsonb_build_object('direction', k.direction, 'currency', k.currency,
@@ -367,6 +367,10 @@ DECLARE written integer; released uuid; papers jsonb; BEGIN
     WHERE (d.tenant_id, d.environment_id, d.company_id, d.reason_code) = (NEW.tenant_id, NEW.environment_id, NEW.company_id, 'openItem.carryIn')
       AND d.record_id = ANY (NEW.adopts);
   IF written <> cardinality(NEW.adopts) THEN RAISE EXCEPTION 'openItemAdopt.entryMissing'; END IF;
+  -- Each came in with its total, never with what was left on it.
+  IF EXISTS (SELECT FROM north_star_internal.open_item_adopt_read(released, papers) r JOIN platform.ledger_currencies k ON k.currency_code = r.currency
+      LEFT JOIN platform.open_item_carry_ins c ON (c.tenant_id, c.environment_id, c.entity_id, c.record_id) = (NEW.tenant_id, NEW.environment_id, r.entity, r.record)
+      WHERE c.outstanding IS DISTINCT FROM r.total * power(10::numeric, k.minor_unit)) THEN RAISE EXCEPTION 'openItemAdopt.notWhole'; END IF;
   -- What the entries put on the accounts of customers and suppliers is what stands open on the papers, to the cent.
   IF EXISTS (SELECT FROM (SELECT r.item->>'direction' AS direction, r.currency,
           sum(CASE WHEN (r.item->>'side' = 'debit') = (r.item->>'direction' = 'receivable') THEN r.balance ELSE -r.balance END * power(10::numeric, k.minor_unit)) AS open

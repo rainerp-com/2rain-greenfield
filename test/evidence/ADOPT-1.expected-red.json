@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "ADOPT-1",
+  "entries": [
+    {
+      "name": "adopt-what-is-left",
+      "claim": "An older paper enters the books with its total, never with what was left on it: the difference would show only once an older use is taken off.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "north_star_internal.ledger_minor_units(f.total, f.places)",
+      "replacement": "north_star_internal.ledger_minor_units((SELECT (x->>'balance')::numeric FROM jsonb_array_elements(facts) x WHERE x->>'record' = f.record::text), f.places)",
+      "test": {
+        "files": ["test/postgres/adopt-papers.test.ts"],
+        "namePattern": "the older money is taken off and the invoice made void"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "the older money is taken off and the invoice made void: -60.00, not wrong by 40.00",
+          "expected": "openItemAdopt.notWhole"
+        }
+      ]
+    },
+    {
+      "name": "adopt-half-a-group",
+      "claim": "A paper is not agreed to without the papers that hold its money.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "THEN 'openItemAdopt.usedOutside'",
+      "replacement": "THEN NULL",
+      "test": {
+        "files": ["test/postgres/adopt-papers.test.ts"],
+        "namePattern": "half a group stays out, either half, and by whatever way it comes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "half a group stays out, either half, and by whatever way it comes",
+          "expected": "half a group was agreed to"
+        }
+      ]
+    },
+    {
+      "name": "adopt-commit-check-not-asked",
+      "claim": "The rule of the group is asked at commit on the row of the note, by whatever way a paper comes in.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "  FOR EACH ROW WHEN (NEW.reason_code = 'openItem.carryIn') EXECUTE",
+      "replacement": "  FOR EACH ROW WHEN (NEW.reason_code = 'openItem.carryIn' AND false) EXECUTE",
+      "test": {
+        "files": ["test/postgres/adopt-papers.test.ts"],
+        "namePattern": "half a group stays out, either half, and by whatever way it comes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "half a group stays out, either half, and by whatever way it comes",
+          "expected": "half a group stood in the books by another way"
+        }
+      ]
+    },
+    {
+      "name": "adopt-twice",
+      "claim": "A paper that is in the books is not brought in again: a second press behind the locks is told so.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "WHEN carried.grant_id IS NOT NULL OR issued.entry_id IS NOT NULL THEN",
+      "replacement": "WHEN issued.entry_id IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/adopt-at-once.test.ts"],
+        "namePattern": "the same group is pressed twice"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-at-once.test.ts",
+          "name": "the same group is pressed twice",
+          "expected": "duplicate key value"
+        }
+      ]
+    },
+    {
+      "name": "adopt-other-company",
+      "claim": "A paper enters the books of its own company alone.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "f.company IS DISTINCT FROM of_company OR ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/adopt-papers.test.ts"],
+        "namePattern": "what may not enter is refused by name, and nothing of its group stands"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "what may not enter is refused by name, and nothing of its group stands",
+          "expected": "a paper of another company was agreed to"
+        }
+      ]
+    },
+    {
+      "name": "adopt-tax-inside",
+      "claim": "A paper with sales tax on it stays out until an accountant has said how it comes in.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "(a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id))",
+      "replacement": "north_star_internal.tax_owed_by_us(a.assessment_id)",
+      "test": {
+        "files": ["test/postgres/adopt-papers.test.ts"],
+        "namePattern": "what may not enter is refused by name, and nothing of its group stands"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "what may not enter is refused by name, and nothing of its group stands",
+          "expected": "sales tax on the paper was agreed to"
+        }
+      ]
+    },
+    {
+      "name": "adopt-tax-owed-by-us",
+      "claim": "Tax the company owes itself is on no total of the paper, and keeps it out all the same.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id)",
+      "replacement": "a.tax_total > 0",
+      "test": {
+        "files": ["test/postgres/adopt-papers.test.ts"],
+        "namePattern": "what may not enter is refused by name, and nothing of its group stands"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "what may not enter is refused by name, and nothing of its group stands",
+          "expected": "tax the company owes itself was agreed to"
+        }
+      ]
+    },
+    {
+      "name": "adopt-one-kind-not-allowed",
+      "claim": "Who may issue one of two kinds of paper says no yes to the other.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": " OR f.permitted IS NOT TRUE",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/adopt-yes.test.ts"],
+        "namePattern": "who may issue one of two kinds brings in that kind alone"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "who may issue one of two kinds brings in that kind alone",
+          "expected": "a person said yes to a kind of paper they may not issue"
+        }
+      ]
+    },
+    {
+      "name": "adopt-yes-that-ended",
+      "claim": "A yes to many papers ends after its day.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "IF clock_timestamp() >= yes.ends_at THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/adopt-yes.test.ts"],
+        "namePattern": "it ends"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "it ends: after its day, by another first day, another account, another design",
+          "expected": "a yes of yesterday still let papers in"
+        }
+      ]
+    },
+    {
+      "name": "adopt-yes-of-another",
+      "claim": "A yes is used by the person who gave it alone.",
+      "file": "db/migrations/0498_adopt_older_papers.sql",
+      "original": "(yes.principal_id, yes.operation_id, yes.channel) IS DISTINCT FROM (nullif(current_setting('north_star.principal_id', true), '')::uuid, operation, channel)",
+      "replacement": "(yes.operation_id, yes.channel) IS DISTINCT FROM (operation, channel)",
+      "test": {
+        "files": ["test/postgres/adopt-yes.test.ts"],
+        "namePattern": "a yes is of its person, said by that person, and of nobody else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "a yes is of its person, said by that person, and of nobody else",
+          "expected": "a person pressed under the yes of another"
+        }
+      ]
+    }
+  ]
+}

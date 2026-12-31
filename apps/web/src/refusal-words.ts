@@ -228,6 +228,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     module: 'invalidRecordTree',
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
+    openItemAdopt: 'kindUnknown',
     openItemCarryIn: 'undeclared',
     openItemPost: 'bindingUnavailable directStockCounter',
     postingRule: 'bindingUnavailable linkedStep',
@@ -290,6 +291,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     module: 'invalidCeiling invalidTableName trustedScopeRequired unknownTable',
     openItem:
       'alreadyNumbered appliedDiverged creditedImmutable emailImmutable freedImmutable grantImmutable isolationUnsupported numberImmutable numberUnbound policyUnverifiable receiptUnverified sendImmutable suppliedImmutable supplyDuplicate supplyUnbound taxUnbound voidImmutable',
+    openItemAdopt: 'accountDiffers entryMissing figuresDiffer notWhole',
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
@@ -629,12 +631,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line bills time that is not over on the document date. Date it later, or bill less time.',
   'openItemPost.voidBeforeBooks':
     'This was issued before the books started, so its void cannot be booked. Ask your bookkeeper how to correct it.',
-  'openItemCarryIn.adoptMismatch':
-    'What is left to pay is not what stands on the document. Type the amount that is still open there.',
   'openItemCarryIn.amountMismatch':
     'The amounts of this open bill do not fit together. Check its total and what is left to pay.',
   'openItemCarryIn.alreadyCarried': 'This open bill was brought in already.',
-  'openItemCarryIn.alreadyPosted': 'This document is in the books already.',
   'openItemCarryIn.cutoverNotReached':
     'Open bills are booked on the day before your books start, and that day has not come yet.',
   'openItemCarryIn.exceedsGross':
@@ -645,6 +644,44 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Your own numbering will give out this number later. Let your numbering start above it, or enter the old number with something in front, such as OLD-.',
   'openItemCarryIn.numberMissing': 'Type the number of the old bill.',
   'openItemCarryIn.sourceKeyTaken': 'This open bill was brought in already.',
+
+  // ---- Papers issued here before the books began (ADOPT-1) ------------------
+  'openItemAdopt.alreadyIn':
+    'This document is in the books already. Look at the list again.',
+  'openItemAdopt.datedInsideTheBooks':
+    'This document has a date on or after the first day of the books, so it is no older paper. While nothing is booked yet, the first day can be moved.',
+  'openItemAdopt.groupSize':
+    'More than 250 documents hold each other’s money, too many to enter in one go. Take an older use of a payment off, so that they come apart.',
+  'openItemAdopt.listSize':
+    'More than 10,000 documents stand in one list. Bring them in with several lists.',
+  'openItemAdopt.nameUnavailable':
+    'The customer or supplier of a document was removed. Bring that name back first.',
+  'openItemAdopt.needsAPerson':
+    'Bringing older papers into the books needs the yes of the person who does it.',
+  'openItemAdopt.neverBooked':
+    'A document of this kind never goes into the books. Leave it off the list.',
+  'openItemAdopt.nothingOnIt':
+    'There is no amount on this document, so there is nothing to bring into the books. Leave it off the list.',
+  'openItemAdopt.notIssued':
+    'This document is still a draft. Issue it, or leave it off the list.',
+  'openItemAdopt.paperChanged':
+    'A document changed since the list was read, for example because it was paid. Read the list again, then say yes.',
+  'openItemAdopt.paperTwice':
+    'A document stands in the list twice. Read the list again.',
+  'openItemAdopt.paperUnavailable':
+    'A document of the list is not there, or is of a kind you may not issue. Ask who gives out access, or leave it off the list.',
+  'openItemAdopt.paperVoid':
+    'A document of the list was made void. It has nothing to bring into the books.',
+  'openItemAdopt.taxInside':
+    'There is sales tax in this document. Your accountant has to say how it comes into the books, so it stays out until then.',
+  'openItemAdopt.usedOutside':
+    'Money lies between this document and one that is not on the list with it. They enter the books together: read the list again.',
+  'openItemAdopt.useInOtherCurrency':
+    'An older payment in another currency is used on this document. Take that use off, bring both in, and put it on again.',
+  'openItemAdopt.yesEnded':
+    'Your yes to this list has ended: a day has passed, or the first day, an account or the application changed. Read the list again, then say yes.',
+  'openItemAdopt.yesUnavailable':
+    'This list was agreed to by somebody else, or is not there. Read it and say yes yourself.',
 
   // ---- Bills for goods, and credits from a supplier -------------------------
   'billClaim.alreadyVoided': 'This bill was made void already.',

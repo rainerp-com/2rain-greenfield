@@ -1,4 +1,4 @@
-// postgres-suite: postgres-978 (estimate 150 s)
+// postgres-suite: postgres-978 (estimate 115 s)
 /**
  * ADOPT-1 on PostgreSQL: papers issued before the books began enter them as
  * themselves. An invoice of 100.00 with 40.00 paid and 10.00 credited enters as
@@ -159,16 +159,25 @@ test(
       );
 
       await t.test(
-        'the older money is taken off and the invoice made void: -40.00, not wrong by 40.00',
+        'the older money is taken off and the invoice made void: -60.00, not wrong by 40.00',
         async () => {
           const at = await w.company('OFFVOID');
-          const { invoice, payment, off } = await pair(at);
+          const invoice = [
+            INVOICE,
+            await w.paper(at, INVOICE, party, '100'),
+          ] as const;
+          // Something is left on both, so that what is left would agree at first.
+          const payment = [
+            PAYMENT,
+            await w.paper(at, PAYMENT, party, '60'),
+          ] as const;
+          const off = await w.use(payment, [invoice[1], '40']);
           await w.begin(at);
           await w.bring(at, [payment, invoice]);
-          await w.stands(at, 6000, 'entered');
+          await w.stands(at, 4000, 'entered');
           await off();
           await w.voidIt(invoice);
-          await w.stands(at, -4000, 'a paper entered with what was left on it');
+          await w.stands(at, -6000, 'a paper entered with what was left on it');
           await w.voidIt(payment);
           await w.stands(at, 0, 'both are void');
         },

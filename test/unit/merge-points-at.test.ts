@@ -136,6 +136,8 @@ const HISTORY: Answers = {
     words('row_makes'),
   'that a rule was looked at before anybody agreed to it, word for word as it was then':
     words('row_rule_looks'),
+  'the yes a person gave to a list of older papers, kept word for word; it ends within a day':
+    words('open_item_adopt_yeses'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,

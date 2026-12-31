@@ -1,4 +1,4 @@
-// postgres-suite: postgres-979 (estimate 130 s)
+// postgres-suite: postgres-978 (estimate 105 s)
 /**
  * ADOPT-1 on PostgreSQL: one yes for many papers. It is one person's, for one
  * company, one first day, one list and the accounts that were read; the database
