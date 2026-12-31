@@ -1,6 +1,6 @@
 # BATCH-302: one join: the webstore's first blocks
 
-You join finished, accepted pieces. The NEW branch packet/BATCH-302 is made from packet/BATCH-296 at 0ca7d3359b5a78cb982b62f7c498a82eb3b908df (batches 293 to 295 and all pieces of 296 are in; wait for nothing). Read first, all binding: from origin/claude/lane-briefs, folder lane-briefs: JOIN-RULES-1230.md (what is run here and what is not) and what it names. Of each piece its record and ALL its reviews (branches origin/claude/review-<piece>-..., files reviews/), every "For the join" and every should that names the join, whole.
+You join finished, accepted pieces. The NEW branch packet/BATCH-302 is made from packet/BATCH-296 at 0ca7d3359b5a78cb982b62f7c498a82eb3b908df (batches 293 to 295 and the pieces of 296 are in, all but AI-WARNS-1, which 296 is still taking in; wait for nothing. AI-WARNS-1 brings one rule that touches yours: every way to run an action asks `readByAPerson` first; a note names the commit of 296 that holds it, and you merge it then). Read first, all binding: from origin/claude/lane-briefs, folder lane-briefs: JOIN-RULES-1230.md (what is run here and what is not) and what it names. Of each piece its record and ALL its reviews (branches origin/claude/review-<piece>-..., files reviews/), every "For the join" and every should that names the join, whole.
 
 Each piece is a merge commit of its own, at exactly the commit named.
 
