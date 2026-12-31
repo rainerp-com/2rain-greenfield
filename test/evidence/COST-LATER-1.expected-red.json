@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "packet": "COST-LATER-1",
+  "entries": [
+    {
+      "name": "former-copy-stays-hidden",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "claim": "What a step, a button or a fill copied before it was taken off stays withheld from a person who may not read what it came from.",
+      "original": "  view.formerCopies ?? [];\n",
+      "replacement": "  view.formerCopies?.slice(0, 0) ?? [];\n",
+      "test": {
+        "files": ["test/unit/design-writes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "what a step and a fill of an older release copied stays withheld, as it was then",
+          "expected": "what was copied before is shown"
+        }
+      ]
+    },
+    {
+      "name": "unread-releases-withhold",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "claim": "Until the older releases are read, a number a company added is withheld and never shown.",
+      "original": "  (view.formerUnread ?? []).map(({ fieldId }) => fieldId);\n",
+      "replacement": "  (view.formerUnread ?? []).slice(0, 0).map(({ fieldId }) => fieldId);\n",
+      "test": {
+        "files": ["test/unit/design-writes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "while older releases are unread, every number a company added is withheld",
+          "expected": "is shown before it is known"
+        }
+      ]
+    },
+    {
+      "name": "kept-paper-asks-what-it-prints",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "claim": "A kept paper that prints an amount withheld from a person does not open for them because they may open the files of the record.",
+      "original": "    return printed.some((fieldId) => withheld.has(fieldId));\n",
+      "replacement": "    return printed.some((fieldId) => withheld.has(fieldId)) && printed.length < 0;\n",
+      "test": {
+        "files": ["test/postgres/kept-cost-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-cost-later.test.ts",
+          "name": "a kept paper opens for who may read what it prints, and no other",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-cost-later.test.ts",
+          "name": "or by the tick, beside the right to files",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-cost-later.test.ts",
+          "name": "the step is taken off: its copies stay",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-cost-later.test.ts",
+          "name": "an older release is live again, without the button",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

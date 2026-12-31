@@ -11,6 +11,10 @@
  * picture and from the services' source: a new one without a sentence turns it
  * red. No value of a refusal is ever shown, but the last closed day.
  */
+import {
+  buttonNamed,
+  whereButton,
+} from '../../../packages/canonical-model/src/button-words.js';
 import { lineAccountSentence } from '../../../packages/canonical-model/src/said-account.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import {
@@ -291,6 +295,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
     standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
+    readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
     stockHold: 'requiresReadCommitted',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
@@ -322,23 +327,20 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
   'ledger.closeDepreciationUnfinished':
     'The depreciation of a month in that time was started and is not finished. Review that month again under fixed assets and confirm it, then close.',
-  'ledger.closeRecognitionDue':
-    'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
+  'ledger.closeRecognitionDue': `A cost or revenue that is booked month by month is still due in that time. Book the due months with ${buttonNamed('recognizeOverTime')} first, then close. ${whereButton('recognizeOverTime')}`,
   'ledger.reopenNotBack':
     'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
   'ledger.closePriorChanged':
-    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at the company page, write what stands there, then do it again.',
+    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at what stands there now, write it, then do it again.',
   'ledger.priorChanged':
     'What was written as it stands now is missing, or is not how it stands. Look at it again and write what stands there, then do it again.',
   'ledger.reopenReasonRequired': 'Say why the books are reopened.',
-  'ledger.booksNotStarted':
-    'The books of this company have not started yet. Set the day they start on the company page first.',
+  'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.beforeBooksStart':
     'That day is before the books of this company start. Choose a later one.',
   'ledger.booksStartLocked':
     'The books of this company already hold an entry, so the day they start can no longer change.',
-  'ledger.chartBeforeBooksStart':
-    'This company needs its accounts and its calendar before the books can start. Set them up on the company page first.',
+  'ledger.chartBeforeBooksStart': `This company needs its accounts and its calendar before the books can start. Set them up with ${buttonNamed('setUpChart')} first. ${whereButton('setUpChart')}`,
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
@@ -689,8 +691,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Costs and revenue over months ----------------------------------------
   'recognition.alreadyRecognized': 'That month is booked already.',
   'recognition.alreadyReversed': 'This was taken back already.',
-  'recognition.costsBooked':
-    'Months of the cost of this bill are in the books. Take them back first on the company page, the latest first, then void the bill.',
+  'recognition.costsBooked': `Months of the cost of this bill are in the books. Take them back first with ${buttonNamed('reverseRecognized')}, the latest first, then void the bill. ${whereButton('reverseRecognized')}`,
   'recognition.creditCurrency': `The credit note has another currency than its invoice. ${CREDIT}`,
   'recognition.creditExceedsInvoice': `Together the credits would be more than the invoice. ${CREDIT}`,
   'recognition.creditInvoiceNotIssued': `That invoice is not issued yet. Choose an issued one. ${CREDIT}`,
@@ -984,6 +985,27 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This asset is depreciated for that month or a later one. Take those months back first.',
   'fixedAsset.methodUnsupported':
     'This way of depreciation is not offered. Choose equal months.',
+  'fixedAsset.halfBooked':
+    'Whether the first financial year counts half is said before its first month is booked. Take the booked months back first, the latest first.',
+  'fixedAsset.halfLife':
+    'Half in the first financial year needs a life of 12 months or more. Use a longer life, or a way without it.',
+  'fixedAsset.halfYear':
+    'Its first financial year counts half and is not over in the books. Change it once that year is booked, or take its months back first.',
+  'fixedAsset.rateNeeded':
+    'This way of wear needs a rate. Type the percent a year, for example 30.',
+  'fixedAsset.rateOutside':
+    'The rate is a percent a year above 0 and up to 100, with at most four decimals.',
+  'fixedAsset.rateUnasked':
+    'This way of wear has no rate. Leave the percent empty.',
+  'fixedAsset.wayUnknown': 'Choose from the list how it wears.',
+  'fixedAsset.wearBooked':
+    'A month is booked by the last change. Take the booked months back first, or choose a way again for the months to come.',
+  'fixedAsset.wearNoChange':
+    'Nothing was changed on this asset, so nothing can be taken back.',
+  'fixedAsset.wearOf':
+    'Choose an account, or type the number of one asset: one of the two.',
+  'fixedAsset.wearSame':
+    'It wears that way already. There is nothing to change.',
   'fixedAsset.notInService': 'This asset was not in service yet in that month.',
   'fixedAsset.notPosted':
     'That month is not booked for this asset, so there is nothing to take back.',

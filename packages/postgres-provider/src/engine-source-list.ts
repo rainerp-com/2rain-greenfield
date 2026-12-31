@@ -76,6 +76,8 @@ import {
 } from './module-runtime-interpreter.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import {
+  readsAreLent,
+  withTrustedRequestCheck,
   withTrustedRequestTransaction,
   withoutReadSnapshot,
 } from './request-context.js';
@@ -134,6 +136,8 @@ export type SourceRowsOfRecord = (
   readonly more: boolean;
   /** A part of the source is kept from this person: that is said, never what. */
   readonly leftOut: boolean;
+  /** BOOKS-EASE-1: what the engine says of these rows. */
+  readonly said?: readonly string[];
   /** SOURCES-MORE-1: how far back the rows go, where the source grows for good:
    * as far as it can, because they are of one record alone. */
   readonly reaches?: { readonly days: number; readonly since: string };
@@ -321,6 +325,7 @@ export function createSourceListReader(options: {
           : narrowsTo(source, asked.entityId);
       /** The engine itself could not tell a part of it. */
       let untold = false as boolean;
+      let said: readonly string[] | undefined;
       const storage = await options.storage(view.release.releaseId);
       if ((!by && asked.entityId !== undefined) || !storage)
         throw new SourceListRefusal('SOURCE_LIST_CHANGED');
@@ -347,6 +352,7 @@ export function createSourceListReader(options: {
         async () =>
           (await reader.prepare?.({
             ...at,
+            declared: { ...source, columns },
             sourceId,
             partIds,
             own,
@@ -387,7 +393,8 @@ export function createSourceListReader(options: {
                   view,
                   storage,
                   companies: days,
-                  // Only what this person may read is worked out.
+                  // Only what this person may read is worked out, and the list of
+                  // a company says in its columns what is read.
                   declared: { ...source, columns },
                   ...(reaches && {
                     period: { from: reaches.since, to: today },
@@ -411,6 +418,7 @@ export function createSourceListReader(options: {
               if (relation.why === undefined) return null;
               throw new SourceListRefusal('SOURCE_LIST_REFUSED', relation.why);
             }
+            said = relation.said;
             untold =
               relation.kind === 'rows' &&
               (relation.partly === true || !!relation.unread?.length);
@@ -501,6 +509,7 @@ export function createSourceListReader(options: {
         more: rows.length > most,
         leftOut: partIds.length < source.parts.length,
         ...(untold && { leftOut: true }),
+        ...(said?.length && { said }),
         ...(reaches && { reaches }),
         ...(beside.length && { beside }),
         ...(before?.kind === 'rows' &&
@@ -629,6 +638,7 @@ export function createSourceListReader(options: {
                 own: may.own,
                 hidden: may.hidden,
                 remaining,
+                declared: { ...may.source, columns: may.columns },
                 ...(text !== undefined && { text }),
               })) ?? null,
           );
@@ -682,13 +692,17 @@ export function createSourceListReader(options: {
           // Nothing is shown to a person whose right ended while it was read,
           // nor why there is nothing.
           if (answer)
-            await withTrustedRequestTransaction(
-              pool,
-              context,
-              (client) =>
-                verifyReportAuthority(client, view as never, remaining),
-              remaining,
-            );
+            await (readsAreLent(pool, context)
+              ? withTrustedRequestCheck(pool, context, (client) =>
+                  verifyReportAuthority(client, view as never, remaining),
+                )
+              : withTrustedRequestTransaction(
+                  pool,
+                  context,
+                  (client) =>
+                    verifyReportAuthority(client, view as never, remaining),
+                  remaining,
+                ));
           if (answer && 'why' in answer)
             throw new SourceListRefusal('SOURCE_LIST_REFUSED', answer.why);
           const result = answer;
@@ -857,8 +871,26 @@ async function listRows(
     hidden,
     remaining,
   };
+  // CLOSE-LIST-1: only the rows that name one record, by a column the engine can
+  // be narrowed by. They are narrowed again below, whatever it gives.
+  const of = query.referenceScope;
+  const link =
+    of &&
+    (source.columns.find(
+      ({ columnId, value }) =>
+        columnId === of.relationId &&
+        value.kind === 'record' &&
+        source.narrowedBy?.includes(columnId) &&
+        allowed.some((one) => one.columnId === columnId),
+    ) ??
+      refuse(of.relationId, 'the rows do not name a record by this column'));
+  const named =
+    link?.value.kind === 'record'
+      ? link.value.typeIds.map((typeId) => `${typeId} ${of!.recordId}`)
+      : [];
+  const only = link && { by: { columnId: link.columnId, values: named } };
   const relation =
-    prepared ?? (await reader.source!(at, source.sourceId, partIds));
+    prepared ?? (await reader.source!(at, source.sourceId, partIds, only));
   if (
     relation.kind === 'tooMany' ||
     (relation.kind === 'rows' && relation.rows.length > source.limits.rows)
@@ -973,7 +1005,10 @@ async function listRows(
     )
     .join('');
   const bind = bindTo(values);
-  const wanted = searched(bind);
+  const words = searched(bind);
+  const wanted = link
+    ? `${words === 'true' ? '' : `${words} AND `}r.${columnName(link.columnId)} = ANY(${bind(named)}::text[])`
+    : words;
   const isKept = kept(query.conditions, bind);
   const elsewhere = query.conditions
     ? notComparedSql(query.conditions.where, {
@@ -1132,6 +1167,7 @@ async function listRows(
       : null,
     pageOffset: query.pageOffset,
     parentScope: query.parentScope,
+    ...(of && { referenceScope: of }),
     source: source.sourceId,
     on: { day: days[0]!.day, zone: days[0]!.zone },
     ...(query.conditions ? { conditions: query.conditions } : {}),

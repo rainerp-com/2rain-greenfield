@@ -1,3 +1,4 @@
+import { loadFieldPicks, withFieldPicks } from './field-picks.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
   choiceNames,
@@ -647,9 +648,19 @@ async function editorResponse(
           scope,
         )
       : null;
-  const definition = accounts?.offers.length
+  const own = accounts?.offers.length
     ? withLineAccounts(surface.documentEditor!, accounts)
     : surface.documentEditor!;
+  // BOOKS-EASE-1: and so does any other field whose value stands on a list.
+  const definition = withFieldPicks(
+    own,
+    await loadFieldPicks(
+      view,
+      gateways.rowsOfRecord,
+      scope,
+      [...own.headerFields, ...own.lineFields].map(({ fieldId }) => fieldId),
+    ),
+  );
   // The request clock, read once: every declared default this request fills
   // -- today's date, or now -- is of the same instant.
   const now = gateways.clock?.() ?? new Date();

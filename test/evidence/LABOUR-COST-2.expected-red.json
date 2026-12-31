@@ -37,7 +37,7 @@
     {
       "name": "lc2-one-unreadable-entry",
       "claim": "One entry whose rate the viewer may not read withholds the whole labour figure, never a partial total (claim 3).",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "        AND NOT coalesce(north_star_internal.labour_rates_readable(t,e,p,h.company_id,permission,entity),false))",
       "replacement": "        AND false)",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "lc2-missing-rate-zero",
       "claim": "An entry with no rate in force is counted and named, never valued at zero (claim 2).",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "      'missing',(SELECT count(*) FROM counted WHERE rate IS NULL AND (booked IS NULL OR seconds > 0)),",
       "replacement": "      'missing',0,",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "lc2-list-without-permission",
       "claim": "The rate list goes through the same gate: a person without the pay-rate read receives no rate through it (claim 6).",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "  IF NOT north_star_internal.labour_rates_readable(t,e,p,company,binding->>'rateReadPermission',entity) THEN RETURN NULL; END IF;",
       "replacement": "  IF false THEN RETURN NULL; END IF;",
       "test": {
@@ -188,7 +188,7 @@
     {
       "name": "lc2-list-other-company",
       "claim": "The rate list never shows another company's rates (claim 6).",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "      AND l.company_id = company),'[]'::jsonb)",
       "replacement": "      AND true),'[]'::jsonb)",
       "test": {
@@ -222,7 +222,7 @@
     {
       "name": "lc2-unknown-currency",
       "claim": "A mistyped currency is refused, never a figure of its own beside the posted margin (claim 2).",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "    IF NOT EXISTS (SELECT FROM platform.ledger_currencies k WHERE k.currency_code=input->>'currency')",
       "replacement": "    IF length(input->>'currency') <> 3",
       "test": {
@@ -273,7 +273,7 @@
     {
       "name": "lc2-add-without-read",
       "claim": "A person who may not see rates cannot add one (claim 4).",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0437_cost_rate.sql",
       "original": "      OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'rateReadPermission',binding->>'entityId')\n",
       "replacement": "",
       "test": {

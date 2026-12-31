@@ -36,6 +36,7 @@ import {
 import type { LinkedStepRefusal } from './linked-step.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
+import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { stockDocumentOf } from './stock-document.js';
 import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
@@ -81,6 +82,8 @@ import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { REMEMBERED_SOURCE } from './starting-value-schema.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
+import type { AskList } from './engine-sources.js';
+import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -190,7 +193,9 @@ export type StepEngineKind =
   | 'backToStock'
   | 'draftNoBillYet'
   | 'answerNoBillYet'
-  | 'sayNoBillYet';
+  | 'sayNoBillYet'
+  | 'chooseWear'
+  | BooksActKind;
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -375,6 +380,9 @@ export type StepOn =
 export type StepAskType =
   /** One of what the engine offers. */
   | 'choice'
+  /** BOOKS-PARTS-1: as many of what the engine offers as are ticked; the answer
+   * is their IDs with a comma between. */
+  | 'several'
   /** A record, looked for by its name. */
   | 'record'
   /** A company this person works in. */
@@ -417,6 +425,15 @@ export interface StepAsk {
   readonly after?: string;
   /** BUTTON-FORMS-1: what is typed here never stands in an address. */
   readonly private?: true;
+  /** BOOKS-EASE-1: it is picked from the rows of a source of
+   * `engine-sources.ts`, in the company of the form, as this person may read
+   * them. Where they may not, a choice is typed as text. What an engine offers
+   * for the same ask goes first; and what is sent is no proof of anything. */
+  readonly from?: AskList;
+  /** BOOKS-EASE-1: the answer is a number or a code that a person can write as
+   * well. Where nothing is offered, or the engine says that its list is not whole
+   * (`StepAsking.partly`), it is written, and the engine judges it. */
+  readonly written?: true;
 }
 /** A group of asks that repeats: the lines of a transfer. */
 export interface StepAskLines {
@@ -495,6 +512,13 @@ export interface StepButton {
    * every row, at every look and press.
    */
   readonly rightsByRow?: true;
+  /** BOOKS-PARTS-1: the engine's own act (its capability) that this button asks
+   * the arguments of. No page offers that act as a bare command. */
+  readonly asksFor?: string;
+  /** BOOKS-EASE-1: the sources its engine betters its offers by, beside those
+   * its questions name (`StepAsk.from`). It does without them where the person
+   * may not read them, or what they rest on is not placed. */
+  readonly offersFrom?: readonly string[];
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */
   readonly company?: { readonly ask: string };
@@ -1377,6 +1401,26 @@ const EQUIPMENT_REFUSALS = {
     'Something changed since you looked. Look again, then confirm. Nothing was changed.',
   refused: 'This cannot be done as it stands. Nothing was changed.',
 } as const;
+/** WEAR-1: where a design keeps an asset register: every type, for the company is
+ * always chosen. It rests on the operation that puts an asset in service. */
+const keepsAssets = (index: DesignIndex): readonly StepOffer[] => {
+  const operationIds = index
+    .operationsWith('registeredCapabilityEffect')
+    .filter(
+      ({ effect }) =>
+        ((effect as Row).capability as Row | undefined)?.targetId ===
+        FIXED_ASSET_CAPABILITY_IDS.register,
+    )
+    .map(({ operationId }) => String(operationId));
+  return operationIds.length
+    ? index
+        .part('entities')
+        .filter(({ lifecycle }) => lifecycle !== 'retired')
+        .map(({ entityId }) => ({ entityId: String(entityId), operationIds }))
+    : [];
+};
+const NO_ASSETS_HERE =
+  'You need the right to set up fixed assets in this company. Nothing was changed.';
 const COST_DAY: StepAsk = {
   id: 'day',
   label: 'Up to and on which day',
@@ -5205,6 +5249,86 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // WEAR-1: another way of wear, for one asset or for what is new on an account.
+  chooseWear: engine('chooseWear', ['record', 'figures'], {
+    notAStep: 'a person reads what each month becomes',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Choose how equipment wears',
+      does: 'It sets the way equipment loses its value in the books: for one asset, from its first month that is not booked, or for everything put in service on an account from now on. It books nothing.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'account',
+          label: 'For new equipment on this account',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'asset',
+          label: 'Or for one asset: its number',
+          type: 'text',
+          required: false,
+          starts: 'now',
+          maximumLength: 9,
+        },
+        {
+          id: 'way',
+          label: 'How it wears',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'rate',
+          label: 'Percent a year, for a way that falls',
+          type: 'quantity',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'half',
+          label: 'Half in the first financial year of the company',
+          type: 'yesNo',
+          required: false,
+          starts: 'empty',
+        },
+      ],
+      // From any record: the company is always chosen.
+      anywhere: true,
+      offered: { byDesign: keepsAssets },
+      company: { ask: 'company' },
+      reads: [
+        'the ways there are and the equipment accounts of the company',
+        'what the asset wears in each month that is not booked, now and then',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_ASSETS_HERE,
+        notFound: NO_ASSETS_HERE,
+        changed:
+          'Something changed since you read this. Read it again. Nothing was changed.',
+        refused: 'This cannot be done as it stands. Nothing was changed.',
+      },
+      again: 'A second press finds it chosen already and changes nothing.',
+      undo: 'For an asset: “As before the last change”, while no month is booked under it. For an account: choose what it had.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  ...(Object.fromEntries(
+    BOOKS_ACTS.map((act) => [act.kind, companyAct(act)]),
+  ) as Record<BooksActKind, StepCatalogEntry>),
 };
 
 /** Whether a rule fits rows by itself (`fitsRows`), as a design holds it. */
@@ -5264,6 +5388,106 @@ function listedType(
   const surface = surfaces.find((one) => one.surfaceId === listSurfaceId);
   const query = queries.find((one) => one.queryId === id(surface?.dataSource));
   return id(query?.sourceEntity) ?? null;
+}
+
+/** Whether a button of the catalogue asks what this act needs. */
+let asked: ReadonlySet<string> | undefined;
+export const askedByButton = (capabilityId: string): boolean =>
+  (asked ??= new Set(
+    Object.values(STEP_CATALOG).flatMap(({ button }) =>
+      typeof button === 'object' && button.asksFor ? [button.asksFor] : [],
+    ),
+  )).has(capabilityId);
+
+/** BOOKS-PARTS-1: an act of an engine on a company as a whole. It stands on the
+ * page of any record type: the company is always asked, and starts with that of
+ * the page. */
+function companyAct({
+  kind,
+  capabilityId,
+  label,
+  does,
+  asks,
+  posts,
+  undo,
+  offersFrom,
+}: BooksAct): StepCatalogEntry {
+  return engine(kind, ['record', 'figures'], {
+    notAStep: 'a person fills it in and reads what it does to the company',
+    ...(posts && { onlyByYes: 'posts' }),
+    button: {
+      version: 1,
+      on: 'record',
+      label,
+      does,
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        ...asks.map(
+          ({
+            id,
+            label: words,
+            type = 'text' as const,
+            optional,
+            most,
+            from,
+            options,
+            after = 'company',
+          }): StepAsk => ({
+            id,
+            label: words,
+            type,
+            required: !optional,
+            starts: 'now',
+            ...(type === 'text' && { maximumLength: most ?? 200 }),
+            ...((type === 'choice' || type === 'several') && { after }),
+            ...(from && { from }),
+            ...((type === 'choice' || type === 'several') &&
+              !options && { written: true as const }),
+          }),
+        ),
+      ],
+      anywhere: true,
+      asksFor: capabilityId,
+      ...(offersFrom && { offersFrom }),
+      offered: {
+        byDesign: ({ part: rows }) => {
+          const operation = rows('operations').find(
+            ({ lifecycle, effect }) =>
+              lifecycle !== 'retired' &&
+              ((effect as Row | undefined)?.capability as Row | undefined)
+                ?.targetId === capabilityId,
+          );
+          return operation
+            ? rows('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds: [String(operation.operationId)],
+                  // A role's tick may open it for one company alone.
+                  needs: 'any' as const,
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: ['the company, what was filled in and what it comes to'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'You do not have the right to do this in that company.',
+        refused: 'The books refused it. Nothing was done.',
+      },
+      again: 'A second press of the same form does nothing.',
+      undo,
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  });
 }
 
 /** The live operations of the ledger that run one of its capabilities. */

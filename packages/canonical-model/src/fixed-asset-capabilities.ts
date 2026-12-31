@@ -39,6 +39,14 @@ export const FIXED_ASSET_ARGUMENTS: Readonly<
     'lifeMonths',
     'residual',
     'withdrawAssetNumber',
+    // WEAR-1: or a way of wear, for one asset or for what is new on an account,
+    // with the seal of what was read. The company page asks none of them.
+    'wearAccountCode',
+    'wearAssetNumber',
+    'wearWay',
+    'wearRate',
+    'wearHalfFirst',
+    'wearSeen',
   ],
   run: ['month', 'digest', 'reverseAssetNumber'],
   dispose: [

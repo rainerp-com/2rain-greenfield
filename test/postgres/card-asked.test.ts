@@ -252,10 +252,10 @@ test(
             assert.equal((await a.makes(at)).length, 1);
             await w.unmatch(at);
             await step(RECEIPT, record, 'turn_back');
-            // BATCH-296: the receipt itself stays, and could be a cost again.
+            // BATCH-296: the receipt goes too, so that it is no cost again.
             assert.match(
               (await a.undo(make)).text,
-              /The record stays, and can be booked again\. Remove it, if it is not wanted/u,
+              /The record is removed; its history stays/u,
             );
             await undone(make);
             assert.equal(await stands('Is the booking'), 'Missing');

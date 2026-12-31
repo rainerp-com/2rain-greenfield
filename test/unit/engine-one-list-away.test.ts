@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { ACCOUNTS_PROVIDER } from '../../packages/canonical-model/src/accounts-source.js';
 import {
   AI_CHATS_PROVIDER,
   COMPANY_QUERY_PROVIDER,
@@ -39,7 +40,12 @@ const named = (holds: string) =>
 
 /** A day or a period, or the company's own lists: only a report asks for them.
  * `everyColumnToldTruly` takes each right away from a report on every source. */
-const REPORTS = ['northstar.ledger', 'northstar.records'];
+const REPORTS = [
+  'northstar.ledger',
+  // BOOKS-EASE-1: the books keep no list of them that a page can be made of.
+  ACCOUNTS_PROVIDER,
+  'northstar.records',
+];
 /** Shown by its form in a part of a page and in no list. The test that takes the
  * right away, or asks for it as somebody else, stands beside each. */
 const PARTS_ONLY: Readonly<Record<string, string>> = {

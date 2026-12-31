@@ -166,8 +166,18 @@ import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
 import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
+import {
+  declaresReadyBefore,
+  readyBeforeProblem,
+} from '../../canonical-model/src/ready-before.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
+import {
+  unplacedThings,
+  withoutUnplacedPages,
+  withTheirRecords,
+} from '../../canonical-model/src/placed-things.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
@@ -216,6 +226,7 @@ import {
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import { lineTotalsOf } from './projections.js';
+import { withoutUnplaced } from './unplaced.js';
 import {
   bindOpenItems,
   declaresOpenItems,
@@ -973,6 +984,29 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // CLOSE-LIST-1: a list that a press waits for is there and can be known whole.
+  const readyProblem = readyBeforeProblem(
+    declaresReadyBefore(packageRevision)
+      ? withoutUnplacedPages(packageRevision)
+      : packageRevision,
+    () => engineCatalogue(packageRevision).sources,
+    () => guardableMachineIds(packageRevision),
+  );
+  if (readyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.readyBefore',
+            readyProblem.operationId,
+          ),
+          rule: readyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // PRICES-HOME-1: a catalog that lacks a part of its prices prices nothing.
   const pricing = catalogPricingProblem(packageRevision);
   if (pricing)
@@ -1716,14 +1750,16 @@ function compileApplicationInternal(
       return failure(storageConformanceDiagnostics, maximumDiagnostics);
     }
   }
-  const emittedBase = emitScheduledProjections(
-    basePlans,
-    normalizedDefinitionDigest,
-    semanticProfileDigest,
-    orderedDependencies.map((dependency) => dependency.contentDigest),
-    cacheInputDigest,
-    options.projectionSchedule ?? 'canonical',
-  );
+  const emit = (plans: typeof basePlans) =>
+    emitScheduledProjections(
+      plans,
+      normalizedDefinitionDigest,
+      semanticProfileDigest,
+      orderedDependencies.map((dependency) => dependency.contentDigest),
+      cacheInputDigest,
+      options.projectionSchedule ?? 'canonical',
+    );
+  const emittedBase = emit(basePlans);
   const storageProjection = emittedBase.find(
     (entry) => entry.reference.familyId === PROJECTION_FAMILY_IDS.storageTarget,
   );
@@ -1777,16 +1813,31 @@ function compileApplicationInternal(
     );
   }
 
-  const emitted = transition ? [...emittedBase, transition] : emittedBase;
-  const stagedArtifacts = sortArtifacts(flattenArtifacts(emitted));
-  const completenessDiagnostics = verifyCompleteness(packageRevision, emitted);
+  const whole = transition ? [...emittedBase, transition] : emittedBase;
+  const completenessDiagnostics = verifyCompleteness(packageRevision, whole);
   if (completenessDiagnostics.length > 0) {
     return failure(
       completenessDiagnostics,
       maximumDiagnostics,
-      stagedArtifacts,
+      sortArtifacts(flattenArtifacts(whole)),
     );
   }
+  // BOOKS-PARTS-1: the design is checked whole. What it did not place of an
+  // engine's parts is then retired in what is released, as the last thing.
+  const unplaced = unplacedThings(packageRevision);
+  const emitted = unplaced.size
+    ? [
+        ...emit(
+          withoutUnplaced(
+            basePlans,
+            unplaced,
+            withTheirRecords(packageRevision, unplaced),
+          ),
+        ),
+        ...(transition ? [transition] : []),
+      ]
+    : whole;
+  const stagedArtifacts = sortArtifacts(flattenArtifacts(emitted));
 
   const totalStagedBytes = stagedArtifacts.reduce(
     (sum, artifact) => sum + artifact.canonicalBytes.byteLength,

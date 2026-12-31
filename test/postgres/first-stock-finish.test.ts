@@ -13,7 +13,7 @@ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   deliveriesChange,
   DELIVERY,
-  withoutOrders,
+  withBooks,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
 import {
@@ -45,7 +45,7 @@ const EVEN = [{ difference: '0', first: null }];
 /** Jobs that take parts and finish goods, and nothing that receives any. */
 function withoutArrivals(): Json {
   const design = JSON.parse(
-    JSON.stringify(withPurchases(finishDesign(withoutOrders()))),
+    JSON.stringify(withPurchases(finishDesign(withBooks()))),
   ) as Json & {
     operations: Json[];
     openItemPostings: (Json & { counterRole: Json })[];

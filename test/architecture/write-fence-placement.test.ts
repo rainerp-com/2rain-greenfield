@@ -65,7 +65,9 @@ test('the trust service fences a receipt miss before any allocation, owner or te
       'throw new BusinessWriteFenceError(',
       'await lockAfterFence?.(client);',
       'await authorizeBeforeReplay?.(client);',
-      'await mutate(client)',
+      // CLOSE-LIST-1: the lists a press waits for are asked around the write.
+      'await asked.during(client, binding.actionId, () =>',
+      'mutate(client)',
     ],
     'executeIdempotentAcceptedMutation',
   );

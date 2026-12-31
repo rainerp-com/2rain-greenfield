@@ -1078,7 +1078,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     await openStockDifferences(w.pool);
     await assert.rejects(
       post(first),
-      /has no account for stock differences yet, so nothing was posted and stock did not change\. On the company page, use Put account to add one of the kind stock_differences, for example 5200 Stock differences\./u,
+      /has no account for stock differences yet, so nothing was posted and stock did not change\. Use “Add or change an account \(put account\)” to add one of the kind stock_differences, for example 5200 Stock differences\./u,
     );
     await o.account('5200', 'stock_differences', 'Stock differences');
     // Omar counts; the yes is Nora's.
@@ -1147,7 +1147,10 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
         });
         const own = await w.visit(w.urlOf('legal_entity', COMPANY), STAFF);
         assert.match(own.text, /Book the months that are due/u);
-        assert.doesNotMatch(own.text, /Close books through|Reopen books/u);
+        assert.doesNotMatch(
+          own.text,
+          /books closed through a day|reopen books/u,
+        );
         const { summary } = await w.post(
           'bookkeeping_recognition_run',
           COMPANY,
@@ -1244,11 +1247,11 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     // box of her role. What posts, completes or opens again is Nora's.
     await w.grant(STAFF, { ...PRIYA, ticks: [...PRIYA.ticks, 'prepareMonth'] });
     const hers = await w.visit(w.urlOf('legal_entity', COMPANY), STAFF);
-    assert.match(hers.text, /Start bank reconciliation/u);
-    assert.match(hers.text, /Match statement lines/u);
+    assert.match(hers.text, /Bring in a bank statement/u);
+    assert.match(hers.text, /match statement lines/u);
     assert.doesNotMatch(
       hers.text,
-      /Complete bank reconciliation|Post bank fee or interest|Reopen bank reconciliation|Deposit receipts/u,
+      /complete reconciliation|Book a bank fee or interest|reopen reconciliation|deposit receipts/u,
     );
     const statement = {
       bank_statement_bank: '1010',

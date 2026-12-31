@@ -576,6 +576,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareTakenLimit | yes (schema) | yes | - |
 | declareNewBeside | yes (schema) | yes | - |
 | declareMenuCount | yes (schema) | yes | - |
+| declareEnginePart | yes (schema) | yes | - |
+| declareReadyBefore | yes (schema) | yes | - |
 | declareMatching | yes (schema) | yes | - |
 | declareRowRule | yes (schema) | yes | - |
 | declareFarDates | yes (schema) | yes | - |

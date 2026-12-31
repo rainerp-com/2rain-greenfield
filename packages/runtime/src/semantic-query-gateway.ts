@@ -303,6 +303,9 @@ export interface SemanticRecordDto {
         readonly missing: number;
         /** Clocks still running on the record, not in any figure. */
         readonly running: number;
+        /** COST-RATE-1: entries counted at a person's own rate, which the cost
+         * of what is made never takes; only where rates are for work too. */
+        readonly own?: number;
         /** MADE-COST-1: in seconds, hours that are in the books already: they
          * wait on an account, or finished goods took them. In no total here. */
         readonly booked?: {

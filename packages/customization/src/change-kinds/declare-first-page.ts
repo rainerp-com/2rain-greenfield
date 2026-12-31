@@ -14,6 +14,8 @@ import {
   tooWideForSide,
 } from '../../../canonical-model/src/own-page.js';
 import { MAX_PAGE_WORDS } from '../../../canonical-model/src/page-parts.js';
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
+import { unplacedThings } from '../../../canonical-model/src/placed-things.js';
 import { applyFirstPage } from '../apply/declare-first-page.js';
 import {
   AT_THE_SIDE,
@@ -97,6 +99,8 @@ export const FirstPagePatch = z.strictObject({
 
 export function firstPageOffers(
   definition: Readonly<Record<string, unknown>>,
+  _past: unknown,
+  catalogue: Pick<EngineCatalogue, 'sources'>,
 ): FirstPageOffer[] {
   const roles = (definition.staffRoles ?? []) as readonly {
     readonly roleKey: string;
@@ -104,6 +108,16 @@ export function firstPageOffers(
     readonly applicationPermissions: 'all' | readonly string[];
   }[];
   if (roles.length === 0) return [];
+  // BOOKS-PARTS-1: nothing of a part that is not placed is offered; what stands
+  // on a page already stays in its form, and is there again with the part.
+  const unplaced = unplacedThings(definition, catalogue);
+  const stands = (
+    { part, value }: { readonly part: object; readonly value: string },
+    now: readonly string[] = [],
+  ) =>
+    !('surface' in part) ||
+    !unplaced.has(String(part.surface)) ||
+    now.includes(value);
   const choices = firstPageChoices(definition);
   const pages = firstPagesOf(definition);
   const ofRoles: RolePageOffer[] = roles
@@ -121,6 +135,7 @@ export function firstPageOffers(
         parts: choices
           .filter(
             ({ permissionId, part, value }) =>
+              stands({ part, value }, now) &&
               (part.kind !== 'late' || now.includes(value)) &&
               (may === 'all' ||
                 permissionId === null ||
@@ -148,12 +163,11 @@ export function firstPageOffers(
     })),
     { value: NOT_IN_MENU, label: 'Not in the menu' },
   ];
-  const partsFor = (page?: string) => [
+  const partsFor = (page?: string, now?: readonly string[]) => [
     ...pageTextChoices(LIMITS),
-    ...ownPageChoices(definition, page).map(({ value, label }) => ({
-      value,
-      label,
-    })),
+    ...ownPageChoices(definition, page)
+      .filter((one) => stands(one, now))
+      .map(({ value, label }) => ({ value, label })),
   ];
   // CHAT-BLOCK-1: the same form for the panel, without what is too wide for it.
   const wide = tooWideForSide(definition);
@@ -161,7 +175,7 @@ export function firstPageOffers(
     const why = wide(part);
     return why === null ? [] : [{ label, why }];
   });
-  const atSide = {
+  const sideFor = (now?: readonly string[]) => ({
     side: {
       not: refused.map(({ label, why }) => `${label} (${why})`),
       stay: talksThatAsk(definition).map(({ label }) => label),
@@ -170,22 +184,26 @@ export function firstPageOffers(
     parts: [
       ...pageTextChoices(LIMITS),
       ...ownPageChoices(definition).flatMap(({ part, value, label }) =>
-        wide(part) === null ? [{ value, label }] : [],
+        wide(part) === null && stands({ part, value }, now)
+          ? [{ value, label }]
+          : [],
       ),
       {
         value: HOLDS_NOTHING,
         label: 'Nothing: no panel, and no button for it in the top bar',
       },
     ],
-  };
+  });
   const own: OwnPageOffer[] = [
     { roles: sees, menus, parts: partsFor(), now: [] },
-    { roles: sees, ...atSide, now: [] },
+    { roles: sees, ...sideFor(), now: [] },
     ...ownPagesOf(definition).map((one) => {
       const { texts, parts } = pageFormWords(one.parts);
       return {
         roles: sees,
-        ...(one.side ? atSide : { menus, parts: partsFor(one.pageId) }),
+        ...(one.side
+          ? sideFor(parts)
+          : { menus, parts: partsFor(one.pageId, parts) }),
         now: one.side && !parts.length ? [HOLDS_NOTHING] : parts,
         page: {
           page: one.pageId,

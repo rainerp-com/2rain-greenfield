@@ -134,7 +134,7 @@ async function isOwner(
   reads: ReadonlyMap<string, string>,
 ): Promise<boolean> {
   const [[permissionId, queryId]] = [...reads] as [[string, string]];
-  const { heldRoleGroups } = await authorizeCurrentPolicy(
+  const { heldRoleGroups, policyVersion } = await authorizeCurrentPolicy(
     policy,
     view,
     permissionId,
@@ -153,6 +153,34 @@ async function isOwner(
     )
   )
     return true;
+  const known = everyReadOf.get(view) ?? new Map<string, Promise<boolean>>();
+  everyReadOf.set(view, known);
+  const asked = known.get(policyVersion);
+  if (asked)
+    // Whoever asked first may have run out of time: then it is asked again.
+    return asked.catch(() => holdsEveryRead(policy, view, queryId));
+  const answer = holdsEveryRead(policy, view, queryId);
+  known.set(policyVersion, answer);
+  answer.catch(() => known.delete(policyVersion));
+  return answer;
+}
+
+/**
+ * BATCH-296: every right to read, asked one by one, is hundreds of questions,
+ * and one page asks it for each list that shows a cost (a list of what the rules
+ * know reads several). In one request it is asked once under one version of the
+ * policy, which the ask before it has just read: a right that is given or taken
+ * is another version.
+ */
+const everyReadOf = new WeakMap<
+  RequestRuntimeView,
+  Map<string, Promise<boolean>>
+>();
+function holdsEveryRead(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  queryId: string,
+): Promise<boolean> {
   const { queries = [] } = view.projections.query.payload as {
     readonly queries?: readonly {
       readonly lifecycle?: unknown;

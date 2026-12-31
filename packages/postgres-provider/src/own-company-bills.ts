@@ -1285,7 +1285,7 @@ export function ownCompanyBills(
     async readBetween(
       view: RequestRuntimeView,
       companies: readonly string[],
-      /** Of which types the links between them are (0439). */
+      /** Of which types the links between them are (0443). */
       links: ReadsBetween['pairs'],
     ): Promise<ReadsBetween> {
       const pairs: ReadsBetween['pairs'][number][] = [];

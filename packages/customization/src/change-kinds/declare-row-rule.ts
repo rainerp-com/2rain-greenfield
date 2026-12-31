@@ -70,13 +70,13 @@ export interface RowRuleOffer {
 export function rowRuleOffers(
   definition: Readonly<Record<string, unknown>>,
   _past?: unknown,
-  catalogue: () => EngineCatalogue = () => engineCatalogue(definition),
+  catalogue: EngineCatalogue = engineCatalogue(definition),
 ): RowRuleOffer[] {
-  const index = engineSourceIndex(definition, catalogue);
+  const index = engineSourceIndex(definition, () => catalogue);
   const operations = rows(definition, 'operations');
   // Its own engines first, then the lists of records a company keeps itself.
   const sources = [
-    ...listable(catalogue().sources).filter(
+    ...listable(catalogue.sources).filter(
       ({ carries }) => carries !== undefined,
     ),
     ...index.names.flatMap(({ sourceId }) => {

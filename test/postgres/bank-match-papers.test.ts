@@ -222,12 +222,12 @@ test(
           const { html } = await http(actor).open(linesAt, tie.actionId, id);
           const boxes = [
             ...html.matchAll(
-              /<label><input type="checkbox" name="(tick:entries:[^"]+)"([^>]*)>([^<]*)<\/label>/gu,
+              /<input type="checkbox" name="(ask:entries@[^"]+)"([^>]*) aria-label="([^"]*)"/gu,
             ),
-          ].map(([label, name, more]) => ({
+          ].map(([, name, more, label]) => ({
             name: name!,
             ticked: / checked/u.test(more!),
-            says: text(label).trim(),
+            says: text(label!).trim(),
           }));
           return { text: text(html), boxes };
         };
@@ -240,7 +240,7 @@ test(
             stepButton: tie.actionId,
             stepRow: id,
             stepStage: 'review',
-            stepSeveral: 'entries',
+            'ask:entries': '',
             ...Object.fromEntries(names.map((name) => [name, '1'])),
             ...more,
           });
@@ -445,7 +445,7 @@ test(
               return {
                 form,
                 ticked: boxes.filter(({ ticked }) => ticked).length,
-                other: /Long Quay, (MI-\d+), not paid yet · 1,200\.00/u.exec(
+                other: /Long Quay, (MI-\d+), not paid yet, 1,200\.00/u.exec(
                   boxes.map(({ says: one }) => one).join('\n'),
                 )?.[1],
               };

@@ -37,7 +37,7 @@ import {
  *
  * TOGETHER-1: the income and the cost of such papers go out too, and the gain
  * in goods that did not leave the companies yet (`goods-between.ts`, on the
- * facts of `platform.ledger_together_goods`, 0439).
+ * facts of `platform.ledger_together_goods`, 0443).
  */
 const MOST_COMPANIES = 50;
 

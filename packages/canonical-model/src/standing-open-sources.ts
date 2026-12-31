@@ -823,6 +823,7 @@ registerEngineSourceProvider({
         standsFor: { columnId: BANK_LEFT.company },
         ...common,
         narrowedBy: [BANK_LEFT.company],
+        tellsAll: true,
         order: [
           { columnId: BANK_LEFT.account, direction: 'ascending' },
           { columnId: BANK_LEFT.day, direction: 'ascending' },
@@ -970,6 +971,7 @@ registerEngineSourceProvider({
         narrowedBy: [STOCK_BESIDE.company],
         // The gate of the books asks the person who is signed in.
         judged: true,
+        tellsAll: true,
         order: [{ columnId: STOCK_BESIDE.currency, direction: 'ascending' }],
         limits: { rows: 1_000 },
         ready: [

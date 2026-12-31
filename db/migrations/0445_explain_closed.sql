@@ -1,4 +1,4 @@
--- EXPLAIN-1: north_star_internal.staff_member_closed_part, 0440's text and one line more. "Say what changed"
+-- EXPLAIN-1: north_star_internal.staff_member_closed_part, 0444's text and one line more. "Say what changed"
 -- on a report waits for a review of its own: it does not open together with the reports over sources.
 -- No table, role, right or grant.
 

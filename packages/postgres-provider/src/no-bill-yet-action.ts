@@ -3,7 +3,7 @@
  * carries their whole right, so THIS HALF ASKS IT: whoever drafts reads
  * everything every rule rests on, or a second draft for one thing could stand
  * unseen. A draft is made through the journal's own form, asked of the person's
- * rights, in ONE transaction with the row that takes the month (0438); what is
+ * rights, in ONE transaction with the row that takes the month (0442); what is
  * read again there stands under the company's key. No press takes an amount.
  */
 import type { Pool, PoolClient } from 'pg';

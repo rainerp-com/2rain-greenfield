@@ -16,6 +16,8 @@ import { recordCopyKind } from './declare-record-copy.js';
 import { takenLimitKind } from './declare-taken-limit.js';
 import { newBesideKind } from './declare-new-beside.js';
 import { menuCountKind } from './declare-menu-count.js';
+import { enginePartKind } from './declare-engine-part.js';
+import { readyBeforeKind } from './declare-ready-before.js';
 import { matchingKind } from './declare-matching.js';
 import { rowRuleKind } from './declare-row-rule.js';
 import { farDatesKind } from './declare-far-dates.js';
@@ -72,6 +74,8 @@ export { recordCopyKind } from './declare-record-copy.js';
 export { takenLimitKind } from './declare-taken-limit.js';
 export { newBesideKind } from './declare-new-beside.js';
 export { menuCountKind } from './declare-menu-count.js';
+export { enginePartKind } from './declare-engine-part.js';
+export { readyBeforeKind } from './declare-ready-before.js';
 export { matchingKind } from './declare-matching.js';
 export { farDatesKind } from './declare-far-dates.js';
 export { outsidePageKind } from './declare-outside-page.js';
@@ -181,6 +185,8 @@ export const CHANGE_KINDS = Object.freeze([
   outsideViewKind,
   outsidePageKind,
   oddRuleKind,
+  enginePartKind,
+  readyBeforeKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 240 s)
+// postgres-suite: postgres-889 (estimate 240 s)
 /**
  * EXCEL-IN-1 by clicking, once: an owner says in Customize that the rows of a
  * file are the lines of a voyage; a workbook is brought in, its sheet chosen,

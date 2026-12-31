@@ -135,9 +135,9 @@ function told(
 export function oddRuleOffers(
   definition: Readonly<Row>,
   _past?: unknown,
-  catalogue: () => EngineCatalogue = () => engineCatalogue(definition),
+  catalogue: EngineCatalogue = engineCatalogue(definition),
 ): OddRuleOffer[] {
-  const index = engineSourceIndex(definition, catalogue);
+  const index = engineSourceIndex(definition, () => catalogue);
   const rules = oddRulesOf(definition);
   return index.names
     .filter(({ sourceId }) => !sourceId.startsWith('northstar.odd:'))

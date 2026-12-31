@@ -1,3 +1,7 @@
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
 import type { FileLayout } from '../../canonical-model/src/file-layout.js';
 import { placesText } from './file-layout-text.js';
 import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
@@ -234,6 +238,7 @@ import type {
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import {
   engineButtonSentences,
+  lostPickSentences,
   scanStartSentences,
 } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
@@ -297,11 +302,13 @@ import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { oddRuleSentences } from './odd-rule-words.js';
 import { recordCopySentences } from './change-kinds/declare-record-copy.js';
+import { readyBeforeSentences } from './change-kinds/declare-ready-before.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { tickedButtonSentences } from './ticked-button.js';
 import { noBillYetSentences } from './change-kinds/declare-no-bill-yet.js';
+import { enginePartSentences } from './change-kinds/declare-engine-part.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
@@ -1320,6 +1327,10 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...oddRuleSentences(from as unknown as Json, to as unknown as Json),
   );
+  // CLOSE-LIST-1: which steps wait until a list is empty.
+  lines.push(
+    ...readyBeforeSentences(from as unknown as Json, to as unknown as Json),
+  );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
     from as unknown as Json,
@@ -1329,6 +1340,10 @@ export function renderReleaseDiff(input: {
   // ACCRUE-1: what is expected and not here.
   lines.push(
     ...noBillYetSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // BOOKS-PARTS-1: a part of an engine that comes to a page, or goes.
+  lines.push(
+    ...enginePartSentences(from as unknown as Json, to as unknown as Json),
   );
   // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
   lines.push(
@@ -1616,11 +1631,11 @@ export function renderReleaseDiff(input: {
     if (recognition?.holdingRoleId)
       lines.push(
         `A line with "${fieldLabel(to, recognition.startFieldId!)}" and "${fieldLabel(to, recognition.periodsFieldId!)}" set is a cost paid ahead. Issuing the bill puts it on the company's ${postingRoleLabel(recognition.holdingRoleId)} account, not on the cost account. From the last day of each month one equal share moves to the cost account. Where the amount does not divide evenly, some shares are one cent more than others; together they are the exact amount.`,
-        'Nobody books a share by itself: a person who may "Recognize revenue" reads the prepared entry on the company page and says yes. The same person can end a cost early, which books all that is left at once. The books do not close while a share is due, and a bill with booked shares is not voided until they are taken back.',
+        `Nobody books a share by itself: a person who may "Recognize revenue" presses ${buttonNamed('recognizeOverTime')}, reads the prepared entry and says yes. ${whereButton('recognizeOverTime')} The same person can end a cost early, which books all that is left at once. The books do not close while a share is due, and a bill with booked shares is not voided until they are taken back.`,
       );
     else if (recognition?.startFieldId)
       lines.push(
-        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run on the company page. Close refuses while recognition is due.`,
+        `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run of ${buttonNamed('recognizeOverTime')}. ${whereButton('recognizeOverTime')} Close refuses while recognition is due.`,
       );
     else if (recognition?.creditsRelationId)
       lines.push(
@@ -3305,6 +3320,7 @@ export function renderReleaseDiff(input: {
   lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
   lines.push(...stepListSentences(from, to));
+  lines.push(...lostPickSentences(from, to));
   // GREEN-TAG-1: a step that also opens a record, or no longer does.
   lines.push(...openedRecordLines(from, to));
   lines.push(...editStageSentences(from, to));

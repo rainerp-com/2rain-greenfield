@@ -5,6 +5,7 @@
  * (REPORT-TWO-1) ask in one. The sources are made up here.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -14,12 +15,26 @@ import {
 } from '../../packages/canonical-model/src/engine-sources.js';
 import { TOGETHER_PROVIDER } from '../../packages/canonical-model/src/together-sources.js';
 import { sourceReportMisfit } from '../../packages/canonical-model/src/source-report.js';
+import { standardCostFieldIds } from '../../packages/canonical-model/src/item-costs.js';
+import { fieldsWithheldFrom } from '../../packages/runtime/src/agreed-prices.js';
+import { nothingSaysCosts } from '../../packages/runtime/src/item-costs.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+  REQUEST_RUNTIME_PROJECTION_FAMILIES,
+  type CurrentPolicyGateway,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import {
   lookedUp,
   seesWhole,
   workedOutFrom,
   type SourceAnswerHost,
 } from '../../packages/runtime/src/sources-answer.js';
+import {
+  pinnedViewOf,
+  readRightRelease,
+} from '../helpers/read-right-fixture.js';
 
 const column = (local: string) => `made.up:column.${local}`;
 const tides = (
@@ -119,4 +134,91 @@ test('an engine that adds up another list is given none of several companies', (
         companies !== 'several' && provider !== TOGETHER_PROVIDER,
     ),
   );
+});
+
+test('several lists with a cost ask once in a request whether a person reads everything, and again when a right is taken', async () => {
+  // Nothing here brings goods in at a cost, so the cost is told to who reads all.
+  const pinned = pinnedViewOf(readRightRelease()).projections;
+  const digest = 'a'.repeat(64);
+  const identity = {
+    tenantId: randomUUID(),
+    environmentId: randomUUID(),
+    principalId: randomUUID(),
+  };
+  const now = { version: '1', taken: '', asked: 0, fails: 0 };
+  const policy = {
+    readCurrentVersion: async () => ({ policyVersion: now.version }),
+    authorize: async ({ permissionId }: { permissionId: string }) => {
+      now.asked += 1;
+      if (now.fails > 0 && now.asked === now.fails) throw new Error('no time');
+      return {
+        decision: permissionId === now.taken ? 'DENY' : 'ALLOW',
+        decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+        policyVersion: now.version,
+      };
+    },
+  } as unknown as CurrentPolicyGateway;
+  const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(async () => identity as never),
+    {
+      load: async () => ({
+        ...identity,
+        pointer: { fence: 1, pointerId: randomUUID() },
+        release: { contentHash: digest, releaseId: randomUUID() },
+        projections: Object.fromEntries(
+          (['agent', 'catalog', 'operation', 'query', 'surface'] as const).map(
+            (name) => [
+              name,
+              {
+                artifactRoot: digest,
+                familyId: REQUEST_RUNTIME_PROJECTION_FAMILIES[name],
+                instanceId: 'one',
+                payload:
+                  name === 'agent' || name === 'catalog'
+                    ? {}
+                    : pinned[name].payload,
+                payloadSchemaVersion:
+                  name === 'query'
+                    ? 'northstar.query-catalog-payload/v0-provisional'
+                    : 'v1',
+                semanticDigest: digest,
+              },
+            ],
+          ),
+        ) as never,
+      }),
+    },
+    policy,
+  );
+  const costs = standardCostFieldIds('northstar.app:entity.item');
+  await entry.run({} as never, async (view) => {
+    assert.ok(nothingSaysCosts(view));
+    const list = async () => {
+      const before = now.asked;
+      const hidden = await fieldsWithheldFrom(policy, view, costs);
+      return { hidden: hidden.size, asked: now.asked - before };
+    };
+    const first = await list();
+    assert.equal(first.hidden, 0);
+    assert.ok(first.asked > 20, String(first.asked));
+    const second = await list();
+    assert.equal(second.hidden, 0);
+    assert.ok(second.asked < 8, String(second.asked));
+    // A right is taken from the person in the middle of the request.
+    const { queries } = pinned.query.payload as {
+      readonly queries: readonly { readonly permissionId: string }[];
+    };
+    now.taken = queries.at(-1)!.permissionId;
+    now.version = '2';
+    assert.equal((await list()).hidden, costs.length);
+    // Who asked first ran out of time: the other list is not refused with it.
+    now.taken = '';
+    now.version = '3';
+    now.fails = now.asked + 14;
+    const both = await Promise.allSettled([list(), list()]);
+    assert.deepEqual(both.map(({ status }) => status).sort(), [
+      'fulfilled',
+      'rejected',
+    ]);
+  });
 });

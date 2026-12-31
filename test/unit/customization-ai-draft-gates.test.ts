@@ -118,6 +118,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_ODD_RULE_INVALID: true,
   CUSTOMIZE_RECORD_COPY_INVALID: true,
   CUSTOMIZE_PARTNER_CODES_INVALID: true,
+  CUSTOMIZE_READY_BEFORE_INVALID: true,
   CUSTOMIZE_BUDGET_INVALID: true,
   // FIRST-PAGE-1: every refusal names what to choose instead.
   CUSTOMIZE_FIRST_PAGE_INVALID: true,
@@ -204,6 +205,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_NO_BILL_YET_INVALID: true,
   // INTERCO-BILL-1: another listed pair or other listed cells can be right.
   CUSTOMIZE_OWN_COMPANY_BILLS_INVALID: true,
+  // BOOKS-PARTS-1: another listed page, or the other choice, can be right.
+  CUSTOMIZE_ENGINE_PART_INVALID: true,
   // SMALL-GAPS-271: only a listed link, amount and stages.
   CUSTOMIZE_ORDERED_COST_INVALID: false,
   CUSTOMIZE_MADE_PLAN_INVALID: false,

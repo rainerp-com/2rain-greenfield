@@ -120,7 +120,7 @@ interface Held {
   readonly matchSet: string | null;
 }
 
-/** What `bank_paper_lookup` tells of one line and a type (0436). */
+/** What `bank_paper_lookup` tells of one line and a type (0440). */
 interface Asked {
   /** Papers on the line, whoever put them there. */
   readonly papers: number;

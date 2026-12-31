@@ -402,26 +402,26 @@ async function cards(
     const open = await http.open(at, actionId, line);
     const boxes = [
       ...open.html.matchAll(
-        /<label><input type="checkbox" name="(tick:entries:[^"]+)"[^>]*>[^<]*<\/label>/gu,
+        /<input type="checkbox" name="(ask:entries@[^"]+)"[^>]* aria-label="([^"]*)"/gu,
       ),
     ];
     const ticks = wanted.map((one) => {
-      const box = boxes.find(([label]) =>
+      const box = boxes.find(([, , label]) =>
         by === 'amount'
-          ? visibleText(label).trim().endsWith(` ${one}`)
-          : visibleText(label).includes(` Entry ${one},`),
+          ? visibleText(label!).trim().endsWith(` ${one}`)
+          : visibleText(label!).includes(` Entry ${one},`),
       );
       assert.ok(
         box,
         `${one} is not offered: ${mainOf(open.html).slice(0, 900)}`,
       );
-      return [box[1]!, '1'];
+      return [box[1]!, 'yes'];
     });
     const review = await http.post(at, {
       stepButton: actionId,
       stepRow: line,
       stepStage: 'review',
-      stepSeveral: 'entries',
+      'ask:entries': '',
       ...Object.fromEntries(ticks),
     });
     const form = engineForm(review.html, 'review');
@@ -446,7 +446,7 @@ async function cards(
       text: mainOf(html),
       chosen: [
         ...html.matchAll(
-          /<label><input type="checkbox" name="tick:entries:[^"]+"([^>]*)>([^<]*)<\/label>/gu,
+          /<input type="checkbox" name="ask:entries@[^"]+"([^>]*) aria-label="([^"]*)"/gu,
         ),
       ].flatMap(([, marks, label]) =>
         /\bchecked\b/u.test(marks!) ? [/Entry (\d+)/u.exec(label!)![1]!] : [],
@@ -456,7 +456,7 @@ async function cards(
   /** Undoes the match of a line at the ledger. */
   const unmatch = async (line: string) => {
     await w.asOwner(
-      `SELECT north_star_internal.bank_match_undo($1, s, gen_random_uuid())
+      `SELECT north_star_internal.bank_match_undo($1, s, s.invocation_id)
          FROM (SELECT set_config('north_star.principal_id',$3,true) OFFSET 0) who, platform.bank_match_sets s
         WHERE s.undone_at IS NULL AND s.match_set IN (SELECT m.match_set FROM platform.bank_reconciliation_matches m WHERE m.line_id=$2 AND m.live)`,
       [w.releaseId, line, await principalOf('manager')],

@@ -9,7 +9,7 @@
 --   * bank_line_papers: which record a person put on a line. It is no amount and no entry: it
 --     books nothing and matches nothing. What a line and its paper would both bring into the
 --     books is refused, whichever comes first.
---   * A paper that was ASKED FOR stands in row_makes (0435) alone, and its undo is the undo there.
+--   * A paper that was ASKED FOR stands in row_makes (0439) alone, and its undo is the undo there.
 --     bank_papers reads both, so every question below is asked of both.
 --   * Who may match sees every line. Whoever holds an account sees the lines of their own
 --     days alone: day, words and amount, never a balance, never another account.
@@ -71,7 +71,7 @@ CREATE UNIQUE INDEX bank_line_papers_added ON platform.bank_line_papers (tenant_
 CREATE UNIQUE INDEX bank_line_papers_removed ON platform.bank_line_papers (tenant_id, environment_id, removed_by, removed_key)
   WHERE removed_key IS NOT NULL;
 CREATE INDEX bank_line_papers_of_record ON platform.bank_line_papers (tenant_id, environment_id, entity_id, record_id) WHERE removed_at IS NULL;
--- What the books have of a record is asked for every paper of a match, and by the undo of a booking (0435). The keys
+-- What the books have of a record is asked for every paper of a match, and by the undo of a booking (0439). The keys
 -- there are hold only some kinds of entries, so a question about all of them read the journal.
 CREATE INDEX ledger_entries_of_record ON platform.ledger_entries (tenant_id, environment_id, company_id, source_type_id, record_id)
   WHERE record_id IS NOT NULL;

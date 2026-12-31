@@ -1,0 +1,352 @@
+{
+  "books_start_set": {
+    "kind": "setBooksStart",
+    "label": "Set books start",
+    "inputs": {
+      "books_start_date": "date",
+      "books_start_prior": "expectedPrior"
+    },
+    "labels": {
+      "Books start (YYYY-MM-DD)": "Books start"
+    }
+  },
+  "account_put": {
+    "kind": "putAccount",
+    "label": "Put account",
+    "inputs": {
+      "account_put_code": "code",
+      "account_put_kind": "kind",
+      "account_put_label": "label",
+      "account_put_active": "active",
+      "account_put_prior_label": "expectedLabel",
+      "account_put_prior_active": "expectedActive"
+    },
+    "labels": {
+      "Account code": "Account number",
+      "Kind (a core role name, such as cash)": "What it is for (kind)",
+      "Active": "In use (active)",
+      "Active (yes or no)": "In use (active)",
+      "Current name (empty for a new code)": "Its name now (empty for a new number)",
+      "Currently active (empty for a new code)": "In use now (empty for a new number)",
+      "Currently active (yes or no; empty for a new code)": "In use now (empty for a new number)"
+    }
+  },
+  "chart_setup": {
+    "kind": "setUpChart",
+    "label": "Set up chart",
+    "inputs": {
+      "chart_setup_starter": "starter",
+      "chart_setup_version": "version",
+      "chart_setup_jurisdiction": "jurisdiction"
+    },
+    "labels": {
+      "Starter (canada)": "Ready accounts of",
+      "Starter version (3 includes inventory, customer credits and Price difference)": "Their version",
+      "Country or province (CA, or CA-BC, CA-SK, CA-MB)": "Country or province"
+    }
+  },
+  "stock_setup": {
+    "kind": "setUpStockBooks",
+    "label": "Set up stock accounting",
+    "inputs": {
+      "stock_setup_operation": "operationId",
+      "stock_setup_inventory": "inventoryAccount",
+      "stock_setup_clearing": "clearingAccount",
+      "stock_setup_cost": "costOfSalesAccount",
+      "stock_setup_permanent": "permanent"
+    },
+    "labels": {
+      "Inventory account code": "Goods you have (inventory)",
+      "Goods received not billed account code": "Goods that came, no bill yet (received not billed)",
+      "Cost of sales account code (only for an action that sells or issues stock)": "What sold goods cost (cost of sales; only for an action that sells or issues stock)",
+      "These accounts cannot be changed later. Type yes to confirm": "These accounts cannot be changed later. Go on?"
+    }
+  },
+  "books_close": {
+    "kind": "closeBooks",
+    "label": "Close books through",
+    "inputs": {
+      "books_close_date": "date",
+      "books_close_prior": "expectedPrior",
+      "books_close_acknowledged": "acknowledged"
+    },
+    "labels": {
+      "Close books through": "Close up to and with",
+      "Close books through (YYYY-MM-DD)": "Close up to and with",
+      "Acknowledged missing documents (the digest from the close review; empty if none)": "Go on without the papers that are not in the books yet (missing documents)"
+    }
+  },
+  "books_close_year": {
+    "kind": "closeYear",
+    "label": "Close year",
+    "inputs": {
+      "books_close_year_date": "date",
+      "books_close_year_prior": "expectedPrior",
+      "books_close_year_acknowledged": "acknowledged"
+    },
+    "labels": {
+      "Fiscal year end": "Last day of the year (fiscal year end)",
+      "Fiscal year end (YYYY-MM-DD)": "Last day of the year (fiscal year end)",
+      "Acknowledged missing documents (the digest from the close review; empty if none)": "Go on without the papers that are not in the books yet (missing documents)"
+    }
+  },
+  "books_reopen": {
+    "kind": "reopenBooks",
+    "label": "Reopen books to",
+    "inputs": {
+      "books_reopen_date": "date",
+      "books_reopen_prior": "expectedPrior",
+      "books_reopen_reason": "reason"
+    },
+    "labels": {
+      "Reopen books to": "Stay closed up to and with",
+      "Reopen books to (YYYY-MM-DD)": "Stay closed up to and with"
+    }
+  },
+  "intercompany_designate": {
+    "kind": "chooseBetweenAccounts",
+    "label": "Set intercompany accounts",
+    "inputs": {
+      "intercompany_designate_counterparty_code": "counterpartyCode",
+      "intercompany_designate_due_from_code": "dueFromCode",
+      "intercompany_designate_due_to_code": "dueToCode"
+    },
+    "labels": {
+      "Partner company code": "The other company",
+      "Owed to us by the partner: account code": "What it owes us",
+      "We owe the partner: account code": "What we owe it"
+    }
+  },
+  "intercompany_post": {
+    "kind": "postBetweenCompanies",
+    "label": "Post intercompany step",
+    "inputs": {
+      "intercompany_post_counterparty_code": "counterpartyCode",
+      "intercompany_post_currency": "currency",
+      "intercompany_post_amount": "amount",
+      "intercompany_post_date": "date",
+      "intercompany_post_from_account_code": "fromAccountCode",
+      "intercompany_post_to_account_code": "toAccountCode"
+    },
+    "labels": {
+      "Partner company code": "The other company",
+      "Currency (for example CAD)": "Currency",
+      "Amount (for example 123.45)": "Amount",
+      "Date": "Day",
+      "Date (YYYY-MM-DD)": "Day",
+      "This company: account to credit (code)": "This company: where it comes from (credit)",
+      "Partner company: account to debit (code)": "The other company: where it goes (debit)"
+    }
+  },
+  "intercompany_reverse": {
+    "kind": "reverseBetweenCompanies",
+    "label": "Reverse intercompany step",
+    "inputs": {
+      "intercompany_reverse_transaction_id": "transactionId",
+      "intercompany_reverse_date": "date"
+    },
+    "labels": {
+      "Step ID": "Which amount",
+      "Reverse on": "On which day",
+      "Reverse on (YYYY-MM-DD)": "On which day"
+    }
+  },
+  "recognition_run": {
+    "kind": "recognizeOverTime",
+    "label": "Recognize revenue",
+    "inputs": {},
+    "labels": {}
+  },
+  "recognition_reverse": {
+    "kind": "reverseRecognized",
+    "label": "Reverse last recognition",
+    "inputs": {},
+    "labels": {}
+  },
+  "bank_deposit": {
+    "kind": "depositReceipts",
+    "label": "Deposit receipts",
+    "inputs": {
+      "bank_deposit_date": "date",
+      "bank_deposit_bank": "bankAccountId",
+      "bank_deposit_receipts": "receipts",
+      "bank_deposit_total": "expectedTotal"
+    },
+    "labels": {
+      "Deposit date": "Day it went to the bank",
+      "Deposit date (YYYY-MM-DD)": "Day it went to the bank",
+      "Bank account code": "Bank account",
+      "Payments to deposit": "Money that came in (receipts)",
+      "Deposit total you expect": "Total of the deposit"
+    }
+  },
+  "bank_deposit_void": {
+    "kind": "voidDeposit",
+    "label": "Void deposit",
+    "inputs": {
+      "bank_deposit_void_deposit": "depositId",
+      "bank_deposit_void_date": "date",
+      "bank_deposit_void_reason": "reason"
+    },
+    "labels": {
+      "Deposit journal entry number": "Which deposit",
+      "Void date (on or after the deposit)": "On which day (on or after the deposit)",
+      "Void date (YYYY-MM-DD, on or after the deposit)": "On which day (on or after the deposit)"
+    }
+  },
+  "bank_statement": {
+    "kind": "startReconciliation",
+    "label": "Start bank reconciliation",
+    "inputs": {
+      "bank_statement_bank": "bankAccountId",
+      "bank_statement_currency": "currency",
+      "bank_statement_start": "periodStart",
+      "bank_statement_end": "periodEnd",
+      "bank_statement_opening": "openingBalance",
+      "bank_statement_closing": "closingBalance",
+      "bank_statement_csv": "statementCsv"
+    },
+    "labels": {
+      "Bank account code": "Bank account",
+      "Currency (e.g. CAD)": "Currency",
+      "Statement from": "First day of the statement",
+      "Statement from (YYYY-MM-DD)": "First day of the statement",
+      "Statement to": "Last day of the statement",
+      "Statement to (YYYY-MM-DD)": "Last day of the statement",
+      "Opening balance": "Money at the start (opening balance)",
+      "Closing balance": "Money at the end (closing balance)"
+    }
+  },
+  "bank_match": {
+    "kind": "matchBankLines",
+    "label": "Match statement lines",
+    "inputs": {
+      "bank_match_bank": "bankAccountId",
+      "bank_match_currency": "currency",
+      "bank_match_pairs": "pairs",
+      "bank_match_unmatch": "unmatch"
+    },
+    "labels": {
+      "Bank account code": "Bank account",
+      "Matches: statement line = journal entry number (entry:line when not line 1), comma-separated": "Bank lines and what they are in the books (matches)",
+      "Undo matches: statement line numbers": "Take these matches back"
+    }
+  },
+  "bank_line_post": {
+    "kind": "postBankLine",
+    "label": "Post bank fee or interest",
+    "inputs": {
+      "bank_line_post_bank": "bankAccountId",
+      "bank_line_post_currency": "currency",
+      "bank_line_post_line": "statementLine",
+      "bank_line_post_account": "accountId"
+    },
+    "labels": {
+      "Bank account code": "Bank account",
+      "Statement line number": "Which line of the statement",
+      "Fee or interest account code": "What it is (account)"
+    }
+  },
+  "bank_complete": {
+    "kind": "completeReconciliation",
+    "label": "Complete bank reconciliation",
+    "inputs": {
+      "bank_complete_bank": "bankAccountId",
+      "bank_complete_currency": "currency",
+      "bank_complete_outstanding": "outstanding"
+    },
+    "labels": {
+      "Bank account code": "Bank account",
+      "Older outstanding items: journal entry numbers (entry:line when not line 1), comma-separated": "Older money still on its way (outstanding items)"
+    }
+  },
+  "bank_reopen": {
+    "kind": "reopenReconciliation",
+    "label": "Reopen bank reconciliation",
+    "inputs": {
+      "bank_reopen_bank": "bankAccountId",
+      "bank_reopen_currency": "currency",
+      "bank_reopen_reason": "reason"
+    },
+    "labels": {
+      "Bank account code": "Bank account"
+    }
+  },
+  "bank_discard": {
+    "kind": "discardReconciliation",
+    "label": "Discard bank reconciliation",
+    "inputs": {
+      "bank_discard_bank": "bankAccountId",
+      "bank_discard_currency": "currency",
+      "bank_discard_reason": "reason"
+    },
+    "labels": {
+      "Bank account code": "Bank account"
+    }
+  },
+  "fixed_asset_accounts": {
+    "kind": "chooseAssetAccounts",
+    "label": "Set fixed asset accounts",
+    "inputs": {
+      "fixed_asset_accounts_accumulated_account_code": "accumulatedAccountCode",
+      "fixed_asset_accounts_expense_account_code": "expenseAccountCode",
+      "fixed_asset_accounts_disposal_account_code": "disposalAccountCode"
+    },
+    "labels": {
+      "Accumulated depreciation: account code": "What is worn of them so far (accumulated depreciation)",
+      "Depreciation expense: account code": "The wear of each month (depreciation expense)",
+      "Gain or loss on disposal: account code": "More or less than it was worth, when it goes (gain or loss)"
+    }
+  },
+  "fixed_asset_register": {
+    "kind": "putAssetInService",
+    "label": "Put asset in service",
+    "inputs": {
+      "fixed_asset_register_description": "description",
+      "fixed_asset_register_entry_number": "entryNumber",
+      "fixed_asset_register_line_number": "lineNumber",
+      "fixed_asset_register_in_service": "inService",
+      "fixed_asset_register_life_months": "lifeMonths",
+      "fixed_asset_register_residual": "residual",
+      "fixed_asset_register_withdraw_asset_number": "withdrawAssetNumber"
+    },
+    "labels": {
+      "Description": "What it is",
+      "Purchase: journal entry number": "Where it was bought (journal entry)",
+      "Purchase: line number of the asset cost": "Its line there",
+      "In service from": "In use from",
+      "In service from (YYYY-MM-DD)": "In use from",
+      "Residual value (for example 100.00)": "What it is worth at the end (residual value)",
+      "To take back an asset put in service by mistake instead: asset number (leave the rest empty)": "Or take one back that was put in use by mistake (leave the rest empty)"
+    }
+  },
+  "fixed_asset_run": {
+    "kind": "depreciateAssets",
+    "label": "Depreciate fixed assets",
+    "inputs": {
+      "fixed_asset_run_month": "month",
+      "fixed_asset_run_reverse_asset_number": "reverseAssetNumber"
+    },
+    "labels": {
+      "Month (YYYY-MM)": "Month",
+      "To undo that month for one asset instead: asset number": "Or undo that month for one thing alone"
+    }
+  },
+  "fixed_asset_dispose": {
+    "kind": "disposeOfAsset",
+    "label": "Dispose of asset",
+    "inputs": {
+      "fixed_asset_dispose_asset_number": "assetNumber",
+      "fixed_asset_dispose_date": "date",
+      "fixed_asset_dispose_proceeds": "proceeds",
+      "fixed_asset_dispose_proceeds_account_code": "proceedsAccountCode"
+    },
+    "labels": {
+      "Asset number": "Which one",
+      "Disposed on": "On which day",
+      "Disposed on (YYYY-MM-DD)": "On which day",
+      "Sale proceeds (for example 700.00; empty if none)": "Money you got for it (empty if none)",
+      "Proceeds received into: account code": "Where that money went"
+    }
+  }
+}

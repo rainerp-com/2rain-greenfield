@@ -452,7 +452,8 @@ export async function twoLoaders(shop: Shop) {
         'Put asset in service',
         {
           Description: `Loader L-${String(at + 1)}`,
-          'Purchase: journal entry number': entry,
+          // One pick is the entry and its line.
+          'Purchase: journal entry number': `entry ${entry}, line ${line}`,
           'Purchase: line number of the asset cost': line,
           'In service from (YYYY-MM-DD)': day(1),
           'Useful life in months': '48',
@@ -804,18 +805,18 @@ export async function trialJob(shop: Shop) {
 /** 8, its end: the 120.00 of a month can be booked from its last day on. Most
  * days that has not come, and the page says so; nothing is booked here. */
 export async function monthNotOver(shop: Shop, priya: OwnerClicks) {
-  const REVIEW = 'Review Book the months that are due';
   const before = await balances(shop);
   const last = new Date(`${day(1)}T00:00Z`);
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
   await priya.home();
   await companyPage(priya);
+  await priya.press('Book the months that are due');
   if (last.toISOString().slice(0, 10) <= day(4)) {
-    await priya.press(REVIEW);
-    assert.match((await priya.preview()).summary, /\(1 of 12\): 120\.00\./u);
+    await priya.press('Review');
+    assert.match(await priya.text(), /\(1 of 12\): 120\.00\./u);
   } else
     assert.match(
-      await priya.pressRefused(REVIEW),
+      await priya.pressRefused('Review'),
       /No month is due to be booked now\. A month can be booked from its last day\./u,
     );
   await priya.home();

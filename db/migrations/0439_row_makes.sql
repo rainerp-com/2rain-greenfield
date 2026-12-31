@@ -12,7 +12,7 @@
 --   * A line of the bank that something was made of is bound as a matched one is, and its match is not undone alone.
 -- No role, permission or table grant. Eight functions are new to a login (at the end). Seven are stated again, with the
 -- same callers: bank_line_bound, bank_match_undo, bank_lines_matched_stay of 0427, bank_lines_plan of 0433,
--- bank_completion_review of 0426, bank_match_parts (one line of what stands last) and staff_member_closed_part of 0434.
+-- bank_completion_review of 0426, bank_match_parts (one line of what stands last) and staff_member_closed_part of 0438.
 -- row_rule_alone and bank_line_by_rule are called by no login.
 --
 -- Lock order: the key of the rule and the key of the row (both by whoever presses), then as 0427 has it.
@@ -593,7 +593,7 @@ DO $$ DECLARE said text; was text := $a$rule := north_star_internal.bank_match_r
   EXECUTE replace(said, was, $b$rule := coalesce(north_star_internal.bank_match_rule(released, company, l.account_id)->'itself',
       north_star_internal.bank_line_by_rule(released, company, l.account_id, l.line_id));$b$); END $$;
 
--- 0434's text: that a rule goes by itself stays closed to a member of staff who signs in, until the owner opens it.
+-- 0438's text: that a rule goes by itself stays closed to a member of staff who signs in, until the owner opens it.
 -- STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$

@@ -1,3 +1,4 @@
+import { saysItWaits, settlePress } from './ready-before.js';
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { supplierCreditRefusal } from './supplier-credit-words.js';
@@ -1659,7 +1660,8 @@ export class PostgresInventoryPostingService {
             'unit exchange and rollback both failed',
           );
         }
-      if (error instanceof ExchangeMoveRefused) throw error;
+      if (error instanceof ExchangeMoveRefused || saysItWaits(error))
+        throw error;
       throw error instanceof CustodyBookingRefused ||
         error instanceof CustodyImageChanged
         ? error
@@ -3841,6 +3843,23 @@ export class PostgresInventoryPostingService {
         });
       if (isDocumentPosting(posting)) await posting.request.within?.(client);
       if (isUnitTransfer(posting)) await posting.unit.within?.(client);
+      // CLOSE-LIST-1: the lists this press, and a booking made with it, wait for.
+      await settlePress(this.pool, context, client, {
+        operationId:
+          action === this.registration.capabilityId ? undefined : action,
+        recordId: isDocumentPosting(posting)
+          ? posting.request.recordId
+          : isUnitTransfer(posting)
+            ? posting.unit.subject.unitId
+            : undefined,
+        invocationId: trust.invocationId,
+      });
+      if (isUnitTransfer(posting) && booking && !joined?.booking)
+        await settlePress(this.pool, context, client, {
+          operationId: posting.unit.booking.operationId,
+          recordId: String(posting.unit.booking.command.recordId),
+          invocationId: booking.invocationId,
+        });
       await commit();
       return booking ? { ...result, booking } : result;
     } catch (error) {
@@ -3859,7 +3878,8 @@ export class PostgresInventoryPostingService {
         }
       }
       // GOING-OUT-1: and so is what else had to be so in this transaction.
-      if (error instanceof ExchangeMoveRefused) throw error;
+      if (error instanceof ExchangeMoveRefused || saysItWaits(error))
+        throw error;
       // The archive's own refusal is said as it is.
       if (isMerge(posting) && error instanceof ModuleRuntimeInterpreterError)
         throw error;

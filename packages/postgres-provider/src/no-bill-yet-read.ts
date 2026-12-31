@@ -997,7 +997,7 @@ function stayed(kept: Kept, merged: Merged): Kept {
 }
 /** Since when the books are read, and what was taken and said since then. Each
  * draft says which month was the oldest that was still owed when it was made
- * (0438): the books are read back to that one, and never to the first draft
+ * (0442): the books are read back to that one, and never to the first draft
  * there ever was. What was settled counts as long as its month is read. */
 function readSince(
   kept: Kept,

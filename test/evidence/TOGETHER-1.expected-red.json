@@ -245,7 +245,7 @@
     {
       "name": "t2-every-company-asked",
       "claim": "The goods are read only by who may read the statements of every company asked for.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "platform.ledger_together_companies(companies, released, pinned_fence, epoch) IS DISTINCT FROM companies",
       "replacement": "companies IS NULL",
       "test": {
@@ -262,7 +262,7 @@
     {
       "name": "t2-cost-right-asked",
       "claim": "What goods cost is read only where the person may read it.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "WHERE x = ANY(costed) AND north_star_internal.stock_cost_right(x, released);",
       "replacement": "WHERE x = ANY(costed);",
       "test": {
@@ -279,7 +279,7 @@
     {
       "name": "t2-both-papers-asked",
       "claim": "Papers are read only by who may read the invoices of the one and the bills of the other, whoever names the pair.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "WHERE h.shape IS NOT NULL AND coalesce(north_star_internal.intercompany_may(released, s.company, h.shape, false), false)\n",
       "replacement": "WHERE h.shape IS NOT NULL\n",
       "test": {
@@ -408,7 +408,7 @@
     {
       "name": "t2-credits-asked-in-the-database",
       "claim": "Without the right to credits the database gives no paper of the pair.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "AND NOT coalesce(north_star_internal.ledger_may(s.company, p.permission, n.need), false)",
       "replacement": "AND NOT coalesce(true OR north_star_internal.ledger_may(s.company, p.permission, n.need), false)",
       "test": {
@@ -656,7 +656,7 @@
     {
       "name": "t2-credit-used-on-no-bill-read",
       "claim": "The database gives a credit that is used on no paper, for the company it stands for.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "AND coalesce(h.%I > coalesce(u.amount, 0), true)'",
       "replacement": "AND coalesce(h.%I > coalesce(u.amount, 0), true) AND false'",
       "test": {
@@ -678,7 +678,7 @@
     {
       "name": "t2-credit-used-elsewhere-said",
       "claim": "Of a credit only what is used on the papers the two companies share counts as used, not what was paid back or used on another bill.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "v->>'canonicalFieldId' = d->>'totalFieldId')",
       "replacement": "v->>'canonicalFieldId' = d->>'balanceFieldId')",
       "test": {
@@ -774,7 +774,7 @@
     {
       "name": "t2-kind-taken-off-read",
       "claim": "The database reads the papers of a link whether its kind is declared now or not.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "AND b.buying_company_id = ANY(companies)),\n  there AS",
       "replacement": "AND b.buying_company_id = ANY(companies)\n        AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d WHERE (d->>'invoiceEntityId', d->>'billEntityId') = (b.invoice_entity_id, b.bill_entity_id))),\n  there AS",
       "test": {
@@ -838,7 +838,7 @@
     {
       "name": "t2-kind-off-third-company-read",
       "claim": "The database looks for invoices of a kind that is linked between any two of the companies.",
-      "file": "db/migrations/0439_companies_together_goods.sql",
+      "file": "db/migrations/0443_companies_together_goods.sql",
       "original": "OR ((a.invoice, a.bill) IN (SELECT l.invoice, l.bill FROM linked l)\n            OR EXISTS",
       "replacement": "OR (EXISTS",
       "test": {

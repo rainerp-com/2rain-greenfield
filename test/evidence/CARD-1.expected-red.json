@@ -5,7 +5,7 @@
     {
       "name": "card-own-lines",
       "claim": "Crossed permission: a holder is told the lines of their own account and days alone; without the check the list tells every line of the company.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND EXISTS (SELECT FROM seen s WHERE s.every OR (",
       "replacement": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND EXISTS (SELECT FROM seen s WHERE true OR s.every OR (",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "card-line-is-theirs",
       "claim": "Crossed permission: a holder puts a record on a line of their own account and days alone; without the check they do it on any line, and learn that it is there.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "AND l.live\n      AND EXISTS (SELECT FROM north_star_internal.bank_lines_seen($1, $2, $3) s\n        WHERE s.every OR (",
       "replacement": "AND l.live\n      AND EXISTS (SELECT FROM north_star_internal.bank_lines_seen($1, $2, $3) s\n        WHERE true OR s.every OR (",
       "test": {
@@ -54,7 +54,7 @@
     {
       "name": "card-line-company",
       "claim": "Crossed company: a record of one company goes on no line of another; without the company in the read it does.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "north_star_internal.trusted_environment_id(), $1, $4) AND l.live",
       "replacement": "north_star_internal.trusted_environment_id(), l.company_id, $4) AND l.live",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "card-right-to-the-record",
       "claim": "Wider grant: only who may change a record puts it on a line; without the check anybody who sees the line does.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "  IF kind IS NULL OR NOT north_star_internal.file_import_reader(op->>'permissionId', kind, company)\n",
       "replacement": "  IF kind IS NULL\n",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "card-link-is-kept",
       "claim": "Wider grant: who sees the lines of an account is the person that was named when it was said; read from the link each time, whoever edits the record gives the lines to anybody.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "CASE WHEN n.names = h.person_id THEN h.person_id END",
       "replacement": "n.names",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "card-tie-counts-once",
       "claim": "Wrong amount: a paper that is in the books goes on no line that something else booked; without the check one purchase is a cost twice.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "  IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  INSERT INTO",
       "replacement": "  IF false AND twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  INSERT INTO",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "card-match-counts-once",
       "claim": "Wrong amount: the other way round, a line whose paper is in the books is matched with no other cost; without the trigger one purchase is a cost twice.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "  IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  RETURN NULL",
       "replacement": "  IF false AND twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  RETURN NULL",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "card-both-balances",
       "claim": "Wrong amount: a statement of an account that owes says its balances, or that it prints none; without the check a file with a line missing comes in unseen.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "OR (north_star_internal.bank_owes(company, account) AND args->'noBalances'",
       "replacement": "OR (false AND north_star_internal.bank_owes(company, account) AND args->'noBalances'",
       "test": {
@@ -161,7 +161,7 @@
     {
       "name": "card-turned-back-still-counts",
       "claim": "Wrong amount: a paper that was turned back to be put right is posted again, so it still counts beside a line that something else booked; forgotten, the purchase becomes a cost twice.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "OR last IS DISTINCT FROM 'postingRule.reverse'",
       "replacement": "OR true",
       "test": {
@@ -178,7 +178,7 @@
     {
       "name": "card-own-entry-is-right",
       "claim": "A right booking is refused: a line matched with the entry of its own paper counts nothing twice, whatever small cost stands beside it.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "AND NOT EXISTS (SELECT FROM of_line y WHERE $3->'entries' ? y.entry_id::text) AND",
       "replacement": "AND",
       "test": {
@@ -205,7 +205,7 @@
     {
       "name": "card-no-number-for-a-holder",
       "claim": "Wider grant: who only holds an account is told no number of the books; without the check they read which of their purchases are booked, and as what.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "CASE WHEN every THEN part->>'booked' END",
       "replacement": "part->>'booked'",
       "test": {
@@ -222,7 +222,7 @@
     {
       "name": "card-post-counts-once",
       "claim": "Wrong amount: a paper on a line that something else booked is not posted beside it, whatever its type did when it was put there.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "          AND north_star_internal.bank_counts_twice(x.company_id, p.line_id, part) IS NOT NULL) THEN",
       "replacement": "          AND false) THEN",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "card-tick-names-nobody",
       "claim": "Wider grant: who only has the tick for preparing the month does not say whose an account is, and so gives nobody a line.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank') THEN",
       "replacement": "  IF NOT north_star_internal.bank_lines_may(company, released, (SELECT p.fence FROM platform.active_release_pointers p WHERE p.release_id = released)) THEN",
       "test": {
@@ -256,7 +256,7 @@
     {
       "name": "card-works-here",
       "claim": "Crossed permission: who no longer works in the company is told none of its lines, whatever a record still names.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)) THEN RETURN; END IF;",
       "replacement": "AND m.revoked_at IS NULL AND r.revoked_at IS NULL) THEN RETURN; END IF;",
       "test": {
@@ -273,7 +273,7 @@
     {
       "name": "card-asked-counts-once",
       "claim": "Wrong amount: a line whose paper was asked for, and goes into the books itself, is booked by nothing else; without the makes among its papers one purchase is a cost twice.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "north_star_internal.bank_papers(released, c.company_id, c.lines, NULL) p),",
       "replacement": "north_star_internal.bank_papers(released, c.company_id, c.lines, NULL) p WHERE p.way = 'tied'),",
       "test": {
@@ -300,7 +300,7 @@
     {
       "name": "card-asked-posts-once",
       "claim": "Repeated posting: an asked record on a line that something else booked is not posted beside it; without the question an asked slip becomes a cost twice.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "x.record_id) AND m.live AND NOT m.books));",
       "replacement": "x.record_id) AND m.live AND NOT m.books AND false));",
       "test": {
@@ -317,7 +317,7 @@
     {
       "name": "card-asked-one-undo",
       "claim": "Two truths: what was asked for is taken off its line only by the undo of what was made; without the word the form says it is off, and the line keeps it.",
-      "file": "db/migrations/0436_account_holders.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "IF found_way = 'asked' THEN RAISE",
       "replacement": "IF false AND found_way = 'asked' THEN RAISE",
       "test": {

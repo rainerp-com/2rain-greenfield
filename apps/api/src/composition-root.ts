@@ -470,6 +470,7 @@ export async function startComposedApplication(
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
         recordCodes: runtime.recordCodes as never,
+        readyBefore: runtime.readyBefore as never,
         listFiles: runtime.listFiles,
         fileImport: runtime.fileImport,
         pressTold: runtime.pressTold,

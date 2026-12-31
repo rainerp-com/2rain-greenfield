@@ -1,5 +1,5 @@
 -- TOGETHER-1: a billing button whose customer is a link of each line stays closed in the real sign-in until a
--- ruling names it: STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same. The last text (0435) and one line more;
+-- ruling names it: STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same. The last text (0439) and one line more;
 -- no table, role, permission or grant.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -195,7 +195,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
 
--- BATCH-296: and inside a set, which asks this one and not the list above: the last text (0434) with that part;
+-- BATCH-296: and inside a set, which asks this one and not the list above: the last text (0438) with that part;
 -- anything else stops here. `onNoForm` in staff-review-kinds.ts holds the same.
 DO $$ DECLARE said text; was constant text:='        || exists(@.addresses) || exists(@.taxCode))'')'; BEGIN
   said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_part_waits(uuid,uuid,jsonb)'::regprocedure);

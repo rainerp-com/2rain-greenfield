@@ -1,7 +1,7 @@
 /**
  * TOGETHER-1, slice 2: what one company of an owner earned from another is no
  * income of the two together. The facts come from
- * `platform.ledger_together_goods` (migration 0439); this module only works
+ * `platform.ledger_together_goods` (migration 0443); this module only works
  * out, in whole cents, what leaves which account.
  *
  * One rule. An invoice and the bill made from it go out together: the income of

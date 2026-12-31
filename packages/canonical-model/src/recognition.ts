@@ -1,3 +1,5 @@
+import { buttonNamed, whereButton } from './button-words.js';
+
 /**
  * DEFERRED-REVENUE-1: recognize an invoice line over time.
  *
@@ -239,7 +241,7 @@ export function costSpreadSentence(message: string): string | null {
     const entries = booked.split(', ');
     const shown = entries.slice(0, 12);
     const more = entries.length - shown.length;
-    return `This bill cannot be voided while months of its cost are in the books: ${shown.join(', ')}${more > 0 ? ` and ${String(more)} more, the last ${entries.at(-1)!}` : ''}. Undo them first on the company page with "Reverse last recognition", the latest first, then void the bill. Nothing was changed.`;
+    return `This bill cannot be voided while months of its cost are in the books: ${shown.join(', ')}${more > 0 ? ` and ${String(more)} more, the last ${entries.at(-1)!}` : ''}. Undo them first with ${buttonNamed('reverseRecognized')}, the latest first, then void the bill. Nothing was changed. ${whereButton('reverseRecognized')}`;
   }
   // Income names the line by its ID behind the refusal; no page shows it.
   if (/^recognition\.lineNegative(?::|$)/u.test(message))

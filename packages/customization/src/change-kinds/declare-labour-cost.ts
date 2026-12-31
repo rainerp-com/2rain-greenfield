@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   MOST_RATE_ASKS,
+  rateAskKey,
   rateAsksOf,
 } from '../../../canonical-model/src/rate-asks.js';
 import {
@@ -23,8 +24,8 @@ export interface LabourCostOffer {
     readonly entityId: string;
     readonly label: string;
   }[];
-  /** MADE-COST-1: what a rate may be for, beside a person: the choices of the
-   * type and its links. */
+  /** MADE-COST-1: what a rate may be for, beside a person: the fields and links
+   * of the type, and (`link/field`) those of a record it links to. */
   readonly work: readonly { readonly id: string; readonly label: string }[];
   /** Which of them are chosen now; absent while only a person has a rate. */
   readonly by?: readonly string[];
@@ -41,8 +42,9 @@ export const LabourCostPatch = z.strictObject({
   worker: draftId,
   /** MADE-COST-1: a rate may also be for work, with or without a person. */
   forWork: z.literal('yes').optional(),
-  /** What it may then say of the hour, from the listed `work`. */
-  by: z.array(draftId).max(MOST_RATE_ASKS).optional(),
+  /** What it may then say of the hour, from the listed `work`: an ID, or two
+   * joined by a slash for a field one link away. */
+  by: z.array(z.string().min(1).max(361)).max(MOST_RATE_ASKS).optional(),
 });
 
 export function labourCostOffers(
@@ -60,9 +62,9 @@ export function labourCostOffers(
         declared: hasLabourCost(definition, String(entity.entityId)),
         people,
         work: labourCostWork(definition, String(entity.entityId)).map(
-          ({ fieldId, label }) => ({ id: fieldId, label }),
+          ({ id, label }) => ({ id, label }),
         ),
-        ...(by && { by: by.map(({ fieldId }) => fieldId) }),
+        ...(by && { by: by.map(rateAskKey) }),
       };
     })
     .sort((left, right) => left.label.localeCompare(right.label));
@@ -85,7 +87,7 @@ export const labourCostKind = defineChangeKind({
   drafter: {
     input: LabourCostPatch,
     guidance:
-      'Use declareLabourCost when an owner wants clocked time on a record type valued at pay rates (labour cost on a job, an order or a project). It adds "Add a pay rate" to the record page (person, from date, rate per hour, currency) and two permissions given by name only: "See <Type> pay rates" and "Add <Type> pay rates". No role with all permissions receives them; the owner holds them and a role holds them only when it names them. Rates are dated lines: a new rate never changes time before its date. The record\'s Profit and loss then shows Labour (not posted) and Margin after labour only to people who may see the rate of every time entry on it; the posted margin is unchanged. A holder of the see permission also gets a Pay rates list on the record page (person, from date, rate, who added it, which is in force). `worker` is always the record type sign-ins are linked to, as listed. It posts nothing to the ledger and runs no payroll. forWork "yes" when a rate is for work and not only for a person ("welding costs 40, helping 25", "an hour here costs 55 whoever does it"): the person may then be left out, and `by` lists up to 3 of the listed `work` a rate can name, a choice of the type or a record it links to. For each hour the rate that names most of it counts, then the one that names the person, then the latest. A type that has pay rates already is listed too: the change then states what its rates may name from now on; rates written before stay.',
+      'Use declareLabourCost when an owner wants clocked time on a record type valued at pay rates (labour cost on a job, an order or a project). It adds "Add a pay rate" to the record page (person, from date, rate per hour, currency) and two permissions given by name only: "See <Type> pay rates" and "Add <Type> pay rates". No role with all permissions receives them; the owner holds them and a role holds them only when it names them. Rates are dated lines: a new rate never changes time before its date. The record\'s Profit and loss then shows Labour (not posted) and Margin after labour only to people who may see the rate of every time entry on it; the posted margin is unchanged. A holder of the see permission also gets a Pay rates list on the record page (person, from date, rate, who added it, which is in force). `worker` is always the record type sign-ins are linked to, as listed. It posts nothing to the ledger and runs no payroll. forWork "yes" when a rate is for work and not only for a person ("welding costs 40, helping 25", "an hour here costs 55 whoever does it"): the person may then be left out, and `by` lists up to 3 of the listed `work` a rate can name, a field of the type, a record it links to, or a field of that record (copy the listed ID whole, also one with a slash). For each hour the rate that names most of it counts, then the one that names the person, then the latest; a rate as close as one that is there is refused when it is added. A type that has pay rates already is listed too: the change then states what its rates may name from now on; rates written before stay.',
     examples: [
       {
         kind: 'declareLabourCost',

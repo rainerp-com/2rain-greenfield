@@ -124,6 +124,8 @@ import {
   moveEngine,
 } from './open-item-step-engines.js';
 import { createRecordCodesGateway } from './record-codes.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
+import { createReadyBeforeGateway, readListsWith } from './ready-before.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
 import { openLabelsEngine } from './open-labels.js';
@@ -180,8 +182,10 @@ import {
 import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
+import { wearEngine } from './wear-step.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
+import { companyActEngines } from './company-act-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
 import { paperEngines } from './paper-steps.js';
@@ -1152,6 +1156,16 @@ export function composeServingGateways(
   });
   const outsideDoors = createOutsideDoorsGateway(runtimePool);
   queryGateway.listSourcesWith(sourceLists);
+  const readyBefore: ReadyBeforeGateway = createReadyBeforeGateway(runtimePool);
+  // CLOSE-LIST-1: a press asks the same lists, on its own connection.
+  readListsWith(runtimePool, {
+    queryGateway,
+    mayDo,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    // Not `storage`: that is there only where files are set up, and a press asks
+    // everywhere.
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+  });
   // RECORD-PARTS-1: what engines work out about one record, for its page.
   const figuresRead = figuresOfRecord({
     pool: runtimePool,
@@ -1524,6 +1538,13 @@ export function composeServingGateways(
     // EXPLAIN-1: a row of the odd entries that is right.
     sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...companyActEngines({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      rowsOfRecord: sourceLists.rowsOfRecord,
+      readyBefore,
+    }),
     ...matching.engines,
     ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
     ...outsideRowsEngines({ pool: runtimePool }),
@@ -1536,6 +1557,7 @@ export function composeServingGateways(
       papers: paper !== null,
     }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
+    wearEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({
@@ -1543,6 +1565,7 @@ export function composeServingGateways(
     operationGateway,
     queryGateway,
     engines,
+    rowsOfRecord: sourceLists.rowsOfRecord,
     files: heldFiles,
     paper,
   });
@@ -1562,6 +1585,7 @@ export function composeServingGateways(
     ownResult,
     recordChanges,
     recordCodes,
+    readyBefore,
     fileImports,
     recordWithLines: withLines,
     listFiles: createListFiles(runtimePool, operationGateway, {

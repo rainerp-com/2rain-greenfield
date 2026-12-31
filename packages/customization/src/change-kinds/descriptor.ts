@@ -1,4 +1,3 @@
-import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { z } from 'zod';
 import type { SingleCustomizationPatch } from '../patch.js';
 import type {
@@ -10,6 +9,7 @@ import type { declareCorrectedTimeCredit } from '../apply/document-generation.js
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
 import type { FormerCosts } from '../../../canonical-model/src/outside-costs.js';
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
@@ -132,9 +132,9 @@ export type ChangeKindTargets = {
     readonly key: P;
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
-      past?: DesignPast,
+      past: DesignPast | undefined,
       /** What the engines declare for this design, worked out once for all. */
-      catalogue?: () => EngineCatalogue,
+      catalogue: EngineCatalogue,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -172,6 +172,9 @@ export interface ChangeKindDescriptor<
     patch: PatchOf<K>,
     design: Json,
   ) => BroughtActs | readonly BroughtActs[] | null;
+  /** BOOKS-PARTS-1: what it does to the design before it, written into the
+   * change while it is drafted and only copied ever after. */
+  readonly writes?: (patch: PatchOf<K>, before: Json) => PatchOf<K>;
   readonly refusal: {
     readonly code: C;
     /** May the AI drafter repair a draft refused under this code? */
@@ -361,8 +364,7 @@ export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
   past: DesignPast | undefined,
-  /** What the engines offer in it, worked out once for all kinds. */
-  catalogue: () => EngineCatalogue,
+  catalogue: EngineCatalogue,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
