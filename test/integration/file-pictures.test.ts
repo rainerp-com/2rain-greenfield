@@ -21,6 +21,8 @@ import {
   readingLines,
   TAKEN_OUT,
 } from '../../packages/postgres-provider/src/file-picture-read.js';
+import { RoomWallsMissing } from '../../packages/postgres-provider/src/code-room-walls.js';
+import { pictureTurns } from '../../packages/postgres-provider/src/file-picture-work.js';
 import {
   openPictureRoom,
   PICTURE_BOUNDS,
@@ -43,6 +45,13 @@ const missing =
   !inUnit &&
   'the program that reads pictures is not on this machine (tesseract-ocr)';
 
+/** Under its unit the service has its limits; elsewhere they are said for it. */
+const HELD = {
+  account: 1000,
+  ...{ memoryBytes: 4 * 1024 ** 3, swapBytes: 0, tasks: 400 },
+};
+const SERVICE = inUnit ? undefined : HELD;
+
 const fixture = (name: string) =>
   readFileSync(join('test/fixtures/file-pictures', name));
 const PLATE = fixture('type-plate.jpg');
@@ -63,7 +72,8 @@ if (byUnit)
         ...[
           'AppArmorProfile=erp-code-room',
           'NoNewPrivileges=yes',
-          'MemoryMax=3G',
+          'MemoryMax=4G',
+          'MemorySwapMax=0',
           'TasksMax=400',
           'Environment=FILE_PICTURES_IN_UNIT=1',
           `Environment=PATH=${process.env.PATH ?? ''}`,
@@ -80,7 +90,7 @@ if (byUnit)
 else {
   let room: PictureRoom;
   before(async () => {
-    if (!missing) room = await openPictureRoom();
+    if (!missing) room = await openPictureRoom({}, SERVICE);
   });
   after(() => {
     if (!missing) room.close();
@@ -160,12 +170,15 @@ else {
     const size = { Width: width, Height: height, BitsPerComponent: 8 };
     const less = Buffer.from(gray);
     const marked = Buffer.alloc((width + 1) * height);
+    const turned = Buffer.alloc((width + 1) * height);
     for (let y = 0; y < height; y += 1) {
       marked[y * (width + 1)] = 1;
+      turned[y * (width + 1)] = 1;
       for (let x = 0; x < width; x += 1) {
         const step = gray[y * width + x]! - (x ? gray[y * width + x - 1]! : 0);
         less[y * width + x] = step;
         marked[y * (width + 1) + x + 1] = step;
+        turned[y * (width + 1) + x + 1] = x ? -step : 255 - step;
       }
     }
     const pdf = await scans(
@@ -202,25 +215,37 @@ else {
         bytes: deflateSync(gray.map((value) => 255 - value)),
       },
       {
+        settings: {
+          ...{ ...size, Filter: 'FlateDecode', Decode: [1, 0] },
+          DecodeParms: { Predictor: 15, Columns: width, Colors: 1 },
+        },
+        bytes: deflateSync(turned),
+      },
+      {
+        settings: { ...size, Filter: 'FlateDecode' },
+        // Its last bytes are missing.
+        bytes: deflateSync(gray).subarray(0, -2_000),
+      },
+      {
         settings: { Filter: 'JBIG2Decode' },
         bytes: Buffer.from('no words for this one'),
       },
     );
     const words = await readFileText(pdf, 'scan.pdf');
     assert.ok(words.kind === 'read');
-    const pages = [1, 2, 3, 4, 5, 6, 7, 8];
+    const pages = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     assert.deepEqual(words.text.gaps.unseenPages, pages);
     const answer = await readFilePictures(room, pdf, pages);
     assert.deepEqual(finds(answer, 'E47'), [{ page: 1, sure: false }]);
     assert.deepEqual(finds(answer, 'QV-1204'), [{ page: 1, sure: false }]);
     assert.deepEqual(
       finds(answer, '48-10736').map(({ page }) => page),
-      [2, 3, 4, 5, 6, 7],
+      [2, 3, 4, 5, 6, 7, 8, 9],
     );
     assert.deepEqual(answer.looked, pages);
     assert.deepEqual(
       [answer.read, answer.why],
-      [pages.slice(0, 7), 'unsupported'],
+      [pages.slice(0, 9), 'unsupported'],
     );
   });
 
@@ -400,8 +425,9 @@ else {
       for (const limits of [
         { cpuSeconds: 1 },
         { dataBytes: 60 * 1024 * 1024 },
+        { residentBytes: 40 * 1024 * 1024 },
       ]) {
-        const small = await openPictureRoom(limits);
+        const small = await openPictureRoom(limits, SERVICE);
         try {
           const answer = await readFilePictures(small, wide, [1]);
           assert.deepEqual(answer.read, []);
@@ -417,6 +443,94 @@ else {
       }
     },
   );
+
+  test('no room is made for a service that is not held itself, or runs as root', async () => {
+    for (const [service, why] of [
+      [{ memoryBytes: Infinity }, /no limit on its memory/u],
+      [{ swapBytes: Infinity }, /no limit on its swap/u],
+      [{ tasks: Infinity }, /no limit on its processes/u],
+      [{ account: 0 }, /does not run as root/u],
+    ] as const)
+      await assert.rejects(
+        async () => {
+          (await openPictureRoom({}, { ...HELD, ...service })).close();
+        },
+        (error: Error) =>
+          error.name === 'RoomWallsMissing' && why.test(error.message),
+        `a room was made although: ${String(why)}`,
+      );
+  });
+
+  test('a room that is missing or lost is said once, and asked for again later', async () => {
+    const asked: string[] = [];
+    const photosFirst: unknown[] = [];
+    const pool = {
+      query: (text: string, values: unknown[] = []) => {
+        const name = /file_\w+/u.exec(text)![0];
+        asked.push(name);
+        if (name === 'file_pictures_take') photosFirst.push(values[0]);
+        return Promise.resolve({
+          rows:
+            name === 'file_pictures_take'
+              ? [{ ticket: 'one', byte_length: PLATE.length, pages: [1] }]
+              : name === 'file_text_bytes'
+                ? [{ bytes: PLATE }]
+                : [],
+        });
+      },
+    };
+    const said: string[] = [];
+    let clock = 0;
+    let there = false;
+    let holds = true;
+    let closed = 0;
+    const turns = pictureTurns(
+      pool as never,
+      (what) => said.push(what),
+      undefined,
+      () =>
+        there
+          ? Promise.resolve({
+              program: 'a reader',
+              read: () =>
+                holds
+                  ? Promise.resolve({ table: '' })
+                  : Promise.reject(new RoomWallsMissing('it is gone')),
+              close: () => {
+                closed += 1;
+              },
+            })
+          : Promise.reject(new RoomWallsMissing('no program')),
+      () => clock,
+    );
+    assert.equal(await turns.next(), false);
+    there = true;
+    assert.equal(await turns.next(), false, 'it asks at every look');
+    assert.deepEqual(asked, [
+      'file_pictures_no_program',
+      'file_pictures_no_program',
+    ]);
+    clock += 5 * 60_000;
+    for (let i = 0; i < 5; i += 1) assert.equal(await turns.next(), true);
+    // One turn in four begins with the photos, so old scans never hold them all.
+    assert.deepEqual(photosFirst, [false, false, false, true, false]);
+    holds = false;
+    asked.length = 0;
+    assert.equal(await turns.next(), false);
+    assert.equal(asked.at(-1), 'file_pictures_back');
+    assert.equal(closed, 1);
+    holds = true;
+    clock += 5 * 60_000;
+    assert.equal(await turns.next(), true, 'a lost room never comes back');
+    turns.close();
+    assert.equal(closed, 2);
+    assert.deepEqual(said, [
+      'not read: no program',
+      'read by a reader',
+      'not read: it is gone',
+      'read by a reader',
+    ]);
+  });
 
   test('of what the program says, the unsure words and a reading without sense are left out', () => {
     const table = (...words: [number, number, string][]) =>

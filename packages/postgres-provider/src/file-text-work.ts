@@ -10,14 +10,7 @@
 import pg, { type Pool } from 'pg';
 
 import { textWords } from '../../runtime/src/file-text-find.js';
-import {
-  filePictures,
-  noPictureProgram,
-  picturesIn,
-  takenBytes,
-} from './file-picture-work.js';
-import { RoomWallsMissing } from './code-room-walls.js';
-import { openPictureRoom, type PictureRoom } from './file-picture-room.js';
+import { pictureTurns, takenBytes } from './file-picture-work.js';
 import {
   FILE_TEXT_READER,
   readFileText,
@@ -141,7 +134,7 @@ export function fileTextConfig(
 export function startFileText(
   { databaseUrl }: { readonly databaseUrl: string },
   reportFailure: () => void,
-  /** Said once: with what the words on scans and photos are read, or why not. */
+  /** Said when it changes: what reads the words on pictures, or why nothing does. */
   reportPictures: (what: string) => void = (what) =>
     process.stderr.write(`FILE_PICTURES ${what}\n`),
 ): { close(): Promise<void> } {
@@ -152,26 +145,7 @@ export function startFileText(
   });
   pool.on('error', reportFailure);
   const ends = new AbortController();
-  // Opened at the first look, not before: the server does not wait for it.
-  let room: Promise<PictureRoom | null> | undefined;
-  const pictures = async () => {
-    room ??= openPictureRoom().then(
-      (one) => {
-        reportPictures(`read by ${one.program}`);
-        return one;
-      },
-      (error: unknown) => {
-        reportPictures(
-          `not read: ${error instanceof RoomWallsMissing ? error.message : 'the closed room failed'}`,
-        );
-        return null;
-      },
-    );
-    const open = await room;
-    if (open) return filePictures(pool, picturesIn(open), ends.signal)();
-    await noPictureProgram(pool);
-    return false;
-  };
+  const pictures = pictureTurns(pool, reportPictures, ends.signal);
   const stop = superviseWorkerPolls(
     [
       fileTextWorker(
@@ -179,7 +153,7 @@ export function startFileText(
         readFileText,
         FILE_TEXT_READER,
         ends.signal,
-        pictures,
+        pictures.next,
       ),
     ],
     () => {
@@ -191,7 +165,7 @@ export function startFileText(
     async close() {
       ends.abort();
       await stop();
-      (await room)?.close();
+      pictures.close();
       await pool.end();
     },
   };

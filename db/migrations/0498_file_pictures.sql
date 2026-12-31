@@ -7,7 +7,8 @@
 -- same company; they are told, and go, as the others are. No new right, no new question to a person.
 --
 -- WHEN. In a line of its own behind the words of files, so that no photo keeps a new manual waiting:
--- first the scans in PDFs, then the photos, a few pages at a turn. The same login does it. Where a
+-- first the scans in PDFs, then the photos, a few pages at a turn; when the reader asks for it, a photo
+-- goes first, so that the scans of years do not hold up every photo. The same login does it. Where a
 -- server cannot read pictures the pages stay "not read", with that reason, and nothing else stops.
 ALTER TABLE platform.file_text_reads
   -- Of `unseen_pages` those that no reader of pictures has looked at yet.
@@ -44,16 +45,18 @@ CREATE INDEX file_text_reads_pictures_next ON platform.file_text_reads (pictures
 
 -- The next file with unread pages, for ten minutes, as `file_text_take` gives one; its bytes come
 -- from `file_text_bytes`. One that three readers died of is left alone.
-CREATE FUNCTION platform.file_pictures_take()
+CREATE FUNCTION platform.file_pictures_take(photo_first boolean)
 RETURNS TABLE (ticket uuid, byte_length integer, pages integer[])
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE r platform.file_text_reads; BEGIN
+DECLARE r platform.file_text_reads; photo boolean; BEGIN
   PERFORM north_star_internal.file_reader_only();
   LOOP
-    SELECT * INTO r FROM platform.file_text_reads x
-     WHERE x.pictures_left <> '{}' AND (x.taken_until IS NULL OR x.taken_until < clock_timestamp())
-     ORDER BY x.pictures_photo, x.pictures_at LIMIT 1 FOR UPDATE SKIP LOCKED;
-    IF NOT FOUND THEN RETURN; END IF;
+    FOREACH photo IN ARRAY ARRAY[photo_first, NOT photo_first] LOOP
+      SELECT * INTO r FROM platform.file_text_reads x
+       WHERE x.pictures_left <> '{}' AND x.pictures_photo = photo AND (x.taken_until IS NULL OR x.taken_until < clock_timestamp())
+       ORDER BY x.pictures_at LIMIT 1 FOR UPDATE SKIP LOCKED;
+      EXIT WHEN r.digest IS NOT NULL; END LOOP;
+    IF r.digest IS NULL THEN RETURN; END IF;
     IF r.pictures_tries < 3 THEN EXIT; END IF;
     UPDATE platform.file_text_reads x SET pictures_left = '{}', pictures_why = 'failed', pictures_tries = 0, ticket = NULL, taken_until = NULL
       WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest); END LOOP;
@@ -117,9 +120,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
      SELECT y.tenant_id, y.environment_id, y.owner_scope, y.digest FROM platform.file_text_reads y
       WHERE y.pictures_left <> '{}' AND y.pictures_why = 'waiting' LIMIT 1000 FOR UPDATE SKIP LOCKED); END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.file_pictures_wanted(), platform.file_pictures_take(), platform.file_pictures_keep(uuid,jsonb),
+REVOKE ALL ON FUNCTION north_star_internal.file_pictures_wanted(), platform.file_pictures_take(boolean), platform.file_pictures_keep(uuid,jsonb),
   platform.file_pictures_back(uuid), platform.file_pictures_no_program() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.file_pictures_take(), platform.file_pictures_keep(uuid,jsonb),
+GRANT EXECUTE ON FUNCTION platform.file_pictures_take(boolean), platform.file_pictures_keep(uuid,jsonb),
   platform.file_pictures_back(uuid), platform.file_pictures_no_program() TO north_star_file_reader;
 
 -- They hold no words of a record (0486).

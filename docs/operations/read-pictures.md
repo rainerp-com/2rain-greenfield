@@ -13,10 +13,12 @@ Without the program everything else works, and a scan stays "not read" with the 
    Linux 5.14 or later, not inside a standard container. On Ubuntu 23.10 and later load
    [the profile](code-room/erp-code-room.apparmor) as step 4 there says, and put the line
    `AppArmorProfile=erp-code-room` into the unit of the service that reads files.
-3. Give that unit `MemoryMax=4G` and `MemorySwapMax=0`: one PDF at a time takes up to 3 GB to open, one
-   picture up to 1 GB.
-4. Restart it. At its first look it writes one line: `FILE_PICTURES read by tesseract 5.3.4 (eng)`, or
-   `FILE_PICTURES not read: …` with the reason. All files that waited are then read by themselves, scans first.
+3. **That unit must have** `MemoryMax=4G`, `MemorySwapMax=0` and `TasksMax=400`, and an account that is not root.
+   Where one is missing no picture is read, and the log names it: only a limit around the whole service holds what a
+   hostile picture could take. One PDF at a time takes up to 3 GB to open, one picture up to 1.25 GB.
+4. Start it. At its first look it writes one line: `FILE_PICTURES read by tesseract 5.3.4 (eng)`, or
+   `FILE_PICTURES not read: …` with the reason. All files that waited are then read by themselves, scans first, with every fourth turn
+   for the photos. What was missing and is there now is found within five minutes, without a restart.
 
 ## Another language
 

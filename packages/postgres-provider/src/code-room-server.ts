@@ -6,6 +6,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { RoomWallsMissing } from './code-room-walls.js';
+
 const text = (path: string): string | null => {
   try {
     return readFileSync(path, 'utf8').trim();
@@ -77,6 +79,34 @@ export function groupLimits(): {
 }
 
 /** Whether anything can be put out of memory onto a disk of this server. */
+/**
+ * Whoever makes rooms asks this first and makes none where it throws. A limit for
+ * each process does not count what processes share, so a room is held only where
+ * the service around it is; and root would be root outside a room too.
+ */
+export function serviceHoldsRooms(
+  who: string,
+  /** Test seam: what the server says of this service. */
+  service: Partial<ReturnType<typeof groupLimits>> & {
+    readonly account?: number;
+  } = {},
+): void {
+  if ((service.account ?? process.getuid?.()) === 0)
+    throw new RoomWallsMissing(
+      `${who} does not run as root: give it an account of its own`,
+    );
+  const around = { ...groupLimits(), ...service };
+  for (const [what, limit] of [
+    ['memory', around.memoryBytes],
+    ['swap', around.swapBytes],
+    ['processes', around.tasks],
+  ] as const)
+    if (!Number.isFinite(limit))
+      throw new RoomWallsMissing(
+        `the service has no limit on its ${what}: start it with the unit file (MemoryMax, MemorySwapMax, TasksMax)`,
+      );
+}
+
 const hasSwap = () => (text('/proc/swaps') ?? '').split('\n').length > 1;
 
 /** How many processes of this service ended because its memory ran out. */

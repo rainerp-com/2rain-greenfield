@@ -26,9 +26,9 @@ import { RoomPlaces, type PlaceLimits } from './code-room-places.js';
 import {
   endedForMemory,
   firstInside,
-  groupLimits,
   residentBytes,
   roomsLeftBehind,
+  serviceHoldsRooms,
   standsUnder,
 } from './code-room-server.js';
 import {
@@ -445,25 +445,12 @@ export async function startCodeRoom(
 ): Promise<CodeRoomKeeper> {
   if (!isAbsolute(socketPath))
     throw new RoomWallsMissing('CODE_ROOM_SOCKET must be an absolute path');
-  if (process.getuid?.() === 0)
-    throw new RoomWallsMissing(
-      'the keeper of the rooms does not run as root: give it an account of its own',
-    );
   const held = loginsInReach(options.environment ?? process.env);
   if (held.length)
     throw new RoomWallsMissing(
       `the keeper of the rooms holds no login, but ${held.join(', ')} is in its reach`,
     );
-  const around = groupLimits();
-  for (const [what, limit] of [
-    ['memory', around.memoryBytes],
-    ['swap', around.swapBytes],
-    ['processes', around.tasks],
-  ] as const)
-    if (!Number.isFinite(limit))
-      throw new RoomWallsMissing(
-        `the service has no limit on its ${what}: start it with the unit file (MemoryMax, MemorySwapMax, TasksMax)`,
-      );
+  serviceHoldsRooms('the keeper of the rooms');
   await clearSocket(socketPath);
   await endRoomsLeftBehind();
   // Made here, and holds only what this keeper writes.

@@ -6,11 +6,12 @@
 // and no JPEG is unpacked here. Runs only in the closed worker, whose memory and
 // time are limited from outside.
 import { Buffer } from 'node:buffer';
-import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { constants, crc32, deflateSync, inflateSync } from 'node:zlib';
 import {
   decodePDFRawStream,
   PDFBool,
   PDFHexString,
+  PDFName,
   PDFRawStream,
   PDFStream,
   PDFString,
@@ -127,7 +128,7 @@ function pictureFile(stream) {
       return faxFile(data, { width, height, settings, turned });
     throw new NoPicture('unsupported');
   }
-  const shape = { width, height, turned, ...colours(dict) };
+  const shape = { width, height, turned, ...colours(dict, turned) };
   if (filters.length === 1 && kind === 'FlateDecode')
     return pointsFile(data, shape, settings);
   if (filters.length > 0)
@@ -140,16 +141,26 @@ function pictureFile(stream) {
 // ---------------------------------------------------------------------------
 
 /** Values of one point, bits of each, and the table they point into, if any. */
-function colours(dict) {
-  if (truth(at(dict, 'ImageMask'))) return { values: 1, bits: 1, table: null };
-  const bits = numberOf(at(dict, 'BitsPerComponent'), 8);
-  const space = at(dict, 'ColorSpace');
+function colours(dict, turned) {
+  const mask = truth(at(dict, 'ImageMask'));
+  const bits = mask ? 1 : numberOf(at(dict, 'BitsPerComponent'), 8);
+  const space = mask ? PDFName.of('DeviceGray') : at(dict, 'ColorSpace');
   const [first, base, , lookup] = items(space);
   if (nameOf(first) !== 'Indexed') {
     const values = valuesOf(space);
     if (![1, 2, 4, 8, 16].includes(bits) || (values === 3 && bits < 8))
       throw new NoPicture('unsupported');
-    return { values, bits, table: null };
+    // White and black changed places: a table says so, and no point is touched.
+    const steps = 2 ** bits;
+    const table =
+      turned && values === 1 && bits <= 8
+        ? Buffer.from(
+            Array.from({ length: steps }, (_, i) =>
+              Math.round((255 * (steps - 1 - i)) / (steps - 1)),
+            ).flatMap((g) => [g, g, g]),
+          )
+        : null;
+    return { values, bits, table };
   }
   const held =
     lookup instanceof PDFString || lookup instanceof PDFHexString
@@ -194,7 +205,11 @@ function pointsFile(data, shape, settings) {
   const rows = (row + (guess >= 10 ? 1 : 0)) * shape.height;
   if (rows > LIMITS.unpacked) throw new NoPicture('tooLarge');
   if (guess !== 1 && !same) throw new NoPicture('unsupported');
-  const points = inflateSync(data, { maxOutputLength: LIMITS.unpacked });
+  const points = inflateSync(data, {
+    maxOutputLength: LIMITS.unpacked,
+    // One that was cut off still gives what it has.
+    finishFlush: constants.Z_SYNC_FLUSH,
+  });
   // The rows of a PNG, as they are: PDF took them over from it.
   if (guess >= 10) return pngOf(shape, filled(points, rows, 0));
   // Each value less the one before it: what a PNG calls its first way.
@@ -212,16 +227,16 @@ function filled(points, size, value) {
 function withRowMarks(points, shape, mark) {
   const row = rowBytes(shape);
   if (row * shape.height > LIMITS.unpacked) throw new NoPicture('tooLarge');
-  const all = filled(points, row * shape.height, mark ? 0 : 255);
-  const turns = shape.turned && !shape.table && !mark;
+  const all = filled(
+    points,
+    row * shape.height,
+    mark || shape.turned ? 0 : 255,
+  );
   const out = Buffer.alloc((row + 1) * shape.height);
   for (let y = 0; y < shape.height; y += 1) {
     out[y * (row + 1)] = mark;
     all.copy(out, y * (row + 1) + 1, y * row, (y + 1) * row);
   }
-  if (turns)
-    for (let i = 0; i < out.length; i += 1)
-      if (i % (row + 1) !== 0) out[i] ^= 255;
   return out;
 }
 

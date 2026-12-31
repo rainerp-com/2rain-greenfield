@@ -599,6 +599,14 @@ test(
             ],
             'a server without the program does not say so',
           );
+          // When the reader asks for it a photo goes before every scan.
+          const { rows: first } = await readerPool.query<{ pages: number[] }>(
+            'SELECT pages FROM platform.file_pictures_take(true)',
+          );
+          assert.deepEqual(first, [{ pages: [1] }]);
+          await admin.query(
+            'UPDATE platform.file_text_reads SET ticket = NULL, taken_until = NULL, pictures_tries = 0 WHERE ticket IS NOT NULL',
+          );
           const seen: number[][] = [];
           const said = (
             page: number,
@@ -722,7 +730,7 @@ test(
           }
           const take = () =>
             readerPool.query<{ ticket: string }>(
-              'SELECT * FROM platform.file_pictures_take()',
+              'SELECT * FROM platform.file_pictures_take(false)',
             );
           const [one, two] = await Promise.all([take(), take()]);
           assert.equal(

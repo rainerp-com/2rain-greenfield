@@ -16,6 +16,11 @@ import { join } from 'node:path';
 
 import { overPipes } from './closed-worker.js';
 import {
+  firstInside,
+  residentBytes,
+  serviceHoldsRooms,
+} from './code-room-server.js';
+import {
   fillBareDisk,
   linuxForRooms,
   raiseRoom,
@@ -29,11 +34,13 @@ const UPRIGHT = 'osd';
 const MOST_LANGUAGES = 4;
 const MB = 1024 * 1024;
 const LIMITS: Readonly<
-  Record<'dataBytes' | 'processes' | 'cpuSeconds', number>
+  Record<'dataBytes' | 'processes' | 'cpuSeconds' | 'residentBytes', number>
 > = Object.freeze({
   dataBytes: 1024 * MB,
   processes: 4,
   cpuSeconds: 60,
+  /** All of a room, seen from outside: it counts shared memory too. */
+  residentBytes: 1280 * MB,
 });
 /** Megabytes of words and seconds of the clock for one picture. */
 export const PICTURE_BOUNDS = Object.freeze({ output: 8, clock: 70 });
@@ -132,7 +139,11 @@ function installed(): { folder: string; languages: string[] } {
 export async function openPictureRoom(
   /** Test seam: tighter limits. */
   tighter: Partial<typeof LIMITS> = {},
+  /** Test seam: what the server says of this service. */
+  service?: Parameters<typeof serviceHoldsRooms>[1],
 ): Promise<PictureRoom> {
+  serviceHoldsRooms('the process that reads files', service);
+  const limits = { ...LIMITS, ...tighter };
   const linux = linuxForRooms();
   const { folder: data, languages } = installed();
   const own = mkdtempSync(join(tmpdir(), 'erp-pictures-'));
@@ -149,21 +160,34 @@ export async function openPictureRoom(
     ))
       copyFileSync(join(data, file), join(disk, 'words', file));
     copyFileSync(join(data, 'configs/tsv'), join(disk, 'words/configs/tsv'));
-    const run = (
+    const run = async (
       args: readonly string[],
       bytes: Uint8Array,
       signal?: AbortSignal,
-    ) =>
-      overPipes(
-        raiseRoom({
-          ...{ disk, place, linux, limits: { ...LIMITS, ...tighter } },
-          program: [PROGRAM, ...args],
-          settings: { TESSDATA_PREFIX: '/words', OMP_THREAD_LIMIT: '1' },
-        }),
-        bytes,
-        PICTURE_BOUNDS,
-        signal,
-      );
+    ) => {
+      const outer = raiseRoom({
+        ...{ disk, place, linux, limits },
+        program: [PROGRAM, ...args],
+        settings: { TESSDATA_PREFIX: '/words', OMP_THREAD_LIMIT: '1' },
+      });
+      let tooBig = false;
+      const watch = setInterval(() => {
+        const first = outer.pid === undefined ? null : firstInside(outer.pid);
+        if (first === null || residentBytes(first) <= limits.residentBytes)
+          return;
+        tooBig = true;
+        // `unshare` takes the whole room with it.
+        outer.kill('SIGKILL');
+      }, 100);
+      try {
+        return {
+          ...(await overPipes(outer, bytes, PICTURE_BOUNDS, signal)),
+          tooBig,
+        };
+      } finally {
+        clearInterval(watch);
+      }
+    };
     /** The program names itself in a room, or no room can be made. */
     const named = async () => {
       const { output, code } = await run(['--version'], Buffer.alloc(0));
@@ -190,7 +214,7 @@ export async function openPictureRoom(
           width * height > POINTS.most
         )
           return { why: 'tooLarge' };
-        const { output, code } = await run(
+        const { output, code, tooBig } = await run(
           [
             ...['stdin', 'stdout', '-l', languages.join('+')],
             ...['--psm', LAYOUTS[layout], 'tsv'],
@@ -203,7 +227,7 @@ export async function openPictureRoom(
         // Its own fault, or the server's? How a room ended nobody can tell, so
         // another one is tried: this throws where none can be made any more.
         await named();
-        return { why: code === 1 ? 'damaged' : 'tooLarge' };
+        return { why: code === 1 && !tooBig ? 'damaged' : 'tooLarge' };
       },
     };
   } catch (error) {

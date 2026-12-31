@@ -24,8 +24,8 @@
       "name": "file-pictures-scans-before-photos",
       "file": "db/migrations/0498_file_pictures.sql",
       "claim": "A long line of photos does not keep a scanned manual waiting.",
-      "original": "ORDER BY x.pictures_photo, x.pictures_at LIMIT 1",
-      "replacement": "ORDER BY x.pictures_at LIMIT 1",
+      "original": "FOREACH photo IN ARRAY ARRAY[photo_first, NOT photo_first] LOOP",
+      "replacement": "FOREACH photo IN ARRAY ARRAY[NOT photo_first, photo_first] LOOP",
       "test": {
         "files": ["test/postgres/file-search.test.ts"],
         "namePattern": "^a record is found by the words in its files$"

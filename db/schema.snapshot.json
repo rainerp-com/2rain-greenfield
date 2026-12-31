@@ -238120,12 +238120,12 @@
     {
       "schema": "platform",
       "name": "file_pictures_take",
-      "identity_arguments": "",
+      "identity_arguments": "photo_first boolean",
       "kind": "f",
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "TABLE(ticket uuid, byte_length integer, pages integer[])",
-      "definition": "CREATE OR REPLACE FUNCTION platform.file_pictures_take()\n RETURNS TABLE(ticket uuid, byte_length integer, pages integer[])\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE r platform.file_text_reads; BEGIN\n  PERFORM north_star_internal.file_reader_only();\n  LOOP\n    SELECT * INTO r FROM platform.file_text_reads x\n     WHERE x.pictures_left <> '{}' AND (x.taken_until IS NULL OR x.taken_until < clock_timestamp())\n     ORDER BY x.pictures_photo, x.pictures_at LIMIT 1 FOR UPDATE SKIP LOCKED;\n    IF NOT FOUND THEN RETURN; END IF;\n    IF r.pictures_tries < 3 THEN EXIT; END IF;\n    UPDATE platform.file_text_reads x SET pictures_left = '{}', pictures_why = 'failed', pictures_tries = 0, ticket = NULL, taken_until = NULL\n      WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest); END LOOP;\n  RETURN QUERY UPDATE platform.file_text_reads x\n      SET pictures_tries = x.pictures_tries + 1, ticket = gen_random_uuid(), taken_until = clock_timestamp() + interval '10 minutes'\n    FROM platform.document_blobs b\n    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest)\n      AND (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (x.tenant_id, x.environment_id, x.owner_scope, x.digest)\n    RETURNING x.ticket, b.byte_length, x.pictures_left; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.file_pictures_take(photo_first boolean)\n RETURNS TABLE(ticket uuid, byte_length integer, pages integer[])\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE r platform.file_text_reads; photo boolean; BEGIN\n  PERFORM north_star_internal.file_reader_only();\n  LOOP\n    FOREACH photo IN ARRAY ARRAY[photo_first, NOT photo_first] LOOP\n      SELECT * INTO r FROM platform.file_text_reads x\n       WHERE x.pictures_left <> '{}' AND x.pictures_photo = photo AND (x.taken_until IS NULL OR x.taken_until < clock_timestamp())\n       ORDER BY x.pictures_at LIMIT 1 FOR UPDATE SKIP LOCKED;\n      EXIT WHEN r.digest IS NOT NULL; END LOOP;\n    IF r.digest IS NULL THEN RETURN; END IF;\n    IF r.pictures_tries < 3 THEN EXIT; END IF;\n    UPDATE platform.file_text_reads x SET pictures_left = '{}', pictures_why = 'failed', pictures_tries = 0, ticket = NULL, taken_until = NULL\n      WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest); END LOOP;\n  RETURN QUERY UPDATE platform.file_text_reads x\n      SET pictures_tries = x.pictures_tries + 1, ticket = gen_random_uuid(), taken_until = clock_timestamp() + interval '10 minutes'\n    FROM platform.document_blobs b\n    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest)\n      AND (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (x.tenant_id, x.environment_id, x.owner_scope, x.digest)\n    RETURNING x.ticket, b.byte_length, x.pictures_left; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -277146,7 +277146,7 @@
     {
       "schema": "platform",
       "name": "file_pictures_take",
-      "identity_arguments": "",
+      "identity_arguments": "photo_first boolean",
       "grantor": "postgres",
       "grantee": "north_star_file_reader",
       "privilege_type": "EXECUTE",
@@ -277155,7 +277155,7 @@
     {
       "schema": "platform",
       "name": "file_pictures_take",
-      "identity_arguments": "",
+      "identity_arguments": "photo_first boolean",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
