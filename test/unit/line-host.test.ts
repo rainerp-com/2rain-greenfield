@@ -102,8 +102,12 @@ import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/sr
 import { LINKED_HAS_OPERATION_READER } from '../../packages/canonical-model/src/linked-has-schema.js';
 import { ASKED_WHEN_OPERATION_READER } from '../../packages/canonical-model/src/asked-when-schema.js';
 import { PAID_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/paid-amount-schema.js';
+import { PLACE_PLAN_SURFACE_READER } from '../../packages/canonical-model/src/place-plan-schema.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
-import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import {
+  BOOKING_LATE_END_OPERATION_READER,
+  BOOKING_SET_TIMES_OPERATION_READER,
+} from '../../packages/canonical-model/src/booking.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
 import { CONDITION_WORDS_OPERATION_READER } from '../../packages/canonical-model/src/condition.js';
 import { ROW_RULE_OPERATION_READER } from '../../packages/canonical-model/src/row-rule.js';
@@ -180,6 +184,7 @@ import {
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
   NO_OTHER_OPERATION_READER,
+  PLAN_HOLDS_OPERATION_READER,
   WORDS_AGREED_OPERATION_READER,
   NOBODY_HAS_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
@@ -660,6 +665,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     WORDS_AGREED_OPERATION_READER,
     // OUTSIDE-1-A7.
     PAID_AMOUNT_OPERATION_READER,
+    // ROUTES-3: one in the family of pages, two in that of operations.
+    PLACE_PLAN_SURFACE_READER,
+    PLAN_HOLDS_OPERATION_READER,
+    BOOKING_SET_TIMES_OPERATION_READER,
     // TOTALS-RULE-1, in the family of operations.
     TAKEN_LIMIT_OPERATION_READER,
     // PAPERS-GAPS-1, in the family of pages.
