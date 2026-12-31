@@ -3,13 +3,13 @@
 Status: CODE FINAL (closed: no page, right, migration or company meets it yet)
 CI tier: pull request
 **For the owner.** A check tells before anybody works with a set-up what in it will not fit. Of bills, payments, credits and stock it could only say "not known". Now it can tell.
-- **An example.** A company sells wicks and bills its jobs with one button. The check now says: *"Issue": there has to be one account for income, and there is none. It stands on the page "Add or change an account".* Before, it was silent about every bill.
+- **An example.** A company bills its jobs with one button, and has no account for sales. The check now says: *Somebody makes a Wick buyer, makes a Job bills. It is Draft now. "Issue": one account in use for "Sales" is needed. It is not filled in yet. It stands on another page, "Add or change an account".* Before, it said "not known" of every bill.
 - **What it knows now:** issuing a bill, an invoice, a payment and a credit; making one void; using money on a bill and taking it off; the button that bills the lines of a record; goods that come in, and goods sent back.
 - **What did not move:** the headline count. Of 108 types that companies built it still says "nothing found" of 26. Types with an open question of their own about papers or stock went from 43 to 20, but nearly all of the others touch a contact, a place or a ware, and those three types of ours are still "not known" for ordinary reasons (KIND-1's part).
-- **What would move it:** those three types stated gives 45 of 108; the buttons in a page's menu as well (`surfaces.popupActions`) gives 54.
+- **What would move it:** those three types stated gives 45 of 108; the buttons in a page's menu as well (`surfaces.popupActions`) gives 52.
 - **Two faults of today, found while pressing.** A bill issued before the books begin can afterwards neither be made void nor be paid with later money. "Take goods in again" can never be done in a company whose stock is outside its books, and our drafter offers it there.
 
-Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` has not moved since. Critical paths, grants, migration, table, package: none. No file of an engine or a page is changed.
+Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` as it stands (83ece7b12, SETUP-CHECK-5 still at work, main with batch 298) is merged in, and every number below is of that tree. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed.
 **RULE ZERO. Which blocks make this?** None is made: it states what the engines ask, reads only what a design declares, and names no trade, record type or field. Its tests stand on made-up types (oil, wicks) that ordinary changes of Customize make.
 
 ## What is stated, and the minutes it took (reading, stating, pressing)
@@ -28,12 +28,12 @@ Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` has not moved
 - **`engine act`** names every act that is not stated, and beside it those that are.
 
 ## Pressed, on PostgreSQL at the gateway (`config-papers.proof.ts`, by hand; 14 tests, all green)
-- **248 presses:** 91 with all there, which go, and 157 with one thing missing or wrong, each refused by the code that is stated for that act. And 108 ways that the check itself gave, pressed step by step: none refused.
+- **248 presses:** 91 with all there, which go, and 157 with one thing missing or wrong, each refused by the code that is stated for that act. And 99 ways that the check itself gave, pressed step by step: none refused.
 - **Planted faults** (`config-papers.test.ts`, 20): no account, nobody may, no box, no calendar, a paper that is never issued, whom to bill left empty. Each is told by its right name.
 - **What pressing corrected:** three codes of lot and serial numbers that I had read in the wrong layer, the date before which a billed line may not be booked, and the words a billed line needs.
-- **The machine:** 300 new worlds (50000 to 50299), 45,563 presses, held against the check before and after: the same count of every answer and find. And both checks say the same of each world, word for word.
-- **Time:** the largest design takes 0.75 s, it was 0.62.
-- **Gates:** both type checks, eslint, prettier, `regen-shared --check`, the expected-red names. `test/architecture`: red here are 8 that want Docker, a full history or a user who is not root, and 2 about locks because `code-ring.test.ts` reaches the database helper; that was so on f1171c9661 already.
+- **The machine:** 300 new worlds (50000 to 50299), 45,563 presses, held against the check without and with my statements: the same count of every answer and of every find. The maps were made before the merge.
+- **Time:** the largest design takes 1.2 s; without my statements 0.9.
+- **Gates:** both type checks, eslint, prettier, `regen-shared --check`, the expected-red names, all green. `test/architecture`: 571 green, 11 red in this sandbox and none by this piece: 8 want Docker, the full history or a user who is not root, 1 ran out of time and is green alone, and 2 about locks name `code-ring.test.ts`, which reached the database helper on f1171c9661 already.
 
 ## Before and after
 | 108 types a company built | Before | After |
@@ -41,7 +41,7 @@ Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` has not moved
 | nothing found / wrong / not known | 26 / 3 / 79 | 26 / 3 / 79 |
 | with a paper or stock cause of their own | 43 | 20 |
 | "nothing found" once contact, place and ware are stated | 36 | 45 |
-| and the buttons in a page's menu | 36 | 54 |
+| and the buttons in a page's menu | 36 | 52 |
 
 Our own 264: none known, before and after. The first row is the count of `config-causes.mts`, with or without a company's facts; the others are mine, for a company that has set up everything, its stock outside the books.
 
@@ -53,7 +53,7 @@ Our own 264: none known, before and after. The first row is the count of `config
 - **`dueTerms`, `carryIn`, `heldAs`, `documentTaxes`, months, shops, cost objects:** not pressed, so open, each under its own key. **Booking and clocks:** not begun; no type of the 108 waits for them.
 
 ## What the contract and the walk could not say (nothing changed there)
-- **The use of a credit on its own bill (1 type of the 108):** the walk stops at 7 records and 1,500 states. With 8 and 6,000 it reads "nothing found", but then the largest design takes over three seconds, so I changed nothing. A bill of goods (2 types) and `repair_visits` are not reached by that either.
+- **How far the walk goes.** A credit whose bill is made void, and the use of a credit on its own bill, are not followed to the end, so those types stay "not known" although every act of theirs is stated. Before the merge I tried 8 records and 6,000 states instead of 7 and 1,500: the use then read "nothing found", but the largest design took over three seconds. A bill of goods and `repair_visits` are not reached by that either.
 - A paper of nothing goes to Settled, not to Open. "One of these on each line" is said as a box and a limit. An answer of a setting that was not pressed is said by a program nobody lists; an answer "not known" would be plainer. A setting that is no answer of the contract stops the whole check with an error.
 - Opened and not pressed: `fixedAsset.sourceCapitalized`, `bank.entryMatched`, `bank.entryFinished`, `workGone`, stock below nothing when goods are sent back, a number in a company that has not turned it on.
 - Outside the books the same delivery can be billed twice, at any price, and nobody is told (pressed). It works so today; the owner may want to know.
