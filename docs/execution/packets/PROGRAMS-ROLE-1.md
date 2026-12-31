@@ -1,6 +1,6 @@
 # PROGRAMS-ROLE-1: an owner gives a workflow that a record starts a role made for programs
 
-Status: DRAFT (code whole; its read, and the last runs on the merged tree, are under way)
+Status: BUILT (its independent read, READ-PROGRAMS-ROLE-1, is asked for and not there yet)
 CI tier: pull request
 Branch `packet/PROGRAMS-ROLE-1` from `packet/PROGRAMS-SIGNED-1` at c40239b002, with its 0de6a6e09 merged in, which holds PROGRAMS-APPS-SIGNED-1. Critical: a way to give a right. Joined with PROGRAMS-SIGNED-1. Ruling: note `open-for-PROGRAMS-SIGNED-1`.
 
@@ -31,7 +31,8 @@ What it does BY ITSELF needs the tick "by itself" and an act that the release le
 - **In the real sign-in, word on in the test alone** (`programs-role`, 11 steps): it stands still without a role; only an owner chooses, only a role for programs; nothing before the passkey, and not when another role was chosen after the page was read; it works; no person holds the role and a person's role gives nothing; a version of the role with less is taken, with more refused; taken away, a run that waits stops at its next step; an approver without the right stops it; a version that names more gets no more; given by clicking in Chromium and signed with a passkey; word off: put, list and signature refuse, also past the application.
 - `programs-role-shared` (6 steps, a made-up shared type): read and mark; without the mark; in two roles; no act; not what the approver may not read.
 - Before the last merge, each green on its own: `programs-signed`, `workflow-consumer`, `-clock`, `-clock-each`, `-condition`, `-told-doors`, `-mail`, `-file-starts`, `-record-transitioned`, `-company-query`, `staff-workflow-decision`, `staff-company-memberships`, `program-apps`, `program-app-do`, `one-key-list`, `staff-decision-registry`; `workflow-flow`, `step-buttons`, `design-writes`; ten architecture files; both type checks.
-- Five controls, each red for its reason.
+- On the merged tree: `programs-role`, `-shared`, `program-door`, `program-app-rights`, `program-apps-signed`, `standing-authority`, `erasing-columns` (83 of 83), both type checks, `role-choices`.
+- Five controls, each red for its reason, and three of DOOR-1 that now name the live text in 0501.
 - **Red and not of it:** `workflow-host` "Booking registers a bounded sweep" (its made-up pool does not know `programs_here`; told to PROGRAMS-SIGNED-1); `merge-points-at` lacks the six tables of 0498.
 - **Not run:** whole suites; `check-records.sh` (this clone has no old history); making the drafted role by clicking in the form "Staff role".
 
