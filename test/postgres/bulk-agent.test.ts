@@ -41,6 +41,7 @@ import {
   PLACE,
 } from '../helpers/barrel-orders.js';
 import { ACCOUNTS, firstOf } from '../helpers/monthly-books-world.js';
+import { dayOfCompany } from '../helpers/one-day.js';
 import { supplierTypes } from '../helpers/monthly-books-designs.js';
 
 const COOKIE = 'northstar-demo-actor=manager';
@@ -423,7 +424,7 @@ test('the AI changes many records at once', async (t) => {
               {
                 name: `Bill of ${price ?? 'nothing'}`,
                 currency: 'CAD',
-                document_date: new Date().toISOString().slice(0, 10),
+                document_date: dayOfCompany(),
               },
               { supplier: cascade },
             );

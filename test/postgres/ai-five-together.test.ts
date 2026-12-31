@@ -394,25 +394,34 @@ test(
             'an owner holds the AI back by the form of a button: one ask under the other',
             async () => {
               await go(ana, companyPage);
-              await ana
-                .getByLabel('More record actions', { exact: true })
-                .click();
               await ana.getByText('Custom actions', { exact: true }).click();
               await ana.getByRole('button', { name: ADD_LIMIT }).click();
               const form = ana.locator('[data-step-ask]');
               await form.waitFor();
               const upTo = form.getByRole('button', {
-                name: 'Update the choices below',
+                name: 'Show what goes with it',
               });
               // It stands under the box that others depend on, in that ask.
               assert.equal(await upTo.count(), 1);
-              await form
-                .getByLabel('On', { exact: true })
-                .selectOption({ label: 'Barrels' });
+              // A long list is a box that is typed in, a short one a menu.
+              const on = form.getByLabel('On', { exact: true });
+              if (await on.evaluate((one) => one instanceof HTMLSelectElement))
+                await on.selectOption({ label: 'Barrels' });
+              else await on.fill('Barrels');
               await upTo.click();
               await ana.waitForLoadState('load');
               const step = form.getByLabel('Step, line 1');
-              assert.match(await step.innerText(), /Edit|Update|Archive/u);
+              assert.match(
+                await step.evaluate((one) =>
+                  [
+                    ...((one as HTMLSelectElement).options ??
+                      (one as HTMLInputElement).list!.options),
+                  ]
+                    .map((offered) => offered.label)
+                    .join('; '),
+                ),
+                /Edit|Update|Archive/u,
+              );
               for (const width of [1280, 390]) {
                 await ana.setViewportSize({ width, height: 900 });
                 const laid = await form

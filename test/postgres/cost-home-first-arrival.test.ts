@@ -15,7 +15,7 @@ import test from 'node:test';
 import {
   deliveriesChange,
   DELIVERY,
-  withoutOrders,
+  withBooks,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
 import {
@@ -38,7 +38,8 @@ test(
   'COST-HOME-1: what items cost is told by the first record that brings goods in at one',
   { timeout: 600_000 },
   async (t) => {
-    const authored = withPurchases(withoutOrders());
+    // One right more than who works with goods: the books it keeps here.
+    const authored = withPurchases(withBooks());
     await withEphemeralPostgres(
       'cost-home-first-arrival',
       async ({ connection, pool }) => {

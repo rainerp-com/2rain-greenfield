@@ -2,10 +2,10 @@ import { formPicks, type FieldPicks } from './field-picks.js';
 import {
   boxWords,
   MENU_MOST,
+  MOST_SENT,
   pickWords,
   type Pickable,
 } from '../../../packages/canonical-model/src/ask-list.js';
-import { MOST_SENT } from '../../../packages/postgres-provider/src/ask-choices.js';
 import {
   buttonNamed,
   whereButton,

@@ -43,8 +43,7 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'move-approval-service.ts approval_step_decided': [1, APPROVALS],
   'move-approval-service.ts earlier_steps': [1, APPROVALS],
   'move-approval.ts approval_steps': [1, APPROVALS],
-  // It asks, on the press's own connection, whether a list is empty; the second
-  // names the start of such a statement, to let it through when time is up.
+  // Compared with, never sent: going back is let through when the time is up.
   'ready-before.ts SAVEPOINT': [1, READS],
   'ready-before.ts ready_list': [1, READS],
   'record-import-rehearsal.ts import_source_row': [1, OWN_ACTS],

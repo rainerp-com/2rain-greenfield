@@ -5,7 +5,7 @@ CI tier: pull request
 **Batch 293 lands inside this batch: one pull request and one full run for both, from this branch.** What is new for the owner in batch 293 and in batch 292, which it holds, stands in `BATCH-293.md` and `BATCH-292.md`.
 Branch `packet/BATCH-294` from `packet/BATCH-293` at 06f115299b. Integrator lane: no new feature. Critical: money, outside connections, rights. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Lists over a source, the button block, saved views, "What a field starts as", an action that waits; each piece widened one that was there (its record says how). The join adds no page, block, button or right.
 
-## For the owner: not approved yet, everything new
+## For the owner: everything new. YES of 30 December 2026 to landing it CLOSED
 **One new login:** `north_star_rows_worker`: asks a service for the movements of an account. It reads no table and may run four functions. No service is registered and nothing starts it, so it does nothing today. **No new tick and no new clock.** "The pages" are what answers a person's browser; "the lists" are the same pages when they read.
 | New | What it is, in plain words |
 |---|---|
@@ -32,7 +32,7 @@ Compared with batch 293 by the picture of the database, this is all: 16 tables, 
 | BANK-LINK-1 `c78ff2e59d` | 0433 | none |
 | LOGIC-MUST-1 `3916567b43`, by the note of the orchestrator | none | none |
 | NIGHT-CONTROLS-4 `2e002262ee`, by the last note | none | none |
-| Batch 293 at `89f8447c15`, last: after the read of its join, with batch 292 and main; only its record is still to come | none | none |
+| Batch 293 at `89f8447c15`, last: after the read of its join, with batch 292 and main; its final record came after the read | none | none |
 
 ## The join, by meaning
 - **Closed parts.** The bank's and PAY-FILE-1's texts of `staff_member_closed_part` lacked the fourteen rows of FORMULAS-1; all are in every text again. Inside a set the database asks `staff_part_waits` alone, and there none of the new parts stood. `words` was open that way: a set of the ready forms' kinds with it was admitted with nothing opened. The rows are in 0429 and 0432, and in `onNoForm`.
@@ -68,6 +68,8 @@ Compared with batch 293 by the picture of the database, this is all: 16 tables, 
 In the demo, as owner; the whole walks stand under this heading in the records of the pieces. BANK-MATCH-1: add the ready lists and buttons, bring in a statement, press "Match with the books", say yes, undo it: the books are as before. PAY-FILE-1: a view of payments with "Each record stands in one file at a time" gives a file once, and refuses the second. CHOICE-MEMORY-1: two records with the same choice, and the third proposes it. BANK-LINK-1: "Connect a service" says that none can be connected yet.
 
 ## To know
+- **js-yaml 4.3.2 to 4.3.3** (GHSA-2xrw-5p2q-h55j, published 30 December, high): a helper of the code checker only, not in what we ship. The audit is red on every branch until this is in.
+- **From the read of the join, a condition before either opens:** where a company puts "a field was changed lately" on the Issue of a payment as a warning, the assistant and a change of many records go past it without a person reading it; "refuse" holds. Both are closed in the real sign-in. The cure is packet AI-WARNS-1.
 - **Found on batch 293 at the commit this began from, cured here:** a module of the menu that a live part may not reach (the reading of a door stands in `menu-count.ts` now), and three tests that did not know its new function, its new part of a form and its larger page.
 - **A field that was changed lately, with "warn", is not said in the review of a match** that makes the payment: that review does not prepare the Issue. "Refuse" holds there too. **A payment that stands in a kept file** and is undone with its match is made void without the word the void on its own page says; the file is refused at its next download and names it.
 - **The type check of the tests needs 5.10 GB** (5.08 on batch 293) and has 5.24 on GitHub. One more batch may not fit. Raising the number is the orchestrator's.
@@ -75,4 +77,4 @@ In the demo, as owner; the whole walks stand under this heading in the records o
 - The records of the pieces name the numbers of their own time.
 
 ## Next
-One read of the join. For it: the end of 0429 and of 0432; `neverBooks` in `bank-matched.ts` with `bankMatchedFact`; `stillChosen` in `module-runtime-interpreter.ts`; `exportDeclaredList`; `control` in `step-button.ts`; the end of `prepare` in `notice-read.ts`; the table for the owner. It lands only after the owner's own yes.
+One read of the join. For it: the end of 0429 and of 0432; `neverBooks` in `bank-matched.ts` with `bankMatchedFact`; `stillChosen` in `module-runtime-interpreter.ts`; `exportDeclaredList`; `control` in `step-button.ts`; the end of `prepare` in `notice-read.ts`; the table for the owner. The owner said yes on 30 December to landing closed batches once tested and read; opening anything needs its own yes.

@@ -7,15 +7,13 @@
  * whoever reads it, as it always was.
  */
 import {
+  MOST_SENT,
   pickedOne,
   pickWords,
   type Pickable,
 } from '../../../packages/canonical-model/src/ask-list.js';
 import type { SurfaceDocumentEditor } from '../../../packages/canonical-model/src/schemas.js';
-import {
-  choicesFrom,
-  MOST_SENT,
-} from '../../../packages/postgres-provider/src/ask-choices.js';
+import { choicesFrom } from '../../../packages/postgres-provider/src/ask-choices.js';
 import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
