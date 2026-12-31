@@ -208,6 +208,7 @@ export type StepEngineKind =
   | 'startNow'
   | 'holdClock'
   | 'giveWorkflow'
+  | 'giveWorkflowRole'
   | 'answerFailed'
   | 'answerAsk'
   | 'addAiLimit'
@@ -4688,6 +4689,38 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: CLOCK_REFUSALS,
       again: 'A second press names the same person and changes nothing.',
       undo: 'Give it to somebody else.',
+      compared: 'underLocks',
+    },
+  }),
+  // PROGRAMS-ROLE-1: what a record starts works with a role of its own.
+  giveWorkflowRole: engine('giveWorkflowRole', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Give it a role',
+      does: 'It gives a workflow that a record starts a role that you made for programs in Customize, or takes its role away. Either counts after your passkey, not sooner. The workflow then does what it was approved for, as far as that role and whoever approved it allow.',
+      asks: [
+        {
+          id: 'role',
+          label: 'Role for the workflow',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+      ],
+      whoMay: OWNER_CONNECTS,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: [
+        'which role the workflow has now, what it needs, and what the role lets it read and do',
+      ],
+      refusals: {
+        ...CLOCK_REFUSALS,
+        notAllowed: 'Only an owner of the company gives a workflow a role.',
+      },
+      again: 'A second press chooses the same role and gives nothing more.',
+      undo: { entry: 'giveWorkflowRole' },
       compared: 'underLocks',
     },
   }),

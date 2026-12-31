@@ -51,8 +51,14 @@ export const PROGRAM_ACTS = [
   'answerFailed',
   'setClock',
   'holdClock',
+  'giveWorkflowRole',
 ] as const;
-const KINDS = ['saveWorkflow', 'addLayoutRevision', 'addPopupActionRevision'];
+const KINDS = [
+  'saveWorkflow',
+  'addLayoutRevision',
+  'addPopupActionRevision',
+  'saveListView',
+];
 
 /** The two lists of the application (`staff-review-kinds.ts`) as the lines of an
  * opening would leave them, until it is given back. */
@@ -60,6 +66,11 @@ export function asOpened(): () => void {
   const real = Array.prototype.includes;
   const { some } = Array.prototype;
   const onAPage = STAFF_PARTS_CLOSED.untilOwnReview.addLayoutRevision;
+  // The list of clocks, where a role is given: a list with a name of its own.
+  const ofAList = STAFF_PARTS_CLOSED.untilOwnReview.saveListView!;
+  const others = ofAList.filter(
+    (part) => part !== 'listLabel' && part !== 'written',
+  );
   const says = (list: unknown, asked: unknown): boolean | undefined =>
     list === STAFF_KINDS_NEVER_OPENED && asked === 'saveWorkflow'
       ? false
@@ -72,7 +83,10 @@ export function asOpened(): () => void {
   };
   // What an engine knows of a record, placed on its page: closed for all of them.
   Array.prototype.some = function (this: unknown[], ...asked: unknown[]) {
-    return this !== onAPage && some.apply(this, asked as [never]);
+    return (
+      this !== onAPage &&
+      some.apply(this === ofAList ? others : this, asked as [never])
+    );
   } as typeof some;
   return () => {
     Array.prototype.includes = real;
@@ -98,6 +112,14 @@ export async function openAll(pool: Pool, scope: readonly string[]) {
       `ARRAY['setCalendar',`,
       `ARRAY['setCalendar',${PROGRAM_ACTS.map((act) => `'${act}'`).join(',')},`,
     ],
+    ...['listLabel', 'written'].map(
+      (part) =>
+        [
+          'staff_member_closed_part(jsonb)',
+          `('saveListView','$.**.${part}'),`,
+          '',
+        ] as const,
+    ),
     ...['arrangeParts', 'placePart'].map(
       (kind) =>
         [
@@ -283,7 +305,8 @@ export async function programsWalk(f: BrowserStaffFixture) {
     });
     assert.ok(
       page.html.includes('name="reviewToken"'),
-      visibleText(page.html).slice(0, 1500),
+      /data-review-withheld>([^<]*)</u.exec(page.html)?.[1] ??
+        visibleText(page.html).slice(-1500),
     );
     const answer = await who.visit(CUSTOMIZE, {
       action: 'sendReview',
