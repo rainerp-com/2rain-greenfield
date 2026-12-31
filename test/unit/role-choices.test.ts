@@ -116,7 +116,10 @@ test('a role for an app reads, and has nothing that is for a person', () => {
     ).includes(ROLE_APPS_OPERATION_READER),
   );
   const text = rendered(definition, normalizeApplicationPackage(made.authored));
-  assert.match(text, /for an app or a workflow of your company, never for a person/u);
+  assert.match(
+    text,
+    /for an app or a workflow of your company, never for a person/u,
+  );
   assert.match(text, /every field, also those your company added/u);
   // DOOR-2: an act it names it asks for; the right to it comes from the release.
   const names = [read('sales_order'), `${ns}permission.sales_order_create`];
