@@ -106,6 +106,10 @@ const ALONE: Listed = {
   [`${PROVIDER}/document-stock-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/file-text-work.ts`]: [
+    3,
+    'The file reader’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/record-import-jobs.ts`]: [
     1,
     'The scanner login, for a file a person uploads.',

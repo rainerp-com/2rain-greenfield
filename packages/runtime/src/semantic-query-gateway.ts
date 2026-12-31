@@ -2114,6 +2114,7 @@ export class SemanticQueryGateway {
                 fieldId: columnId,
                 direction,
               })),
+              relationLabels: [],
               source: source.sourceId,
             },
           },

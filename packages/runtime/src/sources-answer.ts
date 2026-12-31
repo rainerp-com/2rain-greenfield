@@ -227,7 +227,9 @@ function sourcesInUse(
     .sort((a, b) => (a < b ? -1 : 1))
     .flatMap((id) => {
       // The records of a list are asked by the list's own query.
-      const one = index.ofCompany(id) ? undefined : index.of(id);
+      const one = index.ofCompany(id)
+        ? undefined
+        : (index.of(id) ?? index.answering(id));
       return one ? [one] : [];
     });
 }
