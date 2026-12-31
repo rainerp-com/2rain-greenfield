@@ -23,7 +23,7 @@ const smallerPhoto = async (file, large, drawings) => {
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const drawn = canvas.getContext('2d');
-    drawn.fillStyle = '#fff';
+    drawn.fillStyle = 'white';
     drawn.fillRect(0, 0, canvas.width, canvas.height);
     drawn.imageSmoothingQuality = 'high';
     drawn.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
