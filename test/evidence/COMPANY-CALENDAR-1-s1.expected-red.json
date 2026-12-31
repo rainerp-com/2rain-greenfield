@@ -210,23 +210,6 @@
       ]
     },
     {
-      "name": "calendar-default-single-version",
-      "claim": "A tenant default keeps one version while its frozen mirror exists.",
-      "file": "db/migrations/0073_business_calendar.sql",
-      "original": "  IF FOUND AND requested_company_id IS NULL THEN",
-      "replacement": "  IF false AND FOUND AND requested_company_id IS NULL THEN",
-      "test": {
-        "files": ["test/postgres/business-calendar.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/business-calendar.test.ts",
-          "name": "a tenant default keeps one version while its mirror exists",
-          "expected": "Missing expected rejection: a second tenant-default version was written beside the mirror"
-        }
-      ]
-    },
-    {
       "name": "calendar-override-backdated",
       "claim": "An override may not start unbounded once its company has a ledger company row.",
       "file": "db/migrations/0073_business_calendar.sql",

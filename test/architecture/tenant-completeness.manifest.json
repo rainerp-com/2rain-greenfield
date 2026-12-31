@@ -269,6 +269,12 @@
     },
     {
       "schema": "platform",
+      "table": "business_calendar_changes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "business_calendar_versions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
