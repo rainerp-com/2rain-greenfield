@@ -39,7 +39,7 @@ Verdict: REVISE
 - They say which bill, how much, and what to do. Followed, RAN: void; take off; bill at most; write in EA. Fails: M3. On a bill that is paid, "make it void first" meets "something is applied to it"; taking the payment off first works, RAN. Say that step (should).
 
 ## 7. Controls, and going together
-- CONTROLS
+- RAN, both red for the harm they name, restored and green: `bt-other-bills-count` (3 tests), `bt-one-turn-each` (1).
 - No control: the credit that is counted, goods that went back, the old bill (`#carryIn`), M1, M2.
 - `packet/BOOKS-WORDS-1` (b54c3ed8ad) and `packet/ADOPT-1` (bdef2f2612): each merges with this commit without a conflict, RAN; the two changes of the executor do not touch each other, READ. The joined program was NOT CHECKED by a run.
-- NOT CHECKED: a browser; sets of goods; a list that issues two types; closed months; the lane's 54 other files. With the cures of M1 and M2: LANECURE
+- NOT CHECKED: a browser; sets of goods; a list that issues two types; closed months; the lane's 54 other files. With the cures of M1 and M2: the 12 cases of `bill-twice` stay green; two unit tests turn red, one because it expects a quantity of 0 to pass, one because it does not give the amount. Both change with the cure (`cure-m1-m2.patch`).
