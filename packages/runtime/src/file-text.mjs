@@ -61,6 +61,15 @@ export class FileTextPieces {
       .toWellFormed()
       .normalize('NFC');
     let line = place.line ?? null;
+    // A name that was cut may end in half a sign, which no database takes.
+    const named = Object.fromEntries(
+      Object.entries(place).map(([key, value]) => [
+        key,
+        typeof value === 'string'
+          ? value.replaceAll('\u0000', '').toWellFormed()
+          : value,
+      ]),
+    );
     while (rest.trim() !== '') {
       const piece = rest.slice(0, endOfPiece(rest));
       if (piece.length > this.#left) {
@@ -70,7 +79,7 @@ export class FileTextPieces {
       if (piece.trim() !== '') {
         this.#left -= piece.length;
         this.pieces.push({
-          place: { ...PLACE, ...place, line },
+          place: { ...PLACE, ...named, line },
           text: piece,
           sure,
         });
@@ -113,14 +122,18 @@ const buffered = (bytes) =>
     : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /** A format this reads, or null. It says what a file is, not that it is safe. */
-export function detectFileText(bytes, fileName) {
+export function detectFileText(bytes, kind) {
   const b = buffered(bytes);
   if (b.subarray(0, 1024).includes('%PDF-')) return 'pdf';
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'picture';
   if (b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')))
     return 'picture';
   if (b.length >= 4 && b.readUInt32LE(0) === 0x04034b50) return packageKind(b);
-  if (/\.(?:txt|text|csv|tsv|log|md)$/iu.test(String(fileName ?? '')))
+  if (
+    /^text\/(?:plain|csv)\b|\.(?:txt|text|csv|tsv|log|md)$/iu.test(
+      String(kind ?? ''),
+    )
+  )
     return isText(b) ? 'text' : null;
   return null;
 }

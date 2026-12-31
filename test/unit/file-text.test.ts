@@ -1,6 +1,7 @@
 // FILE-SEARCH-1: the words of a file, each with its place. Every file here is
 // invented and built at test time.
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -8,6 +9,7 @@ import { resolve } from 'node:path';
 import type * as PdfLib from '../../packages/postgres-provider/node_modules/pdf-lib/cjs/index.js';
 
 import { readFileText } from '../../packages/postgres-provider/src/file-text-read.js';
+import { fileTextConfig } from '../../packages/postgres-provider/src/file-text-work.js';
 import { findInPiece } from '../../packages/runtime/src/file-text-find.js';
 import {
   detectFileText,
@@ -195,6 +197,14 @@ test('Word: words under their heading, a split code whole, a table on lines, not
   assert.equal(text.gaps.hidden, true);
 });
 
+test('a heading that is cut keeps no half of a sign', async () => {
+  const text = await read(
+    word(p(`x${'\u{1f527}'.repeat(150)}`, 'Kop1') + p('Body E5')),
+  );
+  const { heading } = find(text, 'E5')[0]!.place;
+  assert.ok(heading!.isWellFormed(), 'the database would refuse this file');
+});
+
 test('Word: the page is told where Word itself laid the pages out', async () => {
   const turn = '<w:lastRenderedPageBreak/>';
   const text = await read(
@@ -352,3 +362,30 @@ test('a small file that unpacks to a huge page is ended, not followed', async ()
     );
   else assert.equal(answer.why, 'tooLarge');
 });
+
+test('the reader of files is off unless it is turned on, and takes its own login alone', async () => {
+  assert.equal(fileTextConfig({}), undefined);
+  assert.equal(fileTextConfig({ NORTH_STAR_FILE_TEXT: 'off' }), undefined);
+  assert.throws(
+    () => fileTextConfig({ NORTH_STAR_FILE_TEXT: 'yes' }),
+    /on or off/u,
+  );
+  const on = (url?: string) =>
+    fileTextConfig({
+      NORTH_STAR_FILE_TEXT: 'on',
+      NORTH_STAR_FILE_TEXT_DATABASE_URL: url,
+    });
+  assert.throws(() => on(), /north_star_file_reader/u);
+  assert.throws(
+    () => on('postgres://north_star_runtime@db/erp'),
+    /north_star_file_reader/u,
+  );
+  assert.deepEqual(on('postgres://north_star_file_reader@db/erp'), {
+    databaseUrl: 'postgres://north_star_file_reader@db/erp',
+  });
+  const ends = new AbortController();
+  const slow = readFileText(readable(), 'x.txt', ends.signal);
+  ends.abort();
+  await assert.rejects(slow, /abort/iu);
+});
+const readable = () => Buffer.from('some words');

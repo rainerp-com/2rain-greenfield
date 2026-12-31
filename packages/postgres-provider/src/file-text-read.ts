@@ -13,6 +13,9 @@ import {
 } from '@north-star/runtime/file-text';
 import { inClosedWorker } from './closed-worker.js';
 
+/** Rises when a file is read better than before: every file is read again. */
+export const FILE_TEXT_READER = 1;
+
 export type FileTextAnswer =
   | { readonly kind: 'read'; readonly text: FileText }
   /** `unknown`: nothing here reads such a file; `tooLarge`: it asks for more
@@ -29,10 +32,11 @@ const BOUNDS = Object.freeze({
 
 export async function readFileText(
   bytes: Uint8Array,
-  fileName: string | null,
+  /** Its name or its content type: tells a text from what only looks like one. */
+  kind: string | null,
   signal?: AbortSignal,
 ): Promise<FileTextAnswer> {
-  const format = detectFileText(bytes, fileName);
+  const format = detectFileText(bytes, kind);
   if (format === null) return { kind: 'none', why: 'unknown' };
   if (bytes.length > FILE_TEXT_LIMITS.fileBytes)
     return { kind: 'none', why: 'tooLarge' };

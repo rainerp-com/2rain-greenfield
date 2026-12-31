@@ -1175,6 +1175,11 @@ export class EngineSourceIndex {
       this.#worked.set(sourceId, this.#named(sourceId));
     return this.#worked.get(sourceId);
   }
+  /** FILE-SEARCH-1: one that is asked with typed words. No report is over it. */
+  answering(sourceId: string): ProvidedSource | undefined {
+    const own = this.#all().get(sourceId);
+    return own?.answersText && !own.ofOneRecord ? own : undefined;
+  }
   ofCompany(sourceId: string): boolean {
     return [...providers.values()].some((one) => one.ofCompany?.(sourceId));
   }

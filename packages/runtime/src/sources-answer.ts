@@ -119,6 +119,18 @@ export interface SourceRowsPage {
   readonly said: readonly string[];
   readonly workedOut?: WorkedOutMark;
 }
+/** What typed words found. `rows` is the first page alone; `count` is all. */
+export interface TypedRows extends Pick<
+  SourceRowsPage,
+  'rows' | 'count' | 'kept' | 'today'
+> {
+  /** There is more than is counted. */
+  readonly more: boolean;
+  /** Parts, by name, that could not be read just now. */
+  readonly unread: readonly string[];
+  /** What the source says of its answer itself. */
+  readonly said: string | null;
+}
 type SourceNone =
   | { readonly kind: 'days' | 'hidden' | 'narrow' | 'unavailable' }
   | { readonly kind: 'refused'; readonly why: string };
@@ -141,6 +153,9 @@ export interface SourceAnswerHost {
     parameters: SourceAsked['parameters'],
     taking: SourceAsked['taking'],
   ): Promise<SourceAskAnswer>;
+  /** FILE-SEARCH-1: what a source that answers typed words finds, as its list
+   * shows it to this person, the best first; null: nothing of it is theirs. */
+  typed?(source: ProvidedSource, text: string): Promise<TypedRows | null>;
   /** A report over the fields of a list, as its page reads it. */
   grouped(
     queryId: string,
@@ -248,7 +263,9 @@ function sourcesInUse(
     .sort((a, b) => (a < b ? -1 : 1))
     .flatMap((id) => {
       // The records of a list are asked by the list's own query.
-      const one = index.ofCompany(id) ? undefined : index.of(id);
+      const one = index.ofCompany(id)
+        ? undefined
+        : (index.of(id) ?? index.answering(id));
       return one ? [one] : [];
     });
 }
@@ -338,7 +355,7 @@ export async function askable(host: SourceAnswerHost): Promise<{
       id: source.sourceId,
       label: source.label,
       what: 'source',
-      words: `${source.row}; ${source.speaksOf === 'now' ? 'as it is now' : source.speaksOf === 'day' ? 'as it stood at the end of a day' : 'has a period'}`,
+      words: `${source.row}; ${source.answersText ? 'asked with arguments {"text"}, the words to look for' : source.speaksOf === 'now' ? 'as it is now' : source.speaksOf === 'day' ? 'as it stood at the end of a day' : 'has a period'}`,
     });
   }
   return { open, kept };
@@ -365,7 +382,9 @@ export function sourceContract(
     label: found.label,
     oneRowIs: source.row,
     ...(source.explains && { explains: source.explains }),
-    arguments: 'as erp_query says for a report or a source',
+    arguments: source.answersText
+      ? '{"text"}: the words to look for'
+      : 'as erp_query says for a report or a source',
     time:
       source.speaksOf === 'now'
         ? 'as it is now; "day" names the day its rows count on'
@@ -697,6 +716,8 @@ async function answerFound(
       letters,
     );
   const { source, choices: base, label, theirs } = found;
+  if (source.answersText && !base)
+    return answerTyped(host, found, words, { offset, mark, most, letters });
   let asked: SourceAsked;
   try {
     if (base?.beside && theirs) {
@@ -1176,15 +1197,92 @@ function balancesOf(
   );
 }
 
+/** FILE-SEARCH-1: a source that answers typed words has nothing to add up: it is
+ * asked with the words, as its box on the page is, and tells what they found. */
+async function answerTyped(
+  host: SourceAnswerHost,
+  { source, queryId, label }: Extract<Found, { readonly kind: 'over' }>,
+  words: SourceQuestion['words'],
+  {
+    offset,
+    mark,
+    most,
+    letters,
+  }: Pick<SourceQuestion, 'offset' | 'mark' | 'most' | 'letters'>,
+): Promise<SourceAnswer> {
+  const { text, ...others } = words;
+  const refused = (reason: string): SourceAnswer => ({
+    records: [],
+    content: { queryId, reads: label, outcome: 'refused', reason },
+  });
+  if (typeof text !== 'string' || !text.trim())
+    return refused('Ask it with the words to look for: arguments {"text"}.');
+  if (Object.keys(others).length)
+    return refused(
+      `It takes "text" and nothing else, so no ${Object.keys(others).join(', ')}.`,
+    );
+  const found = await host.typed?.(source, text.trim());
+  if (!found) return none(queryId, { kind: 'hidden' }, label);
+  const of = [queryId, words];
+  try {
+    holdMark(mark ?? null, of, found.rows.slice(0, offset));
+  } catch (error) {
+    if (error instanceof ReadMarkError)
+      return refusedMark(queryId, label, error);
+    throw error;
+  }
+  // A record is said by its name, which stands in a column beside it.
+  const named = source.columns.flatMap(({ columnId, value }) =>
+    value.kind === 'record' && value.title
+      ? [{ columnId, title: value.title.columnId }]
+      : [],
+  );
+  const rest = found.rows.slice(offset).map(({ rowId, values }) => {
+    const said: Record<string, string | null> = { ...values };
+    for (const { columnId, title } of named)
+      if (values[columnId])
+        said[columnId] =
+          `${values[title] ?? ''}${RECORD_MARK}${values[columnId]}`;
+    return { rowId, values: said };
+  });
+  const names = found.kept.map((id) => sourceColumn(source, id).label);
+  return fitted(Math.max(1, Math.min(most, rest.length)), letters, (rows) => {
+    const shown = rest.slice(0, rows);
+    const after = offset + shown.length;
+    return listedAnswer(
+      source,
+      { figures: [] },
+      { rows: shown, count: found.count, sums: [], kept: found.kept },
+      { queryId, reads: label, words: text.trim(), asItIsNow: found.today },
+      {
+        // The person has to be able to look it up themselves.
+        sayWithIt:
+          'Where it was found, with the file and the page if one is named.',
+        ...(found.more && {
+          more: 'There is more than this: use fuller words.',
+        }),
+        ...(found.unread.length && { couldNotBeRead: found.unread }),
+        ...(found.said && { say: found.said }),
+        ...(names.length && { notShownToThisPerson: names }),
+      },
+      offset,
+      () => givenSoFar(of, found.rows.slice(0, after)),
+      after < found.rows.length ? undefined : null,
+    );
+  });
+}
+
 /** The rows behind a sum: what each says, and the record it opens. */
 function listedAnswer(
   source: ProvidedSource,
-  choices: SourceReportChoices,
-  answer: SourceRowsPage,
+  choices: Pick<SourceReportChoices, 'figures'>,
+  answer: Pick<SourceRowsPage, 'rows' | 'count' | 'sums' | 'kept'>,
   head: Readonly<Record<string, ImmutableJsonValue>>,
   tail: Readonly<Record<string, ImmutableJsonValue>>,
   offset: number,
   same: () => string,
+  /** Null: no next page can be asked, though there are more. */
+  next?: null,
 ): SourceAnswer {
   const kept = new Set(answer.kept);
   // A record that a column names is said by its name and opened by its ID.
@@ -1322,12 +1420,13 @@ function listedAnswer(
         ),
       }),
       ...tail,
-      ...(more > 0 && {
-        nextCursor: markText({
-          place: offset + answer.rows.length,
-          same: same(),
+      ...(more > 0 &&
+        next !== null && {
+          nextCursor: markText({
+            place: offset + answer.rows.length,
+            same: same(),
+          }),
         }),
-      }),
     },
   };
 }
