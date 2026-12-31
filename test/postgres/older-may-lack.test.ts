@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import type pg from 'pg';
+import pg from 'pg';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -71,6 +71,22 @@ const fill = async (
         AND (archived_at IS NULL OR ${company.column('name')} = 'Gone')`,
     [value, COMPANY],
   );
+/** How many statements the runtime sends for it. */
+const questions = async (run: () => Promise<unknown>): Promise<number> => {
+  const { query } = pg.Client.prototype;
+  let count = 0;
+  pg.Client.prototype.query = function (this: pg.Client, ...args: never[]) {
+    count += 1;
+    return (query as (...all: never[]) => unknown).apply(this, args);
+  } as never;
+  try {
+    await run();
+  } finally {
+    pg.Client.prototype.query = query;
+  }
+  assert.ok(count > 0, 'nothing was counted');
+  return count;
+};
 const refused = (said: string, label: string) => {
   assert.notEqual(said, 'saved');
   // The form of a new record names it by the box; everybody else in words.
@@ -87,6 +103,8 @@ test(
     oneCompany('older-new', async (a, admin) => {
       await a.makeZorbles();
       const old = await a.add({ name: 'Old' });
+      // What one save asks of the database, on a type without the mark.
+      const plain = await questions(() => a.add({ name: 'One', tint: BLUE }));
       const gone = await a.add({ name: 'Gone' });
       const set = await changeOf(a, 'changeSet');
       await a.ship(
@@ -95,6 +113,10 @@ test(
       );
       refused(await a.tryAdd({ name: 'New' }), 'Tint');
       assert.equal(await a.tryAdd({ name: 'New', tint: BLUE }), 'saved');
+      // The mark asks the database nothing more, nor does a type without it.
+      await a.add({ name: 'Warm', tint: BLUE });
+      const marked = await questions(() => a.add({ name: 'Two', tint: BLUE }));
+      assert.equal(marked, plain);
       // An old one goes on as it is.
       assert.equal(await a.edit(old, { name: 'Old still' }), 'saved');
       assert.equal(await a.edit(old, { name: 'So', tint: null }), 'saved');

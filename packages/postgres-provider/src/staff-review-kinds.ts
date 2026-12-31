@@ -385,7 +385,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareBookingSet: ['times', 'links'],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
-    addRecordType: ['pricedLines'],
+    // CHANGE-MUST: a box or a link of records in use that becomes a must.
+    addRecordType: ['pricedLines', 'olderRecords'],
+    addLineTable: ['olderRecords'],
+    addField: ['olderRecords'],
+    addLink: ['olderRecords'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
     // LOST-UNIT-1B: an action that asks, and shares a right that is there.
@@ -804,6 +808,13 @@ const CLOSED_FOR_GOOD_IN_SETS: readonly string[] = [
   'requireApproval',
 ];
 
+/** The kinds that make a box or a link. */
+const OLDER_RECORDS_KINDS: ReadonlySet<string> = new Set([
+  'addRecordType',
+  'addLineTable',
+  'addField',
+  'addLink',
+]);
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
@@ -871,6 +882,9 @@ const onNoForm = (change: unknown): boolean => {
             // GOING-OUT-1: what goes out after its booked end.
             'late',
           ].some((part) => carries(one, part))) ||
+        // CHANGE-MUST: a box or a link of records in use that becomes a must.
+        (OLDER_RECORDS_KINDS.has(String(one.kind)) &&
+          carries(one, 'olderRecords')) ||
         // OUTSIDE-1-A1: of which records an action asks something at all.
         (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||
         // OUTSIDE-1-A3: a record of another type that has to name it.

@@ -66,3 +66,25 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.must_label(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.must_label(text) TO north_star_module_runtime, north_star_runtime;
+
+-- In the real sign-in a box or a link that becomes a must with older records behind it waits for a review of its own:
+-- alone by staff_member_closed_part, and inside a set by staff_part_waits. The kinds that make a box or a link are open
+-- there, so it is this part of them that is closed. Changed in place, as 0474 did; anything unexpected stops here.
+DO $do$ DECLARE one record; said text; BEGIN
+  FOR one IN SELECT * FROM (VALUES
+      ('north_star_internal', 'staff_member_closed_part', $a$      -- SELL-HOME-1: what may be sold or written off, and how its stock leaves.
+$a$, $b$      -- CHANGE-MUST: a box or a link of records in use that becomes a must.
+      ('addRecordType','$.**.olderRecords'),
+      ('addLineTable','$.**.olderRecords'),
+      ('addField','$.**.olderRecords'),
+      ('addLink','$.**.olderRecords'),
+      -- SELL-HOME-1: what may be sold or written off, and how its stock leaves.
+$b$),
+      ('north_star_internal', 'staff_part_waits', $a$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$a$, $b$    -- CHANGE-MUST: nor a box or a link of records in use that becomes a must.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRecordType" || @.kind == "addLineTable" || @.kind == "addField" || @.kind == "addLink").**.olderRecords')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$b$)) AS t(space, routine, was, becomes) LOOP
+    said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
+      WHERE p.pronamespace=one.space::regnamespace AND p.proname=one.routine));
+    IF length(said) - length(replace(said, one.was, '')) IS DISTINCT FROM length(one.was) THEN
+      RAISE EXCEPTION 'CHANGE-MUST: % is not the text this change was written for', one.routine; END IF;
+    EXECUTE replace(said, one.was, one.becomes); END LOOP; END $do$;
