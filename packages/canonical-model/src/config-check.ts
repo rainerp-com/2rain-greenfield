@@ -44,6 +44,7 @@ import {
 import { keyIn, unnamedIn } from './config-keys.js';
 import {
   configBlocks,
+  isMove,
   met,
   namedKeys,
   notKnown,
@@ -459,6 +460,8 @@ export function together(
 ) {
   const acts = new Map<string, Act>();
   const stages = new Map<string, Stages>();
+  /** Rows beside those, one for each role that books or clocks. */
+  const rowsBeside = new Map<string, Stages[]>();
   /** Filled in at a save, by nobody else (`only`) or where nobody did. */
   const keeps = new Map<string, { only: boolean; gives: Gives }>();
   /** Of a value a program alone fills in: all it may be, and whose it is. */
@@ -474,7 +477,13 @@ export function together(
   const more = new Map<string, Need[]>();
   for (const said of statements) {
     for (const act of said.acts ?? []) acts.set(act.actId, act);
-    for (const one of said.stages ?? []) stages.set(one.entityId, one);
+    for (const one of said.stages ?? [])
+      if (one.row === undefined) stages.set(one.entityId, one);
+      else
+        rowsBeside.set(one.entityId, [
+          ...(rowsBeside.get(one.entityId) ?? []),
+          one,
+        ]);
     for (const one of said.values ?? []) values.set(one.id, one);
     for (const one of said.rights ?? []) rights.set(one.permissionId, one.with);
     for (const one of said.keeps ?? []) {
@@ -498,6 +507,36 @@ export function together(
   }
   open.push(...unstated(design));
   const also = alsoOf(design);
+  /** What a condition reads of a row beside the stages, as stages of that row. */
+  const inRow = (entityId: string, need: Need): Need => {
+    const { want } = need;
+    if (want.kind !== 'reads') return need;
+    const states = rowsBeside
+      .get(entityId)
+      ?.find(({ row }) => row === want.row)?.states;
+    const asked = want.any.flat();
+    if (
+      need.where.at !== 'own' ||
+      !states?.every(({ reads }) =>
+        asked.every(({ name }) => reads?.[name] !== undefined),
+      )
+    )
+      return {
+        ...need,
+        want: {
+          kind: 'open',
+          why: 'It looks at what stands beside the stages of that record, and nobody has stated that.',
+        },
+      };
+    const stateIds = states
+      .filter(({ reads }) =>
+        want.any.some((all) =>
+          all.every(({ name, is, value }) => (reads![name] === value) === is),
+        ),
+      )
+      .map(({ stateId }) => stateId);
+    return { ...need, want: { kind: 'stage', row: want.row, stateIds } };
+  };
   for (const [actId, act] of acts) {
     const inside = act.inside ? insideOf(act, company) : undefined;
     for (const one of inside?.values ?? []) values.set(one.id, one);
@@ -507,7 +546,7 @@ export function together(
         ...act.needs,
         ...(more.get(actId) ?? []),
         ...(inside?.needs ?? []),
-      ],
+      ].map((need) => inRow(act.entityId, need)),
       ...(also.has(actId) ? { also: also.get(actId)! } : {}),
       ...(act.by.kind === 'person' && act.inside?.contract.rights
         ? { by: withRights(act.by, act.inside.contract.rights) }
@@ -605,7 +644,7 @@ export function together(
     for (const value of own) if (byOthers.has(value)) own.delete(value);
   return {
     ...{ acts, of, stages, keeps, answers, programs, values, rights },
-    ...{ runs, open },
+    ...{ runs, open, rows: rowsBeside },
   };
 }
 const withRights = (
@@ -874,7 +913,8 @@ class Rights {
 
 /** A check before an action reads the record as it stood: what the action asks
  * for itself comes too late for it. A condition of the action does read it. */
-const asItStood = (act: Act): Act => (act.to ? { ...act, shows: [] } : act);
+const asItStood = (act: Act): Act =>
+  isMove(act) ? { ...act, shows: [] } : act;
 /** What an act puts into a record that it makes without its form. */
 const putIn = (act: Act, entityId: string, value: string): boolean =>
   act.entityId !== entityId || !act.makes
@@ -990,6 +1030,11 @@ export class Walk {
             : [],
         ),
         ...machines.map((m) => [stateFieldIdOf(m), 'the stage']),
+        ...[...whole.rows.values()]
+          .flat()
+          .flatMap(({ states }) =>
+            states.map(({ stateId, label }) => [stateId, label]),
+          ),
         ...rows(design, 'entities').map((e) => [e.entityId, e.label]),
         ...machines
           .flatMap((m) => rows(m, 'states'))
@@ -1333,6 +1378,8 @@ export class Walk {
         return no('what', want.why);
       case 'yes':
         return this.#approved(want, act, everyWay);
+      case 'reads':
+        return notKnown('Nobody has stated what stands there.');
       // What hangs on the time it is asked is asked of the walk.
       case 'changed':
       case 'none':
@@ -1495,7 +1542,7 @@ export class Walk {
     if (wrong.can !== 'yes') return wrong;
     const kept = this.whole.keeps.get(id);
     // An action asks for it all the same; a form of its type does not.
-    if (showsIn(act, id) && (act.to !== undefined || !kept?.only))
+    if (showsIn(act, id) && (isMove(act) || !kept?.only))
       return met(this.#isMust(id) ? 'must' : 'box');
     if (kept?.only) return this.#worked(id, values);
     if (fillsIn(act, id)) return this.#starts(id, values);
@@ -1636,7 +1683,11 @@ export class Walk {
       return no('who', `Nobody can ever make a ${words}.`);
     // Whether it gets there is asked of the walk; here, that there is such.
     if (want.kind === 'some' || want.kind === 'stage') {
-      const known = this.whole.stages.get(entityId)?.states ?? [];
+      const known =
+        (want.kind === 'stage' && want.row !== undefined
+          ? this.whole.rows.get(entityId)?.find(({ row }) => row === want.row)
+          : this.whole.stages.get(entityId)
+        )?.states ?? [];
       return want.kind === 'stage' &&
         !known.some(({ stateId }) => want.stateIds.includes(stateId))
         ? no('what', `${words} has none of the asked stages any more.`)
@@ -1706,7 +1757,7 @@ export class Walk {
   /** The checks at every save. */
   readonly atSave = remembered((entityId: string): readonly Rule[] => {
     const edit = (this.whole.of.get(entityId) ?? []).find(
-      (one) => !one.makes && !one.to && one.shows.length,
+      (one) => !one.makes && !isMove(one) && one.shows.length,
     );
     return edit ? this.conditionsOf(edit) : [];
   });
@@ -1721,7 +1772,8 @@ export class Walk {
    * open. */
   together(act: Act): readonly Rule[] {
     const own = this.conditionsOf(act);
-    if (!own.length || act.makes || (!act.to && act.shows.length)) return own;
+    if (!own.length || act.makes || (!isMove(act) && act.shows.length))
+      return own;
     return [...own, ...this.saved(act.entityId)];
   }
   /** What its box takes at most: letters, or digits. */
@@ -1969,7 +2021,7 @@ export class Walk {
     need: Rule,
   ): ReturnType<Walk['impliedMusts']> {
     this.spend(20);
-    const saved = act.to === undefined ? [] : this.saved(act.entityId);
+    const saved = isMove(act) ? this.saved(act.entityId) : [];
     const found = neededValues(
       need.want,
       (operand) => {
@@ -2531,6 +2583,8 @@ export class Walk {
           ONLY,
         ],
       first: (entityId: string) => this.first(entityId),
+      rows: (entityId: string): readonly Stages[] =>
+        whole.rows.get(entityId) ?? [],
       ends: (entityId: string, stage: string) =>
         whole.stages
           .get(entityId)
@@ -3329,7 +3383,7 @@ function walked(
       for (const { otherwise, want, says } of other.needs)
         if (otherwise === 'refuse' && want.kind !== 'met')
           hint(act.actId, `${also}: ${says}. Until then it is refused.`);
-      if (other.from && (other.to || step.sets) && !step.madeBy)
+      if (other.from && (isMove(other) || step.sets) && !step.madeBy)
         hint(
           act.actId,
           `${also}, which begins at ${real.names(other.from)}. Elsewhere it is refused.`,
@@ -3354,7 +3408,7 @@ function walked(
       // An edit asks what the form that made the record asked already.
       const twice =
         !act.makes &&
-        !act.to &&
+        !isMove(act) &&
         act.shows.length > 0 &&
         (whole.of.get(act.entityId) ?? []).some(
           (one) =>
@@ -3480,6 +3534,36 @@ function walked(
     });
 
   // The whole: every stage is reached, and has a way on.
+  for (const row of [...whole.rows.values()].flat()) {
+    const { entityId, states } = row;
+    const of = `${row.label ?? real.name(entityId)} of ${real.name(entityId)}`;
+    const acts = (whole.of.get(entityId) ?? []).flatMap(({ beside = [] }) =>
+      beside.filter((one) => one.row === row.row),
+    );
+    for (const { stateId, label, end } of states) {
+      asked += 1;
+      const comes =
+        stateId === row.initial || acts.some(({ to }) => to === stateId);
+      const goes = acts.some(
+        ({ from, to }) =>
+          to !== undefined &&
+          to !== stateId &&
+          from?.includes(stateId) !== false,
+      );
+      // Not reached all the same: that follows from what stops its acts.
+      if (comes && (end || goes)) continue;
+      add({
+        ...{ answer: 'doesNotHold', question: 'whole', block: 'stage' },
+        ...{ entityId, subject: stateId },
+        story: comes
+          ? `Once ${of} is “${label}”, no action leads on from there, and that is no end.`
+          : `Nothing ever brings ${of} to “${label}”.`,
+        cure: comes
+          ? `Add an action that leads on from “${label}”, or say that it ends there.`
+          : `Add an action that leads to “${label}”.`,
+      });
+    }
+  }
   for (const [entityId, { states }] of whole.stages) {
     const acts = whole.of.get(entityId) ?? [];
     const fault = (subject: string, story: string, cure: string) =>
@@ -3640,7 +3724,7 @@ function toldWay(
     const on = of === entityId ? '' : ` on ${record}`;
     return act.makes
       ? `makes a ${record}`
-      : act.to === undefined && Object.keys(values).length
+      : !isMove(act) && Object.keys(values).length
         ? `changes ${Object.keys(values)
             .map((id) => `“${real.name(id)}”`)
             .join(' and ')}${on}`
@@ -3804,8 +3888,9 @@ function inTime({
       const [first] = acts
         .filter(
           (act) =>
-            act.to !== undefined &&
-            act.from?.includes(stage) &&
+            (act.to !== undefined
+              ? act.from?.includes(stage)
+              : isMove(act) && act.from?.includes(stage) !== false) &&
             !blocked.has(act),
         )
         .sort((a, b) => Number(a.cancels ?? false) - Number(b.cancels ?? false))
@@ -3813,6 +3898,26 @@ function inTime({
           const block = own.stops(at, act);
           return block && (block.need || block.why) ? [{ act, block }] : [];
         });
+      // Something beside its stages stands open, and its stage shuts that in.
+      const [shut] = own.shutOut(at);
+      if (shut) {
+        const there = own.words(at, [0]);
+        const never = `“${shut.label}” is there only while it is ${real.names(shut.from!)}, and it never gets there any more: ${there}`;
+        const cure = `Let “${shut.label}” be done while it is “${real.name(stage)}” too, or let the record not get there before.`;
+        if (hard)
+          findings.push({
+            ...{ answer: 'doesNotHold', question: 'when' },
+            ...{ block: shut.block, subject: shut.actId, of: stage, cure },
+            story: `${story(entityId, stage, at)} There ${there}. ${never} for ever.${own.kept(at)}`,
+            way: own.way(at),
+          });
+        else
+          hints.push({
+            ...{ kind: 'onlyArchive', subject: shut.actId, cure },
+            story: `${never}, and only Archive is left${freed.has(at) ? '' : ', of what it waits for'}.`,
+          });
+        continue;
+      }
       // Nothing there can ever be done, and that is told already.
       if (!first) continue;
       const { act, block } = first;

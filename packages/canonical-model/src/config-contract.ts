@@ -204,6 +204,8 @@ export type Want =
   | {
       readonly kind: 'stage';
       readonly stateIds: readonly string[];
+      /** Not of the record's own stages but of this row beside them. */
+      readonly row?: string;
       /** One such record is enough; the others may stand where they like. */
       readonly one?: true;
     }
@@ -212,6 +214,18 @@ export type Want =
       readonly kind: 'answer';
       readonly value: string;
       readonly values: readonly string[];
+    }
+  /** A row beside its stages reads so, by the names that whoever states the row
+   * gives (`reads`): one of these sets, and all of it. A row that nobody states
+   * is “not known”. */
+  | {
+      readonly kind: 'reads';
+      readonly row: string;
+      readonly any: readonly (readonly {
+        readonly name: string;
+        readonly is: boolean;
+        readonly value: string | null;
+      }[])[];
     }
   /** There is at least one such record. */
   | { readonly kind: 'some' }
@@ -342,6 +356,16 @@ export interface Act {
   /** The stages it can be done in; absent: in all of them. */
   readonly from?: readonly string[];
   readonly to?: string;
+  /** Where it begins and leads to in rows that stand beside the stages: what is
+   * booked or clocked in one role. `from` and `to` above stay those of the
+   * record itself. */
+  readonly beside?: readonly {
+    readonly row: string;
+    /** Absent: wherever that row stands. */
+    readonly from?: readonly string[];
+    /** Absent: it stays where it is. */
+    readonly to?: string;
+  }[];
   /** The platform offers it on every record, and nobody asked for it: that it
    * is not possible somewhere is said by `can` alone, and is no finding. */
   readonly unasked?: true;
@@ -420,14 +444,27 @@ export interface Inside {
 
 export interface Stages {
   readonly entityId: string;
+  /** A row of its own beside the stages of the record, by its name: one for each
+   * role that books or clocks (CHECK-JOIN-1). Absent: those of the record. Its
+   * stages have names (`stateId`) that no other row has. */
+  readonly row?: string;
+  /** What it is of, for people: “Lamp”. */
+  readonly label?: string;
   readonly initial: string;
   readonly states: readonly {
     readonly stateId: string;
     readonly label: string;
     /** The owner said that the work ends here, well or not. */
     readonly end?: true;
+    /** Of a row beside: what a condition of a button finds there, by the name it
+     * asks for (`state`); null: nothing. */
+    readonly reads?: Readonly<Record<string, string | null>>;
   }[];
 }
+
+/** It brings its record on, in its stages or in a row beside them: no edit. */
+export const isMove = ({ to, beside }: Pick<Act, 'to' | 'beside'>): boolean =>
+  to !== undefined || beside !== undefined;
 
 /** Something that starts by itself, and what it can bring about. */
 export interface Runs {

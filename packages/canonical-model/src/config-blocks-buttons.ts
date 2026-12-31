@@ -202,6 +202,7 @@ registerConfigBlock({
     surfaces: `dataSource@ref surfaceRole=form|list|record
       lifecycle=active|retired composition(actions(
         conditions(value:record(field) value:selected(field)
+          value:booking(slotId field)
           operator=equals|notEquals compare)
         inputs(label eligibility(queryId))
         steps(operation@ref each)))`,
@@ -238,7 +239,7 @@ registerConfigBlock({
       'a button that is there while a figure is above zero',
     ...Object.fromEntries(
       [
-        ...['literal', 'input', 'step', 'generated', 'viewer', 'booking'],
+        ...['literal', 'input', 'step', 'generated', 'viewer'],
         'timeClock',
       ].map((source) => [
         `${ACTIONS}.conditions.value:${source}`,
@@ -320,6 +321,41 @@ registerConfigBlock({
             : null;
         }),
       );
+      // Where what is booked stands decides, and nothing else does: that is a
+      // row beside the stages of the record, and whoever books states it.
+      const roles = new Set(
+        (all as Json[]).flatMap(({ conditions }) =>
+          (conditions as Json[]).map(({ value, operator, compare }) =>
+            text((value as Json).source) === 'booking' &&
+            ['equals', 'notEquals'].includes(text(operator)) &&
+            (compare === null || typeof compare === 'string')
+              ? text((value as Json).slotId)
+              : '',
+          ),
+        ),
+      );
+      const [role] = roles;
+      if (role && roles.size === 1) {
+        needs.push({
+          actId,
+          need: needOf(
+            'task of a page',
+            `the button for it is there only when its own condition holds`,
+            {
+              ...{ kind: 'reads', row: role },
+              any: (all as Json[]).map(({ conditions }) =>
+                (conditions as Json[]).map(({ value, operator, compare }) => ({
+                  name: text((value as Json).field),
+                  is: operator === 'equals',
+                  value: compare as string | null,
+                })),
+              ),
+            },
+            'Change when the button is there.',
+          ),
+        });
+        continue;
+      }
       const needOn = (entityId: string): Need =>
         needOf(
           'task of a page',
