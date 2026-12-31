@@ -450,12 +450,16 @@ else {
     'a program that was taken over, clears its own end and forks, is gone with all its processes; the next picture is read',
     async () => {
       const mark = `left-behind-${randomUUID()}`;
-      const alive = () =>
+      /** `itself`: the program alone, not what is still building its room. */
+      const alive = (itself = false) =>
         readdirSync('/proc').filter((pid) => {
           try {
+            const command = /^\d+$/u.test(pid)
+              ? readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+              : '';
             return (
-              /^\d+$/u.test(pid) &&
-              readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(mark)
+              command.includes(mark) &&
+              (!itself || command.startsWith('/usr/bin/perl'))
             );
           } catch {
             return false;
@@ -466,11 +470,11 @@ else {
       const stays = `${clears} if (!fork) { ${clears} while (1) { sleep 1 } }`;
       const waits = `${stays} while (1) { sleep 1 }`;
       for (const [how, limits, script] of [
-        ['its time', { clock: 1 }, waits],
+        ['its time', { clock: 3 }, waits],
         [
           'its memory',
           { residentBytes: 100 * 1024 * 1024 },
-          `${stays} my $x = 'a' x 300_000_000; while (1) { sleep 1 }`,
+          `${stays} my $n = 300_000_000; my $x = 'a' x $n; while (1) { sleep 1 }`,
         ],
         [
           'its output',
@@ -491,8 +495,8 @@ else {
           const settled = reading.catch((error: unknown) => error);
           // Both are there before anything ends them; output comes too fast to see.
           let most = 0;
-          while (most < 2 && performance.now() - start < 950) {
-            most = Math.max(most, alive().length);
+          while (most < 2 && performance.now() - start < 2_500) {
+            most = Math.max(most, alive(true).length);
             await new Promise((settle) => setTimeout(settle, 5));
           }
           if (how !== 'its output')
@@ -502,7 +506,7 @@ else {
           if (how === 'a stop') assert.ok(answer instanceof Error);
           else assert.ok('why' in (answer as object), how);
           assert.ok(
-            performance.now() - start < 6_000,
+            performance.now() - start < 9_000,
             `${how}: the turn never ends`,
           );
           assert.deepEqual(alive(), [], `after ${how} its processes live on`);

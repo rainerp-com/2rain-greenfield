@@ -1,6 +1,6 @@
 # FILE-SEARCH-2 — a search reads scans and photos
 
-Status: BUILT, closed with the reader of files (full CI rides the batch)
+Status: BUILT, read ACCEPT at `e446fc6acd` (third read); after it only one test and this record. Closed with the reader of files (full CI rides the batch)
 CI tier: pull request
 Branch `packet/FILE-SEARCH-2` from BATCH-304 (`66bb98a1c0`). Critical: rights, companies apart, a migration (0498, provisional), `ci.yml`.
 The owner, 31 December 2026: "Yes, all four." Point 2: Tesseract, free, on our own server, in a closed process of its own without network; no other new software, no outside service.
@@ -59,6 +59,7 @@ Take a photo of a type plate, add it to any record, and later type the serial nu
 
 ## The second read: REVISE at 8aeb66b725 (`reviews/FILE-SEARCH-2-2.md`), cured
 - **M1.** A room was ended through `unshare`, which a program that was taken over can switch off. It is ended by its first process now, after its time, memory, output and at a stop, by one function for both kinds of room (`RoomEnd`); nobody waits for ever for one that was ended. A test with such a program in all four cases.
+- Third read: ACCEPT. Its three shoulds, all in that test, are done.
 - Shoulds, both: colours and 16-bit gray turned round are turned again (with a predictor they are read as they are); a sentence stands where it belongs.
 
 ## Controls (`test/evidence/FILE-SEARCH-2.expected-red.json`)
@@ -67,9 +68,9 @@ Rights and companies apart have their tests here and the controls of FILE-SEARCH
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker), 0 failed unless said
 - PostgreSQL: `file-search` 19 parts, `erasing-columns`, `standing-authority`.
-- Integration, with the program: `file-pictures` 12 parts (plate, eight kinds of scan, turns, refusals, a program that was taken over, a lost room, the room seen from outside, broken and hostile files, limits), two of them also as an ordinary account; `code-room` and `code-room-away`, because their walls' file was touched.
+- The whole of `test/integration` (546) on `e446fc6acd`. With the program: `file-pictures` 12 parts (plate, eight kinds of scan, turns, refusals, a program that was taken over, a lost room, the room seen from outside, broken and hostile files, limits), two of them also as an ordinary account; `code-room` and `code-room-away`, because their walls' file was touched.
 - Unit: every file that names what changed (103). Architecture: `run-commit-check`, `tenant-completeness`, `ci-tiers`, `test-reachability`, `code-room-boundary`, `evidence-on-demand`, `one-copy`, `general-blocks`, `expected-red-live-target`.
 - By hand: `startFileText` on its own login with the real program, a scan behind 75,000 photos.
 - Both type checks, ESLint and prettier on touched files, `regen-shared --check`, expected-red validate; the picture of the database made anew.
-- Red here and not of this work: 3 of `dependency-boundaries` and 1 of `repository-hygiene` (need a real Docker), 2 of `ci-checkout` (need the whole history).
+- Red here and not of this work: 3 of `dependency-boundaries` and 1 of `repository-hygiene` (need a real Docker), 2 of `ci-checkout` and 1 of `billing-release` (need the whole history).
 - **Not run:** the full run; `check-records.sh` (needs the whole history); `file-pictures` on GitHub under the profile (written after the pattern of `code-room`, first tried there); pages by clicking in a browser.
