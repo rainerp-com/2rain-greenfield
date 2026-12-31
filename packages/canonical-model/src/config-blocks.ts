@@ -1336,7 +1336,10 @@ export const CONDITION_ASKS: {
     // One that says nothing is refused as well.
     over: [...c.fieldIds, ...c.relationIds],
     where: OWN,
-    want: { kind: 'changed', values: [...c.fieldIds, ...c.relationIds] },
+    want: {
+      ...{ kind: 'changed', values: [...c.fieldIds, ...c.relationIds] },
+      others: c.stateIds,
+    },
     says: 'no other record may say the same',
     cure: 'Let what has to differ be corrected in that stage, or give the record a way back.',
   }),
@@ -1374,7 +1377,7 @@ const CONDITION_READS: { readonly [K in Kind]?: string } = {
   },
   linkedActive: 'relationId line(relationId answers(fieldId value))',
   linksAgree: 'relationId theirRelationId ownRelationId saves',
-  noOther: 'fieldIds relationIds',
+  noOther: 'fieldIds relationIds stateIds',
   creditLimit: 'relationId limitFieldId amount(fieldId)',
   ...{ notBooked: '', partsTaken: '', partsBack: '', partsBilled: '' },
   ...{ clocksStopped: '', billsPaid: '' },
@@ -1383,7 +1386,6 @@ const CONDITIONS = 'stateMachines.transitions.conditions';
 const CONDITION_REST: Pick<ConfigBlock, 'quiet' | 'open'> = {
   quiet: {
     'which others count: it is looked at as if one did': {
-      [`${CONDITIONS}:noOther`]: 'stateIds',
       [`${CONDITIONS}:creditLimit`]: 'agreedStateIds amount(relationId)',
     },
   },
@@ -1730,7 +1732,7 @@ registerConfigBlock({
             ...needOf(
               'approval',
               `what the yes to “${String(t.label)}” went by (${[...new Set(by)].map((id) => `“${fieldLabel(design, id)}”`).join(', ')}) stays as it was agreed`,
-              { kind: 'limit', values: [] },
+              { kind: 'limit', values: [...new Set(by)], stays: true },
               'Let the record go back to where the yes is asked for.',
             ),
             whileIn: [...after],
@@ -2201,7 +2203,15 @@ registerConfigBlock({
                               ]
                             : []),
                         ],
-                        ...(each ? { each: String(each.relationId) } : {}),
+                        ...(each
+                          ? {
+                              each: String(each.relationId),
+                              ...(stateIds.length ? { eachIn: stateIds } : {}),
+                              ...(typeof goal.backLinkRelationId === 'string'
+                                ? { eachBack: goal.backLinkRelationId }
+                                : {}),
+                            }
+                          : {}),
                         ...(typeof goal.backLinkRelationId === 'string' && !each
                           ? {
                               back: goal.backLinkRelationId,

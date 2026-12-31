@@ -226,12 +226,24 @@ export type Want =
     }
   /** One of these values of the record can still be changed where it stands:
    * nothing else helps when two records, or two links, do not go together. */
-  | { readonly kind: 'changed'; readonly values: readonly string[] }
+  | {
+      readonly kind: 'changed';
+      readonly values: readonly string[];
+      /** Or another one that says the same leaves these stages: it counts only
+       * while it stands in one of them. */
+      readonly others?: readonly string[];
+    }
   /** What is given for this value is taken from nobody here. */
   | { readonly kind: 'refused'; readonly value: string }
   /** Whoever does it can keep to it, and is refused past it: a percent, a
    * number of lines. These are the values it is about. */
-  | { readonly kind: 'limit'; readonly values: readonly string[] }
+  | {
+      readonly kind: 'limit';
+      readonly values: readonly string[];
+      /** They stay as they are there: whoever changes one is refused, and may
+       * well change the others. */
+      readonly stays?: true;
+    }
   /** Met already where the act itself is stated, and why. */
   | { readonly kind: 'met'; readonly because: Because }
   /** It is wrong in itself, whatever anybody does. */
@@ -382,6 +394,9 @@ export interface Makes {
   /** One is made for each record that links here over this: a copy may come from
    * there too. */
   readonly each?: string;
+  /** Only for those that stand in one of these, and its own link to that one. */
+  readonly eachIn?: readonly string[];
+  readonly eachBack?: string;
   /** Its own link to the record that was pressed. */
   readonly back?: string;
   /** Not again as long as the one it made is there. */
