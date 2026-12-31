@@ -5,6 +5,9 @@
  * the rule leaves out; and what a stage was reached with stays behind a bill
  * where the rule asked for it. A made-up company; no code names its types.
  */
+// First: the made-up design below reads the application while it loads.
+import '../helpers/use-books-design.js';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
