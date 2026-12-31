@@ -82,7 +82,13 @@ export interface LeasedAsk {
  * begun or known, and it is leased again. */
 export type AloneEnd =
   | { readonly kind: 'done' }
-  | { readonly kind: 'waits'; readonly why: string; readonly dayFull: boolean }
+  | {
+      readonly kind: 'waits';
+      readonly why: string;
+      /** The same without a figure of the record; null: `why` names none. */
+      readonly plainly: string | null;
+      readonly dayFull: boolean;
+    }
   | { readonly kind: 'again' };
 
 class Waits extends Error {
@@ -90,6 +96,7 @@ class Waits extends Error {
   constructor(
     readonly why: string,
     readonly dayFull = false,
+    readonly plainly: string | null = null,
   ) {
     super(why);
   }
@@ -174,7 +181,7 @@ async function doneAlone(
         ),
       });
       if (words)
-        throw new Waits(`Somebody has to read this first: ${words[0]!}`);
+        throw new Waits('There is a warning that somebody has to read first.');
     }
     const result = await host.operationGateway.invoke(
       own,
@@ -214,11 +221,13 @@ async function doneAlone(
           await client.query<{
             counted: boolean;
             why: string | null;
+            plainly: string | null;
             day_full: boolean;
           }>('SELECT * FROM platform.standing_yes_count($1)', [row.proposal_id])
         ).rows[0]!,
     );
-    if (!counted.counted) throw new Waits(counted.why!, counted.day_full);
+    if (!counted.counted)
+      throw new Waits(counted.why!, counted.day_full, counted.plainly);
   });
 }
 
@@ -290,7 +299,12 @@ export async function answerAlone(
     return { kind: 'done' };
   } catch (error) {
     if (error instanceof Waits)
-      return { kind: 'waits', why: error.why, dayFull: error.dayFull };
+      return {
+        kind: 'waits',
+        why: error.why,
+        plainly: error.plainly,
+        dayFull: error.dayFull,
+      };
     // A fault says nothing of the act: the lease ends, and it is looked at again.
     // If it was done after all, the proposal is not open any more.
     if (operationFaultOf(error)) {
@@ -298,9 +312,15 @@ export async function answerAlone(
       return { kind: 'again' };
     }
     const known = error instanceof Error ? SAID[error.message] : undefined;
+    // The act's own words may quote the record. Whoever says yes reads them there,
+    // as far as they may; an owner's list of today is no place for them.
+    if (!known) host.reportFault?.(new Error(dailyRefusalWords(error)));
     return {
       kind: 'waits',
-      why: known ?? dailyRefusalWords(error),
+      why:
+        known ??
+        'The act itself refused when the program tried it. Say yes here to read why.',
+      plainly: null,
       dayFull: false,
     };
   }
@@ -338,8 +358,8 @@ export async function answerWaiting(
         await asWorker(
           workerPool,
           scope,
-          'SELECT platform.standing_yes_waits($1,$2,$3,$4)',
-          [ask.proposalId, ask.leaseToken, end.why, end.dayFull],
+          'SELECT platform.standing_yes_waits($1,$2,$3,$4,$5)',
+          [ask.proposalId, ask.leaseToken, end.why, end.plainly, end.dayFull],
         );
     }
   }

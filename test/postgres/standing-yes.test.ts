@@ -34,7 +34,7 @@ test(
           await t.test('without a signature a person is asked', async () => {
             const at = await w.nudge('agree', await w.zarf('85'));
             assert.equal(await w.pass(), 0);
-            await w.prepare(AGREE, LATE_FEES);
+            await w.prepare(AGREE, { ...LATE_FEES, waiting: 'too' });
             assert.equal(await w.pass(), 0);
             assert.equal(await w.status(at), 'open');
           });

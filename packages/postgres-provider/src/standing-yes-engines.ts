@@ -149,7 +149,7 @@ export function standingYesEngines({
   const yeses = (view: RequestRuntimeView, company: string) =>
     reading<Yes>(
       view,
-      'SELECT authority_id::text, program, may_do, counts, holder, stands, used, used_sum, waiting FROM platform.standing_yes_list($1)',
+      'SELECT authority_id::text, program, may_do, counts, holder, stands, used, used_sum, waiting FROM north_star_internal.standing_yes_list($1)',
       [company],
     );
   const facts = (

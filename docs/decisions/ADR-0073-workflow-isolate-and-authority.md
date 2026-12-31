@@ -389,7 +389,8 @@ transaction and cannot say "this civil date ran once".
 
 **Relation to other approvals.** This generalises AI-EMPLOYEE S1's issuance, which ends
 with a chat and is unchanged. It is not X16's standing approval of a message type. X16's
-schedules use this block's recurrence and occurrence table, not a third one.
+schedules use this block's recurrence and occurrence table, not a third one. For what a
+workflow or an outside app asks for, see "A standing yes" (30 December 2026).
 
 **One step that needs a person** (2026-12-23, REPEAT-BILL-1; released by the owner for
 this gap only). A run may carry out one operation that a person otherwise confirms: the
@@ -1255,3 +1256,35 @@ definition (`drawn`). It decides nothing and is no part of what is approved.
 The same payload and signal (`clock-start.ts`) have place for other things that start by the
 clock, such as an assistant's routine, and for one that wakes what already waits. Neither is
 built.
+
+## A standing yes (2026-12-30, STANDING-YES-1)
+
+The owner, 30 December 2026: "Free, with limits. Companies tick what code does alone, money
+included, with amount limits." This amends every sentence above by which a proposal of a
+workflow or of an outside app is answered by a person only. Code gets no new way to act: it
+proposes as before. New is who may answer.
+
+**What is signed.** The owner of one company signs, in the sign-in service, for one program of
+one version, one act and one type: how many a day, the most for one and for a day, in one
+currency or unit, and a last day where wanted. It stands on a standing authority (0245) of its
+own, with that authority's robot, holder, stop and lease. Nothing stands without it.
+
+**What is asked, in the transaction that writes.** That the yes stands; that the program, the
+act and what is written are those that were signed; that the holder has the right today, cut to
+the signed list; the act's own figure, worked out there and never what the program said; and the
+count and the sum of the company's day, under one lock. A thing that is taken back stays
+counted. No figure, another currency, an amount that changed since it was read, or a limit
+passed: a person is asked, and the list says why.
+
+**What it never covers** stands in one closed list, `neverAlone` and `standing_yes_never`:
+rights, sign-in, who answers, approvals, tax and closing, erasing, publishing a design, and
+another yes. What a standing yes did starts no program that acts by a standing yes.
+
+**History** names the program, who signed and the limits, and never says that a person
+confirmed it.
+
+**Stop.** One press ends one, or all of a company; an act under way ends whole. Starting again
+is a signature.
+
+Built for changing a record and making one, and closed in a signed-in store (`aloneRecords`).
+Stock, bookings, sending, the books and paying each have a word of their own and are not built.

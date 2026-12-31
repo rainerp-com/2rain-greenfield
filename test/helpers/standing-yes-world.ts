@@ -335,6 +335,8 @@ export async function standingYesWorld(
     nudge,
     ask,
     status,
+    line: async (actId: string) =>
+      lineOfAct(await desk.gateway.loadView(owner.context), actId),
     read: async (recordId: string) =>
       (await desk.world.read('custom_zarf', recordId)).values as Readonly<
         Record<string, unknown>
@@ -379,7 +381,7 @@ export async function standingYesWorld(
         worker,
         { tenant_id: tenantId, environment_id: environmentId },
         (client) =>
-          client.query('SELECT platform.standing_yes_waits($1,$2,$3,$4)', [
+          client.query('SELECT platform.standing_yes_waits($1,$2,$3,NULL,$4)', [
             lease.proposalId,
             lease.leaseToken,
             why,
@@ -410,7 +412,7 @@ export async function standingYesWorld(
         UPDATE platform.standing_yes_asks SET day=day-1, full_on=full_on-1; COMMIT;`),
     end: (actId: string) =>
       asOwner(
-        "SELECT platform.standing_authority_end(authority_id) FROM platform.standing_yes_list($1) WHERE act=$2 AND stands NOT IN ('ended','unsigned')",
+        "SELECT platform.standing_authority_end(authority_id) FROM north_star_internal.standing_yes_list($1) WHERE act=$2 AND stands NOT IN ('ended','unsigned')",
         [COMPANY, actId],
       ),
     /** Everything that waits, as the worker looks at it. */

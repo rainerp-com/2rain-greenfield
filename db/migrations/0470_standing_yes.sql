@@ -95,8 +95,9 @@ CREATE TABLE platform.standing_yes_asks (
   authority_id uuid NOT NULL,
   state text NOT NULL CHECK (state IN ('leased','done','waits','full')),
   lease_token uuid, lease_until timestamptz, tries integer NOT NULL DEFAULT 1 CHECK (tries BETWEEN 1 AND 3),
-  -- Why a person is asked after all; of a full day, which one it was.
-  why text CHECK (length(why) BETWEEN 1 AND 500), full_on date,
+  -- Why a person is asked after all; of a full day, which one it was. `why` names the figure, and is told only
+  -- to who may read the field it stands in; `plainly` names none.
+  why text CHECK (length(why) BETWEEN 1 AND 500), plainly text CHECK (length(plainly) BETWEEN 1 AND 500), full_on date,
   -- What this act may write: `take` says it, each pair of operation and key is used once.
   pairs jsonb CHECK (jsonb_typeof(pairs) = 'array'),
   figure bigint CHECK (figure >= 0), day date, day_n integer, day_sum bigint, done_xid xid8,
@@ -105,7 +106,7 @@ CREATE TABLE platform.standing_yes_asks (
   FOREIGN KEY (tenant_id, environment_id, proposal_id) REFERENCES platform.workflow_proposals (tenant_id, environment_id, proposal_id),
   FOREIGN KEY (tenant_id, environment_id, authority_id) REFERENCES platform.standing_yes_terms,
   CHECK ((state = 'leased') = (lease_token IS NOT NULL) AND (lease_token IS NULL) = (lease_until IS NULL)),
-  CHECK ((state IN ('waits','full')) = (why IS NOT NULL) AND (state = 'full') = (full_on IS NOT NULL)),
+  CHECK ((state IN ('waits','full')) = (why IS NOT NULL) AND (plainly IS NULL OR why IS NOT NULL) AND (state = 'full') = (full_on IS NOT NULL)),
   CHECK ((state = 'done') = (done_xid IS NOT NULL) AND (state = 'done') = (num_nonnulls(day, day_n, day_sum) = 3))
 );
 -- One yes at a time holds a proposal, and one does it.
@@ -594,15 +595,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (o.tenant_id,o.environment_id,o.proposal_id,o.state)=(t,e,p.proposal_id,'leased') AND o.authority_id<>a.authority_id;
     INSERT INTO platform.standing_yes_asks AS q (tenant_id,environment_id,company_id,proposal_id,authority_id,state,lease_token,lease_until)
       VALUES (t,e,a.company_id,p.proposal_id,a.authority_id,'leased',token,clock_timestamp()+interval '1 minute')
-      ON CONFLICT (tenant_id,environment_id,proposal_id,authority_id) DO UPDATE SET at=clock_timestamp(),state='leased',why=NULL,full_on=NULL,pairs=NULL,
+      ON CONFLICT (tenant_id,environment_id,proposal_id,authority_id) DO UPDATE SET at=clock_timestamp(),state='leased',why=NULL,plainly=NULL,full_on=NULL,pairs=NULL,
         tries=CASE WHEN q.state='full' THEN 1 ELSE q.tries+1 END,lease_token=token,lease_until=clock_timestamp()+interval '1 minute';
     RETURN QUERY SELECT p.proposal_id,a.authority_id,token,a.robot_principal_id,a.holder_principal_id,a.company_id,p.asked_by,'ask:'||p.proposal_id::text;
     RETURN; END LOOP; END $$;
 -- Worker: why a person is asked after all, or that the day was full. What was done already is said to nobody
 -- as waiting.
-CREATE FUNCTION platform.standing_yes_waits(proposal uuid, token uuid, words text, day_full boolean) RETURNS boolean
+CREATE FUNCTION platform.standing_yes_waits(proposal uuid, token uuid, words text, without text, day_full boolean) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  UPDATE platform.standing_yes_asks q SET state=x.state,why=left(btrim(words),500),full_on=CASE WHEN x.state='full' THEN x.day END,lease_token=NULL,lease_until=NULL,pairs=NULL,at=clock_timestamp()
+  UPDATE platform.standing_yes_asks q SET state=x.state,why=left(btrim(words),500),plainly=left(btrim(without),500),full_on=CASE WHEN x.state='full' THEN x.day END,lease_token=NULL,lease_until=NULL,pairs=NULL,at=clock_timestamp()
     FROM (SELECT y.authority_id,north_star_internal.standing_yes_day(y.tenant_id,y.environment_id,y.company_id) AS day,
         CASE WHEN day_full AND y.full_day='nextDay' THEN 'full' ELSE 'waits' END AS state FROM platform.standing_yes_terms y
         WHERE (y.tenant_id,y.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())) x
@@ -697,7 +698,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- The count, last thing in the transaction of the act: what it came to is read here, and the day takes it or
 -- all of it is undone. The numbers are told for the words that a person reads.
-CREATE FUNCTION platform.standing_yes_count(proposal uuid) RETURNS TABLE (counted boolean, why text, day_full boolean)
+CREATE FUNCTION platform.standing_yes_count(proposal uuid) RETURNS TABLE (counted boolean, why text, plainly text, day_full boolean)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE a platform.standing_authorities := north_star_internal.standing_open_here(true); y platform.standing_yes_terms; p platform.workflow_proposals; d platform.standing_yes_days; money bigint; total bigint := 0; today date; one_in text;
   said CONSTANT text := 'FM999999999999990.00'; BEGIN
@@ -719,6 +720,9 @@ DECLARE a platform.standing_authorities := north_star_internal.standing_open_her
   why := CASE WHEN y.measure<>'none' AND money>y.most_one THEN concat_ws(' ',y.currency,to_char(money/100.0,said))||' is above '||to_char(y.most_one/100.0,said)||', the most for one.'
     WHEN d.n>=y.most_count THEN 'It would be number '||(d.n+1)::text||' of the day, and '||y.most_count::text||' are allowed.'
     WHEN y.measure<>'none' AND total>y.most_day THEN concat_ws(' ',y.currency,to_char(total/100.0,said))||' that day would be above '||to_char(y.most_day/100.0,said)||', the most for a day.' END;
+  -- The same without a figure, for whoever may not read the field.
+  plainly := CASE WHEN why IS NULL THEN NULL WHEN y.measure<>'none' AND money>y.most_one THEN 'It is above the most for one that was signed.'
+    WHEN d.n>=y.most_count THEN why ELSE 'With it the day would come to more than was signed.' END;
   IF why IS NOT NULL THEN day_full := NOT (y.measure<>'none' AND money>y.most_one); RETURN NEXT; RETURN; END IF;
   UPDATE platform.standing_yes_days x SET n=x.n+1 WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day)=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,today) RETURNING * INTO d;
   IF one_in IS NOT NULL THEN
@@ -749,7 +753,7 @@ CREATE CONSTRAINT TRIGGER standing_yes_kept AFTER UPDATE ON platform.workflow_pr
 -- For the owners of a company: each yes, what was signed, how it stands and what it did today. `needs`: it
 -- ended by itself, or it does far more today than on its ordinary day (as DOOR-2 says it of an app), so every
 -- owner is told on every page until they look after it.
-CREATE FUNCTION platform.standing_yes_list(c uuid) RETURNS TABLE (authority_id uuid, asker text, act text, record_type text, program text, may_do text, counts text, holder text, stands text,
+CREATE FUNCTION north_star_internal.standing_yes_list(c uuid) RETURNS TABLE (authority_id uuid, asker text, act text, record_type text, program text, may_do text, counts text, holder text, stands text,
   signed_at timestamptz, last_day date, used integer, used_sum text, ordinary integer, waiting integer, needs boolean, prepared_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH d AS MATERIALIZED (SELECT north_star_internal.standing_yes_day(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AS today),
@@ -766,9 +770,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         WHERE (q.tenant_id,q.environment_id,q.authority_id)=(a.tenant_id,a.environment_id,a.authority_id) AND q.state IN ('waits','full') AND p.status='open') AS waiting,
       CASE a.state WHEN 'prepared' THEN 'unsigned' WHEN 'ended' THEN 'ended' WHEN 'suspended' THEN 'suspended'
         ELSE CASE WHEN EXISTS (SELECT FROM platform.standing_stops s WHERE (s.tenant_id,s.environment_id,s.company_id)=(a.tenant_id,a.environment_id,a.company_id) AND s.stopped_at IS NOT NULL) THEN 'stopped'
-          WHEN north_star_internal.standing_program_digest(a.tenant_id,a.environment_id,a.company_id,a.asker) IS DISTINCT FROM y.program_digest THEN 'program'
           WHEN NOT EXISTS (SELECT FROM platform.standing_yes_checked k WHERE (k.tenant_id,k.environment_id,k.authority_id,k.release_id)=(a.tenant_id,a.environment_id,a.authority_id,live.release_id))
             AND north_star_internal.standing_act_contract(live.design,a.act,north_star_internal.standing_yes_named(y)) IS DISTINCT FROM y.act_contract THEN 'act'
+          WHEN north_star_internal.standing_program_digest(a.tenant_id,a.environment_id,a.company_id,a.asker) IS DISTINCT FROM y.program_digest THEN 'program'
           WHEN d.today IS NULL THEN 'calendar' WHEN y.last_day<d.today THEN 'over' ELSE 'on' END END AS stands
     FROM platform.standing_authorities a JOIN platform.standing_yes_terms y USING (tenant_id,environment_id,authority_id)
     JOIN platform.staff_accounts h ON (h.tenant_id,h.environment_id,h.principal_id)=(a.tenant_id,a.environment_id,a.holder_principal_id) CROSS JOIN d CROSS JOIN live
@@ -794,9 +798,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND q.state='done' AND p.change_document_id=ANY(documents)
 $$;
 -- Why a proposal waits for a person although a standing yes covers its act; for who may see the proposal.
-CREATE FUNCTION platform.standing_yes_why(proposals uuid[]) RETURNS TABLE (proposal_id uuid, why text)
+CREATE FUNCTION platform.standing_yes_why(proposals uuid[]) RETURNS TABLE (proposal_id uuid, why text, plainly text, counted_by text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT DISTINCT ON (q.proposal_id) q.proposal_id,q.why FROM platform.standing_yes_asks q
+  SELECT DISTINCT ON (q.proposal_id) q.proposal_id,q.why,q.plainly,y.measure_field FROM platform.standing_yes_asks q JOIN platform.standing_yes_terms y USING (tenant_id,environment_id,authority_id)
    WHERE (q.tenant_id,q.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND q.state IN ('waits','full') AND q.proposal_id=ANY(proposals)
      AND NOT north_star_internal.is_not_a_person(q.tenant_id,q.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid)
    ORDER BY q.proposal_id,q.at DESC
@@ -807,7 +811,8 @@ DO $$ DECLARE fn regprocedure; BEGIN
       AND (p.proname LIKE 'standing\_%' OR p.proname='code_open') AND p.proname NOT IN ('standing_authority_prepare','standing_authority_end','standing_authority_list','standing_authority_grants','standing_authority_for_occurrence') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text),platform.standing_yes_stop_all(uuid),platform.standing_yes_row(uuid),
-  platform.standing_yes_take(uuid,text,text),platform.standing_yes_count(uuid),platform.standing_yes_list(uuid),platform.standing_yes_told(uuid[]),platform.standing_yes_why(uuid[]) TO north_star_runtime;
+  platform.standing_yes_take(uuid,text,text),platform.standing_yes_count(uuid),north_star_internal.standing_yes_list(uuid),platform.standing_yes_told(uuid[]),platform.standing_yes_why(uuid[]) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.standing_yes_list(uuid) TO north_star_module_runtime;
 -- Who may ask for what, for the form of an owner: a workflow by what it proposes, an app by what its role lets
 -- it ask a person for.
 CREATE FUNCTION platform.standing_yes_askers(c uuid) RETURNS TABLE (asker text, name text, acts text[])
@@ -872,14 +877,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION platform.standing_yes_offered(uuid,uuid) TO north_star_identity;
-GRANT EXECUTE ON FUNCTION platform.standing_yes_claim(),platform.standing_yes_waits(uuid,uuid,text,boolean),platform.standing_yes_identity(uuid,uuid) TO north_star_workflow_worker;
+GRANT EXECUTE ON FUNCTION platform.standing_yes_claim(),platform.standing_yes_waits(uuid,uuid,text,text,boolean),platform.standing_yes_identity(uuid,uuid) TO north_star_workflow_worker;
 
 -- What each new table and column holds, for whoever erases words of a person (0467).
 SELECT north_star_internal.erasing_answer(x.named, NULL, false, x.why, x.goes, '', '', x.wordless) FROM (VALUES
   ('standing_yes_terms','who may do what, and how they sign in','','measure measure_field currency currency_field unit fields last_day full_day waiting untouched_field fixed program_digest act_contract act_line words'),
   ('standing_yes_days','that it was done, and how often; no value of a record','','asker act record_type day'),
   ('standing_yes_sums','that it was done, and what it came to in all','','asker act record_type day counted_in'),
-  ('standing_yes_asks','that it was looked at, and how that ended','why','state pairs day full_on'),
+  ('standing_yes_asks','that it was looked at, and how that ended','why plainly','state pairs day full_on'),
   ('standing_yes_checked','a design, a release or how it is stored','',''),
   ('standing_stops','who may do what, and how they sign in','','')
 ) x(named,why,goes,wordless);

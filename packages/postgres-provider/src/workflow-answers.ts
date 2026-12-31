@@ -1782,13 +1782,25 @@ export function createWorkflowAnswers(options: {
       view: RequestRuntimeView,
       proposalId: string,
     ): Promise<string | null> {
-      if (!UUID.test(proposalId)) return null;
-      const [found] = await call<{ why: string }>(
+      const told = UUID.test(proposalId) ? await one(view, proposalId) : null;
+      if (!told?.rests || told.row.status !== 'open') return null;
+      const [found] = await call<{
+        why: string;
+        plainly: string | null;
+        counted_by: string | null;
+      }>(view, 'SELECT * FROM platform.standing_yes_why($1)', [[proposalId]]);
+      if (!found?.plainly) return found?.why ?? null;
+      // The figure is told only to who reads the field it stands in.
+      const { company_id, record_id, record_type } = told.row;
+      const record = await recordFor(
         view,
-        'SELECT why FROM platform.standing_yes_why($1)',
-        [[proposalId]],
+        { recordTypeId: record_type, recordId: record_id },
+        company_id,
       );
-      return found?.why ?? null;
+      return found.counted_by !== null &&
+        Object.hasOwn(record?.values ?? {}, found.counted_by)
+        ? found.why
+        : found.plainly;
     },
 
     /** Null: there is no such proposal for this person. */

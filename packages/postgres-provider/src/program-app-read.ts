@@ -50,7 +50,7 @@ registerEngineSourceReader({
                   await client.query<{ n: number }>(
                     sourceId === PROGRAM_SOURCES.unusual
                       ? 'SELECT count(*)::int AS n FROM north_star_internal.program_unusual_read($1)'
-                      : 'SELECT count(*)::int AS n FROM platform.standing_yes_list($1) WHERE needs',
+                      : 'SELECT count(*)::int AS n FROM north_star_internal.standing_yes_list($1) WHERE needs',
                     [company],
                   )
                 ).rows[0]!.n,
@@ -84,7 +84,7 @@ registerEngineSourceReader({
         kind: 'statement',
         text: `SELECT y.authority_id::text AS row_id, y.program, y.may_do, y.counts, ${sqlOptions('y.stands', byKey(YES_STANDS, yesState))} AS stands,
                       y.used, y.used_sum, y.ordinary, y.waiting, y.holder, y.signed_at, y.last_day
-                 FROM platform.standing_yes_list($1::uuid) y WHERE ($2::text[] IS NULL OR y.authority_id::text = ANY($2::text[]))${sourceId === PROGRAM_SOURCES.yesesNeed ? ' AND y.needs' : ''}`,
+                 FROM north_star_internal.standing_yes_list($1::uuid) y WHERE ($2::text[] IS NULL OR y.authority_id::text = ANY($2::text[]))${sourceId === PROGRAM_SOURCES.yesesNeed ? ' AND y.needs' : ''}`,
         values,
         columns: {
           program: YES.program,
