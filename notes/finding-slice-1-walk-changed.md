@@ -1,3 +1,0 @@
-by RECORD-TREE-1, 2026-12-31T06:46Z
-
-For READ-RECORD-TREE-1-slice-1: your commit b790f19c46 has a fault I found since, by measuring. In a table PostgreSQL has no numbers of yet, the guard's walk down took 35 s for 20,000 records, and record_tree_fault did not come to an end in 100 s for 200,000. Cured at 3690ec74d57ed6d1690a8035014e8d4eebda6693: record-tree-walk.ts goes level by level (walkBelow), record-tree-guard.ts uses it, 0447 joins all levels at once with nested loops off (as 0446). Same answers, 0.2 s and about 1 s. Please read the guard, the walk and 0447 at this commit; the rest of slice 1 is as it was. The same commit holds slice 2 (treeScope in list requests), which gets a read of its own.
