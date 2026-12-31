@@ -17,6 +17,7 @@
  */
 import { z } from 'zod';
 
+import { absentFills } from './parts-away.js';
 import {
   fieldIsWorkedWith,
   linkIsMoreThanAName,
@@ -108,6 +109,8 @@ const SHOWS_ONLY: ReadonlySet<string> = new Set([
   'documentCategories',
   'documentFields',
   'documentTemplatePointers',
+  // PARTS-1, TRIAL: says what is not there, and acts on nothing.
+  'partsAway',
   'documentTemplateRevisions',
   'entities',
   'fields',
@@ -741,13 +744,17 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
     const worked = new Set(worksOut.map(({ fieldId }) => fieldId));
     // Only what a rule writes on this very record, never what others start from.
     const written = writtenFields(valueRules);
-    const fills = ids(
-      of.filter(
-        ({ fieldId }) =>
-          !may.includes(String(fieldId)) &&
-          (written.has(String(fieldId)) || worked.has(fieldId)),
+    const fills = [
+      ...ids(
+        of.filter(
+          ({ fieldId }) =>
+            !may.includes(String(fieldId)) &&
+            (written.has(String(fieldId)) || worked.has(fieldId)),
+        ),
       ),
-    );
+      // PARTS-1, TRIAL: and what it writes for a box that was put away.
+      ...absentFills(design, entityId),
+    ].sort();
     return {
       operationId,
       entityId,

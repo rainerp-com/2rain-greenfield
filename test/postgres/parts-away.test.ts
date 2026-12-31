@@ -2,8 +2,8 @@
 /**
  * PARTS-1, TRIAL: a box and an answer of ours, and a box and an answer of a
  * record type that no code names, are put away and come back, on PostgreSQL:
- * by the form, a file, a company's own button, a workflow and the assistant.
- * An outside program: `parts-away-app.test.ts`.
+ * by the form, a file, a company's own button and the assistant. A workflow:
+ * `parts-away-flow.test.ts`; an outside program: `parts-away-app.test.ts`.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +19,6 @@ import {
   ITEM,
   kiteDesign,
   kiteRelease,
-  maker,
   N,
   optionOf,
   STAND,
@@ -104,7 +103,7 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
       installed,
       { host, port, user, database } as never,
       pool,
-      ['nudge', 'kite_stand', 'item'],
+      ['nudge', 'kite_stand', 'inventory_transaction'],
       () => ({ authored: design }),
     );
     try {
@@ -131,53 +130,6 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
           /required|missing/u,
         );
       });
-      const nudged = async (what: string) => {
-        const id = randomUUID();
-        assert.equal(
-          await change('custom_nudge_create', {
-            recordId: id,
-            legalEntityId: company,
-            relations: {},
-            values: { [`${N}field.custom_nudge_name`]: what },
-          }),
-          'succeeded',
-        );
-        await desk.work();
-        // An item is of all companies, so a workflow asks a person for it.
-        if (what.startsWith('item')) {
-          const open = (
-            await desk.as('manager', (answers, view) => answers.open(view))
-          ).rows.at(-1);
-          const told = (open as { proposalId: string }).proposalId;
-          const review = await desk.as('manager', (answers, view) =>
-            answers.read(view, told),
-          );
-          const { digest } = review as unknown as { digest?: string };
-          t.diagnostic(`${what} is asked: ${JSON.stringify(review).slice(0, 900)}`);
-          if (digest)
-            t.diagnostic(
-              `${what}, yes: ${JSON.stringify(
-                await desk
-                  .as('manager', (answers, view) => answers.yes(view, told, digest))
-                  .catch((error: Error) => error.message),
-              ).slice(0, 500)}`,
-            );
-        }
-        const { rows: said } = await pool.query(
-          `SELECT status, reason, (SELECT string_agg(convert_from(j.canonical_bytes,'UTF8'),' | ' ORDER BY j.recorded_at) FROM platform.workflow_journal j WHERE j.run_id=r.run_id) AS told
-             FROM platform.workflow_runs r ORDER BY created_at DESC LIMIT 1`,
-        );
-        t.diagnostic(`${what}: ${JSON.stringify(said[0]).slice(-700)}`);
-        return id;
-      };
-      await t.test('a workflow makes both while the parts are there', async () => {
-        await desk.automate(maker(design, company));
-        const id = await nudged('item kg');
-        assert.equal(await value(ITEM, id, item('base_unit')), 'kg');
-        const second = await nudged('stand Gale');
-        assert.equal(await value(STAND, second, stand('wind')), gale);
-      });
-
       await t.test('four parts go in one change', async () => {
         await desk.publish(turnAll(false));
       });
@@ -410,23 +362,6 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
         t.diagnostic(`its unit: ${J((await rows(ITEM)).filter((row) => row[physicalNameFor('column', item('sku'))] === 'COPY-2').map((row) => row[physicalNameFor('column', item('base_unit'))]))}`);
         t.diagnostic(`records before ${J(before)}, after ${J([await count(ITEM), await count(STAND)])}`);
       });
-      await t.test('a workflow that was there before', async () => {
-        const quiet = await nudged('item -');
-        assert.equal(await value(ITEM, quiet, item('base_unit')), 'piece');
-        const same = await nudged('item piece');
-        assert.equal(await value(ITEM, same, item('base_unit')), 'piece');
-        const calm = await nudged('stand Calm');
-        assert.ok((await rows(STAND)).some(({ record_id }) => record_id === calm));
-        const before = [await count(ITEM), await count(STAND)];
-        await nudged('item kg');
-        await nudged('stand Gale');
-        assert.deepEqual([await count(ITEM), await count(STAND)], before);
-        const { rows: runs } = await pool.query(
-          "SELECT status, to_jsonb(r)::text AS all FROM platform.workflow_runs r WHERE status NOT IN ('SUCCEEDED','COMPLETED') ORDER BY 1",
-        );
-        t.diagnostic(`runs: ${J(runs)}`);
-      });
-
       await t.test('they come back, with all that was typed', async () => {
         await desk.publish(turnAll(true));
         const text = visibleText(await page('item_detail', old.recordId));
@@ -440,8 +375,6 @@ test('boxes and answers of a part go and come back, on every way in', async (t) 
           await change('custom_kite_stand_create', newStand('Wild again', { [stand('wind')]: gale })),
           'succeeded',
         );
-        const again = await nudged('item kg');
-        assert.equal(await value(ITEM, again, item('base_unit')), 'kg');
       });
     } finally {
       await desk.close();

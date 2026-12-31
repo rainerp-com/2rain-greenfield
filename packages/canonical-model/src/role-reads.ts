@@ -473,7 +473,8 @@ function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
       }
   };
   for (const [section, value] of Object.entries(definition)) {
-    if (section === 'roleReads') continue;
+    // PARTS-1, TRIAL: what is not there is shown to nobody.
+    if (section === 'roleReads' || section === 'partsAway') continue;
     if (Array.isArray(value)) {
       for (const row of value)
         if (!isObject(row)) walk(row, `${section}[]`, section, {});

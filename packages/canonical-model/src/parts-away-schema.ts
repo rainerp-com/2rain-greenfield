@@ -13,6 +13,7 @@ export const partsAwaySchemas = (id: z.ZodType<string>) => ({
           .array(
             z.strictObject({
               fieldId: id,
+              entityId: id,
               /** What the program writes for it on a new record; without it the
                * value is not known, and stays empty. */
               fill: z.string().min(1).max(200).optional(),

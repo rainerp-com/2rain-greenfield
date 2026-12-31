@@ -31,6 +31,12 @@ import type { FlowMade } from './workflow-flow-world.js';
 export const N = 'northstar.app:';
 export const ITEM = `${N}entity.item`;
 export const STAND = `${N}entity.custom_kite_stand`;
+/** A slip of the stock engine: ours, and a workflow may make one. */
+export const SLIP = `${N}entity.inventory_transaction`;
+export const slip = (name: string) => `${N}field.inventory_transaction_${name}`;
+const slipType = (name: string) =>
+  `${N}option.inventory_transaction_type_${name}`;
+export const OPENING = slipType('opening');
 export const NUDGE = `${N}entity.custom_nudge`;
 export const item = (name: string) => `${N}field.item_${name}`;
 export const stand = (name: string) => `${N}field.custom_kite_stand_${name}`;
@@ -64,7 +70,10 @@ export const PARTS = {
 };
 registerEnginePart({
   ...PARTS.units,
-  boxes: () => [{ fieldId: item('base_unit'), fill: 'piece' }],
+  boxes: () => [
+    { fieldId: item('base_unit'), fill: 'piece' },
+    { fieldId: slip('reason_narrative'), fill: 'No reason asked' },
+  ],
 });
 registerEnginePart({
   ...PARTS.batches,
@@ -73,6 +82,7 @@ registerEnginePart({
       fieldId: item('tracking'),
       optionId: optionOf(design, item('tracking'), 'By batch'),
     },
+    { fieldId: slip('type'), optionId: OPENING },
   ],
 });
 registerEnginePart({
@@ -186,12 +196,13 @@ export function kiteDesign() {
 export const kiteRelease = (design = kiteDesign()) =>
   rentalApplication(design as never, customPermissionBindings(design));
 
-/** A workflow of the shop that makes what a nudge says: "item kg", "stand Gale",
- * or, with a dash, without that value. */
+/** A workflow of the shop that makes what a nudge says: "slip adjustment -" a
+ * slip of stock, the third word its reason; "stand Gale" a stand. (No workflow
+ * makes or changes an item: every company shares it.) */
 export function maker(design: unknown, company: string): FlowMade {
-  const [get, itemMade, standMade] = [
+  const [get, slipMade, standMade] = [
     `${N}query.custom_nudge_get`,
-    `${N}operation.item_create`,
+    `${N}operation.inventory_transaction_create`,
     `${N}operation.custom_kite_stand_create`,
   ];
   const scope = `${N}parameter.custom_nudge_get_legal_entity_scope`;
@@ -207,11 +218,11 @@ export function maker(design: unknown, company: string): FlowMade {
       triggerVersion: 'v1',
       recordTypeId: NUDGE,
     },
-    grants: { operations: [standMade], queries: [get], proposes: [itemMade] },
+    grants: { operations: [slipMade, standMade], queries: [get] },
     body: `
   const nudge = sdk.query(${J(get)}, { recordId: event.recordId, ${J(scope)}: event.legalEntityId }).records[0];
-  const [what, value] = String(nudge?.values[${J(nudgeName)}] ?? '').split(' ');
-  if (what === 'item') sdk.waitFor([{ ticket: sdk.propose(${J(itemMade)}, { recordId: event.recordId, relations: {}, values: { ${J(item('sku'))}: 'W-' + event.recordId.slice(0, 8), ${J(item('name'))}: 'By nudge', ...(value === '-' ? {} : { ${J(item('base_unit'))}: value }) } as never }, 'A nudge asked for it.') }]);
+  const [what, value, why] = String(nudge?.values[${J(nudgeName)}] ?? '').split(' ');
+  if (what === 'slip') sdk.operation(${J(slipMade)}, { recordId: event.recordId, legalEntityId: event.legalEntityId, relations: {}, values: { ${J(slip('actor_id'))}: 'nudge', ${J(slip('recorded_at'))}: '2026-12-30T10:00:00.000Z', ${J(slip('effective_at'))}: '2026-12-30T10:00:00.000Z', ${J(slip('source_id'))}: event.recordId, ${J(slip('source_type'))}: 'inventoryTransaction', ${J(slip('state'))}: ${J(`${N}option.inventory_transaction_state_draft`)}, ${J(slip('type'))}: ${J(slipType(''))} + value, ...(why === '-' ? {} : { ${J(slip('reason_narrative'))}: why }) } } as never);
   if (what === 'stand') sdk.operation(${J(standMade)}, { recordId: event.recordId, legalEntityId: event.legalEntityId, relations: {}, values: { ${J(stand('name'))}: 'By nudge', ${J(stand('wind'))}: value === 'Gale' ? ${J(gale)} : ${J(calm)} } });
 `,
     fixtures: [

@@ -14,6 +14,8 @@
  * names something that goes is looked up in a closed list. A place that is not
  * there still needs it: the part is not put away, and that place is named.
  */
+import { layoutDigest } from './layout.js';
+
 type Row = Readonly<Record<string, unknown>>;
 
 export interface PartAway {
@@ -21,6 +23,7 @@ export interface PartAway {
   readonly label: string;
   readonly boxes: readonly {
     readonly fieldId: string;
+    readonly entityId: string;
     readonly fill?: string | undefined;
   }[];
   readonly choices: readonly {
@@ -42,6 +45,7 @@ const GOES: readonly RegExp[] = [
   // A saved list that is narrowed by it goes whole: never one row too many.
   /^(surfaces\[\]\.list\.views\[\])\.(?:filters|before|linked)\[\]\.(?:field|values?(?:\[\])?)$/u,
   /^(surfaces\[\]\.form\.fields\[\])\.fieldId$/u,
+  /^(surfaces\[\]\.form\.omit\[\])$/u,
   /^(surfaces\[\]\.composition\.fields\[\])\.field$/u,
   /^(surfaces\[\]\.composition\.children\[\]\.columns\[\])\.field$/u,
   /^(surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\])\.fieldId$/u,
@@ -49,8 +53,10 @@ const GOES: readonly RegExp[] = [
   /^(surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\]\.presentation)\.sourceFieldId$/u,
   /^(catalogPricing\.item\.detailFieldIds\[\])$/u,
   /^(recordCopies\[\]\.along\[\])$/u,
-  // An arrangement keeps its place in the design, and finds it again.
-  /^(surfaces\[\]\.layouts\..*sections\[\]\.fields\[\])\./u,
+  // An arrangement keeps its place in the design, and finds it again; what only
+  // showed for an answer that is not asked any more always shows.
+  /^(surfaces\[\]\.layouts\[\]\.body\.sections\[\]\.fields\[\])\.(?:id|binding)$/u,
+  /^(surfaces\[\]\.layouts\[\]\.body\.showWhen\[\])\./u,
   // A program that asks for it is told that it is not there.
   /^((?:dateTimeFields|logicalFields|createOnlyFields)\[\])\.fieldId$/u,
 ];
@@ -131,11 +137,29 @@ const idsOf = (design: unknown): ReadonlySet<string> => {
     : NONE;
 };
 
+/** Each arrangement that lost a box carries its own digest again. */
+const digested = (surface: Row): Row =>
+  Array.isArray(surface.layouts)
+    ? {
+        ...surface,
+        layouts: (surface.layouts as readonly Row[]).map((one) => ({
+          ...one,
+          resultLayoutDigest: layoutDigest(one.body),
+        })),
+      }
+    : surface;
 const known = new WeakMap<object, ReturnType<typeof walked>>();
 const asUsed = (design: object) => {
   let found = known.get(design);
   if (!found) {
-    found = walked(design as Row, idsOf(design));
+    const { design: used, still } = walked(design as Row, idsOf(design));
+    found = {
+      design: {
+        ...used,
+        surfaces: (used.surfaces as readonly Row[]).map(digested),
+      },
+      still,
+    };
     if (Object.isFrozen(design)) known.set(design, found);
   }
   return found;
@@ -206,3 +230,12 @@ export function absentInputs(
     });
   });
 }
+
+/** The boxes of a type that the program itself fills in on a new record; read
+ * from the design as it is used, which has the statement and not the fields. */
+export const absentFills = (design: unknown, entityId: string): string[] =>
+  partsAwayOf(design).flatMap(({ boxes }) =>
+    boxes.flatMap(({ fieldId, fill, entityId: of }) =>
+      fill !== undefined && of === entityId ? [fieldId] : [],
+    ),
+  );

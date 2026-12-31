@@ -149,6 +149,12 @@ export function enginePartPlan(
             label,
             boxes: boxes.map(({ fieldId, fill }) => ({
               fieldId,
+              entityId: String(
+                target(
+                  rows(design, 'fields').find((one) => one.fieldId === fieldId)
+                    ?.entity,
+                ),
+              ),
               ...(fill && { fill }),
             })),
             choices: [...choices],

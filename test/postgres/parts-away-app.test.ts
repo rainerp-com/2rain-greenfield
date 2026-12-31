@@ -59,6 +59,14 @@ test('an outside program meets the same wall', async (t) => {
       },
     ],
     async (app) => {
+      // An app makes alone only what is still a draft.
+      await app.goLive({
+        kind: 'declareLifecycle',
+        entity: ZIBBET,
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Done' }],
+        transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+      });
       assert.equal(await app.choose(), 'needsPasskey');
       await app.sign();
       const table = await app.tableOf('custom_zibbet');
@@ -142,6 +150,10 @@ test('an outside program meets the same wall', async (t) => {
       });
       await app.goLive(turn(true));
       await t.test('and it is all there again', async () => {
+        // As after every change of a design: what is back again waits for a yes.
+        const unsaid = await send('Fir', { [field('weight')]: '7' });
+        t.diagnostic(`before the owner's yes: ${String(unsaid.status)}`);
+        if ((await app.choose()) === 'needsPasskey') await app.sign();
         assert.ok((await read()).includes('12.5'));
         const more = await send('Elm', { [field('weight')]: '7' });
         assert.equal(more.status, 200, JSON.stringify(more.body));
