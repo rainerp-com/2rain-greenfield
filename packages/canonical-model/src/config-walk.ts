@@ -176,6 +176,13 @@ const fills = (act: Act, id: string) =>
   act.fills.some(({ value, mayFail }) => value === id && !mayFail);
 const rowPlace = (row: string) => `~row ${row}`;
 const pressedBy = (actId: string) => `~pressed ${actId}`;
+/** The same by the act: it is asked at each try. */
+const MARKS = new WeakMap<Act, string>();
+const markOf = (act: Act): string => {
+  const mark = MARKS.get(act) ?? pressedBy(act.actId);
+  MARKS.set(act, mark);
+  return mark;
+};
 /** Who made a record, where that decides who may change it: a value of it. */
 const MAKER = '~maker';
 const isSlot = (one: Found | undefined): one is Slot => typeof one === 'object';
@@ -592,7 +599,7 @@ export class World {
     );
   }
   #marked(slot: Slot, act: Act): Place {
-    const id = pressedBy(act.actId);
+    const id = markOf(act);
     const cases = [NONE, text('yes')];
     return (
       slot.vals.get(id) ??
@@ -647,7 +654,7 @@ export class World {
           !once &&
           made.stage === undefined &&
           !this.#movedOn(act) &&
-          !slot.vals.has(pressedBy(act.actId)) &&
+          !slot.vals.has(markOf(act)) &&
           !(act.entityId === this.entityId && this.#checked(made)) &&
           hand &&
           !ground.shut(hand, null) &&
@@ -856,7 +863,7 @@ export class World {
       : allOf(all, yesIf(there.length > 0 || where.none === 'meets'));
     // More of them could be there than are followed.
     return (said.is === (one ? 'no' : 'yes') || !there.length) &&
-      (this.#few.has(`${String(slot.n)} ${id}`) ||
+      ((this.#few.size > 0 && this.#few.has(`${String(slot.n)} ${id}`)) ||
         !this.slots.some(({ links }) => links.has(id)))
       ? this.#beyond('Not every record that links to it is followed.')
       : said;
@@ -920,12 +927,24 @@ export class World {
       ? this.#beyond('Whether the two links name the same one is not followed.')
       : yesIf(this.#to(through, theirs) === mine);
   }
+  /** What some checks read, by its name in them. */
+  readonly #reading = new WeakMap<
+    readonly Rule[],
+    readonly (readonly [string, Json])[]
+  >();
   /** What stands for each value a condition reads. What is still open can be
    * anything that fits: nobody has to choose. */
   #values(slot: Slot, rules: readonly Rule[]) {
     const given = new Map<string, ResolvedOperand>();
-    for (const one of rules.flatMap((rule) => this.ground.operands(rule))) {
-      const key = operandKeyOf(one);
+    const all =
+      this.#reading.get(rules) ??
+      rules.flatMap((rule) =>
+        this.ground
+          .operands(rule)
+          .map((one) => [operandKeyOf(one), one] as const),
+      );
+    this.#reading.set(rules, all);
+    for (const [key, one] of all) {
       const at = this.#along(slot, one);
       if (at === 'none') given.set(key, NONE);
       if (!isSlot(at) || given.has(key)) continue;
@@ -951,6 +970,13 @@ export class World {
   /** While a way is written down: values with which the checks on it pass. */
   #heard: Map<Slot, Map<string, string | true>> | undefined;
   readonly #asked = new Map<string, Answer>();
+  /** A short name for what such a key holds, from 1. */
+  readonly #shorts = new Map<unknown, number>();
+  #short(one: unknown): number {
+    const known = this.#shorts.get(one) ?? this.#shorts.size + 1;
+    if (known > this.#shorts.size) this.#shorts.set(one, known);
+    return known;
+  }
   #conditions(
     slot: Slot,
     act: Act,
@@ -984,7 +1010,14 @@ export class World {
     const stage = act.makes ? null : this.#stage(slot);
     // Those of one act: all of them, or one alone.
     const heard = asks ? undefined : this.#heard;
-    const key = `${act.actId} ${String(asks)} ${String(rules.length)} ${rules.at(-1)!.says} ${stage ?? ''} ${[...given].map(([id, one]) => `${id}=${one.status === 'present' ? String(one.scalar.value) : ''}`).join(' ')}`;
+    const parts = [this.#short(act), asks ? 1 : 0, rules.length];
+    parts.push(this.#short(rules.at(-1)), this.#short(stage));
+    for (const [id, one] of given)
+      parts.push(
+        this.#short(id),
+        one.status === 'present' ? this.#short(String(one.scalar.value)) : 0,
+      );
+    const key = String.fromCharCode(...parts);
     const known = this.#asked.get(key);
     if (known && !heard) return known;
     const can = this.ground.ask(act, stage, rules, given);
@@ -1063,12 +1096,12 @@ export class World {
    * or not, on a record. */
   #changes(slot: Slot, { id, agree }: Place, acts: readonly Act[]): Answer {
     if (!acts.length) return NO;
-    const at = this.#now[slot.at]!;
-    const known = this.#boxes.get(acts) ?? [];
-    this.#boxes.set(acts, known);
-    known[at] ??= this.#boxesAt(slot, agree ?? [id], acts);
     const all: Answer[] = [];
-    for (const [act, needs, rules] of known[at]) {
+    for (const [act, needs, rules] of this.#boxesNow(
+      slot,
+      agree ?? [id],
+      acts,
+    )) {
       const said = allOf([
         this.#mine(slot, act),
         ...needs.map((need) => this.#holds(slot, act, need)),
@@ -1087,6 +1120,32 @@ export class World {
       rules,
       (id) => shows(act, id) && !this.#stays(act.needs, id, stage),
     );
+  }
+  #boxesNow(slot: Slot, ids: readonly string[], acts: readonly Act[]) {
+    const at = this.#now[slot.at]!;
+    const known = this.#boxes.get(acts) ?? [];
+    this.#boxes.set(acts, known);
+    return (known[at] ??= this.#boxesAt(slot, ids, acts));
+  }
+  /** Where the stage alone says whether a box is open: what it says there. */
+  readonly #plainly = new Map<Place, (Answer | null)[]>();
+  #openPlainly(val: Place): Answer | null {
+    const at = this.#now[val.slot.at]!;
+    const known = this.#plainly.get(val) ?? [];
+    this.#plainly.set(val, known);
+    if (known[at] === undefined) known[at] = this.#stageSays(val);
+    return known[at];
+  }
+  #stageSays(val: Place): Answer | null {
+    const { slot, id, agree } = val;
+    if (agree?.length) return null;
+    const acts = this.#editors(val);
+    if (!acts.length) return NO;
+    const [first] = this.#boxesNow(slot, agree ?? [id], acts);
+    if (!first) return NO;
+    const [act, needs, rules] = first;
+    const does = this.ground.madeBy(slot.entityId).does.get(act.actId);
+    return needs.length || rules.length || does ? null : YES;
   }
   #boxesAt(slot: Slot, ids: readonly string[], acts: readonly Act[]) {
     const stage = this.#stage(slot);
@@ -1240,7 +1299,9 @@ export class World {
       act.alsoMakes ??
       act.shows.some(({ value }) => slot.links.has(value))
     );
-    const go = (picks: ReadonlyMap<number, number>) => {
+    /** What is chosen on the way to one try; the next one takes it back. */
+    const picks = new Map<number, number>();
+    const go = () => {
       if (still && seen.size && !blocked) return;
       if (--left < 0) {
         this.cut = true;
@@ -1257,7 +1318,11 @@ export class World {
           options = this.#options(at);
         }
         const { id } = this.#places[at]!;
-        for (const one of options) go(new Map(picks).set(at, one));
+        for (const one of options) {
+          picks.set(at, one);
+          go();
+        }
+        picks.delete(at);
         // There is no such record to choose.
         if (!options.length)
           blocked ??= stop(
@@ -1278,14 +1343,14 @@ export class World {
         seen.add(key);
         each({
           ...made,
-          picks,
+          picks: new Map(picks),
           act,
           slot: n,
           ...(why === undefined ? {} : { why }),
         });
       }
     };
-    go(new Map());
+    go();
     return seen.size ? undefined : blocked;
   }
   /** One try, with what was chosen so far. */
@@ -1349,7 +1414,7 @@ export class World {
   /** What a button makes, where that is followed. */
   #presses(slot: Slot, act: Act): Block | undefined {
     const next = this.#now;
-    const mark = slot.vals.get(pressedBy(act.actId));
+    const mark = slot.vals.get(markOf(act));
     if (mark) {
       if (next[mark.at] !== EMPTY)
         return stop(
@@ -1369,7 +1434,7 @@ export class World {
           this.#makes(at, act, one);
           made = true;
           this.#justMade.set(act.actId, at);
-          const by = at.vals.get(pressedBy(act.actId));
+          const by = at.vals.get(markOf(act));
           if (by) next[by.at] = EMPTY + 1;
           // What it copies stands in it before its checks are asked.
           for (const place of [...at.links.values(), ...at.vals.values()])
@@ -1393,22 +1458,31 @@ export class World {
   /** Its place is free, or one that somebody made by hand stands there and
    * nothing asks for all that link here: then the new one is followed. */
   #room(slot: Slot, { act, made }: Button): boolean {
-    const mark = slot.vals.get(pressedBy(act.actId));
+    const mark = slot.vals.get(markOf(act));
     return (
       !this.#now[slot.at] ||
       (slot.n !== 0 &&
         (mark ? this.#now[mark.at] === EMPTY : this.#movedOn(act)) &&
-        !this.slots.some(({ acts }) =>
-          acts.some(({ needs }) =>
-            needs.some(
-              ({ want, where }) =>
-                want.kind !== 'none' &&
-                where.at === 'here' &&
-                where.relationId === made.back,
-            ),
-          ),
-        ))
+        !this.#allHere(made.back))
     );
+  }
+  readonly #asksAll = new Map<string | undefined, boolean>();
+  /** Whether something asks for all that link here over this. */
+  #allHere(back: string | undefined): boolean {
+    const known =
+      this.#asksAll.get(back) ??
+      this.slots.some(({ acts }) =>
+        acts.some(({ needs }) =>
+          needs.some(
+            ({ want, where }) =>
+              want.kind !== 'none' &&
+              where.at === 'here' &&
+              where.relationId === back,
+          ),
+        ),
+      );
+    this.#asksAll.set(back, known);
+    return known;
   }
   /** Where one is made for each that links there: whether this one counts. */
   #forOne({ made: { each, eachIn }, on, of }: Button): boolean {
@@ -1523,7 +1597,7 @@ export class World {
       if (pressed && pressed.entityId !== slot.entityId && this.#now[at]! > 1)
         for (const { back } of pressed.alsoMakes!) {
           const on = back === undefined ? 'none' : this.#to(slot, back);
-          const theirs = isSlot(on) && on.vals.get(pressedBy(pressed.actId));
+          const theirs = isSlot(on) && on.vals.get(markOf(pressed));
           if (theirs) this.#now[theirs.at] = EMPTY;
         }
     this.#now[slot.at] = 0;
@@ -1704,40 +1778,72 @@ export class World {
   }
   /** Whether a box is open hangs on how all stands, and many tries lead there:
    * it is worked out once, where nothing of one try alone decides it. */
-  readonly #opens = new Map<Place, Map<string, Answer>>();
-  #openAt(val: Place, state: string): Answer {
-    const all = this.#opens.get(val) ?? new Map<string, Answer>();
-    this.#opens.set(val, all);
-    const known = all.get(state);
+  readonly #opens = new Map<string, Map<Place, Answer>>();
+  #opensAt(state: string): Map<Place, Answer> {
+    const all = this.#opens.get(state) ?? new Map<Place, Answer>();
+    this.#opens.set(state, all);
+    return all;
+  }
+  #openAt(val: Place, all: Map<Place, Answer>): Answer {
+    const known = all.get(val);
     if (known) return known;
     const chosen = this.#chosen;
     this.#chosen = false;
     const said = this.#open(val);
-    if (!this.#chosen) all.set(state, said);
+    if (!this.#chosen) all.set(val, said);
     this.#chosen ||= chosen;
     return said;
+  }
+  readonly #settling = new Map<
+    Slot,
+    {
+      readonly stood: readonly Place[];
+      readonly fresh: readonly Place[];
+      readonly same: readonly (readonly [Act, Need])[];
+    }
+  >();
+  #settles(slot: Slot) {
+    const known = this.#settling.get(slot) ?? this.#toSettle(slot);
+    this.#settling.set(slot, known);
+    return known;
+  }
+  /** What is settled on a record, just made or not, and which of its links have
+   * to name the same one. */
+  #toSettle({ entityId, links, vals }: Slot) {
+    const stood = [...vals.values()].filter((one) => !one.pressed && !one.row);
+    return {
+      ...{ stood, fresh: [...links.values(), ...stood] },
+      same: (this.ground.of.get(entityId) ?? []).flatMap((act) =>
+        act.needs
+          .filter(({ same, want }) => same && want.kind === 'filled')
+          .map((need) => [act, need] as const),
+      ),
+    };
   }
   /** Which boxes are open now, and what stands in those that are not. */
   #settle(before: State): Block | undefined {
     const next = this.#now;
     const again: number[] = [];
-    let stands = String.fromCharCode(...next);
+    let stands: Map<Place, Answer> | undefined;
     for (const slot of this.slots) {
       if (!next[slot.at]) continue;
       const fresh = !before[slot.at] || this.#new?.slot === slot;
       let tied = false;
-      for (const place of [
-        ...(fresh ? slot.links.values() : []),
-        ...slot.vals.values(),
-      ]) {
-        if (place.pressed || place.row) continue;
+      const settles = this.#settles(slot);
+      for (const place of fresh ? settles.fresh : settles.stood) {
         const was = next[place.at];
-        const open = place.to ? NO : this.#openAt(place, stands);
+        const open = place.to
+          ? NO
+          : (this.#openPlainly(place) ??
+            this.#openAt(
+              place,
+              (stands ??= this.#opensAt(String.fromCharCode(...next))),
+            ));
         // It is looked at as it was chosen, and is open again after that.
         if (open.is !== 'no') again.push(place.at);
         else if (was === OPEN) {
           next[place.at] = this.#read(place);
-          stands = String.fromCharCode(...next);
+          stands = undefined;
         }
         if (this.#missing >= 0) return undefined;
         // What stood there before the press was saved long ago.
@@ -1763,15 +1869,9 @@ export class World {
         if (said.is === 'no') return stop(maker, saved[0]);
       }
       // Both links of a record that is made have to name the same one.
-      for (const act of fresh ? (this.ground.of.get(slot.entityId) ?? []) : [])
-        for (const need of act.needs)
-          if (
-            need.same &&
-            need.want.kind === 'filled' &&
-            this.#agrees(slot, need.same).is === 'no' &&
-            this.#missing < 0
-          )
-            return stop(act, need);
+      for (const [act, need] of fresh ? settles.same : [])
+        if (this.#agrees(slot, need.same!).is === 'no' && this.#missing < 0)
+          return stop(act, need);
       if (this.#missing >= 0) return undefined;
     }
     for (const at of again) next[at] = OPEN;
@@ -1828,7 +1928,8 @@ export class World {
       this.short,
     ]);
   }
-  run(): this {
+  /** `whole`: otherwise it ends once it has more states than are followed. */
+  run(whole = true): this {
     const known = new Map<string, number>();
     const queues = { sure: [] as number[], later: [] as number[] };
     const twins = this.#twins();
@@ -1880,8 +1981,10 @@ export class World {
         if (!on.acts.includes(act)) doing(on, act, false);
     };
     add(-1, true, new Array<number>(this.#places.length).fill(0));
-    for (const at of queues.sure) walk(at);
-    for (const at of queues.later) if (!this.reached[at]!.sure) walk(at);
+    const on = () => whole || !this.cut;
+    for (const at of queues.sure) if (on()) walk(at);
+    for (const at of queues.later)
+      if (on() && !this.reached[at]!.sure) walk(at);
     return this;
   }
 
@@ -2418,7 +2521,8 @@ export function worldOf(ground: Ground, entityId: string): World {
     const larger = new World(ground, entityId, far);
     // Nothing stands farther away: it would be the very same walk.
     if (larger.look === world.look) continue;
-    larger.run();
+    // One that is too large is no answer, and what is known already stays.
+    larger.run(false);
     if (larger.cut) break;
     world = larger;
   }

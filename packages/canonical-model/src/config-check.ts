@@ -1007,8 +1007,11 @@ function rewritten(term: unknown, put: (operand: Json) => Json | undefined) {
 const remembered = <K, V>(make: (key: K) => V): ((key: K) => V) => {
   const known = new Map<K, V>();
   return (key) => {
-    if (!known.has(key)) known.set(key, make(key));
-    return known.get(key)!;
+    const was = known.get(key);
+    if (was !== undefined || known.has(key)) return was!;
+    const now = make(key);
+    known.set(key, now);
+    return now;
   };
 };
 const NODE = { schemaVersion: VALIDATION_NODE_VERSION } as const;
