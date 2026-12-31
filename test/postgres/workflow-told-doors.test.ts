@@ -328,6 +328,7 @@ const each = (ask: (id: string) => Promise<unknown>) =>
 const DOORS: Readonly<Record<keyof WorkflowAnswers, Door>> = {
   open: (answers, view) => answers.open(view),
   told: (answers, view) => each((id) => answers.told(view, id)),
+  asks: (answers, view) => each((id) => answers.asks(view, id)),
   read: (answers, view) => each((id) => answers.read(view, id)),
   yes: (answers, view) => each((id) => answers.yes(view, id, digest)),
   no: (answers, view) => each((id) => answers.no(view, id, 'Not mine')),
