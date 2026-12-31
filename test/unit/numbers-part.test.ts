@@ -16,7 +16,11 @@ import {
   NUMBER_MOVES_SOURCE,
 } from '../../packages/canonical-model/src/index.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
-import { layoutCommand } from '../../packages/customization/src/index.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+  layoutCommand,
+} from '../../packages/customization/src/index.js';
 import type { LayoutTarget } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
 import { shownPage } from '../../packages/customization/src/layout-revision.js';
@@ -187,7 +191,15 @@ test('a type a company made itself is told what is kept for it, by its lines', (
       );
   assert.deepEqual(
     typesOf(
-      design([{ lifecycle: 'active', lineStock: { host: { entity: GLAZE } } }]),
+      design([
+        {
+          lifecycle: 'active',
+          lineStock: {
+            host: { entity: GLAZE },
+            slip: { issueOperation: 'none' },
+          },
+        },
+      ]),
     ),
     [GLAZE],
   );
@@ -197,22 +209,31 @@ test('a type a company made itself is told what is kept for it, by its lines', (
 test('on the page of an item a company gives the part its own name and takes it off', () => {
   const app = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
-  ) as { surfaces: { surfaceId: string }[] };
+  ) as { surfaces: { surfaceId: string; composition?: object }[] };
   const PAGE = 'northstar.app:surface.item_detail';
+  const page = app.surfaces.find(({ surfaceId }) => surfaceId === PAGE)!;
   const target: LayoutTarget = {
     ...layoutOf(app, PAGE, 'detail'),
-    known: knownForPages(app as never)(
-      app.surfaces.find(({ surfaceId }) => surfaceId === PAGE) as never,
-    ),
+    known: knownForPages(app as never)(page as never),
+    composed: page.composition !== undefined,
   };
   const member = `default/${NUMBER_MOVES_SOURCE}`;
   assert.ok(shownPage(target).defaults.has(member));
-  const written = (command: Parameters<typeof layoutCommand>[1]) =>
-    JSON.stringify(layoutCommand(target, command));
-  const renamed = written({ action: 'rename', member, label: 'Lot history' });
-  assert.match(renamed, /Lot history/u);
-  assert.ok(renamed.includes(NUMBER_MOVES_SOURCE));
-  assert.ok(
-    !written({ action: 'removePart', member }).includes(NUMBER_MOVES_SOURCE),
+  const partsAfter = (command: Parameters<typeof layoutCommand>[1]) => {
+    const applied = applyCustomizationPatches(app as never, [
+      CustomizationPatchSchema.parse(layoutCommand(target, command)),
+    ]);
+    assert.ok(applied.status === 'applied', JSON.stringify(applied));
+    return layoutOf(applied.authored, PAGE, 'detail').body.parts!.filter(
+      ({ entries }) =>
+        entries.some(({ source }) => source === NUMBER_MOVES_SOURCE),
+    );
+  };
+  assert.deepEqual(
+    partsAfter({ action: 'rename', member, label: 'Lot history' }).map(
+      ({ label }) => label.text,
+    ),
+    ['Lot history'],
   );
+  assert.deepEqual(partsAfter({ action: 'removePart', member }), []);
 });

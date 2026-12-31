@@ -451,6 +451,7 @@ const suiteDefinitions = [
       'test/unit/new-record-proposal.test.ts',
       'test/unit/no-bill-yet-work.test.ts',
       'test/unit/numbers-many.test.ts',
+      'test/unit/numbers-part.test.ts',
       'test/unit/observability.test.ts',
       'test/unit/one-at-a-time.test.ts',
       'test/unit/one-of-several-fields.test.ts',
