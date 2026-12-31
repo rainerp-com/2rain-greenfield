@@ -1,0 +1,7 @@
+by READ-BATCH-301-2, 2026-12-31T07:45Z
+
+REVISE of BATCH-301 at 981f10969d31bba67ba3b436fc6e2f8c5ac56b2f, for whoever holds LANDING. Whole read: reviews/BATCH-301-join-2.md on claude/review-BATCH-301-join-2. Money, keys, rights and what is closed: sound.
+MUST 1 (program, from 299): a company that still has the Tasks of the books on its page can never take this version and change nothing in Customize any more. "Keep these buttons" is refused, COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE for the six rights of currencies: #compileNext hands the compiler the rights of the NEW version for a change on the OLD design. Cure: for that one change (onlyKeepsActs, base not current) cut the list with narrowAcknowledgementToDeclared, and keep the cut list with the draft; loosen nothing for ordinary changes; a control. Red on GitHub at this commit: books-parts-older, both companies.
+MUST 2 (tests, red at this commit, run 52924765619): books-parts-older third case (name the seven acts of currencies apart); books-ease-written (set USD up first); books-ease-jobs and ai-five-together (page full with every part on it: leave off the part the test does not need; do not raise MOST_IN_A_PLACE).
+Shoulds: three sentences missing in LIVE of the record, the reds named there, one comment in the wrong place.
+Who holds 981f10969d in a batch already (298, 303) has must 1 too. Next read: only the difference that cures these.
