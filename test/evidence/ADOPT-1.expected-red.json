@@ -9,14 +9,23 @@
       "original": "north_star_internal.ledger_minor_units(f.total, f.places)",
       "replacement": "north_star_internal.ledger_minor_units((SELECT (x->>'balance')::numeric FROM jsonb_array_elements(facts) x WHERE x->>'record' = f.record::text), f.places)",
       "test": {
-        "files": ["test/postgres/adopt-papers.test.ts"],
-        "namePattern": "the older money is taken off and the invoice made void"
+        "files": ["test/postgres/adopt-papers.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/adopt-papers.test.ts",
           "name": "the older money is taken off and the invoice made void: -60.00, not wrong by 40.00",
           "expected": "openItemAdopt.notWhole"
+        },
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "four groups under one yes, and every later act leaves papers and account equal",
+          "expected": "ledger.amountNotPositive"
+        },
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "half a group stays out, either half, and by whatever way it comes",
+          "expected": "ledger.amountNotPositive"
         }
       ]
     },
@@ -27,8 +36,7 @@
       "original": "THEN 'openItemAdopt.usedOutside'",
       "replacement": "THEN NULL",
       "test": {
-        "files": ["test/postgres/adopt-papers.test.ts"],
-        "namePattern": "half a group stays out, either half, and by whatever way it comes"
+        "files": ["test/postgres/adopt-papers.test.ts"]
       },
       "kills": [
         {
@@ -45,8 +53,7 @@
       "original": "  FOR EACH ROW WHEN (NEW.reason_code = 'openItem.carryIn') EXECUTE",
       "replacement": "  FOR EACH ROW WHEN (NEW.reason_code = 'openItem.carryIn' AND false) EXECUTE",
       "test": {
-        "files": ["test/postgres/adopt-papers.test.ts"],
-        "namePattern": "half a group stays out, either half, and by whatever way it comes"
+        "files": ["test/postgres/adopt-papers.test.ts"]
       },
       "kills": [
         {
@@ -63,8 +70,7 @@
       "original": "WHEN carried.grant_id IS NOT NULL OR issued.entry_id IS NOT NULL THEN",
       "replacement": "WHEN issued.entry_id IS NOT NULL THEN",
       "test": {
-        "files": ["test/postgres/adopt-at-once.test.ts"],
-        "namePattern": "the same group is pressed twice"
+        "files": ["test/postgres/adopt-at-once.test.ts"]
       },
       "kills": [
         {
@@ -81,8 +87,7 @@
       "original": "f.company IS DISTINCT FROM of_company OR ",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/adopt-papers.test.ts"],
-        "namePattern": "what may not enter is refused by name, and nothing of its group stands"
+        "files": ["test/postgres/adopt-papers.test.ts"]
       },
       "kills": [
         {
@@ -99,14 +104,18 @@
       "original": "(a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id))",
       "replacement": "north_star_internal.tax_owed_by_us(a.assessment_id)",
       "test": {
-        "files": ["test/postgres/adopt-papers.test.ts"],
-        "namePattern": "what may not enter is refused by name, and nothing of its group stands"
+        "files": ["test/postgres/adopt-papers.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/adopt-papers.test.ts",
           "name": "what may not enter is refused by name, and nothing of its group stands",
           "expected": "sales tax on the paper was agreed to"
+        },
+        {
+          "file": "test/postgres/adopt-papers.test.ts",
+          "name": "tax that shows up behind the yes keeps the group out",
+          "expected": "The input did not match the regular expression /openItemAdopt\\.taxInside/u"
         }
       ]
     },
@@ -117,8 +126,7 @@
       "original": "a.tax_total > 0 OR north_star_internal.tax_owed_by_us(a.assessment_id)",
       "replacement": "a.tax_total > 0",
       "test": {
-        "files": ["test/postgres/adopt-papers.test.ts"],
-        "namePattern": "what may not enter is refused by name, and nothing of its group stands"
+        "files": ["test/postgres/adopt-papers.test.ts"]
       },
       "kills": [
         {
@@ -135,14 +143,18 @@
       "original": " OR f.permitted IS NOT TRUE",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/adopt-yes.test.ts"],
-        "namePattern": "who may issue one of two kinds brings in that kind alone"
+        "files": ["test/postgres/adopt-yes.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/adopt-yes.test.ts",
           "name": "who may issue one of two kinds brings in that kind alone",
           "expected": "a person said yes to a kind of paper they may not issue"
+        },
+        {
+          "file": "test/postgres/adopt-yes.test.ts",
+          "name": "without the right to set up the books, or once a right is gone, nothing enters",
+          "expected": "a yes outlived the right it was given by"
         }
       ]
     },
@@ -153,8 +165,7 @@
       "original": "IF clock_timestamp() >= yes.ends_at THEN",
       "replacement": "IF false THEN",
       "test": {
-        "files": ["test/postgres/adopt-yes.test.ts"],
-        "namePattern": "it ends"
+        "files": ["test/postgres/adopt-yes.test.ts"]
       },
       "kills": [
         {
@@ -171,8 +182,7 @@
       "original": "(yes.principal_id, yes.operation_id, yes.channel) IS DISTINCT FROM (nullif(current_setting('north_star.principal_id', true), '')::uuid, operation, channel)",
       "replacement": "(yes.operation_id, yes.channel) IS DISTINCT FROM (operation, channel)",
       "test": {
-        "files": ["test/postgres/adopt-yes.test.ts"],
-        "namePattern": "a yes is of its person, said by that person, and of nobody else"
+        "files": ["test/postgres/adopt-yes.test.ts"]
       },
       "kills": [
         {
