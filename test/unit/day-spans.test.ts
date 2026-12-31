@@ -110,3 +110,16 @@ test('no other place works a day out of a moment by itself', () => {
     });
   assert.deepEqual(alone, Object.keys(OF_NOW));
 });
+
+test('no function of the database goes by the frozen calendar any more', () => {
+  // BATCH-303: a migration that states one of them whole from an older text, and
+  // is numbered after CALENDAR-SET-1, brings that reader back without a word.
+  const picture = readFileSync('db/schema.snapshot.json', 'utf8');
+  const reads = [
+    ...picture.matchAll(/^ *"definition": ("CREATE OR REPLACE .*"),?$/gmu),
+  ]
+    .map(([, text]) => JSON.parse(text!) as string)
+    .filter((text) => text.includes('inventory_tenant_calendars'))
+    .map((text) => /(?:FUNCTION|PROCEDURE) ([\w.]+)\(/u.exec(text)![1]);
+  assert.deepEqual(reads, ['platform.provision_inventory_scope']);
+});

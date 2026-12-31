@@ -743,6 +743,7 @@ export const reachabilityProducers = [
     'test/unit/declare-odd-rule-customize.test.ts',
     'test/unit/asked-when.test.ts',
     'test/unit/route-turns.test.ts',
+    'test/unit/day-spans.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

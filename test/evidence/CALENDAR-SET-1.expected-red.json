@@ -27,7 +27,7 @@
     {
       "name": "calendar-set-one-form-once",
       "claim": "Two changes at one moment do not both go in: the second is told that it was changed.",
-      "file": "db/migrations/0447_calendar_set.sql",
+      "file": "db/migrations/0454_calendar_set.sql",
       "original": "  IF prior.version<>seen THEN",
       "replacement": "  IF false AND prior.version<>seen THEN",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "calendar-set-shared-place",
       "claim": "A business with a second place, such as one to try things out, does not change both from one.",
-      "file": "db/migrations/0447_calendar_set.sql",
+      "file": "db/migrations/0454_calendar_set.sql",
       "original": "  IF (standing->>'shared')::boolean THEN",
       "replacement": "  IF false AND (standing->>'shared')::boolean THEN",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "calendar-set-booking-of-its-moment",
       "claim": "A booking goes by the calendar that holds when it is made, not by the first one.",
-      "file": "db/migrations/0447_calendar_set.sql",
+      "file": "db/migrations/0454_calendar_set.sql",
       "original": "    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',3,\n      'FROM platform.inventory_tenant_calendars WHERE tenant_id=t','FROM north_star_internal.tenant_calendar_at(t,decision)'),",
       "replacement": "    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',3,\n      'FROM platform.inventory_tenant_calendars WHERE tenant_id=t','FROM north_star_internal.tenant_calendar_at(t,''-infinity'')'),",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "calendar-set-day-begins-by-its-version",
       "claim": "A day begins where the calendar of that day says, also after the calendar changed.",
-      "file": "db/migrations/0447_calendar_set.sql",
+      "file": "db/migrations/0454_calendar_set.sql",
       "original": "FROM north_star_internal.calendar_for_civil_day(t,NULL,NULL,at) c",
       "replacement": "FROM north_star_internal.calendar_for_civil_day(t,NULL,NULL,'2000-01-01') c",
       "test": {
@@ -129,7 +129,7 @@
     {
       "name": "calendar-set-days-follow",
       "claim": "A change of the calendar leaves no day out and brings none back.",
-      "file": "db/migrations/0447_calendar_set.sql",
+      "file": "db/migrations/0454_calendar_set.sql",
       "original": "  IF north_star_internal.business_day_of(zone,day_begins,starts) NOT IN (first_day,first_day-1)",
       "replacement": "  IF false",
       "test": {
@@ -146,7 +146,7 @@
     {
       "name": "calendar-set-no-day-twice",
       "claim": "A change back by exactly a whole day, after which one day would stand twice, is refused.",
-      "file": "db/migrations/0447_calendar_set.sql",
+      "file": "db/migrations/0454_calendar_set.sql",
       "original": "    OR north_star_internal.business_day_of(zone,day_begins,starts-interval '1 microsecond') NOT IN (first_day,first_day-1) THEN RAISE",
       "replacement": "    THEN RAISE",
       "test": {
@@ -163,7 +163,7 @@
     {
       "name": "calendar-set-opens-no-other-act",
       "claim": "In the real sign-in the name setCalendar opens that one act of an engine and no other, in the database.",
-      "file": "db/migrations/0447_calendar_set.sql",
+      "file": "db/migrations/0454_calendar_set.sql",
       "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar']) AND member#>>'{target,action}'=ANY(opened)",
       "replacement": "    AND 'setCalendar'=ANY(opened)",
       "test": {
