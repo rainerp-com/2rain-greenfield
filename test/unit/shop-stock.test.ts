@@ -226,6 +226,11 @@ test('HAND-SCREENS-3 what takes from stock: an owner alone, one place for each u
     kind: 'refused',
     reason: 'notAllowed',
   });
+  // Nor does a colleague find the button.
+  assert.equal(
+    await engine(false).may!(view, { recordId: 'c' } as never),
+    false,
+  );
   // Before a kind is chosen nothing else is asked.
   const first = await read({}, true, false);
   assert.ok(first.kind === 'ask');

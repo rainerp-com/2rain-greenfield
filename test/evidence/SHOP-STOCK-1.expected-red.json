@@ -248,13 +248,13 @@
       "original": "    may: owner,\n",
       "replacement": "    may: () => Promise.resolve(true),\n",
       "test": {
-        "files": ["test/postgres/shop-stock-pick.test.ts"]
+        "files": ["test/unit/shop-stock.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "nothing is there until it is opened and the owner says what counts",
-          "expected": "a colleague found the owner’s button"
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "HAND-SCREENS-3 what takes from stock: an owner alone, one place for each unit, and what is gone can only go",
+          "expected": "strictly equal"
         }
       ]
     },
