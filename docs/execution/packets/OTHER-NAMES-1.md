@@ -40,3 +40,12 @@ Of each type 12 texts are kept ready for a search. A text beyond those, and a lo
 - Names and words are not told as records of their own in "Find anything": what is called so is.
 - A box to choose an item from finds it by an alias also where that box did not ask for aliases. `catalog-extras` said the opposite until now, and its line is turned round.
 - Another word is never "Exactly": the record opens by itself only for a name or a number that was typed.
+
+## Cost
+A list search by a name, 20,000 records with a name each, the middle of five: 55 to 57 ms where nothing is found, 149 ms where all 20,000 are. The same list without the block, with 50,000 records: 39 to 144 ms. Measured by hand here; no test keeps it. A search over everything asks two more small questions for each type that has names; with a word list each search asks one more.
+
+## For the joiner
+- The assistant's first call has 14 bytes left under 16,384. Room was made by shorter first sentences of `declareStartingValue`, `declarePartnerCodes` and this one.
+- Reader rung 324 of operations is provisional; no migration. Shard numbers of the five new PostgreSQL files too.
+- A way of a page part that opens the form of a new record now opens a plain form as well (`component-registry.ts`).
+- `searchPredicate` is asked once for each text that is looked for (`searchesOf`); whoever changes the list search keeps `places` and `searches`.
