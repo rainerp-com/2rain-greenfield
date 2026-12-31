@@ -27460,7 +27460,9 @@ async function treeScopePlan(
   );
   if (under === 'tooMany' || under === 'tooDeep')
     throw failure(
-      'MODULE_RECORD_TREE_TOO_LARGE',
+      under === 'tooMany'
+        ? 'MODULE_RECORD_TREE_TOO_LARGE'
+        : 'MODULE_RECORD_TREE_TOO_DEEP',
       (under === 'tooMany' ? RECORD_TREE_TOO_LARGE : RECORD_TREE_TOO_DEEP)(
         tree.label,
       ),

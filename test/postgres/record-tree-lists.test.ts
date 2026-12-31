@@ -258,6 +258,24 @@ test('a list keeps to what stands under a record', async (t) => {
           await told(ana, JOB, { type: 'party', recordId: top }),
           /no tree has records of party/u,
         );
+        // A change to many never leaves out in silence what narrows it.
+        assert.match(
+          JSON.stringify(
+            await session(ana).call('erp_plan', {
+              intents: [
+                {
+                  operationId: `${N}operation.${JOB}_archive`,
+                  selection: {
+                    queryId: `${N}query.${JOB}_list`,
+                    under: { type: MACHINE, recordId: loader },
+                  },
+                },
+              ],
+            }),
+          ),
+          /does not take .{0,3}under.{0,3}, so more records than were meant would change/u,
+          'a change to many left a word out',
+        );
       },
     );
 
@@ -402,6 +420,29 @@ test('a list keeps to what stands under a record', async (t) => {
           await w.said(w.list(w.ana, JOB, asked)),
           /a list is kept to a tree its records stand in, or link into/u,
         );
+    });
+
+    await t.test('deeper than a tree may be says so', async () => {
+      // No writer stores this; a read still ends, and tells no part as whole.
+      let last = await w.made(JOB, { name: 'D0', value: '1' });
+      const first = last;
+      for (let level = 1; level < 20; level += 1)
+        last = await w.made(
+          JOB,
+          { name: `D${String(level)}`, value: '1' },
+          { part_of: last },
+        );
+      const lowest = await w.made(JOB, { name: 'D20', value: '1' });
+      await w.admin.query(
+        `UPDATE north_star_module."${physicalNameFor('table', entity(JOB))}"
+            SET "${physicalNameFor('column', `${PART_OF}/target-record-id`)}" = $2
+          WHERE record_id = $1`,
+        [lowest, last],
+      );
+      assert.match(
+        await w.said(w.list(w.ana, JOB, under(JOB, first))),
+        /goes deeper under this record than its 20 levels/u,
+      );
     });
 
     await t.test('twenty thousand, and one more is refused', async () => {

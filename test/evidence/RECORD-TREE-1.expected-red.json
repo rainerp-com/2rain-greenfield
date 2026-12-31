@@ -140,6 +140,11 @@
           "file": "test/postgres/record-tree-lists.test.ts",
           "name": "who sees only their own is told of nothing else",
           "expected": "what stands under a hidden record was told"
+        },
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "not-found"
         }
       ]
     },
@@ -225,6 +230,23 @@
           "file": "test/postgres/record-tree-lists.test.ts",
           "name": "twenty thousand, and one more is refused",
           "expected": "More than 20,000 records stand under this one"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-many-word-dropped",
+      "claim": "A change to many records never leaves out a word that chooses them.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      if (wrong !== null) throw new ToolInputError(wrong);",
+      "replacement": "      void wrong;",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "a change to many left a word out"
         }
       ]
     }

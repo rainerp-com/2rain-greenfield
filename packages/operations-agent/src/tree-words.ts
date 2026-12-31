@@ -14,6 +14,9 @@ const same = (id: string, asked: string) =>
   id === asked || localName(id) === asked;
 
 type ListOf = (entityId: string) => string | undefined;
+/** The links of a tree whose both ends this person may list. */
+const open = (tree: BoundRecordTree, listOf: ListOf) =>
+  tree.links.filter(({ from, to }) => listOf(from) && listOf(to));
 
 /** The trees of the design, by the types this person may list; '' for none. */
 export function treeMap(
@@ -21,9 +24,7 @@ export function treeMap(
   listOf: ListOf,
 ): string {
   const lines = trees.flatMap((tree) => {
-    const links = tree.links.filter(
-      ({ from, to }) => listOf(from) && listOf(to),
-    );
+    const links = open(tree, listOf);
     return links.length
       ? [
           `- ${localName(tree.treeId)} "${tree.label}": ${links
@@ -34,7 +35,7 @@ export function treeMap(
   });
   return lines.length
     ? [
-        '## trees: what stands in what. For everything under one record, at any depth, a list takes "under": {"type": record type of that record, "recordId"}; also a list whose rows link to such a record (the jobs of every part of one machine). "tree" and "link" (relation id of the rows) only where it answers that it needs them',
+        '## trees: what stands in what. For everything under one record, at any depth, a list takes "under": {"type": record type of that record, "recordId"}; also a list whose rows link to such a record (the jobs of every part of one machine). "tree" and "link" (relation id of the rows) only where it answers that it needs them. A change to many records does not take it: list them first and give their ids',
         ...lines,
       ].join('\n')
     : '';
@@ -58,7 +59,7 @@ export function askedUnder(
   if (typeof recordId !== 'string' || typeof type !== 'string')
     return 'under is {"type", "recordId"}: the record type and the id of the record at the top';
   const typesOf = (tree: BoundRecordTree) => [
-    ...new Set(tree.links.flatMap(({ from, to }) => [from, to])),
+    ...new Set(open(tree, listOf).flatMap(({ from, to }) => [from, to])),
   ];
   interface Fit {
     readonly tree: BoundRecordTree;

@@ -5,6 +5,7 @@ import {
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
 import { askedUnder, treeMap } from './tree-words.js';
+import { selectionProblem } from './bulk-selection.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -3202,11 +3203,15 @@ export class OperationsAgentSession {
       request,
       catalog,
     );
+    const usable = request.under && (await this.#usableIds(view, catalog));
     const treeScope =
       request.under &&
       askedUnder(
         pinnedRecordTrees(view.projections.surface.payload),
-        (entityId) => wholeListOf(catalog, entityId),
+        (entityId) => {
+          const queryId = wholeListOf(catalog, entityId);
+          return queryId && usable!.queries.has(queryId) ? queryId : undefined;
+        },
         {
           entityId: query.sourceEntityId,
           links: catalog.relationLabels(query.queryId).flatMap((label) => {
@@ -5539,6 +5544,9 @@ export class OperationsAgentSession {
       const { selection, change } = intent;
       if (!isRecord(selection))
         throw new ToolInputError('selection says which records of a list');
+      // Nothing it says may be left out in silence: each word narrows.
+      const wrong = selectionProblem(selection);
+      if (wrong !== null) throw new ToolInputError(wrong);
       const list = catalog.query(
         requiredText(selection.queryId, 'selection.queryId'),
       );
