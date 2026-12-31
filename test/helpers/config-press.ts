@@ -30,7 +30,14 @@ export const presses = (at: ConfigWorld, driver: ConfigDriver) => ({
       {
         recordId,
         legalEntityId: COMPANY,
-        values: named({ name: 'A name', ...values }, field),
+        values: named(
+          // Lines have no name.
+          {
+            ...(local.endsWith('_lines') ? {} : { name: 'A name' }),
+            ...values,
+          },
+          field,
+        ),
         relations: named(links, relation),
       },
       false,
