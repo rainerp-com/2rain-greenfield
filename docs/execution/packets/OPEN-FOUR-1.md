@@ -1,6 +1,6 @@
 # OPEN-FOUR-1: three things the owner said yes to work in the real sign-in
 
-Status: BUILDING
+Status: BUILT (its own independent read follows; full CI rides the batch after 304)
 CI tier: pull request
 Branch `packet/OPEN-FOUR-1` from `packet/BATCH-304` at 66bb98a1c0. Critical: rights; one migration (0498, provisional). The yes: board, `agreement-owner-yes-four-openings`, 31 December 2026, points 1, 3 and 4. Point 2 (scans) is FILE-SEARCH-2.
 
@@ -22,6 +22,7 @@ Branch `packet/OPEN-FOUR-1` from `packet/BATCH-304` at 66bb98a1c0. Critical: rig
 
 ## Found on the way, and cured
 - **"Fit in" and "Book the new times" worked for nobody who really signs in.** The page said "Your app could not be opened just now". The press writes in one transaction, which holds the person's sign-in; three reads inside it asked for a second one and would have waited for the press itself. The demo has no such sign-in, so no test saw it. They read on the press's own connection now (`withRecordRead`), as all other reads of a record do: a record's bookings (`booking-owner-usage.ts`), what a changed link does (`record-changes-read.ts`) and the places in a tree (`link-change-gateway.ts`). Outside a press nothing differs.
+- **The reader of files would have ended by itself** when its database was away for a moment. It stays and tries again; the test takes the login away for twelve seconds, and is red without the cure.
 - **Two boxes ticked in one press were refused.** Several buttons are one set, and the page let only parts into a set. Now also acts that are open by their own names, and nothing else with them.
 
 ## How it is made
@@ -44,8 +45,19 @@ The work plan at a place, sets of bookings with their times and links, the rule 
 An app is tried here as a caller with a key and no sign-in, and by the catalogue, where none of the three may be prepared or done by a program. A run through the door for apps was not made: that door is not open.
 
 ## Controls (`test/evidence/OPEN-FOUR-1.expected-red.json`)
-`of1-each-act-by-its-own-name`, `of1-a-new-button-of-a-part-stays-shut`, `of1-a-press-reads-on-its-own-connection`, `of1-the-reader-signs-in-as-itself`. RESULTS
-Three older ones quote text that moved and point at it again: `calendar-set-opens-no-other-act`, `part-open-set-of-parts-alone`, `scanner-shares-account-with-worker`.
+`of1-each-act-by-its-own-name`, `of1-a-new-button-of-a-part-stays-shut`, `of1-a-press-reads-on-its-own-connection`, `of1-the-reader-signs-in-as-itself`. All four red for their own reason and put back.
+Three older ones quote text that moved and point at it again: `calendar-set-opens-no-other-act`, `part-open-set-of-parts-alone`, `scanner-shares-account-with-worker`; run red and put back too.
 
 ## Gates
-GATES
+Node 22.24.0 (not the pinned 22.22.2) and PostgreSQL 16 in the sandbox, on packet/BATCH-304 05549ae4f or just before it was merged in.
+- Both type checks, eslint, prettier, boundaries, new document names, `regen-shared --check`, shards, all controls name live text: clean. The picture of the database made anew: one function differs.
+- **PostgreSQL, 0 failed:** the two new files; `staff-engine-part`, `-kept`, `staff-calendar-set`, `staff-open-kinds`, `staff-customize-page`, `staff-chat`, `-deployed`, `-browser`, `staff-signin`, `held-session`, `file-search`, `place-plan`, `-fit`, `-day`, `booking-set-times`, `-page`, `booking-commitments`, `dispatch-exact-set`, `charge-fast`, `link-later`, `-stands`, `change-link-button`, `change-history-later`, `record-tree-past`, `role-tree`, `closed-parts-in-sets`, `standing-authority`, `migrations`.
+- **Unit:** the 164 files that name what changed. **Architecture:** all 64 files. What is red is named here:
+  - Red on 304 without this work as well (told on the board): one part of `record-tree-page`, one of `link-set-later`, 16 and 17 of `test-lock-observability`.
+  - Red in a sandbox alone (no Docker, root, a shallow clone): `ci-checkout`, `dependency-boundaries`, `repository-hygiene`, 8 and 20 of `test-lock-observability`, 3, 4 and 7 of `zone-data-entries` (the pinned Node).
+- **Not run:** the whole suites; a browser by clicks; a run by a real model; a real installation with accounts and limits.
+
+## For whoever joins
+- Migration 0498 states `staff_act_opened` whole: whoever adds a fifth name states it later, with these four.
+- With FILE-SEARCH-2 in one tree: in `staff-signin.md`, "A scan or a photo has no words yet" becomes "Scans and photos: see read-pictures.md".
+- The installer's table in `staff-signin.md` has a row for each yes; `openPapersHome` of 304 stands beside ours.

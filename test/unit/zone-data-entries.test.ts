@@ -104,6 +104,8 @@ const PART_OF: Readonly<Record<string, string>> = {
     'loads a dist entry, whose source is checked (main.ts, measure-page.ts)',
   'apps/api/src/staff-services.ts':
     'supervisor module of staff-main.ts; its children are staff-main modes and the public site',
+  'apps/api/src/staff-file-reader.ts':
+    'the mode `files` of staff-main.ts, which checks both halves before it runs it; converts no time',
 };
 
 interface Scripts {
