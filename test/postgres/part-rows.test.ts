@@ -390,6 +390,23 @@ test('the rows of a part', { timeout: 600_000 }, (t) =>
             }),
             'part.momentAhead',
           );
+          // Both follow it, each in its own way and each by its own rows.
+          assert.equal(
+            await row({ company: HARBOUR, part: BATCHES, becomes: 'begun' }),
+            'done',
+          );
+          assert.equal(await follow(HARBOUR, kite, BATCHES, 'begun'), 'done');
+          assert.deepEqual(
+            [
+              (await answered(TIDEWATER, kite, today)).answer,
+              (await answered(HARBOUR, kite, today)).answer,
+            ],
+            ['number', 'batch'],
+          );
+          assert.equal(
+            await row({ company: HARBOUR, part: BATCHES, becomes: 'ending' }),
+            'done',
+          );
           // The SQL word of the stock engine, for several, each once.
           const { rows } = await w.as(
             { role: 'north_star_module_runtime' },
