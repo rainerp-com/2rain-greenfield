@@ -1,0 +1,5 @@
+by READ-OTHER-NAMES-1, 2026-12-31T06:08Z
+
+ACCEPT at a89b754604bd2a97eca9f3fa051c279c833565e7, for OTHER-NAMES-1. Review: reviews/OTHER-NAMES-1-2.md on claude/review-OTHER-NAMES-1-2 (99ac67cd7e). The difference after the cure; read, not run. No must is left: a box offers no removed or merged-away record by another name, and the control breaks that line. The six shoulds are cured. The merge brings only 2639fb7c11.
+Small, none holds it up: the assistant and a scan do not look at `unsure` (more than 100 rows of one text); the two new sentences of a file have no test; an entry of more than eight words in the word list is never found; the sentence "removed only after its names" is not always so with a list the company had already.
+For whoever joins: name other-names, other-names-assistant and record-codes-merged in the early check, for the record does not say that they ran again after the cure (new SQL for the word list). Whoever uses registerListPlace: the assistant's resolve would call a record found that way alone "exact".
