@@ -1,6 +1,6 @@
 # HAND-SCREENS-2: the dates of lots stand on the page of the item, and the page of their own is gone
 
-Status: CODE FINAL, 31 December 2026: piece 2 of the list, and the three shoulds of the accepted read of HAND-SCREENS-1
+Status: CODE FINAL, 31 December 2026: piece 2 of the list, with the cure of its first read, and the three shoulds of the accepted read of HAND-SCREENS-1
 CI tier: pull request
 Branch `packet/HAND-SCREENS-2`, on `packet/HAND-SCREENS-1` 8799920889. No migration, table, right, login, function of the database or package. Nothing is opened: the dates of lots stay closed where they were.
 
@@ -22,7 +22,9 @@ The three parts stand on the page of an item by themselves until its company arr
 - **Rights:** the same reads and writes, so the same people. An owner alone, by their own hand, does the first two; whoever may bring stock into the company does the third. The database asks it again at the write.
 - **Otherwise than before:** each of the three shows what changes and asks for a yes; they saved at one press. The page of an item shows its lots for every company this person works in where they have dates, each by name when there are more; the old page showed one company at a time. A company whose stock this person may not see is said by name, and never as "no lot on hand".
 - The menu has no link "Expiry dates of lots" any more, and an old bookmark opens the start page. "Which lots run out soon" is the report it was since BOOKS-REPORT-1.
-- Lots that cannot be read say so, and take no other part with them.
+- What cannot be read, or may not be seen, is said by each of the three parts that somebody looks at, also where one stands alone; an empty company beside a hidden one speaks for itself, by name.
+- **Turned off for an item**, its lots are not listed any more, and who entered a day and who let an expired lot go stay to be read: by an owner in each company, by a colleague in a company that dates some item, as before.
+- "Its lots have an expiry date" is asked once the company is known, and an empty answer is asked again. An item that is not followed by lot is refused before any question.
 - `PICK-LIST-1`, which records take from stock, is still a page by hand: piece 3 of the list.
 
 ## The shoulds of READ-HAND-SCREENS-1-2
@@ -33,10 +35,10 @@ Also: the test of what a way sends turns red for one it cannot read.
 
 ## Proof
 - PostgreSQL, before and after by the same tests, pressing the buttons where they posted to the page: `shop-stock-expiry` 10, `lot-expiry-arrival` 13, `shop-stock-ship` 9, `shop-stock-pick` 12, `pick-sheet-lots` 6, `lot-buttons` 6, `owner-clicks-shop-stock` 6 (a browser), `batch-272-menu` 7. Also `rate-asks` 7, `record-parts-budget` 1, `stock-hold-figures` 7.
-- New: who is no owner is not offered the first button and changes nothing with a form of their own. `batch-272-menu` asked for the link of the menu; it now asks what that link was drawn from, and that no link is there.
+- New: who is no owner is not offered the first button and changes nothing with a form of their own. `batch-272-menu` asked for the link of the menu; it now asks what that link was drawn from, and that no link is there. Who may not bring stock in finds no button for the list and dates nothing with a form of their own (`lot-buttons`); one lot with another day refuses the whole list at the write too (`lot-expiry-arrival`).
 - Unit: `lot-expiry`, `shop-stock`, `hand-screens-parts`, `record-parts`, `step-buttons` 147, `design-writes`, `learn-tour`, `company-rule`, `change-kind-descriptors`; `general-blocks`, `one-copy`, `refusal-words`, `surface-runtime-seam`, `block-pairs`, `surface-grammar-conformance`.
 - `general-blocks.baseline.json` lost a heading, an address and a page, and won none. `company-rule-pins.json`: two digests, compared with HAND-SCREENS-1: three acts and three sources more, and the way to the old page less.
-- Controls: five, `test/evidence/HAND-SCREENS-2.expected-red.json`, all run red and restored.
+- Controls: seven, `test/evidence/HAND-SCREENS-2.expected-red.json`, all run red and restored.
 - Types (both projects), eslint, prettier, `regen-shared --check`, the static check of all controls: clean.
 - NOT run: the whole suites; placing the three new buttons through Customize by clicks (the same form places every act; `step-buttons` walks it for each).
 

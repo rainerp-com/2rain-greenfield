@@ -559,6 +559,25 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
           assert.deepEqual(await history(sealant, 'L-1'), [[soon, null]]);
           // It had this day already: nothing new is written.
           assert.deepEqual(await history(resin, 'R-1'), [[soon, null]]);
+          // The database itself keeps all or none: a lot that got another day
+          // after the list was read refuses the good one before it too.
+          const days = async () =>
+            (
+              await f.pool.query<{ lot: string; day: string }>(
+                'SELECT lot,expires_on::text AS day FROM platform.stock_lot_dates ORDER BY 1,2',
+              )
+            ).rows;
+          const before = await days();
+          const refused = await f.app.runtime.entry.run(
+            { headers: { cookie: MANAGER } },
+            (view) =>
+              f.app.runtime.dailyStock.setDates(view, f.scope, [
+                { itemId: sealant, lot: 'NEW-1', expires: later },
+                { itemId: sealant, lot: 'L-18', expires: soon },
+              ]),
+          );
+          assert.ok(refused);
+          assert.deepEqual(await days(), before);
         },
       );
 
