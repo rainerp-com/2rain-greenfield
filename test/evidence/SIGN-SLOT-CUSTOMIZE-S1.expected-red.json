@@ -240,7 +240,7 @@
       "name": "sign-slot-staff-activation",
       "claim": "The staff decision verifier (design note 4.1 edge 5) runs the activation lineage checks, live release to target, before the kernel moves the pointer: a stale candidate that rewords a published revision is refused.",
       "file": "apps/api/src/staff-decisions.ts",
-      "original": "    await assertDecisionKeepsLineage(\n      client,\n      system,\n      approval.rows[0].expected_pointer_id,\n      approval.rows[0].target_release_id,\n      approval.rows[0].step_back,\n    );",
+      "original": "    await assertDecisionKeepsLineage(\n      client,\n      system,\n      approval.rows[0].expected_pointer_id,\n      approval.rows[0].target_release_id,\n      false,\n    );",
       "replacement": "    // guard dropped",
       "test": {
         "files": ["test/postgres/signature-slot-rollback.test.ts"],

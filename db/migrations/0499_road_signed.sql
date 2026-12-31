@@ -59,34 +59,55 @@ RETURNS uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
      AND back.app_package_revision_id=made.parent_revision_id
 $$;
 
+-- Whether p holds all of these permissions together: everywhere, or everywhere and in
+-- one company. What somebody holds in two companies is never put together. `shared`:
+-- what gives a role that sees the shared names has to be held everywhere, or in a role
+-- that sees them too. It is what 0301 asks of the author of a role.
+CREATE FUNCTION north_star_internal.staff_holds_together(t uuid,e uuid,p uuid,permissions text[],shared boolean)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION SELECT m.legal_entity_id FROM platform.current_policy_memberships m
+      WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,p) AND m.revoked_at IS NULL) scope
+    WHERE NOT EXISTS (SELECT FROM unnest(permissions) needed(id)
+      WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships m
+        JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+        JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+       WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,p) AND (m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)
+         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND g.permission_id=needed.id
+         AND (NOT shared OR m.legal_entity_id IS NULL OR north_star_internal.staff_role_sees_shared_names(t,e,r.role_id)))))
+$$;
+
 -- What a step back from `live` to `back` asks of whoever asks for it, or NULL.
 --  RIGHT_COMES_BACK: a permission that is given by name only now would be in every
---    full role again (0217), or a role of the company would name more again than it
---    does: only a person who holds it may do that. What a role ticks, "everything"
---    and the shared names are the owner's.
+--    full role again (0217), or a role of the company would name or bring more than it
+--    does. For the first, the person holds all that opens. For such a role they are asked
+--    what the author of a change to it is asked (0301), of the whole role as it comes
+--    back: held together, the shared names, and what its ticks bring in that design. A
+--    role with everything, one that manages staff, one that sees the shared names again
+--    and a tick that comes back are the owner's.
 --  OWNER_SEAT_REQUIRED: an approval of a record type that stays would go, or would be
 --    another one. As with a change that may get round an approval (0277), the owner's.
 CREATE FUNCTION north_star_internal.staff_step_back_needs(t uuid,e uuid,asker uuid,live uuid,back uuid)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   WITH d AS MATERIALIZED (SELECT platform.document_app(t,e,live) AS now,platform.document_app(t,e,back) AS earlier),
-  mine AS MATERIALIZED (SELECT DISTINCT g.permission_id FROM platform.current_policy_memberships m
-    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-   WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,asker)
-     AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL),
   seat AS (SELECT platform.staff_has_role(t,e,asker,'staff-owner') AS owner),
-  opened AS (SELECT p->>'permissionId' AS id FROM d,jsonb_array_elements(coalesce(d.earlier->'permissions','[]')) p
+  opened AS (SELECT coalesce(array_agg(p->>'permissionId'),'{}') AS ids FROM d,jsonb_array_elements(coalesce(d.earlier->'permissions','[]')) p
     WHERE p->>'lifecycle'='active' AND p->'byNameOnly' IS DISTINCT FROM 'true'::jsonb
       AND EXISTS (SELECT FROM jsonb_array_elements(coalesce(d.now->'permissions','[]')) was
         WHERE was->>'permissionId'=p->>'permissionId' AND was->'byNameOnly'='true'::jsonb)),
   role AS (SELECT r AS earlier,(SELECT was FROM jsonb_array_elements(coalesce(d.now->'staffRoles','[]')) was
       WHERE was->>'roleKey'=r->>'roleKey') AS now FROM d,jsonb_array_elements(coalesce(d.earlier->'staffRoles','[]')) r),
-  wider AS (SELECT CASE WHEN jsonb_typeof(role.earlier->'applicationPermissions')='array' THEN role.earlier->'applicationPermissions'
-        ELSE '[]'::jsonb END AS names,role.now->'applicationPermissions' AS had,
+  wider AS (SELECT role.earlier AS role,
       (role.earlier->'applicationPermissions'='"all"'::jsonb AND role.now->'applicationPermissions' IS DISTINCT FROM '"all"'::jsonb)
       OR (role.earlier->'manageStaff'='true'::jsonb AND role.now->'manageStaff' IS DISTINCT FROM 'true'::jsonb)
       OR (role.earlier->'sharedNames'='true'::jsonb AND role.now->'sharedNames' IS DISTINCT FROM 'true'::jsonb)
-      OR NOT coalesce(role.earlier->'choices','[]') <@ coalesce(role.now->'choices','[]') AS owners FROM role),
+      OR NOT coalesce(role.earlier->'choices','[]') <@ coalesce(role.now->'choices','[]') AS owners FROM role,d
+     WHERE role.earlier->'applicationPermissions' IS DISTINCT FROM role.now->'applicationPermissions'
+        AND NOT coalesce(role.now->'applicationPermissions'='"all"'::jsonb,false)
+        AND NOT coalesce(role.earlier->'applicationPermissions' <@ (role.now->'applicationPermissions'),false)
+      OR (role.earlier->'manageStaff'='true'::jsonb AND role.now->'manageStaff' IS DISTINCT FROM 'true'::jsonb)
+      OR (role.earlier->'sharedNames'='true'::jsonb AND role.now->'sharedNames' IS DISTINCT FROM 'true'::jsonb)
+      OR NOT north_star_internal.staff_choice_grants(d.earlier,role.earlier)
+        <@ north_star_internal.staff_choice_grants(d.now,coalesce(role.now,'{}'))),
   -- Each approval of a record type that is in both designs, by the move or the edit it stands on.
   asks AS (SELECT side.which,machine->'entity'->>'targetId' AS entity,move->>'transitionId' AS at,move->'approval' AS approval
       FROM d CROSS JOIN LATERAL (VALUES ('now',d.now),('earlier',d.earlier)) side(which,design)
@@ -100,16 +121,17 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   stays AS (SELECT n->>'entityId' AS id FROM d,jsonb_array_elements(coalesce(d.now->'entities','[]')) n
     INTERSECT SELECT n->>'entityId' FROM d,jsonb_array_elements(coalesce(d.earlier->'entities','[]')) n)
   SELECT CASE
-    WHEN EXISTS (SELECT FROM opened WHERE id NOT IN (SELECT permission_id FROM mine)) THEN 'RIGHT_COMES_BACK'
-    WHEN NOT seat.owner AND EXISTS (SELECT FROM wider WHERE wider.owners OR (jsonb_typeof(wider.had) IS DISTINCT FROM 'string'
-      AND EXISTS (SELECT FROM jsonb_array_elements_text(wider.names) named(id)
-        WHERE NOT coalesce(wider.had,'[]') ? named.id AND named.id NOT IN (SELECT permission_id FROM mine))))
-      THEN 'RIGHT_COMES_BACK'
+    WHEN NOT north_star_internal.staff_holds_together(t,e,asker,opened.ids,false) THEN 'RIGHT_COMES_BACK'
+    WHEN NOT seat.owner AND EXISTS (SELECT FROM wider,d WHERE wider.owners
+        OR jsonb_typeof(wider.role->'applicationPermissions') IS DISTINCT FROM 'array'
+        OR NOT north_star_internal.staff_holds_together(t,e,asker,
+          ARRAY(SELECT jsonb_array_elements_text(wider.role->'applicationPermissions')),wider.role->'sharedNames' IS NOT DISTINCT FROM 'true'::jsonb)
+        OR NOT north_star_internal.staff_choices_held(t,e,asker,d.earlier,wider.role)) THEN 'RIGHT_COMES_BACK'
     WHEN NOT seat.owner AND EXISTS (SELECT FROM (
         (SELECT entity,at,approval FROM asks WHERE which='now' EXCEPT SELECT entity,at,approval FROM asks WHERE which='earlier')
         UNION ALL (SELECT entity,at,approval FROM asks WHERE which='earlier' EXCEPT SELECT entity,at,approval FROM asks WHERE which='now')) other
        WHERE other.entity IS NULL OR other.entity IN (SELECT id FROM stays)) THEN 'OWNER_SEAT_REQUIRED' END
-    FROM seat
+    FROM seat,opened
 $$;
 
 -- Whether the live version went live as a new version of ours: a design reviewer
@@ -300,6 +322,7 @@ DECLARE s platform.staff_sessions; live platform.active_release_pointers; back u
       'name',(SELECT a.display_name FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,waiting.principal_id))) END,
     'mine',CASE WHEN mine.request_id IS NOT NULL THEN jsonb_build_object('request',mine.request_id,
       'overtaken',live.fence IS DISTINCT FROM mine.expected_fence,
+      'since',live.fence>mine.expected_fence+1,
       'live',EXISTS (SELECT FROM platform.release_approvals a JOIN platform.release_activation_verification_receipts c
           USING (tenant_id,environment_id,activation_attempt_id)
         WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,mine.preparation_id) AND c.status='SWAPPED_VERIFIED'),
@@ -315,6 +338,7 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_
 $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.staff_step_back_to(uuid,uuid),
+  north_star_internal.staff_holds_together(uuid,uuid,uuid,text[],boolean),
   north_star_internal.staff_step_back_needs(uuid,uuid,uuid,uuid,uuid),
   north_star_internal.staff_step_back_of_version(platform.release_activation_preparations),
   north_star_internal.staff_step_back_stands(platform.release_activation_preparations),

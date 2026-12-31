@@ -697,6 +697,10 @@ export function staffCustomize(
             back && {
               ...back,
               refused: back.refused && plain(back.refused),
+              mine: back.mine && {
+                ...back.mine,
+                sentence: plain(back.mine.sentence),
+              },
             }
           );
         },

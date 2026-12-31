@@ -20,6 +20,7 @@ import {
 } from '../helpers/staff-browser-sign-in.js';
 import {
   askStepBack,
+  designReviewerMay,
   secondApprover,
   stepBackRequest,
 } from '../helpers/step-back-world.js';
@@ -80,6 +81,12 @@ test('a second person approves the way back from a new version of ours', async (
       await store.pass(next);
       const back = await stepBackRequest(f.pool);
       assert.deepEqual([back.status, back.refusal], ['PREPARED', null]);
+      const { principalId: second } = await store.person(other);
+      assert.deepEqual(
+        await designReviewerMay(f, second, back.preparation!),
+        { asked: false, recorded: false },
+        'who reviews designs could decide the way back from a version of ours',
+      );
       const words = await signed(back.preparation!, next);
       assert.ok(words.startsWith('One step back: '), words);
       assert.equal(await live(), company);
