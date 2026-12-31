@@ -603,7 +603,6 @@ test(
           const { rows: first } = await readerPool.query<{ pages: number[] }>(
             'SELECT pages FROM platform.file_pictures_take(true)',
           );
-          assert.deepEqual(first, [{ pages: [1] }]);
           await admin.query(
             'UPDATE platform.file_text_reads SET ticket = NULL, taken_until = NULL, pictures_tries = 0 WHERE ticket IS NOT NULL',
           );
@@ -643,6 +642,7 @@ test(
             [[1, 2, 3, 4], [3, 4], [1]],
             'a photo was read before a scan',
           );
+          assert.deepEqual(first, [{ pages: [1] }]);
           assert.deepEqual(
             (await find('F-118')).rows,
             [
