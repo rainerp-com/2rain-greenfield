@@ -56,6 +56,7 @@ import {
   waits,
   whole,
 } from '../helpers/config-made-up.js';
+import { FAULTS } from '../helpers/config-faults.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import {
   SECOND,
@@ -380,6 +381,22 @@ test('the calendar of the company: filled in, not filled in, and nobody has said
     [['businessCalendar'], [], undefined].map((one) => visit(one, false)),
     ['holds', 'doesNotHold', 'notKnown'],
   );
+});
+
+test('a role sends papers only by a tick of its own', () => {
+  const paper = FAULTS.find(({ name }) => name.startsWith('a paper is sent'))!;
+  const who = (...choices: string[]) => {
+    const design = paper.design();
+    const keeper = (design.staffRoles as Row[]).find(
+      ({ roleKey }) => roleKey === 'keeper',
+    )!;
+    Object.assign(keeper, { choices, applicationPermissions: 'all' });
+    const { can } = checkConfig(design);
+    return can
+      .find(({ act }) => act.block === 'sent paper')!
+      .by.some((one) => one.includes('Keeper'));
+  };
+  assert.deepEqual([who(), who('sendPapers')], [false, true]);
 });
 
 test('a button that can be pressed once says so', () => {

@@ -46,6 +46,17 @@ test('the sweep: every key and every answer the schema has is read, asks nothing
     'operations.effect:archiveRecordEffect.keeps.whileLinked.linkedStateIds',
     'documentGenerations.target:create.lines.map.to',
     'stateMachines.transitions.conditions:linkedActive.line.answers.value',
+    // The second reader found these called quiet, and wrongly.
+    'rollups.filter',
+    'rollups.relationId',
+    'rollups.maximumLines',
+    'derivedDecimals.expression',
+    'derivedTotals.expression',
+    'derivedDecimals.pricing.percentOffFieldId',
+    'dateTimeFields.zoneSource.kind',
+    'stateMachines.transitions.linkedSteps.setField.value',
+    'stateMachines.transitions.linkedSteps.setField.value:field.fieldId',
+    'documentGenerations.target:create.repeat',
   ])
     assert.equal(swept.keys.get(place), 'read', place);
   // Nobody says “asks nothing” without a reason.

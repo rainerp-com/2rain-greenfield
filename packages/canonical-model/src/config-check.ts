@@ -3719,14 +3719,14 @@ function walked(
           cure,
         );
     }
-    if (stands && now.can === 'open')
+    if (now.can === 'yes') count(now.because);
+    else if (stands && now.can === 'open')
       for (const { need, why } of now.opens) open(need, why);
     if (!primary.length && !real.possible.get(act.actId)?.has(stage))
       if (stands)
         later.push(...stopsOf(now).map((one) => ({ ...one, act, stage })));
       else follow(act);
     if (!stands || primary.length) return;
-
     for (const need of real.stageNeeds(act)) ever(need);
     for (const step of act.also ?? []) {
       const other = step.mayStay ? undefined : whole.acts.get(step.actId);
