@@ -24,8 +24,8 @@
       "name": "b293-whose-numbers-in-a-workbook",
       "claim": "Where a person says that a column of a workbook holds our own names, a partner's code of the same letters links nothing else, and the other way round. The mutant forgets in the job what was said.",
       "file": "packages/postgres-provider/src/file-import-jobs.ts",
-      "original": "            whose?.[at] ?? null,",
-      "replacement": "            whose ? null : null,",
+      "original": "            whose?.[at] ?? null,\n          );\n          looked.catch(",
+      "replacement": "            whose ? null : null,\n          );\n          looked.catch(",
       "test": {
         "files": ["test/postgres/partner-codes.test.ts"]
       },

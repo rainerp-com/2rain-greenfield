@@ -152,15 +152,15 @@
       "name": "b299-a-file-page-keeps-its-step",
       "claim": "A page that takes accounts from a file keeps the operation each row uses, also where no button of it stands. The mutant takes it out of the release, and the page with it.",
       "file": "packages/canonical-model/src/placed-things.ts",
-      "original": "    if (step && !closingTypes.has(String(entityId))) kept.add(step.operationId);\n",
-      "replacement": "    if (step && closingTypes.has(String(entityId))) kept.add('');\n",
+      "original": "    if (step && listed.has(String(entityId)))\n",
+      "replacement": "    if (step && listed.has(''))\n",
       "test": {
         "files": ["test/unit/placed-things.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/placed-things.test.ts",
-          "name": "a page that takes accounts from a file keeps what each row does, without a button of it",
+          "name": "a page of rows does its act without a button of it, on a list that is there",
           "expected": "The expression evaluated to a falsy value"
         }
       ]
