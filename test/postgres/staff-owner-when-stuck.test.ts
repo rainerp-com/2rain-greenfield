@@ -164,6 +164,34 @@ test('the owner approves a new version where everybody who can approve made chan
         'you made one of the changes that this new version carries, and so did everybody else who can approve. The owner can approve it now.',
       );
 
+      // An owner who made none approves it as anybody does, and he is told no more
+      // than is so.
+      const withoutHers = (principal: string) =>
+        aside(pool, async (client) => {
+          await client.query(
+            'UPDATE platform.customization_patches SET authored_by=gen_random_uuid() WHERE patch_id=$1',
+            [changes[0]],
+          );
+          return client
+            .query<{ item: { ownApproval?: unknown } }>(
+              `SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4) AS item`,
+              [tenantId, environmentId, principal, preparation],
+            )
+            .then(
+              ({ rows: [row] }) => row!.item.ownApproval ?? 'as somebody else',
+              (error: Refused) => [refusal(error), error.hint],
+            );
+        });
+      assert.equal(await withoutHers(owner), 'as somebody else');
+      assert.deepEqual(
+        await withoutHers(wes),
+        [
+          OWNER_CAN,
+          'you made one of the changes that this new version carries. The owner can approve it now.',
+        ],
+        'an approver was told that the owner made a change, who made none',
+      );
+
       // Somebody without a change can approve: it is theirs, and the owner waits.
       const tess = await anotherApprover(pool, realm, 'Tess None');
       const hers = await decidingPerson(pool, realm, f.identity, tess);

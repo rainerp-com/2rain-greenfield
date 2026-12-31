@@ -108,7 +108,10 @@ DECLARE item jsonb; granted jsonb; upgrade uuid; waiting text; BEGIN
             WHERE NOT o.recovering AND platform.staff_has_role(t,e,o.principal_id,'staff-owner')
               AND north_star_internal.staff_owner_decides(t,e,o.principal_id,target,upgrade) IS NOT NULL) THEN
           RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='the owner can decide',
-            HINT='you made one of the changes that this new version carries, and so did everybody else who can approve. The owner can approve it now.'; END IF;
+            -- An owner who made none approves it as anybody does, and nobody says they did.
+            HINT='you made one of the changes that this new version carries'||CASE WHEN EXISTS (
+                SELECT FROM north_star_internal.staff_upgrade_approver_rows(t,e,p,target,upgrade) o WHERE NOT o.made)
+              THEN '. ' ELSE ', and so did everybody else who can approve. ' END||'The owner can approve it now.'; END IF;
         IF north_star_internal.staff_upgrade_maker(t,e,upgrade,p) AND NOT EXISTS (
             SELECT FROM north_star_internal.staff_upgrade_approver_rows(t,e,p,target,upgrade) o
              WHERE NOT o.made OR platform.staff_has_role(t,e,o.principal_id,'staff-owner')) THEN
