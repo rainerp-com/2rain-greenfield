@@ -54,6 +54,23 @@
       ]
     },
     {
+      "name": "sf1-rights-asked-without-time",
+      "claim": "The rights of a source that are asked together are handed what is left of the time of its read.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "            Number.isFinite(remaining()) ? remaining : undefined,\n",
+      "replacement": "            undefined,\n",
+      "test": {
+        "files": ["test/unit/step-deadline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "five seconds hold for the questions about rights too, and each list is asked once",
+          "expected": "the rights of a source were asked without its time"
+        }
+      ]
+    },
+    {
       "name": "sf1-robot-keeps-a-make",
       "claim": "A robot keeps no make: only a person books a row.",
       "file": "db/migrations/0439_row_makes.sql",
