@@ -1,9 +1,9 @@
-// postgres-suite: postgres-911 (estimate 150 s)
+// postgres-suite: postgres-911 (estimate 300 s)
 /**
  * UPGRADE-REPAIR-1, slice 1, in the real sign-in: a new version of ours brings
- * storage and waits for a decision. Its storage is the one that is prepared, so
- * a field somebody adds meanwhile cannot be; both are told so. A change
- * without storage goes its way.
+ * storage and waits for a decision. A field that the company adds meanwhile goes
+ * first, and then the new version; and the other way round. Only a version that
+ * is approved keeps the one place there is for prepared storage.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +33,7 @@ const note = (label: string) => ({
   screens: 'record',
 });
 
-test('a field added while a version with storage waits is told what it waits for', async () => {
+test('a field of the company goes before a new version that nobody approved, and the new version after it', async () => {
   await withStaffBrowser(
     async (f) => {
       const review = f.review!;
@@ -44,31 +44,51 @@ test('a field added while a version with storage waits is told what it waits for
       assert.deepEqual(await company.activations(), ['SWAPPED_VERIFIED']);
 
       // Ours adds a field of its own, under the number every version has.
-      const next = shippedVersion(withOurs([{ label: 'Dock note' }], '1.0.0'), {
-        envelope: readCompiledRelease('apps/web/release/app.compiled'),
-      });
-      const booted = await createComposedApplicationRuntime({
-        authenticateRequest: async () => null,
-        compiledApplication: next.envelope,
-        customization: {
-          acknowledgement: next.acknowledgement,
-          firstPartyAuthored: next.authored,
-        },
-        databaseUrl: review.databaseUrl('postgres'),
-        tenantSlug: 'staff-browser',
-        migrationsDirectory: 'db/migrations',
-        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-        writeInvariants: INVENTORY_WRITE_INVARIANTS,
-        inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-      });
-      const drafted = booted.customizationUpgrade;
-      await booted.close();
-      assert.ok(drafted?.status === 'drafted', JSON.stringify(drafted));
-      const release = {
-        authored: next.authored,
-        compiled: next.envelope,
-        acknowledgement: next.acknowledgement,
+      const ship = async (
+        authored: ReturnType<typeof withOurs>,
+        before: unknown,
+      ) => {
+        const made = shippedVersion(authored, { envelope: before });
+        const booted = await createComposedApplicationRuntime({
+          authenticateRequest: async () => null,
+          compiledApplication: made.envelope,
+          customization: {
+            acknowledgement: made.acknowledgement,
+            firstPartyAuthored: made.authored,
+          },
+          databaseUrl: review.databaseUrl('postgres'),
+          tenantSlug: 'staff-browser',
+          migrationsDirectory: 'db/migrations',
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        });
+        const drafted = booted.customizationUpgrade;
+        await booted.close();
+        assert.ok(drafted?.status === 'drafted', JSON.stringify(drafted));
+        return {
+          envelope: made.envelope,
+          release: {
+            authored: made.authored,
+            compiled: made.envelope,
+            acknowledgement: made.acknowledgement,
+          },
+        };
+      };
+      const next = await ship(
+        withOurs([{ label: 'Dock note' }], '1.0.0'),
+        readCompiledRelease('apps/web/release/app.compiled'),
+      );
+      const { release } = next;
+      const drafting = async (of: typeof release) => {
+        const opened = await openStaffDraftingService(
+          review.databaseUrl('north_star_runtime'),
+          f.realm,
+          of,
+        );
+        review.onClose(() => opened.close());
+        return opened;
       };
 
       // A person at the server that runs the new version.
@@ -80,86 +100,171 @@ test('a field added while a version with storage waits is told what it waits for
         digest: digest(handle),
         foreground: false,
       })).enter({});
-      const at = await openStaffDraftingService(
-        review.databaseUrl('north_star_runtime'),
-        f.realm,
-        release,
-      );
-      review.onClose(() => at.close());
+      const at = await drafting(release);
       const stands = async () =>
         (await at.customize.status(person)).upgradeStands;
       assert.deepEqual(await stands(), { state: 'prepared' });
+      const live = async () => {
+        const { rows } = await f.pool.query<{ design: string }>(
+          'SELECT platform.document_app($1,$2)::text AS design',
+          [tenantId, environmentId],
+        );
+        return ['Shelf note', 'Dock note', 'Gate note', 'Crate note'].filter(
+          (label) => rows[0]!.design.includes(`"${label}"`),
+        );
+      };
+      const pass = async (of = release) => {
+        const staged: { status: string; preparationId?: string }[] = [];
+        const outcomes = await review.activations({
+          release: of,
+          staging: new Map(),
+          staged,
+        });
+        return { live: outcomes.map(({ status }) => status), staged };
+      };
+      const approve = (preparation: string | undefined) =>
+        approveSubmittedField(
+          f.pool,
+          {
+            host: '127.0.0.1',
+            port: Number(new URL(review.databaseUrl('postgres')).port),
+            database: 'postgres',
+          },
+          f.realm,
+          preparation as never,
+          randomUUID(),
+          { upgrade: true },
+        );
 
-      const staged: { status: string }[] = [];
-      await review.activations({ release, staging: new Map(), staged });
-      assert.equal(staged[0]?.status, 'prepared', JSON.stringify(staged));
-      assert.deepEqual(await stands(), { state: 'waits', storage: true });
+      const put1 = await pass();
+      assert.equal(put1.staged[0]?.status, 'prepared', JSON.stringify(put1));
+      assert.deepEqual(await stands(), { state: 'waits' });
       assert.match(
         upgradeNotice(await stands()),
-        /finds it under Decisions\. A change that adds a field or a record type can be sent for review once somebody has decided on the new version, or after 23 hours\./u,
+        /finds it under Decisions\. .*who made none of them\.<\/p>/u,
       );
 
-      await company.send(note('Shelf note'));
+      // The company's own field goes first, and then the new version, which was
+      // prepared again on top of it by itself.
+      const shelf = await company.send(note('Shelf note'));
+      assert.deepEqual(
+        await company.pass(),
+        ['PREPARED'],
+        'a new version that nobody approved held up a change of the company',
+      );
+      assert.deepEqual(await stands(), { state: 'waits' });
+      await company.approve(shelf);
+      const second = await pass();
+      assert.deepEqual(second.live, ['SWAPPED_VERIFIED']);
+      assert.deepEqual(await live(), ['Shelf note']);
+      const again = second.staged[0]?.preparationId ? second : await pass();
+      assert.equal(again.staged[0]?.status, 'prepared', JSON.stringify(again));
+      assert.notEqual(
+        again.staged[0].preparationId,
+        put1.staged[0]?.preparationId,
+      );
+
+      // While an approval of this company is being recorded the worker waits for
+      // it, but not for long; the version keeps its place, and the change asks
+      // again in the next pass.
+      const recording = await f.pool.connect();
+      const place = async () =>
+        (
+          await f.pool.query<{ open: boolean }>(
+            'SELECT expires_at>clock_timestamp() AS open FROM north_star_internal.module_storage_generations WHERE preparation_id=$1',
+            [again.staged[0]!.preparationId],
+          )
+        ).rows[0]?.open;
+      const late = await company.send(note('Late note'));
+      try {
+        await recording.query('BEGIN');
+        await recording.query(
+          `SELECT pg_advisory_xact_lock_shared(hashtextextended('northstar.release-approval-authority:'||$1::text,0))`,
+          [tenantId],
+        );
+        assert.deepEqual(await company.pass(), ['RETRY']);
+        assert.equal(await place(), true);
+      } finally {
+        await recording.query('ROLLBACK');
+        recording.release();
+      }
+
+      // Once it is approved it keeps its place until it is live.
+      await approve(again.staged[0].preparationId);
+      assert.deepEqual(await stands(), { state: 'approved', storage: true });
       assert.deepEqual(await company.pass(), ['ANOTHER_REVIEW_PENDING']);
+      assert.ok(late);
       const visit = transport(f, handle);
       assert.match(
         (await visit(previewPaths(f).builder)).html,
-        /it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application\. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions, or after 23 hours/u,
+        /it adds a field or a record type, and something else that does so is under way: another change that waits for a decision, or a new version of the application that is approved\. Only one can be prepared at a time; send it again once that one is decided or live, or after 23 hours/u,
       );
-
-      // The 23 hours are over: the place is free, and the same upgrade can
-      // still be decided and goes live.
-      const { rows } = await f.pool.query<{ preparation: string }>(
-        `SELECT preparation_id::text AS preparation
-           FROM platform.release_activation_preparations
-          WHERE target_release_id = (SELECT candidate_release_id
-            FROM platform.customization_upgrades WHERE upgrade_id = $1)`,
-        [drafted.upgradeId],
-      );
-      const preparation = rows[0]!.preparation;
-      const later = await f.pool.connect();
-      try {
-        await later.query('BEGIN');
-        await later.query('SET LOCAL session_replication_role = replica');
-        for (const [table, columns] of [
-          [
-            'north_star_internal.module_storage_generations',
-            ['created_at', 'expires_at'],
-          ],
-          ['platform.release_activation_preparations', ['created_at']],
-        ] as const)
-          await later.query(
-            `UPDATE ${table} SET ${columns.map((one) => `${one} = ${one} - interval '24 hours'`).join(', ')}
-              WHERE preparation_id = $1`,
-            [preparation],
-          );
-        await later.query('COMMIT');
-      } finally {
-        later.release();
-      }
-      const again: { status: string; preparationId?: string }[] = [];
-      await review.activations({ release, staging: new Map(), staged: again });
-      assert.equal(again[0]?.preparationId, preparation);
-      assert.deepEqual(await stands(), { state: 'waits' });
-      await approveSubmittedField(
-        f.pool,
-        {
-          host: '127.0.0.1',
-          port: Number(new URL(review.databaseUrl('postgres')).port),
-          database: 'postgres',
-        },
-        f.realm,
-        preparation as never,
-        randomUUID(),
-        { upgrade: true },
-      );
-      assert.deepEqual(
-        (await review.activations({ release, staging: new Map() })).map(
-          ({ status }) => status,
-        ),
-        ['SWAPPED_VERIFIED'],
-      );
+      assert.deepEqual((await pass()).live, ['SWAPPED_VERIFIED']);
       assert.equal(await stands(), undefined);
+      assert.deepEqual(await live(), ['Shelf note', 'Dock note']);
+
+      // The other way round, with the version after it: the field is prepared,
+      // and then somebody approves the new version, which had stepped aside.
+      const later = await ship(
+        withOurs([{ label: 'Dock note' }, { label: 'Gate note' }], '1.0.0'),
+        next.envelope,
+      );
+      const newest = await drafting(later.release);
+      const put = await pass(later.release);
+      assert.equal(put.staged[0]?.status, 'prepared', JSON.stringify(put));
+      const send = async (label: string) => {
+        const { rows } = await f.pool.query<{
+          pointerId: string;
+          releaseId: string;
+          fence: string;
+        }>(
+          `SELECT pointer_id::text AS "pointerId", release_id::text AS "releaseId", fence::text
+             FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
+          [tenantId, environmentId],
+        );
+        const base = { ...rows[0]!, fence: Number(rows[0]!.fence) } as never;
+        const made = await newest.drafting.draftStaffPreview(
+          note(label),
+          person,
+          base,
+        );
+        assert.ok(made.status === 'drafted', JSON.stringify(made));
+        await newest.drafting.requestStaffReview(made.patchId, person, base);
+        return made.patchId;
+      };
+      const asked = async (patch: string) =>
+        (
+          await f.pool.query<{ status: string }>(
+            `SELECT status FROM platform.staff_customize_review_requests
+              WHERE patch_id=$1 ORDER BY requested_at DESC LIMIT 1`,
+            [patch],
+          )
+        ).rows[0]?.status;
+      const early = await send('Crate note');
+      await pass(later.release);
+      assert.equal(await asked(early), 'PREPARED');
+      await approve(put.staged[0].preparationId);
+      // It gave its place back before it was approved: nothing waits for it.
+      const newestStands = (await newest.customize.status(person))
+        .upgradeStands;
+      assert.deepEqual(newestStands, { state: 'approved' });
+      assert.deepEqual((await pass(later.release)).live, ['SWAPPED_VERIFIED']);
+      assert.deepEqual(await live(), ['Shelf note', 'Dock note', 'Gate note']);
+      assert.match(
+        (await visit(previewPaths(f).builder)).html,
+        /Ended before anybody decided it\. Another change went live since it was made, so make it again on the application as it is now\./u,
+      );
+      const crate = await send('Crate note');
+      await pass(later.release);
+      assert.equal(await asked(crate), 'PREPARED');
+      await company.approve(crate);
+      assert.deepEqual((await pass(later.release)).live, ['SWAPPED_VERIFIED']);
+      assert.deepEqual(await live(), [
+        'Shelf note',
+        'Dock note',
+        'Gate note',
+        'Crate note',
+      ]);
     },
     { drafts: true },
   );

@@ -10,7 +10,7 @@ import { documentDefinition } from './document-attachments.js';
  * OUTSIDE-1-A6: the files a button takes along, linked in the transaction that
  * makes the records. The database asks for each file whether this person may
  * open it and may add it there, whether it stands and was checked, and whether
- * there is room (0448); here is only said from what into what.
+ * there is room (0454); here is only said from what into what.
  */
 interface Move {
   readonly fromEntity: string;

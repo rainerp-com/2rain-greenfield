@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3077;
+const CLASSIFIED = 3084;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -822,9 +822,9 @@ const CLASSIFIED = 3077;
  * into functions that stand (WEAR-1).
  */
 const PINNED_UNCLASSIFIED = [
-  'a6-files-closed', // DO block (0448 changes staff_member_closed_part in place; nothing later restates it)
-  'a6-files-closed-in-sets', // DO block (0448, the same for staff_part_waits)
-  'a6-undo-over-added-file', // DO block (0448 changes press_touched in place; nothing later restates it)
+  'a6-files-closed', // DO block (0454 changes staff_member_closed_part in place; nothing later restates it)
+  'a6-files-closed-in-sets', // DO block (0454, the same for staff_part_waits)
+  'a6-undo-over-added-file', // DO block (0454 changes press_touched in place; nothing later restates it)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
   'aw-set-in-the-database', // DO block (it adds the rule asked only of some to staff_part_waits; nothing later rewrites it)
@@ -834,13 +834,13 @@ const PINNED_UNCLASSIFIED = [
   // TOGETHER-1 (0444): it changes staff_part_waits by its text, in a DO; what 0450 and
   // 0451 put in after it stands elsewhere in that text. Read by hand.
   'b296-closed-part-inside-a-set',
-  'b302-files-row-read-in-place', // DO block (0448, the row of a6-files-closed, read by the tests' own reader)
-  'b303-plan-closed-in-sets', // DO block (0452, the row it puts into staff_part_waits; nothing later restates it)
-  'b303-set-parts-closed-in-sets', // DO block (0453, the row it puts into staff_part_waits; nothing later restates it)
+  'b302-files-row-read-in-place', // DO block (0454, the row of a6-files-closed, read by the tests' own reader)
+  'b303-plan-closed-in-sets', // DO block (0458, the row it puts into staff_part_waits; nothing later restates it)
+  'b303-set-parts-closed-in-sets', // DO block (0459, the row it puts into staff_part_waits; nothing later restates it)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
-  'bt-closed-in-sign-in', // DO block (0453, the row it puts into staff_member_closed_part; nothing later restates it)
+  'bt-closed-in-sign-in', // DO block (0459, the row it puts into staff_member_closed_part; nothing later restates it)
   'c5-everybody-may-keep-a-basket', // DO-block dynamic SQL (what is taken from everybody in 0449)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
@@ -876,7 +876,7 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
-  'rt-closed-in-sign-in', // DO block (0452, the row it puts into staff_member_closed_part; nothing later restates it)
+  'rt-closed-in-sign-in', // DO block (0458, the row it puts into staff_member_closed_part; nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
   'sched-3a-no-booking-yes', // DO-block trigger list (0245: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
@@ -892,7 +892,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-starter-pinned', // INSERT seed (0072)
   'upgrade-inserter-verifier-only', // GRANT (0207 upgrade inserter, pre-check and evidence witness to the verifier only; nothing later grants them)
   'wa-closed-in-a-set-sql', // DO block (it adds the words a person agrees to to staff_part_waits; nothing later rewrites it)
-  'wa-closed-sql', // DO block (0451, the same to staff_member_closed_part; nothing later rewrites it)
+  'wa-closed-sql', // DO block (0457, the same to staff_member_closed_part; nothing later rewrites it)
   'wear-own-equipment-as-read', // DO-block clause (0436 own_equipment_plan; nothing later restates it)
   'wear-plan-needs-the-right', // DO-block clause (0436 fixed_asset_review; nothing later restates it)
   'wear-sold-before-it-is-worn', // DO-block clause (0436 fixed_asset_dispose; nothing later restates it)

@@ -59,7 +59,7 @@
     {
       "name": "sole-owner-row-recheck",
       "claim": "Rule 2: the approval row itself re-asks the sole-owner question under the approver lock; a copy of an own approval once another person could approve is refused (release approved that should be refused).",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0462_staff_sole_owner_upgrade.sql",
       "original": "    OR north_star_internal.staff_sole_owner(NEW.tenant_id,NEW.environment_id,NEW.approving_human_id,NEW.preparation_id) IS NULL\n",
       "replacement": "    OR false\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "sole-owner-recorded-reason",
       "claim": "Rule 6: the release history records the own approval for ever with its reason, the number of approvers, the author and the proof (missing audit row).",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0462_staff_sole_owner_upgrade.sql",
       "original": "    'draftedBy',granted->>'draftedBy','departures',coalesce(granted->'departures','[]'::jsonb),\n    'author',NEW.approving_human_id,'proof',NEW.staff_proof_id);",
       "replacement": "    'draftedBy',granted->>'draftedBy');",
       "test": {
@@ -94,28 +94,27 @@
     },
     {
       "name": "sole-owner-no-upgrade",
-      "claim": "Rule 4: a platform upgrade replaying the sole owner's own patches is still refused to them (release approved that should be refused).",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
-      "original": "    IF kind='customize' AND company IS NULL AND item->>'upgrade' IS NULL\n",
-      "replacement": "    IF kind='customize' AND company IS NULL\n",
+      "claim": "Rule 4, as the owner widened it on 30 December 2026 (UPGRADE-REPAIR-1): no upgrade by its author while somebody else can approve (release approved that should be refused).",
+      "file": "db/migrations/0462_staff_sole_owner_upgrade.sql",
+      "original": "      granted := north_star_internal.staff_sole_owner(t,e,p,target);\n",
+      "replacement": "      granted := CASE WHEN upgrade IS NULL THEN north_star_internal.staff_sole_owner(t,e,p,target) ELSE '{\"reason\":\"sole-owner\",\"approvers\":1,\"departures\":[]}'::jsonb END;\n",
       "test": {
-        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
-        "namePattern": "sole owner may approve"
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/staff-sole-owner-approval.test.ts",
-          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
-          "expected": "a sole owner was offered a platform upgrade of their own patches"
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "the author of an upgrade was offered it while somebody else can approve"
         }
       ]
     },
     {
       "name": "sole-owner-own-patches-only",
       "claim": "Rule 1: only the owner's own design: a release carrying a patch someone else authored is never the owner's to approve as their own (release approved that should be refused).",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
-      "original": "      AND NOT EXISTS (SELECT FROM jsonb_array_elements(item->'patches') patch WHERE patch->>'author' IS DISTINCT FROM p::text)",
-      "replacement": "      AND true",
+      "file": "db/migrations/0462_staff_sole_owner_upgrade.sql",
+      "original": "        THEN NOT EXISTS (SELECT FROM jsonb_array_elements(item->'patches') patch WHERE patch->>'author' IS DISTINCT FROM p::text)",
+      "replacement": "        THEN true",
       "test": {
         "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
         "namePattern": "sole owner may approve"
@@ -186,8 +185,8 @@
       "name": "publisher-own-approval-record",
       "claim": "Review M3: the publishing service accepts an approval by the change's own author only when the row carries the database's own-approval record; a forged author-approved row without it never goes live (release activated that should be refused).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "(a.staff_own_approval IS NOT NULL AND a.customization_upgrade_id IS NULL",
-      "replacement": "(true AND a.customization_upgrade_id IS NULL",
+      "original": "(a.staff_own_approval IS NOT NULL AND (a.customization_upgrade_id IS NULL)",
+      "replacement": "(true AND (a.customization_upgrade_id IS NULL)",
       "test": {
         "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
         "namePattern": "deployed staff worker process"

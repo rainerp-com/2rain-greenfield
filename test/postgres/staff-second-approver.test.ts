@@ -538,7 +538,13 @@ test('the owner names a second approver, who approves a platform upgrade the own
             company: null,
             targets: [upgradePrep],
           }),
-          refused,
+          {
+            status: 409,
+            body: {
+              message:
+                'Not approved: someone else can now approve changes, so this change waits for them to approve it on Decisions.',
+            },
+          },
           'the owner reviewed an upgrade replaying their own patch',
         );
         // The design reviewer is refused by name (design review only).

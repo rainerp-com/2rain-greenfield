@@ -55,7 +55,7 @@ const STATES: {
   },
   waits: {
     from: [{ waiting }],
-    says: /ready\. .*Whoever may approve it finds it under Decisions\.<\/p>/u,
+    says: /ready\. .*Whoever may approve it finds it under Decisions\. Whoever made one of your changes cannot approve it, except an owner when nobody else can approve\. If nobody finds it there, name another second approver who made none of them\.<\/p>/u,
   },
   approved: {
     from: [{ waiting: { ...waiting, approved: true } }],
@@ -72,6 +72,13 @@ const STATES: {
     ],
     says: /ready but could not be put up for a decision/u,
     never: /Decisions|fault of ours/u,
+  },
+  underWay: {
+    from: [
+      { told: { code: 'CUSTOMIZE_UNDER_WAY' } },
+      { told: { code: 'CUSTOMIZE_UNDER_WAY', staging: true }, waiting },
+    ],
+    says: /It has to wait: somebody is on the clock, or something is booked/u,
   },
   unitsOut: {
     from: [
@@ -150,20 +157,17 @@ test('every state a newer version can stand in, and its sentence', () => {
 });
 
 test('storage that waits with it is said only where it does', () => {
-  for (const [approved, says] of [
-    [
-      false,
-      /once somebody has decided on the new version, or after 23 hours\./u,
-    ],
-    [true, /once the new version is live, or after 23 hours\./u],
-  ] as const) {
-    const at = (storage: boolean) =>
-      upgradeNotice(
-        upgradeStandsOf({ waiting: { ...waiting, approved, storage } }),
-      );
-    assert.match(at(true), says);
-    assert.doesNotMatch(at(false), /adds a field/u);
-  }
+  const at = (approved: boolean, storage: boolean) =>
+    upgradeNotice(
+      upgradeStandsOf({ waiting: { ...waiting, approved, storage } }),
+    );
+  assert.match(
+    at(true, true),
+    /once the new version is live, or after 23 hours\./u,
+  );
+  assert.doesNotMatch(at(true, false), /adds a field/u);
+  // Nobody approved it: a change of the company goes first.
+  assert.doesNotMatch(at(false, true), /adds a field/u);
 });
 
 test('the signed-in page shows it, and nothing where there is none', async () => {

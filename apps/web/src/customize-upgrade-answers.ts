@@ -8,8 +8,6 @@ import type { UpgradeStands } from '../../../packages/customization/src/upgrade-
 const KEEPS =
   'Your current version keeps working, and you can go on changing it.';
 const WHY = 'Whoever runs your application can see why.';
-const STORAGE =
-  'A change that adds a field or a record type can be sent for review once somebody has decided on the new version, or after 23 hours.';
 
 const SAYS: {
   readonly [State in UpgradeStands['state']]: (
@@ -21,14 +19,16 @@ const SAYS: {
     `A new version of the application is being prepared. ${KEEPS}`,
   prepared: () =>
     `A new version of the application is ready and will be put up for a decision. ${KEEPS}`,
-  waits: ({ storage }) =>
-    `A new version of the application is ready. ${KEEPS} Whoever may approve it finds it under Decisions.${storage ? ` ${STORAGE}` : ''}`,
+  waits: () =>
+    `A new version of the application is ready. ${KEEPS} Whoever may approve it finds it under Decisions. Whoever made one of your changes cannot approve it, except an owner when nobody else can approve. If nobody finds it there, name another second approver who made none of them.`,
   approved: ({ storage }) =>
     `A new version of the application is approved and not live yet. ${KEEPS}${storage ? ' A change that adds a field or a record type can be sent for review once the new version is live, or after 23 hours.' : ''}`,
   notPutUp: () =>
     `A new version of the application is ready but could not be put up for a decision. ${KEEPS} ${WHY}`,
   unitsOut: () =>
     `A new version of the application is there. It has to wait until every unit that is handed over has come back: press Return on each booking. ${KEEPS}`,
+  underWay: () =>
+    `A new version of the application is there. It has to wait: somebody is on the clock, or something is booked, that nobody could end in it. ${KEEPS} ${WHY}`,
   asks: ({ answers }) =>
     `A new version of the application needs ${String(answers)} answer${answers === 1 ? '' : 's'} from your company. ${KEEPS} It cannot be answered on this page yet: tell whoever runs your application.`,
   keepButtons: (_stands, pressHere) =>

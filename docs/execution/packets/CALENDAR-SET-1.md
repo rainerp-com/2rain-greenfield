@@ -2,7 +2,7 @@
 
 Status: BUILT
 CI tier: pull request
-Branch `packet/CALENDAR-SET-1` from `packet/BATCH-296` a9c5e3fc58. Critical: the days of money and stock, rights, one migration (0447, provisional).
+Branch `packet/CALENDAR-SET-1` from `packet/BATCH-296` a9c5e3fc58. Critical: the days of money and stock, rights, one migration (0453, provisional).
 
 **What was missing.** 0073 keeps the calendar in versions, each from a day on. Only the program that sets up a database could write one, and it wrote one fixed city for everybody. Bookings, days off, reports and typed times read a frozen copy of that first version, so a second one was refused.
 

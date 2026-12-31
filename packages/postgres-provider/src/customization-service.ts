@@ -2,6 +2,8 @@ import {
   upgradeStandsOf,
   type UpgradeStands,
 } from '../../customization/src/upgrade-stands.js';
+import { partsThatRun } from '../../customization/src/parts-that-run.js';
+import { strandedWords, underWayBefore, type UnderWay } from './under-way.js';
 import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
@@ -397,6 +399,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
+  | 'CUSTOMIZE_UNDER_WAY'
   | 'CUSTOMIZE_PART_RETURNS_USED'
   | 'CUSTOMIZE_ARRIVALS_HELD'
   | 'CUSTOMIZE_SUPPLIER_CREDITS_WAITING'
@@ -738,6 +741,8 @@ export interface StaffReviewRequestStatus {
    * code), shown as is.
    */
   readonly refusalDetail?: string | null;
+  /** UPGRADE-REPAIR-1: another change went live since it was made. */
+  readonly overtaken?: boolean;
 }
 
 /**
@@ -772,7 +777,7 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
     'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again. If it is refused under another label too, a new label does not help: ask whoever runs the staff worker, whose log says what has to be cleared',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
-    'it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions, or after 23 hours',
+    'it adds a field or a record type, and something else that does so is under way: another change that waits for a decision, or a new version of the application that is approved. Only one can be prepared at a time; send it again once that one is decided or live, or after 23 hours',
   ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
   POSTING_CONFLICT: 'its postings no longer match the application',
   OWNER_SEAT_REQUIRED:
@@ -792,6 +797,9 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
     // UNIT-STOCK-2: raised three times running, so units stayed out meanwhile.
     CUSTOMIZE_STOCK_UNITS_OUT:
       'records are handed over now, and this change removes or changes the stock they move when returned; press Return on each booking first',
+    // UPGRADE-REPAIR-1: a clock or a booking that nobody could end any more.
+    CUSTOMIZE_UNDER_WAY:
+      'somebody is on the clock, or something is booked, and this change takes away the button that ends it; end that first',
   });
 
 /** The status line's sentence for one request (ruling 4). */
@@ -817,8 +825,9 @@ export const STAFF_CHANGE_CLOSED_AGAIN =
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
 ): string {
-  const again =
-    ' Open the change again and choose Send for review to send it again on the same base, without redrafting it.';
+  const again = status.overtaken
+    ? ' Another change went live since it was made, so make it again on the application as it is now.'
+    : ' Open the change again and choose Send for review to send it again on the same base, without redrafting it.';
   switch (status.status) {
     case 'REQUESTED':
       return 'Sent. The staff worker prepares the review in a moment.';
@@ -840,7 +849,11 @@ export function staffReviewRequestSentence(
     case 'WITHDRAWN':
       return 'Withdrawn.' + again;
     case 'EXPIRED':
-      return 'Lapsed: nobody prepared or decided it in time.' + again;
+      return (
+        (status.overtaken
+          ? 'Ended before anybody decided it.'
+          : 'Lapsed: nobody prepared or decided it in time.') + again
+      );
     case 'UNATTENDED':
       return (
         'Lapsed: the staff worker did not pick it up within 15 minutes, so it is probably not running. It no longer counts against your limit. Ask whoever runs the staff worker to start it.' +
@@ -1499,6 +1512,8 @@ export interface CustomizationStatus {
   readonly rollbackAvailable: boolean;
   /** COST-HOME-1: what nobody is told any more once it is rolled back. */
   readonly rollbackHides?: string;
+  /** UPGRADE-REPAIR-1: what stays open until the newer version is live again. */
+  readonly rollbackLeaves?: readonly string[];
   /** RETURN-PART-2: why the latest change cannot be rolled back, in words. */
   readonly rollbackRefused?: string;
   readonly historyUnavailable?: true;
@@ -1516,6 +1531,8 @@ export interface CustomizationStatus {
       readonly state: PatchState;
       /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
       readonly reuse?: readonly ReuseReport[];
+      /** UPGRADE-REPAIR-1: what is under way that it would leave open now. */
+      readonly underWay?: readonly string[];
     })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
@@ -2590,9 +2607,11 @@ export class PostgresCustomizationService {
       context,
       (client) =>
         client.query<{ storage: boolean }>(
-          `SELECT transition_plan_digest IS NOT NULL
-                  AND ($7 OR created_at > clock_timestamp() - $8 * interval '1 millisecond') AS storage
-             FROM platform.release_activation_preparations
+          `SELECT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
+                    WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id)
+                      AND (g.state IN ('IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
+                        OR (g.state='PREPARED' AND g.expires_at>clock_timestamp()))) AS storage
+             FROM platform.release_activation_preparations p
             WHERE tenant_id=$1 AND environment_id=$2 AND expected_pointer_id=$3
               AND expected_fence=$4 AND expected_release_id=$5
               AND target_release_id=$6 AND reviewed_diff IS NOT NULL`,
@@ -2603,8 +2622,6 @@ export class PostgresCustomizationService {
             active.pointer.fence,
             active.releaseId,
             waiting.candidateReleaseId,
-            waiting.state === 'approved',
-            STORAGE_KEPT_MILLISECONDS,
           ],
         ),
     );
@@ -2709,8 +2726,14 @@ export class PostgresCustomizationService {
             reverse.targetReleaseId,
           )
         : null;
+    const back = reverse && !refused ? [reverse.targetReleaseId] : [];
+    const leaves =
+      (await this.#underWayBefore(context, pointer.releaseId, back)).get(
+        back[0] ?? '',
+      )?.says ?? [];
     const rollback = {
       rollbackAvailable: !!reverse && !refused,
+      ...(leaves.length && { rollbackLeaves: leaves }),
       ...(hides && { rollbackHides: hides }),
       ...(refused && { rollbackRefused: refused.message }),
     };
@@ -2863,6 +2886,18 @@ export class PostgresCustomizationService {
               ? ('approved' as const)
               : ('drafted' as const),
     }));
+    // Of what somebody may press now, the newest few drafts: each reads a design.
+    const records = await this.#patches(context);
+    const states = new Map(records.map((one) => [one.patchId, state(one)]));
+    const pressable = (of: PatchState) =>
+      records.filter(({ patchId }) => states.get(patchId) === of);
+    const leftOpen = await this.#underWayBefore(
+      context,
+      active.releaseId,
+      [...pressable('approved'), ...pressable('drafted').slice(-8)].map(
+        ({ resultingReleaseId }) => resultingReleaseId,
+      ),
+    );
     const upgradeStands = await this.#upgradeStands(
       context,
       active,
@@ -2892,7 +2927,7 @@ export class PostgresCustomizationService {
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
         await Promise.all(
-          (await this.#patches(context)).map(async (record) => {
+          records.map(async (record) => {
             const recordState = state(record);
             // SHARED-RECORD-TYPE-1: a drafted sharing change carries its
             // stored report wherever Approve is offered.
@@ -2910,6 +2945,10 @@ export class PostgresCustomizationService {
               ...record,
               state: recordState,
               ...(reuse && { reuse }),
+              ...(['approved', 'drafted'].includes(recordState) &&
+                leftOpen.has(record.resultingReleaseId) && {
+                  underWay: leftOpen.get(record.resultingReleaseId)!.says,
+                }),
               ...(ownApproved.has(record.patchId)
                 ? { ownApproval: true as const }
                 : {}),
@@ -5626,8 +5665,13 @@ export class PostgresCustomizationService {
           patch_kind: string;
           channel: string;
           payload: Buffer;
+          overtaken: boolean;
         }>(
-          `SELECT patch_id, patch_kind, channel, payload FROM platform.customization_patches
+          `SELECT patch_id, patch_kind, channel, payload,
+                  parent_revision_id IS DISTINCT FROM (SELECT r.app_package_revision_id
+                    FROM platform.active_release_pointers a JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)
+                   WHERE (a.tenant_id,a.environment_id)=($1,$2)) AS overtaken
+             FROM platform.customization_patches
             WHERE tenant_id=$1 AND environment_id=$2 AND authored_by=$3
               AND channel IN ('visualBuilder','conversationalAi')
             ORDER BY created_at DESC, patch_id LIMIT 12`,
@@ -5656,6 +5700,7 @@ export class PostgresCustomizationService {
             ownApproved: found.own_approved === true,
             refusalDetail: found.refusal_detail,
             recoverySentence: found.recovery_sentence,
+            overtaken: row.overtaken,
           };
           // OWNER-JOURNEYS-5 (ruling 6): an approved request says when it is
           // live (its activation verified after the switch), so waiting ends
@@ -6017,6 +6062,47 @@ export class PostgresCustomizationService {
       await this.#retireGeneration(stale.generation_id);
   }
 
+  /**
+   * UPGRADE-REPAIR-1 (SLICE 1b): prepared storage holds the only place there is.
+   * An upgrade of ours that nobody approved gives it back, by letting the time of
+   * its storage run out now, as it would by itself after 23 hours: it can still
+   * be approved, and goes live with that storage. The lock is the one every
+   * approval of this company is recorded under, so one that is being recorded is
+   * seen, and keeps its place.
+   */
+  async #upgradeStepsAside(
+    admin: pg.PoolClient,
+    context: TrustedRequestContext,
+    live: MintedUuid,
+  ): Promise<boolean> {
+    await admin.query('BEGIN');
+    try {
+      // The caller holds the release lock: a session that hangs in an approval
+      // must not stop the worker. The request waits, and the next pass asks again.
+      await admin.query("SET LOCAL lock_timeout = '5s'");
+      await admin.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended('northstar.release-approval-authority:'||$1::text,0))`,
+        [context.tenantId],
+      );
+      const { rowCount } = await admin.query(
+        `UPDATE north_star_internal.module_storage_generations g SET expires_at=clock_timestamp()
+           FROM platform.release_activation_preparations p
+          WHERE (g.tenant_id,g.environment_id,g.source_release_id,g.state)=($1,$2,$3,'PREPARED')
+            AND g.expires_at>clock_timestamp()
+            AND (p.tenant_id,p.environment_id,p.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id)
+            AND north_star_internal.staff_upgrade_plan_preparation(p)
+            AND NOT EXISTS (SELECT FROM platform.release_approvals a
+              WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id))`,
+        [context.tenantId, context.environmentId, live],
+      );
+      await admin.query('COMMIT');
+      return (rowCount ?? 0) > 0;
+    } catch (error) {
+      await admin.query('ROLLBACK');
+      throw error;
+    }
+  }
+
   async #prepareRequest(
     request: {
       readonly request_id: string;
@@ -6217,10 +6303,21 @@ export class PostgresCustomizationService {
       // ANOTHER_REVIEW_PENDING (review r2 R2: the TypeScript duplicate that
       // asked it here first is gone; this is the only place it is asked
       // before staging, and it is asked where that check stood).
-      const [asked] = await call<{ refusal: string | null }>(
-        'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',
-        [request.request_id, request.claim_token, !withoutStorage],
-      );
+      const ask = async () =>
+        (
+          await call<{ refusal: string | null }>(
+            'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',
+            [request.request_id, request.claim_token, !withoutStorage],
+          )
+        )[0];
+      let asked = await ask();
+      // UPGRADE-REPAIR-1: the company's own change goes before a new version of
+      // ours that nobody has approved.
+      if (
+        asked?.refusal === 'ANOTHER_REVIEW_PENDING' &&
+        (await this.#upgradeStepsAside(admin, context, active.releaseId))
+      )
+        asked = await ask();
       if (asked?.refusal === 'UNCLAIMED' || asked?.refusal === 'EXPIRED')
         return asked.refusal;
       if (asked?.refusal) {
@@ -6924,6 +7021,14 @@ export class PostgresCustomizationService {
         active.releaseId,
         record.resultingReleaseId,
       );
+      // UPGRADE-REPAIR-1: said before the yes. A new version is put up all the
+      // same: by the time somebody approves it, this can be over.
+      if (!stage)
+        await this.#refuseUnderWay(
+          context,
+          active.releaseId,
+          record.resultingReleaseId,
+        );
       const identity = await this.#identity(context, record.resultingReleaseId);
       // Review announce item: a release whose calculation fails its own
       // examples is refused with that sentence, as a Customize refusal, not
@@ -7335,8 +7440,8 @@ export class PostgresCustomizationService {
                   (a.approving_human_id = a.initiating_human_id
                    OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text
                    OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved,
-                  (a.staff_own_approval IS NOT NULL AND a.customization_upgrade_id IS NULL
-                   AND prep.staff_review_patch_id IS NOT NULL) AS sole_owner
+                  (a.staff_own_approval IS NOT NULL AND (a.customization_upgrade_id IS NULL)
+                   = (prep.staff_review_patch_id IS NOT NULL)) AS sole_owner
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
              LEFT JOIN platform.customization_patches patch
@@ -7362,7 +7467,8 @@ export class PostgresCustomizationService {
     // candidate release's maker (an upgrade reuses a release already staged
     // for its root, whoever staged it).
     // SOLE-OWNER-APPROVAL-1: unless the database recorded it as the sole
-    // owner's own approval of their design (self_approved stays true).
+    // owner's own approval of their design, or of a new version with their
+    // design in it (0462); self_approved stays true.
     if (
       found.rows[0]!.self_approved !== false &&
       found.rows[0]!.sole_owner !== true
@@ -7487,6 +7593,13 @@ export class PostgresCustomizationService {
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
       assertActivationLineageKept(live, candidate);
+      // Before its storage is changed: the trigger of 0461 asks the same inside
+      // the pointer write, when only this one approval could still go live.
+      await this.#refuseUnderWay(
+        context,
+        active.releaseId,
+        record.resultingReleaseId,
+      );
       await assertNoStoredStructureCycle(
         this.connection.runtimePool,
         context,
@@ -7898,6 +8011,35 @@ export class PostgresCustomizationService {
       [context.tenantId, context.environmentId, live, next],
     );
     if (Number(rows[0]!.units) > 0) throw stockUnitsOutRefusal(rows[0]!.units);
+  }
+
+  /** UPGRADE-REPAIR-1: what this release would leave open, and whether it is
+   * refused for it (0461), on the login that every reader of Customize has. */
+  #underWayBefore(
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: readonly MintedUuid[],
+  ) {
+    return underWayBefore(
+      this.connection.runtimePool,
+      context,
+      next,
+      async () =>
+        partsThatRun(
+          parseNormalizedApplicationPackageJson(
+            (await this.#loadRelease(context, live)).normalizedDefinitionBytes,
+          ),
+        ),
+    );
+  }
+
+  async #refuseUnderWay(
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: MintedUuid,
+  ) {
+    const open = (await this.#underWayBefore(context, live, [next])).get(next);
+    if (open?.refused) throw underWayRefusal(open.says.join(' '));
   }
 
   /**
@@ -9855,6 +9997,10 @@ function creditsWaitingRefusal(
   );
 }
 
+/** UPGRADE-REPAIR-1: what somebody could not end any more, and who ends it. */
+const underWayRefusal = (message: string) =>
+  new CustomizationServiceRefusal('CUSTOMIZE_UNDER_WAY', message);
+
 /** The refusal the database raised inside the pointer write, in words with
  * what to do after the return; null for any other error. */
 export function stockUnitsOut(
@@ -9871,6 +10017,11 @@ export function stockUnitsOut(
       entering === 'entering',
     );
   }
+  if (error.message === 'release.underWay')
+    return underWayRefusal(
+      strandedWords(JSON.parse(detail) as readonly UnderWay[]) +
+        (then ? ` After that, ${then}` : ''),
+    );
   if (error.message === 'stock.arrivalsHeld') {
     const [holds, records] = detail.split(' ');
     return arrivalsHeldRefusal(Number(holds), Number(records));
