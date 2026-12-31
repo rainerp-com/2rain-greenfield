@@ -412,9 +412,7 @@ export const amountPayers = (
   );
   const nameOf = linkLabels(revision);
   return rows(revision, 'relations').flatMap((one) =>
-    ids.includes(String(one.relationId))
-      ? [nameOf(one)]
-      : [],
+    ids.includes(String(one.relationId)) ? [nameOf(one)] : [],
   );
 };
 export function compileBillsPaid(
