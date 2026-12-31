@@ -72,7 +72,9 @@ test('only money pays an amount', { timeout: 900_000 }, (t) =>
       await t.test('a credit on the line of another record', async () => {
         const { bill, visits, lines } = await w.together(['100', '100'], '100');
         await w.lineCredit(bill, lines[1]!, '100');
-        await w.pay(bill, '100');
+        await w.pay(bill, '99.99');
+        assert.match(await w.close(visits[0]!), /CAD 0\.01 is missing/u);
+        await w.pay(bill, '0.01');
         assert.equal(
           await w.close(visits[0]!),
           'done',

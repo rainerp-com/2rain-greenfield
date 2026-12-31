@@ -232,7 +232,7 @@
         {
           "file": "test/postgres/paid-amount-credits.test.ts",
           "name": "a credit on the line of another record",
-          "expected": "its customer owes nothing, and it is stopped"
+          "expected": "is missing"
         }
       ]
     },
