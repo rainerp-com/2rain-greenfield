@@ -1,6 +1,6 @@
 # BATCH-302 — the webstore's first blocks: asked only of some, files that go along, a valid paper, what a step still needs, words to agree to
 
-Status: BUILDING (the pieces are in and green here; it lands after 301 and 298, and is numbered anew then)
+Status: BUILT
 CI tier: pull request
 PIECES IN BATCH-302: OUTSIDE-1-A1, A6, A3, A2 and A4. A7 goes into BATCH-303, inside which this batch lands. **The read of the join is still owed;** nobody else has read it yet.
 Branch `packet/BATCH-302` from `packet/BATCH-296` at 0ca7d3359b, with 296 whole at c110f6b0bc (accepted). Integrator lane: no new feature. Critical: money, rights, signing, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens a block that stands: the rule on an action, the button that makes a record, the part of a record's page (its record). The join adds no block, page or change kind.
