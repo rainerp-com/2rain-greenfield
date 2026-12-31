@@ -291,9 +291,9 @@ test('a tree on a page', async (t) => {
         [w.ben.principal, sharedRecordPermissionId(LOCATION)!, LOCATION],
       );
       const { html, rows } = await tree(w.ben, SITE, yard);
+      await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
       assert.ok(!html.includes(recordId), 'a tick told where a record stands');
       assert.deepEqual(rows, ['Nothing that you may open stands here.']);
-      await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
     });
 
     await t.test('a list of everything under it', async () => {
