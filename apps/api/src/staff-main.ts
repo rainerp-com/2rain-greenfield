@@ -12,6 +12,7 @@ import {
   compiledReleaseDirectoryFrom,
 } from '../../web/scripts/compiled-release-files.js';
 import { companyCodeRunsIn } from '../../../packages/postgres-provider/src/company-code-place.js';
+import { ProgramProcessRefusal } from './program-process.js';
 import { StaffServicesRefusal } from './staff-services.js';
 import { takeProviderSettings } from './provider-settings.js';
 import { contactHandler } from './contact-http.js';
@@ -147,9 +148,24 @@ async function main() {
         )
       : 'nowhere',
   );
-  if (mode === 'site') {
-    const { runSite } = await import('./staff-services.js');
-    await runSite();
+  if (mode === 'site' || mode === 'door') {
+    const { runApart } = await import('./staff-services.js');
+    await runApart(mode);
+    return;
+  }
+  if (mode === 'answer') {
+    // PROGRAMS-APPS-SIGNED-1: before any setting of the realm: it is told none
+    // of them, and has no login beside its own.
+    const { assertAlone, programSetting } =
+      await import('./program-process.js');
+    assertAlone(mode, process.env);
+    programSetting(mode, process.env, 'PROGRAM_ANSWER_SOCKET');
+    await databaseSetting('PROGRAM_ANSWER_DATABASE_URL');
+    const { startAnswer } = await import('./answer-main.js');
+    const { stop } = await startAnswer(process.env);
+    process.stdout.write('PROGRAM_ANSWER_STARTED\n');
+    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+      process.once(signal, () => void stop());
     return;
   }
   if (mode === 'scanner') {
@@ -888,6 +904,7 @@ void main().catch((error: unknown) => {
       // CODE-ROOM-1: which wall is missing, or what is in its reach.
       (error instanceof Error && error.name === 'RoomWallsMissing') ||
       error instanceof CompiledReleaseRefusal ||
+      error instanceof ProgramProcessRefusal ||
       error instanceof StaffServicesRefusal
       ? `${error.message}\n`
       : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',
