@@ -188,7 +188,7 @@ test(
           const about = { ...ORDERS, deeds: 'all' };
           // Nothing to choose from before there is one kind of record.
           const first = await owner.open(add);
-          assert.ok(first.html.includes('Update the choices below'));
+          assert.ok(first.html.includes('Show what goes with it'));
           assert.ok(!first.html.includes(PLACE_ORDER));
           const choices = await owner.edit({ ...about });
           assert.match(

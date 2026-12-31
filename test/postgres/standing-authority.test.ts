@@ -1323,6 +1323,10 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   // Who wrote the line that names what its parts are for, a run too: the yes
   // to a move stands in the page's own confirmation.
   'line_cost_places.principal_id',
+  // READY-BEFORE-1: who pressed what a list was asked for, a run too when the list
+  // is empty. Going past an open one is a person's press on a page and nobody
+  // else's: `ready_before_keep` refuses it, and `ready-before.test.ts` tries it.
+  'ready_before_answers.principal_id',
   'record_import_artifacts.principal_id',
   'record_import_attempts.principal_id',
   'record_import_jobs.principal_id',

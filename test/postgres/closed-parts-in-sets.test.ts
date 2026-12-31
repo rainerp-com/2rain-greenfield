@@ -94,6 +94,10 @@ test('the database closes inside a set what it closes alone', async (t) => {
             answers: { kind: 'create', lines: { answers: [] } },
             'kind=answers': { kind: 'answers' },
             addresses: { kind: 'create', addresses: [] },
+            eachCustomer: {
+              kind: 'bill',
+              lines: { kind: 'relation', eachCustomer: true },
+            },
           }))
             for (const channel of ['visualBuilder', 'conversationalAi'])
               assert.equal(

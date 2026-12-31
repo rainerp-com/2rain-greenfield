@@ -462,8 +462,8 @@ async function cards(
       [w.releaseId, line, await principalOf('manager')],
     );
   };
-  /** How long one match of each line with the entry of its record takes, in ms;
-   * nothing of it is kept. */
+  /** How long one match of each line with the entry of its record takes, in ms, and
+   * how many lines of the books were looked at for it; nothing of it is kept. */
   const timedMatch = async (
     code: string,
     lines: readonly string[],
@@ -488,6 +488,7 @@ async function cards(
            JOIN platform.ledger_entries e ON e.record_id=x.record JOIN platform.ledger_lines j ON j.entry_id=e.entry_id AND j.account_id=l.account_id`,
         [lines, records],
       );
+      await client.query("SET LOCAL track_functions = 'all'");
       const from = performance.now();
       await client.query(
         `SELECT north_star_internal.bank_match_make($1,$2,$3,'CAD',$4,false,gen_random_uuid(),NULL,NULL)`,
@@ -498,7 +499,11 @@ async function cards(
           JSON.stringify(parts[0]!.parts),
         ],
       );
-      return performance.now() - from;
+      const took = performance.now() - from;
+      const { rows: asked } = await client.query<{ calls: number }>(
+        "SELECT calls::int FROM pg_stat_xact_user_functions WHERE funcname = 'bank_has_lines'",
+      );
+      return { took, looked: asked[0]?.calls ?? 0 };
     } finally {
       await client.query('ROLLBACK');
       client.release();

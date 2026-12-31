@@ -399,8 +399,18 @@ test('HAS-NOW-1: an action that leads on from a last stage is said to end the wa
         ...(on
           ? [
               {
-                operationId: id('operation', 'repair_order_clock_out'),
-                timeClock: { entityId: ent('repair_order') },
+                operationId: id('operation', 'repair_order_correct_time'),
+                effect: { kind: 'registeredCapabilityEffect' },
+                permission: { targetId: id('permission', 'repair_order_time') },
+                timeClock: {
+                  bindingVersion: 'time.entry/v1',
+                  operation: 'correct',
+                  blockId: id('time_block', 'repair_order'),
+                  entityId: ent('repair_order'),
+                  recordReadPermission: id('permission', 'repair_order_read'),
+                  timeReadPermission: id('permission', 'repair_order_time'),
+                  workerEntityId: ent('worker'),
+                },
               },
             ]
           : []),
@@ -471,6 +481,10 @@ test('HAS-NOW-1: an action that leads on from a last stage is said to end the wa
       openItems: [
         {
           entityId: ent('repair_order'),
+          issue: {
+            transitionId: move('invoice'),
+            operationId: id('operation', 'repair_order_issue'),
+          },
           states: {
             machineId,
             open: state('open'),
