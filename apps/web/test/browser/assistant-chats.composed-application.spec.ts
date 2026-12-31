@@ -401,6 +401,15 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
   });
 });
 
+/** Picks one: out of the menu of a short list, typed in the box of a long one. */
+const pickOne = async (page: Page, ask: string, label: string) => {
+  const menu = page.locator(`select[name="ask:${ask}"]`);
+  const box = page.locator(`input[name="find:${ask}"]`);
+  await menu.or(box).first().waitFor();
+  if (await box.count()) await box.fill(label);
+  else await menu.selectOption({ label });
+};
+
 test('a chat that needs a yes is seen from everywhere; long lists; the phone and the keyboard', async ({
   page,
 }) => {
@@ -455,14 +464,11 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       const add = page.getByRole('button', { name: ADD_LIMIT });
       // A company that wants it in the row above moves it there in Customize.
       const show = async () => {
-        await page.getByLabel('More record actions', { exact: true }).click();
         await page.getByText('Custom actions', { exact: true }).click();
       };
       await show();
       await add.click();
-      await page
-        .locator('select[name="ask:deeds"]')
-        .selectOption({ label: 'Removing and archiving' });
+      await pickOne(page, 'deeds', 'Removing and archiving');
       await page.getByRole('button', { name: 'Review' }).click();
       await expect(page.locator('main')).toContainText(
         'Removing and archiving',
@@ -482,18 +488,14 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await show();
       await add.click();
       const steps = page.locator('select[name="ask:steps.0.step"]');
-      await page
-        .locator('select[name="ask:records"]')
-        .selectOption({ label: 'Barrel order' });
+      await pickOne(page, 'records', 'Barrel order');
       await expect(steps.locator('option')).toHaveCount(1);
       await page
-        .getByRole('button', { name: 'Update the choices below' })
+        .getByRole('button', { name: 'Show what goes with it' })
         .click();
-      await steps.selectOption({ label: 'Place order' });
+      await pickOne(page, 'steps.0.step', 'Place order');
       await page.locator('input[name="ask:above"]').fill('5000');
-      await page
-        .locator('select[name="ask:goesBy"]')
-        .selectOption({ label: 'Total' });
+      await pickOne(page, 'goesBy', 'Total');
       await shoot(page, 'limit-on-a-step');
       await page.getByRole('button', { name: 'Review' }).click();
       await expect(page.locator('main')).toContainText('What happens');

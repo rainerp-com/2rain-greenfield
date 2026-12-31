@@ -59,6 +59,7 @@ import {
 import {
   pickedByWords,
   pickedOne,
+  MOST_SENT,
   tickedIn,
   tickedWords,
 } from '../../canonical-model/src/ask-list.js';
@@ -91,7 +92,6 @@ import {
 import {
   choicesFrom,
   MOST_CHOICES,
-  MOST_SENT,
   readOnce,
   type AskChoices,
 } from './ask-choices.js';

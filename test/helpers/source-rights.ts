@@ -37,7 +37,8 @@ const AT_ONCE = 6;
 const figuresOf = ({ columns }: ProvidedSource) => [
   ROWS_COLUMN,
   ...columns
-    .filter((c) => c.adds)
+    // Worked out for one page only: no report may name it.
+    .filter((c) => c.adds && c.known !== 'shown')
     .slice(0, 5)
     .map((c) => c.columnId),
 ];

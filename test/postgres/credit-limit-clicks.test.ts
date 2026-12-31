@@ -19,6 +19,7 @@ import { sharesWorld } from '../helpers/billed-shares-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { creditProjects, LINE } from '../helpers/credit-limit-projects.js';
 import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
+import { pressInMenu } from '../helpers/own-button-clicks.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -102,10 +103,7 @@ test('the credit limit, by clicking', { timeout: 900_000 }, async (t) => {
             `${app.baseUrl}/?surface=${NS}surface.custom_project_detail&record=${id}&${NS}parameter.custom_project_get_legal_entity_scope=${COMPANY}`,
           );
         const press = async (name: string) => {
-          await page.locator('main details').evaluateAll((menus) => {
-            for (const menu of menus) (menu as HTMLDetailsElement).open = true;
-          });
-          await page.getByRole('button', { name, exact: true }).first().click();
+          await pressInMenu(page.locator('main'), name);
           await page.waitForLoadState('load');
           return said();
         };

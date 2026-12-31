@@ -18,9 +18,6 @@ import type { StepChoice } from './step-engines.js';
 
 /** The most rows of a list the server looks through for one question. */
 export const MOST_CHOICES = 20_000;
-/** The most of them a form carries. Above it none is sent along: a person types
- * letters, and the server finds what has them. */
-export const MOST_SENT = 500;
 
 /** The same read for one look at a form: several questions out of one list ask
  * for it once. It is made anew for each look, so nothing older is ever told. */

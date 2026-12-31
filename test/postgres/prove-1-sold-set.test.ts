@@ -310,12 +310,11 @@ test(
                 COMPANY,
               );
               await page.goto(url.href);
-              for (const fold of [
-                page.locator('summary[aria-label="More record actions"]'),
-                page.locator('summary', { hasText: 'Custom actions' }),
-              ])
-                if ((await fold.count()) && (await fold.first().isVisible()))
-                  await fold.first().click();
+              // The buttons of the company, in their own menu where there is one.
+              const own = page.locator('summary', {
+                hasText: 'Custom actions',
+              });
+              if (await own.count()) await own.first().click();
               for (const name of [
                 /^Fill lines$/u,
                 /^Review$/u,

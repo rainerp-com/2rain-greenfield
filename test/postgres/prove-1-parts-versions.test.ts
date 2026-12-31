@@ -229,12 +229,11 @@ test(
                 COMPANY,
               );
               await page.goto(url.href);
-              for (const fold of [
-                page.locator('summary[aria-label="More record actions"]'),
-                page.locator('summary', { hasText: 'Custom actions' }),
-              ])
-                if ((await fold.count()) && (await fold.first().isVisible()))
-                  await fold.first().click();
+              // The buttons of the company, in their own menu where there is one.
+              const own = page.locator('summary', {
+                hasText: 'Custom actions',
+              });
+              if (await own.count()) await own.first().click();
               const press = async (name: RegExp) => {
                 await page
                   .getByRole('button', { name })
@@ -278,12 +277,9 @@ test(
               COMPANY,
             );
             await page.goto(url.href);
-            for (const fold of [
-              page.locator('summary[aria-label="More record actions"]'),
-              page.locator('summary', { hasText: 'Custom actions' }),
-            ])
-              if ((await fold.count()) && (await fold.first().isVisible()))
-                await fold.first().click();
+            // The buttons of the company, in their own menu where there is one.
+            const own = page.locator('summary', { hasText: 'Custom actions' });
+            if (await own.count()) await own.first().click();
             await page.getByRole('button', { name: /^Make a copy$/u }).click();
             await page.getByLabel('What it is called').fill('Stool v2');
             await page.getByRole('button', { name: /^Review$/u }).click();

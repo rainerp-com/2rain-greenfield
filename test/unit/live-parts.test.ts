@@ -193,9 +193,13 @@ test('on a role’s page: the same choices by hand and for the assistant, and of
     firstPageSentences(harbour, withPage).join('\n'),
     /1\. What runs, and where it stands: My pumps; 2\. Talk: A chat with the AI/u,
   );
+  const inUse = (of: Json) =>
+    (enginesInUse(of)?.sources ?? []).map(({ sourceId }) => sourceId);
+  // BOOKS-EASE-1: the accounts of the books are read for the forms of journals.
+  const before = inUse(harbour);
   assert.deepEqual(
-    enginesInUse(withPage)!
-      .sources.map(({ sourceId }) => sourceId)
+    inUse(withPage)
+      .filter((one) => !before.includes(one))
       .sort(),
     [AI_TALK_SOURCE, PUMPS].sort(),
   );

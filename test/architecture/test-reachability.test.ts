@@ -365,6 +365,41 @@ test('node reachability accepts positive scheduling concurrency without acceptin
   );
 });
 
+test('one start file beside tsx is known by its place, and no other', () => {
+  const producer = getReachabilityProducer('postgres-1');
+  const check = (...imports: string[]) =>
+    assertUnfilteredNodeArguments(
+      [
+        ...imports.flatMap((file) => ['--import', file]),
+        '--test',
+        '--test-concurrency=1',
+        '--test-reporter=./test/helpers/node-test-evidence-reporter.mjs',
+        '--test-reporter-destination=test-results/reachability/postgres-1.json',
+        '--test-reporter=tap',
+        '--test-reporter-destination=stdout',
+      ],
+      {
+        suiteId: producer.id,
+        workingDirectory: process.cwd(),
+        reporterPath: resolve('test/helpers/node-test-evidence-reporter.mjs'),
+        repositoryRoot: process.cwd(),
+      },
+    );
+  const books = './test/helpers/use-books-design.ts';
+  assert.doesNotThrow(() => check('tsx'));
+  assert.doesNotThrow(() => check('tsx', books));
+  for (const others of [
+    ['tsx', './test/helpers/use-orders-design.ts'],
+    ['tsx', '../test/helpers/use-books-design.ts'],
+    [books, 'tsx'],
+    [books],
+  ])
+    assert.throws(
+      () => check(...others),
+      /Filtered or unrecognized node:test argument: --import/u,
+    );
+});
+
 test('comparison canary reports exactly an unreachable synthetic test', () => {
   const unreachable = findUnreachableTests(
     new Set(['test/reachable.test.ts', 'test/orphan-demo/orphan.test.ts']),
