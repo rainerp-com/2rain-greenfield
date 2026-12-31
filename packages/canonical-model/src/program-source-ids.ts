@@ -8,6 +8,8 @@ export const PROGRAM_SOURCES = {
   did: `${PROGRAM_PROVIDER}:source.what_apps_did`,
   unusual: `${PROGRAM_PROVIDER}:source.more_than_usual`,
   answers: `${PROGRAM_PROVIDER}:source.what_no_means`,
+  yeses: `${PROGRAM_PROVIDER}:source.standing_yeses`,
+  yesesNeed: `${PROGRAM_PROVIDER}:source.standing_yeses_that_need`,
 } as const;
 
 /** The word on a record that nobody looked at since an app wrote it. */

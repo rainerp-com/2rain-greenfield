@@ -4794,18 +4794,19 @@ export class PostgresModuleRuntimeInterpreter
                 request.view,
                 (declared as RegisteredOperationDefinition).readBackQueryId,
               )?.sourceEntityId;
-        const [unchecked] = entityId
-          ? await withModuleRuntimeRole(
-              client,
-              async () =>
-                (
-                  await client.query<{ name: string; made: boolean }>(
-                    'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
-                    [entityId, recordId],
-                  )
-                ).rows,
-            )
-          : [];
+        const [unchecked] =
+          entityId && !request.nobodyReads
+            ? await withModuleRuntimeRole(
+                client,
+                async () =>
+                  (
+                    await client.query<{ name: string; made: boolean }>(
+                      'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
+                      [entityId, recordId],
+                    )
+                  ).rows,
+              )
+            : [];
         if (unchecked) warnings.push(uncheckedWords(unchecked));
         const definition = saysWhoWaits(operations, declared);
         // BILLED-STANDS-1: what is billed, or not billed yet, where the
@@ -4821,7 +4822,7 @@ export class PostgresModuleRuntimeInterpreter
           move &&
           company &&
           toldOf(view, storage, effect.entity.targetId, move);
-        if (told) {
+        if (told && !request.nobodyReads) {
           const granted = await readable(
             new Map(toldReads(view, storage).map((id) => [id, id])),
           );

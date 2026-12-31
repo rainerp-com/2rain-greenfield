@@ -323,6 +323,9 @@ export type ChangeAuthor =
       /** DOOR-2: the app that asked for it. */
       readonly askedBy?: string;
     }
+  /** STANDING-YES-1: a program did it by itself, under a yes that an owner signed
+   * beforehand. Nobody confirmed it, and the sentence says so. */
+  | { readonly kind: 'standingYes'; readonly says: string }
   /** An app of the company did it by itself. */
   | { readonly kind: 'app'; readonly name: string }
   | { readonly kind: 'automatic' | 'assistant' | 'unrecorded' };

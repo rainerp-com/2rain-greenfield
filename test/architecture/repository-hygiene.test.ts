@@ -726,6 +726,8 @@ const suiteDefinitions = [
       'test/unit/staff-role-selection.test.ts',
       'test/unit/staff-role-terms.test.ts',
       'test/unit/staff-services.test.ts',
+      'test/unit/standing-acts.test.ts',
+      'test/unit/standing-yes-reads.test.ts',
       'test/unit/starter-bill-first.test.ts',
       'test/unit/starter-complete-orders.test.ts',
       'test/unit/starter-complete-own.test.ts',

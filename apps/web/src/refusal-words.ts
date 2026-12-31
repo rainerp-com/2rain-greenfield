@@ -306,7 +306,9 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     secret: 'versionTaken',
     staffActivation:
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
-    standing: 'attribution onlyLists',
+    standing: 'afterTheCount attribution onlyLists otherField otherRecord',
+    standingYes:
+      'belowZero noField noFigure notCounted notMeasured nothingDone onlyGrows otherCurrency otherFigure otherWords',
     stockAccounting: 'incomplete',
     readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
@@ -1825,6 +1827,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Somebody else can approve too, so that person has to confirm this rule.',
   'erasing.unavailable':
     'This is not there any more, or you may not read it. Look again.',
+  'standingYes.closed':
+    'Letting a program act by itself is not open yet. Nothing was written down.',
+  'standingYes.crosses':
+    'Another standing yes counts by this field, or lets a program fill in what this one counts by. End that one first.',
+  'standingYes.never':
+    'No program does this by itself, whoever signs for it. Open the form again: it says why.',
+  'standingYes.tooManyWords':
+    'What you would sign is longer than the page of a signature holds. Name fewer fields in one yes, or a shorter reason. Nothing was written down.',
+  'standingYes.notPrepared':
+    'This program does not prepare that any more. Choose again what it may do.',
   'standing.needsAPerson':
     'This needs a person. Do it yourself on its own page.',
   'standing.notAPerson': 'Only a person can sign for this.',

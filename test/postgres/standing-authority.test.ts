@@ -1140,6 +1140,12 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.workflow_answerable($1,$2)',
         [some, 'digest'],
       ],
+      // STANDING-YES-1: no robot says no, also not under a yes of an owner
+      // (standing-yes-walls.test.ts, 'a robot never says no').
+      'platform.workflow_decline_proposal': [
+        'platform.workflow_decline_proposal($1,$2,$3)',
+        [some, 'digest', 'No.'],
+      ],
       'platform.workflow_proposal_rows': [
         'nullif(EXISTS (SELECT FROM platform.workflow_proposal_rows(NULL,NULL,NULL,10)),false)',
         [],

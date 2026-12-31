@@ -12,6 +12,9 @@ import {
   PROGRAM_SOURCES,
   REFUSED_CALL,
   UNUSUAL,
+  YES,
+  YES_STANDS,
+  yesState,
 } from '../../canonical-model/src/program-source.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -34,7 +37,8 @@ registerEngineSourceReader({
   provider: PROGRAM_PROVIDER,
   /** How many call for the person looking: said on every page. */
   count: ({ view, company, pool, sourceId }) =>
-    sourceId === PROGRAM_SOURCES.unusual
+    sourceId === PROGRAM_SOURCES.unusual ||
+    sourceId === PROGRAM_SOURCES.yesesNeed
       ? withTrustedRequestRead(
           pool,
           trustedContextForRequestRuntimeView(view),
@@ -44,7 +48,9 @@ registerEngineSourceReader({
               async () =>
                 (
                   await client.query<{ n: number }>(
-                    'SELECT count(*)::int AS n FROM north_star_internal.program_unusual_read($1)',
+                    sourceId === PROGRAM_SOURCES.unusual
+                      ? 'SELECT count(*)::int AS n FROM north_star_internal.program_unusual_read($1)'
+                      : 'SELECT count(*)::int AS n FROM north_star_internal.standing_yes_list($1) WHERE needs',
                     [company],
                   )
                 ).rows[0]!.n,
@@ -70,6 +76,31 @@ registerEngineSourceReader({
     if (sourceId === PROGRAM_SOURCES.did)
       return didRelation(at, only?.rowIds ?? null);
     const values = [at.companies[0]!.company, only?.rowIds ?? null];
+    if (
+      sourceId === PROGRAM_SOURCES.yeses ||
+      sourceId === PROGRAM_SOURCES.yesesNeed
+    )
+      return {
+        kind: 'statement',
+        text: `SELECT y.authority_id::text AS row_id, y.program, y.may_do, y.counts, ${sqlOptions('y.stands', byKey(YES_STANDS, yesState))} AS stands,
+                      y.used, y.used_sum, y.ordinary, y.waiting, y.holder, y.signed_at, y.last_day, y.changed
+                 FROM north_star_internal.standing_yes_list($1::uuid) y WHERE ($2::text[] IS NULL OR y.authority_id::text = ANY($2::text[]))${sourceId === PROGRAM_SOURCES.yesesNeed ? ' AND y.needs' : ''}`,
+        values,
+        columns: {
+          program: YES.program,
+          may_do: YES.mayDo,
+          counts: YES.upTo,
+          stands: YES.stands,
+          used: YES.used,
+          used_sum: YES.cameTo,
+          ordinary: YES.ordinary,
+          waiting: YES.waiting,
+          holder: YES.signedBy,
+          signed_at: YES.signedAt,
+          last_day: YES.lastDay,
+          changed: YES.changed,
+        },
+      };
     if (sourceId === PROGRAM_SOURCES.unusual)
       return {
         kind: 'statement',

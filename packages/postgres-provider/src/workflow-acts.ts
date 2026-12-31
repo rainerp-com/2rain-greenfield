@@ -426,6 +426,15 @@ export function workflowEngines(
       },
       ...(proposal.app ? [] : [saidOf(proposal.says)]),
     ];
+    // STANDING-YES-1: it could have gone by itself, and why it did not.
+    const why = await answers.whyAsked(view, proposal.proposalId);
+    if (why)
+      parts.push({
+        kind: 'follows',
+        sentences: [
+          `A standing yes covers this act, and yet a person is asked: ${why}`,
+        ],
+      });
     for (const { record, changes, names } of moved) {
       const label = (await named(view, record, proposal.company)).label;
       parts.push({

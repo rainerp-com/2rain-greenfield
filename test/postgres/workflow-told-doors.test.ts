@@ -330,6 +330,8 @@ const DOORS: Readonly<Record<keyof WorkflowAnswers, Door>> = {
   told: (answers, view) => each((id) => answers.told(view, id)),
   asks: (answers, view) => each((id) => answers.asks(view, id)),
   read: (answers, view) => each((id) => answers.read(view, id)),
+  // STANDING-YES-1: why a person is asked; nobody signed anything here.
+  whyAsked: (answers, view) => each((id) => answers.whyAsked(view, id)),
   yes: (answers, view) => each((id) => answers.yes(view, id, digest)),
   // STANDING-YES-1: the yes to an act of an engine; these are none.
   press: (answers, view) =>

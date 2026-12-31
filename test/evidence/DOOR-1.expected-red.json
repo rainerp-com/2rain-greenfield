@@ -1422,7 +1422,7 @@
     {
       "name": "door-2-a-burst-is-silent",
       "claim": "A day far above the ordinary one is told.",
-      "file": "db/migrations/0469_program_door.sql",
+      "file": "db/migrations/0498_standing_yes.sql",
       "original": "d.done > greatest(50, 5 * coalesce(o.ordinary, 0))",
       "replacement": "d.done > greatest(50, 500 * coalesce(o.ordinary, 0))",
       "test": {

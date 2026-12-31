@@ -828,6 +828,26 @@ export function askedReads(
   };
 }
 
+/** The input the act's own button sends, for the record as it stands now.
+ * What the act asks of whoever does it is `given`, by the person alone:
+ * what an older plan says of it is left out, also where nothing is asked now. */
+export const inputOfProposal = (
+  definition: RegisteredOperationDefinition,
+  row: { readonly plan: { readonly input: Values } },
+  revision: number,
+  given: Values,
+): Values => ({
+  ...Object.fromEntries(
+    Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
+  ),
+  ...(Object.keys(given).length && { arguments: given }),
+  // A slip is made of what is owed at that moment, whatever the version.
+  ...(definition.inputContract?.closedArgumentKeys.includes(
+    'expectedRevision',
+  ) &&
+    !actedElsewhere(definition) && { expectedRevision: revision }),
+});
+
 export function createWorkflowAnswers(options: {
   readonly pool: Pool;
   readonly operations: Operations;
@@ -1190,26 +1210,6 @@ export function createWorkflowAnswers(options: {
         becomes: becomes[fieldId]!,
       }));
 
-  /** The input the act's own button sends, for the record as it stands now.
-   * What the act asks of whoever does it is `given`, by the person alone:
-   * what an older plan says of it is left out, also where nothing is asked now. */
-  const inputOf = (
-    definition: RegisteredOperationDefinition,
-    row: Row,
-    revision: number,
-    given: Values,
-  ): Values => ({
-    ...Object.fromEntries(
-      Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
-    ),
-    ...(Object.keys(given).length && { arguments: given }),
-    // A slip is made of what is owed at that moment, whatever the version.
-    ...(definition.inputContract?.closedArgumentKeys.includes(
-      'expectedRevision',
-    ) &&
-      !actedElsewhere(definition) && { expectedRevision: revision }),
-  });
-
   /** MONEY-TO-BANK-1: which cash account it moves, where its own page would ask
    * too. None is ever picked for a person. */
   const cashAsk = async (
@@ -1312,7 +1312,7 @@ export function createWorkflowAnswers(options: {
       review?.input ??
       ({
         ...(before
-          ? inputOf(definition, row, before.revision, given)
+          ? inputOfProposal(definition, row, before.revision, given)
           : row.plan.input),
         ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
       } as Values);
@@ -1810,6 +1810,33 @@ export function createWorkflowAnswers(options: {
         return [];
       const asks = actAsks(view, definition);
       return asks && cash ? [...asks, cash] : asks;
+    },
+
+    /** STANDING-YES-1: why a person is asked although an owner signed for such an
+     * act; null: nobody did, or it was not looked at yet. For who reads the row. */
+    async whyAsked(
+      view: RequestRuntimeView,
+      proposalId: string,
+    ): Promise<string | null> {
+      const told = UUID.test(proposalId) ? await one(view, proposalId) : null;
+      if (!told?.rests || told.row.status !== 'open') return null;
+      const [found] = await call<{
+        why: string;
+        plainly: string | null;
+        counted_by: string | null;
+      }>(view, 'SELECT * FROM platform.standing_yes_why($1)', [[proposalId]]);
+      if (!found?.plainly) return found?.why ?? null;
+      // The figure is told only to who reads the field it stands in.
+      const { company_id, record_id, record_type } = told.row;
+      const record = await recordFor(
+        view,
+        { recordTypeId: record_type, recordId: record_id },
+        company_id,
+      );
+      return found.counted_by !== null &&
+        Object.hasOwn(record?.values ?? {}, found.counted_by)
+        ? found.why
+        : found.plainly;
     },
 
     /** Null: there is no such proposal for this person. */

@@ -224,6 +224,9 @@ export type StepEngineKind =
   | 'pauseApp'
   | 'undoAppAct'
   | 'endApp'
+  | 'letProgramAct'
+  | 'stopPrograms'
+  | 'endStandingYes'
   | 'sayRight'
   | 'addCode'
   | 'makeCode'
@@ -4840,6 +4843,128 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'Each ticked change is undone by itself. One that somebody worked on since is left as it is, and you are told which.',
     },
   },
+  // STANDING-YES-1: what a program may have done with nobody asked, up to a limit.
+  letProgramAct: appAct('letProgramAct', {
+    on: 'list',
+    of: PROGRAM_SOURCES.yeses,
+    label: 'Let a program do something by itself',
+    does: 'It writes down what one program of your company may do by itself, and up to which numbers. Nothing is allowed by it: it counts after your passkey, in Decisions.',
+    asks: [
+      {
+        id: 'what',
+        label: 'Which program, and what it may do',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+      {
+        id: 'howMany',
+        label: 'How many a day',
+        type: 'quantity',
+        required: true,
+        starts: 'empty',
+      },
+      {
+        id: 'amount',
+        label: 'Counted by which amount',
+        type: 'choice',
+        required: false,
+        starts: 'empty',
+        after: 'what',
+      },
+      {
+        id: 'currency',
+        label: 'In which currency',
+        type: 'choice',
+        required: false,
+        starts: 'empty',
+        after: 'what',
+      },
+      {
+        id: 'mostOne',
+        label: 'The most for one',
+        type: 'quantity',
+        required: false,
+        starts: 'empty',
+      },
+      {
+        id: 'mostDay',
+        label: 'The most for a day in all',
+        type: 'quantity',
+        required: false,
+        starts: 'empty',
+      },
+      {
+        id: 'fields',
+        label: 'What it may fill in',
+        type: 'several',
+        required: false,
+        starts: 'empty',
+        after: 'what',
+      },
+      {
+        id: 'reason',
+        label: 'The words to give where a reason is asked',
+        type: 'text',
+        required: false,
+        starts: 'empty',
+        maximumLength: 240,
+      },
+      {
+        id: 'leaves',
+        label: 'It leaves a record alone where this says yes',
+        type: 'choice',
+        required: false,
+        starts: 'empty',
+        after: 'what',
+      },
+      {
+        id: 'lastDay',
+        label: 'Its last day',
+        type: 'day',
+        required: false,
+        starts: 'empty',
+      },
+      {
+        id: 'nextDay',
+        label: 'What does not fit in a day goes on the next day',
+        type: 'yesNo',
+        required: false,
+        starts: 'empty',
+      },
+      {
+        id: 'waiting',
+        label: 'What waits already goes as well',
+        type: 'yesNo',
+        required: false,
+        starts: 'empty',
+      },
+    ],
+    reads: [
+      'what each program of your company prepares, and which of it stays a person’s whatever is signed, with why',
+      'what works with each field it may fill in, and what the act sets off',
+    ],
+    again:
+      'Each press writes down one more, and none of them allows anything. The newest is the one you sign.',
+    undo: { entry: 'endStandingYes' },
+  }),
+  stopPrograms: appAct('stopPrograms', {
+    on: 'list',
+    of: PROGRAM_SOURCES.yeses,
+    label: 'Stop all of them',
+    does: 'Nothing is done by any program of this company by itself from now on. What is under way ends whole. Everything waits for people, until an owner lets them go on with their passkey, in Decisions.',
+    reads: ['what each program may do by itself now, and what it did today'],
+    again: 'A second press finds them stopped and changes nothing.',
+    undo: 'Open Decisions and choose “Let the programs of a company go on”.',
+  }),
+  endStandingYes: appAct('endStandingYes', {
+    of: PROGRAM_SOURCES.yeses,
+    label: 'End it',
+    does: 'This program does this no more by itself. What is under way ends whole, and everything after it waits for people.',
+    reads: ['which program, what it may do and what it did today'],
+    again: 'A second press finds it ended and changes nothing.',
+    undo: 'Sign a new one.',
+  }),
   endApp: appAct('endApp', {
     label: 'End',
     does: 'The app is ended for good, with all its keys. What was refused of it stays in the list.',
