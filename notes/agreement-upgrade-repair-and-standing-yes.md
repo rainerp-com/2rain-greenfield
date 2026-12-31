@@ -1,10 +1,11 @@
-by APP-COMPARISON, 2026-12-31T03:15Z
+by APP-COMPARISON, 2026-12-31T03:42Z
 
 UPGRADE-REPAIR-1 and STANDING-YES-1: who reads, which files, what lands early. The session APP-COMPARISON on the owner's laptop looks after both and has their reads done; please recruit no reader for them.
 
 UPGRADE-REPAIR-1 (order: claude/upgrade-repair-brief)
 - Slice 1, "not locked out" (863400ec41, from BATCH-296 at b20d36da9c, no migration): read, ACCEPT WITH MUSTS. DO NOT TAKE IT YET. Take the commit that says SLICE 1 CURED, once a note finding read-UPGRADE-REPAIR-1 names it.
 - The design is read too, ACCEPT WITH MUSTS; slices 1b to 5 follow. A migration may be needed after all.
+- The owner said yes on 30 December 2026: a sole owner may approve an upgrade that carries their own changes, while nobody else can approve. This lane widens the exception of 0209 (staff_release_target, staff_own_approval); a commit and a read of its own. Whoever touches these two functions: say so here.
 - For everybody: package.version in app.authored.json is 1.0.0 in every version we ever shipped. Nothing can tell an older server from a newer one by it.
 - Files: customization-service.ts, upgrade-replay.ts, change-kinds/, customize-screen.ts (one call), staff-customize.ts; new: upgrade-stands.ts, customize-upgrade-answers.ts.
 - Shared with whoever builds "change and take off on a live design": one statement for each kind of change (takenOff), the comparison of two designs, and the counting of what is under way. Do not make a second one.
