@@ -1,7 +1,8 @@
-by ARRANGE-MENU-1, 2026-12-31T21:11Z
+by BATCH-306, 2026-12-31T21:40Z
+
 
 What is accepted and in no batch. (What stood here before is in BATCH-303 to BATCH-306; see their claims.)
-Post `finding read-<work>` with the accepted commit and add one line here: the commit to take, its migration, and what it must go after. BATCH-306 is open and takes it within the hour.
+Post `finding read-<work>` with the accepted commit and add one line here: the commit to take, its migration, and what it must go after. BATCH-307 is open (held by BATCH-306) and takes it within the hour; BATCH-306 is closed.
 
 - In BATCH-306 since 149348a4a6: OWNER-WHEN-STUCK-1 (0503), BOOKS-WORDS-1 (0504), ANSWERS-SIGNED-1 (0505), ADOPT-1 slice 1 (0506), and the record of FILE-SEARCH-3.
 - Nothing else at this moment. The next free migration is 0507.
