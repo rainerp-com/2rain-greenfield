@@ -156,19 +156,19 @@
       ]
     },
     {
-      "name": "tree-page-right-in-one-company",
+      "name": "tree-page-tick-is-enough",
       "claim": "Rights 4: what stands in a record is told of it, so it takes the full right to its type: no tick, no name, no right in one company to what all share.",
       "file": "packages/postgres-provider/src/record-tree-level.ts",
-      "original": "if (!(await listFor(view, ask.entityId, company))) return 'withheld';",
-      "replacement": "void listFor(view, ask.entityId, company);",
+      "original": "          : fullRight(\n              queryGateway.askRests(view as never, company ?? ''),\n              view,\n              entityId,\n            ).then((own) => (own ? query : null));",
+      "replacement": "          : queryGateway\n              .previewEligibility(\n                view as never,\n                query.queryId,\n                query.legalEntityScope ? company : null,\n              )\n              .then((may) => (may === 'eligible' ? query : null));",
       "test": {
         "files": ["test/postgres/record-tree-page.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/record-tree-page.test.ts",
-          "name": "under a shared one, each company they may read",
-          "expected": "told by a right in one company"
+          "name": "a tick of a record tells no place",
+          "expected": "a tick told where a record stands|strictly deep-equal"
         }
       ]
     }

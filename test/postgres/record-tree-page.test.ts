@@ -16,6 +16,7 @@ import {
   TREE_MAY_BE_MORE,
 } from '../../apps/web/src/engine-answers/trees.js';
 import { treeSourceId } from '../../packages/canonical-model/src/record-tree-level-source.js';
+import { sharedRecordPermissionId } from '../../packages/canonical-model/src/role-choices.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { LinkChangeAnswer } from '../../packages/postgres-provider/src/link-change-gateway.js';
 import { linkLaterPages } from '../helpers/link-later-world.js';
@@ -36,6 +37,8 @@ const SOURCE = treeSourceId(TREE);
 const SITE = 'custom_site';
 const PART_OF = relation(`${JOB}_part_of`);
 const AT = relation(`${JOB}_machine`);
+const LOCATION = `${N}entity.location`;
+const IN_ZONE = relation('custom_location_in_zone');
 
 test('a tree on a page', async (t) => {
   const w = await roleReadsWorld(
@@ -63,10 +66,17 @@ test('a tree on a page', async (t) => {
       label: 'Part of',
     },
     {
+      kind: 'addLink',
+      entity: LOCATION,
+      target: entity(SITE),
+      label: 'In zone',
+    },
+    {
       kind: 'declareRecordTree',
       stands: 'yes',
       name: 'Belongs to',
       links: [
+        IN_ZONE,
         AT,
         PART_OF,
         relation(`${MACHINE}_on_site`),
@@ -246,6 +256,43 @@ test('a tree on a page', async (t) => {
         !page.html.includes('Loader'),
         'told by a right in one company',
       );
+      await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+    });
+
+    await t.test('a tick of a record tells no place', async () => {
+      const yard = await site('Yard');
+      const recordId = randomUUID();
+      const made = await w.invokeAs(w.ana, 'location_create', {
+        recordId,
+        values: Object.fromEntries(
+          Object.entries({
+            code: 'BAY-9',
+            name: 'Bay nine',
+            type: `${N}option.warehouse`,
+          }).map(([local, value]) => [`${N}field.location_${local}`, value]),
+        ),
+        relations: { [IN_ZONE]: yard },
+      });
+      assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+      const hers = await tree(w.ana, SITE, yard);
+      assert.equal(hers.rows.length, 1);
+      assert.ok(hers.html.includes(recordId));
+      // Ben may read every site, and of locations what a tick shows: that they
+      // are there, and no link the company added.
+      await w.holdsOnly(w.ben, {
+        key: 'sites',
+        may: (id) => id.startsWith('northstar.runtime:') || id.includes(SITE),
+      });
+      await w.admin.query(
+        `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+         SELECT tenant_id, environment_id, role_id, $2, $3
+           FROM platform.current_policy_memberships
+          WHERE principal_id = $1 AND revoked_at IS NULL`,
+        [w.ben.principal, sharedRecordPermissionId(LOCATION)!, LOCATION],
+      );
+      const { html, rows } = await tree(w.ben, SITE, yard);
+      assert.ok(!html.includes(recordId), 'a tick told where a record stands');
+      assert.deepEqual(rows, ['Nothing that you may open stands here.']);
       await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
     });
 
