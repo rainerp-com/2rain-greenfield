@@ -13,6 +13,10 @@ import type { TaxSettingsScreens } from '../../../packages/postgres-provider/src
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { unprintableInPdf } from '../../../packages/canonical-model/src/documents.js';
 import {
+  booksUnsaid,
+  firstDayWords,
+} from '../../../packages/canonical-model/src/first-day-words.js';
+import {
   buttonNamed,
   whereButton,
 } from '../../../packages/canonical-model/src/button-words.js';
@@ -146,6 +150,8 @@ interface Base {
   readonly zone: string | null;
   readonly principalId: string;
   readonly alert: string | null;
+  /** BOOKS-WORDS-1: no first day, and not this person's to set. */
+  readonly booksUnsaid: boolean;
 }
 
 export type TaxPage =
@@ -1158,7 +1164,9 @@ function accountShown(
 }
 
 const ACCOUNT_REFUSALS: Readonly<Record<string, string>> = {
-  'ledger.booksNotStarted': `The books of this company have not started, so it has no accounts yet. Open the company, choose ${buttonNamed('setBooksStart')}, and come back. ${whereButton('setBooksStart')}`,
+  'ledger.booksNotStarted': firstDayWords('firstDay.taxAccount', {
+    setsUp: true,
+  }),
   'ledger.accountKindFixed':
     'The account with this code is of another kind, so it cannot hold this tax. Choose another account code.',
   'ledger.staleRevision':
@@ -1402,11 +1410,17 @@ export async function taxSettingsPage(
       kind: standing.waiting.includes(chosen) ? 'waiting' : 'denied',
     };
   const { day: today, own: ownDay } = await deps.today(company.recordId);
+  const unsaid = booksUnsaid(await screens.firstDay(view, company.recordId));
+  const settingsNow = async (): Promise<TaxSettings> => {
+    const settings = await screens.readSettings(view, company.recordId);
+    return unsaid ? { ...settings, accounts: null } : settings;
+  };
   const base = async (alert: string | null = null): Promise<Base> => ({
     company,
     companies: mine,
     allCompanies: standing.allCompanies,
-    settings: await screens.readSettings(view, company.recordId),
+    settings: await settingsNow(),
+    booksUnsaid: unsaid,
     today,
     ownDay,
     zone: (await deps.zone?.(company.recordId)) ?? null,
@@ -1466,6 +1480,8 @@ export async function taxSettingsPage(
   if (!TAX_FORMS.includes(form) || (SHARED.has(form) && !standing.allCompanies))
     return { kind: 'denied' };
   const operationId = screens.putAccount(view);
+  if (form === 'account' && unsaid)
+    return main(firstDayWords('firstDay.taxAccount', null));
   if (form === 'account' && operationId === null)
     return main(TAX_WORDS.noAccount);
 

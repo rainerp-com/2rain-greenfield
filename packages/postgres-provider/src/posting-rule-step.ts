@@ -5,8 +5,13 @@ import {
   worthWords,
   type CurrencyWorth,
 } from '../../canonical-model/src/currency-words.js';
+import {
+  firstDayWords,
+  type FirstDay,
+} from '../../canonical-model/src/first-day-words.js';
 import { postingRuleReadIds } from '../../canonical-model/src/posted-amounts.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { firstDayOfRecord } from './first-day.js';
 
 /**
  * POSTING-RULES-1: the generic press's one call into the posting kernel.
@@ -116,6 +121,7 @@ const roleName = (id: string) =>
 export function postingRuleRefusalMessage(
   raw: string,
   write: PostingRuleWrite = 'post',
+  person: Pick<FirstDay, 'setsUp'> | null = null,
 ): string {
   const colon = raw.indexOf(':');
   const reason = colon < 0 ? raw : raw.slice(0, colon);
@@ -154,7 +160,7 @@ export function postingRuleRefusalMessage(
     case 'postingRule.dateMissing':
       return 'The accounting date is empty.';
     case 'ledger.booksNotStarted':
-      return "The company's books have not started: set the books start before taking this step.";
+      return firstDayWords('firstDay.step', person);
     case 'ledger.beforeBooksStart':
       return 'The date is before the books start.';
     case 'ledger.accountInactive':
@@ -202,6 +208,11 @@ export async function postRuleStep(
   recordId: string,
   write: PostingRuleWrite = 'post',
 ): Promise<void> {
+  // BOOKS-WORDS-1: asked first, because nothing can be read after a refusal.
+  const day =
+    write === 'post'
+      ? await firstDayOfRecord(client, releaseId, entityId, recordId)
+      : null;
   try {
     await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4)', [
       releaseId,
@@ -214,7 +225,7 @@ export async function postRuleStep(
     if (/^(postingRule|ledger|bank|fixedAsset)\.[A-Za-z]+/u.test(message))
       throw new PostingRuleRefusal(
         message.split(':')[0]!,
-        postingRuleRefusalMessage(message, write),
+        postingRuleRefusalMessage(message, write, day),
       );
     throw error;
   }

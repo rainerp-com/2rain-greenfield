@@ -92,6 +92,7 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { withWarnings } from '../../runtime/src/review-warnings.js';
+import { firstDayOf } from './first-day.js';
 import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
 import { openingBillSentence } from './opening-bill-words.js';
@@ -3167,6 +3168,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let paperCurrency: string | undefined;
     let homeRate: HomeRate | undefined;
     let marked: MarkedReview | undefined;
+    let accountsUntold = false;
     let counted:
       | {
           currency: string;
@@ -3446,7 +3448,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return refused('openItem.amountInvalid');
           if (target && plan.disposition !== 'posted')
             return refused('openItem.postingRequired');
-          detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
+          // BOOKS-WORDS-1: without a first day nothing is said of books, and the
+          // accounts are told to who may read the journal.
+          accountsUntold = !(await firstDayOf(client, owner)).readsJournal;
+          if (plan.disposition === 'zeroTotal')
+            detail = 'Zero total. No journal entry.';
           for (const { name, printed, computed } of plan.printedTax ?? [])
             detail +=
               printed === computed
@@ -3709,7 +3715,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 : {}),
             },
           },
-          summary: `Total ${currency} ${total}. ${detail}`.trim(),
+          summary: `Total ${currency} ${total}. ${detail.trimStart()}`.trim(),
           ...(due && {
             dueWords: dueShown
               ? due.words
@@ -3741,14 +3747,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Only after the original posting refusal rolled back. No privileged
     // comparison runs on a record GET and no result can reach grant issuance.
     try {
-      const reviewed = await this.#withMarks(
+      const read = await this.#withMarks(
         view,
         company,
         binding,
         await review,
         marked,
       );
-      if (!reviewed) return reviewed;
+      if (!read) return read;
+      const reviewed = accountsUntold
+        ? { ...read, columns: [], rows: [] }
+        : read;
       if (creditedGoods)
         return {
           ...reviewed,

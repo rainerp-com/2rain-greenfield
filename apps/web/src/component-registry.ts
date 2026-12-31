@@ -5199,7 +5199,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     'A full return reverses the original cost without changing customer credits or payments. The cost method is fixed after publication.';
   const combinedEffect = valuedPlan
     ? costReview
-    : 'It changes quantities only. No journal entry is created.';
+    : 'It changes quantities only.';
   const stockTerms = receiving
     ? `Link the receipt to <strong>${headerName}</strong> and enter Received at. On each line, choose <strong>${referenceName}</strong> and Stock location, then enter a positive <strong>${value}</strong> and the item’s base Unit. ` +
       (againstLines
@@ -5211,7 +5211,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       (pricedReceipt
         ? 'Enter Currency on the receipt and Unit cost on each line. Both are required. Use one supported currency. Enter zero only for items received free of charge. Confirm Receive stock to set the status to Received and add stock at the actual cost. This creates no supplier bill. ' +
           'By default, no journal entry is created. With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works. Confirmation debits inventory and credits the accrued liability for unbilled goods. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal.'
-        : 'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.')
+        : 'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. Companies using stock accounting cannot post this receipt.')
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
         (combined
@@ -5219,9 +5219,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
       : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
         'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
-        (stock === 'withCost'
-          ? costReview
-          : 'This changes quantities only. No journal entry is created.');
+        (stock === 'withCost' ? costReview : 'This changes quantities only.');
   const invoice = document?.invoice;
   const invoiceName = escapeHtml(invoice?.label ?? '');
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
@@ -6974,6 +6972,8 @@ function taxNumbers(page: TaxMain): string {
 function taxAccounts(page: TaxMain): string {
   const { settings } = page;
   const { accounts } = settings;
+  // BOOKS-WORDS-1: nothing is said of accounts where there are no books.
+  if (page.booksUnsaid) return '';
   if (!accounts)
     return '<section class="panel" data-tax-accounts><h2>Accounts</h2><p>You may not see the accounts of this company, so “Still missing” says nothing about them.</p></section>';
   const rows = settings.taxes.flatMap((tax) =>
@@ -11988,9 +11988,7 @@ function openAccountsLedger(answer: OpenAccounts): string {
     body =
       ledger.kind === 'notReadable'
         ? '<p data-ledger="notReadable">Not compared with the ledger: you do not have access to the posted books of this company.</p>'
-        : ledger.kind === 'beforeBooks'
-          ? '<p data-ledger="beforeBooks">Not compared with the ledger: this day is before the books of this company start. What was owed then is there as a sum of the old books, without its papers.</p>'
-          : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
+        : '<p data-ledger="beforeBooks">Not compared with the ledger: this day is before the books of this company start. What was owed then is there as a sum of the old books, without its papers.</p>';
   const unposted =
     ledger.kind === 'compared' && answer.unposted.length
       ? `<p>Documents of these types never post to the ledger, so any that are open here would cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`
