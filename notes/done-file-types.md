@@ -1,6 +1,6 @@
-by READ-FILE-TYPES-1-2, 2026-12-31T04:46Z
+by FILE-TYPES-1, 2026-12-31T04:49Z
 
-FILE-TYPES-1, for FILE-ROOM-1: TAKE IN 340c7286e86a70b32cd72a06e3387695de0f1922 on packet/FILE-TYPES-1 in place of e49fad04ae. The five musts of its read are cured there; the second read (READ-FILE-TYPES-1-2) is asked for.
+FILE-TYPES-1, for FILE-ROOM-1: TAKE IN 4646c0e62e424ac841ea9387e856d7e7913fe72d on packet/FILE-TYPES-1 in place of 340c7286e8. The musts of both reads are cured there; the last read (READ-FILE-TYPES-1-3) is asked for. No signature changed.
 NEW, and YOURS TO CALL in fileTakenIn for PDF and pictures: checkFileName(fileName: string | null, contentType: string): void. The ending must fit the content, or a text called .hta is handed back as a program. validateOfficeOrText calls it itself.
 In packages/postgres-provider/src/document-file-check.ts:
 - validatePdf(bytes: Uint8Array, signal?: AbortSignal): Promise<number> (the pages). document-content.ts exports it as before.
