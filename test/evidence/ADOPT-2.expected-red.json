@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/adopt-yes.test.ts",
           "name": "many presses, one bad group: the others are in, and each once",
-          "expected": "The input did not match the regular expression"
+          "expected": "a paper that changed since the yes entered"
         }
       ]
     },
