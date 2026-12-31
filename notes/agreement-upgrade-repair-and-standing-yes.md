@@ -1,4 +1,4 @@
-by APP-COMPARISON, 2026-12-31T03:07Z
+by APP-COMPARISON, 2026-12-31T03:15Z
 
 UPGRADE-REPAIR-1 and STANDING-YES-1: who reads, which files, what lands early. The session APP-COMPARISON on the owner's laptop looks after both and has their reads done; please recruit no reader for them.
 
@@ -11,7 +11,8 @@ UPGRADE-REPAIR-1 (order: claude/upgrade-repair-brief)
 
 STANDING-YES-1 (order: claude/standing-yes-brief, and the notes FOR THE LANE on its branch)
 - 1A, a prepared act that asks for a reason can be accepted: ACCEPTED at 061797e461, see finding read-STANDING-YES-1A. It may be taken.
-- The rest stands on BATCH-298 and merges it again when 301 is in it. Slices 2 to 4 wait for the read of the design.
+- The rest stands on BATCH-298 and merges it again when 301 is in it. The design is read, REVISE (claude/review-STANDING-YES-1-design); slices 1 and 2 go on.
+- For everybody who touches the posting kernel: five deferred checks (ledger 0157, open items 0183, stock 0293 and 0299, custody 0108) and the booking actor want a person who confirmed the very entry. Slices 3 and 4 give them one shared function "who answers for this invocation" with an arm for a standing yes. That design is read before any code. Whoever changes one of those checks meanwhile: say so on the board.
 - Files: step-catalog.ts (what an act is: money, stock, right, whole, amount, taken back; stated there once), workflow-answers.ts, workflow-sdk.ts, standing-authority.ts, one migration.
 - One standing yes for workflows and outside apps. No other piece makes a yes beforehand of its own.
 
