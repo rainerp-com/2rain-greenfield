@@ -1191,7 +1191,25 @@ function recordChangesReads(options: ChangesReadOptions) {
                 'SELECT * FROM platform.standing_yes_told($1)',
                 [shownRows.map(({ id }) => id)],
               )
-            ).rows.map((one) => [one.document_id, standingYesWords(one, zone)]),
+            ).rows.map((one) => {
+              const row = shownRows.find(({ id }) => id === one.document_id)!;
+              const seen =
+                row.recordId === recordId
+                  ? page
+                  : kinds
+                      .find(({ type }) => type.entityId === row.entityId)
+                      ?.rows.get(row.recordId);
+              return [
+                one.document_id,
+                standingYesWords(
+                  one,
+                  zone,
+                  // As the list of what waits: only who reads the field is told.
+                  one.measure_field === null ||
+                    Object.hasOwn(seen?.values ?? {}, one.measure_field),
+                ),
+              ];
+            }),
           );
           const documents = shownRows.map((row): ChangeDocument => {
             const type = types.find((one) => one.entityId === row.entityId)!;

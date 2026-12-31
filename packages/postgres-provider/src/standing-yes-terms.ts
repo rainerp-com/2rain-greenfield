@@ -41,13 +41,9 @@ export interface StandingYesTerms {
   readonly fields?: readonly string[];
   readonly full_day?: 'person' | 'nextDay';
   readonly waiting?: 'person' | 'too';
+  /** What it is all called is read from the design in the database: a word from
+   * here would be signed by nobody. */
   readonly fixed?: Readonly<Record<string, string>>;
-  /** What the program, the act, the type and each field are called now. */
-  readonly words: Readonly<Record<string, unknown>> & {
-    readonly program: string;
-    readonly act: string;
-    readonly type: string;
-  };
 }
 
 export function standingYesRights(

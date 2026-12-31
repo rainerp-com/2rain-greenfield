@@ -83,7 +83,7 @@ registerEngineSourceReader({
       return {
         kind: 'statement',
         text: `SELECT y.authority_id::text AS row_id, y.program, y.may_do, y.counts, ${sqlOptions('y.stands', byKey(YES_STANDS, yesState))} AS stands,
-                      y.used, y.used_sum, y.ordinary, y.waiting, y.holder, y.signed_at, y.last_day
+                      y.used, y.used_sum, y.ordinary, y.waiting, y.holder, y.signed_at, y.last_day, y.changed
                  FROM north_star_internal.standing_yes_list($1::uuid) y WHERE ($2::text[] IS NULL OR y.authority_id::text = ANY($2::text[]))${sourceId === PROGRAM_SOURCES.yesesNeed ? ' AND y.needs' : ''}`,
         values,
         columns: {
@@ -98,6 +98,7 @@ registerEngineSourceReader({
           holder: YES.signedBy,
           signed_at: YES.signedAt,
           last_day: YES.lastDay,
+          changed: YES.changed,
         },
       };
     if (sourceId === PROGRAM_SOURCES.unusual)

@@ -83,6 +83,7 @@ export const YES = {
   signedBy: `${P}:column.yes_signed_by`,
   signedAt: `${P}:column.yes_signed_at`,
   lastDay: `${P}:column.yes_last_day`,
+  changed: `${P}:column.yes_changed`,
 } as const;
 /** How a standing yes stands, by the word of the database. */
 export const YES_STANDS = {
@@ -90,6 +91,7 @@ export const YES_STANDS = {
   unsigned: 'It waits for your passkey',
   program: 'Stopped: the program changed. Sign it again',
   act: 'Stopped: the act changed. Sign it again',
+  paused: 'The app is paused. It goes on when the app is on again',
   suspended: 'Stopped: whoever signed it lost the right',
   calendar: 'Stopped: the company has no calendar',
   stopped: 'Stopped with all programs',
@@ -458,6 +460,7 @@ registerEngineSourceProvider({
             column(YES.signedBy, 'Who answers for it', TEXT),
             column(YES.signedAt, 'Signed', INSTANT, true),
             column(YES.lastDay, 'Last day', { kind: 'date' }, true),
+            column(YES.changed, 'What changed', TEXT, true),
           ],
           ...(!all && { calls: true as const }),
           limits: { rows: 1_000 },

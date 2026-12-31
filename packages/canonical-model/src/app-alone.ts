@@ -17,13 +17,12 @@
  */
 import { z } from 'zod';
 
-import { ownMoneyOf } from './approval-amount.js';
 import {
   fieldIsWorkedWith,
   linkIsMoreThanAName,
   linkUses,
 } from './link-start.js';
-import { allSettableFields, fieldsWithMeaning } from './linked-step.js';
+import { allSettableFields } from './linked-step.js';
 import {
   startingValueFields,
   startingValueReads,
@@ -82,7 +81,7 @@ export interface AloneAct {
 
 /** What an act may say of itself and still be no more than its effect. Any
  * other key is an engine, an approval or a second record. */
-const PLAIN_ACT: ReadonlySet<string> = new Set([
+export const PLAIN_ACT: ReadonlySet<string> = new Set([
   'confirmation',
   'effect',
   // What another act may fill in when it makes such a record: nothing of this one.
@@ -380,116 +379,6 @@ export function gateIds(design: unknown): ReadonlySet<string> {
     for (const id of [...found]) takeStarts(id);
   }
   return found;
-}
-
-/** What works with a field, said to whoever lets a program fill it in. */
-const WORKS_IN: readonly (readonly [RegExp, string])[] = [
-  [/^formulaRules$/u, 'a rule of yours asks it'],
-  [
-    /^(?:derivedDecimals|calculatedDisplayFields|derivedTotals|rollups)$/u,
-    'a figure is worked out from it',
-  ],
-  [/^resolvedValues$/u, 'another value starts from it'],
-  [/^documentGenerations$/u, 'a button copies it into what it makes'],
-  [/^workflows$/u, 'a workflow goes by it'],
-  [/credit|budget|limit/iu, 'a limit goes by it'],
-  [/due|term|rhythm|billing|price/iu, 'what is billed, or when, goes by it'],
-];
-export interface NamedField {
-  readonly fieldId: string;
-  readonly label: string;
-  /** It is money, so a program fills it in only where it is what is counted. */
-  readonly amount?: true;
-  /** What works with it, in words; empty: nothing but people. */
-  readonly worksWith: readonly string[];
-}
-/** STANDING-YES-1: the fields of a type that an owner may let a program of theirs
- * fill in, each by its name, with what works with it. Absent is what no program
- * decides whatever is signed: a tax, a currency, a unit, the stage, a number the
- * platform gives, an approval, and who sees a record. */
-export function namedFields(
-  design: unknown,
-  entityId: string,
-): readonly NamedField[] {
-  const gates = gateIds(design);
-  const money = new Set(
-    ownMoneyOf(design as Parameters<typeof ownMoneyOf>[0], entityId).map(
-      ({ id }) => id,
-    ),
-  );
-  const names = (value: unknown, id: string) =>
-    (JSON.stringify(value) ?? '').includes(`"${id}"`);
-  const without = (row: Row, keys: readonly string[]) =>
-    Object.fromEntries(
-      Object.entries(row).filter(([key]) => !keys.includes(key)),
-    );
-  const said = (id: string) =>
-    Object.entries(isRow(design) ? design : {})
-      .filter(
-        ([section, rows]) =>
-          !SHOWS_ONLY.has(section) &&
-          section !== 'outsideViews' &&
-          Array.isArray(rows) &&
-          rows.some((one) => names(one, id)),
-      )
-      .map(
-        ([section]) =>
-          WORKS_IN.find(([one]) => one.test(section))?.[1] ??
-          'another part of the application works by it',
-      );
-  const decides = (id: string): boolean =>
-    rowsOf(design, 'logicalFields').some(
-      ({ fieldId, allowedValues }) =>
-        fieldId === id && allowedValues !== undefined,
-    ) ||
-    rowsOf(design, 'documentTaxes').some((one) => names(one, id)) ||
-    rowsOf(design, 'roleReads').some((one) =>
-      names(without(one, ['hiddenFieldIds', 'shownFieldIds']), id),
-    ) ||
-    rowsOf(design, 'outsideViews').some((one) =>
-      names(without(one, ['parts', 'order', 'title']), id),
-    ) ||
-    rowsOf(design, 'operations').some(({ changeApproval }) =>
-      names(changeApproval, id),
-    ) ||
-    rowsOf(design, 'stateMachines').some(
-      ({ stateField, transitions }) =>
-        names(stateField, id) ||
-        (Array.isArray(transitions) ? transitions.filter(isRow) : []).some(
-          ({ approval }) => names(approval, id),
-        ),
-    );
-  const meant = fieldsWithMeaning(design);
-  const worked = new Set([
-    ...proofFields(design),
-    ...rowsOf(design, 'derivedDecimals').map(({ fieldId }) => String(fieldId)),
-  ]);
-  return rowsOf(design, 'fields').flatMap((field): NamedField[] => {
-    const fieldId = String(field.fieldId);
-    const kind = isRow(field.fieldType) ? String(field.fieldType.kind) : '';
-    if (
-      target(field.entity) !== entityId ||
-      !ONE_COLUMN.has(kind === 'moneyFieldType' ? 'textFieldType' : kind) ||
-      field.numbering !== undefined ||
-      meant.has(fieldId) ||
-      worked.has(fieldId) ||
-      decides(fieldId)
-    )
-      return [];
-    const why = fieldIsWorkedWith(design, fieldId);
-    const words = new Set(said(fieldId));
-    // A more exact word was found: the general one says nothing beside it.
-    if (why && (!words.size || !why.startsWith('another part'))) words.add(why);
-    if (gates.has(fieldId)) words.add('what may be done next asks it');
-    return [
-      {
-        fieldId,
-        label: String(field.label ?? fieldId),
-        ...(money.has(fieldId) && { amount: true as const }),
-        worksWith: [...words].sort(),
-      },
-    ];
-  });
 }
 
 /** What the release says beside each act: of those that a role for an app names

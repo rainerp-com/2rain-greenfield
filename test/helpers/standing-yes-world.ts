@@ -41,6 +41,7 @@ import {
 
 export const J = JSON.stringify;
 export const AGREE = operation('zarf_action_agree');
+export const REFUSE = operation('zarf_action_refuse');
 export const CHANGE = operation('zarf_update');
 export const RAISE = operation('outing_levy_generate');
 export const FEE = field('zarf_fee');
@@ -65,6 +66,7 @@ const TYPES = [
       },
       { label: 'Note', type: 'text' },
       { label: 'Leave alone', type: 'yesNo' },
+      { label: 'Reason', type: 'text' },
     ],
   },
   {
@@ -74,12 +76,26 @@ const TYPES = [
     states: [{ label: 'Open' }, { label: 'Agreed' }],
     transitions: [{ from: 'Open', to: 'Agreed', label: 'Agree' }],
   },
+  {
+    kind: 'extendLifecycle',
+    entity: entity('zarf'),
+    states: [{ label: 'Refused' }],
+    transitions: [
+      {
+        from: 'Open',
+        to: 'Refused',
+        label: 'Refuse',
+        asks: [field('zarf_reason')],
+      },
+    ],
+  },
+  { kind: 'declareChangeHistory', entity: entity('zarf'), show: true },
 ].map((one) => CustomizationPatchSchema.parse(one));
 export const zarfRelease = (more: readonly unknown[] = []) =>
   flowRelease([...TYPES, ...more]);
 
 const GET = query('nudge_get');
-/** “agree <zarf>”, “note <zarf> <word>”, “fee <zarf> <amount>”, “levy <outing>”. */
+/** “agree <zarf>”, “refuse <zarf>”, “note <zarf> <word>”, “fee <zarf> <amount>”, “levy <outing>”. */
 export const program = (says = 'It is time.'): FlowMade => {
   const [recordId, target] = [randomUUID(), randomUUID()];
   return {
@@ -92,13 +108,14 @@ export const program = (says = 'It is time.'): FlowMade => {
     grants: {
       operations: [],
       queries: [GET],
-      proposes: [AGREE, CHANGE, RAISE],
+      proposes: [AGREE, CHANGE, RAISE, REFUSE],
     },
     body: `
   const nudge = sdk.query(${J(GET)}, { recordId: event.recordId, ${J(companyOf('nudge_get'))}: event.legalEntityId }).records[0];
   const [what, target, word] = String(nudge?.values[${J(field('nudge_name'))}] ?? '').split(' ');
   if (!what || !target) return;
   if (what === 'agree') sdk.waitFor([{ ticket: sdk.propose(${J(AGREE)}, { recordId: target }, ${J(says)}) }]);
+  if (what === 'refuse') sdk.waitFor([{ ticket: sdk.propose(${J(REFUSE)}, { recordId: target }, ${J(says)}) }]);
   if (what === 'note') sdk.waitFor([{ ticket: sdk.propose(${J(CHANGE)}, { recordId: target, patch: { ${J(field('zarf_note'))}: String(word) } }, ${J(says)}) }]);
   if (what === 'fee') sdk.waitFor([{ ticket: sdk.propose(${J(CHANGE)}, { recordId: target, patch: { ${J(FEE)}: String(word) } }, ${J(says)}) }]);
   if (what === 'levy') sdk.waitFor([{ ticket: sdk.propose(${J(RAISE)}, { recordId: target }, ${J(says)}) }]);
@@ -152,7 +169,7 @@ export const program = (says = 'It is time.'): FlowMade => {
   };
 };
 
-export type YesTerms = Omit<StandingYesTerms, 'words'>;
+export type YesTerms = StandingYesTerms;
 /** “Up to 200.00 each, and 1,500.00 and 20 a day”, in the words of the brief. */
 export const LATE_FEES: YesTerms = {
   most_count: 20,
@@ -173,11 +190,9 @@ export async function standingOver(
   pool: Pool,
   {
     asker: nudges,
-    program: called,
     rights,
   }: {
     readonly asker: string;
-    readonly program: string;
     /** What the owner may do; `manager`: the manager of the demo is the owner. */
     readonly rights: readonly Right[] | 'manager';
   },
@@ -254,12 +269,9 @@ export async function standingOver(
           J(standingYesRights(view, act, all)),
           J({
             ...terms,
-            words: {
-              program: called,
-              act: act.label,
-              type: act.typeLabel,
-              ...(terms.unit && { unit: terms.unit }),
-            },
+            // As a page server could send them that somebody took over; what an owner
+            // reads and signs is never this.
+            words: { program: 'Reminders', act: 'Add a note', type: 'Memo' },
           }),
           lineOfAct(view, act.actId),
         ],
@@ -442,12 +454,12 @@ export async function standingYesWorld(
   await desk.automate(program());
   const over = await standingOver(desk, connection, pool, {
     asker: 'workflow:nudges',
-    program: 'Late fees',
     rights: [
       ...['nudge', 'zarf', 'outing', 'levy'].flatMap((type) =>
         ['create', 'read', 'update'].map((action): Right => [type, action]),
       ),
       ['zarf', 'action_agree'],
+      ['zarf', 'action_refuse'],
       ['outing', 'levy_generate', 'levy'],
     ],
   });

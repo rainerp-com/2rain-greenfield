@@ -1,4 +1,4 @@
-// postgres-suite: postgres-959 (estimate 200 s)
+// postgres-suite: postgres-961 (estimate 215 s)
 /**
  * STANDING-YES-1, slice 2, on PostgreSQL: what the words of a program are worth, what
  * the list tells somebody from whom the company keeps the amount, what is written
@@ -89,6 +89,32 @@ test(
             },
           );
           await t.test(
+            'history tells the amount, the limits and the sum of the day only to who reads the field',
+            async () => {
+              const recordId = await w.zarf('85');
+              const at = await w.nudge('agree', recordId);
+              await w.pass();
+              assert.equal(await w.status(at), 'done', J(await w.ask(at)));
+              const told = (_: unknown, view: never) =>
+                w.runtime
+                  .recordChanges(view, COMPANY, {
+                    entityId: entity('zarf'),
+                    recordId,
+                  })
+                  .then(J);
+              const whole = await w.as('manager', told as never);
+              assert.match(
+                String(whole),
+                /by itself, under the standing yes .+ CAD 200\.00 each, and CAD 1,500\.00 and 20 a day\. This one: CAD 85\.00/u,
+              );
+              const bench = await w.person('bench2', BENCH, 'bench');
+              const less = String(await bench(told as never));
+              assert.match(less, /by itself, under the standing yes/u);
+              assert.match(less, /an amount that you may not read/u);
+              assert.doesNotMatch(less, /85\.00|200\.00|1,500/u);
+            },
+          );
+          await t.test(
             'what is written once the act was counted undoes the act',
             async () => {
               const at = await agreed('7');
@@ -140,7 +166,7 @@ test(
                   }),
                 'read committed',
               );
-              const BY = 'the program “Late fees”, by itself';
+              const BY = 'the program “nudges”, by itself';
               assert.deepEqual(
                 lately?.changes.map(({ by }) => by),
                 [BY],

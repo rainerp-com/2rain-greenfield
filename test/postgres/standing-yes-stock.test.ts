@@ -84,7 +84,6 @@ test(
         await desk.automate(made);
         const y = await standingOver(desk, connection, pool, {
           asker: `workflow:${made.workflowId}`,
-          program: 'Goods',
           rights: 'manager',
         });
         const { prepared } = preparedPress(desk);

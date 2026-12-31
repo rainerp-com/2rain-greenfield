@@ -58,7 +58,6 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
   await desk.automate(made);
   const y = await standingOver(desk, connection, s.w.admin, {
     asker: `workflow:${made.workflowId}`,
-    program: 'Drafts',
     rights: 'manager',
   });
   try {

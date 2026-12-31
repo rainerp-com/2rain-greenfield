@@ -9,6 +9,7 @@ export interface StandingYesTold {
   readonly holder: string;
   readonly signed_at: Date;
   readonly measure: string;
+  readonly measure_field: string | null;
   readonly called_in: string | null;
   readonly most_count: number;
   readonly most_one: string | null;
@@ -41,7 +42,13 @@ export const saidOfTerms = (
   return `${digits.slice(0, -QUANTITY_SCALE).replace(/\B(?=(\d{3})+$)/gu, ',')}${part ? `.${part}` : ''} ${terms.unit}`;
 };
 
-export function standingYesWords(told: StandingYesTold, zone: string): string {
+/** `readsFigure`: this reader may read the field that is counted; to anybody else
+ * neither this amount nor the limits and the sum of that day are told. */
+export function standingYesWords(
+  told: StandingYesTold,
+  zone: string,
+  readsFigure: boolean,
+): string {
   const { called_in, day_n, day_sum, figure, holder, most_count, program } =
     told;
   const day = told.signed_at.toLocaleDateString('en-CA', { timeZone: zone });
@@ -53,8 +60,8 @@ export function standingYesWords(told: StandingYesTold, zone: string): string {
         : { currency: called_in ?? undefined },
     );
   const limits =
-    told.most_one === null || told.most_day === null
-      ? `${String(most_count)} a day. This was number ${String(day_n)} of that day.`
+    told.most_one === null || told.most_day === null || !readsFigure
+      ? `${String(most_count)} a day${told.most_one === null || told.most_day === null ? '' : ', and up to an amount that you may not read'}. This was number ${String(day_n)} of that day.`
       : `${some(told.most_one)} each, and ${some(told.most_day)} and ${String(most_count)} a day. This one: ${some(figure)}. That day so far: ${some(day_sum)}, ${String(day_n)} in all.`;
   return `Done by the program “${program}” by itself, under the standing yes that ${holder} signed on ${day}: up to ${limits} Nobody read this one before it was done. ${holder} answers for the standing yes.`;
 }

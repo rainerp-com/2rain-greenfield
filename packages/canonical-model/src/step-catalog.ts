@@ -4562,10 +4562,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
     ],
     reads: [
-      'the program, the act, the record type, the numbers, and what works with each field it may fill in',
-      'what waits already, what the act opens, and whether anybody could answer what is above the limit',
+      'what each program of your company prepares, and which of it stays a person’s whatever is signed, with why',
+      'what works with each field it may fill in, and what the act sets off',
     ],
-    again: 'A second press finds it written down and makes no second one.',
+    again:
+      'Each press writes down one more, and none of them allows anything. The newest is the one you sign.',
     undo: { entry: 'endStandingYes' },
   }),
   stopPrograms: appAct('stopPrograms', {

@@ -1278,7 +1278,9 @@ passed: a person is asked, and the list says why.
 
 **What it never covers** stands in one closed list, `neverAlone` and `standing_yes_never`:
 rights, sign-in, who answers, approvals, tax and closing, erasing, publishing a design, and
-another yes. What a standing yes did starts no program that acts by a standing yes.
+another yes; and a move, a change or a button is held against a list of what is harmless, so what
+is new closes it. What an act done by a standing yes sets off starts as after a person's press:
+another program does its own act by its own standing yes, within its own numbers of the day.
 
 **History** names the program, who signed and the limits, and never says that a person
 confirmed it.
