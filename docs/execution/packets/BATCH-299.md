@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/BATCH-299` from `packet/BATCH-295` at 661580339f, which holds batches 294 and 293 whole. Integrator lane: no new feature. Critical: every posting, rights, the close. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks that stand (its record): the part "Other currencies", "Records from a file", the ready-made set. The join adds none.
+Branch `packet/BATCH-299` from `packet/BATCH-295` at 661580339f, with its last commit e91e67b544 on top as the note asked; it holds batches 294 and 293 whole. Integrator lane: no new feature. Critical: every posting, rights, the close. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks that stand (its record): the part "Other currencies", "Records from a file", the ready-made set. The join adds none.
 
 ## For the owner: everything new, checked against the picture of the database
 **No new login, no right on a table for any login, no new tick, no new clock. One new right:** `currency_rates_write`, "type exchange rates". No role has it until a company ticks it, "all rights" does not hold it, and neither the assistant nor an automation can.
@@ -22,7 +22,7 @@ Branch `packet/BATCH-299` from `packet/BATCH-295` at 661580339f, which holds bat
 ## The pieces, each a merge commit of its own, at the commit the brief names
 | Piece | Migrations | Readers |
 |---|---|---|
-| CURRENCY-1 `f8d94a7a68` | 0438 to 0442 | none |
+| CURRENCY-1 `f8d94a7a68`, and on top its cure `8b599ef55b`, ACCEPTED | 0438 to 0442 | none |
 | BOOKS-IN-1B `2022dd7b20` | 0443, 0444 | operations 350, 351 |
 | BOOKS-START-1 `8cfe3c5874`, slices 1 and 2 | 0445 | agent 7 |
 The brief says 0470 on: the loader takes no gap, so the script gave the next free ones. They are numbered anew when 296 to 298 have landed.
@@ -39,11 +39,17 @@ The brief says 0470 on: the loader takes no gap, so the script gave the next fre
 - **A company's own set could not hold "Add or change an account":** its kind is a choice since BOOKS-EASE-1 and the set offered nothing to choose. It offers the kinds; ours knows the two kinds of exchange.
 - **A step tried in a rehearsal** goes back with its notes of limits (`takenSavepoint`). **Whose numbers a column holds** is kept with the job.
 
-## Not cured here, by order
-CURRENCY-1 cures on its own branch, and comes on top: who holds only the bank's right cannot book a fee, a deposit or a small difference, in no currency; a job over many leaves out records in home money with a refusing limit.
+- **"Start the books" lost every kind of account a person chose:** a list of more than five is written by letters now (BOOKS-EASE-1), and the form of a set took only IDs back. It takes the name too, on the server, and stands on the page once for all lines (`books-start-clicks`, from the first day to the first bank line).
+- **A ready-made set would have renamed an account that has the number already.** The help of the button filled in the name the books know over what the set says, so the refusal before the yes was lost. What a set says is final (`ready-set-clicks`; control).
+- **The page "Accounts from a file" vanished when it was published in Customize:** no button of the account stood on a page, so the release left the operation out. A page that takes a file's rows keeps what they use (`placed-things`, `moving-over-clicks`; control).
+- **With the cure of CURRENCY-1:** what a press waits for and what an amount is worth are both asked at the plan and at the run of the assistant. Its other text went in by itself; the picture of the database made anew is the one git joined.
+
+## What the cure of CURRENCY-1 changes for the owner
+No new function, right or table. `currency_worth_read` asks the very right of the act: who may do the bank's work but post no journal can book a fee, a deposit and a small difference again, in every currency. `posting_rule_worth_read` also takes what the step itself fills in. Three shoulds of its last read stay open in its own record; none books anything wrong.
 
 ## To know
 - A company with papers in dollars cannot bring its balances in whole: what customers owe in dollars is not in what the list says in CAD, and the list is refused for the difference. Refused, never booked wrongly.
+- A set names its acts itself. Where the company takes the button of one off its pages, the set says that this act is not here any more; nothing is done.
 - The last kill of the control `moving-over-month-back-last-first` stands on the case before it; not changed.
 - Red on batch 295 itself at the commit this began from: two words in `bank-match-own-money` and `bank-match-papers`, `side-page`, two lists of `act-savepoints`, one of `books-readers` (cured here), and `bank-reconciliation` 29 (not cured).
 

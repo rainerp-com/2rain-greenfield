@@ -24,10 +24,7 @@ import {
   AI_TALK_SOURCE,
   AI_TASKS_SOURCE,
 } from '../../packages/canonical-model/src/ai-chats-source.js';
-import {
-  engineCatalogue,
-  formedSources,
-} from '../../packages/canonical-model/src/engine-sources.js';
+import { formedSources } from '../../packages/canonical-model/src/engine-sources.js';
 import {
   ownPageProblem,
   ownPagesOf,
