@@ -1,0 +1,311 @@
+// FILE-TYPES-1: is this Word, Excel or text file safe to keep and to hand on?
+// Started by document-file-check.ts under `prlimit`, with no environment and
+// only its pipes: the bytes in, one JSON line out.
+//
+// A .docx or .xlsx is a ZIP of XML parts. Every part is unpacked once, within
+// limits, so nothing stands in it that was not looked at. What a part is, is
+// told by the package's own list of types and by the links between parts, as
+// Word and Excel tell it, and by its first bytes.
+import { Buffer, isUtf8 } from 'node:buffer';
+import process from 'node:process';
+import {
+  FileTableRefusal,
+  walkXml,
+  zipBytes,
+  zipDirectory,
+  zipText,
+} from '@north-star/runtime/file-table';
+import { isPlainLink } from './document-plain-link.mjs';
+
+const MB = 1024 * 1024;
+const LIMITS = Object.freeze({
+  file: 100 * MB,
+  zip: Object.freeze({
+    /** A report with 2,000 pictures has about 2,100 parts. */
+    zipEntries: 10_000,
+    unpackedBytes: 512 * MB,
+    /** Large sheets of like rows pack 20 to 60 times; a bomb about 1,000. */
+    ratio: 200,
+  }),
+});
+
+class Refused extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+const refuse = (code) => {
+  throw new Refused(code);
+};
+
+// ---------------------------------------------------------------------------
+// Word and Excel
+// ---------------------------------------------------------------------------
+
+const MAIN = 'application/vnd.openxmlformats-officedocument.';
+const KINDS = new Map([
+  [`${MAIN}wordprocessingml.document.main+xml`, 'word'],
+  [`${MAIN}spreadsheetml.sheet.main+xml`, 'excel'],
+]);
+const RELS = 'application/vnd.openxmlformats-package.relationships+xml';
+
+/** Types of parts, and kinds of links to parts, that run or bring programs. */
+const MACROS = /macro|vbaproject|vbadata|attachedtoolbars|sheet\.binary/iu;
+const PROGRAMS = /oleobject|activex|\/control$|webextension/iu;
+
+function checkPackage(bytes, inside = false) {
+  // One end, at the end: two directories would show two packages.
+  if (
+    bytes.length < 22 ||
+    bytes.readUInt32LE(bytes.length - 22) !== 0x06054b50 ||
+    bytes.readUInt16LE(bytes.length - 2) !== 0
+  )
+    refuse('damaged');
+  const zip = zipDirectory(bytes, LIMITS.zip);
+  ownHeaders(bytes, zip);
+  const typeOf = contentTypes(zip);
+  const parts = new Map();
+  for (const name of zip.entries.keys()) {
+    if (name.endsWith('/')) continue;
+    const lower = name.toLowerCase();
+    // "Word" and "word" are one part to Office.
+    if (parts.has(lower) || /\\|(?:^|\/)\.\.?(?:\/|$)|^\//u.test(name))
+      refuse('damaged');
+    parts.set(lower, name);
+    if (name === '[Content_Types].xml') continue;
+    const type = typeOf(lower);
+    if (MACROS.test(type) || /vba(?:project|data)/iu.test(name))
+      refuse('macros');
+    if (PROGRAMS.test(type)) refuse('programInside');
+    checkPart(zip, name, type, inside);
+  }
+  return mainKind(zip, typeOf);
+}
+
+/** Each part once, with the same name in both places, none inside another. */
+function ownHeaders(bytes, zip) {
+  let end = 0;
+  for (const entry of [...zip.entries.values()].sort(
+    (a, b) => a.local - b.local,
+  )) {
+    const at = entry.local;
+    if (
+      at < end ||
+      at + 30 > bytes.length ||
+      bytes.readUInt32LE(at) !== 0x04034b50 ||
+      bytes.readUInt16LE(at + 8) !== entry.method
+    )
+      refuse('damaged');
+    const names = at + 30;
+    const length = bytes.readUInt16LE(at + 26);
+    if (bytes.toString('utf8', names, names + length) !== entry.name)
+      refuse('damaged');
+    end = names + length + bytes.readUInt16LE(at + 28) + entry.compressed;
+  }
+}
+
+function contentTypes(zip) {
+  const xml = zipText(zip, '[Content_Types].xml');
+  if (xml === null) refuse('notOffice');
+  const byName = new Map();
+  const byEnding = new Map();
+  const put = (map, key, type) => {
+    if (!key || !type || map.has(key)) refuse('damaged');
+    map.set(key, type);
+  };
+  walkXml(
+    xml,
+    (tag, attrs) => {
+      if (tag === 'Default')
+        put(byEnding, attrs.Extension?.toLowerCase(), attrs.ContentType);
+      if (tag === 'Override')
+        put(
+          byName,
+          attrs.PartName?.toLowerCase().replace(/^\//u, ''),
+          attrs.ContentType,
+        );
+      if (MACROS.test(attrs.ContentType ?? '')) refuse('macros');
+    },
+    () => undefined,
+  );
+  return (name) =>
+    byName.get(name) ??
+    byEnding.get(/\.([^./]+)$/u.exec(name)?.[1] ?? '') ??
+    '';
+}
+
+function mainKind(zip, typeOf) {
+  const mains = [];
+  walkXml(
+    zipText(zip, '_rels/.rels') ?? refuse('notOffice'),
+    (tag, attrs) => {
+      if (tag === 'Relationship' && /\/officeDocument$/u.test(attrs.Type ?? ''))
+        mains.push((attrs.Target ?? '').replace(/^\.?\//u, ''));
+    },
+    () => undefined,
+  );
+  if (mains.length !== 1) refuse('notOffice');
+  if (!zip.entries.has(mains[0])) refuse('damaged');
+  const type = typeOf(mains[0].toLowerCase());
+  if (/template/iu.test(type)) refuse('template');
+  return KINDS.get(type) ?? refuse('notOffice');
+}
+
+function checkPart(zip, name, type, inside) {
+  const bytes = zipBytes(zip, name);
+  if (/\.rels$/iu.test(name) || type === RELS) {
+    checkLinks(zipText(zip, name));
+    return;
+  }
+  const start = bytes.length >= 4 ? bytes.readUInt32BE(0) : 0;
+  if (start === 0xd0cf11e0) refuse('programInside');
+  if (start >>> 16 === 0x4d5a && isWindowsProgram(bytes))
+    refuse('programInside');
+  if (start === 0x7f454c46) refuse('programInside');
+  if (start === 0x504b0304) {
+    // The figures behind a chart are a workbook of their own: one step deep.
+    if (inside) refuse('programInside');
+    checkPackage(bytes, true);
+    return;
+  }
+  if (/^word\/.*\.xml$/iu.test(name) || /wordprocessingml/u.test(type)) {
+    if (/instrText|fldSimple/u.test(bytes.toString('latin1')))
+      checkFields(zipText(zip, name));
+  } else if (/externalLink/iu.test(`${name} ${type}`))
+    walkXml(
+      zipText(zip, name),
+      (tag) => {
+        // DDE: "ask another program", which starts it.
+        if (tag === 'ddeLink' || tag === 'oleLink') refuse('programInside');
+      },
+      () => undefined,
+    );
+}
+
+const isWindowsProgram = (bytes) =>
+  bytes.length > 64 &&
+  bytes.readUInt32LE(60) + 4 <= bytes.length &&
+  bytes.readUInt32BE(bytes.readUInt32LE(60)) === 0x50450000;
+
+function checkLinks(xml) {
+  walkXml(
+    xml,
+    (tag, attrs) => {
+      if (tag !== 'Relationship') return;
+      const type = attrs.Type ?? '';
+      if (MACROS.test(type)) refuse('macros');
+      if (PROGRAMS.test(type)) refuse('programInside');
+      if (!/^external$/iu.test(attrs.TargetMode ?? '')) return;
+      if (/\/hyperlink$/u.test(type)) {
+        if (!isPlainLink(attrs.Target ?? '')) refuse('link');
+        // Excel asks before it reads figures from another workbook. All else
+        // (a template, a picture, a frame) is fetched without asking.
+      } else if (!/\/externalLinkPath$/u.test(type)) refuse('outside');
+    },
+    () => undefined,
+  );
+}
+
+/** A field of Word may start another program; its words may stand in pieces. */
+function checkFields(xml) {
+  let words = '';
+  let taking = false;
+  const settle = () => {
+    if (/(?:^|[^a-z])dde(?:auto)?(?:[^a-z]|$)/iu.test(words))
+      refuse('programInside');
+    words = '';
+  };
+  walkXml(
+    xml,
+    (tag, attrs) => {
+      if (tag === 'instrText') taking = true;
+      if (tag === 'fldSimple') {
+        settle();
+        words = attrs.instr ?? '';
+        settle();
+      }
+      if (tag === 'fldChar' && attrs.fldCharType !== 'separate') settle();
+    },
+    (tag) => {
+      if (tag === 'instrText') taking = false;
+    },
+    (text) => {
+      if (taking) words += text;
+    },
+  );
+  settle();
+}
+
+// ---------------------------------------------------------------------------
+// Text and CSV
+// ---------------------------------------------------------------------------
+
+/** What a browser takes for a page, a drawing or another kind of file when it
+ * looks at the first signs itself (WHATWG MIME Sniffing, 7.1), and svg. */
+const PAGE =
+  /^[\t\n\f\r ]*<(?:!--|\?xml|(?:!doctype html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p|svg|meta|link|img|object|embed)(?:[\t\n\f\r />]|$))/iu;
+const OTHER = /^(?:%PDF-|%!PS|\{\\rtf|MIME-Version:)/iu;
+
+function checkText(bytes) {
+  const mark = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const wide =
+    (bytes[0] === 0xff && bytes[1] === 0xfe) ||
+    (bytes[0] === 0xfe && bytes[1] === 0xff);
+  if (wide) refuse('encoding');
+  // Tab, line ends and a new page belong in a text; the rest are not signs.
+  for (let sign = 0; sign < 32; sign++)
+    if (![9, 10, 12, 13].includes(sign) && bytes.includes(sign))
+      refuse('notText');
+  if (!isUtf8(bytes)) refuse('encoding');
+  const start = bytes.toString('utf8', mark ? 3 : 0, 4096);
+  if (PAGE.test(start)) refuse('webPage');
+  if (OTHER.test(start)) refuse('notText');
+  return 'text';
+}
+
+// ---------------------------------------------------------------------------
+
+function checkFile(bytes) {
+  const start = bytes.length >= 8 ? bytes.readUInt32BE(0) : 0;
+  if (start === 0xd0cf11e0)
+    refuse(
+      bytes.includes(Buffer.from('EncryptionInfo', 'utf16le'))
+        ? 'encrypted'
+        : 'oldOffice',
+    );
+  return start === 0x504b0304 ? checkPackage(bytes) : checkText(bytes);
+}
+
+/** The shared ZIP reader's own refusals, in the words of this check. */
+const OF_ZIP = new Map([
+  ['encrypted', 'encrypted'],
+  ['tooManyParts', 'tooMuch'],
+  ['unpackedTooLarge', 'tooMuch'],
+]);
+
+try {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > LIMITS.file) throw new Error('size');
+    chunks.push(chunk);
+  }
+  let answer;
+  try {
+    answer = { type: checkFile(Buffer.concat(chunks.splice(0), size)) };
+  } catch (error) {
+    answer = {
+      refused:
+        error instanceof Refused
+          ? error.code
+          : error instanceof FileTableRefusal
+            ? (OF_ZIP.get(error.code) ?? 'damaged')
+            : 'damaged',
+    };
+  }
+  process.stdout.write(`${JSON.stringify(answer)}\n`);
+} catch {
+  process.exitCode = 1;
+}

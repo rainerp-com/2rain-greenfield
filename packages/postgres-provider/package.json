@@ -28,6 +28,7 @@
     "./go-live-probe": "./src/go-live-probe.ts",
     "./code-room-pipe": "./src/code-room-pipe.mjs",
     "./document-pdf-worker": "./src/document-pdf-worker.mjs",
+    "./document-office-worker": "./src/document-office-worker.mjs",
     "./document-sheet-worker": "./src/document-sheet-worker.mjs",
     "./document-text-worker": "./src/document-text-worker.mjs",
     "./small-picture-worker": "./src/small-picture-worker.mjs",

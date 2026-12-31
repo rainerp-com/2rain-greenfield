@@ -677,6 +677,12 @@ export function zipDirectory(buffer, limits) {
       damaged(`it uses ZIP compression method ${String(method)}`);
     unpacked += uncompressed;
     if (unpacked > limits.unpackedBytes) tooLargeUnpacked(limits);
+    if (
+      limits.ratio &&
+      uncompressed > 1024 * 1024 &&
+      uncompressed > compressed * limits.ratio
+    )
+      tooLargeUnpacked(limits);
     if (entries.has(name)) damaged('it holds the same part twice');
     entries.set(name, { name, method, crc, compressed, uncompressed, local });
   }
@@ -697,8 +703,8 @@ function tooLargeUnpacked(limits) {
   );
 }
 
-/** One part's text, inflated with a hard cap at its declared size. */
-export function zipText(zip, name) {
+/** One part's bytes, inflated with a hard cap at its declared size. */
+export function zipBytes(zip, name) {
   const entry = zip.entries.get(name);
   if (!entry) return null;
   const { buffer } = zip;
@@ -730,6 +736,13 @@ export function zipText(zip, name) {
     }
   if (out.length !== entry.uncompressed || crc32(out) !== entry.crc)
     damaged('a ZIP part fails its checksum');
+  return out;
+}
+
+/** One part's text, unpacked as zipBytes does. */
+export function zipText(zip, name) {
+  const out = zipBytes(zip, name);
+  if (out === null) return null;
   if (out[0] === 0xff && out[1] === 0xfe)
     refuse(
       'encoding',
