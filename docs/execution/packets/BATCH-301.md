@@ -1,6 +1,6 @@
 # BATCH-301 — bills that arrive by mail or as a photo, and paying a paper online
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/BATCH-301` from `packet/BATCH-299` at 53d3851dea. Integrator lane: no new feature. Critical: money, keys, outside content, rights, what acts with nobody watching. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** "Fill from file", workflows, the button block, lists over a source; each piece widened them (its record). The join adds no page, block, button or right.
 
