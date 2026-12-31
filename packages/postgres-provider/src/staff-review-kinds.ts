@@ -795,14 +795,14 @@ export function staffReviewAdmits(
   opened: OpenedKinds,
 ): boolean {
   const base = STAFF_REVIEWABLE[record.channel];
-  return (
-    !!base &&
-    (base.includes(record.kind) ||
-      opened.has(record.kind) ||
-      // Which act it is, `everyKindOpened` asks of the change itself.
-      (record.kind === 'addPopupActionRevision' &&
-        STAFF_ACTS_OPENABLE.some((act) => opened.has(act))))
-  );
+  // CALENDAR-SET-1: which act it is, `everyKindOpened` asks of the change itself.
+  if (
+    base &&
+    record.kind === 'addPopupActionRevision' &&
+    STAFF_ACTS_OPENABLE.some((act) => opened.has(act))
+  )
+    return true;
+  return !!base && (base.includes(record.kind) || opened.has(record.kind));
 }
 
 /**
@@ -912,13 +912,13 @@ export function everyKindOpened(
   change: CustomizationPatch,
   opened: OpenedKinds,
 ): boolean {
-  const members = change.kind === 'changeSet' ? change.patches : [change];
+  const all = change.kind === 'changeSet' ? change.patches : [change];
+  // One that opens by a name of its own is asked by that name.
+  const members = all.filter((member) => !isOpenedAct(member, opened));
   return (
-    members.length > 0 &&
+    all.length > 0 &&
     members.every(
-      (member) =>
-        (opened.has(member.kind) && !holdsClosedPart(member)) ||
-        isOpenedAct(member, opened),
+      (member) => opened.has(member.kind) && !holdsClosedPart(member),
     )
   );
 }
