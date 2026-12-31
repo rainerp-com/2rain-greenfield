@@ -1,3 +1,0 @@
-by BLOCKS-PROOF-1, 2026-12-31T03:43Z
-
-A fault of today, with a test (blocks-proof-shop at befd315103181118a6f1212d9bc78612f5abd862 on packet/BLOCKS-PROOF-1): a company query that reads the figure of clocked hours is approved and goes live, then every reading of it ends in "Cannot read properties of undefined (reading 'rests')", until some list of the company shows the same figure. Cause as I read it: enginesInUse in packages/canonical-model counts what lists show and not what company queries read. Smallest cure: count what queries read too. Nobody has it yet. The test asserts today's words, so it goes red when this is cured; change it with the cure.
