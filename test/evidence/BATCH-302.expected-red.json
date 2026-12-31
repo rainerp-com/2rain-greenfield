@@ -122,7 +122,34 @@
         {
           "file": "test/postgres/batch-302-some-warned.test.ts",
           "name": "of many rows only the one it is asked of is left out, with the words",
-          "expected": "2 were not booked"
+          "expected": "South pier: A person has to read a warning first"
+        },
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "at the row itself the words stand before the yes, and the yes is to them",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "b302-refused-in-words-at-a-row",
+      "claim": "A rule for rows whose move the company’s own rule refuses says why and goes on with the next row, instead of ending with an error (money).",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "      case 'MODULE_TRANSITION_GUARD_REFUSED':\n",
+      "replacement": "      case 'BATCH_302_NEVER':\n",
+      "test": {
+        "files": ["test/postgres/batch-302-some-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "of many rows only the one it is asked of is left out, with the words",
+          "expected": "A person has to read a warning first"
+        },
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "where it asks to agree to words, the row says so and offers no yes",
+          "expected": "Nobody has agreed"
         }
       ]
     }

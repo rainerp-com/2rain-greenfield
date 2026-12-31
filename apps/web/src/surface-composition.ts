@@ -51,6 +51,11 @@ import {
 import { RECORDS_PER_PAGE, type OpenedRecord } from './report-records.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
+import {
+  wordsElsewhere,
+  wordsOf,
+  type WordsAsked,
+} from '../../../packages/canonical-model/src/words-agreed.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
@@ -8517,6 +8522,34 @@ async function submitTaskStage(
           bound?.source === 'selected' ||
           bound?.source === 'literal';
         if (!known) unlooked.add(step.operation.targetId);
+        // OUTSIDE-1-A4: words are agreed to on the page of a record, never in a
+        // Task: said before the steps that go first are done.
+        const stepMove = moves.find(
+          (m) => m.operationId === step.operation.targetId,
+        );
+        const wordsFirst = (asked: readonly WordsAsked[]) => {
+          const words = wordsElsewhere(stepMove?.label ?? 'This action', asked);
+          if (words && !words.sure) looked.push(words.sentence);
+          return words?.sure
+            ? taskDocument(
+                () =>
+                  `<div role="alert" data-task-review-refusal><p>${h(words.sentence)} Nothing was changed.</p></div>${back}`,
+              )
+            : null;
+        };
+        // Nobody can have agreed for a record this Task makes first.
+        const unread =
+          !known && stepMove
+            ? wordsFirst(
+                wordsOf(stepMove.effect).map(({ consent, askedWhen }) => ({
+                  digest: '',
+                  title: consent.title,
+                  text: consent.text,
+                  sure: askedWhen === undefined,
+                })),
+              )
+            : null;
+        if (unread) return unread;
         const ids =
           step.each && bound?.source === 'selected'
             ? includedRows
@@ -8540,6 +8573,15 @@ async function submitTaskStage(
                 () =>
                   `<div role="alert" data-task-review-refusal><p>${h(stop)}</p></div>${back}`,
               );
+            const words = wordsFirst(
+              await gateways.operationGateway.previewWords(
+                view as never,
+                step.operation.targetId,
+                id,
+                current.data.scope,
+              ),
+            );
+            if (words) return words;
             looked.push(
               ...(await gateways.operationGateway.previewMoveWarnings(
                 view as never,

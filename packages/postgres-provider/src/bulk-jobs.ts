@@ -39,6 +39,7 @@ import {
   writableBulkValue,
   type BulkDescription,
 } from '../../canonical-model/src/bulk-change.js';
+import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
@@ -484,6 +485,7 @@ export class BulkJobs {
       | 'prepareIssueConfirmation'
       | 'previewMoveWarnings'
       | 'previewMoveStop'
+      | 'previewWords'
     >,
     private readonly queries: Pick<SemanticQueryGateway, 'invoke'>,
     private readonly mediation: Pick<
@@ -1804,6 +1806,18 @@ export class BulkJobs {
           job.companyId,
         );
         if (stop) return { ordinal, state: 'failed', why: stop };
+        // OUTSIDE-1-A4: words are agreed to on the page of the record alone.
+        const words = wordsElsewhere(
+          operation.label ?? 'This action',
+          await this.operations.previewWords(
+            view as never,
+            operationId,
+            one.recordId,
+            job.companyId,
+          ),
+        );
+        if (words?.sure)
+          return { ordinal, state: 'failed', why: words.sentence };
         const why = waitsFor({ warnings });
         if (why) return { ordinal, state: 'failed', why };
       }

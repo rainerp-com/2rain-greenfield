@@ -299,6 +299,18 @@ import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
 import { readStepsInOrder } from './approval-steps-read.js';
 import { rulesAsked } from './asked-when-read.js';
+import {
+  agreedBefore,
+  agreedNow,
+  companyOfYes,
+  wordsOfPress,
+} from './words-agreed.js';
+import { consentDigest } from './signature-receipt.js';
+import {
+  WORDS_READ,
+  wordsOf,
+  type WordsAsked,
+} from '../../canonical-model/src/words-agreed.js';
 import type { ReadTotal } from './record-known-read.js';
 import type { CompiledAskedWhen } from '../../canonical-model/src/asked-when-schema.js';
 import { listConditions } from './list-condition-sql.js';
@@ -4773,6 +4785,79 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /**
+   * OUTSIDE-1-A4: the words this move asks for this record now and nobody has
+   * agreed to yet. Of which records they are asked is judged by the press once
+   * it wrote its own values and its steps are done; where one of those can turn
+   * it, the words are shown as well, so that a press is never refused for words
+   * its page did not show.
+   */
+  previewWords(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewWords']>
+    >[0],
+  ): Promise<readonly WordsAsked[]> {
+    const { view, context, definition, recordId, company } = request;
+    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const { effect } = definition;
+      const entity = requiredEntity(storage, effect.entity.targetId);
+      return withModuleRuntimeRole(client, async () => {
+        // Gone, archived or another company's: the press says that itself.
+        if (
+          !(await loadRawRecord(
+            client,
+            entity,
+            recordId,
+            false,
+            [],
+            false,
+            company,
+          ))
+        )
+          return [];
+        const words = wordsOf(effect);
+        const turns =
+          (effect.argumentFieldIds?.length ?? 0) > 0 ||
+          (effect.linkedSteps?.length ?? 0) > 0;
+        const { asked } = turns
+          ? { asked: words }
+          : await askedHere(
+              client,
+              storage,
+              view,
+              definition,
+              recordId,
+              company,
+              words,
+            );
+        const found: WordsAsked[] = [];
+        for (const { consent, askedWhen } of asked) {
+          const digest = consentDigest(consent);
+          const { title, text } = consent;
+          if (
+            !(await agreedBefore(
+              client,
+              {
+                entityId: entity.entityId,
+                recordId,
+                company: companyOfYes(storage, entity.entityId, company),
+              },
+              digest,
+            ))
+          )
+            found.push({
+              digest,
+              title,
+              text,
+              sure: !turns || askedWhen === undefined,
+            });
+        }
+        return found;
+      });
+    });
+  }
+
+  /**
    * BOOKING-EDGES-1: what the owner's own rules refuse a move for as its
    * record stands now, by the very checks the state writer makes and in its
    * words: the older guard rules first, then the conditions of the move. Read
@@ -4835,7 +4920,14 @@ export class PostgresModuleRuntimeInterpreter
               true,
             ),
           );
-          await requireConditionsMet(client, storage, press, recordId, company);
+          await requireConditionsMet(
+            client,
+            storage,
+            press,
+            recordId,
+            company,
+            true,
+          );
         });
         return null;
       } catch (error) {
@@ -15714,6 +15806,35 @@ async function prepareMutationOnClient(
         ),
       ],
     };
+  // OUTSIDE-1-A4: a yes to words is kept whole, whatever the design says later.
+  const agreed = wordsOfPress(request).wordsRead
+    ? agreedNow(
+        request,
+        entity.legalEntity
+          ? (prepared.input.editCompany ??
+              (await readRecordCompany(
+                client,
+                entity,
+                prepared.input.recordId,
+              )))
+          : null,
+      )
+    : [];
+  if (agreed.length)
+    prepared = {
+      ...prepared,
+      changes: [
+        ...prepared.changes,
+        ...agreed.map(({ fieldId, kept: words }) =>
+          Object.freeze({
+            classification: 'INTERNAL' as const,
+            fieldId,
+            newState: valueState(words),
+            oldState: valueState(null),
+          }),
+        ),
+      ],
+    };
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
     // SERVICE-DUE-1: an automation waits as the button does: while one
@@ -21398,11 +21519,13 @@ function recordNames(
       const of = requiredEntity(storage, entityId);
       const column = labels && listTitleColumn(labels, of);
       if (!column) return '';
+      // OUTSIDE-1-A4: another company may have a record with the same ID.
+      const values: unknown[] = [recordId];
       const { rows } = await client.query<{ title: string | null }>(
         `SELECT ${quoted(column.physicalName)}::text AS title
            FROM north_star_module.${quoted(of.physicalTableName)}
-          WHERE ${quoted(of.recordIdentity.column)} = $1`,
-        [recordId],
+          WHERE ${quoted(of.recordIdentity.column)} = $1${approvalCompanyPredicate(of, company, values)}`,
+        values,
       );
       return rows[0]?.title?.trim() ?? '';
     },
@@ -21641,6 +21764,7 @@ async function unmetConditionsOf(
   conditions: readonly CompiledMoveCondition[],
   readable: ReadonlySet<string>,
   pressing?: FactSubject['pressing'],
+  words: ReturnType<typeof wordsOfPress> = {},
 ): Promise<readonly string[]> {
   if (definition.effect.kind !== 'transitionStateEffect') return [];
   const { given, names } = await conditionSubject(
@@ -21655,7 +21779,7 @@ async function unmetConditionsOf(
   return unmetConditions(
     client,
     storage,
-    pressing ? { ...given, pressing } : given,
+    { ...given, ...(pressing && { pressing }), ...words },
     conditions,
     names,
   );
@@ -21714,6 +21838,10 @@ async function requireConditionsMet(
   request: SemanticOperationExecutionRequest,
   recordId: string,
   company: string | null,
+  /** Only looked at, before there is a yes: what the page itself still asks of
+   * the person is no refusal yet: the words to agree to (OUTSIDE-1-A4), and
+   * that the figures over the limit were read. */
+  looking = false,
 ): Promise<void> {
   // CLOSE-LIST-1: the lists this move waits for, whatever road it came by.
   await readyBeforeMove(
@@ -21723,7 +21851,9 @@ async function requireConditionsMet(
     recordId,
     company,
   );
-  const conditions = conditionsOf(request.definition, 'refuse');
+  const conditions = conditionsOf(request.definition, 'refuse').filter(
+    ({ kind }) => !looking || kind !== 'wordsAgreed',
+  );
   // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
   // it was given to (design read, D3).
   // Where an action lets it through two of them, each has its own name.
@@ -21743,6 +21873,7 @@ async function requireConditionsMet(
       const wrong = await throughRefusal(
         { client, storage, given, condition, names },
         seen.shift(),
+        looking,
       );
       if (wrong)
         throw failure(
@@ -21781,6 +21912,7 @@ async function requireConditionsMet(
           met,
           holderReads.get(request) ?? new Set(),
           pressedOn.get(request),
+          wordsOfPress(request),
         )
       : [];
     if (fact)
@@ -32902,6 +33034,8 @@ export function parseMutationInput(
         BILLED_REST,
         // CREDIT-LIMIT-2: the figures the yes was given to.
         ...(letsThroughCredit(definition.effect) ? [FIGURES_SEEN] : []),
+        // OUTSIDE-1-A4: the words the person ticked.
+        ...(wordsOf(definition.effect).length ? [WORDS_READ] : []),
       ]);
       const args =
         input.arguments === undefined

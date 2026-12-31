@@ -359,6 +359,7 @@ test('it is closed for a signed-in owner until its own review', () => {
     'kind=filesGiven',
     // FACTS-OF-DATES-1: a rule about a link.
     'kind=whenThen',
+    'kind=wordsAgreed',
     'askedWhen',
     // OUTSIDE-1-A3: a record of another type that has to name it.
     'kind=linkedHas',

@@ -2402,6 +2402,8 @@ export const CHOICES = {
     linkedHas: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    // OUTSIDE-1-A4: words a person agrees to, kept with the record.
+    wordsAgreed: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     numberGiven: ['record+rule', 'stage+rule'],
@@ -2438,6 +2440,8 @@ export const CHOICES = {
     linkedHas: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    // OUTSIDE-1-A4: words a person agrees to, kept with the record.
+    wordsAgreed: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     hasLine: ['line+rule', 'stage+rule'],

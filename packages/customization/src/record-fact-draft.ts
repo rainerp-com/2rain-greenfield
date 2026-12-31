@@ -39,6 +39,12 @@ import {
   boundPlanOf,
   placePlansOf,
 } from '../../canonical-model/src/place-plan.js';
+import {
+  WORDS_AGREED_GUIDANCE,
+  wordsParts,
+  wordsRequirement,
+  type WordsAgreedRequirement,
+} from './words-agreed-draft.js';
 import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
   changeablePlacesOf,
@@ -597,6 +603,8 @@ export const DRAFTER_RECORD_FACTS = {
     .optional(),
   /** Or: a listed number or amount of the record, such as a price. */
   numberGiven: id.optional(),
+  /** Or: these very words are agreed to, by whoever makes the action. */
+  wordsAgreed: z.strictObject(wordsParts).optional(),
   /** Or: a listed list of the record has at least one line. */
   hasLine: id.optional(),
   /** Or: the bank showed what records behind a listed link booked. */
@@ -621,7 +629,8 @@ export const RECORD_FACT_GUIDANCE =
   ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). planHolds with a listed plan makes it wait until all that the plan checks holds ("nobody leaves overloaded or too late"). bankMatched with a listed link waits until the bank showed the money of what is linked. noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand.' +
   ' unchangedFor (field: the name of a field a person fills in; days; link: a listed active link when the field stands on the linked record, else leave it out) refuses the action, or with warn names it, while that field was changed in the last days ("warn before paying when the supplier\'s bank account was changed in the last 14 days"). It alone can also stand on the Issue of a document that the books post. ' +
   UNCHANGED_WORDS +
-  LINKED_HAS_GUIDANCE;
+  LINKED_HAS_GUIDANCE +
+  WORDS_AGREED_GUIDANCE;
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
@@ -648,7 +657,7 @@ const OTHER_CHOICES = [
 export function draftedRecordFact(
   req: Readonly<Record<string, unknown>>,
   target: RecordFactOffers | undefined,
-): RecordFactRequirement | null {
+): RecordFactRequirement | WordsAgreedRequirement | null {
   const {
     linkedHereIn,
     countedInFull,
@@ -662,6 +671,7 @@ export function draftedRecordFact(
     noOther,
     unchangedFor,
     linkedHas,
+    wordsAgreed,
   } = req;
   const alone = (own: string) =>
     [
@@ -678,6 +688,7 @@ export function draftedRecordFact(
       'noOther',
       'unchangedFor',
       'linkedHas',
+      'wordsAgreed',
     ].every((key) => key === own || req[key] === undefined);
   if (linkedActive !== undefined || linksAgree !== undefined) {
     const there = linkedActive as
@@ -727,6 +738,13 @@ export function draftedRecordFact(
   }
   if (linkedHas !== undefined)
     return draftedLinkedHas(linkedHas, target?.namers, alone('linkedHas'));
+  if (wordsAgreed !== undefined) {
+    if (!target || !alone('wordsAgreed'))
+      throw new Error(
+        'Give the words to agree to, and nothing else to wait for.',
+      );
+    return wordsRequirement(wordsAgreed as Record<string, unknown>);
+  }
   if (noOther !== undefined) {
     const wanted = noOther as { same: string[]; states: string[] };
     const known = target?.sameable;
@@ -852,6 +870,7 @@ const FACT_KINDS = new Set([
   'noOther',
   'unchangedFor',
   'linkedHas',
+  'wordsAgreed',
 ]);
 /** Whether a change other than a rule on an action names one of the facts. */
 export function asksFactElsewhere(change: unknown): boolean {

@@ -262,12 +262,15 @@ export const figuresOf = (
 export async function throughRefusal(
   asked: Asked<WithFigures>,
   seen: unknown,
+  /** Before the page that shows them: only what no figures could cure. */
+  looking = false,
 ): Promise<string | null> {
   const { subject } = asked.given;
   const says = asked.condition.kind === 'billsPaid' ? UNPAID : SAYS;
   const answer = await figuresOf(asked, true);
   if (answer?.onHold) return answer.fact.sentence;
   if (answer?.unseen) return says.unseen(subject);
+  if (looking) return null;
   if (typeof seen !== 'string') return says.unreviewed(subject);
   return seen === figuresSeen(answer)
     ? null

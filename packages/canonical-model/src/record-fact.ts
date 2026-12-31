@@ -1121,6 +1121,13 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     // That it is empty is said to whoever may make the move, and no text.
     reads: () => [],
   },
+  /** OUTSIDE-1-A4: a person agreed to these words for this record. */
+  wordsAgreed: {
+    problem: () => null,
+    compile: (_revision, _entityId, c) => whatItAsks(c),
+    // The words are the company's own, shown to whoever may make the move.
+    reads: () => [],
+  },
   /** SMALL-GAPS-275: the record this one links to is still active. */
   linkedActive: {
     problem: (revision, entityId, c) =>

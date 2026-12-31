@@ -290,7 +290,10 @@ function restsOfThing(at: NeedsAt, thing: AskedThing): Rests {
   const reads = recordFactReads(condition, entityId, catalogs).map(
     ({ queryId }) => queryId,
   );
-  let known = condition.kind === 'textGiven' || reads.length > 0;
+  let known =
+    condition.kind === 'textGiven' ||
+    condition.kind === 'wordsAgreed' ||
+    reads.length > 0;
   if ('takeOperationId' in condition)
     known = partsReads(condition.takeOperationId, catalogs).figure !== null;
   // The time of a line is a right of its own.

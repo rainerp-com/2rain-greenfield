@@ -3,6 +3,7 @@ import {
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
+import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -3439,6 +3440,15 @@ export class OperationsAgentSession {
           companyId,
         )
       : null;
+    const words = wordsElsewhere(
+      operation.label ?? 'This action',
+      await operationGateway.previewWords(
+        view,
+        operation.operationId,
+        recordId,
+        companyId,
+      ),
+    );
     const unposted = unpostedMoveSentence(
       view.projections.query.payload,
       view.projections.operation.payload,
@@ -3474,6 +3484,7 @@ export class OperationsAgentSession {
           ]
         : []),
       ...(stop ? [stop] : []),
+      ...(words ? [words.sentence] : []),
       ...(unposted ? [unposted] : []),
       ...looked,
     ];

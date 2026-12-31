@@ -2113,6 +2113,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewCreditFigures(...args));
   }
 
+  // OUTSIDE-1-A4: the words before a yes, routed the same way.
+  override async previewWords(
+    ...args: Parameters<SemanticOperationGateway['previewWords']>
+  ): ReturnType<SemanticOperationGateway['previewWords']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewWords(...args));
+  }
+
   // RECORD-FOLLOWS-1: what a press does to what follows, routed the same way.
   override async previewFollows(
     ...args: Parameters<SemanticOperationGateway['previewFollows']>
