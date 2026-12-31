@@ -27,6 +27,17 @@ import {
   whatIsShort,
 } from '../helpers/config-flow.js';
 import {
+  asksFor,
+  comesTo,
+  COOL,
+  created,
+  isDue,
+  isHot,
+  notes,
+  saved,
+  stoves,
+} from '../helpers/config-flow-runs.js';
+import {
   designOf,
   entity,
   field,
@@ -41,6 +52,7 @@ import {
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 
 test('the sweep: every key and every answer the schema has is read, asks nothing for a reason, or is said to be not known', (t) => {
   const swept = sweep();
@@ -533,12 +545,28 @@ const lamps = (): Row => {
   return design;
 };
 
+/** Workflows by every start that is stated. */
+const started = (): Row => {
+  const design = flowRelease(stoves()).authored;
+  return {
+    ...design,
+    workflows: [
+      ...[
+        ...[created, comesTo('cold'), isDue, isHot],
+        // A date with its time tells its unit too.
+        { ...isDue, fieldContract: { logicalType: 'dateTime' } },
+      ].map((trigger, at) => saved(notes(`note-${String(at)}`, trigger, true))),
+      saved(asksFor('cool-it', COOL, { read: true })),
+    ],
+  };
+};
+
 test('what is read is named, and what is named as read is read', () => {
   const tree = namedKeys();
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[everyKey(), madeUpDesign(), lamps()],
+    ...[everyKey(), madeUpDesign(), lamps(), started()],
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

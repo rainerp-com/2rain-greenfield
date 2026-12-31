@@ -10,7 +10,9 @@ import test from 'node:test';
 import {
   checkConfig,
   together,
+  type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
+import { ANSWERS_OPEN } from '../../packages/canonical-model/src/config-blocks-flow.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
@@ -23,6 +25,20 @@ import {
   whatIsShort,
 } from '../helpers/config-flow.js';
 import {
+  asksFor,
+  comesTo,
+  COOL,
+  created,
+  HEAT_OFF,
+  isDue,
+  isHot,
+  makesAsh,
+  NOTE,
+  notes,
+  saved,
+  stoves,
+} from '../helpers/config-flow-runs.js';
+import {
   check,
   compare,
   designOf,
@@ -30,9 +46,11 @@ import {
   fixed,
   operation,
   own,
+  role,
   type,
   whole,
 } from '../helpers/config-made-up.js';
+import { flowRelease, type FlowMade } from '../helpers/workflow-flow-world.js';
 
 const READY = { companies: [{ name: 'north', setUp: [CALENDAR.id] }] };
 /** What is told of a button. */
@@ -178,5 +196,124 @@ test('an answer that becomes another one is not taken for the same in the checks
     found.map(({ answer }) => answer),
     ['notKnown'],
     says(found).join('\n'),
+  );
+});
+
+const { authored: hearth } = flowRelease(stoves(true));
+const OPEN = {
+  companies: [{ name: 'north', setUp: [CALENDAR.id, ANSWERS_OPEN.id] }],
+};
+/** What the check says of these workflows beside what stands in their code. */
+const toldOf = (
+  all: readonly FlowMade[],
+  input: CheckInput = OPEN,
+  design = hearth,
+) => {
+  const { findings, types, ways } = checkConfig(
+    { ...design, workflows: all.map(saved) },
+    input,
+  );
+  const own = findings.filter(({ block }) => block === 'workflow run');
+  return {
+    ...{ types, ways, own },
+    faults: own.filter(({ answer }) => answer === 'doesNotHold'),
+    words: own.map(({ story }) => story).join('\n'),
+  };
+};
+
+test('a workflow: what stands in its own code is not known, and nothing else is told of one that fits', () => {
+  for (const one of [
+    notes('a', created),
+    notes('b', comesTo('cold')),
+    notes('c', isDue),
+    notes('d', isHot),
+    asksFor('e', HEAT_OFF),
+  ]) {
+    const { own, faults, types, ways } = toldOf([one]);
+    assert.deepEqual([own.length, faults.length], [1, 0], one.workflowId);
+    assert.equal(types.get(entity('stove')), 'notKnown');
+    // Nobody presses a workflow: no way of the check goes over one.
+    assert.ok(
+      [...ways.values()]
+        .flat(2)
+        .every(({ act }) => act.block !== 'workflow run'),
+    );
+  }
+});
+
+test('planted faults of a workflow: a link to another record, no calendar, closed answers', () => {
+  const ash = toldOf([makesAsh()]);
+  assert.match(ash.faults[0]!.story, /“New Ash” needs a Shed/u);
+  assert.equal(ash.types.get(entity('stove')), 'doesNotHold');
+  const without = { companies: [{ name: 'north', setUp: [] }] };
+  assert.match(
+    toldOf([notes('c', isDue)], without).faults[0]!.story,
+    /without one it never starts/u,
+  );
+  assert.match(
+    toldOf([asksFor('e', HEAT_OFF)], without).faults[0]!.story,
+    /people do not sign in/u,
+  );
+});
+
+test('planted faults of a workflow: what starts it is gone, and an act that it may not propose', () => {
+  const nowhere = toldOf([notes('b', comesTo('molten'))]);
+  assert.match(nowhere.faults[0]!.story, /No action brings a Stove/u);
+  // A new record is made by the workflow itself, or by a button.
+  const makes = toldOf([asksFor('e', NOTE)]);
+  assert.match(makes.faults[0]!.story, /cannot propose/u);
+});
+
+test('what a proposed act asks a person for: a yes asks for nothing', () => {
+  assert.match(
+    toldOf([asksFor('f', COOL)]).words,
+    /“Why” has to be filled in for “Cool”, and “Say yes” asks for nothing/u,
+  );
+  const loose = flowRelease(stoves()).authored;
+  assert.match(
+    toldOf([asksFor('f', COOL)], OPEN, loose).words,
+    /whether it puts in “Why”.*goes without it and without a word/u,
+  );
+});
+
+test('whoever says yes has to hold the act and every read of the workflow together', () => {
+  const people = (...all: readonly (readonly string[])[]): CheckInput => ({
+    ...OPEN,
+    people: all.map((_, at) => ({
+      name: `P${String(at)}`,
+      roles: [{ roleKey: `r${String(at)}`, companies: 'all' as const }],
+    })),
+  });
+  const holds = [['stove_action_heat_off'], ['stove_read']] as const;
+  const withRoles = (all: readonly (readonly string[])[]) =>
+    flowRelease([
+      ...stoves(),
+      ...all.map((rights, at) =>
+        role(`r${String(at)}`, `Role ${String(at)}`, rights),
+      ),
+    ]).authored;
+  const one = [asksFor('e', HEAT_OFF, { read: true })];
+  const apart = toldOf(one, people(...holds), withRoles(holds));
+  assert.ok(
+    apart.faults.some(({ question }) => question === 'who'),
+    apart.words,
+  );
+  const both = [holds.flat()];
+  assert.deepEqual(
+    toldOf(one, people(...both), withRoles(both)).faults.map(
+      ({ story }) => story,
+    ),
+    [],
+  );
+});
+
+test('a workflow that a value starts, and that makes such a record itself, may start again', () => {
+  const again = {
+    ...notes('c', isDue),
+    grants: { operations: [operation('stove_create')], queries: [] },
+  };
+  assert.match(
+    toldOf([again]).words,
+    /whether what “c” makes starts it again/u,
   );
 });

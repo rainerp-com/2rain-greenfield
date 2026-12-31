@@ -10,16 +10,20 @@
  * is “not known”, by its own name.
  */
 import {
+  CALENDAR,
   OWN,
   registerConfigBlock,
+  type Act,
   type Makes,
   type Nature,
   type Need,
   type Statement,
+  type Value,
   type Want,
   type Where,
 } from './config-contract.js';
 import { active, rows, target, type Json } from './record-fact.js';
+import { workflowRestsBecause } from './workflow-rests.js';
 
 const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
@@ -475,4 +479,375 @@ registerConfigBlock({
       'engine: lines of a type of ours, counted in the unit of their ware',
   },
   states: (): Statement => ({}),
+});
+
+// --------------------------------------------------------------- workflows
+
+/** “New Probe”, “Cool”: as people know the act. */
+const actName = (design: unknown, op: Json) => {
+  const effect = op.effect as Json;
+  const move = live(design, 'stateMachines')
+    .flatMap((machine) => rows(machine, 'transitions'))
+    .find(({ transitionId }) => transitionId === target(effect.transition));
+  return `“${String(
+    move?.label ??
+      op.label ??
+      (effect.kind === 'createRecordEffect'
+        ? `New ${labelOf(design, target(effect.entity))}`
+        : op.operationId),
+  )}”`;
+};
+const operationOf = (design: unknown, id: string) =>
+  live(design, 'operations').find(({ operationId }) => operationId === id);
+const permissionOf = (design: unknown, queryId: unknown) =>
+  target(
+    live(design, 'queries').find((one) => one.queryId === queryId)?.permission,
+  );
+
+/** Whether a yes to what a workflow proposes is taken at all: never in a store
+ * where people sign in (0394, `staff_store_mode`), and no page opens it. */
+export const ANSWERS_OPEN = Object.freeze({
+  id: 'workflowAnswersOpen',
+  label: 'taking answers to what a workflow asks',
+  is: 'setUp',
+}) satisfies Value;
+
+interface Trigger {
+  readonly kind: string;
+  readonly recordTypeId?: string;
+  readonly toStateId?: string;
+  readonly fromStateId?: string;
+  readonly fieldId?: string;
+  readonly fieldContract?: Json;
+  readonly offset?: Json;
+  readonly each?: Json;
+}
+const triggerOf = (one: Json): Trigger =>
+  typeof one.trigger === 'string'
+    ? { kind: one.trigger }
+    : (one.trigger as unknown as Trigger);
+/** The record type whose records start it. */
+const startsOn = ({ kind, recordTypeId, each }: Trigger) =>
+  kind === 'clock'
+    ? (each?.recordTypeId as string | undefined)
+    : kind === 'mail'
+      ? undefined
+      : recordTypeId;
+
+/** `WORKFLOW_LOST_ITS_GROUND`: why nothing can start it any more, or null. */
+function lostGround(design: unknown, trigger: Trigger): string | null {
+  const type = startsOn(trigger);
+  if (type === undefined) return null;
+  if (!live(design, 'entities').some(({ entityId }) => entityId === type))
+    return 'The record type that starts it is not there any more.';
+  const { toStateId, fromStateId, fieldId } = trigger;
+  if (toStateId !== undefined) {
+    const moves = live(design, 'stateMachines')
+      .filter((machine) => target(machine.entity) === type)
+      .flatMap((machine) => rows(machine, 'transitions'));
+    if (
+      !moves.some(
+        (move) =>
+          target(move.toState) === toStateId &&
+          (fromStateId === undefined || target(move.fromState) === fromStateId),
+      )
+    )
+      return `No action brings a ${labelOf(design, type)} to the stage that starts it.`;
+  }
+  if (fieldId !== undefined && !fieldOf(design, fieldId))
+    return 'The box that starts it is not there any more.';
+  return null;
+}
+/** Whether nobody and nothing can put a value there: no form shows it. */
+const noBox = (design: unknown, type: string, fieldId: string) => {
+  const reads = new Set(
+    live(design, 'queries')
+      .filter(({ sourceEntity }) => target(sourceEntity) === type)
+      .map(({ queryId }) => queryId),
+  );
+  return live(design, 'surfaces').some(
+    ({ form, dataSource }) =>
+      form !== undefined &&
+      reads.has(target(dataSource)) &&
+      ids((form as Json).omit).includes(fieldId),
+  );
+};
+
+/**
+ * What a workflow asks, as far as a design says it: what starts it, what it may
+ * do by itself, and what of an act it puts before a person. Nobody is there when
+ * it starts, and the check asks acts alone: so each workflow has one of its own,
+ * on a record that stands for it. A fault that is sure stands on the record that
+ * starts it. What its own code puts in, reads and waits for stands in no
+ * declaration, and is “not known”.
+ *
+ * `G` is `packages/postgres-provider/src/workflow-gateway.ts`, `R` is
+ * `packages/canonical-model/src/workflow-rests.ts`.
+ */
+function statedWorkflow(
+  design: unknown,
+  one: Json,
+): Pick<Statement, 'acts' | 'values' | 'open'> {
+  const workflowId = String(one.workflowId);
+  const thing = `workflow ${workflowId}`;
+  const trigger = triggerOf(one);
+  const type = startsOn(trigger);
+  const grants = one.grants as Json;
+  const does = ids(grants.operations);
+  /** Workflows that make a record which may start this one, by a value of it;
+   * the check follows only those that start with the record or its stage. */
+  const again = ['conditionOnRecord', 'scheduledOnField'].includes(trigger.kind)
+    ? rows(design, 'workflows').filter((other) =>
+        ids((other.grants as Json).operations).some(
+          (id) =>
+            target((operationOf(design, id)?.effect as Json)?.entity) === type,
+        ),
+      )
+    : [];
+  const proposes = ids(grants.proposes);
+  const needs: Need[] = [];
+  const ask = (
+    says: string,
+    want: Want,
+    cure: string,
+    refusal?: string,
+    more: Partial<Need> = {},
+  ) =>
+    needs.push({
+      ...{ block: 'workflow run', says, where: OWN, want, cure },
+      ...(refusal === undefined ? {} : { refusal }),
+      ...{ otherwise: 'refuse', ...more },
+    });
+
+  // What is told of an act that is gone stands with the runs already.
+  const gone = [...does, ...proposes].some((id) => !operationOf(design, id));
+  const rests =
+    lostGround(design, trigger) ??
+    (gone ? null : workflowRestsBecause(design, { grants }));
+  if (rests)
+    ask(
+      'it has to fit the design, or it rests and nothing starts it',
+      { kind: 'never', why: rests },
+      'Save the workflow again so that it fits, or take it off.',
+      WORKFLOW_RESTS,
+    );
+  // G, `linksTriggerType`: a new record is tied to the one that began it alone.
+  for (const id of does) {
+    const op = operationOf(design, id);
+    const effect = op?.effect as Json | undefined;
+    if (!op || effect?.kind !== 'createRecordEffect') continue;
+    const made = target(effect.entity);
+    const other = live(design, 'relations').find(
+      (link) =>
+        target(link.sourceEntity) === made &&
+        link.required === true &&
+        target(link.targetEntity) !== type,
+    );
+    if (other)
+      ask(
+        `${actName(design, op)} needs a ${labelOf(design, target(other.targetEntity))}`,
+        {
+          kind: 'never',
+          why: `A workflow ties a new record only to the one that started it${type === undefined ? ', and none starts this one' : `, a ${labelOf(design, type)}`}.`,
+        },
+        `Make that link optional, or let a ${labelOf(design, target(other.targetEntity))} start the workflow.`,
+        'operation-receipt-link-refused',
+      );
+  }
+  if (trigger.kind === 'scheduledOnField' && type !== undefined) {
+    const { fieldContract, offset, fieldId } = trigger;
+    if (noBox(design, type, String(fieldId)))
+      ask(
+        `${nameOf(design, fieldId)} has to be filled in, because it starts by it`,
+        {
+          kind: 'open',
+          why: 'A form leaves it out, and who else fills it in is not followed.',
+        },
+        `Show ${nameOf(design, fieldId)} on the form.`,
+      );
+    // `resolveUnbounded`, `needsZone`.
+    if (
+      fieldContract?.logicalType === 'date' ||
+      (offset?.unit === 'civilDays' && Number(offset.amount) > 0)
+    )
+      ask(
+        'a day is told by the business calendar of the company, and without one it never starts',
+        { kind: 'filled', value: CALENDAR.id },
+        'Have the business calendar of the company set up before anybody works there.',
+        'calendar.undeclared',
+      );
+  }
+  /** Sure to go wrong: told of the record that starts it. */
+  const sure = needs.some(({ want }) => want.kind === 'never');
+  const nobody = { kind: 'person', rights: [] } as const;
+  const acts: Act[] = [
+    {
+      ...{ actId: thing, block: 'workflow run', label: workflowId },
+      ...(sure && type !== undefined && !lostGround(design, trigger)
+        ? { entityId: type }
+        : { entityId: thing, makes: true as const }),
+      ...{ by: nobody, shows: [], fills: [], needs },
+    },
+  ];
+  /** What a yes goes without. */
+  const left: string[] = [];
+  const said = proposes.flatMap((id) => {
+    const op = operationOf(design, id);
+    if (!op || rests) return [];
+    const name = actName(design, op);
+    const more: Need[] = [
+      {
+        ...{ block: 'workflow run', where: OWN, otherwise: 'refuse' },
+        says: 'a yes is taken only where people do not sign in; elsewhere every answer is closed',
+        want: { kind: 'filled', value: ANSWERS_OPEN.id },
+        refusal: 'closed',
+        cure: `Let ${name} be done on the record itself, or let the workflow do without it.`,
+      },
+    ];
+    const move = live(design, 'stateMachines')
+      .flatMap((machine) => rows(machine, 'transitions'))
+      .find(
+        ({ transitionId }) =>
+          transitionId === target((op.effect as Json).transition),
+      );
+    // `workflow-answers.ts`, `yes`: it takes no value, and shows no box.
+    for (const { targetId } of rows(move, 'argumentFields'))
+      if (isMust(design, targetId))
+        more.push({
+          ...{ block: 'workflow run', where: OWN, otherwise: 'refuse' },
+          says: `${nameOf(design, targetId)} has to be filled in for ${name}, and “Say yes” asks for nothing`,
+          want: {
+            kind: 'open',
+            why: 'The workflow has to put it in, and that stands in its own code. Where it does not, every yes is refused.',
+          },
+          refusal: MUST,
+          cure: `Let the workflow put in ${nameOf(design, targetId)}, or let ${name} not ask for it.`,
+        });
+      else
+        left.push(
+          `whether it puts in ${nameOf(design, targetId)}, which ${name} asks a person for: “Say yes” does not, and goes without it and without a word`,
+        );
+    return [
+      {
+        ...{ actId: `${thing} ${id}`, block: 'workflow run' },
+        label: `Yes to ${name.replaceAll(/[“”]/gu, '')}, which ${workflowId} asks for`,
+        ...{ entityId: `${thing} ${id}`, makes: true as const },
+        // Whoever says yes does the act, and may read all that it rests on.
+        by: {
+          kind: 'person' as const,
+          rights: [
+            { permissionId: target(op.permission), to: 'press' as const },
+            ...[...new Set([target(op.readBack), ...ids(grants.queries)])]
+              .map((query) => permissionOf(design, query))
+              .filter((right, at, all) => right && all.indexOf(right) === at)
+              .map((permissionId) => ({ permissionId, to: 'read' as const })),
+          ],
+        },
+        ...{ shows: [], fills: [], needs: more },
+      },
+    ];
+  });
+  const types = [
+    type,
+    ...[...does, ...proposes].map((id) => {
+      const op = operationOf(design, id);
+      return op && (target((op.effect as Json).entity) || undefined);
+    }),
+  ].filter((id): id is string => id !== undefined);
+  return {
+    acts: [...acts, ...said],
+    // How a record that stands for one of them is called.
+    values: [
+      {
+        id: thing,
+        label: `start of the workflow “${workflowId}”`,
+        is: 'inAct',
+      },
+      ...said.map(({ entityId, label }) => ({
+        ...{ id: entityId, label: `“${label}”`, is: 'inAct' as const },
+      })),
+    ],
+    open: [
+      {
+        block: 'workflow run',
+        subject: workflowId,
+        ...(types.length ? { entityIds: [...new Set(types)] } : {}),
+        why: `What the workflow “${workflowId}” does stands in its own code and in no declaration: ${[
+          ...(does.length
+            ? [
+                'what it puts into a new record, which has to have every must of it and pass its checks',
+                'whether it asks for a yes first, which only somebody who approves releases can give',
+              ]
+            : []),
+          ...(ids(grants.queries).length || grants.reads
+            ? [
+                'what it reads, which the workflow and whoever approved it have to be allowed',
+              ]
+            : []),
+          ...(proposes.length ? ['on which record it proposes something'] : []),
+          ...left,
+          ...(again.length
+            ? [
+                `whether what ${again.map((other) => `“${String(other.workflowId)}”`).join(' and ')} makes starts it again`,
+              ]
+            : []),
+          'for what it waits: for a day it needs the business calendar of the company, and stops without one',
+        ].join('; ')}.`,
+      },
+    ],
+  };
+}
+const WORKFLOW_RESTS = 'workflow rests';
+registerConfigBlock({
+  block: 'workflow run',
+  nature: {
+    ...{ money: true, stock: true, givesRight: true },
+    changed: { by: ['saveWorkflow'] },
+    takenOff: { by: ['saveWorkflow'] },
+  },
+  reads: {
+    workflows: `workflowId grants(operations proposes queries reads)
+      trigger:recordCreated(recordTypeId)
+      trigger:recordTransitioned(recordTypeId toStateId fromStateId)
+      trigger:conditionOnRecord(recordTypeId)
+      trigger:scheduledOnField(recordTypeId fieldId fieldContract(logicalType)
+        offset(unit amount))`,
+    relations: 'sourceEntity@ref targetEntity@ref required lifecycle',
+    operations: 'operationId label lifecycle permission@ref readBack@ref',
+    queries: 'queryId permission@ref sourceEntity@ref lifecycle',
+    surfaces: 'dataSource@ref lifecycle form(omit)',
+  },
+  quiet: {
+    'it only starts it less often: it is looked at as if it always did': {
+      workflows: `trigger:conditionOnRecord(condition@condition triggerVersion=v1
+          rearm=once|eachTimeTurnsTrue)
+        trigger:scheduledOnField(fieldContract(zoneSource) triggerVersion=v1
+          offset(direction=before|at|after))`,
+    },
+  },
+  open: {
+    'workflows.grants.papers': 'engine: what a paper is read into',
+    'workflows.trigger:mail':
+      'an email starts it, once somebody chose its mailbox on the list of clocks',
+    'workflows.trigger:file':
+      'a file starts it, once somebody let it begin on the list of clocks',
+    'workflows.trigger:clock':
+      'a clock starts it, once somebody set one on the list of clocks',
+    'workflows.trigger:engineFactChanged':
+      'what an engine tells starts it, and whether what it does starts it again',
+  },
+  states: (design): Statement => {
+    const all = rows(design, 'workflows').map((one) =>
+      statedWorkflow(design, one),
+    );
+    return {
+      acts: all.flatMap(({ acts = [] }) => acts),
+      values: [
+        CALENDAR,
+        ANSWERS_OPEN,
+        ...all.flatMap(({ values = [] }) => values),
+      ],
+      open: all.flatMap(({ open = [] }) => open),
+    };
+  },
 });

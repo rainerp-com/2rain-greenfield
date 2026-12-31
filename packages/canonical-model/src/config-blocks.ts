@@ -2337,15 +2337,6 @@ registerConfigBlock({
     },
   },
   open: {
-    ...Object.fromEntries(
-      [
-        ...['clock', 'conditionOnRecord', 'engineFactChanged'],
-        'scheduledOnField',
-      ].map((kind) => [
-        `workflows.trigger:${kind}`,
-        'what starts it, and whether what it does starts it again',
-      ]),
-    ),
     'workflows.trigger=*': 'engine: what starts it',
   },
   states: (design): Statement => ({
@@ -2374,16 +2365,6 @@ registerConfigBlock({
         decides: true,
       };
     }),
-    open: rows(design, 'workflows')
-      .filter((one) => (one.grants as Json).proposes !== undefined)
-      .map((one) => ({
-        block: 'workflow',
-        subject: String(one.workflowId),
-        entityIds: [String((one.trigger as Json).recordTypeId ?? '')].filter(
-          Boolean,
-        ),
-        why: `The workflow “${String(one.workflowId)}” may wait for an answer; for how long stands in its own code and in no declaration.`,
-      })),
   }),
 });
 
