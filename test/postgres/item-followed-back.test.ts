@@ -23,7 +23,13 @@ import {
   PIECES,
   said,
 } from '../helpers/followed-world.js';
-import { prepareLineStockWorld, TAKE } from '../helpers/line-stock-world.js';
+import {
+  MANAGER,
+  NS,
+  prepareLineStockWorld,
+  SLIP,
+  TAKE,
+} from '../helpers/line-stock-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
