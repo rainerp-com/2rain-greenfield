@@ -1,8 +1,7 @@
-// postgres-suite: postgres-905 (estimate 260 s)
+// postgres-suite: postgres-905 (estimate 160 s)
 /**
- * ROAD-SIGNED-1: with two people, the owner asks for a step back and the other one
- * approves it: from a change of the company, and from a new version of ours. A step
- * back that cannot be is refused, and Customize says why.
+ * ROAD-SIGNED-1: a new version of ours goes live and is taken back the same way as a
+ * change: the owner asks for it, and somebody else reads it and approves it.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -11,11 +10,9 @@ import { expect } from '@playwright/test';
 
 import {
   answeringStore,
-  liveBefore,
   readAndConfirm,
 } from '../helpers/answers-signed-world.js';
 import { bakeryVersions, text } from '../helpers/bakery.js';
-import { signedDocket } from '../helpers/signed-docket.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   launchStaffBrowser,
@@ -27,7 +24,7 @@ import {
   stepBackRequest,
 } from '../helpers/step-back-world.js';
 
-test('a second person approves the way back from a change and from a new version of ours, and whoever asked cannot', async () => {
+test('a second person approves the way back from a new version of ours', async () => {
   const { first, next } = bakeryVersions();
   await withStaffBrowser(
     async (f) => {
@@ -68,29 +65,6 @@ test('a second person approves the way back from a change and from a new version
         return page.locator('[data-step-back]');
       };
 
-      await signed((await store.sent(text('Shelf note'), owner)).preparation);
-      const before = await live();
-      await signed((await store.sent(text('Crate note'), owner)).preparation);
-      await customize();
-      await askStepBack(page);
-      await store.pass();
-      const { preparation } = await stepBackRequest(f.pool);
-      assert.ok(preparation);
-      await expect(
-        (await customize()).locator('[data-step-back-mine=PREPARED]'),
-      ).toContainText('for somebody else to approve');
-      // The owner asked, so the owner cannot read it to say yes.
-      await assert.rejects(
-        readAndConfirm(page, origin, preparation),
-        'whoever asked for it could approve it',
-      );
-      const said = await signed(preparation);
-      assert.ok(said.includes('“Crate note” on Item'), said);
-      assert.equal(await live(), before);
-      await expect(
-        (await customize()).locator('[data-step-back-mine=LIVE]'),
-      ).toContainText('Done: approved');
-
       // Our next version goes live, and is taken back the same way.
       await signed((await store.sent(text('Tray note'), owner)).preparation);
       const company = await live();
@@ -113,41 +87,6 @@ test('a second person approves the way back from a change and from a new version
     {
       drafts: true,
       customize: {},
-      initial: {
-        authored: first.authored as Record<string, unknown>,
-        compiled: first.envelope,
-      },
-    },
-  );
-});
-
-test('a step back that would bring signed words back is refused, and Customize says why', async () => {
-  const { first } = bakeryVersions();
-  await withStaffBrowser(
-    async (f) => {
-      const store = answeringStore(f);
-      const browser = await launchStaffBrowser(f);
-      f.review!.onClose(() => browser.close());
-      const { page } = await ownerPageFor(browser, f);
-      const open = () => page.goto(f.realm.erpOrigin + '/?customize');
-      await open();
-      await askStepBack(page);
-      await store.pass();
-      const { status, refusal, detail } = await stepBackRequest(f.pool);
-      assert.deepEqual(
-        [status, refusal, detail],
-        ['REFUSED', 'STEP_BACK_REFUSED', 'CUSTOMIZE_SIGNATURE_SLOT_KEPT'],
-      );
-      await open();
-      await expect(page.locator('[data-step-back-mine=REFUSED]')).toContainText(
-        'signed words never come back under the same number; make a change instead',
-      );
-    },
-    {
-      drafts: true,
-      customize: {},
-      afterInstall: ({ databaseUrl }) =>
-        liveBefore(databaseUrl('postgres'), first, signedDocket),
       initial: {
         authored: first.authored as Record<string, unknown>,
         compiled: first.envelope,

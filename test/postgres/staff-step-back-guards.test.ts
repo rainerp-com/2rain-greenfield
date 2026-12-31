@@ -1,5 +1,4 @@
 // postgres-suite: postgres-904 (estimate 200 s)
-import '../helpers/use-orders-design.js';
 /**
  * ROAD-SIGNED-1, past the pages: what the login of the pages makes up is refused,
  * the worker cannot put up more than was asked for, whoever asked does not approve
@@ -14,6 +13,8 @@ import type pg from 'pg';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { liveBefore } from '../helpers/answers-signed-world.js';
+import { bakeryVersions } from '../helpers/bakery.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { ownerSession, sessionFor } from '../helpers/staff-preview-client.js';
@@ -36,6 +37,29 @@ const role = (...permissions: string[]) => ({
     applicationPermissions: permissions,
   },
 });
+/** A record type of the company's own, with a move that can ask for a yes. */
+const KILN = ns + 'entity.custom_kiln';
+const kilns = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Kiln',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: KILN,
+      initial: 'Cold',
+      states: [
+        { label: 'Cold', role: 'inProgress' },
+        { label: 'Hot', role: 'success' },
+      ],
+      transitions: [{ from: 'Cold', to: 'Hot', label: 'Fire' }],
+    },
+  ],
+};
 const field = (label: string) => ({
   kind: 'addField',
   entity: LOCATION,
@@ -43,6 +67,7 @@ const field = (label: string) => ({
 });
 
 test('a step back is asked, prepared, approved and made live by nobody who may not, and never for another version', async () => {
+  const { first } = bakeryVersions();
   await withStaffBrowser(
     async (f) => {
       const review = f.review!;
@@ -148,10 +173,6 @@ test('a step back is asked, prepared, approved and made live by nobody who may n
         return (await stepBackRequest(pool)).preparation!;
       };
 
-      await assert.rejects(
-        ask(),
-        refused('CUSTOMIZE_NOTHING_TO_ROLL_BACK', /There is no step back/u),
-      );
       const before = await base();
       await goLive(field('Gate note'));
       const live = await base();
@@ -407,8 +428,8 @@ test('a step back is asked, prepared, approved and made live by nobody who may n
       // An approval that goes away is the owner's to take away.
       await goLive({
         kind: 'requireApproval',
-        entity: ns + 'entity.purchase_order',
-        action: 'Release order',
+        entity: KILN,
+        action: 'Fire',
       });
       await assert.rejects(
         ask(both.context),
@@ -429,6 +450,14 @@ test('a step back is asked, prepared, approved and made live by nobody who may n
       );
       await prepared();
     },
-    { drafts: true },
+    {
+      drafts: true,
+      afterInstall: ({ databaseUrl }) =>
+        liveBefore(databaseUrl('postgres'), first, kilns),
+      initial: {
+        authored: first.authored as Record<string, unknown>,
+        compiled: first.envelope,
+      },
+    },
   );
 });

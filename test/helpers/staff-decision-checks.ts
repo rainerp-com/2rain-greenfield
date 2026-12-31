@@ -539,7 +539,8 @@ export async function checkReleaseDecisions(
             );
           }
         },
-        /decision target unavailable/,
+        // ROAD-SIGNED-1: said to whoever pressed, and not tried again.
+        'another version went live',
       ],
       [
         'proof expires while its session remains live',
@@ -581,7 +582,14 @@ export async function checkReleaseDecisions(
             "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
             [f.tenantId, f.environmentId],
           );
-          await assert.rejects(consume(client, f, 'release', pending), message);
+          const consumed = consume(client, f, 'release', pending);
+          if (typeof message === 'string') {
+            const { receipt } = (await consumed).rows[0].facts;
+            assert.deepEqual(
+              [receipt.refusal, receipt.reason, receipt.attempts],
+              ['not-applied', message, []],
+            );
+          } else await assert.rejects(consumed, message);
         } finally {
           await client.query('ROLLBACK');
           client.release();
@@ -687,7 +695,7 @@ export async function checkReleaseDecisions(
         decision_kind: 'customize',
         company_id: null,
       }),
-      /reviewed decision changed/,
+      /decision not applied/,
     );
     const custom = await exerciseProof(admin, a, f, 'customize', prep);
     assert.equal(custom.attempts.length, 1);

@@ -120,6 +120,23 @@
           "expected": "the go-live did not ask again"
         }
       ]
+    },
+    {
+      "name": "changed-terms-told-to-nobody",
+      "claim": "A yes to terms that changed meanwhile ends with its reason: the person reads that nothing was approved, instead of waiting for a yes that is tried again and again.",
+      "file": "db/migrations/0499_road_signed.sql",
+      "original": "IN ('reviewer','approver','workflow','customize','release')$b$)",
+      "replacement": "IN ('reviewer','approver','workflow')$b$)",
+      "test": {
+        "files": ["test/postgres/staff-step-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-step-back.test.ts",
+          "name": "a sole owner takes the latest change back with their passkey, and what was typed is there again when it is added once more",
+          "expected": "a yes to terms that changed was not ended with its reason"
+        }
+      ]
     }
   ]
 }

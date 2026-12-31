@@ -6,6 +6,7 @@
  * typed under it is there again when the same is added once more.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { expect } from '@playwright/test';
@@ -22,6 +23,7 @@ import {
   launchStaffBrowser,
   ownerPageFor,
 } from '../helpers/staff-browser-sign-in.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { createMaterial } from '../helpers/staff-preview-client.js';
 import { askStepBack, stepBackRequest } from '../helpers/step-back-world.js';
 
@@ -86,6 +88,32 @@ test('a sole owner takes the latest change back with their passkey, and what was
       await expect(
         panel.locator('[data-step-back-mine=PREPARED]'),
       ).toContainText('you can approve it yourself');
+
+      // The terms change between the yes and the worker: it ends there, the owner
+      // reads why, and nothing is approved. A new yes is a new one.
+      await page.clock.install();
+      const overtaken = await readAndConfirm(page, origin, asked.preparation!);
+      const gone = await anotherApprover(f.pool, f.realm);
+      await f.pool.query(
+        'SELECT platform.set_release_approver_eligibility($1,$2,false,$3,$4)',
+        [f.realm.tenantId, gone, randomUUID(), randomUUID()],
+      );
+      assert.deepEqual((await store.pass()).live, []);
+      assert.deepEqual(
+        await store.receipt(overtaken.proof),
+        {
+          refusal: 'not-applied',
+          why: 'reviewed decision changed',
+          approvals: 0,
+        },
+        'a yes to terms that changed was not ended with its reason',
+      );
+      await page.clock.fastForward(36_000);
+      await expect(
+        page.getByText(
+          /^Not applied, because the terms changed after you reviewed them/u,
+        ),
+      ).toBeVisible();
 
       const { read, proof } = await readAndConfirm(
         page,

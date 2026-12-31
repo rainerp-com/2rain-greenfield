@@ -392,7 +392,18 @@ DO $$ DECLARE x record; said text; BEGIN
     ORDER BY$b$),
     (18,'platform','staff_withdraw_review_request',$a$    WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
       AND$a$,$b$    WHERE (r.tenant_id,r.environment_id,r.principal_id)=(t,e,s.principal_id) AND requested IN (r.patch_id,r.request_id)
-      AND$b$)
+      AND$b$),
+    -- A yes to a design or a version of ours whose terms are others by now, or whose
+    -- live version is another one, was tried again until it ran out, and nobody was
+    -- told. Neither passes by itself: it ends here, with its reason.
+    (19,'platform','staff_apply_decision',$a$  IF not_applied IS NULL AND kind IN ('reviewer','approver','workflow')$a$,
+      $b$  IF not_applied IS NULL AND kind IN ('reviewer','approver','workflow','customize','release')$b$),
+    (20,'platform','staff_apply_decision',$a$      IF kind IN ('reviewer','approver','workflow') THEN not_applied := SQLERRM;$a$,
+      $b$      IF kind IN ('customize','release') AND SQLERRM='decision target unavailable' AND EXISTS (
+          SELECT FROM jsonb_array_elements(proof.terms->'targets') signed WHERE NOT EXISTS (SELECT FROM platform.active_release_pointers a
+            WHERE (a.tenant_id,a.environment_id,a.pointer_id::text,a.fence::text)=(t,e,signed->>'pointer',signed->>'fence')))
+        THEN not_applied := 'another version went live';
+      ELSIF kind IN ('reviewer','approver','workflow') THEN not_applied := SQLERRM;$b$)
   ) v(n,place,name,was,becomes) ORDER BY n LOOP
     SELECT pg_catalog.pg_get_functiondef(f.oid) INTO STRICT said FROM pg_catalog.pg_proc f
       WHERE f.pronamespace=x.place::regnamespace AND f.proname=x.name;

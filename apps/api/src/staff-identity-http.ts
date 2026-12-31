@@ -69,6 +69,8 @@ const post=async(path,body)=>{
 // OWNER-SEAT-3: a decision the verifier refused says why, in plain words.
 const reasons={'decision target unavailable':'the person can no longer be named or removed this way: their account or approval role changed after you reviewed it',
   'reviewed decision changed':'the terms changed after you reviewed them',
+  // ROAD-SIGNED-1: the review was about the version that was live then.
+  'another version went live':'something else went live after you reviewed it, so it is about a version that is not live any more',
   'decision authority refused':'you no longer have the authority to make this decision',
   'decision requires a separate approver':'nobody may decide about themself',
   // SOLE-OWNER-APPROVAL-1: a second approver appeared after the press.
