@@ -716,18 +716,18 @@
       "kills": [
         {
           "file": "test/postgres/ready-set-lists-back.test.ts",
-          "name": "a closed month: nothing goes, and no yes",
-          "expected": "x"
-        },
-        {
-          "file": "test/postgres/ready-set-lists-back.test.ts",
           "name": "an own invoice between the yes and the first step",
-          "expected": "x"
+          "expected": "Being taken back\\. Step 3 of 5: First day"
         },
         {
           "file": "test/postgres/ready-set-lists-back.test.ts",
           "name": "an own invoice is told before the yes",
-          "expected": "x"
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a payment on one of two opening bills",
+          "expected": "must contain only immutable JSON values"
         }
       ]
     },
@@ -744,7 +744,17 @@
         {
           "file": "test/postgres/ready-set-lists-back.test.ts",
           "name": "an own invoice between the yes and the first step",
-          "expected": "x"
+          "expected": "Being taken back\\. Step 3 of 5: First day"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice is told before the yes",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a payment on one of two opening bills",
+          "expected": "must contain only immutable JSON values"
         }
       ]
     },
@@ -761,7 +771,7 @@
         {
           "file": "test/postgres/ready-set-lists-back.test.ts",
           "name": "a payment on one of two opening bills",
-          "expected": "INV-71"
+          "expected": "There is no yes to this yet:“First day”"
         }
       ]
     },
@@ -778,7 +788,7 @@
         {
           "file": "test/postgres/ready-set-lists-back.test.ts",
           "name": "what is missing of a list is put back",
-          "expected": "what is missing"
+          "expected": "This is all it does"
         }
       ]
     },
@@ -795,7 +805,22 @@
         {
           "file": "test/postgres/ready-set-lists-told.test.ts",
           "name": "the first day moved since the yes",
-          "expected": "another day than was agreed"
+          "expected": "The list ends with April 2026\\. It has to go through May 2026"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "no new yes while a list is under way",
+          "expected": "The list ends with April 2026\\. It has to go through May 2026"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "what stayed out is told for as long",
+          "expected": "The list ends with April 2026\\. It has to go through May 2026"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "its way back is found by its own key",
+          "expected": "2026-06-01"
         }
       ]
     },
