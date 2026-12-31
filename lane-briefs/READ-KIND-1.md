@@ -1,0 +1,12 @@
+# READ-KIND-1: do the statements of the ordinary blocks tell the truth
+
+You read `packet/KIND-1` at **3a890a2e19** (CODE FINAL KIND-1), by its difference to f1171c9661. You wrote none of it and change none of it. Record: `docs/execution/packets/KIND-1.md`; orders: `lane-briefs/KIND-1.md` and `KIND-SAY-COMMON.md` on `origin/claude/fit-brief`. Binding: `AGENTS.md`; `RULE-ZERO.md` and, from `FIELD-MEANING-1.md`, INSTALLS, POSTGRES IN THE SANDBOX, TEST DATABASE SIZE, in `lane-briefs` on `origin/claude/lane-briefs`.
+**What it is:** a check says before anybody works with a set-up what in it will not fit. Blocks state what they need; what nobody stated is "not known". A statement that leaves something out makes the check say "nothing found" about something that is refused. The machine that makes set-ups by chance hardly makes these blocks, so you are the proof. The walk itself (`config-walk.ts`) is read by somebody else.
+
+1. **Draw twenty statements by chance** (say how) out of the needs, the `quiet` entries and the "nobody is asked" of the new files. Open each in the program: is there a refusal that is not stated, another moment, another person? A `quiet` or "nobody" that is wrong is the worst: it is silent.
+2. **What went out of `open`** in `config-blocks.ts` and `config-blocks-shown.ts`: is every part of it stated now?
+3. **Ten new designs** that use these blocks as a small business would, two or three of them together: looked-up values, filled lines, counts, pages for people outside, buttons, a code said once, a link that stays. Five with something wrong, five right. Write what you expect and push it BEFORE the check runs. Then run it, and press on PostgreSQL what reads "nothing found".
+4. The 30 lines in `config-check.ts` (`verdictsOf`): can an answer change by them?
+
+**The bar, set beforehand:** REVISE for a refusal that is silent in two or more places of parts 1 to 3, or a class of them, or an answer that `verdictsOf` changes. One alone is a SHOULD with its design. ACCEPT otherwise.
+**Hand in** on a new branch `claude/review-KIND-1`, from the commit you read: `reviews/KIND-1.md`, at most 50 lines, line 1 `Verdict: ACCEPT` or `Verdict: REVISE`, line 2 the full commit, up to six lines for the owner in plain words with one example, then the parts, each claim RAN, READ or NOT CHECKED; your designs beside it. Invented names only, the repository is public. No other branch, no pull request, no run on GitHub, no advisor tool, no other agents. The last commit is `DONE READ-KIND-1: ACCEPT` or `DONE READ-KIND-1: REVISE`.
