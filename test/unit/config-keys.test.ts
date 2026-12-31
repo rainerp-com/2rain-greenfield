@@ -400,6 +400,21 @@ function everyKey(): Row {
     effect: { kind: 'registeredCapabilityEffect', capability: {} },
   });
   put('operations', {
+    ...{ operationId: operation('trip_send'), label: 'Send back' },
+    effect: { kind: 'registeredCapabilityEffect', capability: {} },
+    documentPosting: {
+      ...{
+        effect: 'sendBack',
+        options: {},
+        header: { entity: entity('trip') },
+      },
+      ...{ receiveOperation: operation('trip_unload') },
+      ...{ state: { from: at[0], to: at[0] } },
+      roles: { effectiveAt: first, originalReceipt: boat },
+      lines: { relation: boat, originalLine: boat, quantity: tripName },
+    },
+  });
+  put('operations', {
     ...{ operationId: operation('trip_unload'), label: 'Unload' },
     effect: { kind: 'registeredCapabilityEffect', capability: {} },
     documentPosting: {

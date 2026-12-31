@@ -1,6 +1,7 @@
 /**
  * SAY-1: what the stock engine states of goods that come in on a record with
- * lines (`operations.documentPosting`, `effect: 'receive'`), as it works today.
+ * lines and go back out of it (`operations.documentPosting`, `effect:
+ * 'receive'` and `'sendBack'`), as it works today.
  * Every need stands in its code; the place is beside it. `D` is
  * `packages/postgres-provider/src/document-stock.ts` (`readDocumentStock`), `K`
  * `inventory-posting-service.ts` beside it.
@@ -78,7 +79,22 @@ const PARTS = [
 ];
 const keysOf = (one: unknown) => Reflect.ownKeys(one as object).map(String);
 /** Why this act is not stated; null: it is, and nothing is left out. */
-function gapOf(posting: Json): string | null {
+const BACK_PARTS = [...PARTS, 'receiveOperation'];
+const BACK_LINES = ['entity', 'relation', 'originalLine', 'quantity'];
+/** What received these goods. */
+const beforeOf = (design: unknown, posting: Json): Json | undefined =>
+  live(design, 'operations').find(
+    ({ operationId }) => operationId === posting.receiveOperation,
+  )?.documentPosting as Json | undefined;
+function gapOf(design: unknown, posting: Json): string | null {
+  if (posting.effect === 'sendBack') {
+    const before = beforeOf(design, posting);
+    return (
+      keysOf(posting).find((key) => !BACK_PARTS.includes(key)) ??
+      keysOf(posting.lines).find((key) => !BACK_LINES.includes(key)) ??
+      (before ? gapOf(design, before) : 'original')
+    );
+  }
   if (posting.effect !== 'receive') return String(posting.effect);
   return (
     keysOf(posting).find((key) => !PARTS.includes(key)) ??
@@ -88,18 +104,154 @@ function gapOf(posting: Json): string | null {
   );
 }
 
+type Ask = (
+  refusal: string,
+  says: string,
+  want: Want,
+  cure: string,
+  where?: Where,
+) => void;
+/** The moment that goods moved, whichever way. */
+function onDay(design: unknown, when: string, ask: Ask): void {
+  // K:7014, `enforceForwardDate`, `enforceBackdate`, `enforcePeriodLock`. The
+  // first is refused under no code of its own.
+  ask(
+    'Company calendar unavailable',
+    'the day it came in is told by the business calendar of the company',
+    { kind: 'filled', value: CALENDAR.id },
+    'Have the business calendar of the company set up before anybody works there.',
+  );
+  for (const [refusal, says, cure] of [
+    [
+      'INVENTORY_FORWARD_DATE_REFUSED',
+      'may not be on a day to come',
+      'Type today, or a day before.',
+    ],
+    [
+      'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      'may not be further back than the company allows',
+      'Type a later day.',
+    ],
+    [
+      'INVENTORY_PERIOD_CLOSED',
+      'may not be in a month that is closed for stock',
+      'Type a day after it.',
+    ],
+  ] as const)
+    ask(
+      refusal,
+      `${nameOf(design, when)} ${says}`,
+      { kind: 'limit', values: [when] },
+      cure,
+    );
+}
+/** Goods that go back out of an arrival (`chooseReturnLines`). Without a line of
+ * its own it is all that is left. */
+function goodsBack(design: unknown, op: Json, posting: Json): StatedGoods {
+  const { effectiveAt, originalReceipt } = posting.roles as Readonly<
+    Record<string, string>
+  >;
+  const state = posting.state as Json;
+  const lines = posting.lines as Readonly<Record<string, string>>;
+  const before = beforeOf(design, posting)!;
+  const original = nameOf(design, originalReceipt!);
+  const here = {
+    ...{ at: 'here', relationId: lines.relation! },
+    none: 'meets',
+  } as const;
+  const needs: Need[] = [];
+  const ask: Ask = (refusal, says, want, cure, where = OWN) =>
+    needs.push({
+      ...{ block: 'goods that come in', says, where, want, cure, refusal },
+      otherwise: 'refuse',
+    });
+  for (const value of [effectiveAt!, originalReceipt!])
+    ask(
+      'INVENTORY_DOCUMENT_UNAVAILABLE',
+      `${nameOf(design, value)} has to be filled in`,
+      { kind: 'filled', value },
+      `Make ${nameOf(design, value)} a must.`,
+    );
+  ask(
+    'INVENTORY_DOCUMENT_UNAVAILABLE',
+    `the goods of ${original} have to have moved`,
+    { kind: 'stage', stateIds: [String((before.state as Json).to)] },
+    'Let them be received first.',
+    { at: 'linked', relationId: originalReceipt! },
+  );
+  const RETURN = 'INVENTORY_DOCUMENT_RETURN_QUANTITY';
+  for (const value of [lines.originalLine!, lines.quantity!])
+    ask(
+      RETURN,
+      `${nameOf(design, value)} has to be filled in on every line`,
+      { kind: 'filled', value },
+      `Make ${nameOf(design, value)} a must on the lines.`,
+      here,
+    );
+  for (const [refusal, says, cure] of [
+    [
+      RETURN,
+      `every line has to name a line of that ${original}, and each only once`,
+      'Choose a line of the one it names.',
+    ],
+    [
+      RETURN,
+      `${nameOf(design, lines.quantity!)} of a line has to be above nothing, and no more than is left of it`,
+      'Type a quantity that is left.',
+    ],
+    [
+      RETURN,
+      `something of that ${original} has to be left`,
+      'Choose one of which something is left.',
+    ],
+    // Opened, and not pressed.
+    [
+      'INVENTORY_STOCK_NEGATIVE',
+      'what goes back has to lie where it came in',
+      'Bring it back there first.',
+    ],
+  ] as const)
+    ask(refusal, says, { kind: 'limit', values: [] }, cure);
+  ask(
+    'INVENTORY_DOCUMENT_COST_ORDER',
+    'the ware may not have moved at a later moment, because its cost stands since',
+    { kind: 'limit', values: [effectiveAt!] },
+    'Type a moment after that.',
+  );
+  onDay(design, effectiveAt!, ask);
+  const roles = before.roles as Readonly<Record<string, string>>;
+  return {
+    block: 'goods that come in',
+    act: {
+      entityId: String((posting.header as Json).entity),
+      label: String(op.label ?? 'Move goods'),
+      ...{ from: [String(state.from)], to: String(state.to) },
+      ...{ needs, inside: INSIDE },
+    },
+    sees: [
+      ...[lines.relation, (before.lines as Json).relation].map((id) =>
+        target(linkOf(design, id)?.sourceEntity),
+      ),
+      String((before.header as Json).entity),
+      ...[roles.item, roles.location, roles.costObject].map((id) =>
+        target(linkOf(design, id)?.targetEntity),
+      ),
+    ],
+  };
+}
+
+interface StatedGoods {
+  readonly block: string;
+  readonly act: Pick<Act, 'entityId' | 'label'> & Partial<Act>;
+  readonly sees: readonly string[];
+}
 export function statedGoodsAct(
   design: unknown,
   op: Json,
-):
-  | {
-      readonly block: string;
-      readonly act: Pick<Act, 'entityId' | 'label'> & Partial<Act>;
-      readonly sees: readonly string[];
-    }
-  | undefined {
+): StatedGoods | undefined {
   const posting = op.documentPosting as Json | undefined;
-  if (!posting || gapOf(posting) !== null) return undefined;
+  if (!posting || gapOf(design, posting) !== null) return undefined;
+  if (posting.effect === 'sendBack') return goodsBack(design, op, posting);
   const roles = posting.roles as Readonly<Record<string, string>>;
   const state = posting.state as Json;
   const entityId = String((posting.header as Json).entity);
@@ -208,32 +360,7 @@ export function statedGoodsAct(
       'Type a moment after that.',
       when,
     );
-  // K:7014, `enforceForwardDate`, `enforceBackdate`, `enforcePeriodLock`. The
-  // first is refused under no code of its own.
-  ask(
-    'Company calendar unavailable',
-    'the day it came in is told by the business calendar of the company',
-    { kind: 'filled', value: CALENDAR.id },
-    'Have the business calendar of the company set up before anybody works there.',
-  );
-  for (const [refusal, says, cure] of [
-    [
-      'INVENTORY_FORWARD_DATE_REFUSED',
-      'may not be on a day to come',
-      'Type today, or a day before.',
-    ],
-    [
-      'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
-      'may not be further back than the company allows',
-      'Type a later day.',
-    ],
-    [
-      'INVENTORY_PERIOD_CLOSED',
-      'may not be in a month that is closed for stock',
-      'Type a day after it.',
-    ],
-  ] as const)
-    keeps(refusal, `${nameOf(design, when)} ${says}`, cure, when);
+  onDay(design, when, ask);
   return {
     block: 'goods that come in',
     act: {
@@ -260,8 +387,9 @@ registerConfigBlock({
     takenOff: { none: 'No change takes it off a live design.' },
   },
   reads: {
-    operations: `documentPosting(header(entity) lines(relation) state(from to)
-      effect=receive options roles(effectiveAt quantity unit item location
+    operations: `documentPosting(header(entity) lines(relation originalLine quantity) state(from to)
+      effect=receive|sendBack receiveOperation
+      options roles(originalReceipt effectiveAt quantity unit item location
         costObject trackingNumber unitCost currency))`,
     relations:
       'relationId sourceEntity@ref targetEntity@ref lifecycle=active|retired',
@@ -270,20 +398,32 @@ registerConfigBlock({
   },
   quiet: {
     'how it is kept': {
-      operations: 'documentPosting(bindingVersion engine costing state(field))',
+      operations: `documentPosting(bindingVersion engine costing state(field)
+        lines(entity))`,
     },
   },
   open: Object.fromEntries([
-    [
-      'operations.documentPosting.roles.kind',
-      'engine: an entry of the books that is typed by hand',
-    ],
     ...[
-      ...['effect=issue', 'effect=return', 'effect=sendBack'],
-      ...['effect=takeBack', 'issueOperation', 'receiveOperation'],
-      ...['sendBackOperation', 'lines.entity', 'lines.originalLine'],
-      ...['lines.quantity', 'lines.place', 'roles.originalIssue'],
-      ...['roles.originalReceipt'],
+      ...['kind', 'date', 'memo', 'reverseOn', 'number', 'account', 'side'],
+      'amount',
+    ]
+      .map((key) => `roles.${key}`)
+      .concat(
+        ['manual', 'opening', 'debit', 'credit'].map((key) => `options.${key}`),
+      )
+      .map((key) => [
+        `operations.documentPosting.${key}`,
+        'engine: an entry of the books that is typed by hand',
+      ]),
+    // In a company whose stock is outside its books it never goes: it takes in
+    // what waits for the supplier's credit, and nothing waits there.
+    ...['effect=takeBack', 'sendBackOperation'].map((key) => [
+      `operations.documentPosting.${key}`,
+      'engine: goods that come in again wait for a credit, only where the stock is in the books',
+    ]),
+    ...[
+      ...['effect=issue', 'effect=return', 'issueOperation'],
+      ...['lines.place', 'roles.originalIssue'],
     ].map((key) => [
       `operations.documentPosting.${key}`,
       'engine: goods that go out, or come back',

@@ -958,8 +958,111 @@ const goodsBilled = async ({ papers, books, goes, press }: Desk) => {
   });
   await press('all there', 'oil_bills', 'void', all, null);
 };
+/** Goods that go back to whoever sold them, and come in again. The count beside
+ * it looks first at the whole order, so two arrivals stand on one. */
+const sentBack = async ({ papers, books, goes, press }: Desk) => {
+  const at = (back: number, time = '10:00') =>
+    `${new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)}T${time}`;
+  const ware = await papers.common('item', {
+    ...{ sku: 'P1', name: 'A ware', base_unit: 'ea' },
+  });
+  const place = await papers.common('location', {
+    ...{ code: 'W1', name: 'A place', type: 'northstar.app:option.warehouse' },
+  });
+  const goods = goodsOf(papers, place);
+  const seller = await goods.seller();
+  const day = at(3).slice(0, 10);
+  const one = await goods.came(seller, ware, day);
+  const two = await goods.came(seller, ware, day, true, one);
+  const { asked } = one;
+  const move = async (
+    what: string,
+    code: string | null,
+    ...given: Parameters<typeof goods.back>
+  ) => {
+    const made = await goods.back(...given);
+    const [type] = given;
+    const does = (act: string) => papers.act(type, `action_${act}`, made.id);
+    assert.equal(await does('mark_ready'), 'succeeded', what);
+    await press(what, type, 'move_goods', made.id, code);
+    // Until then the count counts it.
+    if (code !== null) assert.equal(await does('reopen'), 'succeeded');
+    return made;
+  };
+  const [out, again] = ['oil_returned', 'oil_again'] as const;
+  assert.ok(goes(out, 'move_goods', 'notBegun'));
+  const quantity = (words: string) =>
+    `INVENTORY_DOCUMENT_RETURN_QUANTITY|${words}`;
+  const some = (line: string, many = '1') => [line, asked, many] as const;
+  const back = (
+    what: string,
+    code: string | null,
+    moment: string,
+    ...rows: Parameters<typeof goods.back>[3]
+  ) => move(what, code, out, one.arrival, moment, rows);
+
+  const waiting = await goods.came(seller, ware, day, false, one);
+  await move(
+    'an arrival not received',
+    'INVENTORY_DOCUMENT_UNAVAILABLE|Unavailable',
+    ...([out, waiting.arrival, at(2), [some(waiting.came)]] as const),
+  );
+  await back(
+    'a line of another arrival',
+    quantity('is not a line of this arrival'),
+    at(2),
+    some(two.came),
+  );
+  await back(
+    'the same line twice',
+    quantity('once on one return'),
+    at(2),
+    ...[some(one.came), some(one.came)],
+  );
+  await back(
+    'a day to come',
+    'INVENTORY_FORWARD_DATE_REFUSED',
+    '2031-01-01T09:00',
+    some(one.came),
+  );
+  await back(
+    'before it came in',
+    'INVENTORY_DOCUMENT_COST_ORDER',
+    at(4),
+    some(one.came),
+  );
+  const first = await back('one of two', null, at(2), some(one.came));
+  await back(
+    'more than is left',
+    quantity('can still be sent back'),
+    at(1),
+    some(one.came, '2'),
+  );
+  await back('the rest', null, at(1), some(one.came));
+  await back(
+    'nothing is left',
+    quantity('has already been sent back'),
+    at(1, '11:00'),
+    some(one.came),
+  );
+  // Nothing waits for a credit here, so nothing can come in again: that act is
+  // stated by nobody, and pressed only to know that it is so.
+  const more = await goods.back(again, first.id, at(1, '12:00'), [
+    some(first.lines[0]!),
+  ]);
+  for (const [act, said] of [
+    ['mark_ready', /^succeeded$/u],
+    ['move_goods', /credited or back in stock already/u],
+  ] as const)
+    assert.match(await papers.act(again, `action_${act}`, more.id), said);
+  await books.closeStock(`${at(1).slice(0, 10)}T23:59:00Z`);
+  const other = (what: string, code: string, moment: string) =>
+    move(what, code, out, two.arrival, moment, [some(two.came)]);
+  await other('a closed month', 'INVENTORY_PERIOD_CLOSED', at(1, '14:00'));
+};
 void describe('papers', { concurrency: 3 }, () => {
-  at('Bills of goods', goodsBillsDesign, goodsBilled);
+  at('Goods sent back', () => goodsBillsDesign(true), sentBack);
+  at('Bills of goods', () => goodsBillsDesign(), goodsBilled);
   at(
     'Goods that come in',
     () => papersDesign(wickGoods(false)),
