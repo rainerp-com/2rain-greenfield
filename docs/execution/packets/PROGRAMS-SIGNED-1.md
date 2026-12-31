@@ -8,7 +8,7 @@ Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Cr
 ## FOR THE OWNER
 **Nothing opens with this.** Your word of 30 December, "Free, with limits", was about what code may do, not about this opening.
 
-**What opens on one yes.** A company's own workflows run in the real sign-in. A record, a clock, a file or an email starts them. They read, prepare and ask; a person who may do the act says yes or no on the page, or somebody stops them. A few may make a record by themselves after a yes with the passkey, or without one where their approver allowed it (as in the demo). What they do ALONE up to a limit (`aloneRecords`, `aloneStock`) and the wider list of what they may prepare (`preparesMore`) are words of their own and stay shut.
+**What opens on one yes.** A company's own workflows run in the real sign-in. A record, a clock, a file or an email starts them. They read, prepare and ask; a person who may do the act says yes or no on the page, or somebody stops them. A few may make a record by themselves after a yes with the passkey, or without one where their approver allowed it (as in the demo). What they do ALONE up to a limit (`aloneRecords`, `aloneStock`) and the wider list of what they may prepare (`preparesMore`) are words of their own and stay shut. What happened while it was shut is not lost: on the day it opens (or opens again) those records start their workflows too, within the limits of an hour.
 
 **What a bad program could do at worst:** read what its rights reach and put it in the words of a question to a person, or in a record it may make; ask too often; make the records its approver allowed. It cannot post, pay, send, sign, approve, reach the internet, or see another company. Whoever approves it reads its whole text and sample runs before signing (new, below).
 
@@ -19,8 +19,9 @@ Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Cr
 **New in the database, one sentence each:**
 - `platform.programs_here()`: the pages' and the worker's login may ask whether programs are open, and whether a decision takes a passkey. Nothing else.
 - A signed "Retry" on Decisions now also lets a run go on that stood still because of a lost right or connection. It was for new versions alone. Who may sign it is the same.
-- Two columns: the words a program was made with, and the review of it that an approver signs. No login of the application writes the second.
+- Two columns: the words a program was made with, and the review of it that an approver signs. The process that verifies releases writes the second; the pages' login cannot.
 - One switch less: nothing asks the table `staff_workflow_decision_openings` any more. It was empty and stays so.
+- Seven functions inside the database, which no login may call.
 - No login, no right, no tick is new.
 
 ## Found by walking, and cured
@@ -31,10 +32,12 @@ Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Cr
 5. **A run that failed could never go on**: the guard asks for a signed Retry, and Retry knew new versions only. Now it knows both; the page says that it takes a passkey.
 6. **A record still started a workflow, a step still wrote, and an app was still answered** in a closed store, past the application. Those three doors ask the word too.
 7. **A changed line of ours in the SDK's words stopped every live workflow** (finding of 31 December). A release keeps the words it was made with, in general; `sdk_version` says what a call may be.
-8. **"Not found" where it is closed**: lists, clocks and buttons say "Workflows and apps of your company are not open here yet".
+8. **Three older doors did not ask** (its read): a signed Retry with a new version, the approver's own way to end a run (`workflow_apply_remedy`), and starts that waited for their turn (`workflow_resume_capacity`, which now begins none and refuses nothing).
+9. **Failed runs pushed other decisions off Decisions** (its read): 64 of them hid an older release, right or seat. A Retry has 16 places of its own there now, and none while programs are shut.
+10. **"Not found" where it is closed**: lists, clocks and buttons say "Workflows and apps of your company are not open here yet".
 
 ## One word: what asks it, and what does not
-Asked through `code_open('programs')`: clock, email and file starts (set, take, begin), every run that begins, a step before it writes, answering, the lists of questions, runs, steps and clocks, stop, go on, who decides a step on Decisions, writing an app down, its yes, its calls. `preparesMore`, `aloneRecords` and `aloneStock` are no while it is shut.
+Asked through `code_open('programs')`: clock, email and file starts (set, take, begin), every run that begins or waited to, a step before it writes, answering, the lists of questions, runs, steps and clocks, stop, both ways, go on, both ways, who decides a step on Decisions, writing an app down, its yes, its calls. `preparesMore`, `aloneRecords` and `aloneStock` are no while it is shut.
 **Stay, and why:** `staff_bind_approval`, `staff_bind_workflow_decision`, `staff_bind_retry_decision`, `staff_guard_workflow_retry`, and the signed yes in `workflow_lock_runnable_effect` ask how a person proves who they are, which must go on after the opening. `person_asks_closed` is about AI employees, `email_needs_signature`, `contact_*` and `address_configure` about mail, customer links and maps, `daily_items_signed_in_store` about work of an evening: none is a company's program. Other connections than an app stay as they were.
 
 ## Before it opens

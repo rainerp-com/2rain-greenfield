@@ -760,6 +760,86 @@ test(
               },
             );
             await t.test(
+              'many failed runs never push another decision off the list, with the word on or off',
+              async () => {
+                const client = await pool.connect();
+                const other = randomUUID();
+                try {
+                  await client.query('BEGIN');
+                  await client.query(
+                    `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)`,
+                    [tenantId, environmentId],
+                  );
+                  // Seventy runs that failed after somebody prepared a release.
+                  await client.query(
+                    "SET LOCAL session_replication_role='replica'",
+                  );
+                  await client.query(
+                    'CREATE TEMP TABLE failed ON COMMIT DROP AS SELECT gen_random_uuid() AS run,gen_random_uuid() AS instance FROM generate_series(1,70)',
+                  );
+                  for (const [table, patch] of [
+                    [
+                      'workflow_instances',
+                      `'instance_id',failed.instance,'event_id',gen_random_uuid(),
+                        'creation_occurrence_id',CASE WHEN row.creation_occurrence_id IS NOT NULL THEN gen_random_uuid() END`,
+                    ],
+                    [
+                      'workflow_runs',
+                      `'instance_id',failed.instance,'run_id',failed.run,'created_at',now()+interval '1 hour','status','QUARANTINED','reason','current-policy-refused'`,
+                    ],
+                  ])
+                    await client.query(
+                      `INSERT INTO platform.${table!}
+                       SELECT (jsonb_populate_record(row,jsonb_build_object(${patch!}))).*
+                         FROM platform.${table!} row CROSS JOIN failed
+                        WHERE ${table === 'workflow_instances' ? 'row.instance_id=(SELECT instance_id FROM platform.workflow_runs WHERE run_id=$1)' : 'row.run_id=$1'}`,
+                      [steps.yes.run],
+                    );
+                  await client.query(
+                    "SET LOCAL session_replication_role='origin'",
+                  );
+                  // Every one of them may be shown; what a Retry says is tried elsewhere.
+                  await client.query(`
+                    CREATE OR REPLACE FUNCTION north_star_internal.staff_retry_target(t uuid,e uuid,p uuid,company uuid,kind text,outcome text,target uuid)
+                    RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"label":"A failed run"}'::jsonb $$;
+                    CREATE FUNCTION north_star_internal.fixture_choices(t uuid,e uuid)
+                    RETURNS TABLE (id uuid,company uuid,created_at timestamptz) LANGUAGE sql AS $$
+                      SELECT '${other}'::uuid,'${COMPANY}'::uuid,now()-interval '1 day' $$;
+                    CREATE FUNCTION north_star_internal.fixture_terms(t uuid,e uuid,p uuid,company uuid,kind text,outcome text,target uuid)
+                    RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"label":"An older release"}'::jsonb $$;
+                    INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_mode,label,terms_reader,consume_function,choices_reader)
+                    VALUES('fixture','{approve}','required','Fixture','fixture_terms','fixture_terms','fixture_choices')`);
+                  const offered = async () => {
+                    const { rows } = await client.query<{
+                      kind: string;
+                      target: string;
+                    }>(
+                      'SELECT kind,target FROM platform.staff_review_choices($1,$2,$3)',
+                      [tenantId, environmentId, digest(a.handle)],
+                    );
+                    return {
+                      older: rows.some(({ target }) => target === other),
+                      failed: rows.filter(({ kind }) => kind === 'retry')
+                        .length,
+                    };
+                  };
+                  await openPrograms(client);
+                  assert.deepEqual(await offered(), {
+                    older: true,
+                    failed: 16,
+                  });
+                  await closePrograms(client);
+                  assert.deepEqual(await offered(), {
+                    older: true,
+                    failed: 0,
+                  });
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              },
+            );
+            await t.test(
               'the waiting steps of another company never hide one of mine',
               async () => {
                 const client = await pool.connect();
