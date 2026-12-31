@@ -14,14 +14,18 @@ import {
 import { met } from '../../packages/canonical-model/src/config-contract.js';
 import { stateFieldIdOf } from '../../packages/canonical-model/src/record-fact.js';
 import {
+  button,
+  check,
   designOf,
   entity,
   link,
   MADE_UP,
   operation,
+  own,
   relation,
   stages,
   type,
+  V,
   waits,
 } from '../helpers/config-made-up.js';
 import {
@@ -31,6 +35,7 @@ import {
   step,
   type Made,
 } from '../helpers/config-reader-three.js';
+import { PAIRS } from '../helpers/config-reader.js';
 
 const said = ({ answer, question, block }: Finding) =>
   `${answer} ${question} ${block}`;
@@ -316,4 +321,82 @@ test('where a step may write is said like where a step may move', () => {
         ),
     ),
   );
+});
+
+test('a button that works once stays pressed: the action that presses it too waits for an archive', () => {
+  const tents = (also: boolean) =>
+    designOf([
+      type('Tent'),
+      stages('tent', ['Ordered', 'Sewn', 'Sew']),
+      type('Label'),
+      link('label', 'Tent', 'tent', true),
+      button('tent', 'Make label', 'label', 'tent', [['name', 'name']]),
+      ...(also
+        ? [
+            {
+              kind: 'addLinkedStep',
+              entity: entity('tent'),
+              action: 'Sew',
+              operation: operation('tent_label_generate'),
+            },
+          ]
+        : []),
+    ]);
+  const left = (also: boolean) =>
+    checkConfig(tents(also)).hints.some(
+      ({ subject, story }) =>
+        subject === operation('tent_action_sew') && ARCHIVE.test(story),
+    );
+  assert.ok(left(true));
+  assert.ok(!left(false));
+});
+
+test('a link that is changed on its own page is saved like an edit, with the new link in it', () => {
+  const report = checkConfig(
+    designOf([
+      type('Mast'),
+      stages('mast', ['Raw', 'Dry', 'Dry it']),
+      type('Sail'),
+      link('sail', 'Mast', 'mast'),
+      check('sail', 'dry', {
+        ...V,
+        kind: 'any',
+        terms: [
+          {
+            ...V,
+            kind: 'not',
+            term: { ...V, kind: 'required', operand: own('sail_mast') },
+          },
+          { ...V, kind: 'required', operand: own('sail_name') },
+        ],
+      }),
+      {
+        kind: 'declareLinkLater',
+        entity: entity('sail'),
+        links: [relation('sail_mast')],
+        change: 'yes',
+      },
+    ]),
+  );
+  assert.ok(
+    report.hints.some(
+      ({ subject, story }) =>
+        subject === operation('sail_set_mast') && /check dry/u.test(story),
+    ),
+    JSON.stringify(report.hints.map(({ subject }) => subject)),
+  );
+});
+
+test('what a yes went by stays as it was agreed', () => {
+  const agreed = (key: string) => {
+    const pair = PAIRS.find((one) => one.key.startsWith(key))!;
+    return checkConfig(...pair.right()).hints.some(
+      ({ subject, story }) =>
+        subject === operation('order_update') &&
+        /went by \(“Panes”\) stays as it was agreed/u.test(story),
+    );
+  };
+  // The second step is asked for large ones alone; in 01 nothing decides it.
+  assert.ok(agreed('03'));
+  assert.ok(!agreed('01'));
 });

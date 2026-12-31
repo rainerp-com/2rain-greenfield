@@ -38,6 +38,7 @@ import {
 } from './record-fact.js';
 import type { MoveConditionDefinition } from './move-condition.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { operandsOf } from './config-condition.js';
 import { blockedStatesOf } from './record-hold.js';
 import { codeRingProblem, type CodeRing } from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
@@ -1703,9 +1704,43 @@ registerConfigBlock({
           ]
         : [];
     });
+    /** What decides who has to say yes stays as it was agreed, until the record
+     * stands again where it was asked for (`approved-amount.ts`). */
+    const agreed = eachMove(design, (machine, t) => {
+      const by = rows((t.approval as Json | undefined)?.inOrder, 'steps')
+        .flatMap(({ when }) => (when === undefined ? [] : operandsOf(when)))
+        .filter(({ kind }) => kind !== 'path')
+        .map(({ fieldId, relationId }) => String(fieldId ?? relationId));
+      if (!by.length) return [];
+      const from = target(t.fromState);
+      const after = new Set([target(t.toState)]);
+      for (const at of after)
+        for (const one of rows(machine, 'transitions'))
+          if (target(one.fromState) === at && target(one.toState) !== from)
+            after.add(target(one.toState));
+      return live(design, 'operations')
+        .filter(
+          (op) =>
+            effectOf(op).kind === 'updateRecordEffect' &&
+            target(effectOf(op).entity) === target(machine.entity),
+        )
+        .map((op) => ({
+          actId: String(op.operationId),
+          need: {
+            ...needOf(
+              'approval',
+              `what the yes to “${String(t.label)}” went by (${[...new Set(by)].map((id) => `“${fieldLabel(design, id)}”`).join(', ')}) stays as it was agreed`,
+              { kind: 'limit', values: [] },
+              'Let the record go back to where the yes is asked for.',
+            ),
+            whileIn: [...after],
+          },
+        }));
+    });
     return {
       acts: proposed,
       needs: [
+        ...agreed,
         ...eachMove(design, (_machine, t, actIds) =>
           t.approval
             ? actIds.map((actId) => ({
