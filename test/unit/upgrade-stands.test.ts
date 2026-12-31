@@ -76,8 +76,9 @@ const STATES: {
   unitsOut: {
     from: [
       { waiting, told: { code: 'CUSTOMIZE_STOCK_UNITS_OUT', staging: true } },
+      { told: { code: 'CUSTOMIZE_STOCK_UNITS_OUT' } },
     ],
-    says: /once every unit that is handed over has come back: press Return/u,
+    says: /until every unit that is handed over has come back: press Return/u,
     never: /finds it under Decisions|fault of ours/u,
   },
   asks: {
@@ -150,8 +151,11 @@ test('every state a newer version can stand in, and its sentence', () => {
 
 test('storage that waits with it is said only where it does', () => {
   for (const [approved, says] of [
-    [false, /can be sent for review once somebody has decided on the new/u],
-    [true, /can be sent for review once the new version is live/u],
+    [
+      false,
+      /once somebody has decided on the new version, or after 23 hours\./u,
+    ],
+    [true, /once the new version is live, or after 23 hours\./u],
   ] as const) {
     const at = (storage: boolean) =>
       upgradeNotice(

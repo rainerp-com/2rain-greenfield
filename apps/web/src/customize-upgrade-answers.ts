@@ -9,7 +9,7 @@ const KEEPS =
   'Your current version keeps working, and you can go on changing it.';
 const WHY = 'Whoever runs your application can see why.';
 const STORAGE =
-  'A change that adds a field or a record type can be sent for review once somebody has decided on the new version.';
+  'A change that adds a field or a record type can be sent for review once somebody has decided on the new version, or after 23 hours.';
 
 const SAYS: {
   readonly [State in UpgradeStands['state']]: (
@@ -23,11 +23,11 @@ const SAYS: {
   waits: ({ storage }) =>
     `A new version of the application is ready. ${KEEPS} Whoever may approve it finds it under Decisions.${storage ? ` ${STORAGE}` : ''}`,
   approved: ({ storage }) =>
-    `A new version of the application is approved and not live yet. ${KEEPS}${storage ? ' A change that adds a field or a record type can be sent for review once the new version is live.' : ''}`,
+    `A new version of the application is approved and not live yet. ${KEEPS}${storage ? ' A change that adds a field or a record type can be sent for review once the new version is live, or after 23 hours.' : ''}`,
   notPutUp: () =>
     `A new version of the application is ready but could not be put up for a decision. ${KEEPS} ${WHY}`,
   unitsOut: () =>
-    `A new version of the application is ready. It can be put up for a decision once every unit that is handed over has come back: press Return on each booking. ${KEEPS}`,
+    `A new version of the application is there. It has to wait until every unit that is handed over has come back: press Return on each booking. ${KEEPS}`,
   asks: ({ answers }) =>
     `A new version of the application needs ${String(answers)} answer${answers === 1 ? '' : 's'} from your company. ${KEEPS} It cannot be answered on this page yet: tell whoever runs your application.`,
   keepButtons: () =>

@@ -96,7 +96,7 @@ test('a field added while a version with storage waits is told what it waits for
       assert.deepEqual(await stands(), { state: 'waits', storage: true });
       assert.match(
         upgradeNotice(await stands()),
-        /finds it under Decisions\. A change that adds a field or a record type can be sent for review once somebody has decided on the new version\./u,
+        /finds it under Decisions\. A change that adds a field or a record type can be sent for review once somebody has decided on the new version, or after 23 hours\./u,
       );
 
       await company.send(note('Shelf note'));
@@ -104,7 +104,7 @@ test('a field added while a version with storage waits is told what it waits for
       const visit = transport(f, handle);
       assert.match(
         (await visit(previewPaths(f).builder)).html,
-        /it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application\. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions/u,
+        /it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application\. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions, or after 23 hours/u,
       );
 
       // The 23 hours are over: the place is free, and the same upgrade can

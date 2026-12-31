@@ -771,7 +771,7 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
     'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again. If it is refused under another label too, a new label does not help: ask whoever runs the staff worker, whose log says what has to be cleared',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
-    'it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions',
+    'it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions, or after 23 hours',
   ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
   POSTING_CONFLICT: 'its postings no longer match the application',
   OWNER_SEAT_REQUIRED:
@@ -2568,12 +2568,14 @@ export class PostgresCustomizationService {
       this.#tip.compiled.releaseRoot,
     );
     if (
-      !base ||
-      !active.chain.length ||
       active.baseReleaseId === base ||
-      (await this.#olderThan(context, active.baseReleaseId))
+      (base && (await this.#olderThan(context, active.baseReleaseId)))
     )
       return undefined;
+    // Without changes of its own a company takes a new version at the start of
+    // the server; that it was refused there is told as well.
+    if (!active.chain.length) return told && upgradeStandsOf({ told });
+    if (!base) return undefined;
     const waiting = upgrades.findLast(
       (one) =>
         one.baseReleaseId === base &&
