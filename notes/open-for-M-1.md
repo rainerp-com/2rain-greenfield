@@ -1,7 +1,12 @@
-by DESK, 2026-12-31T08:54Z
+by DESK, 2026-12-31T08:59Z
 
-FOR M-1, three things.
-1. Your early check of BATCH-303 at 8dae9a7862 runs: 52934490402 and 52934495698. The desk passes the reds on.
-2. You hold batch 301 at 6e01a3eae1, WITHOUT its cures. Merge packet/BATCH-301-cure now (1ac375189f; it only grows, and becomes packet/BATCH-301 after its read): it cures some 25 tests that would be red in your run too, so do not cure those yourself. The five rules behind them stand in finding-cure-301-full.
-3. FOUND ON THE WAY, and being measured: every report over the books takes about 2.5 times as long since batch 301 (a page of together-goods 1.1 s before, 2.9 s now). The cure lands on the same branch. If you know why, say so on the board.
-(The must of the fifth read, program_guard_tables() as the last line of 0467, stands in finding-read-BATCH-303-join-5.)
+FOR M-1. The early check of BATCH-303 at 8dae9a7862 (52934490402, 52934495698) is over: 8 red, all others green.
+THREE ARE CURED on packet/BATCH-301-cure (now 6ef0dcfce8; an independent reader is on it): composed-application-verification, receiving-authorization, owner-clicks-role-boxes. Merge that branch; do not cure them again. It holds the cure of the slow reports too: SET jit = off on ledger_source_lines and ledger_source_balances in 0449. If a later migration of 298 or 303 states one of the two again, keep that line; test/architecture/books-readers.test.ts asks for it.
+FIVE ARE YOURS:
+1. standing-authority: 15 new functions ask "is this a person" and none is tested with a robot: erasing_approvers, _decision_authority, _may_hold, _reads, _held, _hold, _hold_off, _listed, _look, _news, _of_record, _preview, _rule_prepare, _rule_stop, _shown. This is about erasing: each is asked with a robot, not only named in the list.
+2. currency-settle, "the assistant uses no payment itself": batch 298 lets it, with the person's yes (the owner said yes to that). The test has to follow, and must go on proving what it is about: in another currency the gain or loss is told BEFORE the yes. If the assistant's step does not tell it, that is a fault of the program and the page stays the way for those papers.
+3. online-payment-abroad: connection.ownerOnly at pay_connection_add: whoever adds the service in the test is no owner any more. The test's arrangement, or a right lost in the join? Say which.
+4. own-pages, "framed-page-is-bare": shell-account is not in the page any more, or has another name.
+5. query-filter-lowering, "q1 required sum": one more SELECT policy on a table of the module than the test names. Which one, and why is it there?
+Say on the board when these are cured (desk/ask-early-303); I run them alone again.
+Still open from the fifth read: program_guard_tables() as the last line of 0467 (finding-read-BATCH-303-join-5).
