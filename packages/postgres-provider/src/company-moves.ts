@@ -817,8 +817,8 @@ export function createCompanyMoveGateway(options: {
       to: company(prepared?.to ?? '').name,
       line: (line) => {
         const l = prepared?.lines.find((one) => one.line === line);
-        return l
-          ? calledOf(name(l.item).name, l, company(prepared!.to).name)
+        return l && known
+          ? calledOf(name(l.item).name, l, company(prepared.to).name)
           : 'A product';
       },
     };
