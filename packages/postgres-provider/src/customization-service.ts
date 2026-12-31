@@ -10162,6 +10162,13 @@ export class PostgresCustomizationService {
         ),
         change: changes[at]!,
         history: changes.slice(0, at),
+        since: changes.flatMap((one) =>
+          one.kind === 'declareLiveChange' &&
+          one.of === change.of &&
+          (one.member ?? 0) === (change.member ?? 0)
+            ? [one]
+            : [],
+        ),
       },
     );
   }

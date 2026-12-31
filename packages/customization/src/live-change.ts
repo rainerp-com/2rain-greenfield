@@ -60,9 +60,13 @@ export function withLiveEdits(
     readonly change: CustomizationPatch;
     /** The changes before it, for what one asks about another. */
     readonly history: readonly CustomizationPatch[];
+    /** What was written since to give it another form, one after the other. */
+    readonly since?: readonly LiveChange[];
   },
 ): LiveChange | string {
   const members = membersOf(recorded.change);
+  // Without a place in it, the whole change ends.
+  const whole = !patch.instead && patch.member === undefined;
   const at = patch.member ?? 0;
   const own = members[at];
   if (!own) return 'There is no such part in that change.';
@@ -91,14 +95,17 @@ export function withLiveEdits(
     return result.status === 'applied' ? result : result.message;
   };
   // Of a set, only this member: the ones before it stand on both sides.
-  const before = made(recorded.before, members.slice(0, at));
+  const before = made(recorded.before, whole ? [] : members.slice(0, at));
   if (typeof before === 'string') return before;
   let after: Json = recorded.after;
-  if (members.length > 1) {
+  if (members.length > 1 && !whole) {
     const one = made(recorded.before, members.slice(0, at + 1));
     if (typeof one === 'string') return one;
     after = one.authored as Json;
   }
+  // Changed since: it stands in the form of the last of these.
+  for (const { edits: other = [] } of recorded.since ?? [])
+    after = onLive(after, other as LiveEdit[]).design;
   const ends = edits(after, before.authored);
   if (!patch.instead) return { ...patch, edits: ends };
   const other = parseCustomizationPatch(patch.instead);

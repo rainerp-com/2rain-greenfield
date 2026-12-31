@@ -139,14 +139,37 @@ export function onLive(live: Json, change: readonly LiveEdit[]): OnLive {
     if ('was' in edit) {
       if (stands === undefined) continue;
       list.splice(list.indexOf(stands), 1);
-      if (!last.one.startsWith('{'))
+      // A reference to something is no thing of its own.
+      if (!/^(?:[{["]|targetId )/u.test(last.one))
         gone.push(last.one.slice(last.one.indexOf(' ') + 1));
       // More than the change wrote: a later one stands on it.
       if (edits(edit.was, stands).some((one) => 'now' in one)) later.push(edit);
-    } else if (stands === undefined)
-      list.splice(edit.place ?? list.length, 0, structuredClone(edit.now));
+    } else if (stands === undefined) {
+      const back = structuredClone(edit.now);
+      // Something else may have its place in the order by now.
+      const beside = list.filter(
+        (one): one is Json =>
+          isObject(one) && isObject(back) && same(one.entity, back.entity),
+      );
+      if (
+        isObject(back) &&
+        back.orderKey !== undefined &&
+        beside.some(({ orderKey }) => orderKey === back.orderKey)
+      )
+        back.orderKey =
+          Math.max(...beside.map(({ orderKey }) => Number(orderKey) || 0)) + 10;
+      list.splice(edit.place ?? list.length, 0, back);
+    }
   }
-  return { design, later, gone };
+  // A part can be called by the ID of what it is about, which stands on.
+  const stand = new Set(
+    Object.values(design).flatMap((rows) =>
+      Array.isArray(rows)
+        ? rows.map((row) => named(row).split(' ')[1] ?? '')
+        : [],
+    ),
+  );
+  return { design, later, gone: gone.filter((id) => !stand.has(id)) };
 }
 const memberOf = (list: unknown, name: string): unknown =>
   Array.isArray(list)

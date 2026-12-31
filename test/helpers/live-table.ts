@@ -6,7 +6,7 @@
  * kind's own schema, so next month's kinds are in it by themselves.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 import {
   canonicalizeNormalized,
@@ -312,7 +312,8 @@ const PATH = 'test/fixtures/live-changes.json';
 /**
  * The table, a quarter of the kinds at a time. Red: a kind that is not in it, a
  * way that does not work any more, and a kind that neither ends whole by the
- * general change nor says why not. `scripts/live-changes.mts` looks a kind up.
+ * general change nor says why not. `UPDATE_LIVE_CHANGES=1`
+ * looks a new kind up; one that stands there is taken out by hand first.
  */
 export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
   // Loaded late: the worked cases take their time, and only one file each asks.
@@ -329,10 +330,14 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
       prefix: one.prefix ?? [],
       change: one.change,
     };
+    if (process.env.UPDATE_LIVE_CHANGES === '1' && !pins[kind]) {
+      pins[kind] = rowOf(kind, example);
+      writeFileSync(PATH, `${JSON.stringify(pins, null, 1)}\n`);
+    }
     const pin = pins[kind];
     assert.ok(
       pin,
-      `${kind} does not say how it is changed or taken off a live design`,
+      `${kind} does not say how it is changed or taken off a live design: UPDATE_LIVE_CHANGES=1`,
     );
     assert.deepEqual(rowOf(kind, example, pin), pin, kind);
     assert.match(

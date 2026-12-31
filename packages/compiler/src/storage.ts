@@ -2589,7 +2589,7 @@ export function buildStorageTransitionEnvelope(
         !isAdditiveEnumDomainTransition(oldField, field, sourceField) &&
         !enumRelabel(oldField, field, sourceField) &&
         !isFieldRequirednessRelaxation(oldField, field, sourceField) &&
-        !asksMoreOfNewRecords(oldField, field, sourceField)
+        !asksOtherwiseOnly(oldField, field, sourceField)
       ) {
         return failureDiagnostic(
           'COMPILER_STORAGE_RETYPE_UNSUPPORTED',
@@ -3203,28 +3203,27 @@ function isFieldRequirednessRelaxation(
 }
 
 /**
- * CHANGE-1 (TRIAL, not for release): a released OPTIONAL field that must be
- * filled from today, and NOTHING ELSE moved. Its column goes on allowing an
- * empty value for the records that have one, so there is no DDL and no debt:
- * the design asks, never the column.
+ * CHANGE-1 (TRIAL, not for release): a released field whose column may be empty
+ * must be filled from today, or need not be any more, and NOTHING ELSE moved.
+ * The column allows an empty value before and after, for the records that have
+ * one, so there is no DDL and no debt: the design asks, never the column.
  */
-function asksMoreOfNewRecords(
+function asksOtherwiseOnly(
   previous: StorageColumnTarget,
   candidate: StorageColumnTarget,
   candidateField: Field,
 ): boolean {
+  if (!previous.nullable || !candidate.nullable) return false;
+  if (candidateField.defaultValue !== undefined) return false;
+  const must = candidateField.presence === 'required';
   return (
-    candidateField.presence === 'required' &&
-    candidateField.defaultValue === undefined &&
-    previous.nullable &&
-    candidate.nullable &&
     columnShapeFingerprint(
       {
         ...candidateField,
-        presence: 'optional',
-        defaultSemantics: 'nullable',
+        presence: must ? 'optional' : 'required',
+        defaultSemantics: must ? 'nullable' : 'none',
       },
-      false,
+      !must,
     ) === previous.shapeFingerprint
   );
 }
