@@ -19,12 +19,29 @@ import {
   refusal,
 } from './shared.js';
 
-/** What the lists of names that are made here are called. */
 export const WORDS_TYPE = 'Words that mean the same';
-export const WORDS_FIELD = 'Words';
-export const NAME_FIELD = 'Other name';
 export const namesTypeLabel = (label: string) =>
   `Other names of ${label}`.slice(0, 80).trim();
+/**
+ * What the list that is made is called, with its text and its link. The change
+ * keeps these words when it is drafted: they give the list its identity, and a
+ * type that is called something else later still finds its names there.
+ */
+export interface NamesListWords {
+  readonly list: string;
+  readonly name: string;
+  readonly link?: string | undefined;
+}
+export const namesListWords = (
+  def: unknown,
+  entityId: string | undefined,
+): NamesListWords => {
+  if (entityId === undefined) return { list: WORDS_TYPE, name: 'Words' };
+  const label = String(
+    rows(def, 'entities').find((one) => one.entityId === entityId)?.label,
+  );
+  return { list: namesTypeLabel(label), name: 'Other name', link: label };
+};
 
 /** The entry of a record type, or that of the words. */
 export const otherNamesFor = (
@@ -101,21 +118,21 @@ export function applyOtherNames(
     entityId = target(link.sourceEntity);
     thingRelationId = from;
   } else {
-    const title = entity ? namesTypeLabel(label) : WORDS_TYPE;
-    entityId = recordTypeEntityId(namespaceOf(authored), title);
+    const words = patch.writes ?? namesListWords(authored, entity);
+    entityId = recordTypeEntityId(namespaceOf(authored), words.list);
     // Taken off and turned on again: the names that were there count again.
     if (!list(authored, 'entities').some((one) => one.entityId === entityId)) {
       const made = make(authored, [
         {
           kind: 'addRecordType',
-          label: title,
+          label: words.list,
           companyOwnership:
             entity && readsOneCompany(authored, entity)
               ? 'entityOwned'
               : 'tenantShared',
           fields: [
             {
-              label: entity ? NAME_FIELD : WORDS_FIELD,
+              label: words.name,
               type: 'text',
               required: true,
             },
@@ -127,7 +144,7 @@ export function applyOtherNames(
                 kind: 'addLink',
                 entity: entityId,
                 target: entity,
-                label,
+                label: words.link ?? label,
                 required: true,
               } as SingleCustomizationPatch,
             ]

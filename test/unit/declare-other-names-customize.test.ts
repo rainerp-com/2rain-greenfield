@@ -76,6 +76,22 @@ test('turned on it makes an ordinary list of names; off and on, the same one', (
   assert.ok(floors(on).includes(OTHER_NAMES_OPERATION_READER));
 });
 
+test('a type that is called something else later keeps its names', () => {
+  const written = otherNamesKind.writes!(
+    named(HARNESS) as never,
+    authoredWith(kennelTypes()) as never,
+  );
+  const authored = authoredWith(kennelTypes());
+  for (const one of authored.entities as Json[])
+    if (one.entityId === HARNESS) one.label = 'Straps';
+  const at = applyChain([written as never], authored as never);
+  assert.ok(at.status === 'applied', JSON.stringify(at).slice(0, 300));
+  assert.deepEqual(
+    at.authored.otherNames,
+    authoredWith([...kennelTypes(), named(HARNESS)]).otherNames,
+  );
+});
+
 test('names stand in the companies their records do', () => {
   const on = authoredWith([
     ...kennelTypes(),

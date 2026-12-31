@@ -131,17 +131,17 @@ test('another name gives nobody a right', { timeout: 600_000 }, async (t) => {
       const made = await w.invoke(w.ana, `${words}_create`, {
         recordId: '7b1f0f62-54a3-4c44-9a53-0f5f3b6a1d11',
         values: {
-          [`northstar.app:field.${words}_words`]: 'oven = kestrel kiln',
+          [`northstar.app:field.${words}_words`]: 'wexquorl = kestrel kiln',
         },
         relations: {},
       });
       assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-      assert.deepEqual((await looked(w.ana, 'oven')).rows, ['Kestrel kiln']);
+      assert.deepEqual((await looked(w.ana, 'wexquorl')).rows, ['Kestrel kiln']);
       await w.holdsOnly(w.ben, {
         key: TECHNICIAN,
         may: (id) => !id.includes(words),
       });
-      await nothing(w.ben, 'oven');
+      await nothing(w.ben, 'wexquorl');
     });
   } finally {
     await app.close();

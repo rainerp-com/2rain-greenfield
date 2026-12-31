@@ -93,6 +93,7 @@
   "setTimeClockRules",
   "unNarrowPermission",
   "declareCostLines",
+  "declareOtherNames",
   "declarePartnerCodes",
   "declareNewBeside",
   "declareOddRule",

@@ -10,12 +10,13 @@ import {
 import { rows, target } from '../../../canonical-model/src/record-fact.js';
 import {
   applyOtherNames,
+  namesListWords,
   namesTypeLabel,
   otherNamesFor,
   WORDS_TYPE,
 } from '../apply/declare-other-names.js';
 import { defineChangeKind } from './descriptor.js';
-import { draftId } from './draft-ids.js';
+import { draftId, draftName } from './draft-ids.js';
 
 type Row = Record<string, unknown>;
 /** A record type whose records can have other names, or have them; without one,
@@ -36,6 +37,15 @@ export const OtherNamesPatch = z.strictObject({
   names: z.enum(['on', 'none']),
   /** A link of a list of names that is there; left out: a new list is made. */
   from: draftId.optional(),
+  /** Written when the change is drafted, never by its author: what the list that
+   * is made is called. */
+  writes: z
+    .strictObject({
+      list: draftName,
+      name: draftName,
+      link: draftName.optional(),
+    })
+    .optional(),
 });
 
 const typeLabel = (def: Readonly<Row>, id: string) =>
@@ -138,9 +148,15 @@ export const otherNamesKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity ?? '',
   targets: { key: 'otherNamesOffers', offers: otherNamesOffers },
+  writes: ({ writes: _writes, ...patch }, before) => {
+    void _writes;
+    return patch.names === 'on' && patch.from === undefined
+      ? { ...patch, writes: namesListWords(before, patch.entity) }
+      : patch;
+  },
   apply: (authored, patch, { make }) => applyOtherNames(authored, patch, make),
   drafter: {
-    input: OtherNamesPatch,
+    input: OtherNamesPatch.omit({ writes: true }),
     guidance:
       'Find records by other names. "People also call this machine the digger", old names, short names, nicknames: entity is the record type, and each record can then have as many as needed. For words that mean the same everywhere ("skid steer is the same as compact loader") leave entity out: it is one list for every search. For the number a partner uses use declarePartnerCodes, for a barcode declareRecordCodes. It writes no name: people add them, or you propose them once it is live. Publishing changes no record.',
     examples: [
