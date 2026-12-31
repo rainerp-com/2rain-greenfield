@@ -816,7 +816,7 @@ const CLASSIFIED = 3298;
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1; recounted by HARDEN-1): 15 GRANT, 17 DO blocks (15 dynamic SQL,
- * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
+ * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 4 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298), 4 clauses that the DO block of 0436 puts
  * into functions that stand (WEAR-1).
@@ -894,6 +894,7 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  'p2r-carried-switch-is-on', // INSERT that carries the switches of 0306 over, run once (0498)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)
   'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
