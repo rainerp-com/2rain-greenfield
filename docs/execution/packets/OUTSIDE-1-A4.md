@@ -1,8 +1,8 @@
 # OUTSIDE-1-A4 — "Agree to these words", on any step, kept with the words
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
-Branch `packet/OUTSIDE-1-A4` from `packet/OUTSIDE-1-A1` at 1674b1d40a. Design: `OUTSIDE-1-SITE.md`, sections 9, 13 (terms), 16 (row A4) and 17. Critical: who said yes to what.
+Branch `packet/OUTSIDE-1-A4` from `packet/OUTSIDE-1-A1` at 1674b1d40a; merged with it at eb97c080cb, where it is accepted. Design: `OUTSIDE-1-SITE.md`, sections 9, 13 (terms), 16 (row A4) and 17. Critical: who said yes to what.
 
 ## FOR THE OWNER
 - **New tables, logins, rights and settings: none. New functions in the database: none.** Two functions that are there, `staff_member_closed_part` and `staff_part_waits`, get one line more each, so that the database keeps this closed too, alone and inside a set of changes (migration 0421, number provisional). The picture of the database differs in those two texts alone. They give nobody anything.
@@ -25,3 +25,22 @@ Branch `packet/OUTSIDE-1-A4` from `packet/OUTSIDE-1-A1` at 1674b1d40a. Design: `
 - **Nobody agrees for a person.** Only a press on the page carries a yes. A workflow, the clock, the assistant, an import, an app, a step of another action and a press on many rows are refused while nobody agreed, and told where it is done.
 - **An approval** that was given stays good: what the presser agrees to is no part of what was approved.
 - **Where the action writes, or its steps write, what the condition goes by**, the page shows the words in any case: a press is never refused for words its page did not show.
+
+## Proof
+- `test/unit/words-agreed.test.ts` (9); `test/postgres/words-agreed.test.ts` (9 cases: kept whole, unchangeable, two texts, what the action writes, other channels, a step, an approval, another company, a new text), `words-agreed-closed.test.ts` (both locks; a yes counts for its own record, type and words) and `words-agreed-clicks.test.ts` (Chromium: written in Customize, the empty box, two rows ticked at once, words changed before the last press).
+- Controls, all run red and restored on the merged tree: `wa-other-words-kept` and `wa-another-company` (the two of the row), `wa-older-words-count`, `wa-nobody-agreed`, `wa-for-a-person`, `wa-another-record`, `wa-ticked-beforehand`, `wa-closed`, `wa-closed-in-a-set`, `wa-closed-sql`, `wa-closed-in-a-set-sql`.
+- `staff_member_closed_part` is stated once more, from its last text, so the 21 older controls and `aw-row-in-the-database` of A1 that break a row of it name 0421 now; the last one was run red, of the others the text is the same.
+- **Green in the sandbox:** both type projects, lint and prettier of the changed files, `regen-shared --check`, all control texts, language coverage (no new kind), the picture of the database made again; some 210 unit, compiler and integration files that touch rules on actions, the assistant, approvals or the closed parts (the whole suites are left to the full run); 35 PostgreSQL files, among them migrations, grants, trust-substrate, the outside visitor, signatures, approvals in steps, change history, billed work, credit and ticked rows. The neighbours ran before A1 was merged a second time; mine, all of `asked-when*` and the signature slots ran after it. Architecture whole; red here and not by this: `repository-hygiene`, `dependency-boundaries` and `test-lock-observability` want a real Docker or a user who is not root.
+- **Found on the way and cured:** an approval that was given was lost when words were ticked, for it was bound to the whole input. And `asked-of-last.ts` of A1 was missing in the list of files that read change documents (`g16-linked-reads-s2`): one line added.
+- **Time, before and after** (median of 25, two texts of 3,900 characters): a press without words 26 ms, with two yeses 30 ms; asking which words a page shows 11 ms, and 3 ms where an action has none. The page of Customize 497 and 503 KB.
+
+## Limits
+- No rule can be taken off an action yet, so words can be changed and asked of fewer records, not taken off.
+- The approver of an action that waits for an approval is not told of the words; the presser is.
+- A record that is merged into another one takes no yes along: it is asked anew there.
+- A yes stands in the history of a type only once the company switches "Changes" on; it is kept in any case.
+- No run of a workflow or of the clock was tried whole: they come by their own channel to the same writer, which is tried for it.
+- One text is in one language. At most 4,000 characters, as for a signature: longer terms are several texts, or a paper.
+
+## Test it yourself
+In Customize as the demo manager, "Rule on an action: ... asks to agree to your words": choose an action, give a title and a text, approve, put it live. Press the action on a record: the words stand there with an empty box. Switch "Changes" on for that type and read the yes on the page of the record.
