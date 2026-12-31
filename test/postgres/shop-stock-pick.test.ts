@@ -166,7 +166,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
             await ownerIs(false);
             const seen = await settings();
             await ownerIs(true);
-            assert.equal(seen, 403, 'a colleague opened the owner’s page');
+            assert.equal(seen, false, 'a colleague found the owner’s button');
             assert.equal(await settings(), true);
           },
         );
