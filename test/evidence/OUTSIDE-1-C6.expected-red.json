@@ -78,8 +78,8 @@
       "name": "c6-shows-itself",
       "claim": "What a stranger sends never puts itself on a page for everyone (outside access).",
       "file": "packages/canonical-model/src/outside-form.ts",
-      "original": "(only ? [only.fieldId] : [])",
-      "replacement": "(Object.is(only, 0) ? [only!.fieldId] : [])",
+      "original": "{ showsConditions: shows }",
+      "replacement": "{ showsThese: shows }",
       "test": {
         "files": ["test/unit/outside-form.test.ts"],
         "namePattern": "a field that an action, an approval or a page for outsiders looks at is a person’s to answer"
@@ -187,7 +187,7 @@
       "claim": "A page for outsiders says the same whether a need of the company is met or not (permissions).",
       "file": "packages/canonical-model/src/outside-form.ts",
       "original": "company: asks.some(({ brought }) => brought === null),",
-      "replacement": "company: needs.some(\n      (need) =>\n        need.state !== 'met' &&\n        asks.some((ask) => ask.kind === need.kind && ask.brought === null),\n    ),",
+      "replacement": "company: needs.some(\n      (need) =>\n        need.state !== 'met' &&\n        asks.some((ask) => ask.key === need.key && ask.brought === null),\n    ),",
       "test": {
         "files": ["test/unit/outside-form.test.ts"],
         "namePattern": "a page says the same whether a need of the company is met or not"
@@ -233,6 +233,96 @@
           "file": "test/postgres/outside-form.test.ts",
           "name": "nobody opens to strangers what they may not do themselves",
           "expected": "outside-c6-right"
+        }
+      ]
+    },
+    {
+      "name": "c6-second-rule",
+      "claim": "Of two rules about one field each is held against the record (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "needs.find(({ key }) => key === ask.key);",
+      "replacement": "needs[asks.findIndex(({ about }) => about === ask.about)];",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "what the reader cannot tell, or says nothing of, is never taken for all well"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "what the reader cannot tell, or says nothing of, is never taken for all well",
+          "expected": "outside-c6-second-rule"
+        }
+      ]
+    },
+    {
+      "name": "c6-silence",
+      "claim": "What the reader says nothing of is never taken for met (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "state: ask.only ? 'met' : 'unread' }",
+      "replacement": "state: 'met' }",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "what the reader cannot tell, or says nothing of, is never taken for all well"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "what the reader cannot tell, or says nothing of, is never taken for all well",
+          "expected": "outside-c6-silence"
+        }
+      ]
+    },
+    {
+      "name": "c6-when-is-signed",
+      "claim": "A form closes when what its “when” goes by is made in another way (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "new Set([...fieldIds, ...by])",
+      "replacement": "new Set([...fieldIds, ...by.slice(by.length)])",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "an owner signs what a “when” goes by, and reads who says it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "an owner signs what a “when” goes by, and reads who says it",
+          "expected": "outside-c6-when-is-signed"
+        }
+      ]
+    },
+    {
+      "name": "c6-files",
+      "claim": "Nobody opens a place for files who may not attach one (permissions).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "        [documentAttachPermission(form.entityId), form.entityId],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "whoever opens a place for files may attach one themselves"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "whoever opens a place for files may attach one themselves",
+          "expected": "outside-c6-files"
+        }
+      ]
+    },
+    {
+      "name": "c6-yes-by-itself",
+      "claim": "What a stranger sends never stands before everyone by a value of the design (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "fieldId === only.fieldId && defaultValue !== undefined",
+      "replacement": "fieldId === only.fieldId && Object.is(defaultValue, 0)",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "the yes that shows a record is no value the design fills in"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "the yes that shows a record is no value the design fills in",
+          "expected": "outside-c6-yes-by-itself"
         }
       ]
     }

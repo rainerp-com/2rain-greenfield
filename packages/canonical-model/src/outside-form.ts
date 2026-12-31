@@ -1,6 +1,9 @@
 import { askableActs, gateIds } from './app-alone.js';
 import { compiledApprovalAmount } from './approval-amount.js';
 import { askedWhenWords } from './asked-when.js';
+import { DOCUMENT_PERMISSIONS, documentAttachPermission } from './documents.js';
+import { doneByOwnStep } from './move-condition.js';
+import type { MoveConditionDefinition } from './move-condition-schema.js';
 import type { Condition } from './condition.js';
 import { relationLinkLabel } from './link-label.js';
 import { allSettableFields } from './linked-step.js';
@@ -262,15 +265,23 @@ function gatesOf(def: unknown): ReadonlySet<string> {
       return { ...move, approvalConditions: [amount, by, lines, inOrder] };
     }),
   }));
-  return new Set([
-    ...gateIds({ ...(def as object), stateMachines: machines }),
-    // Whoever says yes here puts the record on a page for people outside.
-    ...outsideViewsOf(def).flatMap(({ only }) => (only ? [only.fieldId] : [])),
-  ]);
+  // Whoever says yes here puts the record on a page for people outside; looked
+  // for like any other gate, so that what such a yes starts from counts too.
+  const shows = outsideViewsOf(def).flatMap(({ only }) =>
+    only ? [only.fieldId] : [],
+  );
+  return gateIds({
+    ...(def as object),
+    stateMachines: machines,
+    operations: [...rows(def, 'operations'), { showsConditions: shows }],
+  });
 }
 
 /** One thing the named step asks. */
 export interface OutsideAsk {
+  /** As the step's own reader names it: the rule, or its place among the
+   * conditions of the action (`thingsAsked` of the provider). */
+  readonly key: string;
   readonly kind: NeedKind;
   /** What somebody outside brings of it on this form; null: the company
    * answers it, and they read nothing of what it is. */
@@ -322,40 +333,55 @@ function askedBy(def: unknown, form: OutsideForm): readonly Asked[] {
   const places = new Map(
     rows(def, 'documentFields').map((one) => [String(one.fieldId), one]),
   );
+  /** What says of which records it is asked: "asked only when", and the "when"
+   * of a rule. Both count where both stand. */
   const only = (
-    when: unknown,
-    words?: string,
-  ): Pick<OutsideAsk, 'only'> | object => {
-    const by = namesIn(when);
-    return {
-      only: {
-        words:
-          words ??
-          `“${by.map((id) => labels.get(id) ?? relationLinkLabel(def as Json, id)).join('”, “')}” says of which`,
-        by,
-      },
-    };
-  };
-  const asked = (when: unknown) =>
-    when
-      ? only(when, askedWhenWords(def, form.entityId, when as Condition))
+    askedWhen: unknown,
+    when?: unknown,
+  ): Pick<OutsideAsk, 'only'> => {
+    const names = namesIn(when);
+    const words = [
+      ...(askedWhen
+        ? [askedWhenWords(def, form.entityId, askedWhen as Condition)]
+        : []),
+      ...(names.length
+        ? [
+            `“${names.map((id) => labels.get(id) ?? relationLinkLabel(def as Json, id)).join('”, “')}” says of which`,
+          ]
+        : []),
+    ];
+    return words.length
+      ? {
+          only: {
+            words: words.join(', and '),
+            by: [...new Set([...namesIn(askedWhen), ...names])].sort(),
+          },
+        }
       : {};
+  };
+  // One that the action's own step brings about is not asked, and has no place.
+  const judgedHere = rows(at.move, 'conditions').filter(
+    (one) =>
+      !doneByOwnStep(def, at.move, one as unknown as MoveConditionDefinition),
+  );
   return [
     ...rows(at.move, 'conditions').flatMap((one, index): Asked[] => {
-      if (one.otherwise !== 'refuse') return [];
+      const place = judgedHere.indexOf(one);
+      if (one.otherwise !== 'refuse' || place < 0) return [];
       const kind = one.kind as NeedKind;
       const consent = one.consent as
         { consentId: string; title: string; text: string } | undefined;
       const about = consent?.consentId ?? one.fieldId ?? one.relationId;
       return [
         {
+          key: String(place),
           kind,
           brought: broughtByOutside(kind),
           ...(about !== undefined && { about: String(about) }),
           ...(consent && {
             words: { title: consent.title, text: consent.text },
           }),
-          ...asked(one.askedWhen),
+          ...only(one.askedWhen),
           at: { condition: index },
         },
       ];
@@ -388,14 +414,16 @@ function askedBy(def: unknown, form: OutsideForm): readonly Asked[] {
       const others = names.filter((id) => id !== thing);
       return [
         {
+          key: String(rule.ruleId),
           kind,
           brought: broughtByOutside(kind),
           ...(thing !== undefined && { about: thing }),
-          ...(rule.askedWhen
-            ? asked(rule.askedWhen)
-            : kind === 'filledWhen' && others.length > 0
-              ? only((rule.predicate as { terms: unknown[] }).terms[0])
-              : {}),
+          ...only(
+            rule.askedWhen,
+            kind === 'filledWhen' && others.length > 0
+              ? (rule.predicate as { terms: unknown[] }).terms[0]
+              : undefined,
+          ),
           at: { rule: String(rule.ruleId) },
         },
       ];
@@ -503,11 +531,13 @@ export const COMPANY_LOOKS = 'The company looks at this.';
  * step's own reader says of it (`step-needs.ts` of the provider): what is still
  * missing of what they bring, and whether the company looks at anything. The
  * last is told by the design alone, so the page is the same whether such a
- * thing is met or not. `unsure`: something they bring could not be judged.
+ * thing is met or not. `unsure`: something they bring could not be judged, or
+ * the reader says nothing of it though it is asked of every record. Nothing may
+ * be sent while anything is `missing` or `unsure`.
  */
 export function outsideStanding(
   asks: readonly OutsideAsk[],
-  needs: readonly Pick<StepNeed, 'about' | 'kind' | 'state'>[],
+  needs: readonly Pick<StepNeed, 'key' | 'asked' | 'state'>[],
 ): {
   readonly missing: readonly OutsideAsk[];
   readonly company: boolean;
@@ -515,10 +545,10 @@ export function outsideStanding(
 } {
   const standing = asks.flatMap((ask) => {
     if (ask.brought === null) return [];
-    const need = needs.find(
-      ({ about, kind }) => kind === ask.kind && about === ask.about,
-    );
-    return [{ ask, state: need?.state }];
+    const need = needs.find(({ key }) => key === ask.key);
+    // What the reader leaves out is plainly not asked of this record.
+    if (!need) return [{ ask, state: ask.only ? 'met' : 'unread' }];
+    return [{ ask, state: need.asked === 'yes' ? need.state : 'unread' }];
   });
   return {
     missing: standing.flatMap(({ ask, state }) =>
@@ -786,6 +816,23 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
         open.viewId,
         `“${open.title}” shows everyone these records from their first stage on, so what a stranger sends would stand there unread. Leave that stage out of the view, or show only records that say yes in a field.`,
       );
+    // Nor by a yes that the design itself fills in on a new record.
+    const yes = outsideViewsOf(def).find(
+      ({ audience, entityId, only }) =>
+        audience.kind === 'everyone' &&
+        entityId === form.entityId &&
+        only !== undefined &&
+        (startsByItself(def).has(only.fieldId) ||
+          own(def, 'fields', entityId).some(
+            ({ fieldId, defaultValue }) =>
+              fieldId === only.fieldId && defaultValue !== undefined,
+          )),
+    );
+    if (yes)
+      return no(
+        yes.viewId,
+        `“${yes.title}” shows everyone the records that say yes in ${nameOf(yes.only!.fieldId)}, and the application may fill that in by itself. Then what a stranger sends could stand there unread. Let a person say it.`,
+      );
     const missing = unfilled(
       form.entityId,
       new Set([
@@ -953,6 +1000,7 @@ export interface BoundOutsideForm {
     readonly must?: true;
   };
   readonly words: readonly {
+    readonly id: string;
     readonly title: string;
     readonly text: string;
     readonly only?: string;
@@ -990,11 +1038,13 @@ export function bindOutsideForms(def: unknown): readonly BoundOutsideForm[] {
         const mine = asked.filter(({ about }) => about === fieldId);
         // Asked of every record by one thing, it is asked, whatever another says.
         const always = must === true || mine.some(({ only }) => !only);
-        const [some] = mine;
+        const some = [
+          ...new Set(mine.flatMap(({ only }) => (only ? [only.words] : []))),
+        ].join('; or ');
         return {
           ...from.find(({ id }) => id === fieldId)!,
           ...(always && { must: true as const }),
-          ...(!always && some?.only && { only: some.only.words }),
+          ...(!always && some && { only: some }),
         };
       });
     const own = new Set(form.fields.map(({ fieldId }) => fieldId));
@@ -1043,9 +1093,9 @@ export function bindOutsideForms(def: unknown): readonly BoundOutsideForm[] {
             }),
           },
         }),
-      words: asks.flatMap(({ brought, words, only }) =>
+      words: asks.flatMap(({ about, brought, words, only }) =>
         brought === 'words' && words
-          ? [{ ...words, ...(only && { only: only.words }) }]
+          ? [{ id: about!, ...words, ...(only && { only: only.words }) }]
           : [],
       ),
       after: form.after,
@@ -1111,6 +1161,14 @@ export function outsideFormSays(def: unknown, form: OutsideForm): string {
       ),
     ),
   ].map((id) => `“${labels.get(id)!}”`);
+  const mine = new Set(fields.map(({ id }) => id));
+  const theirs = [
+    ...new Set(
+      outsideAsks(def, form).flatMap(({ brought, only }) =>
+        brought && only ? only.by.filter((id) => mine.has(id)) : [],
+      ),
+    ),
+  ].map((id) => `“${labels.get(id)!}”`);
   const first = own(def, 'stateMachines', form.entityId)[0];
   const stage = rows(first, 'states').find(
     ({ stateId }) => stateId === target(first!.initialState),
@@ -1142,6 +1200,11 @@ export function outsideFormSays(def: unknown, form: OutsideForm): string {
     ...(told.length
       ? [
           `Whether something is asked goes by ${list(told)}, which is not shown outside, so they can guess at it`,
+        ]
+      : []),
+    ...(theirs.length
+      ? [
+          `They say themselves whether something is asked of them, by ${list(theirs)}`,
         ]
       : []),
     ...(one!.said
@@ -1180,8 +1243,13 @@ export function outsideFormSigned(
       ),
     ]),
   ].sort();
+  // And what the "when" of something they bring goes by: made in another way it
+  // asks other people.
+  const by = asks.flatMap(({ brought, only }) =>
+    brought && only ? only.by : [],
+  );
   return {
-    fieldIds,
+    fieldIds: [...new Set([...fieldIds, ...by])].sort(),
     signs: [
       form,
       outsideFormSays(def, form),
@@ -1226,22 +1294,40 @@ export function outsideFormNeeds(
       target(one.resource),
     ]),
   );
-  return [form.entityId, ...(line ? [target(line.sourceEntity)] : [])].map(
-    (entityId) => {
-      const right = target(
-        rows(def, 'operations').find((one) => {
-          const effect = one.effect as Json | undefined;
-          return (
-            active(one) &&
-            effect?.kind === 'createRecordEffect' &&
-            target(effect.entity) === entityId
-          );
-        })?.permission,
-      );
-      const about = resources.get(right);
-      if (about === undefined)
-        throw new Error(`The right to make a “${entityId}” is not known.`);
-      return [right, about] as const;
-    },
+  const makes = [
+    form.entityId,
+    ...(line ? [target(line.sourceEntity)] : []),
+  ].map((entityId) => {
+    const right = target(
+      rows(def, 'operations').find((one) => {
+        const effect = one.effect as Json | undefined;
+        return (
+          active(one) &&
+          effect?.kind === 'createRecordEffect' &&
+          target(effect.entity) === entityId
+        );
+      })?.permission,
+    );
+    const about = resources.get(right);
+    if (about === undefined)
+      throw new Error(`The right to make a “${entityId}” is not known.`);
+    return [right, about] as const;
+  });
+  // Whoever opens a place for files may attach one there themselves.
+  const places = new Set(
+    rows(def, 'documentFields').map(({ fieldId }) => fieldId),
   );
+  const files =
+    form.fields.some(({ fieldId }) => places.has(fieldId)) ||
+    outsideAsks(def, form).some(({ brought }) => brought === 'file');
+  return files
+    ? [
+        ...makes,
+        [
+          DOCUMENT_PERMISSIONS.upload,
+          'northstar.documents:resource.attachments',
+        ],
+        [documentAttachPermission(form.entityId), form.entityId],
+      ]
+    : makes;
 }

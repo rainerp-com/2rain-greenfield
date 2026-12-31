@@ -273,7 +273,8 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           };
           break;
         }
-        // OUTSIDE-1-C6: a form, or a part of one, goes out only with the form.
+        // OUTSIDE-1-C6: a form, or a part of one. The part goes out also while
+        // its form waits, as `records` does: who draws it asks for the form.
         case 'form':
         case 'dates':
         case 'basket': {

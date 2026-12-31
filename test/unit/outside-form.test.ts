@@ -20,9 +20,10 @@ import {
   outsideFormProblem,
   outsideFormsOf,
   outsideFormTypes,
+  outsideStanding,
 } from '../../packages/canonical-model/src/outside-form.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
-import type { NeedKind } from '../../packages/canonical-model/src/step-needs.js';
+import type { AskedOfThis } from '../../packages/canonical-model/src/step-needs.js';
 import type { OutsideFormOffer } from '../../packages/customization/src/change-kinds/declare-outside-form.js';
 import { outsideFormKind } from '../../packages/customization/src/change-kinds/index.js';
 import * as customization from '../../packages/customization/src/index.js';
@@ -176,8 +177,13 @@ test('it works on types with and without stages, with and without lines', () => 
       ['Trelk', 'Trelk lines', null],
     ],
   );
-  // Of the types the application ships, none can be made by a plain press alone.
-  assert.ok(outsideFormTypes(design).every(({ entityId }) => entityId));
+  // Of the types the application ships none is offered: only the made-up ones.
+  assert.deepEqual(
+    outsideFormTypes(design)
+      .map(({ label }) => label)
+      .sort(),
+    ['Gadget', 'Permit', 'Plonk', 'Quillon', 'Trelk', 'Zibbet'],
+  );
 });
 
 test('no amount stands on a form, nor a number that could be one, nor what the application writes', () => {
@@ -347,7 +353,11 @@ test('what the named action asks is the exception, unless something else looks a
   );
   assert.equal(form!.lines!.must, true);
   assert.deepEqual(form!.words, [
-    { title: 'House rule', text: 'It comes back clean.' },
+    {
+      id: form!.words[0]!.id,
+      title: 'House rule',
+      text: 'It comes back clean.',
+    },
   ]);
   assert.deepEqual(form!.step, { label: 'Take it on', looks: [] });
   // Named by hand it may stand too; without the action it may not.
@@ -691,8 +701,8 @@ test('a page says the same whether a need of the company is met or not', () => {
   const all = outsideAsks(design, formOf(design, TITLE));
   const draw = (
     needs: readonly {
-      kind: NeedKind;
-      about: string;
+      key: string;
+      asked: AskedOfThis;
       state: 'met' | 'missing' | 'looked' | 'unread';
     }[],
   ) =>
@@ -703,9 +713,9 @@ test('a page says the same whether a need of the company is met or not', () => {
       { note: 'Preview.', choices: [], back: '/' },
     );
   const note = (state: 'met' | 'missing') =>
-    ({ kind: 'textGiven', about: field('zibbet_note'), state }) as const;
+    ({ key: '0', asked: 'yes', state }) as const;
   const permit = (state: 'met' | 'missing' | 'looked' | 'unread') =>
-    ({ kind: 'linkedActive', about: link('zibbet_permit'), state }) as const;
+    ({ key: '1', asked: 'yes', state }) as const;
   const met = draw([note('met'), permit('met')]);
   assert.ok(met.includes(COMPANY_LOOKS), 'outside-c6-met-or-not');
   for (const state of ['missing', 'looked', 'unread'] as const)
@@ -720,6 +730,179 @@ test('a page says the same whether a need of the company is met or not', () => {
   assert.match(
     draw([{ ...note('met'), state: 'unread' }]),
     /cannot tell just now whether everything is there/u,
+  );
+});
+
+test('what the reader cannot tell, or says nothing of, is never taken for all well', () => {
+  const grade = (option: string) => ({
+    kind: 'choice',
+    field: field('zibbet_grade'),
+    options: [`northstar.app:option.custom_zibbet_grade_${option}`],
+  });
+  const reason = {
+    kind: 'field',
+    field: field('zibbet_reason'),
+    is: 'filled',
+  };
+  const design = made(
+    asks(filled('note')),
+    asks({ kind: 'whenThen', when: grade('small'), then: reason }),
+    asks({ kind: 'whenThen', when: grade('large'), then: reason }),
+    askZibbet({ step: STEP }),
+  );
+  const all = outsideAsks(design, formOf(design, TITLE));
+  const [note, ...rules] = all;
+  assert.deepEqual([note!.key, rules.length], ['0', 2]);
+  type Said = Parameters<typeof outsideStanding>[1][number];
+  const stands = (...needs: readonly Said[]) => {
+    const { missing, unsure } = outsideStanding(all, needs);
+    return [missing.map(({ about }) => about), unsure];
+  };
+  const yes = (key: string, state: Said['state'] = 'met'): Said => ({
+    key,
+    asked: 'yes',
+    state,
+  });
+  const [small, large] = rules.map(({ key }) => key) as [string, string];
+  assert.deepEqual(stands(yes('0'), yes(small), yes(large)), [[], false]);
+  // Two rules about one field: the second is looked at as well.
+  assert.deepEqual(
+    stands(yes('0'), yes(small), yes(large, 'missing')),
+    [[field('zibbet_reason')], false],
+    'outside-c6-second-rule',
+  );
+  assert.deepEqual(
+    [
+      stands(yes(small), yes(large)),
+      stands(yes('0', 'looked'), yes(small), yes(large)),
+      stands({ ...yes('0'), asked: 'unknown' }, yes(small), yes(large)),
+    ],
+    [
+      [[], true],
+      [[], true],
+      [[], true],
+    ],
+    'outside-c6-silence',
+  );
+  // One asked only of some is left out where it is plainly not asked.
+  assert.deepEqual(stands(yes('0'), yes(small)), [[], false]);
+  assert.match(
+    bindOutsideForms(design)[0]!.fields.find(({ label }) => label === 'Reason')!
+      .only!,
+    /; or |says of which/u,
+  );
+});
+
+test('an owner signs what a “when” goes by, and reads who says it', () => {
+  const total = (label: string, by: string) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity('zibbet'),
+    value: {
+      kind: 'total',
+      label,
+      relationId: link('zibbet_lines_parent'),
+      operator: 'sum',
+      aggregandFieldId: field(by),
+    },
+  });
+  const design = made(
+    total('Worth of it', 'zibbet_lines_price'),
+    asks(filled('note'), above('100', own('zibbet_worth_of_it'))),
+    askZibbet({ step: STEP, many: undefined }),
+    pageOfForm(TITLE),
+  );
+  const digest = (of: Json) =>
+    Object.values(outsideNoteOf(of, new Map()).everyone).find(
+      ({ kind }) => kind === 'form',
+    )!.digest;
+  const other = structuredClone(design);
+  const sums = (other.rollups as Json[]).find(
+    ({ fieldId }) => fieldId === field('zibbet_worth_of_it'),
+  )!;
+  sums.operator = 'count';
+  assert.notEqual(digest(other), digest(design), 'outside-c6-when-is-signed');
+  // Both a “when” of the rule and “asked only when” count, against a cost too.
+  const both = made(
+    asks(
+      {
+        kind: 'whenThen',
+        when: { kind: 'field', field: field('zibbet_fee'), is: 'filled' },
+        then: { kind: 'field', field: field('zibbet_reason'), is: 'filled' },
+      },
+      isLarge,
+    ),
+    askZibbet({ step: STEP }),
+  );
+  assert.deepEqual(outsideAsks(both, formOf(both, TITLE))[0]!.only!.by, [
+    field('zibbet_fee'),
+    field('zibbet_grade'),
+  ]);
+  // Their own answer may say whether they are asked; the owner reads that.
+  const theirs = (action: string) => [
+    EDITED_LATER,
+    asks(filled('note')),
+    asks(
+      {
+        kind: 'whenThen',
+        when: { kind: 'field', field: field('zibbet_note'), is: 'filled' },
+        then: { kind: 'field', field: field('zibbet_reason'), is: 'filled' },
+      },
+      undefined,
+      action,
+    ),
+    askZibbet({ step: STEP }),
+  ];
+  const says = made(...theirs('Take it on'));
+  assert.match(
+    outsideFormSentences(made(), says)[0]!,
+    /They say themselves whether something is asked of them, by “Note”/u,
+  );
+  // Where another action goes by it, it is the company's again.
+  assert.ok(!LABELS(made(...theirs('Finish'))).includes('Note'));
+});
+
+test('whoever opens a place for files may attach one themselves', () => {
+  const rights = (more: Json) => {
+    const design = made(askZibbet(more), pageOfForm(TITLE));
+    return Object.values(outsideNoteOf(design, new Map()).everyone)
+      .find(({ kind }) => kind === 'form')!
+      .needs!.map(([right]) => right);
+  };
+  assert.equal(rights({}).length, 2);
+  assert.deepEqual(
+    rights({
+      fields: [
+        field('zibbet_name'),
+        field('zibbet_begins'),
+        field('zibbet_ends'),
+        PHOTO,
+      ],
+    }).slice(2),
+    [
+      'northstar.documents:permission.upload',
+      'northstar.app:permission.document_attach_custom_zibbet',
+    ],
+    'outside-c6-files',
+  );
+});
+
+test('the yes that shows a record is no value the design fills in', () => {
+  const design = structuredClone(
+    made({
+      kind: 'declareOutsideForm',
+      entity: entity('gadget'),
+      fields: [field('gadget_name')],
+    }),
+  );
+  assert.equal(outsideFormProblem(design), null);
+  (design.fields as Json[]).find(
+    ({ fieldId }) => fieldId === field('gadget_on_the_site'),
+  )!.defaultValue = { kind: 'booleanValue', schemaVersion: 'v6', value: true };
+  assert.match(
+    outsideFormProblem(design)?.rule ?? 'it was accepted',
+    /may fill that in by itself/u,
+    'outside-c6-yes-by-itself',
   );
 });
 

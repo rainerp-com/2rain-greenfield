@@ -31,7 +31,7 @@ export interface OutsideFormShown {
  * reader says of it. */
 export function outsideFormStands(
   asks: readonly OutsideAsk[],
-  needs: readonly Pick<StepNeed, 'about' | 'kind' | 'state'>[],
+  needs: readonly Pick<StepNeed, 'key' | 'asked' | 'state'>[],
 ): Pick<OutsideFormShown, 'stands' | 'company'> {
   const { missing, company, unsure } = outsideStanding(asks, needs);
   return {
@@ -179,8 +179,8 @@ export function drawOutsideForm(
     );
   const agree = form.words
     .map(
-      ({ title, text, only }, n) =>
-        `<fieldset><legend>${h(title)}</legend><div class="outside-terms" tabindex="0" role="region" aria-label="${h(title)}">${h(text)}</div><label class="outside-agree"><input type="checkbox" id="${name(`w${String(n)}`)}"${only ? '' : ' required'}><span>I agree</span></label></fieldset>`,
+      ({ id, title, text, only }, n) =>
+        `<fieldset><legend>${h(title)}</legend><div class="outside-terms" tabindex="0" role="region" aria-label="${h(title)}">${h(text)}</div><label class="outside-agree"><input type="checkbox" id="${name(`w${String(n)}`)}"${only ? '' : ' required'}><span>I agree</span></label>${missing.has(id) ? `<p class="outside-missing">${MISSING}</p>` : ''}</fieldset>`,
     )
     .join('');
   return section(

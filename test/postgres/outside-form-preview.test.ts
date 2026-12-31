@@ -39,6 +39,24 @@ const CHANGES = [
     link: link('plonk_zibbet'),
     states: ['Agreed'],
   }),
+  asks({
+    kind: 'wordsAgreed',
+    title: 'House rule',
+    text: 'It comes back clean.',
+    locale: 'en-CA',
+  }),
+  // Two rules about one field, each of other records.
+  ...['small', 'large'].map((one) =>
+    asks({
+      kind: 'whenThen',
+      when: {
+        kind: 'choice',
+        field: field('zibbet_grade'),
+        options: [`northstar.app:option.custom_zibbet_grade_${one}`],
+      },
+      then: { kind: 'field', field: field('zibbet_reason'), is: 'filled' },
+    }),
+  ),
   askZibbet({ step: STEP }),
   pageOfForm(TITLE, ['form', 'dates', 'basket']),
 ];
@@ -146,7 +164,22 @@ test(
           patch: { [field('zibbet_note')]: 'On Monday' },
         });
         const after = await read();
-        assert.ok(!after.includes('This is still needed.'));
+        const missing = (html: string) =>
+          html.split('This is still needed.').length - 1;
+        // The words nobody agreed to are left, and nothing is unsure.
+        assert.equal(missing(before), 2, 'outside-c6-words');
+        assert.equal(missing(after), 1, 'outside-c6-words');
+        assert.ok(!after.includes('We cannot tell just now'));
+        // Each of the two rules is held against the record by itself.
+        for (const one of ['small', 'large']) {
+          await w.act(w.ana, 'custom_zibbet', 'update', id, {
+            patch: {
+              [field('zibbet_grade')]:
+                `northstar.app:option.custom_zibbet_grade_${one}`,
+            },
+          });
+          assert.equal(missing(await read()), 2, `outside-c6-rule ${one}`);
+        }
         assert.ok(after.includes(COMPANY_LOOKS));
       },
     );
