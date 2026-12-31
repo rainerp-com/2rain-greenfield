@@ -138,3 +138,58 @@ export const W5_FLOW = {
   trigger: { kind: 'recordCreated', triggerVersion: 'v1', recordTypeId: entity('kiln') },
   grants: { operations: [], queries: [], proposes: [COOL] },
 };
+
+/** R4, a framer: as R3 for a line of its own and for a second list. What a job
+ * makes and who does it may be empty by the form; a check asks for both. */
+export const R4 = (sure = true): readonly unknown[] => [
+  type('Frame job', [text('Picture')]),
+  lines('frame_job', 'Hands', [text('Who')]),
+  lines('frame_job', 'Woods', [text('Wood', true)]),
+  stages('frame_job', ['Written', 'Begun', 'Begin']),
+  ...(sure ? [check('frame_job', 'picture', kept('frame_job', 'picture')), check('frame_job_lines', 'who', kept('frame_job_lines', 'who'))] : []),
+  type('Frame slip'),
+  link('frame_slip', 'Job', 'frame_job'),
+  lines('frame_slip', 'Made', [text('Picture', true)]),
+  makes('frame_job', 'Finish it', 'frame_slip', 'job', copied('frame_job', 'frame_slip', [['name', 'name']]),
+    { repeat: 'once', ownLine: { to: relation('frame_slip_lines_parent'), map: copied('frame_job', 'frame_slip_lines', [['picture', 'picture']]) } }, ['begun']),
+  type('Frame plan'),
+  link('frame_plan', 'Job', 'frame_job'),
+  lines('frame_plan', 'Woods', [text('Wood', true)]),
+  lines('frame_plan', 'Hands', [text('Who', true)]),
+  makes('frame_job', 'Plan it', 'frame_plan', 'job', copied('frame_job', 'frame_plan', [['name', 'name']]), {
+    lines: { from: relation('frame_job_woods_parent'), to: relation('frame_plan_lines_parent'), map: copied('frame_job_woods', 'frame_plan_lines', [['wood', 'wood']]) },
+    moreLines: [{ from: relation('frame_job_lines_parent'), to: relation('frame_plan_hands_parent'), map: copied('frame_job_lines', 'frame_plan_hands', [['who', 'who']]) }],
+  }),
+];
+
+/** R5, a joiner: a job may be made without saying what it makes, and says it on
+ * its form alone, as our own “Finish”. “Finish it” is there only on one that does. */
+export const R5 = (condition = true): readonly unknown[] => [
+  type('Wood kind'),
+  type('Bench job', [dec('Many')]),
+  link('bench_job', 'Makes', 'wood_kind'),
+  stages('bench_job', ['Written', 'Begun', 'Begin']),
+  type('Bench slip'),
+  link('bench_slip', 'Job', 'bench_job'),
+  lines('bench_slip', 'Made', [dec('Many', true), text('Words')]),
+  link('bench_slip_lines', 'Kind', 'wood_kind'),
+  makes('bench_job', 'Finish it', 'bench_slip', 'job', copied('bench_job', 'bench_slip', [['name', 'name']]),
+    { repeat: 'once', ownLine: { to: relation('bench_slip_lines_parent'),
+        map: [...copied('bench_job', 'bench_slip_lines', [['many', 'many']]), { from: relation('bench_job_makes'), to: relation('bench_slip_lines_kind') }] } }, ['begun']),
+  ...(condition
+    ? [{
+        kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Finish it', source: entity('bench_job'),
+        target: { kind: 'condition', button: operation('bench_job_bench_slip_generate'),
+          facts: [{ kind: 'field', field: field('bench_job_many'), is: 'filled' }, { kind: 'link', link: relation('bench_job_makes'), is: 'filled' }] },
+      }]
+    : []),
+];
+
+const five = { ...V, kind: 'literal', scalar: { kind: 'decimal', value: '5', precision: 20, scale: 2, currency: null, unit: null } };
+/** W6, the tool shed: nobody needs more than five, and five are always there. So
+ * nothing is ever short, and “Ask for it” is refused on every list. */
+export const W6: readonly unknown[] = [
+  ...W2(true, false),
+  check('shed_list_lines', 'most', compare(own('shed_list_lines_needed'), 'lessThanOrEqual', five)),
+  check('shed_list_lines', 'least', compare(own('shed_list_lines_there'), 'greaterThanOrEqual', five)),
+];
