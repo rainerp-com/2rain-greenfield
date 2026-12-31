@@ -449,6 +449,7 @@ test('a query hands on every member of what stands under it', () => {
     queryIds: ['q:list'],
     wholeQueryIds: ['q:list'],
     readQueryIds: ['q:read'],
+    sharedQueryIds: ['q:shared'],
     fieldIds: ['f:one'],
     links: [{ queryId: 'q:link', relationId: 'r:one' }],
     nameFieldIds: ['f:name'],
