@@ -1,6 +1,6 @@
 # BATCH-304 — trees on a page, what ends a fee, goods beyond the list, what was asked for in vain, old books as lists, a clash answered, an act prepared
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/BATCH-304`, on batch 303 at 0fa25af975 (with main and batch 298). Integrator: no new feature. Critical: rights, money, stock, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Its own record types, trees, price rules, buttons, parts, work plans, roles, lists and sets, all added, changed and taken off in Customize (records of the pieces). The join adds no page, block, button, table or right.
 
