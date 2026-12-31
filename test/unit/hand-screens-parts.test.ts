@@ -269,7 +269,7 @@ test('which records take from stock is told to an owner alone, in the words of t
 test('what let an expired lot go is told where it stands alone: hidden, unread, or turned off since', async () => {
   const told = async (
     page: () => Promise<unknown>,
-    { owner = true, on = true } = {},
+    { owner = true, on = true, mode = 'batch', companies = [HOME, YARD] } = {},
   ) =>
     (
       await answersOfRecord(
@@ -281,7 +281,13 @@ test('what let an expired lot go is told where it stands alone: hidden, unread, 
           placed: new Set(),
           beside: {},
           names: {},
-          record: { entityId: 'reed:entity.item', recordId: 'one', values: {} },
+          record: {
+            entityId: 'reed:entity.item',
+            recordId: 'one',
+            values: {
+              'reed:field.item_tracking': `reed:option.item_tracking_${mode}`,
+            },
+          },
           query: new URLSearchParams(),
           engines: {
             dailyStock: {
@@ -298,10 +304,9 @@ test('what let an expired lot go is told where it stands alone: hidden, unread, 
           },
           page: {
             companies: () =>
-              Promise.resolve([
-                { companyId: HOME, label: 'Home' },
-                { companyId: YARD, label: 'Yard' },
-              ]),
+              Promise.resolve(
+                companies.map((companyId) => ({ companyId, label: companyId })),
+              ),
           },
         } as never,
         new Set([EXPIRED_ALLOWED_SOURCE]),
@@ -337,6 +342,18 @@ test('what let an expired lot go is told where it stands alone: hidden, unread, 
   assert.deepEqual(await told(allowed, { on: false }), [
     [EXPIRED_ALLOWED_SOURCE, undefined, 2],
   ]);
+  // No company at all for an owner: they could not be read just now.
+  assert.deepEqual(await told(allowed, { on: false, companies: [] }), [
+    [EXPIRED_ALLOWED_SOURCE, 'unread', 0],
+  ]);
+  // What is not followed by lot never had a day: no company is asked.
+  assert.deepEqual(
+    await told(() => Promise.reject(new Error('asked')), {
+      on: false,
+      mode: 'unit',
+    }),
+    [],
+  );
   // A colleague had no way there where no item has such days.
   assert.deepEqual(await told(allowed, { on: false, owner: false }), []);
 });

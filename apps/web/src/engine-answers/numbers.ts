@@ -264,6 +264,13 @@ export function lotAnswers(
   ];
 }
 
+/** `batch` or `unit`; an item off the shelf has neither. */
+const followedBy = (values: Readonly<Record<string, unknown>>) =>
+  Object.entries(values).flatMap(([field, value]) =>
+    field.endsWith(':field.item_tracking')
+      ? (/:option\.item_tracking_(batch|unit)$/u.exec(String(value))?.[1] ?? [])
+      : [],
+  )[0];
 /** The lots on hand of the companies where this item has days; and what was
  * entered and allowed in every company that has days for some item, for an owner
  * in each: turned off, that stays to be read. */
@@ -280,6 +287,7 @@ async function lotsOf(
     dating.flatMap((one) => (one.item === record.recordId ? one.company : [])),
   );
   if (!on.size && !shown.owner && !dating.length) return [];
+  const past = wants(EXPIRED_ALLOWED_SOURCE, LOT_DAYS_SOURCE);
   const names = new Map(
     (await page.companies()).map(
       ({ companyId, label }) => [companyId, label] as const,
@@ -288,7 +296,9 @@ async function lotsOf(
   const here = [
     ...new Set([
       ...on,
-      ...(wants(EXPIRED_ALLOWED_SOURCE, LOT_DAYS_SOURCE)
+      // Only what is followed by lot ever had a day, and that never changes once
+      // stock of it moved.
+      ...(past && followedBy(record.values) === 'batch'
         ? [
             ...dating.map((one) => one.company),
             ...(shown.owner ? names.keys() : []),
@@ -296,7 +306,7 @@ async function lotsOf(
         : []),
     ]),
   ].filter((one) => !company || one === company);
-  return lotAnswers(
+  const answers = lotAnswers(
     await Promise.all(
       here.map(async (one) => ({
         company: one,
@@ -309,6 +319,15 @@ async function lotsOf(
     ),
     names,
   );
+  // An owner works in one company at least: none means they could not be read.
+  return shown.owner && !names.size && past
+    ? [
+        ...answers.filter(({ source }) => source === LOTS_SOURCE),
+        ...[EXPIRED_ALLOWED_SOURCE, LOT_DAYS_SOURCE]
+          .filter((one) => wants(one))
+          .map((one) => notTold(one, 'unread')),
+      ]
+    : answers;
 }
 
 /** How it is followed and where a number went, or what a place or a held record
@@ -353,11 +372,7 @@ async function notesOf(
   if (!note) return [];
   if (note === 'unread') return [notTold(source, note)];
   if (place) return [said(MARKED_PLACE_SOURCE, note)];
-  const followed = Object.entries(record.values).flatMap(([field, value]) =>
-    field.endsWith(':field.item_tracking')
-      ? (/:option\.item_tracking_(batch|unit)$/u.exec(String(value))?.[1] ?? [])
-      : [],
-  )[0];
+  const followed = followedBy(record.values);
   const trace = stockNumbers?.trace;
   const answers = await Promise.all([
     wants(HOW_FOLLOWED_SOURCE) ? said(HOW_FOLLOWED_SOURCE, note) : null,

@@ -560,7 +560,8 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
           // It had this day already: nothing new is written.
           assert.deepEqual(await history(resin, 'R-1'), [[soon, null]]);
           // The database itself keeps all or none: a lot that got another day
-          // after the list was read refuses the good one before it too.
+          // after the list was read refuses the good one too, which is written first
+          // (they go by item and lot).
           const days = async () =>
             (
               await f.pool.query<{ lot: string; day: string }>(
@@ -572,7 +573,7 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             { headers: { cookie: MANAGER } },
             (view) =>
               f.app.runtime.dailyStock.setDates(view, f.scope, [
-                { itemId: sealant, lot: 'NEW-1', expires: later },
+                { itemId: sealant, lot: 'A-1', expires: later },
                 { itemId: sealant, lot: 'L-18', expires: soon },
               ]),
           );

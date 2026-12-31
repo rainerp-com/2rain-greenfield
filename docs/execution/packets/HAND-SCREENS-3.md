@@ -22,6 +22,9 @@ No new block was needed: a question with several ticks, one that waits for anoth
 - The button comes with no change and is placed by hand, as those of the lots. An old bookmark opens the start page.
 - The sentence of the reports, "Nobody has said yet which records take something from stock here", now sends the owner to the page of the company.
 
+## The shoulds of READ-HAND-SCREENS-2-2
+The good lot is written first now in the test of all or none at the write. Companies that cannot be read are said to an owner whose item is off everywhere. The companies where it is off are asked only for an item followed by lot; one that is not is refused as soon as the company is known (the record of HAND-SCREENS-2 says "before any question", which holds for one company). Left as it is: choose another company in "Expiry dates for its lots" after the first, and the yes or no stands as it was; the review shows now and after.
+
 ## Proof
 - PostgreSQL, by the same tests before and after, pressing the button where they posted to the page: `pick-sheet` 10, `pick-sheet-lots` 6, `pick-sheet-units` 1, `shop-stock-pick` 12, and in a browser `owner-clicks-pick-list` 6 and `owner-clicks-shop-stock` 6.
 - Unit: `shop-stock` 5 (the act: an owner alone, one place for a unit, what is gone can only go, what is written), `hand-screens-parts` 12 (the part), `step-buttons` 147, `record-parts`, `design-writes`, `learn-tour`, `company-rule`, `source-lists`, `lot-expiry`; `general-blocks`, `one-copy`, `refusal-words`, `surface-runtime-seam`, `block-pairs`, `surface-grammar-conformance`, `surface-runtime-contract`.
