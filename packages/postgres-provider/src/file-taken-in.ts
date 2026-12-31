@@ -5,6 +5,7 @@ import {
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
 import { validateDocumentContent } from './document-content.js';
 import {
+  checkFileName,
   FileCheckRefusal,
   validateOfficeOrText,
 } from './document-file-check.js';
@@ -47,9 +48,12 @@ async function checkedType(
   fileName: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (isPdf(bytes) || PICTURES.some(([, begin]) => begins(bytes, begin)))
-    return validateDocumentContent(bytes, declared, signal);
   try {
+    if (isPdf(bytes) || PICTURES.some(([, begin]) => begins(bytes, begin))) {
+      const type = await validateDocumentContent(bytes, declared, signal);
+      checkFileName(fileName, type);
+      return type;
+    }
     const type = await validateOfficeOrText(
       bytes,
       { contentType: declared, fileName },
@@ -71,30 +75,6 @@ async function checkedType(
       throw new DocumentRequestError(415, error.message);
     throw error;
   }
-}
-
-/** The endings a kind may have; the first is given to a name that has none of
- * them, so that no computer takes a file for something it is not: a text called
- * `a.hta` is handed back as `a.hta.txt`. */
-const ENDINGS: Readonly<Record<string, readonly string[]>> = {
-  'application/pdf': ['pdf'],
-  'image/jpeg': ['jpg', 'jpeg'],
-  'image/png': ['png'],
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': [
-    'docx',
-  ],
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
-  'text/plain': ['txt', 'log', 'md'],
-  'text/csv': ['csv'],
-};
-function named(fileName: string, contentType: string): string {
-  const endings = ENDINGS[contentType]!;
-  // Windows leaves out dots and spaces at the end of a name.
-  const plain = fileName.replace(/[. ]+$/u, '');
-  const ending = /\.([^.]*)$/u.exec(plain)?.[1]?.toLowerCase();
-  return ending !== undefined && endings.includes(ending)
-    ? plain
-    : `${plain.slice(0, 175)}.${endings[0]!}`;
 }
 
 export interface FileTakenIn {
@@ -126,13 +106,14 @@ export async function fileTakenIn(
     else if ('copy' in made) {
       bytes = made.copy;
       declared = 'image/jpeg';
-      // What it was before no longer says anything.
-      fileName = fileName.replace(/\.(?:heic|heif|png|webp)$/iu, '');
     } else if ('why' in made && made.why === 'large')
       throw new DocumentRequestError(
         413,
         'This picture is too large to be made smaller here. Save it smaller, then add it again.',
       );
+    // A phone may call a JPEG by what it was before, and a turned PNG is one now.
+    if (bytes[0] === 255)
+      fileName = fileName.replace(/\.(?:heic|heif|png|webp)$/iu, '.jpg');
     // A kind the maker cannot read, or a broken one: the check below decides.
   }
   if (bytes.length > place.most)
@@ -143,5 +124,5 @@ export async function fileTakenIn(
       415,
       'This category does not accept that file type.',
     );
-  return { bytes, contentType, fileName: named(fileName, contentType) };
+  return { bytes, contentType, fileName };
 }

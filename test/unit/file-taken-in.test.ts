@@ -15,6 +15,23 @@ import {
 import { looked, photo, png, SECRETS } from '../helpers/made-pictures.js';
 
 const MiB = 1024 * 1024;
+/** One empty page. */
+const smallPdf = (): Buffer => {
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Count 1/Kids[3 0 R]>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 60 40]>>',
+  ];
+  let said = '%PDF-1.4\n';
+  const at = objects.map((object, n) => {
+    const from = said.length;
+    said += `${String(n + 1)} 0 obj\n${object}\nendobj\n`;
+    return `${String(from).padStart(10, '0')} 00000 n \n`;
+  });
+  return Buffer.from(
+    `${said}xref\n0 4\n0000000000 65535 f \n${at.join('')}trailer\n<</Size 4/Root 1 0 R>>\nstartxref\n${String(said.length)}\n%%EOF\n`,
+  );
+};
 const ANY = { most: 100 * MiB, takes: null };
 const drawing = (parts: Parameters<typeof png>[0]['parts'] = []) =>
   png({
@@ -135,26 +152,30 @@ test('text, CSV and what is none of the kinds: told by the bytes, with a sentenc
   );
 });
 
-test('the name of what is stored ends as its bytes say, so no computer takes it for something else', async () => {
+test('a name that says something else than the bytes is refused, whatever the kind, for the name chooses the program', async () => {
   const text = Buffer.from('MsgBox 1\r\n');
-  for (const [given, stored] of [
-    ['a.hta', 'a.hta.txt'],
-    ['a.url', 'a.url.txt'],
-    ['notes', 'notes.txt'],
-    ['a.txt', 'a.txt'],
-    ['a.txt. .', 'a.txt'],
-    ['a.TXT', 'a.TXT'],
+  const pdf = smallPdf();
+  for (const [bytes, declared, name] of [
+    [text, 'text/plain', 'a.hta'],
+    [text, 'application/octet-stream', 'a.url. .'],
+    [photo(40, 20), 'image/jpeg', 'front.exe'],
+    [drawing(), 'image/png', 'front.js'],
+    [pdf, 'application/pdf', 'manual.scr'],
   ] as const)
-    assert.equal(
-      (await take(text, 'application/octet-stream', given)).fileName,
-      stored,
-      `${given} kept a name that is not its own`,
+    await assert.rejects(
+      take(bytes, declared, name),
+      { status: 415 },
+      `${name} kept a name that is not its own`,
     );
-  const picture = async (name: string) =>
-    (await take(photo(40, 20), 'image/jpeg', name)).fileName;
-  assert.equal(await picture('front.jpeg'), 'front.jpeg');
-  assert.equal(await picture('front.exe'), 'front.exe.jpg');
-  assert.ok((await picture(`${'a'.repeat(176)}.exe`)).length <= 180);
+  const name = async (bytes: Buffer, declared: string, given: string) =>
+    (await take(bytes, declared, given)).fileName;
+  assert.equal(await name(pdf, 'application/pdf', 'manual.PDF'), 'manual.PDF');
+  assert.equal(await name(text, 'text/plain', 'notes'), 'notes');
+  // A phone calls the JPEG it sends by what it was before.
+  assert.equal(
+    await name(photo(40, 20), 'image/jpeg', 'IMG 1.HEIC'),
+    'IMG 1.jpg',
+  );
 });
 
 test('a file may take long to arrive, and nothing else may', async () => {

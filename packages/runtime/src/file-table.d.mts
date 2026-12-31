@@ -170,6 +170,11 @@ export declare function walkXml(
     name: string,
     attrs: Readonly<Record<string, string>>,
     selfClosing: boolean,
+    /** As written, with prefixes and with the names of namespaces. */
+    raw: {
+      readonly tag: string;
+      readonly attributes: readonly (readonly [string, string])[];
+    },
   ) => void,
   onClose: (name: string) => void,
   onText?: (text: string) => void,

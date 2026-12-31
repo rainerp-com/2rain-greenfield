@@ -56,6 +56,10 @@ const SENTENCES = {
     'This file holds an object of another program. Take it out or save the file as PDF, then add it again.',
   outside:
     'This file fetches something from outside when it is opened. Take that out or save the file as PDF, then add it again.',
+  outsideTemplate:
+    'This file uses a template that stands elsewhere. Save it as PDF, or set its template to Normal, then add it again.',
+  wrongName:
+    'The end of the file name does not fit what the file holds. Give it the right ending (.txt, .csv, .docx, .xlsx, .pdf, .jpg or .png), then add it again.',
   encoding:
     'This text is not saved as UTF-8. Save it again as UTF-8 (in Excel: "CSV UTF-8"), then add it again.',
   notText: 'This is no text file.',
@@ -71,6 +75,36 @@ export class FileCheckRefusal extends Error {
     this.name = 'FileCheckRefusal';
     this.code = code;
   }
+}
+
+const TEXT_ENDINGS = ['txt', 'text', 'log', 'md', 'csv', 'tsv'];
+const ENDINGS: Readonly<Record<string, readonly string[]>> = {
+  'application/pdf': ['pdf'],
+  'image/jpeg': ['jpg', 'jpeg', 'jpe', 'jfif'],
+  'image/png': ['png'],
+  [DOCX_CONTENT_TYPE]: ['docx'],
+  [XLSX_CONTENT_TYPE]: ['xlsx'],
+  [TEXT_CONTENT_TYPE]: TEXT_ENDINGS,
+  [CSV_CONTENT_TYPE]: TEXT_ENDINGS,
+};
+
+/**
+ * Refuses a name whose ending is not that of the content: the ending chooses
+ * the program that opens a file, so a text called .hta is a program. No ending,
+ * or one of figures alone ("Rev 2.3"), is no program's. Windows leaves out dots
+ * and spaces at the end, and signs that do not show are left out here.
+ */
+export function checkFileName(
+  fileName: string | null,
+  contentType: string,
+): void {
+  const bare = (fileName ?? '')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/[\s.]+$/u, '');
+  const ending = /\.([^.]*)$/u.exec(bare)?.[1]?.trim().toLowerCase();
+  if (ending === undefined || /^\d+$/u.test(ending)) return;
+  if (!ENDINGS[contentType]?.includes(ending))
+    throw new FileCheckRefusal('wrongName');
 }
 
 export const CHECKED_FILE_MAX_BYTES = 100 * 1024 * 1024;
@@ -136,7 +170,8 @@ export async function validatePdf(
 /**
  * Refuses (FileCheckRefusal) what is no safe Word, Excel, text or CSV file, and
  * answers what it is. The bytes alone say Word, Excel or text; between text and
- * CSV, which look alike, the name or the declared type chooses.
+ * CSV, which look alike, the name or the declared type chooses. The ending of
+ * the name must fit (`checkFileName`).
  */
 export async function validateOfficeOrText(
   bytes: Uint8Array,
@@ -144,17 +179,20 @@ export async function validateOfficeOrText(
   signal?: AbortSignal,
 ): Promise<OfficeOrTextContentType> {
   const { type } = await check('document-office-worker', [], bytes, signal);
-  switch (type) {
-    case 'word':
-      return DOCX_CONTENT_TYPE;
-    case 'excel':
-      return XLSX_CONTENT_TYPE;
-    case 'text':
-      return /^text\/csv\b/iu.test(named.contentType) ||
-        /\.csv$/iu.test(named.fileName ?? '')
-        ? CSV_CONTENT_TYPE
-        : TEXT_CONTENT_TYPE;
-    default:
-      throw new FileCheckRefusal('damaged');
-  }
+  const isCsv =
+    /^text\/csv\b/iu.test(named.contentType) ||
+    /\.csv$/iu.test(named.fileName ?? '');
+  const found =
+    type === 'word'
+      ? DOCX_CONTENT_TYPE
+      : type === 'excel'
+        ? XLSX_CONTENT_TYPE
+        : type === 'text'
+          ? isCsv
+            ? CSV_CONTENT_TYPE
+            : TEXT_CONTENT_TYPE
+          : null;
+  if (found === null) throw new FileCheckRefusal('damaged');
+  checkFileName(named.fileName, found);
+  return found;
 }

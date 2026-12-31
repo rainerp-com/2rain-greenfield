@@ -52,7 +52,9 @@ const RELS = 'application/vnd.openxmlformats-package.relationships+xml';
 
 /** Types of parts, and kinds of links to parts, that run or bring programs. */
 const MACROS = /macro|vbaproject|vbadata|attachedtoolbars|sheet\.binary/iu;
-const PROGRAMS = /oleobject|activex|\/control$|webextension/iu;
+/** With them, pages and texts of other programs that Word takes in (altChunk). */
+const PROGRAMS =
+  /oleobject|activex|\/control$|webextension|\/afchunk$|text\/html|xhtml|rfc822|mimearchive|multipart|\/(?:x-)?rtf|\/richtext/iu;
 
 /** Excel has names of its own for a workbook that it did not find. */
 const OTHER_BOOK = /\/(?:externalLink(?:Long)?Path|xlExternalLinkPath\/\w+)$/u;
@@ -66,6 +68,7 @@ function checkPackage(bytes, inside = false) {
   )
     refuse('damaged');
   const zip = zipDirectory(bytes, LIMITS.zip);
+  wholeDirectory(bytes);
   ownHeaders(bytes, zip);
   const typeOf = contentTypes(zip);
   const parts = new Map();
@@ -86,6 +89,19 @@ function checkPackage(bytes, inside = false) {
   return mainKind(zip, typeOf);
 }
 
+/** The list of parts ends where the file says it does, and nothing after it. */
+function wholeDirectory(bytes) {
+  const end = bytes.length - 22;
+  let at = bytes.readUInt32LE(end + 16);
+  for (let left = bytes.readUInt16LE(end + 10); left > 0; left--)
+    at +=
+      46 +
+      bytes.readUInt16LE(at + 28) +
+      bytes.readUInt16LE(at + 30) +
+      bytes.readUInt16LE(at + 32);
+  if (at !== end) refuse('damaged');
+}
+
 /** Each part once, with the same name in both places, none inside another. */
 function ownHeaders(bytes, zip) {
   let end = 0;
@@ -97,7 +113,9 @@ function ownHeaders(bytes, zip) {
       at < end ||
       at + 30 > bytes.length ||
       bytes.readUInt32LE(at) !== 0x04034b50 ||
-      bytes.readUInt16LE(at + 8) !== entry.method
+      bytes.readUInt16LE(at + 8) !== entry.method ||
+      // Nothing packed is a few bytes; more would be given back as nothing.
+      (entry.uncompressed === 0 && entry.compressed > 5)
     )
       refuse('damaged');
     const names = at + 30;
@@ -106,6 +124,15 @@ function ownHeaders(bytes, zip) {
       refuse('damaged');
     end = names + length + bytes.readUInt16LE(at + 28) + entry.compressed;
   }
+}
+
+/** The same word twice, with another prefix, is read in two ways. */
+function once({ attributes }) {
+  const names = attributes
+    .map(([name]) => name)
+    .filter((name) => !/^xmlns(?::|$)/u.test(name))
+    .map((name) => name.replace(/^.*:/u, ''));
+  if (new Set(names).size !== names.length) refuse('hidden');
 }
 
 function contentTypes(zip) {
@@ -119,7 +146,8 @@ function contentTypes(zip) {
   };
   walkXml(
     xml,
-    (tag, attrs) => {
+    (tag, attrs, _, raw) => {
+      once(raw);
       if (tag === 'Default')
         put(byEnding, attrs.Extension?.toLowerCase(), attrs.ContentType);
       if (tag === 'Override')
@@ -129,6 +157,7 @@ function contentTypes(zip) {
           attrs.ContentType,
         );
       if (MACROS.test(attrs.ContentType ?? '')) refuse('macros');
+      if (PROGRAMS.test(attrs.ContentType ?? '')) refuse('programInside');
     },
     () => undefined,
   );
@@ -142,7 +171,8 @@ function mainKind(zip, typeOf) {
   const mains = [];
   walkXml(
     zipText(zip, '_rels/.rels') ?? refuse('notOffice'),
-    (tag, attrs) => {
+    (tag, attrs, _, raw) => {
+      once(raw);
       if (tag === 'Relationship' && /\/officeDocument$/u.test(attrs.Type ?? ''))
         mains.push((attrs.Target ?? '').replace(/^\.?\//u, ''));
     },
@@ -173,18 +203,36 @@ function checkPart(zip, name, type, inside) {
     checkPackage(bytes, true);
     return;
   }
-  if (/^word\/.*\.xml$/iu.test(name) || /wordprocessingml/u.test(type)) {
-    if (/instrText|fldSimple/u.test(bytes.toString('latin1')))
-      checkFields(zipText(zip, name));
-  } else if (/externalLink/iu.test(`${name} ${type}`))
+  // Only what a company's own program put beside the text may be written so.
+  if (/^customXml\//iu.test(name) && !/officedocument\.\w+ml/iu.test(type))
+    return;
+  if (!/\.xml$/iu.test(name) && !/xml$/iu.test(type)) return;
+  plainXml(bytes);
+  if (/instrText|fldSimple/u.test(bytes.toString('latin1')))
+    checkFields(zipText(zip, name));
+  // DDE: "ask another program", which starts it.
+  if (/(?:dde|ole)Link/u.test(bytes.toString('latin1')))
     walkXml(
       zipText(zip, name),
       (tag) => {
-        // DDE: "ask another program", which starts it.
         if (tag === 'ddeLink' || tag === 'oleLink') refuse('programInside');
       },
       () => undefined,
     );
+}
+
+/** In another writing, or with words of its own, a part says what is not seen. */
+function plainXml(bytes) {
+  const written = /^[^>]*?encoding\s*=\s*["']([^"']+)/iu.exec(
+    bytes.toString('latin1', 0, 256),
+  )?.[1];
+  if (
+    !isUtf8(bytes) ||
+    bytes.includes(0) ||
+    bytes.includes('<!DOCTYPE') ||
+    (written && !/^(?:utf-?8|us-ascii)$/iu.test(written))
+  )
+    refuse('hidden');
 }
 
 const isWindowsProgram = (bytes) =>
@@ -195,7 +243,8 @@ const isWindowsProgram = (bytes) =>
 function checkLinks(xml) {
   walkXml(
     xml,
-    (tag, attrs) => {
+    (tag, attrs, _, raw) => {
+      once(raw);
       if (tag !== 'Relationship') return;
       const type = attrs.Type ?? '';
       if (MACROS.test(type)) refuse('macros');
@@ -205,33 +254,69 @@ function checkLinks(xml) {
         if (!isPlainLink(attrs.Target ?? '')) refuse('link');
         // Excel asks before it reads figures from another workbook. All else
         // (a template, a picture, a frame) is fetched without asking.
-      } else if (!OTHER_BOOK.test(type)) refuse('outside');
+      } else if (/\/attachedTemplate$/u.test(type)) refuse('outsideTemplate');
+      else if (!OTHER_BOOK.test(type)) refuse('outside');
     },
     () => undefined,
   );
 }
 
-/** A field of Word may start another program; its words may stand in pieces. */
+/**
+ * A field of Word may start another program or fetch something. Its words may
+ * stand in pieces, and between them may stand what Word leaves out: words of
+ * another namespace, or of a choice for other programs. A field with those
+ * inside it is refused, for the two would be read differently.
+ */
 function checkFields(xml) {
+  const FIELD = new Set(['instrText', 'fldSimple', 'fldChar']);
+  const prefixOf = (tag) => (tag.includes(':') ? tag.split(':')[0] : '');
+  const spaces = new Map();
+  const open = [];
+  let prefix = null;
   let words = '';
   let taking = false;
+  let count = 0;
+  /** When the words of a field began; null when none is being read. */
+  let since = null;
   const settle = () => {
-    if (/(?:^|[^a-z])dde(?:auto)?(?:[^a-z]|$)/iu.test(words))
-      refuse('programInside');
+    checkField(words);
     words = '';
   };
   walkXml(
     xml,
-    (tag, attrs) => {
+    (tag, attrs, _, raw) => {
+      const own = prefixOf(raw.tag);
+      count++;
+      for (const [name, value] of raw.attributes)
+        if (/^xmlns(?::|$)/u.test(name)) {
+          const of = prefixOf(name) ? name.slice(6) : '';
+          if (!spaces.has(of)) spaces.set(of, new Set());
+          spaces.get(of).add(value);
+        }
+      if (FIELD.has(tag)) {
+        once(raw);
+        prefix ??= own;
+        if (
+          own !== prefix ||
+          (since !== null &&
+            open.some((one) => one.at > since && one.prefix !== own))
+        )
+          refuse('hidden');
+      }
+      open.push({ prefix: own, at: count });
       if (tag === 'instrText') taking = true;
       if (tag === 'fldSimple') {
         settle();
         words = attrs.instr ?? '';
         settle();
       }
-      if (tag === 'fldChar' && attrs.fldCharType !== 'separate') settle();
+      if (tag === 'fldChar') {
+        settle();
+        since = attrs.fldCharType === 'begin' ? count : null;
+      }
     },
     (tag) => {
+      open.pop();
       if (tag === 'instrText') taking = false;
     },
     (text) => {
@@ -239,6 +324,32 @@ function checkFields(xml) {
     },
   );
   settle();
+  if ((spaces.get(prefix)?.size ?? 0) > 1) refuse('hidden');
+}
+
+function checkField(words) {
+  if (/(?:^|[^a-z])dde(?:auto)?(?:[^a-z]|$)/iu.test(words))
+    refuse('programInside');
+  const kind = /^\s*([a-z]+)/iu.exec(words)?.[1].toUpperCase();
+  if (kind === 'LINK') refuse('programInside');
+  if (
+    ['IMPORT', 'INCLUDE', 'INCLUDEPICTURE', 'INCLUDETEXT', 'RD'].includes(kind)
+  )
+    refuse('outside');
+  if (kind !== 'HYPERLINK') return;
+  let beside = false;
+  for (const [, quoted, bare] of words
+    .replace(/^\s*[a-z]+/iu, '')
+    .replace(/[\u201c-\u201f]/gu, '"')
+    .matchAll(/"([^"]*)"?|([^\s"]+)/gu)) {
+    // \l a place in the page, \o words to show, \t a window: no address.
+    if (bare !== undefined && /^\\[a-z]$/iu.test(bare))
+      beside = /[lot]/iu.test(bare);
+    else {
+      if (!beside && !isPlainLink(quoted ?? bare)) refuse('link');
+      beside = false;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 Status: BUILT, being read
 CI tier: pull request
-Branch `packet/FILE-ROOM-1` from `c110f6b0bc` (BATCH-296), with FILE-TYPES-1 (`e49fad04ae`) and through it FILE-SEARCH-1's `b3661a3fc1` and OTHER-NAMES-1's `27fede530f`. Critical: rights, companies apart, migration `0447` (number provisional). The design was read at `e97877a200`: REVISE, five musts, all cured, see below.
+Branch `packet/FILE-ROOM-1` from `c110f6b0bc` (BATCH-296), with FILE-TYPES-1 (`340c7286e8`) and through it FILE-SEARCH-1's `b3661a3fc1` and OTHER-NAMES-1's `27fede530f`. Critical: rights, companies apart, migration `0447` (number provisional). The design was read at `e97877a200`: REVISE, five musts, all cured, see below.
 
 ## In one sentence
 Files stay in our own PostgreSQL, in the table that holds them today; nothing is bought, no outside store, no new library. A company keeps a year of return photos in about 50 GB.

@@ -154,18 +154,18 @@
     {
       "name": "file-room-name-fits-the-bytes",
       "file": "packages/postgres-provider/src/file-taken-in.ts",
-      "claim": "A text that is called like a program is not handed back under that name.",
-      "original": "ending !== undefined && endings.includes(ending)",
-      "replacement": "ending !== undefined",
+      "claim": "A picture or a PDF that is called like a program is refused.",
+      "original": "      checkFileName(fileName, type);\n",
+      "replacement": "      void checkFileName;\n",
       "test": {
         "files": ["test/unit/file-taken-in.test.ts"],
-        "namePattern": "^the name of what is stored ends as its bytes say"
+        "namePattern": "^a name that says something else than the bytes is refused"
       },
       "kills": [
         {
           "file": "test/unit/file-taken-in.test.ts",
-          "name": "the name of what is stored ends as its bytes say, so no computer takes it for something else",
-          "expected": "a.hta kept a name that is not its own"
+          "name": "a name that says something else than the bytes is refused, whatever the kind, for the name chooses the program",
+          "expected": "front.exe kept a name that is not its own"
         }
       ]
     }

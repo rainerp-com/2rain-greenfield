@@ -7,7 +7,8 @@ export function isPlainLink(link) {
   // Browsers leave these out before they read the kind of address.
   const bare = link.replace(/[\0-\x20\x7f-\x9f]/gu, '');
   if (/^[\\/]{2}/u.test(bare)) return false;
-  const kind = /^([a-z][a-z0-9+.-]*):/iu.exec(bare)?.[1].toLowerCase();
-  // "shop.example:8080" is a place without its http.
-  return kind === undefined || PLAIN.has(kind) || kind.includes('.');
+  const [, kind, rest] = /^([a-z][a-z0-9+.-]*):(.*)$/isu.exec(bare) ?? [];
+  if (kind === undefined || PLAIN.has(kind.toLowerCase())) return true;
+  // "shop.example:8080" is a place without its http; "com.maker.app:" starts one.
+  return kind.includes('.') && /^\d{1,5}(?:[/?#]|$)/u.test(rest);
 }
