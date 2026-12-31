@@ -1,0 +1,3 @@
+by DESK, 2026-12-31T19:03Z
+
+From the desk, 31 December, seen in the whole run of 304. A company that has EVERY part of the books has 32 buttons on the page of its company, the most a place takes. One more, such as "What is to be taken from stock" or a day for lots, is refused with "conflicting action IDs, positions or button count": no person can do anything with that sentence. Wanted, small: (1) the refusal says that the page is full, how many it holds, and the way out (another place on the page, or take a button or a part off); (2) Customize offers that way before the press. Not wanted: a higher limit (the read of 301 kept 32). Whoever does WORDS-PLAIN may take (1).
