@@ -4366,7 +4366,7 @@ export class SemanticOperationGateway {
     cashAccount?: string,
     /** STEPS-2: false inside a confirmed list, whose own yes covers it.
      * STANDING-YES-1: `within` for a yes to the whole act that is given in this
-     * very transaction: read as the page reads it, and its grant leaves for no
+     * very moment: read as the page reads it, and its grant leaves for no
      * page, so it is not kept. */
     rendered: boolean | 'within' = true,
     endsRecord?: string,
