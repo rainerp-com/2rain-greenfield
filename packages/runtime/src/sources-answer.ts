@@ -43,6 +43,7 @@ import {
   textMark,
   type SourceAsked,
   type SourceTaking,
+  type SourceUnder,
 } from '../../canonical-model/src/source-ask.js';
 
 export type { SourceTaking };
@@ -81,6 +82,8 @@ import type {
   RequestRuntimeView,
 } from './request-runtime-view.js';
 import type { restsAsker } from './engine-rests.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import { askedUnder } from './tree-asked.js';
 import { reportBodyFields, reportCollection } from './report-authorization.js';
 import { besideRows, whatChanged } from './source-answer-changes.js';
 import {
@@ -126,6 +129,8 @@ export interface SourceAnswerHost {
   /** Whether it also shows this person all it groups by: no linked record in it
    * is kept from them. For a report over the fields of a list. */
   mayWhole(queryId: string): Promise<boolean>;
+  /** RECORD-TREE-1: the lists of the types in a tree that are open to them. */
+  treeLists(): Promise<(entityId: string) => string | undefined>;
   /** Whether there is anything of the source for this person here. */
   readable(report: SourceReport): Promise<boolean>;
   run(
@@ -174,6 +179,8 @@ export interface SourceAnswer {
   readonly rowIds?: readonly (string | null)[];
   /** BOOKS-PROOF-1: what it was worked out from, as the design has it now. */
   readonly from?: readonly string[];
+  /** RECORD-TREE-1: the lists it told of beside what was asked. */
+  readonly lists?: readonly string[];
   /** BOOKS-PROOF-1: what a report asks of it, in short; none without one. */
   readonly asks?: string;
 }
@@ -630,18 +637,24 @@ export async function answerSource(
   question: SourceQuestion,
 ): Promise<SourceAnswer | null> {
   const found = lookedUp(host, question.queryId);
-  return (
-    found && {
-      ...(await answerFound(host, found, question)),
-      from: workedOutFrom(found),
-      ...reportAsks(found),
-    }
-  );
+  if (!found) return null;
+  const lists: string[] = [];
+  const answer = await answerFound(host, found, question, lists);
+  return {
+    ...answer,
+    ...(lists.length && { lists }),
+    // What stood where is no part of what the source rests on: such a figure
+    // is told again to nobody by the rights of the source alone.
+    from: [...workedOutFrom(found), ...lists.map((id) => `under ${id}`)],
+    ...reportAsks(found),
+  };
 }
 async function answerFound(
   host: SourceAnswerHost,
   found: Found,
   { words, offset, most, letters }: SourceQuestion,
+  /** RECORD-TREE-1: is given the lists it told of beside this one. */
+  toldOf: string[],
 ): Promise<SourceAnswer> {
   const { report } = found;
   if (report && !(await host.mayReport(report.queryId)))
@@ -651,6 +664,7 @@ async function answerFound(
   const { source, choices: base, label, theirs } = found;
   let asked: SourceAsked;
   try {
+    const { under: askedFor, ...others } = words;
     if (base?.beside && theirs) {
       const other = Object.keys(words).filter(
         (word) => !BESIDE_WORDS.includes(word),
@@ -665,7 +679,39 @@ async function answerFound(
       !base?.beside || !theirs || hasPeriod(source, base)
         ? { source, base }
         : { source: theirs, base: theirChoices(base)! };
-    asked = askSource(dated.source, words, dated.base, { offset, most });
+    let under: SourceUnder | undefined;
+    if (askedFor !== undefined && askedFor !== null) {
+      const listOf = await host.treeLists();
+      const links = source.columns.flatMap(({ columnId, known, value }) =>
+        value.kind === 'record' && known !== 'shown'
+          ? value.typeIds.map((to) => ({ relationId: columnId, to }))
+          : [],
+      );
+      const scope = askedUnder(
+        pinnedRecordTrees(host.view.projections.surface.payload),
+        listOf,
+        { entityId: null, links },
+        askedFor as Readonly<Record<string, ImmutableJsonValue>>,
+      );
+      if (typeof scope === 'string') throw new SourceAskProblem(scope);
+      const { relationId: columnId, ...top } = scope;
+      under = { ...top, columnId: columnId! };
+      toldOf.push(
+        ...new Set([
+          top.queryId,
+          ...links
+            .filter(({ relationId }) => relationId === columnId)
+            .flatMap(({ to }) => listOf(to) ?? []),
+        ]),
+      );
+    }
+    asked = askSource(
+      dated.source,
+      others,
+      dated.base,
+      { offset, most },
+      under,
+    );
   } catch (error) {
     if (!(error instanceof SourceAskProblem)) throw error;
     return {
@@ -716,6 +762,7 @@ async function answerFound(
       taking: {
         ...(taking.against && { against: taking.against }),
         ...(taking.holds && { holds: taking.holds }),
+        ...(taking.under && { under: taking.under }),
       },
     };
     for (let turn = 0; turn < 2 && agrees !== true; turn += 1) {
@@ -790,7 +837,15 @@ async function answerFound(
   const again: Record<string, ImmutableJsonValue> = {
     ...(Object.fromEntries(
       Object.entries(words).filter(([word]) =>
-        ['conditions', 'line', 'day', 'days', 'also', 'chosen'].includes(word),
+        [
+          'conditions',
+          'line',
+          'day',
+          'days',
+          'also',
+          'chosen',
+          'under',
+        ].includes(word),
       ),
     ) as Record<string, ImmutableJsonValue>),
     ...(period && { from: period.from, through: period.through }),
@@ -1236,6 +1291,10 @@ async function answerGrouped(
   const filter = daysOfGrouped(report);
   const used = ['from', 'through', 'compare'];
   const elsewhere = Object.keys(words).filter((word) => !used.includes(word));
+  if (words.under !== undefined && words.under !== null)
+    return refused(
+      'This report cannot be kept to what stands under one record. Ask the query of its list, with "under" and "by".',
+    );
   let times: (SourcePeriod | undefined)[] = [undefined];
   if (used.some((word) => words[word] !== undefined && words[word] !== null)) {
     if (!filter)

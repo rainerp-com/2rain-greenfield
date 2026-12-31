@@ -4,8 +4,9 @@ import {
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
-import { askedUnder, treeMap } from './tree-words.js';
-import { selectionProblem } from './bulk-selection.js';
+import { treeMap } from './tree-words.js';
+import { askedUnder } from '../../runtime/src/tree-asked.js';
+import { besideSelectionProblem, selectionProblem } from './bulk-selection.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -2730,6 +2731,7 @@ export class OperationsAgentSession {
     };
     // By its full name, whatever short one was asked.
     this.#note(String(answer.content.queryId));
+    for (const id of answer.lists ?? []) this.#note(id);
     for (const { typeId, recordId, label } of answer.records) {
       this.#touched.delete(recordId);
       this.#touched.set(recordId, {
@@ -5545,7 +5547,8 @@ export class OperationsAgentSession {
       if (!isRecord(selection))
         throw new ToolInputError('selection says which records of a list');
       // Nothing it says may be left out in silence: each word narrows.
-      const wrong = selectionProblem(selection);
+      const wrong =
+        selectionProblem(selection) ?? besideSelectionProblem(intent);
       if (wrong !== null) throw new ToolInputError(wrong);
       const list = catalog.query(
         requiredText(selection.queryId, 'selection.queryId'),
@@ -5696,6 +5699,15 @@ export class OperationsAgentSession {
       },
       catalog,
     );
+    // One on a field that the view has settled already is left out of a list.
+    if (
+      Array.isArray(selection.filters) &&
+      filters.length <
+        selection.filters.length + (presetView?.fieldFilters.length ?? 0)
+    )
+      throw new ToolInputError(
+        'A filter is on a field that this view has settled already, so it would be left out. Leave out the view or the filter.',
+      );
     // Never more records than the view shows: what narrows it beside plain
     // values either goes along or refuses it.
     if (

@@ -5,7 +5,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { selectionProblem } from '../../packages/operations-agent/src/bulk-selection.js';
+import {
+  besideSelectionProblem,
+  selectionProblem,
+} from '../../packages/operations-agent/src/bulk-selection.js';
 import { OPERATIONS_AGENT_TOOLS_FOR_MANY } from '../../packages/operations-agent/src/tools.js';
 
 const QUERY = { queryId: 'northstar.app:query.custom_example_list' };
@@ -64,4 +67,33 @@ test('a word that would be dropped refuses the plan', () => {
       new RegExp(`^selection\\.${word} is `, 'u'),
       word,
     );
+});
+
+test('nor may one inside a filter, or beside the selection', () => {
+  const a = 'northstar.app:field.a';
+  for (const [word, value, extra] of [
+    ['filters', [{ fieldId: a, value: 'b', is: 'notEqual' }], 'is'],
+    ['conditions', [{ fieldId: a, is: 'empty', unless: 'x' }], 'unless'],
+    ['parent', { relationId: a, recordId: 'b', deep: true }, 'deep'],
+  ] as const)
+    assert.match(
+      selectionProblem({ ...QUERY, [word]: value as never })!,
+      new RegExp(`selection.${word} takes .* and not "${extra}"`, 'u'),
+      'a word inside a filter was dropped',
+    );
+  const intent = { operationId: 'x', selection: QUERY, change: {} };
+  assert.equal(besideSelectionProblem({ ...intent, arguments: {} }), null);
+  // What says nothing leaves nothing out.
+  assert.equal(
+    besideSelectionProblem({ ...intent, patch: {}, recordId: null }),
+    null,
+  );
+  assert.match(
+    besideSelectionProblem({
+      ...intent,
+      under: { type: 'x', recordId: 'y' },
+    })!,
+    /and not "under", so more records than were meant would change/u,
+    'a word beside the selection was dropped',
+  );
 });

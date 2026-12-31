@@ -278,6 +278,7 @@ const host = (
     sources: new Index({}, () => ({ sources: new Map() }) as never),
     mayReport: () => Promise.resolve(may),
     mayWhole: () => Promise.resolve(may),
+    treeLists: () => Promise.resolve(() => undefined),
     readable: () => Promise.resolve(may),
     run: () => Promise.resolve({ kind: may ? 'narrow' : 'hidden' }),
     grouped: () => Promise.resolve({ kind: 'unavailable' }),

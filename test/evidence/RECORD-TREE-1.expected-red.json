@@ -130,7 +130,7 @@
       "name": "record-tree-hidden-top-told",
       "claim": "Rights 1: a list under a record that is kept from this person answers as if there were none.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    ...(list.treeTop.own ?? []).map((plan) =>",
+      "original": "    ...(top.own ?? []).map((plan) =>",
       "replacement": "    ...[].map((plan) =>",
       "test": {
         "files": ["test/postgres/record-tree-lists.test.ts"]
@@ -152,8 +152,8 @@
       "name": "record-tree-hidden-place-told",
       "claim": "Rights 1: a record that names a hidden one does not tell where that one stands.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (link && met.length && list.treeTop.linkedOwn) {",
-      "replacement": "  if (link && met.length < 0 && list.treeTop.linkedOwn) {",
+      "original": "    if (met.length && own?.length) {",
+      "replacement": "    if (met.length < 0 && own?.length) {",
       "test": {
         "files": ["test/postgres/record-tree-lists.test.ts"]
       },
