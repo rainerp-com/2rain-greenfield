@@ -118,11 +118,14 @@ test('(h) an owner sets the rule and meets it', { timeout: 900_000 }, () =>
         };
         await checks('North scale');
         await o.press('Checked');
+        await o.press('Confirm Checked');
         await page.goto(address);
-        assert.match(await o.pressRefused('Close'), /Barrier/u);
+        await o.press('Close');
+        assert.match(await o.pressRefused('Confirm Close'), /Barrier/u);
         await checks('Barrier');
         // Its question has no answer yet.
-        assert.match(await o.pressRefused('Checked'), /Answer/u);
+        await o.press('Checked');
+        assert.match(await o.pressRefused('Confirm Checked'), /Answer/u);
         const { recordId, revision } = (
           await world.list(`${N}query.${ANSWER}_list`)
         ).find(({ values }) => !values[field(`${ANSWER}_answer`)])!;
@@ -135,8 +138,10 @@ test('(h) an owner sets the rule and meets it', { timeout: 900_000 }, () =>
         });
         await checks('Barrier');
         await o.press('Checked');
+        await o.press('Confirm Checked');
         await page.goto(address);
         await o.press('Close');
+        await o.press('Confirm Close');
         await page.goto(address);
         assert.match(await o.text(), /Closed/u);
         assert.equal(
@@ -145,13 +150,6 @@ test('(h) an owner sets the rule and meets it', { timeout: 900_000 }, () =>
           ],
           `${N}state.${REPORT}_closed`,
         );
-      } catch (error) {
-        console.log(
-          'PAGE',
-          page.url(),
-          (await page.locator('body').innerText()).slice(0, 2500),
-        );
-        throw error;
       } finally {
         await close();
         await app.close();
