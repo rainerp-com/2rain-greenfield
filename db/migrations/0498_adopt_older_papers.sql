@@ -4,8 +4,8 @@
 -- then stood apart and nobody was told.
 --
 -- 1. platform.open_item_adopt_yeses: one yes of one person for an exact list of groups. Nobody changes it, no
---    login reads or writes it. It ends after 24 hours, and at once when the first day, an account, the design
---    or a right of that person is another.
+--    login reads or writes it. It ends after 24 hours. While the first day, an account, the design or a
+--    right of that person is another it sleeps: nothing enters by it, and it wakes once that is put back.
 -- 2. platform.open_item_adopt_agree: uses up the confirmation of the press, holds the list against the books
 --    and keeps the yes. platform.open_item_adopt_group: one group of it, in one transaction: one grant, one
 --    entry, one row and one note for each paper. EXECUTE for the runtime login; both ask the right to set up
