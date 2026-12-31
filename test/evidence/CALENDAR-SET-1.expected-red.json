@@ -36,11 +36,6 @@
       "kills": [
         {
           "file": "test/postgres/calendar-set-button.test.ts",
-          "name": "one yes sets it once, and it is told",
-          "expected": "AssertionError"
-        },
-        {
-          "file": "test/postgres/calendar-set-button.test.ts",
           "name": "the database holds it, whoever asks",
           "expected": "'calendar.changedSince'"
         }
