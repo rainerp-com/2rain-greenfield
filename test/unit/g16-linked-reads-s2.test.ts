@@ -1119,6 +1119,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
+    // RECORD-TREE-4: which record a link of a tree led to, and since when; see below.
+    'packages/postgres-provider/src/record-tree-stays-read.ts',
     // LINES-AT-ONCE-1: which record a request made, by its IDs only; see below.
     'packages/postgres-provider/src/record-with-lines.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
@@ -1186,6 +1188,23 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     withLines.match(/`SELECT [^`]*?FROM platform\.\w+/gu)?.length,
     3,
     'a record with its lines asks the database something new',
+  );
+  // RECORD-TREE-4: it returns the IDs that the links of a tree led to, chosen by
+  // a parameter, and the company a new record names; no other value. Who may see
+  // which of those records is asked of each afterwards.
+  assert.deepEqual(
+    source('record-tree-stays-read')
+      .match(
+        /\bd\.changes\b[^\n]*|c->>'fieldId' = [^\n]*|made->>'fieldId'[^\n]*/gu,
+      )
+      ?.map((line) => line.trim()),
+    [
+      'd.changes) made',
+      "made->>'fieldId' = 'legalEntityId')) AS company,",
+      'd.changes) c',
+      "c->>'fieldId' = ANY($5::text[])",
+    ],
+    'where a record was reads a change document’s values elsewhere',
   );
   // PAPER-NAMES-1: it returns old values, of the fields given to it and no
   // other, and is given only fields and links the person may read now.
