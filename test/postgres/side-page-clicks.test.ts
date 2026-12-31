@@ -343,6 +343,12 @@ test(
                 });
               await hers.waitForLoadState('load', { timeout: 180_000 });
             }
+            // The page before it counts as loaded too: the next person looks
+            // only once this one says that it is live.
+            await hers
+              .getByText('The change is live')
+              .first()
+              .waitFor({ timeout: 180_000 });
           };
           const formOf = async (label: RegExp) => {
             await hers.goto(`${app.baseUrl}/?customize`);
