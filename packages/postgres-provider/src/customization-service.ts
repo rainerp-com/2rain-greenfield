@@ -48,7 +48,6 @@ import {
 import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
-  atZeroSentence,
   countedAtZero,
   emptiedBy,
   emptiedNote,
@@ -222,18 +221,14 @@ import {
   type FitForm,
   asChain,
   changeMemberTitle,
-  membersOf,
   approvalsChanged,
-  wholeLoss,
   placeKey,
-  UpgradeAnswersSchema,
   UpgradeAnswersSentSchema,
   withAnswers,
   type PartThatRuns,
   type ReplayAnswers,
   type UpgradeAnswer,
   type UpgradeAsk,
-  type UpgradePlace,
 } from '@north-star/customization';
 import {
   changedNumberings,

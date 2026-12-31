@@ -11,6 +11,7 @@ import type { PoolClient } from 'pg';
 
 import type { ParsedRelease } from './composed-application-runtime.js';
 import { withCount, type CountedAtZero } from './credit-limit-zero.js';
+import { ReleaseApprovalError } from './release-approval-error.js';
 import { loadPersistedDiffRelease } from './release-diff-binding.js';
 import type { StepBackCounted } from './step-back-text.js';
 import { whatReturns, type ReviewedAdditions } from './reviewed-text.js';
@@ -40,8 +41,12 @@ interface ReviewedRows {
     | null;
 }
 
+/** Refused for good, as other words are: the person who said yes is told. */
 const altered = (what: string) =>
-  new Error(`${what} of this review cannot be read as it was saved`);
+  new ReleaseApprovalError(
+    'REVIEWED_DIFF_MISMATCH',
+    `${what} of this review cannot be read as it was saved`,
+  );
 
 /** The change as it was saved, or nothing at all. */
 function read(saved: SavedChange): {

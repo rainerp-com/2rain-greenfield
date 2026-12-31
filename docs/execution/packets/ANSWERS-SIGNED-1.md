@@ -33,3 +33,13 @@ Lane 2026-12-31, `packet/ANSWERS-SIGNED-1` from `packet/BATCH-304` 2654399549. C
 ## TEST IT YOURSELF
 `node --import tsx --test test/postgres/answers-signed.test.ts`: an owner in a browser adds two fields, answers a new version of ours (one left out, one under another name), reads it on Decisions, says yes with the passkey, it is live; a later version carries the answers on; what was left out is added again under another name. One of the two fields was taken back before the store had staff accounts, so its text says what comes back.
 `test/postgres/answers-signed-refused.test.ts`: a second approver who made none; one word changed, and other answers in the row, are refused and the page says so; then the true one goes live.
+
+## RAN HERE
+- New: `answers-signed`, `answers-signed-refused` (PostgreSQL and a real browser), `reviewed-text` (unit and architecture). All five controls red as they say; so are the re-pointed ones. By hand in a tree of their own, not by the runner: GitHub's run of the controls is the measure.
+- Neighbours on PostgreSQL: `staff-signin`, `staff-decision-registry`, `release-approval`, `staff-sole-owner-upgrade`, `staff-sole-owner-approval`, `staff-second-approver`, `staff-assistant-spending`, `credit-limit-again`, `erasing-columns`, `upgrade-answers`, `upgrade-answers-instead`, `upgrade-answers-clicks`, `staff-label-key-review`, `staff-customize-page`, `staff-part-returns`, `staff-upgrade-storage-waits`, `customization-boot-and-record-upgrade`.
+- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, the architecture tests that name these files. Not here: `check-records.sh` (it needs the whole history) and one control of the matrix lock (it needs a real Docker).
+
+For the joiner: 0498 also stands on packet/OWNER-WHEN-STUCK-1 (`owner_when_stuck`), so one gets another number. The two share no function; `staff-decisions.ts`, `staff-identity-http.ts` and the database picture meet in different lines. `staff_storage_plan_waits` is stated whole here (from 0223).
+
+## READ
+ACCEPT at 90ded06dbc, no musts (claude/review-ANSWERS-SIGNED-1-1). Its two shoulds are cured after it: a row that was altered is refused with a word to the person (tried), and `refused-and-nobody-told` has words of its own (red again). Not tried through a yes: credit limits; that way needs its own walk before they open in the real sign-in.
