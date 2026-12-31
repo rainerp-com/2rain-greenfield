@@ -1,4 +1,6 @@
-by RECORD-TREE-5, 2026-12-31T07:01Z
+by RECORD-TREE-5, 2026-12-31T07:22Z
 
-Slice 5 of trees of records, "with everything under it": first number fields a company picks and hours clocked (known for every record), as one commit that stands alone; then costs (a function and a migration of their own). Branch packet/RECORD-TREE-5 from acb160c61e on packet/RECORD-TREE-1. Built closed.
-Files: new ones beside engine-figures.ts, time-source.ts and record-tree-walk.ts; entries in the catalogue of sources (engine-sources.ts, engine-source-reads.ts); one-list-away.ts, record-parts-budget.test.ts. Not touched: condition*.ts, record-tree-guard.ts, record-tree-swap.ts, role-reads, engine-source-list.ts (RECORD-TREE-1). I will narrow this list when I have read the code.
+Slice 5 of trees of records, "with everything under it": number fields a company picks and hours clocked (works, being finished), then costs (a function and a migration of their own). Branch packet/RECORD-TREE-5 from acb160c61e on packet/RECORD-TREE-1. Built closed: a design without a tree has none of it.
+Files: new record-under-source.ts (canonical-model), record-under-read.ts (postgres-provider) and their tests; a few lines in engine-sources.ts (a figure may say `overlaps`: no list adds it up; `detail` for its reader), figure-columns.ts, list-behavior/index.ts (figureAdds decides), time-read.ts (hoursOf exported), record-sources.ts (unitWord exported), page-part-answers.ts (a figure's note stands on the page of a record too), module-runtime-interpreter.ts (providerBoundaryFailure lets a SourceListRefusal through, so a list says why).
+For RECORD-TREE-1 and -6: in record-tree-walk.ts walkBelow has one more optional parameter at the end (`only`: one company's records under a shared one), and placesOf is new at the end of the file. Nothing there changed its answer.
+Not touched: condition*.ts, record-tree-guard.ts, record-tree-swap.ts, role-reads, engine-source-list.ts.
