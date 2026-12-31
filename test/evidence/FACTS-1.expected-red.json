@@ -24,8 +24,8 @@
       "name": "facts-reopened-at-the-same-moment",
       "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "A visit another connection is reopening is waited for: without the locks the job would close on what the visit said before.",
-      "original": "  const locks = condition.otherwise === 'refuse';\n",
-      "replacement": "  const locks = condition.otherwise !== 'refuse';\n",
+      "original": "  const locks = holdsStill(asked);\n",
+      "replacement": "  const locks = !holdsStill(asked);\n",
       "test": {
         "files": ["test/postgres/record-facts-linked.test.ts"],
         "namePattern": "a visit reopened, or added, at the same moment does not slip past the rule"
@@ -168,8 +168,8 @@
       "name": "facts-old-bytes",
       "file": "packages/canonical-model/src/record-fact.ts",
       "claim": "A design written before the table compiles to the same bytes, so its releases and approvals stay what they were.",
-      "original": "    compile: (_revision, _entityId, c) => ({ ...c }),\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
-      "replacement": "    compile: (_revision, entityId, c) => ({ ...c, entityId }),\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
+      "original": "    compile: (_revision, _entityId, c) => whatItAsks(c),\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
+      "replacement": "    compile: (_revision, entityId, c) => ({ ...c, entityId }) as never,\n    reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),",
       "test": {
         "files": ["test/unit/record-facts.test.ts"],
         "namePattern": "the five older facts compile to the bytes they had before the table"
@@ -186,8 +186,8 @@
       "name": "facts-condition-lost-in-the-release",
       "file": "packages/compiler/src/projections.ts",
       "claim": "A condition the owner approved is in the release or there is no release: compiled from the lowered package, a count would vanish and the move go through.",
-      "original": "    transition,\n    original,\n  );",
-      "replacement": "    transition,\n    packageRevision,\n  );",
+      "original": "    original,\n    // The totals it may go by",
+      "replacement": "    packageRevision,\n    // The totals it may go by",
       "test": {
         "files": ["test/unit/record-facts.test.ts"],
         "namePattern": "a release carries both new facts whole, on its own reader rung"

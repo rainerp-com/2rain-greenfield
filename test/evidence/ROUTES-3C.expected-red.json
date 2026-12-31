@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "ROUTES-3C",
+  "entries": [
+    {
+      "name": "pd-left-gets-none",
+      "claim": "Bookings: a trip that left between the look and the yes gets nothing of the plan of its day. Without it the driver, who is gone, has a stop that nobody told of.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "leaves <= Number(now.now)",
+      "replacement": "leaves <= 0",
+      "test": {
+        "files": ["test/postgres/place-plan-day.test.ts"],
+        "namePattern": "^(?:it left between the look and the yes: it gets nothing, and loses nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-day.test.ts",
+          "name": "it left between the look and the yes: it gets nothing, and loses nothing",
+          "expected": "is written"
+        }
+      ]
+    },
+    {
+      "name": "pd-urgent-its-right",
+      "claim": "Permissions: a plan of the day rests on how urgent each piece is and what stays. Without it somebody that field is kept from has the button, and reads from the order which one is the more urgent.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "planDayRests(plan),",
+      "replacement": "planRests(plan),",
+      "test": {
+        "files": ["test/postgres/place-plan-day.test.ts"],
+        "namePattern": "^(?:who may not read how urgent it is has no button, and reads nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-day.test.ts",
+          "name": "who may not read how urgent it is has no button, and reads nothing",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "pd-same-date-moves-along",
+      "claim": "Bookings: a role that the plan does not name, and that stands by the same date of the trip as a named one, gets the same end. Without it the new times are refused for such a company every time.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "until: goes && shared.end ? until : booking.until,",
+      "replacement": "until: goes && !shared.end ? until : booking.until,",
+      "test": {
+        "files": ["test/postgres/place-plan-day.test.ts"],
+        "namePattern": "^(?:a role the plan does not name moves along where it stands by the same dates)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-day.test.ts",
+          "name": "a role the plan does not name moves along where it stands by the same dates",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "pd-kept-keeps-its-time",
+      "claim": "Bookings: what a person said stays where it is begins when it did. Without it another piece goes in before it and it is reached later than was promised.",
+      "file": "packages/canonical-model/src/place-plan-day.ts",
+      "original": "stopOf.get(id)!.keep && begins.get(id) !== then,",
+      "replacement": "stopOf.get(id)!.keep && begins.get(id) === undefined && !then,",
+      "test": {
+        "files": ["test/unit/place-plan-day.test.ts"],
+        "namePattern": "^(?:what stays begins when it does now, and the new one goes round it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/place-plan-day.test.ts",
+          "name": "what stays begins when it does now, and the new one goes round it",
+          "expected": "new kept"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-805 (estimate 240 s)
+// postgres-suite: postgres-805 (estimate 55 s)
 /**
  * APPROVED-AMOUNT-1: an approved amount changes only after the approval is taken
  * back, whichever door the change comes through. Task 21 of the forty, made

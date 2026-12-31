@@ -22,6 +22,7 @@ import {
   withHires,
   type HireRule,
 } from '../helpers/rate-hires.js';
+import { withTestClockAway } from '../helpers/test-clock-away.js';
 
 const TYPE = {
   local: 'custom_machine_hires',
@@ -86,35 +87,30 @@ test('PAUSE-RENT-1 clicks', { timeout: 900_000 }, async (t) => {
         assert.equal(status, 303);
         await publishedEarlier({ pool });
 
-        // The test's clock is no table of a release: put away meanwhile.
-        await pool.query('DROP TABLE public.booking_test_clock');
-        await t.test('both are turned on in Customize', async () => {
-          for (const [legend, button, words] of [
-            [
-              'Down time of Machines on a',
-              'Review down time',
-              /now changes what is charged\. Both rights exist already/u,
-            ],
-            [
-              'Stop the charge before the return: Machines on a',
-              'Review stop',
-              /stays out, with whoever has it/u,
-            ],
-          ] as const) {
-            const { sentence, approval } = await turnOn(legend, button);
-            assert.match(sentence, words);
-            assert.ok(
-              approval.includes(sentence),
-              `the approver reads something else: ${approval.slice(0, 2500)}`,
-            );
-          }
+        await withTestClockAway(pool, async () => {
+          await t.test('both are turned on in Customize', async () => {
+            for (const [legend, button, words] of [
+              [
+                'Down time of Machines on a',
+                'Review down time',
+                /now changes what is charged\. Both rights exist already/u,
+              ],
+              [
+                'Stop the charge before the return: Machines on a',
+                'Review stop',
+                /stays out, with whoever has it/u,
+              ],
+            ] as const) {
+              const { sentence, approval } = await turnOn(legend, button);
+              assert.match(sentence, words);
+              assert.ok(
+                approval.includes(sentence),
+                `the approver reads something else: ${approval.slice(0, 2500)}`,
+              );
+            }
+          });
         });
-        await pool.query(
-          'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
-        );
-        await pool.query(
-          'INSERT INTO public.booking_test_clock VALUES (now())',
-        );
+        await pool.query('UPDATE public.booking_test_clock SET instant=now()');
 
         const on = await hire(TYPE, START, 14);
         const button = (name: string) =>

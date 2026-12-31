@@ -106,6 +106,7 @@ import {
   JOB,
   link,
   listOf,
+  moment,
   money,
   NS,
   operation,
@@ -2454,6 +2455,21 @@ part(
   { needs: ['stages'] },
 );
 part(
+  'role.kept',
+  'What stands on a finished job is due to go after a time',
+  'declareErasing',
+  {
+    kind: 'declareErasing',
+    entity: entity(JOB),
+    title: 'Old jobs',
+    parts: ['notes', 'workLog'],
+    after: `stage ${NS}:state.${JOB}_finished`,
+    days: '180',
+    stages: [`${NS}:state.${JOB}_finished`],
+  },
+  { needs: ['stages'] },
+);
+part(
   'page.outside',
   'A page for outsiders with words on it',
   'declareOutsidePage',
@@ -2465,6 +2481,25 @@ part(
     texts: ['# How we work\nAsk us for a day.'],
     parts: ['text 1'],
   },
+);
+part(
+  'form.outside',
+  // A job needs a currency and a machine its goods, which nobody outside may say.
+  'People outside may ask for something, on a record of its own',
+  ['declareOutsideForm', 'addRecordType'],
+  set([
+    recordType('Wishes', [{ label: 'What', type: 'text' }]),
+    {
+      kind: 'declareOutsideForm',
+      entity: entity('custom_wishes'),
+      title: 'Ask us',
+      fields: [
+        `${NS}:field.custom_wishes_name`,
+        `${NS}:field.custom_wishes_what`,
+      ],
+      must: [`${NS}:field.custom_wishes_name`],
+    },
+  ]),
 );
 part(
   'page.outsideJobs',
@@ -2705,6 +2740,86 @@ part(
   'declareFarDates',
   { kind: 'declareFarDates', entity: entity(ORDER), days: '90' },
 );
+// ---- Work at a place (ROUTES-3) ----------------------------------------------------------------
+const ROUND = 'custom_rounds';
+const place = (type: string, label: string, local: string) => ({
+  kind: 'addAddressField',
+  schemaVersion: v,
+  entity: entity(type),
+  fieldId: field(`${type}_${local}`),
+  label,
+  required: false,
+});
+part(
+  'place.plan',
+  'Orders are gone to on a round, in an order and in time',
+  'declarePlacePlan',
+  set([
+    recordType('Rounds', []),
+    place(ROUND, 'Starts at', 'starts_at'),
+    moment(ROUND, 'Leaves'),
+    {
+      kind: 'addField',
+      entity: entity(ORDER),
+      field: { label: 'Turn', type: 'number' },
+    },
+    place(ORDER, 'Goes to', 'goes_to'),
+    link(ORDER, 'Round', entity(ROUND)),
+    {
+      kind: 'declarePlacePlan',
+      entity: entity(ORDER),
+      trip: relation(`${ORDER}_round`),
+      turn: field(`${ORDER}_turn`),
+      place: field(`${ORDER}_goes_to`),
+      leaves: field(`${ROUND}_leaves`),
+      start: field(`${ROUND}_starts_at`),
+      speed: '50',
+    },
+  ]),
+);
+part(
+  'place.fits',
+  'What an order brings has to fit on the van of its round',
+  'declareLoadLimits',
+  set([
+    {
+      kind: 'addField',
+      entity: entity(ORDER),
+      field: { label: 'There', type: 'choice', options: ['Bring', 'Fetch'] },
+    },
+    {
+      kind: 'addField',
+      entity: entity(ORDER),
+      field: { label: 'Heavy', type: 'decimal', scale: 2 },
+    },
+    recordType('Vans', [{ label: 'Carries', type: 'decimal', scale: 2 }]),
+    link(ROUND, 'Van', entity('custom_vans')),
+    {
+      kind: 'declareLoadLimits',
+      entity: entity(ORDER),
+      say: 'does',
+      brings: [`${NS}:option.${ORDER}_there_bring`],
+      collects: [`${NS}:option.${ORDER}_there_fetch`],
+    },
+    {
+      kind: 'declareLoadLimits',
+      entity: entity(ORDER),
+      say: 'carrier',
+      carrier: relation(`${ROUND}_van`),
+      reach: 'anywhere',
+    },
+    {
+      kind: 'declareLoadLimits',
+      entity: entity(ORDER),
+      say: 'limit',
+      limit: 'Weight',
+      amount: [field(`${ORDER}_heavy`)],
+      over: [relation(`${ROUND}_van`)],
+      most: [`${relation(`${ROUND}_van`)} ${field('custom_vans_carries')}`],
+    },
+  ]),
+  { needs: ['place.plan'] },
+);
 part(
   'step.readyBefore',
   'The books are not closed while an order is open',
@@ -2804,6 +2919,29 @@ part(
         code: 'northstar.app:field.custom_their_code_code',
       },
     ],
+  },
+);
+// OTHER-NAMES-1: the names of a type of ours stand in a list it makes.
+part(
+  'record.otherNames',
+  'A place is found by other names',
+  'declareOtherNames',
+  {
+    kind: 'declareOtherNames',
+    entity: 'northstar.app:entity.location',
+    names: 'on',
+  },
+);
+// RECORD-TREE-1: places stand in places by the link they have.
+part(
+  'record.tree',
+  'A place stands in another place, as a tree',
+  'declareRecordTree',
+  {
+    kind: 'declareRecordTree',
+    stands: 'yes',
+    name: 'Where it is',
+    links: ['northstar.app:relation.location_parent'],
   },
 );
 part(

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-870 (estimate 80 s)
+// postgres-suite: postgres-527 (estimate 56 s)
 /**
  * ACCRUE-1 on PostgreSQL: two lists that are counted are two things, each with
  * an entry of its own; what one costs is what was said for that month-end or

@@ -94,7 +94,7 @@ export type EngineValue =
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
    * opening it does nothing yet, and nothing goes by it. With `here` it is an
-   * address of this application itself, `/page?values`, that shows or prints. */
+   * address of this application itself, `/?name=value` or `/page?values`. */
   | { readonly kind: 'page'; readonly label: string; readonly here?: true };
 
 export interface EngineOption {
@@ -1274,6 +1274,11 @@ export class EngineSourceIndex {
     if (!this.#worked.has(sourceId))
       this.#worked.set(sourceId, this.#named(sourceId));
     return this.#worked.get(sourceId);
+  }
+  /** FILE-SEARCH-1: one that is asked with typed words. No report is over it. */
+  answering(sourceId: string): ProvidedSource | undefined {
+    const own = this.#all().get(sourceId);
+    return own?.answersText && !own.ofOneRecord ? own : undefined;
   }
   ofCompany(sourceId: string): boolean {
     return [...providers.values()].some((one) => one.ofCompany?.(sourceId));

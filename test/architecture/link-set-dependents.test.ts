@@ -23,6 +23,12 @@ const ACKNOWLEDGED: Readonly<Record<string, string>> = {
   relations: 'the relation declarations themselves, and nested step lists',
   lineRelations:
     'container of line links; each is registered by its own fieldId path',
+  // OUTSIDE-1-A1: the shapes of what an action looks at stand in a file this
+  // test reads now. As before, a link that two links agree over is not set later.
+  theirRelationId: 'the linked record’s own link, where two links must agree',
+  // OUTSIDE-1-A7: only in a release, worked out from the design each time; the
+  // customer is read from the record at every press, so one set later counts.
+  customerRelationIds: 'the links of a record that name its customer, compiled',
 };
 
 test('every relation-bearing key of the language is registered or acknowledged (A2)', () => {

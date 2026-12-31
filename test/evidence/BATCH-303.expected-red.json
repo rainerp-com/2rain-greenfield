@@ -1,0 +1,314 @@
+{
+  "version": 1,
+  "packet": "BATCH-303",
+  "entries": [
+    {
+      "name": "b303-a-look-holds-nothing",
+      "claim": "Who only looks at what an action still needs holds no record of the trip still and gets the answer, also while somebody else changes a stop.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "    const holds = holdsStill(asked);\n",
+      "replacement": "    const holds = asked.condition.otherwise === 'refuse';\n",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "a stop that is being changed at that moment: nobody waits, and it is said",
+          "expected": "BATCH-303 a look holds nothing"
+        }
+      ]
+    },
+    {
+      "name": "b303-plan-closed-in-sets",
+      "claim": "Permissions: an action that waits for a plan stays closed inside a set of changes too, whatever is opened.",
+      "file": "db/migrations/0477_plan_holds_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.kind ? (@ == \"planHolds\")')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "the parts of a work plan at a place",
+          "expected": "BATCH-303 a plan that has to hold is open in a set"
+        }
+      ]
+    },
+    {
+      "name": "b303-set-parts-closed-in-sets",
+      "claim": "Permissions: a set whose times change, and roles that book what a link names, stay closed inside a set of changes too.",
+      "file": "db/migrations/0478_booking_set_times.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareBookingSet\").** ? (exists(@.times) || exists(@.links))')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "the parts of a work plan at a place",
+          "expected": "BATCH-303 a part of a booking set is open in a set"
+        }
+      ]
+    },
+    {
+      "name": "b303-kept-field-of-the-plan",
+      "claim": "Rights: from whom a field that a plan is worked out from is kept, the page of a trip does not say whether the plan holds.",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "        .map(planRests);\n",
+      "replacement": "        .map(() => null);\n",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "from whom a field of the plan is kept: the page does not say whether it holds",
+          "expected": "BATCH-303 no-weight reads met where it is met"
+        }
+      ]
+    },
+    {
+      "name": "b303-moved-to-the-hours-that-were-typed",
+      "claim": "Bookings: a booking made before the company changed its time zone, and moved after it, gets the hours that were typed and told, in the zone of now.",
+      "file": "db/migrations/0479_calendar_set.sql",
+      "original": "CASE WHEN previous_agreement IS NULL OR entered->>'kind'='date' THEN",
+      "replacement": "CASE WHEN true OR previous_agreement IS NULL OR entered->>'kind'='date' THEN",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "BATCH-303 moved to other hours than were typed"
+        }
+      ]
+    },
+    {
+      "name": "b303-valid-by-the-calendar-of-its-moment",
+      "claim": "Days: until when a linked record is valid goes by the calendar of that moment, not by the one of today.",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "  return `(${sql} AT TIME ZONE ${its.zone} - ${its.boundary})::date`;\n",
+      "replacement": "  void its;\n  return `(${sql} AT TIME ZONE ${bind(day.zone)}::text - ${bind(day.boundary)}::time)::date`;\n",
+      "test": {
+        "files": ["test/unit/day-spans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/day-spans.test.ts",
+          "name": "who asks the calendar of a moment uses it in each statement",
+          "expected": "BATCH-303 the zone of today for a moment"
+        }
+      ]
+    },
+    {
+      "name": "b303-notice-points-to-the-press",
+      "claim": "Customize: where the buttons a new version would take away can be kept on the page, the notice points to that press.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),\n",
+      "replacement": "    upgradeNotice(status.upgradeStands),\n",
+      "test": {
+        "files": ["test/unit/upgrade-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/upgrade-stands.test.ts",
+          "name": "the signed-in page shows it, and nothing where there is none",
+          "expected": "BATCH-303 the notice denies the press below it"
+        }
+      ]
+    },
+    {
+      "name": "b303-moved-into-the-night",
+      "claim": "Bookings: what is moved after the company changed its time zone keeps to the working hours in the zone of now.",
+      "file": "db/migrations/0479_calendar_set.sql",
+      "original": "$a$CASE WHEN NEW.entered_interval->>'kind'='date' THEN",
+      "replacement": "$a$CASE WHEN true OR NEW.entered_interval->>'kind'='date' THEN",
+      "test": {
+        "files": ["test/postgres/resource-allocation-part-3.test.ts"],
+        "namePattern": "a calendar and a day off are checked again"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation-part-3.test.ts",
+          "name": "a calendar and a day off are checked again on Confirm and on Change hours",
+          "expected": "BATCH-303 a booking was moved into the night"
+        }
+      ]
+    },
+    {
+      "name": "b303-booked-hours-told-in-one-zone",
+      "claim": "Bookings: what a thing is booked for is told in the zone of now, also where it was typed in an older one.",
+      "file": "db/migrations/0479_calendar_set.sql",
+      "original": "(SELECT CASE WHEN f.entered_interval->>'kind' = 'date'",
+      "replacement": "(SELECT CASE WHEN true OR f.entered_interval->>'kind' = 'date'",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"],
+        "namePattern": "a booking keeps the calendar"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "BATCH-303 the hours of a booking are told in another zone than that of now"
+        }
+      ]
+    },
+    {
+      "name": "b303-an-app-asks-and-the-person-gives",
+      "claim": "Apps: an act that an app asks for and that asks whoever does it for a value gets that value from the person who says yes.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "        (await rowsOf(view, { proposal: proposalId }, 1))[0] ??\n        (await asksOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
+      "replacement": "        (await rowsOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "BATCH-303: what the act asks is given by whoever says yes",
+          "expected": "BATCH-303 the person is not asked"
+        }
+      ]
+    },
+    {
+      "name": "b303-a-job-over-many-is-waited-for",
+      "claim": "How long things are kept: a record that a begun job over many records has not come to waits, and does not stand as due.",
+      "file": "db/migrations/0486_erasing_rules.sql",
+      "original": "AND j.state IN ('running','paused') AND o.state IN ('open','alone','begun')",
+      "replacement": "AND j.state IN ('running') AND o.state IN ('begun')",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a record waits while a job over many has not come to it",
+          "expected": "a job that has not come to it"
+        }
+      ]
+    },
+    {
+      "name": "b303-a-request-taken-back-holds-nothing",
+      "claim": "How long things are kept: a request for a yes that was taken back keeps its status and makes no record wait.",
+      "file": "db/migrations/0486_erasing_rules.sql",
+      "original": "        AND a.withdrawn_at IS NULL\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a request for a yes that was taken back holds nothing",
+          "expected": "a request that was taken back"
+        }
+      ]
+    },
+    {
+      "name": "b303-under-a-record-is-not-added-up",
+      "claim": "The assistant: a list asked for what stands under a record and to be added up at once is refused in words, never added up over all records.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      if (under !== undefined)\n",
+      "replacement": "      if (under === null)\n",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "BATCH-303 under a record was left out of a sum"
+        }
+      ]
+    },
+    {
+      "name": "b303-a-file-taken-along-starts-nothing",
+      "claim": "A workflow that begins when a file is handed in does not begin for a file that a button takes along from another record.",
+      "file": "db/migrations/0473_button_files.sql",
+      "original": "v.generated_source IS NULL AND v.carried_from IS NULL AND NOT",
+      "replacement": "v.generated_source IS NULL AND NOT",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "BATCH-303: a file that a button takes along was not handed in, and starts nothing",
+          "expected": "BATCH-303 a file taken along began a workflow"
+        }
+      ]
+    },
+    {
+      "name": "b303-a-paper-that-can-be-paid-waits",
+      "claim": "How long things are kept: a paper on which a customer can still pay online waits.",
+      "file": "db/migrations/0486_erasing_rules.sql",
+      "original": "AND l.state IN ('waiting','open')",
+      "replacement": "AND l.state IN ('paid')",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a paper that can still be paid online waits",
+          "expected": "a page on which a customer can pay"
+        }
+      ]
+    },
+    {
+      "name": "b303-the-record-at-the-top-was-read",
+      "claim": "The assistant: an answer about what stands under a record tells of that record, so its list stands among what the chat has read.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (treeScope) this.#note(treeScope.queryId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "BATCH-303 the list of the record at the top was not noted"
+        }
+      ]
+    },
+    {
+      "name": "b303-a-closed-search-says-so",
+      "claim": "The search over everything answers no assistant whose host keeps it closed, as the real sign-in does until the owner's yes.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        ...(!this.#open('findAnything') && { typed: false }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "BATCH-303: where the host keeps it closed the assistant is told so, in words, and nothing else",
+          "expected": "BATCH-303 a closed search answered"
+        }
+      ]
+    },
+    {
+      "name": "b303-more-files-wait-for-a-word",
+      "claim": "Behind a real sign-in newer kinds of files, files over 20 MB and more than 100 MB for a company wait for the installer's word: whichever way a file comes, the database takes what it took before.",
+      "file": "db/migrations/0484_file_room.sql",
+      "original": "    OR 'moreFiles' = ANY(north_star_internal.staff_open_change_kinds(t, e))\n",
+      "replacement": "    OR true\n",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "BATCH-303: until the installer opens more, a file is what it was before, and the person is told",
+          "expected": "A file here is a PDF, a JPEG or a PNG of at most 20 MB"
+        }
+      ]
+    }
+  ]
+}

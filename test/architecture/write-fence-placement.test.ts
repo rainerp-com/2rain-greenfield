@@ -171,6 +171,10 @@ test('the approval service fences its writing transactions before any pinned rea
       new RegExp(`this\\.#begin\\(\\s*view,\\s*context,\\s*${flag},`, 'u'),
       `${method} opens its transaction with write=${flag}`,
     );
+  // UPGRADE-REPAIR-1: a page's question, in the read-only snapshot of the page.
+  const takenBack = body(service, 'async takenBack(', '\n  }\n');
+  assert.match(takenBack, /withTrustedRequestRead\(/u);
+  assert.doesNotMatch(takenBack, /#begin\(/u);
 });
 
 test('asking for a payment online fences a receipt miss using the admitting request generation', () => {

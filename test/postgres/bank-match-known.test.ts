@@ -1,4 +1,4 @@
-// postgres-suite: postgres-867 (estimate 60 s)
+// postgres-suite: postgres-348 (estimate 47 s)
 /**
  * BANK-MATCH-1, slice 3: that a record is matched with the bank is known and happened. On types
  * a company made: takings with a posting rule of their own, and the trip they are of. The trip is
@@ -35,6 +35,10 @@ import {
   mooringPayment,
   PAID,
 } from '../helpers/write-off-designs.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['bankMatched']);
 
 const before = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);

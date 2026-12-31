@@ -1,4 +1,4 @@
-// postgres-suite: postgres-864 (estimate 60 s)
+// postgres-suite: postgres-247 (estimate 44 s)
 /**
  * BOOKS-HANDS-1, the walk: every operation a person may press on a type that
  * posts, and every act of the step catalogue. The assistant tries each with
@@ -358,7 +358,7 @@ test('the assistant does, leaves to a person or cannot do each act as it is writ
         // The three numbers of the record: does, a person's, not yet.
         assert.deepEqual(
           count(kinds.map((kind) => STEP_ANSWERS[kind])),
-          [15, 108, 64],
+          [15, 112, 64],
         );
         assert.deepEqual(
           count(operations.map((one) => OPERATION_ANSWERS[actOf(one)]!)),

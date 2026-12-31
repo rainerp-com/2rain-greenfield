@@ -1,0 +1,14 @@
+{
+  "packet": "ROUTES-3C",
+  "rationale": {
+    "unobserved": "ROUTES-3C: what counts when a day is planned (how urgent, what stays, what a trip less, waiting and uneven trips are worth) is written only by declarePlacePlan for record types an owner built; no coverage sample binds any. test/unit/place-plan-day.test.ts works the plan of a day by hand; test/postgres/place-plan-day.test.ts plans and puts back real records by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.placePlans[].day.$presence",
+    "authoredLanguage:$.placePlans[].day.keepFieldId.$presence",
+    "authoredLanguage:$.placePlans[].day.tripCosts.$presence",
+    "authoredLanguage:$.placePlans[].day.unevenCosts.$presence",
+    "authoredLanguage:$.placePlans[].day.urgentFieldId.$presence",
+    "authoredLanguage:$.placePlans[].day.waitCosts.$presence"
+  ]
+}

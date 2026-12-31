@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "UPGRADE-REPAIR-1",
+  "entries": [
+    {
+      "name": "under-way-kept",
+      "claim": "No design that a company never had live goes live while somebody is on a clock, or has a booking, that could not be ended in it (bookings, permissions).",
+      "file": "db/migrations/0480_under_way_kept.sql",
+      "original": "  IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
+      "test": {
+        "files": ["test/postgres/under-way-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-kept.test.ts",
+          "name": "what is under way: a new design waits for it, a step back says it, a request for a yes is taken back",
+          "expected": "somebody was left on a clock that no button stops"
+        }
+      ]
+    },
+    {
+      "name": "under-way-forward-again",
+      "claim": "A design that was stepped back from is asked like a new one when it goes live again: it is no way back (bookings, permissions).",
+      "file": "db/migrations/0480_under_way_kept.sql",
+      "original": "  SELECT coalesce(min(seen.fence) FILTER (WHERE seen.release=next)<min(seen.fence) FILTER (WHERE seen.release=live),false)\n",
+      "replacement": "  SELECT coalesce(bool_or(seen.release=next),false)\n",
+      "test": {
+        "files": ["test/postgres/under-way-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-kept.test.ts",
+          "name": "what is under way: a new design waits for it, a step back says it, a request for a yes is taken back",
+          "expected": "going forward again was taken for a step back"
+        }
+      ]
+    },
+    {
+      "name": "under-way-of-a-set",
+      "claim": "A booking made as a set is called off by the set: it is not taken for one that its role could still call off (stock, bookings).",
+      "file": "db/migrations/0480_under_way_kept.sql",
+      "original": "ELSE coalesce(f.binding#>>'{exactSet,id}','kit') END,",
+      "replacement": "ELSE f.slot_id END,",
+      "test": {
+        "files": ["test/postgres/under-way-bookings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-bookings.test.ts",
+          "name": "a booking made as a set counts once, and its set does not go before it is called off",
+          "expected": "a booking made as a set was left without its Cancel"
+        }
+      ]
+    },
+    {
+      "name": "request-taken-back",
+      "claim": "A go-live without an approval takes back its open requests, of any generation, so that none stays open that nobody can answer (permissions).",
+      "file": "db/migrations/0480_under_way_kept.sql",
+      "original": "       AND a.operation_id<>ALL(asks); END IF;",
+      "replacement": "       AND false; END IF;",
+      "test": {
+        "files": ["test/postgres/under-way-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/under-way-kept.test.ts",
+          "name": "what is under way: a new design waits for it, a step back says it, a request for a yes is taken back",
+          "expected": "a request that nobody can answer any more stays open for ever"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-replays-live",
+      "claim": "A sole owner approves a new version only when the changes it replays are exactly those of the live design (release approved that should be refused).",
+      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "original": "        ELSE north_star_internal.staff_upgrade_replays_live(t,e,upgrade) END)\n",
+      "replacement": "        ELSE true END)\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "a sole owner was offered an upgrade with a change that is not live"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-nothing-beside",
+      "claim": "A sole owner approves a new version only when no other change is tied to the release they would approve (release approved that should be refused).",
+      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "original": "      AND NOT EXISTS (SELECT FROM platform.customization_patches k\n        WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(t,e,u.candidate_release_id))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "a sole owner was offered an upgrade with a drafted change beside it"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-row-asks-again",
+      "claim": "The approval row itself asks whether the new version replays the live design and nothing else (release approved that should be refused).",
+      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
+      "original": "      AND NOT north_star_internal.staff_upgrade_replays_live(NEW.tenant_id,NEW.environment_id,NEW.customization_upgrade_id))",
+      "replacement": "      AND false)",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "the approval row did not ask whether the upgrade replays the live design"
+        }
+      ]
+    }
+  ]
+}

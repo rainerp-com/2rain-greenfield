@@ -320,6 +320,9 @@ export async function fileOffWorld(name: string) {
     session,
     entityOf: (trade: Trade) => entity(trade.toLowerCase()),
     close: () => app.close(),
+    databaseUrl: w.world.databaseUrl,
+    /** The database too, before the test file ends. */
+    closeDatabase: () => w.close(),
   };
 }
 export type FileOffWorld = Awaited<ReturnType<typeof fileOffWorld>>;

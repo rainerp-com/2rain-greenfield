@@ -442,7 +442,7 @@ async function exchangeFills(
     const now = (await bookingState(client, catalog, request))?.now;
     const { rows } = await client.query<{ day: string }>(
       `SELECT to_char($1::timestamptz AT TIME ZONE time_zone, 'YYYY-MM-DD') AS day
-         FROM platform.inventory_tenant_calendars WHERE tenant_id = $2`,
+         FROM platform.business_calendar_of($1::timestamptz) WHERE tenant_id = $2`,
       [effectiveAt ?? now, request.view.tenantId],
     );
     if (!rows[0]) throw gone();

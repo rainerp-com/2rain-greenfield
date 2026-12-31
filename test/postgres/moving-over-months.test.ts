@@ -1,4 +1,4 @@
-// postgres-suite: postgres-917 (estimate 240 s)
+// postgres-suite: postgres-378 (estimate 265 s)
 /**
  * BOOKS-IN-1, part 2: the old books of the year in which these start, month by
  * month. Twelve months whose trial balance at each month end is the one of the

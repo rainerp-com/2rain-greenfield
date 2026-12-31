@@ -1,4 +1,4 @@
-// postgres-suite: postgres-886 (estimate 240 s)
+// postgres-suite: postgres-154 (estimate 246 s)
 /**
  * MENU-COUNT-1 by clicking, in a real browser on the running application: a
  * company puts a number beside an entry of its menu, changes it and takes it

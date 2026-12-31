@@ -1,4 +1,4 @@
-// postgres-suite: postgres-863 (estimate 140 s)
+// postgres-suite: postgres-527 (estimate 73 s)
 /**
  * ACCRUE-1 on PostgreSQL: nothing counts twice. The paper that came before the
  * Post, the one that came after it in the same month, an entry by hand, what a

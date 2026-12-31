@@ -1,4 +1,4 @@
-// postgres-suite: postgres-874 (estimate 120 s)
+// postgres-suite: postgres-463 (estimate 87 s)
 /**
  * ACCRUE-1 on PostgreSQL: a running company adds "Expected and not here" in
  * Customize, sees what is missing, and takes it off again. Before and after there

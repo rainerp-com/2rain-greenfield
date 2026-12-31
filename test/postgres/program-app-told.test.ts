@@ -1,4 +1,4 @@
-// postgres-suite: postgres-932 (estimate 420 s)
+// postgres-suite: postgres-211 (estimate 257 s)
 /**
  * DOOR-2, slice 3: the owner says how many changes a day an app makes by itself,
  * reads what it did, takes it back, and is told of a day far above its ordinary

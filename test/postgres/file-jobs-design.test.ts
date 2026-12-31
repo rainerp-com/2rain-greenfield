@@ -1,4 +1,4 @@
-// postgres-suite: postgres-884 (estimate 200 s)
+// postgres-suite: postgres-805 (estimate 119 s)
 /**
  * EXCEL-IN-1: what a company says of its rows, and what a person says of a file:
  * names that become records, rows that change what is there, columns that read

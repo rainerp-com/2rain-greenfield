@@ -14,6 +14,12 @@ import {
   reportPivotOf,
   type PivotLevelRows,
 } from '../../canonical-model/src/report-pivot.js';
+import {
+  calendarOfDay,
+  calendarOfMoment,
+  horizonKept,
+  type HorizonRead,
+} from './day-spans.js';
 import { linkGroupKeySql } from './link-group.js';
 import type { StorageEntityTarget } from '../../compiler/src/storage.js';
 import type { GroupedExecution } from '../../runtime/src/semantic-query-gateway.js';
@@ -40,7 +46,6 @@ import {
 import {
   voidPapersLeftOut,
   type ReportFigure,
-  type ReportHorizon,
   type ReportLimits,
   type ReportRecords,
   type ReportSnapshot,
@@ -104,7 +109,7 @@ async function readReport(
     view: Pick<GroupedExecution['view'], 'tenantId' | 'environmentId'>;
     scope: Pick<GroupedExecution['scope'], 'legalEntityIds'>;
   },
-  horizon: ReportHorizon,
+  horizon: HorizonRead,
   policy: ReportPolicyHooks,
   limits: ReportLimits,
   indexReady: (
@@ -180,6 +185,20 @@ async function readReport(
     if (c.type === 'boolean') return `${r} = ${param(value)}::boolean`;
     return `${text(o)} = ${param(value)}`;
   };
+  const { spans } = horizon;
+  const now = () =>
+    [
+      `${param(horizon.zone)}::text`,
+      `${param(horizon.boundary)}::time`,
+    ] as const;
+  const companyDay = (moment: string) => {
+    const its = calendarOfMoment(moment, spans, ...now());
+    return `((${moment} AT TIME ZONE ${its.zone}) - (${its.boundary} - time '00:00'))::date`;
+  };
+  const dayBegins = (day: string) => {
+    const its = calendarOfDay(`${day}::date`, spans, ...now());
+    return `((${day}::date+${its.boundary}) AT TIME ZONE ${its.zone})`;
+  };
   const civilDate = (o: { fieldId: string; via?: Via }) => {
     const c = columnOf(o);
     const r = raw(o);
@@ -187,7 +206,7 @@ async function readReport(
       ? `${r}::date`
       : c.basis === 'civilDate'
         ? `(${r} AT TIME ZONE 'UTC')::date`
-        : `((${r} AT TIME ZONE ${param(horizon.zone)}) - (${param(horizon.boundary)}::time - time '00:00'))::date`;
+        : companyDay(r);
   };
   const text = (o: { fieldId: string; via?: Via }) => {
     const c = columnOf(o);
@@ -220,7 +239,7 @@ async function readReport(
         ? param(d) + '::date'
         : c.basis === 'civilDate'
           ? `(${param(d)}::date::timestamp AT TIME ZONE 'UTC')`
-          : `((${param(d)}::date+${param(horizon.boundary)}::time) AT TIME ZONE ${param(horizon.zone)})`;
+          : dayBegins(param(d));
     conditions.push(
       `${raw(f)} >= ${endpoint(v.from)} AND ${raw(f)} < ${endpoint(v.until)}`,
     );
@@ -593,7 +612,7 @@ async function readReport(
       keyLabels: figure.keys.map(
         (_, i) => (total.rows[0]!['title' + i] as string | undefined) ?? null,
       ),
-      horizon,
+      horizon: horizonKept(horizon),
     };
   }
   if (open) return opened(open);
@@ -700,7 +719,7 @@ async function readReport(
     );
     if (pivotGridRows(finished).length > limits.groups)
       return { kind: 'narrow' };
-    return { ...finished, facts, horizon };
+    return { ...finished, facts, horizon: horizonKept(horizon) };
   }
   const filled = finishGroups(
     dimSpecs,
@@ -709,5 +728,5 @@ async function readReport(
     totals.map((t) => t.partition),
   );
   if (filled.length > limits.groups) return { kind: 'narrow' };
-  return { groups: filled, totals, facts, horizon };
+  return { groups: filled, totals, facts, horizon: horizonKept(horizon) };
 }

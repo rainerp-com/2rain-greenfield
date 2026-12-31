@@ -143,6 +143,43 @@ test('every action into the stage asks, and the one that is named lets one go', 
   );
 });
 
+test('OUTSIDE-1-A1: asked only of some, it stands on every action into the stage and not on who lets one go', () => {
+  const askedWhen = {
+    kind: 'required',
+    schemaVersion: 'v6',
+    operand: {
+      kind: 'field',
+      schemaVersion: 'v6',
+      fieldId: REASON,
+      select: 'value',
+    },
+  };
+  const some = { ...rule({ letThrough: through }), askedWhen };
+  const those = (design: Row) =>
+    movesOf(design).map((move) =>
+      ((move.conditions ?? []) as Row[]).map((c) => c.askedWhen !== undefined),
+    );
+  assert.deepEqual(those(applied(some)), [
+    [true],
+    [],
+    [],
+    [true],
+    [false, false],
+  ]);
+  // Said later it is the same change, and taken off it is as it was.
+  const later = applied(rule({ letThrough: through }), some);
+  assert.deepEqual(movesOf(later), movesOf(applied(some)));
+  assert.deepEqual(
+    movesOf(applied(some, { ...some, askedWhen: null })),
+    movesOf(asked),
+  );
+  // Another rule than the one that stands is no change of when it is asked.
+  assert.match(
+    refusedAs(rule(), { ...rule({ share: '50' }), askedWhen }),
+    /already/u,
+  );
+});
+
 /** An action into the stage “Let go unpaid” leads to. */
 const goOn = (from = 'Open', to = 'Let go') => ({
   kind: 'extendLifecycle',

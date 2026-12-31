@@ -1,4 +1,4 @@
-// postgres-suite: postgres-905 (estimate 90 s)
+// postgres-suite: postgres-568 (estimate 55 s)
 /**
  * FIRST-GUESS-1 clicked in a real browser. The form of a new record shows a
  * guess that says it is one and why; nothing is saved before the person has

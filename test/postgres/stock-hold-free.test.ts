@@ -1,4 +1,4 @@
-// postgres-suite: postgres-879 (estimate 100 s)
+// postgres-suite: postgres-474 (estimate 100 s)
 /**
  * COUNT-SPEED-1 with LOT-TRACE-1 (BATCH-292): what is free at many places is
  * asked once for all of them, and what is held there is not free: a record keeps

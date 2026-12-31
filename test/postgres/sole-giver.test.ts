@@ -1,4 +1,4 @@
-// postgres-suite: postgres-780 (estimate 185 s)
+// postgres-suite: postgres-780 (estimate 176 s)
 /**
  * SOLE-GIVER-1 on PostgreSQL: the only person of a company who can give rights
  * gives themself the right to correct time, and nothing else, and corrects a

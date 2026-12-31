@@ -12,6 +12,11 @@ import {
   fileActOf,
   type FileLayout,
 } from '../../packages/canonical-model/src/file-layout.js';
+import {
+  ISSUE_ASKS_ALL,
+  moveConditionProblem,
+} from '../../packages/canonical-model/src/move-condition.js';
+import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
 import { FIELD_CHANGED_OPERATION_READER } from '../../packages/canonical-model/src/field-changed.js';
 import { filedTypes } from '../../packages/canonical-model/src/files-source.js';
 import { OPERATION_READER_RUNGS } from '../../packages/canonical-model/src/reader-rungs.js';
@@ -31,6 +36,7 @@ import {
   PARTY_ACCOUNT,
   PAYMENT_TYPE,
 } from '../helpers/bank-file-designs.js';
+import { compares, money, own } from '../helpers/asked-when-design.js';
 import { BILL } from '../helpers/bill-control-designs.js';
 import {
   booksAuthored,
@@ -330,4 +336,34 @@ test('it is offered for every action, and on Issue of a document of the books no
     ),
   );
   assert.ok(booksAuthored([supplierTypes()]));
+});
+
+test('where the books issue the document it is asked of every one, never only of some', () => {
+  // "The bank details unchanged for 30 days, only above CAD 5,000."
+  const askedWhen = compares(
+    own('custom_office_payment_amount'),
+    'greaterThan',
+    money('5000'),
+  );
+  const rule = changedAccount('refuse', 30);
+  const some = { ...rule, askedWhen };
+  const said = (...patches: readonly Json[]) =>
+    (booksChain([...bankControl(), ...patches]) as { message?: string })
+      .message ?? '';
+  // Said at once, and of a rule that stands there already.
+  const all = /ask this of every one, so it cannot be asked only of some/u;
+  assert.match(said(some), all);
+  assert.match(said(rule, some), all);
+  // And of a design that holds it, however it came there.
+  const design = structuredClone(
+    booksAuthored([...bankControl(), rule]),
+  ) as unknown as { stateMachines: { transitions: Json[] }[] };
+  const problem = () =>
+    moveConditionProblem(design, guardableMachineIds(design as never))?.rule;
+  assert.equal(problem(), undefined);
+  for (const { transitions } of design.stateMachines)
+    for (const move of transitions)
+      for (const one of (move.conditions ?? []) as Json[])
+        if (one.kind === 'unchangedFor') one.askedWhen = askedWhen;
+  assert.equal(problem(), ISSUE_ASKS_ALL);
 });

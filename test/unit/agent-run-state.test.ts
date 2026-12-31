@@ -436,8 +436,13 @@ test('a chat rests between two words, is taken up after a stop, and goes on unse
     { kind: 'wasTold', fromRunId: 'r2', chain: 1, idle: 1 },
     'notOpen',
   );
-  // What it was about to note as read is the word before the stop, not this one.
-  refused(instead, { kind: 'read', count: 1 }, 'notOpen');
+  // STOP-CALL-1: the store refuses to write a "read" now; a history that holds
+  // one from before still opens.
+  assert.equal(
+    play([{ kind: 'read', count: 1 }], instead).unread,
+    0,
+    'a history with a word read after a Stop does not open',
+  );
   const on = play([{ kind: 'ended', end: 'stopped' }, TAKEN], instead);
   assert.deepEqual(nextRunAct(on, 'w1', on.at), { do: 'think', unread: 1 });
   // A helper that has ended is over for good.

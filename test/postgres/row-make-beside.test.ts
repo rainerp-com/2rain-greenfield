@@ -1,4 +1,4 @@
-// postgres-suite: postgres-874 (estimate 90 s)
+// postgres-suite: postgres-759 (estimate 70 s)
 /**
  * BANK-RULES-1: what stands beside a row when something is made of it. A rule that is
  * for one line in a month names the other one, whatever that was booked by and on which

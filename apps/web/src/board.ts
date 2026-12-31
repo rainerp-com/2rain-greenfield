@@ -12,6 +12,7 @@ import {
 } from '@north-star/canonical-model';
 import { renderViewTabs, surfaceHref } from './component-registry.js';
 import { displayFieldValue } from './field-value-format.js';
+import type { WordsAsked } from '../../../packages/canonical-model/src/words-agreed.js';
 import type { BoardMove, SurfaceBoard } from '@north-star/canonical-model';
 import type {
   ImmutableJsonValue,
@@ -465,6 +466,8 @@ export async function boardTask(
   heldWarning: (operationId: string) => Promise<string | undefined>,
   /** TAKEN-LINE-1: what is asked beside Confirm, sent along with it. */
   asked: (operationId: string) => Promise<string>,
+  /** OUTSIDE-1-A4: the words nobody has agreed to for this record yet. */
+  wordsAsked: (operationId: string) => Promise<readonly WordsAsked[]>,
   /** CURRENCY-1: what a posting rule books at home: said, and bound by the yes. */
   worthOf: (operationId: string) => Promise<string | null>,
 ): Promise<BoardTaskResult> {
@@ -521,6 +524,28 @@ export async function boardTask(
         : 'This card changed or is unavailable. Refresh the Board.',
     );
   if (!current) return changed();
+  const start = stages.find((s) => s.stateId === state)!.label;
+  const title = h(String(current.values[body.title.fieldId] ?? recordId));
+  const task = (html: string) => ({
+    html: `<section class="composition-task-context" data-board-task><h1>Move card</h1><p>${title} · ${h(start)}</p>${html}${back}</section>`,
+    statusCode: 200,
+  });
+  /** OUTSIDE-1-A4: words are agreed to on the page of the record alone, so the
+   * board asks for no yes to them, and none for the move: it says where. */
+  const agreedElsewhere = async (move: Move) => {
+    const words = await wordsAsked(move.operationId);
+    if (!words.length) return null;
+    const label = h(c.moveLabel(move));
+    const mayOpen =
+      (await c.gateways.queryGateway.previewEligibility(
+        c.view,
+        body.getQueryId,
+        c.company,
+      )) === 'eligible';
+    return task(
+      `<p role="alert" data-words-elsewhere>${label} asks a person to agree to ${words.map((one) => `“${h(one.title)}”`).join(' and ')} first. That is not done on a board: open the page of ${title} and press ${label} there. Nothing was agreed to and nothing was changed.</p>${mayOpen ? `<a class="primary-action" href="${h(surfaceHref(c.record, recordId, false, { view: c.view, legalEntitySelection: c.company ? [c.company] : [] }))}">Open ${title}</a> ` : ''}`,
+    );
+  };
   // A signed confirmation uses exactly the reviewed operation and revision. Let
   // the gateway distinguish a replay of its own receipt from a stale new request.
   if (form.boardAction === 'confirm') {
@@ -533,24 +558,20 @@ export async function boardTask(
       (operation.confirmation === 'humanRequired' && !form.confirmationGrant)
     )
       return refuse('Review this move before confirming.', 403);
-    return { operation, submission: form };
+    return (await agreedElsewhere(bound!)) ?? { operation, submission: form };
   }
   if (current.revision !== revision || currentStage?.stateId !== state)
     return changed();
   const moves = recordMoves(c, current, permissions);
-  const start = stages.find((s) => s.stateId === state)!.label;
   const formStart = (action: string, reqKey: string, token: string) =>
     `<form method="post" action="${h(link(c.url, {}))}">${hidden('boardAction', action)}${hidden('recordId', recordId)}${hidden('expectedRevision', revision)}${hidden('sourceState', state)}${hidden('idempotencyKey', reqKey)}${hidden('boardTicket', token)}`;
-  const title = h(String(current.values[body.title.fieldId] ?? recordId));
-  const task = (html: string) => ({
-    html: `<section class="composition-task-context" data-board-task><h1>Move card</h1><p>${title} · ${h(start)}</p>${html}${back}</section>`,
-    statusCode: 200,
-  });
   const review = async (
     move: Move,
     operation: CompiledSurfaceOperationBinding,
     reviewKey: string,
   ) => {
+    const elsewhere = await agreedElsewhere(move);
+    if (elsewhere) return elsewhere;
     const worth = await worthOf(operation.operationId);
     const grant =
       operation.confirmation === 'humanRequired'

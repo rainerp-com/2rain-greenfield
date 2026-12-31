@@ -2,6 +2,7 @@ import {
   outsidePagesOf,
   type OutsidePage,
 } from '../../canonical-model/src/outside-page.js';
+import { outsideFormsOf } from '../../canonical-model/src/outside-form.js';
 import { outsideViewsOf } from '../../canonical-model/src/outside-view.js';
 
 /** OUTSIDE-1: what the approver reads about a page: every word on it too. */
@@ -11,6 +12,15 @@ export function outsidePageSentences(from: unknown, to: unknown): string[] {
       if (part.kind === 'words') return `the text “${part.text}”`;
       if (part.kind === 'page')
         return `a button to “${outsidePagesOf(def).find((p) => p.pageId === part.pageId)?.title ?? part.pageId}”`;
+      if ('formId' in part) {
+        const form = outsideFormsOf(def).find((f) => f.formId === part.formId);
+        const what = {
+          form: 'the form',
+          dates: 'the dates of the form',
+          basket: 'what was kept for the form',
+        }[part.kind];
+        return `${what} “${form?.title ?? part.formId}”`;
+      }
       const view = outsideViewsOf(def).find((v) => v.viewId === part.viewId);
       return `“${view?.title ?? part.viewId}” ${part.as === 'cards' ? 'as cards' : 'as a table'}`;
     });

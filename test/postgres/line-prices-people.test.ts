@@ -1,4 +1,4 @@
-// postgres-suite: postgres-693 (estimate 260 s)
+// postgres-suite: postgres-693 (estimate 85 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL, with people and companies: two companies
  * with supplier prices of the same name; a list and a line saved at once;

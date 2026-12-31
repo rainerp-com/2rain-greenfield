@@ -85,7 +85,7 @@ import {
   workflowClockEngines,
 } from './workflow-clock-acts.js';
 import { createWorkflowClocks } from './workflow-clocks.js';
-import { mayReadEngine } from './workflow-engine-reads.js';
+import { mayReadEngine, mayReadRestsWhole } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
@@ -95,6 +95,7 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
+import { createErasingGateway } from './erasing.js';
 import { createOutsideDoorsGateway } from './outside-door.js';
 import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
@@ -108,8 +109,11 @@ import './booking-free-read.js';
 import './time-price-question-read.js';
 import './outside-doors-read.js';
 import { engineQuestionsGateway } from './engine-questions.js';
+import './erasing-read.js';
 import './row-paper-source-read.js';
 import './find-read.js';
+import './file-text-place.js';
+import './other-names-found.js';
 import './notice-read.js';
 import './files-source-read.js';
 import './approval-read.js';
@@ -127,6 +131,7 @@ import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
+import { recordStaysRead } from './record-tree-stays-read.js';
 import {
   carryInEngine,
   issueEngine,
@@ -164,6 +169,7 @@ import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
+import { placePlanEngines } from './place-plan-engines.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
@@ -237,6 +243,7 @@ import {
   ORDER_TOTAL_LABEL,
 } from '../../customization/src/move-approval-draft.js';
 import { aiLimitEngines } from './ai-limits-action.js';
+import { calendarEngine, CalendarOfOwner } from './calendar-action.js';
 import { bulkJobEngines } from './bulk-jobs-action.js';
 import { type BulkJobs, BulkJobsOfCompany } from './bulk-jobs.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -926,6 +933,13 @@ export function composeServingGateways(
         ),
       );
     },
+    takenBack: async (view, record) =>
+      approvals.takenBack(
+        view,
+        trustedContextForRequestRuntimeView(view),
+        record,
+        (await servingFor(view.release.releaseId)).storageTarget,
+      ),
     async history(view, record) {
       return asRead(
         view,
@@ -1191,12 +1205,14 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
-    // Whoever is no person (an AI employee, work with nobody present, an app) is
-    // asked live at every read.
-    together: (view, rights) =>
-      whoActs(trustedContextForRequestRuntimeView(view)).kind === 'person'
-        ? withManyReads(runtimePool, rights)
-        : rights(),
+    // Whoever is no person (an AI employee, work with nobody present, an app)
+    // is asked live at every read.
+    together: (view, rights, remaining) => {
+      const context = trustedContextForRequestRuntimeView(view);
+      return whoActs(context).kind === 'person'
+        ? withManyReads(runtimePool, rights, remaining)
+        : rights();
+    },
     // Built below; a page asks only once all of this stands.
     acts: (kind) => engines.of(kind),
     beside: {
@@ -1241,6 +1257,7 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   const outsideDoors = createOutsideDoorsGateway(runtimePool);
+  const erasing = createErasingGateway(runtimePool);
   queryGateway.listSourcesWith(sourceLists);
   const readyBefore: ReadyBeforeGateway = createReadyBeforeGateway(runtimePool);
   // CLOSE-LIST-1: a press asks the same lists, on its own connection.
@@ -1272,6 +1289,12 @@ export function composeServingGateways(
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
   const recordChanges = recordChangesRead({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  // RECORD-TREE-4: what stood in a record and where it stood, by its trees.
+  const recordStays = recordStaysRead({
     pool: runtimePool,
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
@@ -1523,6 +1546,19 @@ export function composeServingGateways(
       queryGateway,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
+    ...placePlanEngines({
+      ...acting,
+      pool: runtimePool,
+      links: linkChanges,
+      queryGateway,
+      mayRead: async (view, rests, company) =>
+        mayReadRestsWhole(
+          await restsAskerOf(view.release.releaseId),
+          view,
+          [rests],
+          company,
+        ),
+    }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
     ...timeRuleEngines({
@@ -1614,6 +1650,14 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    calendarEngine(
+      (view, companyId) =>
+        new CalendarOfOwner(
+          runtimePool,
+          trustedContextForRequestRuntimeView(view),
+          companyId,
+        ),
+    ),
     // AI-BASE-1: the local demo only, as the runs they are about.
     ...(options.localDemoIdentity
       ? aiLimitEngines(
@@ -1733,10 +1777,12 @@ export function composeServingGateways(
     openAccounts,
     dueAgain,
     outsideDoors,
+    erasing,
     outsideRecords,
     heldRoles,
     ownResult,
     recordChanges,
+    recordStays,
     recordCodes,
     readyBefore,
     fileImports,
@@ -2294,6 +2340,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewCreditFigures(...args));
   }
 
+  // OUTSIDE-1-A4: the words before a yes, routed the same way.
+  override async previewWords(
+    ...args: Parameters<SemanticOperationGateway['previewWords']>
+  ): ReturnType<SemanticOperationGateway['previewWords']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewWords(...args));
+  }
+
   // RECORD-FOLLOWS-1: what a press does to what follows, routed the same way.
   override async previewFollows(
     ...args: Parameters<SemanticOperationGateway['previewFollows']>
@@ -2334,6 +2388,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     if (!recordsPostByStep(args[0], args[1])) return [];
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.readStepPostings(...args));
+  }
+
+  // OUTSIDE-1-A2: what an action still needs, as it stands now.
+  override async whatIsNeeded(
+    ...args: Parameters<SemanticOperationGateway['whatIsNeeded']>
+  ): ReturnType<SemanticOperationGateway['whatIsNeeded']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.whatIsNeeded(...args));
   }
 
   // LINKED-STEP S1: the linked record's runs, routed the same way.

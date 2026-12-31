@@ -86,7 +86,8 @@ test('every kind of condition that warns before a move is asked of a person', ()
             conditions: [{ kind, otherwise }],
           },
         } as never),
-        otherwise === 'warn',
+        // OUTSIDE-1-A4: words nobody can agree to there are said as well.
+        otherwise === 'warn' || kind === 'wordsAgreed',
         `${kind}, ${otherwise}`,
       );
 });
@@ -164,6 +165,37 @@ test('every way to run a posting is named here, and stops or shows the warning',
         /readByAPerson\(|review\??\.summary|review, grant|IssueConfirmation\(\.\.\.args\)/u,
         file,
       );
+  }
+});
+
+/** OUTSIDE-1-A4: whoever looks at the warnings before a move also says the words
+ * it asks for; or it tries the move before there is a yes, and the move itself
+ * refuses in words. */
+const WORDS: Readonly<Record<string, 'says' | 'tries' | 'hands on'>> = {
+  'apps/web/surface-composition.ts': 'says',
+  'apps/web/surface-runtime.ts': 'says',
+  'packages/operations-agent/session.ts': 'says',
+  'packages/postgres-provider/bulk-jobs.ts': 'says',
+  'packages/postgres-provider/open-item-step-engines.ts': 'says',
+  'packages/runtime/semantic-operation-gateway.ts': 'says',
+  // `batch-302-some-warned.test.ts` presses a rule for rows.
+  'packages/postgres-provider/row-make.ts': 'tries',
+  'packages/postgres-provider/workflow-answers.ts': 'tries',
+  'packages/postgres-provider/module-runtime-interpreter.ts': 'hands on',
+  'packages/postgres-provider/serving-gateways.ts': 'hands on',
+  // An approver reads the warnings; who presses agrees to the words.
+  'packages/runtime/approval-card.ts': 'hands on',
+};
+test('whoever looks at the warnings before a move says the words it asks for', () => {
+  const found = filesWith(/\bpreviewMoveWarnings\(/u);
+  assert.deepEqual(found, Object.keys(WORDS).sort());
+  for (const file of found) {
+    const { text } = sources.find(
+      (one) => one.file.replace('/src/', '/') === file,
+    )!;
+    if (WORDS[file] === 'says') assert.match(text, /\bpreviewWords\(/u, file);
+    if (WORDS[file] === 'tries')
+      assert.match(text, /rehearseConfirmedSteps\(/u, file);
   }
 });
 

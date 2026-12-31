@@ -185,6 +185,8 @@ export function createSourceListReader(options: {
   readonly together?: <T>(
     view: RequestRuntimeView,
     rights: () => Promise<T>,
+    /** What is left of the read's time, where it has any. */
+    remaining?: () => number,
   ) => Promise<T>;
   /** By a source that says `untold` or `elsewhere`: how many there are of each
    * for this person beside the rows of these parts in the company. */
@@ -304,7 +306,20 @@ export function createSourceListReader(options: {
     );
     const { own, hidden, partIds, asked } = await (acting || !options.together
       ? rights()
-      : options.together(view, rights));
+      : options
+          .together(
+            view,
+            rights,
+            Number.isFinite(remaining()) ? remaining : undefined,
+          )
+          .catch((error: unknown) => {
+            // One question waited for longer than there was: said as such.
+            throw error instanceof Error &&
+              'code' in error &&
+              error.code === '57014'
+              ? new SourceListRefusal('SOURCE_LIST_TOO_MANY')
+              : error;
+          }));
     const beside = () =>
       options.beside?.[sourceId]?.(view, company, partIds) ??
       Promise.resolve({ untold: 0, elsewhere: 0 });

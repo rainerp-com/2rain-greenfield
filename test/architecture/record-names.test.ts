@@ -42,6 +42,7 @@ const ADMITTED: readonly {
       // Expected numbers are for who may read all of them and what they are of;
       // a design keeps nobody to their own records of these types.
       'expected-read.ts': 1,
+      'erasing-read.ts': 1,
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
@@ -194,8 +195,10 @@ test('OWN-NAMES-1: the shared place asks whose the record is, and is the only on
   for (const [file, text] of sources)
     if (file !== NAMER) assert.equal(count(text, /\bnames\.own\(/gu), 0, file);
   // A title column is found for the namer, for the pressed record, and for the
-  // record a limit is about, which asks whose it is first (TOTALS-RULE-1).
-  assert.equal(count(namer, /\blistTitleColumn\(/gu), 5, HOW);
+  // record a limit is about, which asks whose it is first (TOTALS-RULE-1); and
+  // once for the ID of the column alone: whether it is kept from the person is
+  // asked before anything is told, and no name is read there (OUTSIDE-1-A2).
+  assert.equal(count(namer, /\blistTitleColumn\(/gu), 6, HOW);
   // Granted reads are copied with whose records they show, or name nothing.
   assert.equal(
     count(namer, /new Set\(\s*await withRecordCompanyPolicyClient/gu),

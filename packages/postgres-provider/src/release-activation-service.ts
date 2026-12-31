@@ -43,6 +43,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { beginCreditLimits } from './credit-limit-zero.js';
 import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
+import { assertStoredTreesFit } from './record-tree-swap.js';
 import {
   atIsolation,
   withTrustedRequestTransaction,
@@ -879,13 +880,21 @@ export class PostgresReleaseActivationService {
           locked.release_id !== null &&
           locked.release_id === record.expected_release_id &&
           locked.release_id !== record.target_release_id
-        )
+        ) {
           await assertNoLiveRowsUnderSwap(
             client,
             context,
             locked.release_id,
             record.target_release_id,
           );
+          // RECORD-TREE-1: records that are there already fit their tree.
+          await assertStoredTreesFit(
+            client,
+            context,
+            locked.release_id,
+            record.target_release_id,
+          );
+        }
         const pointer = await loadPointer(client, context);
         if (
           pointer.pointer_id !== record.expected_pointer_id ||

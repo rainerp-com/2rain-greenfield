@@ -168,7 +168,12 @@ async function setup(
   const requestId = randomUUID();
   const active = { release, fence: 1 };
   // Activate a copy of the active release whose operation catalog is revised.
-  const activate = async (revise: (ops: Op[]) => Op[]) => {
+  const activate = async (
+    revise: (ops: Op[]) => Op[],
+    /** UPGRADE-REPAIR-1 stops a design that could not end what is held; the
+     * writer has to hold as well, so a test may go past it. */
+    pastWhatIsUnderWay = false,
+  ) => {
     const next = randomUUID();
     const {
       rows: [catalog],
@@ -225,10 +230,21 @@ async function setup(
     await admin.query(
       "SELECT set_config('north_star.operation_reader','23',false)",
     );
-    const moved = await admin.query<{ fence: string }>(
-      'UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1 WHERE tenant_id=$1 AND environment_id=$2 RETURNING fence',
-      [tenant, env, next],
-    );
+    const swap = () =>
+      admin.query<{ fence: string }>(
+        'UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1 WHERE tenant_id=$1 AND environment_id=$2 RETURNING fence',
+        [tenant, env, next],
+      );
+    const trigger = (state: 'DISABLE' | 'ENABLE') =>
+      admin.query(
+        `ALTER TABLE platform.active_release_pointers ${state} TRIGGER under_way_kept`,
+      );
+    if (pastWhatIsUnderWay) {
+      await assert.rejects(swap(), /release\.underWay/u);
+      await trigger('DISABLE');
+    }
+    const moved = await swap();
+    if (pastWhatIsUnderWay) await trigger('ENABLE');
     Object.assign(active, {
       release: next,
       fence: Number(moved.rows[0]!.fence),
@@ -798,6 +814,7 @@ test('a release that revises the set keeps Confirm and Cancel on the set pinned 
       reviseSet((b) => {
         b.setId = 'example.booking:set.other';
       }),
+      true,
     );
     const otherKey = randomUUID();
     const other = await call(

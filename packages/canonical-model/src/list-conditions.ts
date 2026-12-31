@@ -68,7 +68,12 @@ interface Named {
 
 /** What a stored field is to a condition; null when nothing can be asked of it.
  * An amount counts only with a currency its own record names. */
-function describedField(field: Row, amounts: readonly Row[]): Described | null {
+function describedField(
+  field: Row,
+  amounts: readonly Row[],
+  /** Of a line: its link to the record that may name the currency. */
+  parent?: string,
+): Described | null {
   const type = isRow(field.fieldType) ? field.fieldType : {};
   switch (type.kind) {
     case 'dateFieldType':
@@ -84,7 +89,14 @@ function describedField(field: Row, amounts: readonly Row[]): Described | null {
       const stated = amounts.find((one) => one.fieldId === field.fieldId);
       if (!stated) return { kind: 'number' };
       const { currency } = stated;
-      if (!isRow(currency) || currency.via !== undefined) return null;
+      if (!isRow(currency)) return null;
+      const via = currency.via;
+      const ofParent =
+        parent !== undefined &&
+        Array.isArray(via) &&
+        via.length === 1 &&
+        String(via[0]) === parent;
+      if (via !== undefined && !ofParent) return null;
       return {
         kind: 'money',
         currency:
@@ -94,6 +106,7 @@ function describedField(field: Row, amounts: readonly Row[]): Described | null {
                 kind: 'stored',
                 by: String(currency.fieldId),
                 codes: (currency.codes as readonly string[] | undefined) ?? [],
+                ...(ofParent && { ofParent: true as const }),
               },
       };
     }
@@ -170,12 +183,12 @@ const amountsOf = (model: Model, entityId: string) => {
     isRow(entity?.reportSource) ? entity.reportSource.amounts : undefined,
   );
 };
-const fieldsOf = (model: Model, entityId: string) => {
+const fieldsOf = (model: Model, entityId: string, parent?: string) => {
   const amounts = amountsOf(model, entityId);
   return rows(model.fields).flatMap((field) => {
     const described =
       field.lifecycle !== 'retired' && target(field.entity) === entityId
-        ? describedField(field, amounts)
+        ? describedField(field, amounts, parent)
         : null;
     return described
       ? [{ id: String(field.fieldId), label: String(field.label), described }]
@@ -207,11 +220,15 @@ function stageOf(
 }
 /** Fields and the stage of a type, each once: a finished design also lists the
  * stage among its fields. */
-function valuesOf(model: Model, entityId: string): readonly Named[] {
+function valuesOf(
+  model: Model,
+  entityId: string,
+  parent?: string,
+): readonly Named[] {
   const stage = stageOf(model, entityId);
   return [
     ...(stage ? [stage] : []),
-    ...fieldsOf(model, entityId).filter(({ id }) => id !== stage?.id),
+    ...fieldsOf(model, entityId, parent).filter(({ id }) => id !== stage?.id),
   ];
 }
 
@@ -230,8 +247,15 @@ export function listConditionValues(
    * what the design itself holds. */
   catalogue?: Pick<EngineCatalogue, 'figuresOf'>,
   any: (linkedEntityId: string) => boolean = () => false,
+  /** OUTSIDE-1-A1: for a caller that reads the stored rows itself. */
+  wide: {
+    /** The rows are lines: their link to the record they belong to. */
+    readonly parent?: string;
+    /** Also linked amounts in the currency their own record names. */
+    readonly linkedCurrency?: true;
+  } = {},
 ): readonly ConditionValue[] {
-  const own = valuesOf(model, entityId).map(
+  const own = valuesOf(model, entityId, wide.parent).map(
     ({ id, label, described }): ConditionValue => ({
       operand: { kind: 'field', schemaVersion, fieldId: id, select: 'value' },
       label,
@@ -272,7 +296,8 @@ export function listConditionValues(
             // A linked amount in the currency its own record names is not
             // offered: that currency would have to be read as well.
             .filter(
-              ({ described: { currency } }) => currency?.kind !== 'stored',
+              ({ described: { currency } }) =>
+                wide.linkedCurrency || currency?.kind !== 'stored',
             )
             .map(({ id, label, described }): ConditionValue => ({
               operand: {
