@@ -7,7 +7,7 @@
 -- Which parts these acts are of, and how they stand. For several companies (goods that
 -- go from one to another) the part has to be there in each. `companies` NULL: what is
 -- changed belongs to no company, so any one counts in which this person has a role.
-CREATE FUNCTION platform.part_acts(acts text[],companies uuid[])
+CREATE FUNCTION north_star_internal.part_acts(acts text[],companies uuid[])
 RETURNS TABLE(act text,part text,label text,finishes boolean,state text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   WITH found AS MATERIALIZED (SELECT p.thing,p.part,p.label,p.finishes FROM platform.parts_of(acts) p WHERE p.sort='act'),
@@ -31,7 +31,7 @@ $$;
 -- version already may want, and behind an ending that waits for him it would stand in a
 -- circle: so it does not wait. Where the row is shared already, that costs nothing. And a
 -- transaction that wrote nothing has nothing to ask.
-CREATE FUNCTION platform.part_press(acts text[],companies uuid[],at_end boolean)
+CREATE FUNCTION north_star_internal.part_press(acts text[],companies uuid[],at_end boolean)
 RETURNS TABLE(act text,part text,label text,finishes boolean,state text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 #variable_conflict use_column
@@ -47,13 +47,13 @@ DECLARE own boolean:=current_setting('transaction_read_only')='off'; BEGIN
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) FOR SHARE; END IF;
     IF NOT FOUND THEN RAISE EXCEPTION 'part.notLive'; END IF; END IF;
   -- A statement of its own, so at READ COMMITTED it reads what stood when the lock was had.
-  RETURN QUERY SELECT a.act,a.part,a.label,a.finishes,a.state FROM platform.part_acts(acts,companies) a; END $$;
+  RETURN QUERY SELECT a.act,a.part,a.label,a.finishes,a.state FROM north_star_internal.part_acts(acts,companies) a; END $$;
 
 -- For a writer in the database: refused, or nothing.
 CREATE FUNCTION north_star_internal.part_required(acts text[],companies uuid[]) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE one record; BEGIN
-  FOR one IN SELECT * FROM platform.part_press(acts,companies,false) LOOP
+  FOR one IN SELECT * FROM north_star_internal.part_press(acts,companies,false) LOOP
     IF one.state='there' OR one.state='ending' AND one.finishes THEN CONTINUE; END IF;
     IF one.state='ending' THEN RAISE EXCEPTION 'part.ending' USING ERRCODE='42501',DETAIL=one.label; END IF;
     RAISE EXCEPTION 'part.away' USING ERRCODE='42501',DETAIL=one.label; END LOOP; END $$;
@@ -82,8 +82,9 @@ DECLARE c platform.connections; own jsonb; today integer; BEGIN
     VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, sha256(convert_to(current_setting('north_star.program_call'), 'UTF8')), operation, own->>'entityId', (own->>'makes')::boolean, act_key, own, release);
   RETURN true; END $$;
 
-REVOKE ALL ON FUNCTION platform.part_acts(text[],uuid[]),platform.part_press(text[],uuid[],boolean),
+REVOKE ALL ON FUNCTION north_star_internal.part_acts(text[],uuid[]),north_star_internal.part_press(text[],uuid[],boolean),
   north_star_internal.part_required(text[],uuid[]) FROM PUBLIC;
--- Asked by the pages and engines, by the module role and by the login of a program.
-GRANT EXECUTE ON FUNCTION platform.part_acts(text[],uuid[]),platform.part_press(text[],uuid[],boolean)
+-- Asked by the pages and engines, by the module role (which sees no other schema) and by
+-- the login of a program.
+GRANT EXECUTE ON FUNCTION north_star_internal.part_acts(text[],uuid[]),north_star_internal.part_press(text[],uuid[],boolean)
   TO north_star_runtime,north_star_module_runtime,north_star_program;

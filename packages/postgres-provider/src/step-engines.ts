@@ -867,6 +867,16 @@ const companiesOf = (
   ]),
 ];
 
+/** In each of these companies; of none: whoever it is for has it in any. */
+const everyOne = async (
+  companies: readonly string[],
+  there: (company: string | null) => Promise<boolean>,
+): Promise<boolean> => {
+  for (const company of companies.length ? companies : [null])
+    if (!(await there(company))) return false;
+  return true;
+};
+
 /** The same engine: all it writes is written by its act, for these companies,
  * and no button of it is drawn where its part does not let it through. */
 function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
@@ -904,7 +914,10 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
       answers: StepAnswers,
     ) =>
       (await engine.may(view, thing, answers)) &&
-      (!stands || (await stands(view, kind, thing.company))),
+      (!stands ||
+        (await everyOne(companiesOf(kind, thing, answers), (company) =>
+          stands(view, kind, company),
+        ))),
     read: (
       view: RequestRuntimeView,
       thing: StepThing,

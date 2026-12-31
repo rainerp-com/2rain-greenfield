@@ -37,7 +37,16 @@ export interface PartsWorld {
 export async function lendingPart(
   pool: pg.Pool,
   scope: { readonly tenantId: string; readonly environmentId: string },
-  { acts, finishes }: { acts: readonly string[]; finishes: readonly string[] },
+  {
+    acts,
+    finishes,
+    owner: seated,
+  }: {
+    readonly acts: readonly string[];
+    readonly finishes: readonly string[];
+    /** Whoever sits in the owner's seat already. */
+    readonly owner?: string;
+  },
 ): Promise<PartsWorld> {
   registerEnginePart({
     partId: LENDING,
@@ -55,7 +64,7 @@ export async function lendingPart(
        FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
     [scope.tenantId, scope.environmentId, LENDING, acts, finishes],
   );
-  const owner = await seatStaffAccount(pool, scope, 'staff-owner');
+  const owner = seated ?? (await seatStaffAccount(pool, scope, 'staff-owner'));
   const within = async <T>(inside: (client: pg.PoolClient) => Promise<T>) => {
     const client = await pool.connect();
     try {
@@ -65,6 +74,9 @@ export async function lendingPart(
         "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true),set_config('north_star.request_id',$4,true)",
         [scope.tenantId, scope.environmentId, owner, randomUUID()],
       );
+      // The two seconds of `part_alone` begin again with each press it waits for,
+      // so many presses at once can keep it for ever: this is all of its time.
+      await client.query("SET LOCAL statement_timeout='2500ms'");
       const done = await inside(client);
       await client.query('COMMIT');
       return done;

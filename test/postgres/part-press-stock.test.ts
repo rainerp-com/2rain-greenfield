@@ -33,6 +33,7 @@ test('an act with a lock of its own is asked, and shares the row, before it coun
           'hold',
           'release',
         );
+        await w.openHolds();
         const resin = await w.followed('RESIN', 'batch');
         await w.bought([
           { item: resin, quantity: '9', cost: '1', number: 'ONE' },
@@ -86,7 +87,7 @@ test('an act with a lock of its own is asked, and shares the row, before it coun
         assert.deepEqual(await held(), ['ONE'], 'nothing new is held');
 
         // What is held is let go by its own button.
-        const { rows } = await w.list(HOLDS_LIST, 'Everything');
+        const { rows } = await w.list(HOLDS_LIST, HELD);
         const go = await w.pressing(w.onRow('releaseStock', rows[0]!.rowId), {
           reason: 'Seals are fine',
         });

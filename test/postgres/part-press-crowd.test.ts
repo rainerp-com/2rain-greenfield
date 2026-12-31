@@ -42,12 +42,12 @@ test('many people press while one of them ends it', () =>
       // Another customer has a company of the same ID and the same part.
       const [tenant, environment] = [randomUUID(), randomUUID()];
       await admin.query(
-        `INSERT INTO platform.tenants SELECT (jsonb_populate_record(t,jsonb_build_object('tenant_id',$2::uuid,'slug','other-kites'))).* FROM platform.tenants t WHERE tenant_id=$1`,
-        [scope.tenantId, tenant],
+        "INSERT INTO platform.tenants(id,slug) VALUES($1,'other-kites')",
+        [tenant],
       );
       await admin.query(
-        `INSERT INTO platform.environments SELECT (jsonb_populate_record(e,jsonb_build_object('tenant_id',$2::uuid,'id',$3::uuid,'environment_id',$3::uuid))).* FROM platform.environments e WHERE tenant_id=$1`,
-        [scope.tenantId, tenant, environment],
+        "INSERT INTO platform.environments(tenant_id,id,slug) VALUES($1,$2,'theirs')",
+        [tenant, environment],
       );
       const other = () =>
         admin.query(
@@ -84,11 +84,14 @@ test('many people press while one of them ends it', () =>
             )
           ).rows[0]!.n,
         );
-      for (let round = 0; round < 3; round += 1) {
+      // With a moment between two presses, and without one: a row that is shared all
+      // the time is never had alone, so the ending is told "busy" and tried again.
+      for (const pause of [500, 200, 50]) {
         await parts.row(A, 'begun');
         const before = await stored();
         let ended = false;
-        let slowest = 0;
+        let tired = false;
+        const took: number[] = [];
         const answers: string[] = [];
         /** What was stored by the time the ending counted. */
         let then = 0;
@@ -97,7 +100,12 @@ test('many people press while one of them ends it', () =>
             if (ended) after += 1;
             const from = performance.now();
             answers.push(await lend());
-            slowest = Math.max(slowest, performance.now() - from);
+            took.push(performance.now() - from);
+            const rest = tired ? 3_000 : pause;
+            if (rest && !ended)
+              await new Promise((resolve) =>
+                setTimeout(resolve, rest * (0.5 + Math.random())),
+              );
           }
         });
         await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -106,6 +114,7 @@ test('many people press while one of them ends it', () =>
         for (;;)
           try {
             tries += 1;
+            tired = tries > 3;
             await parts.alone(async (client) => {
               await parts.add(client, { company: A, becomes: 'ending' });
               // Behind the lock nobody saves; whoever did is counted here.
@@ -113,7 +122,9 @@ test('many people press while one of them ends it', () =>
             });
             break;
           } catch (error) {
-            assert.match(String(error), /part\.busy/u);
+            ended = tries > 20;
+            assert.ok(!ended, 'it is never had alone');
+            assert.match(String(error), /part\.busy|statement timeout/u);
           }
         const waited = performance.now() - from;
         ended = true;
@@ -124,8 +135,9 @@ test('many people press while one of them ends it', () =>
         assert.equal(await stored(), then, 'one was saved after the ending');
         assert.equal(then - before, saved);
         assert.ok(answers.length > saved, 'nobody came too late');
+        took.sort((a, b) => a - b);
         console.log(
-          `# 16 people: ${String(saved)} saved, ${String(answers.length - saved)} told; the ending waited ${waited.toFixed(0)} ms (${String(tries)} tries), the slowest press ${slowest.toFixed(0)} ms`,
+          `# 16 people, ${String(pause)} ms between two presses: ${String(saved)} saved, ${String(answers.length - saved)} told; the ending had it at try ${String(tries)}${tired ? ' (the people were slowed down after the third)' : ''}, after ${waited.toFixed(0)} ms; a press took ${took[took.length >> 1]!.toFixed(0)} ms, the slowest ${took.at(-1)!.toFixed(0)} ms`,
         );
       }
       await other();

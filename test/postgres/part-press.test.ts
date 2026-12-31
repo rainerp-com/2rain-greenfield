@@ -108,7 +108,7 @@ test('one company lends, the other does not, and then it ends', () =>
           done.then(
             () => 'saved',
             (error: Error) =>
-              /rejected|linkedStep/u.test(error.message)
+              /rejected|linkedStep|recordFollows/u.test(error.message)
                 ? inspect(error, { depth: 4 })
                 : error.message,
           );
