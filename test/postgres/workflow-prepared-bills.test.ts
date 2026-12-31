@@ -121,6 +121,7 @@ test('hours and lines are billed by a person’s yes to what code prepared, once
           entityId: `${NS}:entity.${BILL}`,
           recordId: bill!.recordId,
           company: COMPANY,
+          revision: 1,
         },
       ),
     );

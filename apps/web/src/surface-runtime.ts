@@ -18385,7 +18385,7 @@ export async function ordinaryWords(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   surfaces: readonly CompiledSurfaceDefinition[],
-  { operationId, entityId, recordId, company }: StepOrdinary,
+  { operationId, entityId, recordId, company, revision }: StepOrdinary,
 ): Promise<readonly string[]> {
   const lots = gateways.dailyStock
     ? await gateways.dailyStock.arriving(view as never, company, {
@@ -18399,17 +18399,25 @@ export async function ordinaryWords(
     recordId,
     company,
   });
+  const issued = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  const paper = issued && 'openItem' in issued ? issued.openItem : undefined;
   return [
     ...(await wordsBeforeMove(view, gateways, surfaces, {
       operationId,
       pressed: operationId,
       entityId,
       recordId,
-      revision: Number.NaN,
+      revision,
       company,
       heldMoney: undefined,
     })),
     ...(stopped ? [stopped] : []),
+    // Its own page issues a credit and uses it in one press; here it is issued.
+    ...(isOpenItemIssue(paper) && paper.item.credits
+      ? [ofDirection(paper.item.direction, CREDIT_APART)]
+      : []),
     ...lots.map(({ item, lot, expires }) =>
       expires === null
         ? `${item}, lot ${lot}, comes in without a last day. It can be entered on the page of the item.`
@@ -20102,6 +20110,8 @@ async function submitUnapply(
   }
 }
 
+const CREDIT_APART =
+  'This does not lower an invoice by itself: use the credit from its page afterwards, or refund it.';
 /**
  * CREDIT-PART-1: what issuing a credit of invoice lines also does in the same
  * press: it lowers what that invoice still owes, as far as it owes anything.
@@ -20137,7 +20147,11 @@ async function creditUse(
     ? '. Before you refund it or use it on another invoice, check the other credit named above: it may have been given for the same thing.'
     : ': refund it or use it on another invoice.';
   const apart = {
-    words: say(`This does not lower an invoice by itself: ${afterwards}`),
+    words: say(
+      otherCredit
+        ? `This does not lower an invoice by itself: ${afterwards}`
+        : CREDIT_APART,
+    ),
   };
   // Never "owes nothing" for an invoice whose balance was not read.
   const unread = {

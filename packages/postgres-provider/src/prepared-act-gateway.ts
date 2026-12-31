@@ -32,6 +32,10 @@ import {
 /** Kinds whose answer is an ID: a person reads its name. */
 const NAMED: ReadonlySet<string> = new Set(['choice', 'record', 'company']);
 
+/** A browser sends the end of a line its own way. */
+const line = (value: string) => value.replace(/\r\n?/gu, '\n').trim();
+const sameText = (one: string, other: string) => line(one) === line(other);
+
 interface Found {
   readonly entry: StepButtonEntry;
   readonly engine: StepEngine;
@@ -163,12 +167,14 @@ export function preparedActGateway(options: {
       if (!(await maySay(view, found, thing, answers)))
         return { kind: 'refused', reason: 'notAllowed' };
       const stillStated = () =>
-        Object.keys(kept).filter((id) => answers[id] === kept[id]);
+        Object.keys(kept).filter((id) =>
+          sameText(answers[id] ?? '', kept[id] ?? ''),
+        );
       const look = () =>
         engine.read(view, thing, answers, { ...at, stated: stillStated() });
       let seen = await look();
-      const form = async () =>
-        engine.read(view, thing, inCompany(entry, thing, {}), {
+      const form = async (given: StepAnswers = {}) =>
+        engine.read(view, thing, inCompany(entry, thing, given), {
           filled: false,
           search: {},
         });
@@ -202,7 +208,8 @@ export function preparedActGateway(options: {
         const named = asks.some(({ type }) => NAMED.has(type))
           ? seen.kind === 'ask'
             ? seen
-            : await form()
+            : // With what is answered: some choices hang on another answer.
+              await form(answers)
           : null;
         return {
           dropped,

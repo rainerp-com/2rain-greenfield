@@ -37,6 +37,7 @@ import {
 } from '../../runtime/src/bill-stages.js';
 import {
   type CashAccountChoice,
+  CashAccountChoiceNeeded,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -265,6 +266,8 @@ export type FlowReview =
       readonly does: FlowDoes;
       readonly moved: readonly FlowMoved[];
       readonly digest: string;
+      /** The version of the record it was read on; null: it makes it. */
+      readonly revision: number | null;
     }
   /** The act refuses, in its own words. */
   | {
@@ -1186,22 +1189,43 @@ export function createWorkflowAnswers(options: {
       !actedElsewhere(definition) && { expectedRevision: revision }),
   });
 
-  /** MONEY-TO-BANK-1: which cash account it moves, where the company has several.
-   * None is ever picked for a person. */
+  /** MONEY-TO-BANK-1: which cash account it moves, where its own page would ask
+   * too. None is ever picked for a person. */
   const cashAsk = async (
     view: RequestRuntimeView,
     definition: RegisteredOperationDefinition | undefined,
-    company: string,
+    { company_id: company, record_id: recordId }: Row,
   ): Promise<ActAsk | null> => {
     if (!definition || !('openItem' in definition) || !definition.openItem)
       return null;
-    const [row] = await call<{ choices: readonly CashAccountChoice[] | null }>(
-      view,
-      'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
-      [view.release.releaseId, definition.operationId, company],
+    const [found] = await call<{
+      choices:
+        readonly (CashAccountChoice & { readonly roleId?: string })[] | null;
+    }>(view, 'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices', [
+      view.release.releaseId,
+      definition.operationId,
+      company,
+    ]);
+    // With a kind of its own it is an account that a line may say, not this one.
+    const several = (found?.choices ?? []).filter(
+      ({ roleId }) => roleId === undefined,
     );
-    const choices = row?.choices ?? [];
-    return choices.length < 2
+    if (several.length < 2) return null;
+    const choices = await operations
+      .prepareIssueConfirmation(
+        view as OwnView,
+        definition.operationId,
+        recordId,
+        company,
+        undefined,
+        undefined,
+        'within',
+      )
+      .then(() => [])
+      .catch((error: unknown) =>
+        error instanceof CashAccountChoiceNeeded ? error.choices : [],
+      );
+    return !choices.length
       ? null
       : {
           fieldId: CASH_ASK,
@@ -1288,6 +1312,7 @@ export function createWorkflowAnswers(options: {
           names,
         } satisfies FlowDoes,
         agreed: [null, sameAgain(definition, row, values), links, names],
+        revision: null,
       };
     }
     const storage = await storageOf(pool, view);
@@ -1433,6 +1458,7 @@ export function createWorkflowAnswers(options: {
           ? [figures, withoutBookDigests(review.input as Values)]
           : []),
       ],
+      revision: before.revision,
     };
   };
 
@@ -1716,7 +1742,7 @@ export function createWorkflowAnswers(options: {
       const row =
         (await rowsOf(view, only, 1))[0] ?? (await asksOf(view, only, 1))[0];
       const definition = row && definitionOf(view, row.act);
-      const cash = row ? await cashAsk(view, definition, row.company_id) : null;
+      const cash = row ? await cashAsk(view, definition, row) : null;
       if (!askedFields(definition).length && !cash) return [];
       const found = await one(view, proposalId);
       if (!found || (await stopped(view, found.row, found.shown, found.rests)))
@@ -1749,7 +1775,7 @@ export function createWorkflowAnswers(options: {
           digest: digestOf(view, row, row.seen_now, null),
         };
       try {
-        const { does, agreed } = await rehearseConfirmedSteps(
+        const { does, agreed, revision } = await rehearseConfirmedSteps(
           pool,
           trustedContextForRequestRuntimeView(view),
           randomUUID(),
@@ -1761,6 +1787,7 @@ export function createWorkflowAnswers(options: {
           does,
           moved,
           digest: digestOf(view, row, row.seen_now, agreed),
+          revision,
         };
       } catch (error) {
         if (error instanceof Unseen) return withheld(shown, error);

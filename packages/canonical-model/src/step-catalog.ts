@@ -351,6 +351,9 @@ export interface StepCatalogEntry {
   readonly workflowMayPrepare?: true;
   /** STANDING-YES-1: absent, it is not known, and then it cannot be prepared. */
   readonly nature?: ActNature;
+  /** STANDING-YES-1: why no program ever does it by itself, whatever an owner
+   * signs beforehand. Said here and nowhere else. */
+  readonly neverAlone?: string;
   /**
    * The company's assistant may do it for a person, by its name and by the same
    * engine as a button. The closed list is this mark: each act gets it after a
@@ -2804,6 +2807,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   markSent: engine('markSent', ['record', 'value'], {
     workflowMayPrepare: true,
+    neverAlone: 'only whoever sent it can say that they did',
     nature: nature('none'),
     notAStep: 'a person says what they did themselves',
     button: {
@@ -2849,6 +2853,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   takeBackSent: engine('takeBackSent', ['record', 'value'], {
     workflowMayPrepare: true,
+    neverAlone: 'only a person knows that it was not sent after all',
     nature: nature('none'),
     notAStep: 'a person says what they know',
     button: {
@@ -2918,6 +2923,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   allowExpiredLot: engine('allowExpiredLot', ['record', 'value'], {
+    neverAlone: 'somebody has to look at the goods',
     notAStep: 'a person looks at the goods and says why',
     button: {
       version: 1,
@@ -5378,10 +5384,12 @@ function companyAct({
   undo,
   offersFrom,
   prepared,
+  neverAlone,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
     notAStep: 'a person fills it in and reads what it does to the company',
     ...(posts && { onlyByYes: 'posts' }),
+    ...(neverAlone && { neverAlone }),
     ...(prepared && {
       workflowMayPrepare: true,
       nature: nature('review', { money: true }),
@@ -5502,7 +5510,13 @@ function engine(
   shows: StepCatalogEntry['shows'],
   more: Pick<
     StepCatalogEntry,
-    'onlyByYes' | 'also' | 'ticked' | 'onRow' | 'workflowMayPrepare' | 'nature'
+    | 'onlyByYes'
+    | 'also'
+    | 'ticked'
+    | 'onRow'
+    | 'workflowMayPrepare'
+    | 'nature'
+    | 'neverAlone'
   > & {
     readonly notAStep: string;
     readonly button: StepButton | string;

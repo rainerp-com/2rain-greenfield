@@ -98,6 +98,8 @@ export interface BooksAct {
   readonly proposed?: true;
   /** STANDING-YES-1: a company's own code may prepare it for a person's yes. */
   readonly prepared?: true;
+  /** STANDING-YES-1: why no program ever does it by itself. */
+  readonly neverAlone?: string;
 }
 
 const LEDGER = 'northstar.ledger';
@@ -501,6 +503,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'disposeOfAsset',
     prepared: true,
+    neverAlone: 'an asset that was disposed of is not taken back',
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.dispose,
     label: 'A thing is sold or gone (dispose of asset)',
     does: 'It takes an asset out of the books on a day, with any sale proceeds, once every earlier month is depreciated.',
