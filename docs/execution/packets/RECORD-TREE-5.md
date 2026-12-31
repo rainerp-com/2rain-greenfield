@@ -1,6 +1,6 @@
 # RECORD-TREE-5: figures from below, "with everything under it"
 
-Status: CODE FINAL, its first read (REVISE at 86698c2f2a, one must) cured (number fields, hours, and the cost of the books)
+Status: CODE FINAL (read ACCEPT at 0b047ded51; after it only the page of a shared record, rule 3, is new and owes a read)
 CI tier: pending
 Branch `packet/RECORD-TREE-5` from `packet/RECORD-TREE-1`, with 0b9f4863c1 of it. Critical: rights, companies apart, money. Contract: `RECORD-TREE-1.md`, "From below" and "Rights" 2 and 3.
 
@@ -18,7 +18,7 @@ One migration (0448, provisional), one function, `ledger_costs_of`: "what do the
 ## The rules, and where each is held
 1. **Never a part as the whole.** `rests` names the list of every type the sum goes through as one of which each record counts (`wholeQueryIds`), the field, its currency, the links, and the right to the time of each type. Of a type every company shares the right to the list itself is asked (`sharedQueryIds`, RECORD-TREE-1): a tick that shows one record does not tell what stands under it. Whoever is kept to their own of one of them, or does not see the field, reads "not shown". The type at the top is not asked whole when none of its kind can stand under it: that person sees their own rows, each with its whole sum.
 2. **Never over two currencies or units.** One figure is one field, so one unit. Where each record says its own currency and two differ, or one is missing, there is no value and the note says so. An amount whose currency another record says is not offered, nor a bare number of a built-in type: the design does not say that a customer's limit is in that customer's currency, or a level in the unit of its item. A bare number the company added is offered, and whoever approves reads that it may be a year or a grade.
-3. **Each company its own.** Under a record that all companies share only the company of the page is counted, and what all share.
+3. **Each company its own.** Under a record that all companies share only one company is counted at a time, and what all share. Its page, which is of no company, has a row for each company this person may open, at most ten, and each says whose it is (proven over HTTP). Before that it asked to choose a company, and had no place to do so.
 4. **Nobody adds the figure up over records.** What is in an engine is in its machine too, so a sum under a list would count it twice. A figure may now say `overlaps`; `figureAdds` answers for Customize and for the gateway.
 5. **The books.** Who may read the journals is asked of the ledger itself (`judged`, `mayFigure`). Where the lines and the balances of the accounts do not agree, or a line is on neither income nor expense, nothing is told, as on the page of one record.
 6. **Too many.** 200,000 records of the types in the sum, in one company; beyond it the list says "too many" and tells nothing. More than 20 levels, a loop, or a record in two places (none can be stored) give no sum either.
@@ -33,10 +33,10 @@ Each table is read once, without a join, and added up from the lowest to the hig
 - A figure that is refused inside a list of records said "module provider rejected the operation"; the page now says why (`providerBoundaryFailure`).
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
-- PostgreSQL, 0 failed: `record-under` (9), `record-under-companies` (5), `record-under-costs` (7); neighbours `engine-figures`, `time-sources`, `paper-source`, `record-parts-rows`, `record-parts-budget`, `approval-source`, `record-tree-lists`, `record-tree-rows`. Each of the three has `oneListAway` or its like: every right taken away in turn changes no value.
+- PostgreSQL, 0 failed: `record-under` (9), `record-under-companies` (6), `record-under-costs` (7); neighbours `engine-figures`, `time-sources`, `paper-source`, `record-parts-rows`, `record-parts-budget`, `approval-source`, `record-tree-lists`, `record-tree-rows`. Each of the three has `oneListAway` or its like: every right taken away in turn changes no value.
 - Controls red for the reason they name, and restored: the eleven of `RECORD-TREE-5.expected-red.json`.
 - Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database. 59 unit files that list what a design or an engine has, 18 architecture files, `workflow-flow`: green. Red here alone: `repository-hygiene` part 10 and three of `dependency-boundaries`, which want a real `docker ps`.
-- NOT VERIFIED: the whole suites, preflight as one run, a page in a browser, a live model.
+- NOT VERIFIED: a `mayFigure` that throws beside a figure that answers; the page of an item while a company is chosen at the top (it tells that company's sum, and does not name it); the whole suites, preflight as one run, a page in a browser, a live model.
 
 ## Decisions taken, for the owner to see
 Archived records count, and it is said (above). These figures are never added up under a list, also where nothing is counted twice today, for a link added later would change that without a word. A record's page may go through 200,000 records too, not 20,000 as a list "under" does: only numbers are read.

@@ -13,6 +13,7 @@ import {
   underBeside,
   underFigureId,
 } from '../../packages/canonical-model/src/record-under-source.js';
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import { sharedRecordPermissionId } from '../../packages/canonical-model/src/role-choices.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -21,8 +22,13 @@ import { knownForPages } from '../../packages/customization/src/known-for-page.j
 import { NOT_ONE_CURRENCY } from '../../packages/postgres-provider/src/record-under-read.js';
 import { NS } from '../agent/agent-world.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
-import { entity, field, relation } from '../helpers/role-reads-fixture.js';
-import { COMPANY, roleReadsWorld } from '../helpers/role-reads-world.js';
+import {
+  entity,
+  field,
+  relation,
+  roleReadsRelease,
+} from '../helpers/role-reads-fixture.js';
+import { COMPANY, roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
 const SITE = 'custom_site';
 /** A built-in type every company shares; a role can open one by a tick. */
@@ -82,8 +88,7 @@ const placed =
   };
 
 test('sums from below, for each company its own', async (t) => {
-  const w = await roleReadsWorld(
-    'record-under-companies',
+  const release = roleReadsRelease(
     type('Site', 'tenantShared', [
       { label: 'Area', type: 'decimal', scale: 2 },
     ]),
@@ -122,6 +127,7 @@ test('sums from below, for each company its own', async (t) => {
     placed(SITE, [SITE_COST, SITE_WEIGHT, SITE_AREA]),
     placed(PLACE, [PLACE_WEIGHT]),
   );
+  const w = await roleReadsWorldOf('record-under-companies', release);
   try {
     const add = async (
       local: string,
@@ -291,6 +297,56 @@ test('sums from below, for each company its own', async (t) => {
         'withheld',
         'a tick told what stands under a shared record',
       );
+    });
+
+    await t.test('the page of a record all companies share', async () => {
+      const app = await startComposedApplication({
+        databaseUrl: w.world.databaseUrl,
+        port: 0,
+        tenantSlug: w.world.tenantSlug,
+        compiledApplication: release as never,
+      });
+      try {
+        /** The part of a site: a row for each company, and whose it is. */
+        const shows = async (record: string, actor: string) => {
+          const response = await fetch(
+            `${app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.${SITE}_detail`, record }).toString()}`,
+            { headers: { cookie: `northstar-demo-actor=${actor}` } },
+          );
+          const html = await response.text();
+          assert.equal(response.status, 200, html.slice(0, 400));
+          const [, known = ''] = html.split('data-known="page:figures">');
+          return Object.fromEntries(
+            [
+              ...known.matchAll(
+                /<dl class="record-fields" data-known-row="([^"]+)">(.*?)<\/dl><p>In ([^<]+)<\/p>/gu,
+              ),
+            ].map(([, company, cells, called]) => [
+              company,
+              [
+                called,
+                ...[...cells!.matchAll(/<dd>(.*?)<\/dd>/gu)].map(
+                  ([, cell]) => cell,
+                ),
+              ],
+            ]),
+          );
+        };
+        const told = await shows(north, w.ana.actor);
+        assert.deepEqual(told[COMPANY]?.slice(1), [
+          'CAD 15.25',
+          '1.125',
+          '12.5',
+        ]);
+        assert.deepEqual(told[there], [
+          'Company B',
+          'USD 733.00',
+          '73',
+          '12.5',
+        ]);
+      } finally {
+        await app.close();
+      }
     });
 
     await t.test(
