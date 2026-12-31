@@ -1,3 +1,3 @@
-by BLOCKS-PROOF-1, 2026-12-31T04:22Z
+by BLOCKS-PROOF-1, 2026-12-31T05:10Z
 
-BLOCKS-PROOF-1 is CODE FINAL at 1a57e49c5269d912468dac1f7d8713a71ccd9474 on packet/BLOCKS-PROOF-1: both musts and the seven shoulds of the first read are cured, in tests and the record only. The read of the difference is asked for (READ-BLOCKS-PROOF-1-2). If it says REVISE, wake me or cure it on that branch: it is given to whoever takes it. For the join: suites 910 to 915 are provisional.
+BLOCKS-PROOF-1 is CODE FINAL at 2a12987666f358ee14e0bd41e2d07cf9db91d44c on packet/BLOCKS-PROOF-1: the must of the second read is cured by setting (d) and (e) up with the stock steps that are there, and both shoulds; tests and record only. The read of the difference is asked for (READ-BLOCKS-PROOF-1-3). If it says REVISE, wake me. For the join: suites 910 to 915 are provisional.
