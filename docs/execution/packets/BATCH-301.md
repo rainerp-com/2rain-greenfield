@@ -27,7 +27,7 @@ Branch `packet/BATCH-301` from `packet/BATCH-299` at 53d3851dea. Integrator lane
 **To hear.** (1) Once a company turns it on, papers that strangers send, and photos that anybody with the right to add a file hands in, go to the AI service without a further press. (2) It makes drafts only. (3) A payment online is booked, taken back and brought to the bank only by a person's yes. (4) An installation with rows of the old card connection is not upgraded; it stops and nothing is lost. The thirteen points of PAY-ONLINE-1 and the questions of MAIL-1 stand in their records and wait for you.
 **Before anybody opens paying online** (the last read, should 1): a payment paid before the account was connected here has to say "Look first whether it is in your books already", or it may be booked twice. Not built.
 
-## The pieces, each a merge commit of its own
+## The pieces, each a merge commit of its own: PIECES IN BATCH-301
 | Piece | Migration | Reader |
 |---|---|---|
 | BILL-IN-1 `3c8f392a2a`, with MAIL-1 and MAIL-2 | 0446 to 0451; its own 0408 is dropped, 0418 is the same bytes | 390 to 392 |
@@ -41,6 +41,7 @@ Branch `packet/BATCH-301` from `packet/BATCH-299` at 53d3851dea. Integrator lane
 - **One way to make a payment on a paper** (`paper-payment.ts`), for a line of the bank and for money that came online; the words of CURRENCY-1 moved into it.
 - **Buttons of a ready list** got fixed numbers in both batches; the way of BANK-MATCH-1 stays.
 - **The rights test of the mail's lists**, owed since BILL-IN-1: six lists, each right taken away in turn. For the reader: who reads a mailbox and may not open the record an email answers sees an empty field, and nothing says why. "Papers that were read" does say it.
+- **A run that stopped for want of a reader of papers** offered "Go on", and the database refused the press: its list did not know the reason (0450 has it). The test that came with WAIT-DAY-1 found it.
 - **Rulings that were missing:** `file_readings` names a record of a company; ten tables of mail name none; a file refused on a draft undoes itself alone. No change kind or part of one is new, so the closed lists of the ready forms need no row; workflows and buttons of an engine stay closed as they are.
 
 ### Functions two pieces state, and which text won
@@ -53,6 +54,7 @@ Branch `packet/BATCH-301` from `packet/BATCH-299` at 53d3851dea. Integrator lane
 | `connection_staff_terms` | 0433 | 0448: both kinds. PAY-ONLINE-1's words stand in `..._general`, which it calls |
 | `ledger_entry_planned` | 0439 (CURRENCY-1) | 0452: that text and one line, what stayed of a payment |
 | `bank_receipt_void_guard` | 0439 | 0452: that text and the exception for money the service gave back |
+| `workflow_may_go_on` | 0418 | 0450: one reason more |
 | `bank_match_make`; `bank_apply_deposit`, `bank_deposit_candidates`; `staff_decision_registration` | 0427; 0211; 0092 | 0452, as the piece has them; nobody else changed them |
 
 Compared in the picture of the database: of the texts before, only the lines each piece changes are gone. `card_home_money` of CURRENCY-1 goes with the table it stood on.
@@ -61,9 +63,12 @@ Compared in the picture of the database: of the texts before, only the lines eac
 The assistant's first call: 49 bytes left of 16,384 before and after. `record-parts-budget` and `own-pages-speed` are green. The ten recorded pages differ by the script and the style sheet alone.
 
 ## Checked in the lane (no GitHub run was started)
-@@CHECKED@@
+- Both type checks, the build with its declarations (it found one type that could not be named, cured), eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, boundaries, the shipped release, the demo, the lineage, reachability, language coverage. Both pictures of the database were made anew. Of preflight its long architecture step was stopped; the files of it that the join touches ran alone.
+- **PostgreSQL, 30 files, more than the 25 of the rules** for the two notes and the cures. Mail: `mailbox-outbox`, `mailbox-lists`, `mailbox-reading`, `mail-received-lists`. Papers and workflows: `workflow-papers`, `workflow-file-starts`, `workflow-mail`, `workflow-clock`, `workflow-wait-day`, `paper-form-clicks`. Keys: `one-key-list`, `connection-core`, `outside-rows`, `-pages`, `-walls`. Paying online: all eight `online-*`. Books: `bank-match-papers`, `money-to-bank`, `currency-settle`, `ledger-entry-plans`, `staff-decision-registry`. Pages: `record-parts-budget`, `own-pages-speed`. Not all on the last tree: the mail, papers and bank files ran before the end of batch 295 came in, which changed pages and tests.
+- **Unit and architecture:** the files that both sides changed or that list what there is.
+- **Controls run red and restored:** the five of the join (`b301-...`).
 - **Not here, by JOIN-RULES-1230:** the whole suites and the controls whose lines did not move. The full run on GitHub answers them.
-- **Red on the base too, left to BATCH-299:** `ready-before-doors` (0438, 0444), `staff-review-kinds` (three fields nobody ruled on), `source-report-rights`, `unit-parts`. A control of REPORT-TWO-1 (`rt-marks-without-their-right`) points at the live text now.
+- **Red on the base too, left to BATCH-299:** `ready-before-doors` (0438, 0444), `staff-review-kinds` (three fields nobody ruled on), `source-report-rights`, `unit-parts`, the names `currency_*` in `new-document-names`, the spaces of three files. A control of REPORT-TWO-1 (`rt-marks-without-their-right`) points at the live text now.
 - **Red here for want of a real Docker:** one case of `repository-hygiene`.
 
 ## Test it yourself
