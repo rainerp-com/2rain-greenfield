@@ -103,6 +103,7 @@ import { getOf, queryOf } from './line-stock-position-read.js';
 import { recordLabelFields } from './record-labels.js';
 import { joinOrOpenReadSnapshot } from './request-context.js';
 import { tickedOnly, type StepEngine } from './step-engines.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 type Orders = ReturnType<typeof buyingOrders>;
 type Into = NonNullable<Awaited<ReturnType<Orders['into']>>>;
@@ -152,7 +153,6 @@ type StockItem = BuyingItem & {
 const QUANTITY = /^\d{1,20}(?:\.\d{1,9})?$/u;
 const PRICE = /^\d{1,15}(?:\.\d{1,18})?$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 /** Drafts of one kind that one press can make: one for each ticked row. */
 const MOST_DRAFTS = 50;
 const WITHHELD =
@@ -1168,7 +1168,7 @@ export function buyingNeeds(
               row,
               'type how many, with a point for a part, or take it off.',
             );
-          if (!UUID.test(supplierId)) refuse(row, 'choose a supplier.');
+          if (!WHOLE_ID.test(supplierId)) refuse(row, 'choose a supplier.');
           const currency = own(ticked, 'currency').toUpperCase();
           if (into.currency && currency && !/^[A-Z]{3}$/u.test(currency))
             refuse(

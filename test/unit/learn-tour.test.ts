@@ -226,7 +226,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SMART-LIST-1 takes two away: Show, on the pages Late and Due, which are
     // ordinary lists now. TICK-ACT-1 takes one: Send, on the page Reminders.
     // SCREENS-UPGRADE-1: + Show, on a list's Display menu.
-    '<button type="submit">': 44,
+    // LOOK-ONLY-1: one more, “Fill in” of a role that is ready.
+    '<button type="submit">': 45,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -522,8 +523,14 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     [...role.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
       (match) => match[1],
     ),
-    ['Preview role', 'Save draft', 'Send for review'],
-    'the Builder must list three distinct staff role decisions',
+    // LOOK-ONLY-1: filling in a role that is ready previews it, no more.
+    [
+      'Preview role',
+      'Fill in “${escapeHtml(one.label)}”',
+      'Save draft',
+      'Send for review',
+    ],
+    'the Builder must list each distinct staff role decision',
   );
   // APPROVAL-FORM-2: preview, save and review are separate decisions.
   const approval = registry.slice(

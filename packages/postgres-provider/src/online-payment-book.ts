@@ -29,7 +29,7 @@ import { TickFiguresChanged } from '../../runtime/src/tick-engine.js';
 import { storageOf } from './charge-so-far.js';
 import { planJournalEntries } from './entry-plan.js';
 import { counterpartyLockText } from './issue-locks.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import { payingShapes, type PayingShape } from './match-papers.js';
 import {
   bookPaperPayments,

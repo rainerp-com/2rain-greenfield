@@ -1,6 +1,6 @@
 -- MAIL-2, slice 1: a mailbox of the company that is READ, and what came to it.
 --
--- WHOSE KEYS. A mailbox that is read is a row of 0446 with a connection of its
+-- WHOSE KEYS. A mailbox that is read is a row of 0450 with a connection of its
 -- own kind. Its key belongs to a login of its own: the one process that handles
 -- bytes a stranger wrote opens no key that sends, and the one that sends opens
 -- none of these.
@@ -24,7 +24,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   UNION ALL SELECT s.connector_id,'north_star_rows_worker'::name FROM platform.outside_services s $$;
 
 -- ---------------------------------------------------------------------------
--- A mailbox that is read: 0446's row, with how long and how much is kept.
+-- A mailbox that is read: 0450's row, with how long and how much is kept.
 -- ---------------------------------------------------------------------------
 ALTER TABLE platform.mailboxes
   -- Given for one that is read, and for no other: this is what tells them apart.
@@ -33,7 +33,7 @@ ALTER TABLE platform.mailboxes
   -- The name the company's mail service signs its check of a sender with. Without
   -- it a "passed" is not believed: a sender can write such a line too.
   ADD COLUMN checked_by text CHECK (checked_by ~ '^[a-z0-9._-]{1,253}$'),
-  -- How many workflows its mail may start in an hour (0449).
+  -- How many workflows its mail may start in an hour (0453).
   ADD COLUMN starts_hour integer CHECK (starts_hour BETWEEN 1 AND 500),
   DROP CONSTRAINT mailboxes_port_check,
   ADD CONSTRAINT mailboxes_port_check CHECK (port IN (465,587) OR (port = 993 AND keep_days IS NOT NULL)),
@@ -198,7 +198,7 @@ DECLARE done uuid[]; freed bigint; texts bigint; BEGIN
   RETURN cardinality(done); END $$;
 
 -- ---------------------------------------------------------------------------
--- The acts of 0446, for one that is read as well.
+-- The acts of 0450, for one that is read as well.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION platform.mail_box_put(company uuid,connection uuid,said jsonb,sealed_kek text,sealed_nonce bytea,sealed_ciphertext bytea) RETURNS bigint
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -255,10 +255,10 @@ LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
     RAISE EXCEPTION 'openItem.emailMailboxPaused'; END IF;
   IF north_star_internal.mail_handed_today(b) + north_star_internal.mail_waiting(b) >= b.day_limit THEN RAISE EXCEPTION 'openItem.emailDayLimit'; END IF; END $$;
 -- Outlook takes the place of one that waits for its passkey only where that one
--- would send: 0447's body, with that one question more.
+-- would send: 0451's body, with that one question more.
 DO $$ DECLARE body text := pg_get_functiondef('platform.mail_sign_in_done(uuid,uuid,text,text,text,integer,text,bytea,bytea)'::regprocedure);
   before text := 'WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.ended_at IS NULL'; BEGIN
-  IF (length(body) - length(replace(body,before,''))) <> length(before) THEN RAISE EXCEPTION 'mail_sign_in_done is not the one of 0447'; END IF;
+  IF (length(body) - length(replace(body,before,''))) <> length(before) THEN RAISE EXCEPTION 'mail_sign_in_done is not the one of 0451'; END IF;
   EXECUTE replace(body,before,before||' AND x.keep_days IS NULL'); END $$;
 
 -- What the passkey signs says which of the two it is.
@@ -467,7 +467,7 @@ DECLARE b platform.mailboxes; l platform.mailbox_looks; BEGIN
 -- ---------------------------------------------------------------------------
 -- What a person sees.
 -- ---------------------------------------------------------------------------
--- 0446's list of mailboxes, with what one that is read says. Its owner sees that
+-- 0450's list of mailboxes, with what one that is read says. Its owner sees that
 -- it is there and how it stands, and nothing of what came; whom it may be read by
 -- is told to whoever connected it.
 DROP FUNCTION north_star_internal.mail_boxes_read(uuid);

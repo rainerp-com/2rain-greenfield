@@ -17,6 +17,21 @@ import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { openedRecordTargets, type OpenedRecordFill } from './opened-record.js';
 import { relationLabels } from './relation-labels.js';
+import {
+  actionsOf,
+  active,
+  bookingOf,
+  byOwnerAndRole,
+  handOvers,
+  labelOf,
+  ns,
+  ownerPage,
+  pageProblem,
+  ref,
+  roleLabel,
+  rows,
+  type Row,
+} from './booking-slot-reads.js';
 
 /**
  * UNIT-EXCHANGE-1: the booked record of a tracked role can be changed for
@@ -80,21 +95,6 @@ export const slotExchangeDraft = [
   }),
 ] as const;
 
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
-const ns = (value: string) => value.split(':')[0]!;
-const ref = (kind: string, targetId: string) => ({
-  kind,
-  targetId,
-  schemaVersion: 'v6',
-});
-const bookingOf = (op: Row) => op.booking as Row | undefined;
-
 export function slotExchangeIds(slotId: string) {
   const at = (kind: string) =>
     slotId.replace(':slot.', `:${kind}.`) + '_exchange';
@@ -114,38 +114,11 @@ export function slotExchangeRevision(slotId: string, c: SlotExchangeChoices) {
   );
 }
 
-/** Every tracked role of single records, by its Hand over. */
-const handOvers = (source: unknown) =>
-  rows(source, 'operations').filter(
-    (op) =>
-      active(op) &&
-      bookingOf(op)?.bindingVersion === 'booking.fulfilment/v1' &&
-      bookingOf(op)!.kind === 'unit' &&
-      bookingOf(op)!.operation === 'start' &&
-      bookingOf(op)!.fulfilmentMode === 'tracked',
-  );
 const exchangeOf = (source: unknown, slotId: string) =>
   rows(source, 'operations').find(
     (op) =>
       active(op) && op.operationId === slotExchangeIds(slotId).operationId,
   );
-const labelOf = (source: unknown, entityId: string) =>
-  String(
-    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
-      entityId,
-  );
-const roleLabel = (start: Row) =>
-  String(start.label ?? '').replace(/^Hand over /u, '');
-function ownerPage(source: unknown, ownerEntity: string) {
-  const local = (ownerEntity.split(':')[1] ?? '').split('.').slice(1).join('.');
-  return rows(source, 'surfaces').find(
-    (s) =>
-      s.surfaceId === `${ns(ownerEntity)}:surface.${local}_detail` &&
-      s.surfaceRole === 'record' &&
-      active(s),
-  );
-}
-const actionsOf = (page: Row | undefined) => rows(page?.composition, 'actions');
 
 export const SLOT_EXCHANGE_SENTENCES = Object.freeze({
   notTracked: (role: string) =>
@@ -170,10 +143,8 @@ function roleProblem(source: unknown, start: Row): string | null {
   const b = bookingOf(start)!;
   const owner = labelOf(source, String(b.ownerEntity));
   const page = ownerPage(source, String(b.ownerEntity));
-  if (!page) return SLOT_EXCHANGE_SENTENCES.noPage(owner);
-  const task = String(start.operationId).replace(':operation.', ':action.');
-  if (!actionsOf(page).some((a) => a.actionId === task))
-    return SLOT_EXCHANGE_SENTENCES.noBookings(roleLabel(start));
+  const unplaced = pageProblem(source, start, SLOT_EXCHANGE_SENTENCES);
+  if (unplaced) return unplaced;
   if (!linkTarget(source as Row, String(b.resourceEntity)))
     return SLOT_EXCHANGE_SENTENCES.noList(
       labelOf(source, String(b.resourceEntity)),
@@ -325,9 +296,7 @@ export function slotExchangeTargets(source: unknown): SlotExchangeTarget[] {
         ...asked(source, start),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */

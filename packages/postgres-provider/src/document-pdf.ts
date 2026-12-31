@@ -20,6 +20,17 @@ export interface DocumentPdfInput {
   readonly blocks: readonly PdfBlock[];
   /** SCAN-1: on a label size, one label each, instead of `blocks`. */
   readonly labels?: ReadonlyArray<readonly PdfBlock[]>;
+  /** YEAR-SLIPS-1: several papers in one file instead of `blocks`, each from a
+   * page of its own and with its own page numbers. */
+  readonly papers?: readonly PdfPaper[];
+}
+export interface PdfPaper {
+  readonly name: string;
+  readonly paper: 'A4' | 'LETTER';
+  readonly ink: string;
+  readonly accent: string;
+  readonly pageNumbers: boolean;
+  readonly blocks: readonly PdfBlock[];
 }
 type PdfBlock =
   | DrawnCode
@@ -39,6 +50,9 @@ type PdfBlock =
     };
 
 export const DOCUMENT_PDF_MAX_BYTES = 1024 * 1024;
+/** Pages of one paper, as `document-pdf-worker.ts` stops at them; a file of
+ * several holds as many for each. */
+export const DOCUMENT_PDF_PAPER_PAGES = 20;
 
 export async function renderDocumentPdf(
   input: DocumentPdfInput,

@@ -35,6 +35,40 @@ export const SURFACE_CLIENT_SCRIPT =
   });
 })();
 (() => {
+  // YEAR-SLIPS-1: many papers in several files, saved one after the other; the
+  // links stand for who has no script, and for a file that did not come.
+  for (const block of document.querySelectorAll('[data-print-parts]')) {
+    const button = block.querySelector('[data-print-all]');
+    const said = block.querySelector('[data-print-said]');
+    if (!button || !said) continue;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      const links = [...block.querySelectorAll('[data-print-part]')];
+      let missing = 0;
+      for (const [at, link] of links.entries()) {
+        said.textContent = 'File ' + (at + 1) + ' of ' + links.length;
+        const answer = await fetch(link.href).catch(() => null);
+        if (!answer || !answer.ok) { missing += 1; continue; }
+        const file = await answer.blob();
+        const source = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(file);
+        });
+        if (!source) { missing += 1; continue; }
+        const save = document.createElement('a');
+        save.href = source;
+        save.download = link.textContent + '.pdf';
+        save.click();
+      }
+      said.textContent = missing ? missing + ' of ' + links.length + ' files did not come. Open them below.' : 'All ' + links.length + ' files are saved.';
+      button.disabled = false;
+    });
+  }
+})();
+(() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
   // start closed, except the group holding the current page and the first
   // (top work) group, and remember in this browser, per person, what was

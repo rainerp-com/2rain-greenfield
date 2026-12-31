@@ -209,6 +209,10 @@ export function bindDocumentEmails(
     };
     if (seen.has(entityId)) return no(`${type} already says how it is sent.`);
     seen.add(entityId);
+    if (template?.documentKind === 'reportRow')
+      return no(
+        'A paper for a row of a report is made by that report, not sent by a button. Choose another paper.',
+      );
     if (template?.documentKind === 'label')
       return no('A label is printed, never sent. Choose another paper.');
     if (template?.documentKind === 'customerStatement') {

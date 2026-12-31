@@ -3,7 +3,7 @@
 -- WHAT may start it is approved with the workflow: a file is put on THIS field of
 -- a record of THIS type (`workflow_definitions.record_type`, `.field_id`). THAT it
 -- starts is a row of the shared schedule store without a time, as for an email
--- (0449): whose it is, pausing, ending and who looks after it are START-1's own
+-- (0453): whose it is, pausing, ending and who looks after it are START-1's own
 -- (0418), and so is every right of its run: those of that person today, cut to
 -- what was approved. Who handed the file in gives the run no right.
 --
@@ -25,7 +25,7 @@
 -- NO WORKFLOW KEEPS ANOTHER WAITING, nor one company another: what waits is served
 -- by workflow AND company, in turns (the fewest starts of the last hour first), and
 -- one that has ten runs under way, or a paper that waits for its day or for the
--- limit of the month, is passed over (start_lane_full). So for mail (0449). A paper
+-- limit of the month, is passed over (start_lane_full). So for mail (0453). A paper
 -- that waits for the reader is one of the ten and no more: the next may be read.
 --
 -- New for a login: north_star_runtime may call platform.file_start_put;
@@ -63,7 +63,7 @@ ALTER TABLE platform.workflow_definitions
         AND field_id IS NULL AND schedule IS NULL AND condition IS NULL END
     AND (event_type = 'northstar.runtime:event.clock-due') = (clock IS NOT NULL));
 
--- As in 0449: whichever body is not the one that is expected stops this migration.
+-- As in 0453: whichever body is not the one that is expected stops this migration.
 CREATE FUNCTION north_star_internal.body_with(routine regprocedure,VARIADIC pairs text[]) RETURNS text
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE body text := pg_get_functiondef(routine); BEGIN
@@ -102,7 +102,7 @@ ALTER TABLE platform.workflow_instances ADD COLUMN file_id uuid,
       OR (outbox_id IS NULL AND receipt_id IS NULL AND record_type IS NOT NULL
         AND creation_occurrence_id IS NOT NULL)) END),
   ADD CONSTRAINT workflow_instances_file FOREIGN KEY (tenant_id,environment_id,file_id) REFERENCES platform.document_versions (tenant_id,environment_id,link_id);
--- 0449's key without the runs by a file: two files of one record are two starts.
+-- 0453's key without the runs by a file: two files of one record are two starts.
 DROP INDEX platform.workflow_instances_clock_start_key;
 CREATE UNIQUE INDEX workflow_instances_clock_start_key ON platform.workflow_instances
   (tenant_id,environment_id,schedule_id,schedule_day,trigger_record_id) NULLS NOT DISTINCT WHERE schedule_id IS NOT NULL AND mail_id IS NULL AND file_id IS NULL;
@@ -234,7 +234,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WHERE (r.tenant_id,r.environment_id,r.workflow_id,i.legal_entity_id)=(t,e,workflow,company)
       AND num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED') $$;
 
--- The next start, already marked, as 0449's for an email: the worker makes its run
+-- The next start, already marked, as 0453's for an email: the worker makes its run
 -- in this very transaction. None: nothing waits, or a limit is reached.
 CREATE FUNCTION platform.file_start_next() RETURNS TABLE (file_id uuid,workflow_id text,schedule_id uuid,company_id uuid)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -247,7 +247,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR NOT EXISTS (SELECT FROM platform.file_starts x WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.became = 'waits' AND x.due_at <= clock_timestamp()) THEN RETURN; END IF;
   PERFORM pg_advisory_xact_lock(north_star_internal.workflow_limit_key(t,e));
   SELECT * INTO STRICT limits FROM north_star_internal.workflow_start_limits;
-  -- The share of mail (0449), which files are a part of.
+  -- The share of mail (0453), which files are a part of.
   SELECT greatest(300,least(500,coalesce(max(x.starts_hour),0))) INTO share FROM platform.mailboxes x WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.ended_at IS NULL;
   SELECT count(*) FILTER (WHERE r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED')) AS open,
       count(*) FILTER (WHERE r.status = 'RUNNABLE') AS runs,
@@ -337,7 +337,7 @@ CREATE TRIGGER workflow_file_instance BEFORE INSERT ON platform.workflow_instanc
   FOR EACH ROW WHEN (NEW.file_id IS NOT NULL) EXECUTE FUNCTION north_star_internal.workflow_file_instance();
 
 -- ---------------------------------------------------------------------------
--- The papers of 0450 may be such a file.
+-- The papers of 0454 may be such a file.
 -- ---------------------------------------------------------------------------
 ALTER TABLE platform.file_readings ALTER COLUMN message_id DROP NOT NULL, ADD COLUMN file_id uuid,
   ADD CONSTRAINT file_readings_came_from CHECK (num_nonnulls(message_id,file_id) = 1),

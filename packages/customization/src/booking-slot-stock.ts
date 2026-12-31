@@ -10,6 +10,17 @@ import {
   linkSetMayBeEmitted,
 } from '../../canonical-model/src/link-set-dependents.js';
 import { relationLabels } from './relation-labels.js';
+import {
+  active,
+  bookingOf,
+  byOwnerAndRole,
+  labelOf,
+  ns,
+  ref,
+  rows,
+  target,
+  type Row,
+} from './booking-slot-reads.js';
 
 /**
  * UNIT-STOCK-2: a bookable record that is also stock. The owner says, for one
@@ -58,22 +69,6 @@ export const slotStockDraft = [
   }),
 ] as const;
 
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
-const target = (value: unknown) =>
-  String((value as Row | undefined)?.targetId ?? '');
-const ns = (value: string) => value.split(':')[0]!;
-const ref = (kind: string, targetId: string) => ({
-  kind,
-  targetId,
-  schemaVersion: 'v6',
-});
-
 export function slotStockIds(slotId: string) {
   const at = (kind: string) =>
     slotId.replace(':slot.', `:${kind}.`) + '_move_stock';
@@ -100,7 +95,6 @@ interface TrackedRole {
   /** HIRE-CORRECT-1: its correction, which then puts stock right too. */
   readonly correction?: Row;
 }
-const bookingOf = (op: Row) => op.booking as Row | undefined;
 /** The operations of a role that move stock when it is linked. */
 const movers = (role: TrackedRole) =>
   [role.start, role.back, role.exchange, role.correction].filter(
@@ -150,11 +144,6 @@ function trackedRoles(source: unknown): TrackedRole[] {
         : [];
     });
 }
-const labelOf = (source: unknown, entityId: string) =>
-  String(
-    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
-      entityId,
-  );
 const roleLabel = (role: TrackedRole) =>
   String(role.start.label ?? role.slotId).replace(/^Hand over /u, '');
 
@@ -420,9 +409,7 @@ export function slotStockTargets(source: unknown): SlotStockTarget[] {
         ...(problem ? { problem } : {}),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** UNIT-LINK-LATER-1: what an empty link means, for the form and the reviewer. */

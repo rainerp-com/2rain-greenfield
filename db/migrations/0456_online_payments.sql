@@ -361,7 +361,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
 CREATE TRIGGER pay_connection_stands BEFORE UPDATE ON platform.connections
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.pay_connection_stands();
 
--- 0446's text and one line more: the key that checks messages is the listener's alone.
+-- 0450's text and one line more: the key that checks messages is the listener's alone.
 CREATE OR REPLACE FUNCTION platform.connection_secret_read(scope_company uuid, scope_connection uuid, scope_slot text)
 RETURNS TABLE (version integer, kek_id text, nonce bytea, ciphertext bytea, aad text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
@@ -377,7 +377,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
      AND NOT (oc.takes_payments_in IS NOT NULL AND o.slot = 'signing')
      AND o.retired_at IS NULL AND oc.status IN ('draft','active','paused'); END $$;
 
--- 0447's text and one line more: nor does the program that calls the service put one in.
+-- 0451's text and one line more: nor does the program that calls the service put one in.
 CREATE OR REPLACE FUNCTION platform.connection_secret_put(scope_company uuid, scope_connection uuid, scope_slot text,
   next_version integer, sealed_kek text, sealed_nonce bytea, sealed_ciphertext bytea) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

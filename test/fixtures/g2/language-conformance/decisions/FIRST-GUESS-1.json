@@ -1,0 +1,11 @@
+{
+  "packet": "FIRST-GUESS-1",
+  "rationale": {
+    "unobserved": "FIRST-GUESS-1 adds the optional members `day` and `guess` to `remembers` of a value that starts. They are written only by declareStartingValue for a field or link an owner added; no coverage sample binds one. test/unit/first-guess.test.ts covers the members, their refusals and the binder; test/postgres/first-guess, first-guess-rights and first-guess-clicks run them on PostgreSQL on record types made in the test."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.resolvedValues[].remembers.day.$presence",
+    "authoredLanguage:$.resolvedValues[].remembers.guess",
+    "authoredLanguage:$.resolvedValues[].remembers.guess.$presence"
+  ]
+}

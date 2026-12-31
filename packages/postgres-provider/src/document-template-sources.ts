@@ -94,6 +94,29 @@ export type PaperWords = (
   value: unknown,
 ) => string | undefined;
 
+/** The words of one design, for every paper of it. */
+export const paperWords =
+  (view: RequestRuntimeView, definition: () => PaperDefinition): PaperWords =>
+  (fieldId, value) =>
+    valueWords(view, fieldId, value, () => {
+      const own = definition().fields.find(
+        (field) => String(field.fieldId) === fieldId,
+      )?.fieldType;
+      if (own) return own;
+      const states = definition().stateMachines.find(
+        ({ stateField }) => String(stateField.fieldId) === fieldId,
+      )?.states;
+      return (
+        states && {
+          kind: 'enumFieldType',
+          options: states.map(({ stateId, label }) => ({
+            optionId: String(stateId),
+            label,
+          })),
+        }
+      );
+    });
+
 export interface DocumentQuerySource {
   readonly queryId: string;
   readonly queryDigest: string;
@@ -436,23 +459,7 @@ export async function readDocumentTemplateSources(
     (definition() as PaperDefinition).fields.find(
       (field) => String(field.fieldId) === fieldId,
     )?.fieldType;
-  const wordsOf: PaperWords = (fieldId, value) =>
-    valueWords(view, fieldId, value, () => {
-      const own = typeOf(fieldId);
-      if (own) return own;
-      const states = (definition() as PaperDefinition).stateMachines.find(
-        ({ stateField }) => String(stateField.fieldId) === fieldId,
-      )?.states;
-      return (
-        states && {
-          kind: 'enumFieldType',
-          options: states.map(({ stateId, label }) => ({
-            optionId: String(stateId),
-            label,
-          })),
-        }
-      );
-    });
+  const wordsOf = paperWords(view, () => definition() as PaperDefinition);
   const withLotDays: LotDayWriter = async (rows, entityId, fieldIds) => {
     const found = await lotDays(
       entityId,
@@ -743,6 +750,9 @@ export async function materializeDocumentTemplate<
           ),
         ),
       });
+    } else if (block.kind === 'row' || block.kind === 'company') {
+      // Only a report makes a paper with these (YEAR-SLIPS-1).
+      throw unavailableBinding();
     } else if (block.kind === 'code') {
       const found = await codeOf();
       if (found === null) throw new DocumentRequestError(409, NO_CODE_TO_PRINT);

@@ -22,7 +22,10 @@ const ADMITTED: readonly {
   {
     why: 'The shared namer itself, the title of the pressed record, the record a limit is about, which asks the total, the names and whose the record is before it (TOTALS-RULE-1), and timelines, which a type kept to own records cannot have.',
     files: {
-      'module-runtime-interpreter.ts': 7,
+      // FIRST-GUESS-1: the eighth is the list a guess is made from: whose each
+      // record is stands in the statement, after the read of its type and of
+      // its title was asked (`guessListOf`; control first-guess-records-of-others).
+      'module-runtime-interpreter.ts': 8,
     },
   },
   {

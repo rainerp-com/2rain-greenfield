@@ -13,15 +13,34 @@
  */
 
 export const CCA_CATALOG_VERSION = 1;
+/** Whose law the classes are of, for a company anywhere that opens the list. */
+export const CCA_LAW = 'Canada, income tax';
+/** TAX-BOXES-1: what published guidance says since, as a PROPOSAL. Nothing uses
+ * it unless whoever works a class-year out names this version. */
+export const CCA_PROPOSED_VERSION = 2;
+export type CcaCatalogVersion =
+  typeof CCA_CATALOG_VERSION | typeof CCA_PROPOSED_VERSION;
+/** Where the proposal comes from, and when it was looked up. */
+export const CCA_PROPOSAL = Object.freeze({
+  address:
+    'https://laws-lois.justice.gc.ca/eng/AnnualStatutes/2026_3/section-103.html',
+  lookedUpOn: '2026-12-29',
+  words:
+    'Proposal, confirm with your accountant. It was taken from a search that quotes this address; the page itself was not opened.',
+});
 
 export type CcaConfirmation = 'accountantToConfirm';
 
-/** A first-year factor that applies to net additions available for use in [from, to). */
+/** A first-year factor that applies to net additions available for use in [from, to)
+ * and, where the row says so, acquired in [acquiredFrom, acquiredTo). */
 export interface CcaFirstYearFactor {
   /** Inclusive civil day, or null for "since always". */
   readonly from: string | null;
   /** Exclusive civil day, or null for "until further notice". */
   readonly to: string | null;
+  /** The second key: the day the property was acquired. Absent: every day. */
+  readonly acquiredFrom?: string;
+  readonly acquiredTo?: string;
   /** Factor for additions eligible for the accelerated treatment, as an exact decimal. */
   readonly factor: string;
   /** Factor for additions the person marks ineligible for the accelerated treatment. */
@@ -100,6 +119,36 @@ const GENERAL_FIRST_YEAR: readonly CcaFirstYearFactor[] = Object.freeze([
   },
 ]);
 
+/** The day acquired from which the proposal counts. */
+const ACQUIRED_AGAIN = '2025-01-01';
+/**
+ * Version 2, a proposal: what was acquired before that day reads as in version
+ * 1; what was acquired from it has the higher share again, by the day of first use.
+ */
+const PROPOSED_FIRST_YEAR: readonly CcaFirstYearFactor[] = Object.freeze([
+  ...GENERAL_FIRST_YEAR.map((row) => ({ ...row, acquiredTo: ACQUIRED_AGAIN })),
+  ...(
+    [
+      [null, '2030-01-01', '1.5', 'accelerated investment incentive, again'],
+      [
+        '2030-01-01',
+        '2034-01-01',
+        '1',
+        'accelerated investment incentive, again, phase-out',
+      ],
+      ['2034-01-01', null, '0.5', 'half-year rule'],
+    ] as const
+  ).map(([from, to, factor, label]) => ({
+    from,
+    to,
+    acquiredFrom: ACQUIRED_AGAIN,
+    factor,
+    ineligibleFactor: '0.5',
+    label,
+    confirmation,
+  })),
+]);
+
 const pooled = (
   classId: string,
   rate: string,
@@ -133,6 +182,24 @@ export const CCA_CLASS_ROWS: readonly CcaClassRow[] = Object.freeze([
   pooled('46', '0.30', 'Data network infrastructure equipment'),
   pooled('50', '0.55', 'Computer hardware and systems software'),
 ]);
+
+/** Version 2: the same classes and rates, with the first-year rows proposed. */
+export const CCA_PROPOSED_CLASS_ROWS: readonly CcaClassRow[] = Object.freeze(
+  CCA_CLASS_ROWS.map((row) =>
+    Object.freeze({
+      ...row,
+      firstYearFactors: PROPOSED_FIRST_YEAR,
+      catalogVersion: CCA_PROPOSED_VERSION,
+    }),
+  ),
+);
+/** The rows of a version: a class-year keeps the one it was worked out by. */
+export const CCA_CLASS_ROWS_OF: Readonly<
+  Record<CcaCatalogVersion, readonly CcaClassRow[]>
+> = Object.freeze({
+  [CCA_CATALOG_VERSION]: CCA_CLASS_ROWS,
+  [CCA_PROPOSED_VERSION]: CCA_PROPOSED_CLASS_ROWS,
+});
 
 /**
  * Classes whose own rules the pool arithmetic does not model. Each is refused

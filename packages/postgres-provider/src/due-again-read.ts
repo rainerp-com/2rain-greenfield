@@ -77,13 +77,13 @@ import {
 import { companyAccountHorizon } from './open-item-detail.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 export interface DueAgainGateway {
   read(view: RequestRuntimeView, request: DueRequest): Promise<DueAnswer>;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 /** One page; the rest is counted, never dropped without a word. */
 export const DUE_PAGE = 200;
 
@@ -681,7 +681,7 @@ export function createDueAgainGateway(options: {
         asked.company,
         ...(asked.record ? [asked.record.id] : []),
         ...(asked.subjects ?? []),
-      ].every((id) => UUID.test(id)) ||
+      ].every((id) => WHOLE_ID.test(id)) ||
       (asked.until !== undefined && !DAY.test(asked.until))
     )
       return { kind: 'unavailable' };

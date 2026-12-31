@@ -40,7 +40,8 @@ const READERS: Readonly<Record<Way, string>> = {
     ledger_cash_rows ledger_cash_settled ledger_cash_steps ledger_own_money ledger_read_balances
     ledger_read_lines ledger_stock_setup_read ledger_holds ledger_stood ledger_opening_left
     ledger_set_books_start stock_finish_lines line_cost_read tax_report_page
-    pay_payout_lines pay_source_payouts`,
+    pay_payout_lines pay_source_payouts
+    tax_return_currencies tax_return_plan tax_return_review tax_rows_of`,
   oneEntry: `
     bank_difference_planned bank_entry_left bank_match_parts bank_match_undo bank_match_whole bank_shown
     bank_totals_follow currency_paper open_item_post_alone
@@ -53,7 +54,7 @@ const READERS: Readonly<Record<Way, string>> = {
     open_item_marked_facts open_item_post open_item_post_base_plan open_item_post_credit_plan
     open_item_target_hold open_item_verify_target posting_rule_entry_text posting_rule_step
     shared_of_one_company ledger_account_used ledger_bought_things ledger_history_paired
-    ledger_opening_back_plan pay_booked_right`,
+    ledger_opening_back_plan pay_booked_right tax_entries_before`,
   homeOnly: `
     bill_claim_complete bill_clearing_line_links_v1 bill_price_book bill_void_complete bill_void_exact fixed_asset_register
     fixed_asset_review match_posted_source own_equipment_book own_equipment_booked

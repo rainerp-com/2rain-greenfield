@@ -206,6 +206,8 @@ export interface PartCell {
   readonly record?: { readonly entityId: string; readonly recordId: string };
   /** TOTALS-LINE-1: the page with the records a total counted. */
   readonly open?: string;
+  /** An address of this application itself that it opens. */
+  readonly page?: string;
 }
 /** A way on from a part: it opens a page and does nothing by itself. */
 export interface PartWay {

@@ -22,7 +22,7 @@
     {
       "name": "match-difference-limit",
       "claim": "Wrong amount: a difference is booked only up to what the design of the company allows; without the check any amount goes to the account for differences.",
-      "file": "db/migrations/0452_online_payments.sql",
+      "file": "db/migrations/0456_online_payments.sql",
       "original": "    IF abs(gap) > most AND NOT north_star_internal.pay_told_gap",
       "replacement": "    IF false AND NOT north_star_internal.pay_told_gap",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "match-holds-its-entry",
       "claim": "Lost posting: an entry that is matched with the bank on no finished reconciliation is not undone from its own page; without the guard the match stands on an entry that is gone.",
-      "file": "db/migrations/0452_online_payments.sql",
+      "file": "db/migrations/0456_online_payments.sql",
       "original": "    IF north_star_internal.bank_entry_open_match(x.company_id, x.entry_id) THEN RAISE EXCEPTION 'bank.entryMatched'; END IF;\n",
       "replacement": "\n",
       "test": {

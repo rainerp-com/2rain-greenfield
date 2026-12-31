@@ -125,6 +125,7 @@ import {
   OWN_RESULT_OPERATION_READER,
 } from '../../packages/canonical-model/src/ledger-dimension.js';
 import {
+  ROLE_LOOKS_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
@@ -157,6 +158,7 @@ import {
 } from '../../packages/canonical-model/src/role-choices.js';
 import { BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/source-beside.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
+import { ROW_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/row-papers.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
@@ -219,6 +221,7 @@ import {
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   CHOICE_MEMORY_OPERATION_READER,
+  FIRST_GUESS_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
   PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
@@ -599,6 +602,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     ROLE_SENDS_OPERATION_READER,
     // OUTSIDE-1, in the family of pages.
     OUTSIDE_VIEW_SURFACE_READER,
+    // LOOK-ONLY-1, in the family of operations.
+    ROLE_LOOKS_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
     TICK_ACTIONS_OPERATION_READER,
@@ -637,6 +642,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SIDE_PAGE_SURFACE_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
+    // YEAR-SLIPS-1, in the family of pages.
+    ROW_PAPER_SURFACE_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,
@@ -657,6 +664,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FIELD_CHANGED_OPERATION_READER,
     AMOUNT_WORDS_SURFACE_READER,
     FILE_LAYOUT_SURFACE_READER,
+    // FIRST-GUESS-1, in the family of operations.
+    FIRST_GUESS_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

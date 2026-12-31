@@ -19,6 +19,7 @@ import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { registerRowsTaker } from './outside-source-ids.js';
 import { active, rows, type Json } from './record-fact.js';
+import { BANK_READ_GRANT } from './role-choices.js';
 
 export const UNPOSTED_PROVIDER = 'northstar.unposted';
 export const UNPOSTED_SOURCE = `${UNPOSTED_PROVIDER}:source.papers`;
@@ -650,6 +651,14 @@ registerEngineSourceProvider({
         ],
         standsFor: { columnId: BANK_LEFT.company },
         ...common,
+        // LOOK-ONLY-1: who may read these alone is told them too; the ledger
+        // asks for either right again (bank_source_not_matched).
+        parts: [
+          {
+            ...common.parts[0],
+            rests: { ...common.parts[0].rests, readBy: [BANK_READ_GRANT[0]] },
+          },
+        ],
         narrowedBy: [BANK_LEFT.company],
         tellsAll: true,
         order: [

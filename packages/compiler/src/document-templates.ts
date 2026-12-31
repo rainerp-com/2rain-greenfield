@@ -31,6 +31,10 @@ import {
   paperCodeRefusal,
 } from '../../canonical-model/src/label-paper.js';
 import {
+  isRowPaper,
+  rowPaperRefusal,
+} from '../../canonical-model/src/row-papers.js';
+import {
   usesPaperGaps,
   type DocumentTemplatePointer,
   type DocumentTemplateRevision,
@@ -136,11 +140,13 @@ export function compileDocumentTemplates(
     const identity =
       revision.identityFieldId !== null &&
       selectedField(definition, header, revision.identityFieldId);
-    // Only a contract (CONTRACT-DRAFT-1) or a label may go without a number: the owner
+    // Only a contract (CONTRACT-DRAFT-1), a label or a paper of a row may go without a number: the owner
     // then prints none, and nothing they did not choose is disclosed.
     const numberless =
       revision.identityFieldId === null &&
-      (revision.documentKind === 'contract' || isLabel(revision));
+      (revision.documentKind === 'contract' ||
+        isLabel(revision) ||
+        isRowPaper(revision));
     if (
       !numberless &&
       (!identity ||
@@ -169,6 +175,7 @@ export function compileDocumentTemplates(
       );
     const linked =
       paperCodeRefusal(definition, revision) ??
+      rowPaperRefusal(definition, revision) ??
       linkedNamesRefusal(definition, revision, header) ??
       linkedPaperRefusal(definition, revision, header);
     if (linked) return refusal(revisionId, linked);

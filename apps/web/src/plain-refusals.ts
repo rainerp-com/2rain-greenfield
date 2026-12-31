@@ -328,6 +328,12 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'MODULE_STARTING_VALUE_REFUSED'
   )
     return message;
+  // MUST-FILL-1: what left a field empty that must be filled; labels only.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_REQUIRED_FIELD_EMPTIED'
+  )
+    return message;
   // SERVICE-DUE-1: a lower meter reading; see the list above.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&

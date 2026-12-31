@@ -95,6 +95,7 @@ import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
 import './links-again-read.js';
+import './row-paper-source-read.js';
 import './find-read.js';
 import './notice-read.js';
 import './files-source-read.js';
@@ -121,6 +122,7 @@ import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js
 import { createReadyBeforeGateway, readListsWith } from './ready-before.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
+import { PostgresRowPapers } from './row-papers.js';
 import { openLabelsEngine } from './open-labels.js';
 import {
   countLineEngine,
@@ -171,6 +173,12 @@ import {
 import { approvalAnswerEngines } from './approval-answers.js';
 import { forgetChoiceEngine } from './choice-forget.js';
 import {
+  firstGuess,
+  LONGEST_WAIT_MS,
+  type FirstGuess,
+  type GuessModel,
+} from './first-guess.js';
+import {
   APPROVAL_SOURCES,
   APPROVALS_PROVIDER,
 } from '../../canonical-model/src/approval-source.js';
@@ -193,6 +201,7 @@ import { oldBooksEngine } from './old-books-step.js';
 import { openingBalancesEngine } from './opening-balances-step.js';
 import { putAccountEngine } from './account-put-step.js';
 import { createReadySetGateway } from './ready-set-run.js';
+import { taxReturnEngines } from './tax-return-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -703,6 +712,7 @@ export function composeServingGateways(
     policy,
     operationMediation,
   );
+  operationGateway.guessesFrom(firstGuess({ operationGateway, queryGateway }));
   const approvals = new PostgresMoveApprovalService(
     runtimePool,
     queryGateway,
@@ -1023,6 +1033,13 @@ export function composeServingGateways(
         new LedgerDocumentBrandResolver(queryGateway),
         // Made further down: asked only when a paper is made.
         { codesOf: (...asked) => recordCodes.codesOf(...asked) },
+        new PostgresRowPapers(
+          runtimePool,
+          queryGateway,
+          servingFor,
+          new LedgerDocumentBrandResolver(queryGateway),
+          actorIssuer,
+        ),
       )
     : null;
   const companyCivilDays = (
@@ -1537,6 +1554,7 @@ export function composeServingGateways(
     }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     wearEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...taxReturnEngines({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({
@@ -1823,6 +1841,16 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['sourceReport']> {
     return (await this.#gateway(args[0])).sourceReport(...args);
   }
+  override async restsStand(
+    ...args: Parameters<SemanticQueryGateway['restsStand']>
+  ): ReturnType<SemanticQueryGateway['restsStand']> {
+    return (await this.#gateway(args[0])).restsStand(...args);
+  }
+  override async mayOpenReport(
+    ...args: Parameters<SemanticQueryGateway['mayOpenReport']>
+  ): ReturnType<SemanticQueryGateway['mayOpenReport']> {
+    return (await this.#gateway(args[0])).mayOpenReport(...args);
+  }
   override async authorizeReportBody(
     ...args: Parameters<SemanticQueryGateway['authorizeReportBody']>
   ): ReturnType<SemanticQueryGateway['authorizeReportBody']> {
@@ -2034,6 +2062,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).lineAccountOffers(...args);
   }
 
+  override async fieldChoices(
+    ...args: Parameters<SemanticOperationGateway['fieldChoices']>
+  ): ReturnType<SemanticOperationGateway['fieldChoices']> {
+    return (await this.#gateway(args[0])).fieldChoices(...args);
+  }
+
   override async lineAccountsToChoose(
     ...args: Parameters<SemanticOperationGateway['lineAccountsToChoose']>
   ): ReturnType<SemanticOperationGateway['lineAccountsToChoose']> {
@@ -2155,6 +2189,35 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.proposeChoices(...args));
+  }
+
+  /** FIRST-GUESS-1: who makes the guesses; without a model there are none. */
+  #guesses: FirstGuess | undefined;
+  guessesFrom(guesses: FirstGuess): void {
+    this.#guesses = guesses;
+  }
+  /** The model of this server, each call counted by whoever hands it in. */
+  guessWith(model: GuessModel | null, waitMs = LONGEST_WAIT_MS): void {
+    Object.assign(this.#guesses!, { model, waitMs });
+  }
+
+  override async guessAsks(
+    ...args: Parameters<SemanticOperationGateway['guessAsks']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.guessAsks(...args));
+  }
+
+  override async guessStarts(
+    ...args: Parameters<SemanticOperationGateway['guessStarts']>
+  ) {
+    return this.#guesses?.starts(...args) ?? super.guessStarts(...args);
+  }
+
+  override async guessChoices(
+    ...args: Parameters<SemanticOperationGateway['guessChoices']>
+  ) {
+    return this.#guesses?.choices(...args) ?? super.guessChoices(...args);
   }
 
   override async askChoicesTogether(

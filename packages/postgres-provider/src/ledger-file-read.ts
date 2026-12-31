@@ -6,7 +6,6 @@
  */
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { JOURNAL_INQUIRY_BINDING } from '../../canonical-model/src/ledger-report.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import {
@@ -21,6 +20,11 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { formatMinor } from './ledger-budget.js';
+import {
+  pinnedQueries,
+  trialBalanceOf,
+  type PinnedQuery,
+} from './ledger-owner-type.js';
 import {
   journalLineCells,
   ownCurrencyWords,
@@ -190,43 +194,6 @@ export class LedgerFileBrokenError extends Error {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const isDay = (value: string | undefined) =>
   value === undefined || day.safeParse(value).success;
-
-interface PinnedQuery {
-  readonly queryId: string;
-  readonly sourceEntityId: string;
-  readonly queryType: string;
-  readonly tier: string;
-  readonly lifecycle: string;
-  readonly readModel?: {
-    readonly binding: string;
-    readonly resultFields?: { readonly trialBalance?: unknown };
-  };
-  readonly legalEntityScope?: { readonly cardinality: string };
-  readonly filter?: { readonly kind: string; readonly value?: unknown };
-}
-const pinnedQueries = (view: RequestRuntimeView) =>
-  (
-    view.projections.query.payload as unknown as {
-      readonly queries: readonly PinnedQuery[];
-    }
-  ).queries.filter((query) => query.lifecycle === 'active');
-
-const trialBalanceOf = (view: RequestRuntimeView) =>
-  pinnedQueries(view).find(
-    (query) =>
-      query.readModel?.binding === JOURNAL_INQUIRY_BINDING &&
-      query.readModel.resultFields?.trialBalance !== undefined,
-  );
-/** The record type whose books they are; null where this release has none. It is
- * the ledger's, whether or not a statement of it is placed on a page. */
-export const ledgerOwnerType = (view: RequestRuntimeView): string | null =>
-  (
-    view.projections.query.payload as unknown as {
-      readonly queries: readonly PinnedQuery[];
-    }
-  ).queries.find(
-    ({ readModel }) => readModel?.binding === JOURNAL_INQUIRY_BINDING,
-  )?.sourceEntityId ?? null;
 
 /** Whether this person may open the application's own trial balance here: the
  * journal inquiry right, asked of this person for this company. */

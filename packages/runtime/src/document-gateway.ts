@@ -1,5 +1,6 @@
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../canonical-model/src/documents.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
+import type { RowPapersGateway } from './row-papers.js';
 
 export interface DocumentTarget {
   readonly surfaceId: string;
@@ -297,6 +298,8 @@ export interface FileChanges {
 }
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
+  /** YEAR-SLIPS-1: the papers a report makes for its rows. */
+  readonly rowPapers?: RowPapersGateway;
   signatures?(
     view: RequestRuntimeView,
     target: DocumentTarget,

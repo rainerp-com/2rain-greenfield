@@ -32,6 +32,10 @@ import {
 } from '../../canonical-model/src/engine-sources.js';
 import { resolveSourceReport } from '../../canonical-model/src/source-report-body.js';
 import {
+  rowPaperLayouts,
+  type RowPaperLayout,
+} from '../../canonical-model/src/row-papers.js';
+import {
   isRaisedFrom,
   raisedFromEntity,
 } from '../../canonical-model/src/report-papers.js';
@@ -168,6 +172,8 @@ export interface SourceReportTargets {
   /** Every source by name; one is worked out when it is chosen. */
   readonly sources: EngineSourceIndex;
   readonly hosts: readonly SourceReportHost[];
+  /** YEAR-SLIPS-1: the layouts a report can make a paper for each row by. */
+  readonly layouts: readonly RowPaperLayout[];
 }
 /** Worked out when a form or the assistant asks, not at every change. */
 export function sourceReportTargets(
@@ -176,6 +182,7 @@ export function sourceReportTargets(
   let hosts: readonly SourceReportHost[] | undefined;
   return {
     sources: engineSourceIndex(def),
+    layouts: rowPaperLayouts(def),
     get hosts() {
       return (hosts ??= def.surfaces.flatMap((s) => {
         const source = sourceReportHost(def, String(s.surfaceId));
@@ -195,7 +202,7 @@ export function sourceReportTargets(
   };
 }
 export function draftSourceReport(
-  { sources, hosts }: SourceReportTargets,
+  { sources, hosts, layouts }: SourceReportTargets,
   listSurfaceId: string,
   label: string,
   choices: SourceReportChoices | undefined,
@@ -218,6 +225,7 @@ export function draftSourceReport(
             sources,
             host.source,
             source ? boundSourceReport(source, choices, theirs) : choices,
+            layouts,
           )
         : previous?.body;
   if (!body || typeof body === 'string')

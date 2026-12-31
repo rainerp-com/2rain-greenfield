@@ -1,6 +1,6 @@
 /**
  * MAIL-1: the process that hands approved emails to the company's own mailbox,
- * on a login of its own (`north_star_mail_worker`, 0446). It opens the keys of
+ * on a login of its own (`north_star_mail_worker`, 0450). It opens the keys of
  * mailboxes and no other, takes a message only where its mailbox can send, and
  * writes down what the service said, once for each attempt.
  *

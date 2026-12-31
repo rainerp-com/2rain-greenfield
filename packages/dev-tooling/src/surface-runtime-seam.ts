@@ -746,6 +746,9 @@ function scanForBypass(
     // the yes of SurfaceRuntime and of the composition; imported by those two
     // alone, no form or page of its own.
     'apps/web/src/ready-before-page.ts',
+    // YEAR-SLIPS-1: the look at the papers such a report makes and the links to
+    // their files, for that same page of SurfaceRuntime; the same.
+    'apps/web/src/row-papers.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;

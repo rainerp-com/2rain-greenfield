@@ -45,6 +45,10 @@ import {
 } from '../../runtime/src/document-gateway.js';
 import { isLabel, MAX_LABELS } from '../../canonical-model/src/label-paper.js';
 import {
+  isRowPaper,
+  ROW_PAPER_ALONE,
+} from '../../canonical-model/src/row-papers.js';
+import {
   codeToPrint,
   type RecordCodesGateway,
 } from '../../runtime/src/record-codes.js';
@@ -127,6 +131,7 @@ import {
   fieldsHiddenFromRoles,
   roleReadsOfView,
 } from '../../runtime/src/role-reads.js';
+import type { RowPapersGateway } from '../../runtime/src/row-papers.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
   customerDecisionCandidates,
@@ -258,6 +263,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     private readonly companyBrand: CompanyDocumentBrandResolver,
     /** SCAN-1: the codes of a record, read as the person who asks. */
     private readonly codes: Pick<RecordCodesGateway, 'codesOf'>,
+    /** YEAR-SLIPS-1. */
+    readonly rowPapers: RowPapersGateway,
   ) {
     this.statements = new PostgresCustomerStatements(
       pool,
@@ -1513,6 +1520,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       )
     )
       throw notFound();
+    // YEAR-SLIPS-1: its figures are those of a row; one record has none.
+    if (isRowPaper(template))
+      throw new DocumentRequestError(422, ROW_PAPER_ALONE);
     return template;
   }
 

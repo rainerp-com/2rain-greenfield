@@ -4,6 +4,7 @@ import {
   sharedRecordFieldIds,
   sharedRecordRelationIds,
   tickedFieldsOf,
+  pressOfOperation,
   pressTickOf,
   type RoleChoice,
 } from '@north-star/canonical-model';
@@ -27,8 +28,11 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     addFiles: 'Adds files and photos',
     ownResult: 'May read the result of its own shop, department or place only',
     reportFigures: 'Reads figures in reports',
+    readBank: 'Reads the bank lists, and matches nothing',
+    seeCompany: 'Opens the page of its own company, and the statements there',
     addParties: 'May add customers and suppliers',
     prepareMonth: 'May book the month’s due costs and prepare the bank',
+    closeMonth: 'May close the books of its own company',
     holdStock: 'May hold stock, so that it cannot leave',
     releaseStock: 'May release held stock',
   });
@@ -45,7 +49,10 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'sendPapers',
   'reportFigures',
   'ownResult',
+  'readBank',
+  'seeCompany',
   'prepareMonth',
+  'closeMonth',
   'holdStock',
   'releaseStock',
   'addParties',
@@ -65,19 +72,23 @@ export const offeredRoleChoices = (
   ROLE_CHOICE_ORDER.filter((choice) =>
     choice === 'ownResult'
       ? ownKinds(definition).length > 0
-      : choice !== 'prepareMonth' || preparesMonth(definition),
+      : (choice !== 'prepareMonth' && choice !== 'closeMonth') ||
+        pressesOf(definition, choice),
   );
 /** BOOKS-PARTS-1: a page has something this box is for, or a role ticked it. */
-const preparesMonth = (definition: unknown): boolean => {
+const pressesOf = (
+  definition: unknown,
+  tick: 'prepareMonth' | 'closeMonth',
+): boolean => {
   const closed = unplacedThings(definition);
   return (
     rows(definition, 'operations').some(
-      ({ operationId }) =>
-        pressTickOf({ operationId: String(operationId) }) === 'prepareMonth' &&
-        !closed.has(String(operationId)),
+      (operation) =>
+        pressTickOf(pressOfOperation(operation)) === tick &&
+        !closed.has(String(operation.operationId)),
     ) ||
     rows(definition, 'staffRoles').some(({ choices }) =>
-      (choices as readonly string[] | undefined)?.includes('prepareMonth'),
+      (choices as readonly string[] | undefined)?.includes(tick),
     )
   );
 };
@@ -261,6 +272,12 @@ export function roleChoiceOpens(
       'Sends a paper this person can open to the customer of that record: by email, also as a reminder of an unpaid document, or by a link to read or to sign, and withdraws such a link. Each time the person reads who it goes to and which paper, and says yes; nothing goes by itself. An email goes only to the address on the customer’s record, never to a typed one, with that paper and nothing else; who may not see the address is told so and is not shown it. At most five a person in 15 minutes. The history names who sent what to whom. A link needs a customer whose passkey was registered before, and registering or replacing one stays with who has that right today. Not a customer’s statement, not a link that asks for files or for a yes or no, not signing for your company, and not one mail to many. When this box is taken off, or a person no longer has this role, what they sent this way and what still waits stops as well: their open links, one that waits for a signature included, and an email that has not left yet. The role has to be given again after each new record type.',
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
+    seeCompany:
+      'Opens the page of the company where the person holds the role, and of no other: its name, code and status. The statements that stand there (trial balance, ledger, income statement, balance sheet) are shown only to a role that may also read the posted books. What else your company wrote on that page stays hidden. It changes nothing and presses nothing there.',
+    readBank:
+      'Reads the lists the bank gives for the company where the person holds the role: which lines of a statement and which entries of a bank account are not matched yet, with their day, words and amount. Such a list also asks the view permission of the journals. It matches, books, completes, reopens and discards nothing, and brings in no statement.',
+    closeMonth:
+      'On the page of the company where the person holds the role, and of no other: closes the books through a day that is over, a month or a whole year, after reading what is still missing. After that nothing is posted into those days any more. The books check the same as for the owner. It never opens the books again: that stays with the owner. It writes no journal, books no cost, changes no account and matches nothing at the bank. The page opens with its name, code and status only; what is missing and the statements are shown only to a role that may also read the posted books, and without that right the box closes nothing.',
     addParties:
       'Adds a customer or supplier (contact) for the company where the person holds the role: number, name, contact text (phone and contact person stand there), an address, and that it is a customer or a supplier. All companies share this list, so the new contact stands on the list of your other companies too. Corrects the name, the contact text and the address only of a contact that no other company uses, because another company would see the new name at once. Never the credit limit, the hold, the currency, the payment terms, the tax code or a field your company added, and it archives and merges nothing. A name that is there already is shown before the person says yes. Items and locations stay with the owner.',
     holdStock:

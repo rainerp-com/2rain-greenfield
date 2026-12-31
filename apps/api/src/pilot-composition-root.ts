@@ -8,6 +8,7 @@ import {
 } from './staff-customize.js';
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
+import type { ReadyRole } from '../../../packages/customization/src/ready-role.js';
 import {
   raisedFromRead,
   recordInvoicedRead,
@@ -125,6 +126,13 @@ const STARTERS = JSON.parse(
     'utf8',
   ),
 ) as readonly StarterDefinition[];
+/** LOOK-ONLY-1: the roles that are ready to be given, written beside them. */
+const READY_ROLES = JSON.parse(
+  readFileSync(
+    new URL('../../web/release/ready-roles.json', import.meta.url),
+    'utf8',
+  ),
+) as readonly ReadyRole[];
 
 /**
  * HELD-SESSION-2: how long one staff request may wait for a row another
@@ -459,6 +467,7 @@ export async function createPilotApplication(options: {
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
             losses: options.drafting.staffRoleHolderLosses,
+            readyRoles: READY_ROLES,
             waiting: options.drafting.staffRoleWaiting,
             openedKinds: options.drafting.staffOpenedKinds,
           }),

@@ -42,8 +42,8 @@
       "name": "additions-token-binds-choices",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
       "claim": "What is saved and sent for review is what the author was shown: were the token not bound to the drafted change, the token of a two-box preview saves a one-box change.",
-      "original": "            target.previewBase,\n            parsed.patch,\n",
-      "replacement": "            target.previewBase,\n",
+      "original": "previewed: [target.previewBase, parsed.patch],",
+      "replacement": "previewed: [target.previewBase],",
       "test": {
         "files": ["test/postgres/staff-record-additions.test.ts"],
         "namePattern": "an assistant"

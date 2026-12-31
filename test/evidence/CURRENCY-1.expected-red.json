@@ -861,7 +861,7 @@
     {
       "name": "currency-paid-ahead-in-one-press",
       "claim": "Money paid ahead on an account of the kind other current asset is booked with its use.",
-      "file": "db/migrations/0452_online_payments.sql",
+      "file": "db/migrations/0456_online_payments.sql",
       "original": ",\n                'northstar.ledger:role.other_current_asset')))",
       "replacement": ")))",
       "test": {

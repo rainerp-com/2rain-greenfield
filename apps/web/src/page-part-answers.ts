@@ -5,6 +5,7 @@
  * page and its lists write it, with the same words where it is kept from the
  * person; what the page has read already is not read again.
  */
+import { pageHere } from './engine-list.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import {
   narrowsTo,
@@ -431,6 +432,10 @@ async function engineRows(
   ): PartCell => {
     const raw = values[columnId];
     if (!raw) return { text: '—' };
+    if (value.kind === 'page')
+      return value.here && pageHere(raw)
+        ? { text: value.label, page: raw }
+        : { text: '—' };
     if (value.kind !== 'record')
       return { text: valueText(value, raw, values), value: raw };
     const [entityId, recordId] = raw.split(' ');

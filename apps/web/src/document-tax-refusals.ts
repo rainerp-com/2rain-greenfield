@@ -19,6 +19,8 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   'tax.creditedDocumentUnavailable': `This credit names a line of another invoice, or one in another currency. Choose lines of the invoice it is for. ${NOTHING}`,
   'tax.printedUnreadable': `“Tax as printed” cannot be read. Write each tax by its name and its amount with a point, for example “Tax A 5.01; Tax B 2.00”. ${NOTHING}`,
   'tax.printedUnavailable': `This document does not take the tax as printed. ${NOTHING}`,
+  'tax.selfOnSale': `A line has a tax code for a tax the company owes itself on what it buys. No customer is charged that tax. Choose another tax code on the line. ${NOTHING}`,
+  'tax.selfAndCharged': `Two tax codes on this bill have the same tax, once as charged by the supplier and once as owed by the company itself. Enter them as two bills. ${NOTHING}`,
   'tax.creditOverDocument': `This credit would give back more tax than its invoice has left. Look at the other credits of that invoice. ${NOTHING}`,
 });
 

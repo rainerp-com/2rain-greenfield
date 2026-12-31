@@ -118,7 +118,9 @@ const STEP_EXEMPT: Exempt = {
     'chooseCosts costsWait costsBack becomeEquipment backToStock chooseWear',
   'the engine’s own note that a choice is not proposed any more: it changes no record':
     'forgetChoice',
-  'it takes back what an earlier press did': 'takeBack turnBack',
+  'it takes back what an earlier press did': 'takeBack turnBack undoTaxReturn',
+  'the engine’s own record of a tax return and its one entry: the boxes a person reads before the yes':
+    'fileTaxReturn',
   'a person types or chooses it, and reads it before the yes':
     'carryIn putAccounts correctTime removeTime orderItems nameOwnCompany moveMoney',
   // BOOKS-PARTS-1: every act on a company as a whole.

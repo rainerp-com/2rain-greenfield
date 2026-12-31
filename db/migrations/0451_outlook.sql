@@ -5,12 +5,12 @@
 -- back SEALED and can turn it into nothing: only the mail process, which holds
 -- the secret of the one registered app, makes a key of it and says which account
 -- and address Microsoft named. After that the mailbox waits for the passkey of
--- 0446 like any other.
+-- 0450 like any other.
 --
 -- Another account never takes the place of the one that was connected. An address
 -- is only ever the one Microsoft named; that proves that Microsoft said it, not
 -- that emails come from it. So no paper goes before the owner said which sender
--- they saw on a test (0446, `mail_sender_seen`).
+-- they saw on a test (0450, `mail_sender_seen`).
 CREATE OR REPLACE FUNCTION north_star_internal.connection_key_logins() RETURNS TABLE (connector_id text,key_login name)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   VALUES ('mail-server'::text,'north_star_mail_worker'::name),('mail-outlook','north_star_mail_worker')
@@ -100,7 +100,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       PERFORM north_star_internal.mail_box_event(b,'password',NULL,s.principal_id); END IF;
   ELSIF became = 'connected' THEN
     <<add>> BEGIN
-      -- One that never got its passkey makes way, as in 0446.
+      -- One that never got its passkey makes way, as in 0450.
       FOR waiting IN SELECT x.connection_id FROM platform.mailboxes x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.ended_at IS NULL
           AND NOT EXISTS (SELECT FROM platform.mailbox_events v WHERE v.connection_id = x.connection_id AND v.what = 'connected') FOR UPDATE LOOP
         UPDATE platform.connection_secret_slots k SET retired_at = clock_timestamp() WHERE k.connection_id = waiting.connection_id AND k.retired_at IS NULL;

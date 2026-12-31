@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 /**
  * 0x4e535354 is the ASCII tag "NSST" (North Star stock).
@@ -16,8 +17,6 @@ import type { PoolClient } from 'pg';
 export const STOCK_IDENTITY_LOCK_NAMESPACE = 0x4e535354;
 
 const lockDerivationVersion = 'northstar.stock-identity-lock/v1';
-const canonicalUuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const transactionContractSavepoint =
   'north_star_stock_identity_serializer_contract';
 
@@ -148,7 +147,7 @@ function validateAndCopyIdentity(
 }
 
 function canonicalUuid(value: string, field: string): string {
-  if (!canonicalUuidPattern.test(value)) {
+  if (!WHOLE_ID.test(value)) {
     throw new TypeError(`${field} must be a canonical lowercase UUID`);
   }
   return value;

@@ -32,6 +32,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 /**
  * NUMBER-OWN-1: "Give numbers to the records without one". A person who may
@@ -101,7 +102,6 @@ interface RecordNumbering {
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 const quoted = (name: string) => `"${name.replace(/"/gu, '""')}"`;
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 const reasonOf = (error: unknown): LeftOutReason | null => {
   for (let e: unknown = error, depth = 0; e && depth < 4; depth += 1) {
@@ -170,7 +170,7 @@ export function recordNumbering(options: {
     const entity = storage.entities.find((one) => one.entityId === entityId);
     if (!entity) return null;
     const company = entity.legalEntity ? asked : null;
-    if (entity.legalEntity && !UUID.test(company ?? '')) return null;
+    if (entity.legalEntity && !WHOLE_ID.test(company ?? '')) return null;
     const series = field.scope === 'legalEntity' ? company : null;
     const label = (
       definition as { entities: readonly { entityId: string; label: string }[] }
@@ -428,7 +428,7 @@ export function recordNumbering(options: {
       view: RequestRuntimeView,
       ask: Parameters<RecordNumbering['give']>[1],
     ) {
-      const type = UUID.test(ask.requestKey)
+      const type = WHOLE_ID.test(ask.requestKey)
         ? await typeOf(view, ask.entityId, ask.company)
         : null;
       if (!type) return 'unavailable';

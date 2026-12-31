@@ -232,7 +232,7 @@
     {
       "name": "close-company-scope",
       "claim": "C10 (crossed company, review 2): the boundary access checks the target company against the member's company; checked against the member's own company instead, a reopener of one company reopens another's books.",
-      "file": "db/migrations/0152_ledger_books_close.sql",
+      "file": "db/migrations/0448_look_only.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, permission, 'northstar.ledger:capability.books')\n",
       "replacement": "  IF NOT north_star_internal.ledger_may(coalesce((SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE m.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid LIMIT 1), company), permission, 'northstar.ledger:capability.books')\n",
       "test": {

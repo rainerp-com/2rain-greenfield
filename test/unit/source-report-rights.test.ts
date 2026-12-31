@@ -66,6 +66,7 @@ void test('every list a source rests on is asked whole', () => {
     'northstar.start',
     'northstar.stock',
     'northstar.stockworth',
+    'northstar.taxbooks',
     'northstar.unposted',
     // ASK-PERSON-1: what is asked of the person looking rests on no list.
     'northstar.workflow',
@@ -175,6 +176,7 @@ void test('a change that is applied again asks no engine what it lists today', (
   const patch = draftSourceReport(
     {
       sources,
+      layouts: [],
       hosts: [{ source: host, label: 'Stock', reports: [] }] as never,
     },
     'northstar.app:surface.item_stock_list',

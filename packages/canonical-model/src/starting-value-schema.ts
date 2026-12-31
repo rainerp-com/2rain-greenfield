@@ -34,6 +34,10 @@ import { z } from 'zod';
  * no `relationId`, and `sourceFieldId` is the field itself; `otherwise` and
  * `next` are linked places, asked where nothing was chosen before. The newest
  * choice counts, and what the form shows of it is a proposal.
+ *
+ * FIRST-GUESS-1: `day` is the date that says when a record was, for those that
+ * were brought in from somewhere else; `guess` lets the form propose a value
+ * from the words of the record where nothing was chosen before.
  */
 export const STARTING_VALUE_KIND = 'start' as const;
 
@@ -113,6 +117,8 @@ function startingPrices(id: z.ZodType<string>) {
 
 /** CHOICE-MEMORY-1: the source whose rows are what was chosen before. */
 export const REMEMBERED_SOURCE = 'northstar.choices:source.remembered';
+/** FIRST-GUESS-1: so many fields of a record are told for a guess at most. */
+export const MAXIMUM_TOLD = 60;
 /** By how many fields a choice is remembered at most. */
 export const MAXIMUM_SAME = 4;
 
@@ -194,6 +200,9 @@ export function startingValueSchemas(id: z.ZodType<string>) {
           .max(MAXIMUM_SAME),
         /** The stages in which a record does not count. */
         notIn: z.array(id).min(1).max(32).optional(),
+        /** A date of the record, or of the record a line stands on. */
+        day: z.strictObject({ ...place(id), fieldId: id }).optional(),
+        guess: z.literal(true).optional(),
       })
       .optional(),
   });
@@ -244,6 +253,23 @@ export function startingValueSchemas(id: z.ZodType<string>) {
         choices: z.record(z.string(), z.string()).optional(),
         notIn: z
           .strictObject({ fieldId: id, stateIds: z.array(id).min(1).max(32) })
+          .optional(),
+        day: z
+          .strictObject({ via: id.optional(), entityId: id, fieldId: id })
+          .optional(),
+        /** What may be told for a guess, and what each is called: of the record
+         * and of the one a line stands on, nothing that is restricted. */
+        guess: z
+          .array(
+            z.strictObject({
+              above: z.literal(true).optional(),
+              fieldId: id,
+              name: NAME,
+              options: z.record(z.string(), z.string()).optional(),
+              linkTo: id.optional(),
+            }),
+          )
+          .max(MAXIMUM_TOLD)
           .optional(),
       })
       .optional(),
@@ -573,6 +599,23 @@ export function declaresChoiceMemory(definition: unknown): boolean {
     Array.isArray(rules) &&
     startingValues(rules as StartingValueDeclaration[]).some(
       ({ remembers }) => remembers !== undefined,
+    )
+  );
+}
+
+/**
+ * FIRST-GUESS-1: a guess where nothing was chosen before, or the day of a
+ * record that was brought in. An older runtime refuses the words of the rule.
+ */
+export const FIRST_GUESS_OPERATION_READER = 353;
+export function declaresFirstGuess(definition: unknown): boolean {
+  const rules = (definition as { resolvedValues?: unknown } | null)
+    ?.resolvedValues;
+  return (
+    Array.isArray(rules) &&
+    startingValues(rules as StartingValueDeclaration[]).some(
+      ({ remembers }) =>
+        remembers?.guess !== undefined || remembers?.day !== undefined,
     )
   );
 }

@@ -174,7 +174,7 @@ test('the approval service fences its writing transactions before any pinned rea
 });
 
 test('asking for a payment online fences a receipt miss using the admitting request generation', () => {
-  const sql = read('db/migrations/0452_online_payments.sql').replace(
+  const sql = read('db/migrations/0456_online_payments.sql').replace(
     /--[^\n]*/gu,
     '',
   );

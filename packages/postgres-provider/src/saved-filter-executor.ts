@@ -46,6 +46,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { withTrustedRequestRead } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import { VERSIONED_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 
 interface SavedFilterRow {
   authored_release_content_hash: string;
@@ -1220,12 +1221,7 @@ function requiredRevision(value: unknown): number {
 }
 
 function requiredUuid(value: unknown, path: string): string {
-  if (
-    typeof value !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      value,
-    )
-  ) {
+  if (typeof value !== 'string' || !VERSIONED_ID_ANY_CASE.test(value)) {
     throw malformed(`${path} must be a UUID`, path);
   }
   return value;

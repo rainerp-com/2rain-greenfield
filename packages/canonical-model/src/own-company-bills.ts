@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { taxLineFieldIds } from './document-tax.js';
 import { active, rows, target } from './record-fact.js';
+import { moneyText, trimmedText } from './money-text.js';
 
 /**
  * INTERCO-BILL-1: an invoice to one of your own companies becomes a draft bill
@@ -498,10 +499,7 @@ const cents = (amount: string): bigint => {
 };
 /** 1,200.00: two places at least, and no place left out. */
 export function paperAmount(value: bigint): string {
-  const digits = String(value < 0n ? -value : value).padStart(19, '0');
-  const part = digits.slice(-18).replace(/0+$/u, '').padEnd(2, '0');
-  const whole = digits.slice(0, -18).replace(/\B(?=(?:\d{3})+$)/gu, ',');
-  return `${value < 0n ? '-' : ''}${whole}.${part}`;
+  return moneyText(trimmedText(value, 18));
 }
 export const paperMoney = (currency: string, amount: string): string =>
   `${currency} ${paperAmount(cents(amount))}`;

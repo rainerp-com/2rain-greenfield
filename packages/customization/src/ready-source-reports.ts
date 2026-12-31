@@ -22,6 +22,12 @@ import {
 } from '../../canonical-model/src/source-condition.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
 
+import {
+  TAX_COLUMNS as T,
+  TAX_ROWS_SOURCE,
+  TAX_WHAT,
+} from '../../canonical-model/src/tax-sources.js';
+
 export interface ReadySourceReport {
   readonly id: string;
   readonly label: string;
@@ -51,6 +57,18 @@ const lineOf =
   });
 const paid = lineOf(C.what, WHEN_PAID);
 const why = lineOf(C.reason, WHY_PAID);
+/** A box of a tax form: what stands in it, under a name to be changed. */
+const box = (
+  lineId: string,
+  what: keyof typeof TAX_WHAT,
+  { label = TAX_WHAT[what], turned = false } = {},
+) => ({
+  kind: 'sorted' as const,
+  lineId,
+  label,
+  when: { where: isOneOf(T.what, [what]) },
+  ...(turned && { turned: true as const }),
+});
 
 export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
   {
@@ -234,6 +252,48 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         onlyFilled: true,
       },
       figures: [{ columnId: C.paidAmount, label: 'Amount', show: 'net' }],
+      csv: true,
+    },
+  },
+  {
+    id: 'tax_form',
+    label: 'Tax form',
+    words:
+      'The tax of the books for a period, box by box, with what is owed. Give each box the name and the number of your own form, take boxes off or add some. Where a sale bears two taxes it stands in “with this tax” once for each: take a box of sales for one tax. With more than one tax office, say first which one counts. Whether a form is right is for your accountant to say.',
+    choices: {
+      sourceId: TAX_ROWS_SOURCE,
+      rows: {
+        kind: 'lines',
+        against: false,
+        lines: [
+          box('sold_with', 'soldWith'),
+          box('sold_without', 'soldWithout'),
+          box('tax_sold', 'taxSold'),
+          box('bought_owing', 'boughtOwing'),
+          box('owing', 'owing'),
+          box('claimed', 'claimed', { turned: true }),
+          box('owing_claimed', 'owingClaimed', { turned: true }),
+          box('claimed_by_hand', 'claimedByHand', { turned: true }),
+          {
+            kind: 'sum',
+            lineId: 'owed',
+            label: 'Owed; with a minus, to get back',
+            of: [
+              'tax_sold',
+              'owing',
+              'claimed',
+              'owing_claimed',
+              'claimed_by_hand',
+            ],
+          },
+          box('bought_with', 'boughtWith'),
+          box('bought_without', 'boughtWithout'),
+          box('not_claimed', 'notClaimed'),
+        ],
+        rest: 'Paid by hand, or brought over: in no box',
+        onlyFilled: false,
+      },
+      figures: [{ columnId: T.amount, label: 'Amount', show: 'net' }],
       csv: true,
     },
   },

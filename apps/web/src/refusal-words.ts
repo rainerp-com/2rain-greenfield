@@ -127,6 +127,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemPost: 'previewChanged recordChanged sourceChanged',
     postingRule: 'recordChanged',
     recognition: 'amountChanged previewChanged',
+    rowPapers: 'madeMeanwhile rightsMoved',
     schedule: 'conflict retryStale',
     standing: 'otherRequest otherStep scheduleChanged',
     stockCost: 'reviewChanged',
@@ -168,6 +169,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemPost: 'sourceUnavailable',
     recordHold: 'unavailable',
     rolePress: 'denied',
+    rowPapers: 'notAllowed',
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
@@ -269,6 +271,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     email: 'answer answerSeconds order receivedFixed',
     fixedAsset:
       'belowResidual calendarRefused immutable invalidAmounts invalidLife invalidMode periodOutOfLife totalMismatch',
+    rowPapers: 'isolation sum',
     import: 'kept rehearsalCannotCommit reservationIsolation',
     inbox: 'requiresReadCommitted',
     inventory: 'documentImmutable documentIncomplete returnIsolation',
@@ -1344,6 +1347,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A record that is named here is archived, or cannot be used here. Choose another one.',
   MODULE_REQUIRED_FIELD_CLEAR_FORBIDDEN:
     'A field that has to be filled was emptied. Fill it in.',
+  MODULE_REQUIRED_FIELD_EMPTIED:
+    'A field that has to be filled would be left empty by this. Nothing was changed.',
   MODULE_REQUIRED_FIELD_MISSING:
     'A field that has to be filled is empty. Fill it in, then save again.',
   MODULE_REQUIRED_RELATION_MISSING:
@@ -1709,6 +1714,39 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     '“Tax as printed” names a tax that is not on this document. Write each tax by its name on the list of taxes.',
   'tax.unknownJurisdiction':
     'This place is not known here. Choose one from the list.',
+  'taxReturn.account':
+    'Choose an account in use of the kind “Other current debts” or “Other current assets” that is no account of a tax. Nothing was filed.',
+  'taxReturn.booksNotStarted':
+    'The books of this company have not started, or hold nothing yet. Nothing was filed.',
+  'taxReturn.boxDiffers':
+    'The box that says what is owed is not what the tax accounts say. Read the form again. Nothing was filed.',
+  'taxReturn.changed':
+    'Something changed in the books since you read this. Read it again. Nothing was filed.',
+  'taxReturn.closed':
+    'The books are closed for that day. Name a later day for the entry, or ask who may to open that month again.',
+  'taxReturn.currency':
+    'Choose one of the currencies the tax of this office stands in; a return follows the currency of the last one that booked something. Nothing was filed.',
+  'taxReturn.currencies':
+    'These days hold tax in another currency than the return, for which the books hold no rate. Void those papers, a credit before the paper it credits, or turn the entry back if it was made by hand, and ask your accountant how to enter it. Nothing was filed.',
+  'taxReturn.days':
+    'Give a first and a last day, the first not after the last and not before the books start. Nothing was filed.',
+  'taxReturn.entryDay':
+    'The entry stands on the last day of the return or later, up to today. Nothing was filed.',
+  'taxReturn.filedEntry':
+    'This entry belongs to a tax return that was filed. It is turned back only by taking the return back, beside the return on the list of returns. Nothing was turned back.',
+  'taxReturn.laterFiled':
+    'A later return of this tax office is filed. Take that one back first. Nothing was taken back.',
+  'taxReturn.notNext':
+    'A return starts on the day after the last one that was filed. Nothing was filed.',
+  'taxReturn.notOver':
+    'A return is filed when its last day is over. Nothing was filed.',
+  'taxReturn.notTied':
+    'The tax of a paper is not what the books hold for it. Open “Trial balance” on the page of the company, press the tax account and find the entry by its number. Put it right first. Nothing was filed.',
+  'taxReturn.officeUnknown':
+    'Choose a tax office from the list. Nothing was filed.',
+  'taxReturn.undoDay':
+    'Name a day from the day of the return’s entry up to today. Nothing was taken back.',
+  'taxReturn.undone': 'This return is taken back already. Nothing was changed.',
   'taskJournal.limit':
     'You have too many tasks open at once. Finish or close some of them first.',
   'taskJournal.started':
