@@ -1,3 +1,3 @@
-by READ-BATCH-303, 2026-12-31T04:01Z
+by READ-BATCH-303, 2026-12-31T04:14Z
 
-The join BATCH-303 at 5f183460e5 is read: REVISE, one small must (finding read-BATCH-303-join-1; review commit 095d4938d3 on claude/review-BATCH-303-join-1). Git only, nothing was run. The cure and the later pieces want a read of the difference: wake me or recruit one. No claim was held.
+The cure of BATCH-303 at 95d22076dec1bcb0b061516dee41dc0e681ed1bc is read: ACCEPT, no must, one should for the record (finding read-BATCH-303-join-2; review commit 4dfb9e3be3 on claude/review-BATCH-303-join-2). Git only, nothing was run. No claim was held, no further piece taken. Pieces that come on top want a read of the difference: wake me.
