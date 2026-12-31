@@ -22,12 +22,16 @@ const target = (reference: unknown) =>
 const ofAct = (label: unknown) =>
   String(label).replace(/^(?:Cancel|Return) (?=\S)/u, '');
 
-export function partsThatRun(design: object): PartThatRuns[] {
+/** With the act that ends it, or what asks for a yes, to be held against that of
+ * another design. */
+export function actsThatEnd(
+  design: object,
+): (PartThatRuns & { readonly act: string })[] {
   const { operations, entities, stateMachines } = design as Row;
-  const asks = new Set(
+  const asks = new Map(
     list(stateMachines).flatMap(({ transitions }) =>
       list(transitions).flatMap(({ approval, transitionId }) =>
-        approval ? [String(transitionId)] : [],
+        approval ? [[String(transitionId), approval] as const] : [],
       ),
     ),
   );
@@ -41,11 +45,12 @@ export function partsThatRun(design: object): PartThatRuns[] {
         : [],
     ),
   );
-  const found = active.flatMap((act): PartThatRuns[] => {
+  const found = active.flatMap((act) => {
     const clock = act.timeClock as Row | undefined;
     const booking = act.booking as Row | undefined;
     const effect = act.effect as Row | undefined;
-    const parts: PartThatRuns[] = [];
+    const parts: (PartThatRuns & { act: string })[] = [];
+    const whole = JSON.stringify(act);
     if (clock?.operation === 'clockOut') {
       const id = String(clock.blockId);
       const type = list(entities).find(
@@ -54,6 +59,7 @@ export function partsThatRun(design: object): PartThatRuns[] {
       parts.push({
         sort: 'clock',
         id,
+        act: whole,
         label: String(type?.label ?? act.label),
         ...(corrected.has(id) && { corrected: true as const }),
       });
@@ -67,17 +73,20 @@ export function partsThatRun(design: object): PartThatRuns[] {
             : booking.bindingVersion === 'booking.kit/v1'
               ? 'kit'
               : String(booking.slotId),
+        act: whole,
         label: ofAct(act.label),
       });
-    if (
-      act.changeApproval ||
-      effect?.approval ||
-      (effect?.kind === 'transitionStateEffect' &&
-        asks.has(target(effect.transition)))
-    )
+    const approval =
+      act.changeApproval ??
+      effect?.approval ??
+      (effect?.kind === 'transitionStateEffect'
+        ? asks.get(target(effect.transition))
+        : undefined);
+    if (approval)
       parts.push({
         sort: 'approval',
         id: String(act.operationId),
+        act: JSON.stringify(approval),
         label: String(act.label),
       });
     return parts;
@@ -88,3 +97,9 @@ export function partsThatRun(design: object): PartThatRuns[] {
     ).values(),
   ];
 }
+
+export const partsThatRun = (design: object): PartThatRuns[] =>
+  actsThatEnd(design).map(({ act: _act, ...part }) => {
+    void _act;
+    return part;
+  });

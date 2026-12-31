@@ -41,6 +41,7 @@ const offered = (offer: unknown) => offer as LinkLaterOffer;
 export const linkLaterKind = defineChangeKind({
   kind: 'declareLinkLater',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   refusal: {
     code: 'CUSTOMIZE_LINK_LATER_INVALID',
     repairable: true,

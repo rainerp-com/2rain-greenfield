@@ -13,6 +13,8 @@ export type UpgradeStands =
   | { readonly state: 'waits' }
   /** `storage`: no change that adds storage can be prepared until it is live. */
   | { readonly state: 'approved'; readonly storage?: true }
+  /** It was answered and live, and the company went back from it. */
+  | { readonly state: 'wentBack' }
   /** Prepared, and it could not be put up for a decision. */
   | { readonly state: 'notPutUp' }
   /** It waits until what is handed over has come back. */
@@ -38,9 +40,7 @@ const OURS: ReadonlySet<string> = new Set<UpgradeCode>([
 
 /** Whether a finding names a change of the company that it can answer for. */
 export const isAnswerable = (finding: UpgradeFinding): boolean =>
-  !OURS.has(finding.code) &&
-  finding.code !== 'WHOLE_PACKAGE_FAILURE' &&
-  finding.patchId !== undefined;
+  !OURS.has(finding.code) && finding.patchId !== undefined;
 
 /** The changes that are asked about: one with two findings is asked once. */
 export function askedPlaces(
@@ -69,6 +69,7 @@ export interface UpgradeKnown {
     readonly approved: boolean;
     readonly putUp: boolean;
     readonly storage: boolean;
+    readonly wentBack?: true;
   };
 }
 
@@ -88,6 +89,7 @@ export function upgradeStandsOf({
       : { state: 'stopped' };
   }
   if (!waiting) return { state: 'preparing' };
+  if (waiting.wentBack) return { state: 'wentBack' };
   if (waiting.approved)
     return {
       state: 'approved',

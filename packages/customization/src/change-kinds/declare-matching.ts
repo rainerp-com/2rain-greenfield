@@ -99,6 +99,7 @@ export function matchingSentences(
 export const matchingKind = defineChangeKind({
   kind: 'declareMatching',
   upgrade: true,
+  takenOff: { holds: ['check', 'money'] },
   refusal: {
     code: 'CUSTOMIZE_MATCHING_INVALID',
     repairable: true,

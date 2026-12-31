@@ -64,6 +64,7 @@ const pick =
 export const documentEmailKind = defineChangeKind({
   kind: 'declareDocumentEmail',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   refusal: {
     code: 'CUSTOMIZE_DOCUMENT_EMAIL_INVALID',
     repairable: false,

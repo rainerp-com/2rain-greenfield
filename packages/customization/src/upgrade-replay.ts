@@ -8,6 +8,7 @@ import {
   changeKindDescriptor,
   describedBoardSupersession,
   isDescribedBoardRevision,
+  takenOffOf,
 } from './change-kinds/index.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { rebindArchivedPopup } from './popup-revision.js';
@@ -45,6 +46,7 @@ import {
   compatibleFieldType,
   currentLayout,
   historicalLayout,
+  reseatAdoptedLayouts,
 } from './layout-revision.js';
 import {
   supersededBoardRevisions,
@@ -52,6 +54,13 @@ import {
   type BoardCheck,
 } from './board-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import {
+  answered,
+  answeredMembers,
+  asChain,
+  type UpgradeAnswer,
+} from './upgrade-answers.js';
+import { keepChoices } from './put-away.js';
 import { pricedRecordBinding } from './apply/priced-record.js';
 import {
   OPEN_ITEM_CARRY_IN_DECLARED,
@@ -65,6 +74,14 @@ import {
   type ReplayOrigin,
   type UpgradeFinding,
 } from './upgrade-diagnostics.js';
+
+/** Why a change to fit is not taken: it would hold saved values elsewhere. */
+export const OTHER_PARTS =
+  'What is put in its place must have the same parts in the same order, so that every saved value stays where it belongs.';
+
+const asMembers = (
+  chain: readonly (readonly (SingleCustomizationPatch | null)[])[],
+) => chain.flatMap((of) => of.filter((one) => one !== null));
 
 type Definition = Record<string, unknown>;
 type Member = Record<string, unknown>;
@@ -176,6 +193,115 @@ function referencedIds(
   }
   return out;
 }
+/**
+ * UPGRADE-REPAIR-1: a change that stands in the place of a recorded one makes
+ * its parts under new IDs where a word makes the ID. They get the IDs of the
+ * parts they replace, one by one in the order they are made, so that saved
+ * values, lists and links still find them. Other parts than before: the ID of
+ * the first that has no counterpart, and nothing is taken.
+ */
+function keepIdentities(
+  trial: Definition,
+  stood: Definition,
+  earlier: Definition,
+  original: Definition,
+): string | null {
+  // What stands on one of the two versions anyway, as the menu that the first
+  // record type makes for all of them, is no part of this change.
+  const made = without(newParts(stood, trial), earlier);
+  const recorded = without(newParts(earlier, original), stood);
+  const renamed = new Map<string, string>();
+  for (const sort of new Set([...made, ...recorded].map((one) => one.sort))) {
+    const now = made.filter((one) => one.sort === sort);
+    const then = recorded.filter((one) => one.sort === sort);
+    if (now.length !== then.length)
+      return (
+        then.find(({ id }) => !now.some((one) => one.id === id)) ??
+        now[0] ??
+        then[0]!
+      ).id;
+    now.forEach(({ id }, index) => {
+      if (id !== then[index]!.id) renamed.set(`${sort} ${id}`, then[index]!.id);
+    });
+  }
+  if (!renamed.size) return null;
+  const names = [...renamed.keys()]
+    .map((key) => key.slice(key.indexOf(' ') + 1))
+    .filter((id) => PART.test(id))
+    .sort((left, right) => right.length - left.length)
+    .map((id) => id.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`));
+  const inWords =
+    names.length && new RegExp(`(?:${names.join('|')})(?![\\w-])`, 'gu');
+  const again = (value: unknown, key: string): unknown => {
+    if (typeof value === 'string')
+      return (
+        renamed.get(`${key} ${value}`) ??
+        (inWords
+          ? value.replaceAll(inWords, (id) =>
+              renamed.get(`${sortOf(id)} ${id}`)!,
+            )
+          : value)
+      );
+    if (Array.isArray(value)) return value.map((one) => again(one, key));
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([name, one]) => [
+        again(name, ''),
+        again(one, name),
+      ]),
+    );
+  };
+  for (const key of Object.keys(trial)) trial[key] = again(trial[key], key);
+  // An arranged page binds its fields by a digest of what each of them is.
+  const layouts = trial as unknown as LayoutDefinition;
+  for (const surface of layouts.surfaces)
+    if (surface.layouts) reseatAdoptedLayouts(layouts, surface);
+  return null;
+}
+
+function staysOf(
+  change: SingleCustomizationPatch,
+): SingleCustomizationPatch | null {
+  const { stays } = takenOffOf(change.kind) as {
+    readonly stays?: (patch: never) => SingleCustomizationPatch | null;
+  };
+  return stays?.(change as never) ?? null;
+}
+
+/** What a design names, by its ID: `<namespace>:<sort>.<name>`; or a short name
+ * of its own under a key that holds one. */
+interface Part {
+  readonly sort: string;
+  readonly id: string;
+}
+const PART = /^[a-z][a-z0-9_.-]*:[a-z][\w-]*\.[\w./:-]+$/u;
+const sortOf = (id: string) => /^[^:]*:([^.]+)\./u.exec(id)![1]!;
+const OWN_NAME = /(?:^id|Id|^address)$/u;
+/** Every ID that stands anywhere in a design, in the order it is found. */
+function parts(design: Definition): Map<string, Part> {
+  const found = new Map<string, Part>();
+  const walk = (value: unknown, key: string): void => {
+    if (typeof value === 'string') {
+      const sort = PART.test(value)
+        ? sortOf(value)
+        : OWN_NAME.test(key) && !UUID.test(value)
+          ? key
+          : null;
+      if (sort !== null) found.set(`${sort} ${value}`, { sort, id: value });
+    } else if (value && typeof value === 'object')
+      for (const [name, one] of Object.entries(value))
+        walk(one, Array.isArray(value) ? key : name);
+  };
+  for (const [name, one] of Object.entries(design)) walk(one, name);
+  return found;
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/u;
+const newParts = (before: Definition, after: Definition): Part[] => {
+  const stood = parts(before);
+  return [...parts(after)].flatMap(([key, one]) =>
+    stood.has(key) ? [] : [one],
+  );
+};
 /** The IDs a replayed change binds, for upgrade conflict detection. */
 export function replayReferencedIds(patch: unknown): Set<string> {
   return referencedIds(patch);
@@ -1042,13 +1168,36 @@ function applyRefusal(
 export interface ReplayFailure extends ReplayDiagnostics {
   status: 'replayConflict';
 }
+const without = (made: readonly Part[], standing: Definition): Part[] => {
+  const there = parts(standing);
+  return made.filter(({ sort, id }) => !there.has(`${sort} ${id}`));
+};
+/** UPGRADE-REPAIR-1: the answers a replay is made with. */
+export interface ReplayAnswers {
+  /** Those of the design that is live: it stands as they say. */
+  readonly live: readonly UpgradeAnswer[];
+  /** How many changes of the chain that design was upgraded with. The next
+   * ones were drafted on it, so to them the chain is the answered one. */
+  readonly liveChanges: number;
+  /** With the ones given now, which hold where both speak of one place. */
+  readonly all: readonly UpgradeAnswer[];
+}
 export function replayCustomizationPatches(
   base: Definition,
   chain: readonly CustomizationPatch[],
   origins: readonly ReplayOrigin[] = [],
   activeRoleKeys?: readonly string[],
+  answers?: ReplayAnswers,
 ): AppliedCustomization | ReplayFailure {
   let authored = structuredClone(base);
+  const given = answered(answers?.all ?? []);
+  // The chain as it is made on this base: without what is left out, and with
+  // what stands in the place of another. Without answers it is the chain.
+  const patchIds = chain.map((_, index) => origins[index]?.patchId);
+  const madeHere = given.any
+    ? answeredMembers(chain, patchIds, given)
+    : undefined;
+  const chainHere = madeHere ? asChain(madeHere) : chain;
   let original: Definition | undefined;
   const report: ReplayFailure = {
     status: 'replayConflict',
@@ -1060,28 +1209,52 @@ export function replayCustomizationPatches(
   const applied: SingleCustomizationPatch[] = [];
   const historical: SingleCustomizationPatch[] = [];
   const superseded: Partial<Record<string, ReadonlySet<string>>> = {
-    ...describedBoardSupersession(() => supersededBoardRevisions(chain)),
-    addMapViewRevision: supersededBoardRevisions(chain),
+    ...describedBoardSupersession(() => supersededBoardRevisions(chainHere)),
+    addMapViewRevision: supersededBoardRevisions(chainHere),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
-      chain,
+      chainHere,
       'addRecordTemplateBindingRevision',
     ),
   };
-  const pastReports = supersededReports(chain);
-  const retiredRules = retiredBookingRules(chain);
-  const retiredClasses = retiredBookingClasses(chain);
-  const retiredResources = retiredBookableResources(chain);
-  const pastPresentations = supersededPresentations(chain);
+  const pastReports = supersededReports(chainHere);
+  const pastPresentations = supersededPresentations(chainHere);
+  /** Whether a later change of a chain takes a booking declaration off. */
+  const takenOffIn = (of: readonly CustomizationPatch[]) => {
+    const rules = retiredBookingRules(of);
+    const classes = retiredBookingClasses(of);
+    const resources = retiredBookableResources(of);
+    return (patch: SingleCustomizationPatch) =>
+      (patch.kind === 'declareBookingClass' &&
+        (classes.has(patch) || !patch.choices)) ||
+      (isBookingRule(patch) && (rules.has(patch) || !patch.choices)) ||
+      (patch.kind === 'declareBookableResource' &&
+        (resources.has(patch) || !patch.choices));
+  };
+  const takenOffRecorded = takenOffIn(chain);
+  const takenOffHere = given.any ? takenOffIn(chainHere) : takenOffRecorded;
   for (const [patchIndex, change] of chain.entries()) {
     const origin = origins[patchIndex];
     if (origin?.parent) original = structuredClone(origin.parent);
+    // What was drafted after an answered upgrade knows the answered chain.
+    if (answers?.live.length && patchIndex === answers.liveChanges) {
+      const stood = answeredMembers(
+        chain.slice(0, patchIndex),
+        patchIds,
+        answered(answers.live),
+      );
+      historical.splice(0, historical.length, ...asMembers(stood));
+    }
     const members = change.kind === 'changeSet' ? change.patches : [change];
-    for (const [memberIndex, patch] of members.entries()) {
+    const here = madeHere?.[patchIndex] ?? members;
+    for (const [memberIndex, recorded] of members.entries()) {
+      /** What is made on this base; the recorded one also where it is left out. */
+      const patch = here[memberIndex] ?? recorded;
+      const leftOut = here[memberIndex] === null;
       const at: EditLocation = {
         patchIndex,
         memberIndex,
         editIndex: 0,
-        patchKind: patch.kind,
+        patchKind: recorded.kind,
         ...(origin && { patchId: origin.patchId }),
       };
       const before = original && declarations(original);
@@ -1093,35 +1266,32 @@ export function replayCustomizationPatches(
         original && patch.kind === 'addLayoutRevision' && origin?.differentBase
           ? historicalLayout(original as unknown as LayoutDefinition, patch)
           : undefined;
+      if (layout) layout.leftOut = given.edits(origin?.patchId, memberIndex);
       const admission = [change.kind, patch.kind].find(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
+      const earlier = original;
       original = original && structuredClone(original);
       // Made as recorded, or passed over where that is no longer possible
       // (`madeAsRecorded`): here it only never is a conflict.
-      const retiredBooking =
-        (patch.kind === 'declareBookingClass' &&
-          (retiredClasses.has(patch) || !patch.choices)) ||
-        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices)) ||
-        (patch.kind === 'declareBookableResource' &&
-          (retiredResources.has(patch) || !patch.choices));
+      const retiredBooking = takenOffHere(patch);
       const invalid =
         original &&
         applyOne(
           original,
-          patch,
+          recorded,
           historical,
           undefined,
           undefined,
-          retiredBooking,
+          takenOffRecorded(recorded),
           members.slice(0, memberIndex),
         );
-      historical.push(patch);
+      historical.push(recorded);
       if (invalid) {
         report.findings.push({
           ...at,
           code: 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-          subject: patch.kind,
+          subject: recorded.kind,
           expected: origin?.patchId,
           observed: invalid.message,
         });
@@ -1132,6 +1302,26 @@ export function replayCustomizationPatches(
         before && original
           ? [...declarations(original).keys()].filter((id) => !before.has(id))
           : [];
+      if (leftOut) {
+        // Answered: it is not made. Only a choice, or a stage with its way on,
+        // stays where it was, for records can stand there. What names anything
+        // else of it is told as resting on it: nothing goes along in silence.
+        const less = staysOf(recorded);
+        if (less) {
+          const trial = structuredClone(authored);
+          if (applyOne(trial, less, applied) === null) {
+            settleApplied(trial);
+            authored = trial;
+          }
+        }
+        if (original) keepChoices(authored, original);
+        const stays = new Set(
+          [...parts(authored).values()].map(({ id }) => id),
+        );
+        for (const id of created) if (!stays.has(id)) failedIds.set(id, at);
+        if (layoutKey) failedLayouts.set(layoutKey, at);
+        continue;
+      }
       if (layout) layout.externalFailures = failedIds;
       const refs =
         layout && patch.kind === 'addLayoutRevision'
@@ -1261,7 +1451,7 @@ export function replayCustomizationPatches(
             layout,
             board,
             identityOnly,
-            members.slice(0, memberIndex),
+            here.slice(0, memberIndex).filter((one) => one !== null),
           );
           if (outcome) {
             const subject =
@@ -1301,12 +1491,25 @@ export function replayCustomizationPatches(
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
             settleApplied(trial);
+            // What stands in the place of another keeps its identities.
+            const kept =
+              patch === recorded || !earlier || !original
+                ? null
+                : keepIdentities(trial, authored, earlier, original);
+            if (kept)
+              conflicts.push({
+                code: 'INCOMPATIBLE_TYPE',
+                subject: kept,
+                expected: recorded.kind,
+                observed: OTHER_PARTS,
+              });
             if (
               original &&
               patch.kind === 'addRecordType' &&
-              patch.pricedLines
+              patch.pricedLines &&
+              recorded.kind === 'addRecordType'
             ) {
-              const expected = pricedRecordBinding(original, patch.label);
+              const expected = pricedRecordBinding(original, recorded.label);
               const observed = pricedRecordBinding(trial, patch.label);
               if (
                 !expected ||
@@ -1365,15 +1568,12 @@ export function replayCustomizationPatches(
               failedIds.set(edit.id, blockedBy || { ...at, editIndex });
           }
         }
-        report.findings.push(
-          ...conflicts.map((c) =>
-            c.code === 'WHOLE_PACKAGE_FAILURE' ? c : { ...at, ...c },
-          ),
-        );
+        report.findings.push(...conflicts.map((c) => ({ ...at, ...c })));
       }
     }
   }
-  if (report.findings.length) {
+  // With answers, what rests on something that was left out is asked as well.
+  if (report.findings.length || (given.any && report.blocked.length)) {
     report.findings.sort(
       (a, b) =>
         (a.patchIndex ?? Infinity) - (b.patchIndex ?? Infinity) ||

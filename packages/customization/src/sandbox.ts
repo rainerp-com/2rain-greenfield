@@ -9,6 +9,8 @@ import type {
 
 import type { AcknowledgementInput } from './candidate.js';
 import type { CustomizationPatch } from './patch.js';
+import type { ReplayAnswers } from './upgrade-replay.js';
+import type { UpgradeAsk } from './upgrade-asks.js';
 import type { RenderedReleaseDiff } from './render.js';
 import type { ChangeSetPreview } from './change-set-preview.js';
 import type { SerializedRelease } from './release-envelope.js';
@@ -56,6 +58,13 @@ export interface SandboxRequest {
   readonly upgradeBaseRoot?: string;
   readonly origins?: readonly ReplayOrigin[];
   readonly activeRoleKeys?: readonly string[];
+  /**
+   * UPGRADE-REPAIR-1, with `upgradeBaseRoot`: the answers of the live design
+   * and all that hold for this upgrade, and the shipped version the live design
+   * stands on, on which is worked out what a change is worth.
+   */
+  readonly answers?: ReplayAnswers;
+  readonly retained?: Readonly<Record<string, unknown>>;
   /** PUBLISH-SET-1: build the last step's change-set member sections. */
   readonly changeSetPreview?: boolean;
 }
@@ -77,6 +86,8 @@ export type SandboxResponse =
   | {
       readonly code?: string;
       readonly replayDiagnostics?: ReplayDiagnostics;
+      /** UPGRADE-REPAIR-1: what the company is asked. None: a fault of ours. */
+      readonly asks?: readonly UpgradeAsk[];
       readonly diagnostics?: readonly unknown[];
       readonly message: string;
       readonly missingCapability?: string;

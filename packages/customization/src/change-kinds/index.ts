@@ -3,7 +3,12 @@ import type {
   ChangeKindDescriptor,
   ChangeKindName,
 } from './descriptor.js';
-import type { SingleCustomizationPatch } from '../patch.js';
+import type { CustomizationPatch, SingleCustomizationPatch } from '../patch.js';
+import {
+  statedTakenOff,
+  type StatedKind,
+  type TakenOff,
+} from '../taken-off.js';
 import type { Outcome, Json } from '../apply/shared.js';
 import { boardView } from './board-view.js';
 import { calendarView } from './calendar-view.js';
@@ -204,6 +209,24 @@ export function changeKindDescriptor(
 ): ChangeKindDescriptor | undefined {
   return typeof kind === 'string' ? BY_KIND.get(kind) : undefined;
 }
+
+/** UPGRADE-REPAIR-1: what a kind states about being without it. Each member of
+ * a set is asked by itself. */
+export function takenOffOf(
+  kind: Exclude<CustomizationPatch['kind'], 'changeSet'>,
+): TakenOff {
+  const stated = BY_KIND.get(kind)?.takenOff ?? statedTakenOff(kind);
+  // Neither a type nor a test let one through; it is not left out in silence.
+  if (!stated) throw new TypeError(`${kind} does not say what goes without it`);
+  return stated as TakenOff;
+}
+/** Red where a kind has neither a descriptor nor a statement of its own. */
+type Unsaid = Exclude<
+  SingleCustomizationPatch['kind'],
+  DescribedChangeKind | StatedKind
+>;
+const everyKindSaysIt: [Unsaid] extends [never] ? true : Unsaid = true;
+void everyKindSaysIt;
 
 export function isDescribedPatch(
   patch: SingleCustomizationPatch,

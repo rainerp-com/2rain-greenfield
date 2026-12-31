@@ -90,6 +90,7 @@ const now = (offer: unknown) => (offer as OutsidePageOffer).now;
 export const outsidePageKind = defineChangeKind({
   kind: 'declareOutsidePage',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   refusal: {
     code: 'CUSTOMIZE_OUTSIDE_PAGE_INVALID',
     repairable: true,

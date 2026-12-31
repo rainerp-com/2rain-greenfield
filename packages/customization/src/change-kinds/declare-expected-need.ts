@@ -67,6 +67,7 @@ const select = (name: string, label: string, key: Listed) => ({
 export const expectedNeedKind = defineChangeKind({
   kind: 'declareExpectedNeed',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_EXPECTED_NEED_INVALID',
     repairable: false,

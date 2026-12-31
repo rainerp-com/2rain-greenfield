@@ -160,6 +160,7 @@ export function orderedCostOffers(definition: Row): OrderedCostOffer[] {
 export const orderedCostKind = defineChangeKind({
   kind: 'declareOrderedCost',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_ORDERED_COST_INVALID',
     repairable: false,

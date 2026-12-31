@@ -112,6 +112,7 @@ const pick =
 export const dueKind = defineChangeKind({
   kind: 'declareDue',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_DUE_INVALID',
     repairable: false,

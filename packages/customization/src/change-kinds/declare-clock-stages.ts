@@ -83,6 +83,7 @@ export function clockStagesOffers(
 export const clockStagesKind = defineChangeKind({
   kind: 'declareClockStages',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_CLOCK_STAGES_INVALID',
     repairable: true,

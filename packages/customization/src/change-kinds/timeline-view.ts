@@ -1,3 +1,5 @@
+import { timelineDigest } from '@north-star/canonical-model';
+
 import { addTimelineViewRevision } from '../apply/timeline-view.js';
 import {
   TimelineViewDraft,
@@ -10,6 +12,10 @@ import { defineChangeKind } from './descriptor.js';
 export const timelineView = defineChangeKind({
   kind: 'addTimelineViewRevision',
   upgrade: true,
+  takenOff: {
+    holds: 'nothing',
+    seal: (patch) => ({ ...patch, resultDigest: timelineDigest(patch.body) }),
+  },
   boardRevision: true,
   replayBlockingId: { expected: (patch) => patch.revisionId },
   refusal: {

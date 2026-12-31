@@ -8,6 +8,7 @@ import type {
 import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
+import type { TakenOff } from '../taken-off.js';
 import type { FormerCosts } from '../../../canonical-model/src/outside-costs.js';
 import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
@@ -146,6 +147,8 @@ export interface ChangeKindDescriptor<
   readonly kind: K;
   /** Admitted by upgrade replay (UPGRADE_PATCH_KINDS). */
   readonly upgrade: boolean;
+  /** What a design is without it, as far as no design tells (`taken-off.ts`). */
+  readonly takenOff: TakenOff<PatchOf<K>>;
   /**
    * A surface revision checked like a Board: by identity when superseded in
    * the chain, structurally on a different base, else in full.

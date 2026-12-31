@@ -43,6 +43,7 @@ const pick =
 export const madePlanKind = defineChangeKind({
   kind: 'declareMadePlan',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_MADE_PLAN_INVALID',
     repairable: false,

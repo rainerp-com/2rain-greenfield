@@ -1,6 +1,7 @@
 import { plainWords, refusedWords } from './refused-words.js';
 import {
   replayCustomizationPatches,
+  type ReplayAnswers,
   type ReplayFailure,
 } from './upgrade-replay.js';
 import {
@@ -39,6 +40,7 @@ import {
   type ChangeSetPreview,
 } from './change-set-preview.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
+import { putAway } from './put-away.js';
 import { authoredOfStored } from './stored-design.js';
 import {
   renderReleaseDiff,
@@ -148,6 +150,8 @@ export function compileCustomizationCandidate(input: {
   readonly upgradeReplay?: boolean;
   readonly origins?: readonly ReplayOrigin[];
   readonly activeRoleKeys?: readonly string[];
+  /** UPGRADE-REPAIR-1: what the company answered, with an upgrade replay. */
+  readonly answers?: ReplayAnswers;
   readonly historical?: boolean;
   /** BOOKING-EDGES-1: the chain is a recorded one (`SandboxRequest`). */
   readonly recorded?: boolean;
@@ -208,6 +212,7 @@ export function compileCustomizationCandidate(input: {
         input.chain,
         input.origins,
         input.activeRoleKeys,
+        input.answers,
       )
     : applyCustomizationPatches(
         base,
@@ -238,6 +243,15 @@ export function compileCustomizationCandidate(input: {
         'What this change shows of another part of the design could not be written down with it. Nothing was saved. Make the change once more, by itself.',
       patchIndex: input.chain.length - 1,
     });
+  // UPGRADE-REPAIR-1: what was left out and holds saved values is put away.
+  if (input.upgradeReplay && input.answers?.all.length)
+    putAway(
+      applied.authored,
+      authoredOfStored(input.parent.normalizedDefinitionBytes),
+      JSON.parse(
+        new TextDecoder().decode(input.parent.normalizedDefinitionBytes),
+      ) as Record<string, unknown>,
+    );
   let normalizedDefinitionBytes: Uint8Array;
   try {
     normalizedDefinitionBytes = new TextEncoder().encode(

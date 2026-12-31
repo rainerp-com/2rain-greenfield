@@ -103,6 +103,7 @@ const EVERY = [
 export const clockAsksKind = defineChangeKind({
   kind: 'declareClockAsks',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_CLOCK_ASKS_INVALID',
     repairable: true,

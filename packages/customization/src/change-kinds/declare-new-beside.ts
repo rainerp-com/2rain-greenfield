@@ -146,6 +146,7 @@ const choices = (all: readonly BesideChoice[]) =>
 export const newBesideKind = defineChangeKind({
   kind: 'declareNewBeside',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_NEW_BESIDE_INVALID',
     repairable: true,

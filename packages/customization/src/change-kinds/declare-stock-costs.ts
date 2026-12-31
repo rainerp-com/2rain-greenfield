@@ -52,6 +52,7 @@ export function stockCostsOffers(
 export const stockCostsKind = defineChangeKind({
   kind: 'declareStockCosts',
   upgrade: true,
+  takenOff: { holds: ['right', 'money', 'stock'] },
   refusal: {
     code: 'CUSTOMIZE_STOCK_COSTS_INVALID',
     repairable: false,

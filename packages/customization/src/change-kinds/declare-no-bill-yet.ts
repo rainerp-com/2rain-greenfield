@@ -342,6 +342,7 @@ const pick =
 export const noBillYetKind = defineChangeKind({
   kind: 'declareNoBillYet',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_NO_BILL_YET_INVALID',
     repairable: true,

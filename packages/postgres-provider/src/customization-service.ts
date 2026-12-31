@@ -3,7 +3,17 @@ import {
   type UpgradeStands,
 } from '../../customization/src/upgrade-stands.js';
 import { partsThatRun } from '../../customization/src/parts-that-run.js';
-import { strandedWords, underWayBefore, type UnderWay } from './under-way.js';
+import { z } from 'zod';
+import { answerProblem } from '../../customization/src/upgrade-asks.js';
+import {
+  goesOnWords,
+  recordsWhere,
+  strandedWords,
+  underWayBefore,
+  underWayWords,
+  type CountedSort,
+  type UnderWay,
+} from './under-way.js';
 import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
@@ -186,6 +196,24 @@ import {
   type StarterDefinition,
   type StarterNames,
   type StarterStepProgress,
+  answered,
+  answeredMembers,
+  fitForm,
+  hiddenSubject,
+  isHidden,
+  type FitForm,
+  asChain,
+  changeMemberTitle,
+  membersOf,
+  approvalsChanged,
+  wholeLoss,
+  placeKey,
+  UpgradeAnswersSchema,
+  type PartThatRuns,
+  type ReplayAnswers,
+  type UpgradeAnswer,
+  type UpgradeAsk,
+  type UpgradePlace,
 } from '@north-star/customization';
 import {
   changedNumberings,
@@ -388,6 +416,9 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_NOT_STARTED'
   | 'CUSTOMIZE_STARTER_STEP_REFUSED'
   | 'CUSTOMIZE_BASE_STALE'
+  | 'CUSTOMIZE_ANSWERED_ALREADY'
+  | 'CUSTOMIZE_UNDER_WAY'
+  | 'CUSTOMIZE_ANSWER_NOT_ASKED'
   | 'CUSTOMIZE_BASE_MOVED'
   | 'CUSTOMIZE_ACTIVE_RELEASE_UNKNOWN'
   | 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'
@@ -1239,6 +1270,9 @@ export interface UpgradeRecord {
   readonly candidateReleaseId: MintedUuid;
   readonly candidateRevisionId: MintedUuid;
   readonly patchIds: readonly MintedUuid[];
+  /** UPGRADE-REPAIR-1: every answer that holds in it, those of the upgrade
+   * before it included. */
+  readonly answers: readonly UpgradeAnswer[];
 }
 
 /** OWNER-SEAT-3: one drafted upgrade the staff worker staged or could not. */
@@ -1393,6 +1427,8 @@ export type UpgradePreparation =
   | {
       readonly status: 'drafted';
       readonly upgradeId: MintedUuid;
+      /** It stood ready with other answers, which are the ones shown. */
+      readonly others?: true;
       readonly renderedDiff: string;
       readonly releaseRoot: string;
       readonly report?: UpgradeReport;
@@ -1400,6 +1436,8 @@ export type UpgradePreparation =
   | (Exclude<DraftOutcome, { status: 'drafted' }> & {
       /** What the company does about it, where that is no answer to a finding. */
       readonly settles?: 'keepButtons';
+      /** UPGRADE-REPAIR-1: what the company is asked; none: a fault of ours. */
+      readonly asks?: readonly UpgradeAsk[];
     });
 
 export type UpgradeRefusal = Exclude<
@@ -1416,14 +1454,8 @@ type DisclosureField = {
   classification: string;
 };
 
-/** Both sides of a finding, its serialized issue and the summary have the
- * same disclosure boundary. An unreadable historical definition hides all. */
-export function discloseUpgradeReport(
-  report: UpgradeReport,
-  message: string,
-  code: UpgradeCode,
-  fields: readonly DisclosureField[] | null,
-) {
+/** Whether a text or a part of a report names a restricted field. */
+function restrictedTerms(fields: readonly DisclosureField[] | null) {
   const terms =
     fields &&
     new Set(
@@ -1434,12 +1466,82 @@ export function discloseUpgradeReport(
         )
         .flatMap((f) => [f.fieldId, f.label]),
     );
-  const restricted = (value: unknown) => {
+  return (value: unknown) => {
     if (!terms) return true;
     const text = JSON.stringify(value);
     for (const term of terms) if (text.includes(term)) return true;
     return false;
   };
+}
+
+/** UPGRADE-REPAIR-1: the same boundary before every sentence of a question.
+ * What names a restricted field says only that; its change is not shown, so it
+ * can be left out and not changed here. */
+export function discloseAsks(
+  asks: readonly UpgradeAsk[],
+  fields: readonly DisclosureField[] | null,
+): readonly UpgradeAsk[] {
+  const restricted = restrictedTerms(fields);
+  const title = (one: string) =>
+    restricted(one) ? 'A change about a restricted field' : one;
+  return asks.map((ask) => ({
+    ...ask,
+    title: title(ask.title),
+    findings: ask.findings.map(({ code, subject }) => ({
+      code,
+      subject: restricted(subject) ? hiddenSubject(subject) : subject,
+      expected: null,
+      observed: null,
+    })),
+    change: restricted(ask.change)
+      ? ({ kind: ask.change.kind } as never)
+      : ask.change,
+    leaveOut:
+      'cannot' in ask.leaveOut
+        ? ask.leaveOut
+        : {
+            ...ask.leaveOut,
+            with: ask.leaveOut.with.map((one) => ({
+              ...one,
+              title: title(one.title),
+            })),
+            words: [
+              ...new Set(
+                ask.leaveOut.words.map((line) =>
+                  restricted(line)
+                    ? 'Something about a restricted field changes with it, which is not named here.'
+                    : line,
+                ),
+              ),
+            ],
+            asksMore: ask.leaveOut.asksMore.map((label) =>
+              restricted(label) ? 'A restricted field' : label,
+            ),
+            stops: ask.leaveOut.stops.map((one) => ({
+              ...one,
+              label: title(one.label),
+            })),
+            goesOn: ask.leaveOut.goesOn.map((one) => ({
+              ...one,
+              label: title(one.label),
+            })),
+            stored: ask.leaveOut.stored.map((one) => ({
+              ...one,
+              label: restricted(one.label) ? 'A restricted field' : one.label,
+            })),
+          },
+  }));
+}
+
+/** Both sides of a finding, its serialized issue and the summary have the
+ * same disclosure boundary. An unreadable historical definition hides all. */
+export function discloseUpgradeReport(
+  report: UpgradeReport,
+  message: string,
+  code: UpgradeCode,
+  fields: readonly DisclosureField[] | null,
+) {
+  const restricted = restrictedTerms(fields);
   const findings = report.findings.map((finding) =>
     restricted(finding)
       ? {
@@ -1523,7 +1625,8 @@ export interface CustomizationStatus {
   readonly upgradeStands?: UpgradeStands;
   readonly activeReleaseId: MintedUuid;
   readonly activeReleaseRoot: string;
-  /** Applied patches of the active release, oldest first. */
+  /** Applied patches of the active release, oldest first; one that was left out
+   * of the version that is live is none of them. */
   readonly activeChain: readonly PatchRecord[];
   readonly patches: readonly (PatchRecord &
     OwnApprovalMark & {
@@ -1532,6 +1635,8 @@ export interface CustomizationStatus {
       readonly reuse?: readonly ReuseReport[];
       /** UPGRADE-REPAIR-1: what is under way that it would leave open now. */
       readonly underWay?: readonly string[];
+      /** UPGRADE-REPAIR-1: what the live version was answered about it. */
+      readonly answered?: 'leftOut' | 'changed';
     })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
@@ -1714,6 +1819,8 @@ export class PostgresCustomizationService {
    * against its record by the caller.
    */
   readonly #steps: SandboxStepCache;
+  /** The number of the version that this program came with. */
+  #ownVersion: string | undefined;
 
   #runtimeContext: TrustedRequestContext | undefined;
 
@@ -1743,9 +1850,12 @@ export class PostgresCustomizationService {
 
   /** Boot stages a replay against the new base, under the same scope lock as
    * approval and activation. Serving continues on the recorded live pointer. */
-  async prepareUpgrade(): Promise<UpgradePreparation> {
+  async prepareUpgrade(
+    /** One of several that stand ready with other answers; else the latest. */
+    upgradeId?: string,
+  ): Promise<UpgradePreparation> {
     try {
-      return await this.#prepareUpgrade();
+      return await this.#prepareUpgrade(undefined, upgradeId);
     } catch (error) {
       if (error instanceof CustomizationServiceRefusal) throw error;
       console.error(
@@ -1837,7 +1947,397 @@ export class PostgresCustomizationService {
     return told.rowCount ? null : `${String(live.fence)}:${live.releaseId}`;
   }
 
-  async #prepareUpgrade(): Promise<UpgradePreparation> {
+  /**
+   * UPGRADE-REPAIR-1: what the company is asked, with what a person must know
+   * before they answer: how many records have something saved in what goes, and
+   * who is in the middle of it. Null: nothing is asked.
+   */
+  async upgradeQuestions(
+    actor?: TrustedRequestContext,
+    /** A version that stands ready with answers: the same is asked again. */
+    instead?: string,
+  ): Promise<UpgradeQuestions | null> {
+    const context = await this.#context(actor);
+    const asked = instead
+      ? await this.#askedAgain(context, instead)
+      : (await this.status(actor)).upgradeRefusal;
+    if (!asked?.asks?.length) return null;
+    const live = await this.#loadRelease(context, asked.sourceReleaseId);
+    const storage = projectionBinding(
+      live.compiled,
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    const [now, next] = [live, this.#tip].map((one) =>
+      parseNormalizedApplicationPackageJson(one.normalizedDefinitionBytes),
+    );
+    const asks: UpgradeQuestion[] = [];
+    for (const ask of asked.asks) {
+      const { leaveOut } = ask;
+      const about = ask.findings.map(({ subject }) =>
+        isHidden(subject)
+          ? null
+          : (nameIn(now, subject) ?? nameIn(next, subject) ?? subject),
+      );
+      const form = fitForm(ask.change, ask.findings, now, next);
+      const fit =
+        !('edits' in ask.change) && form.words.length + form.instead.length
+          ? form
+          : null;
+      if ('cannot' in leaveOut) {
+        asks.push({ ...ask, about, fit, saved: [], stuck: [], goesOn: [] });
+        continue;
+      }
+      const saved: { label: string; records: number }[] = [];
+      for (const { fieldId, entityId, label } of leaveOut.stored) {
+        const records = await recordsWhere(
+          this.connection.runtimePool,
+          context,
+          storage,
+          entityId,
+          fieldId,
+        );
+        if (records) saved.push({ label, records });
+      }
+      asks.push({
+        ...ask,
+        about,
+        fit,
+        saved,
+        stuck: await this.#underWay(
+          context,
+          leaveOut.stops.filter(({ sort }) => sort !== 'approval'),
+          underWayWords,
+        ),
+        // A request for a yes stops nothing: it is taken back with the approval.
+        goesOn: [
+          ...(await this.#underWay(
+            context,
+            leaveOut.stops.filter(({ sort }) => sort === 'approval'),
+            underWayWords,
+          )),
+          ...(await this.#underWay(context, leaveOut.goesOn, goesOnWords)),
+        ],
+      });
+    }
+    return {
+      sourceReleaseId: asked.sourceReleaseId,
+      baseReleaseRoot: asked.baseReleaseRoot,
+      asks,
+    };
+  }
+
+  /** What was asked before this version was answered, worked out once more. */
+  async #askedAgain(context: TrustedRequestContext, upgradeId: string) {
+    const active = await this.#active(context);
+    const before = (await this.#upgrades(context)).find(
+      (one) =>
+        one.upgradeId === upgradeId && one.sourceReleaseId === active.releaseId,
+    );
+    const live = active.upgrade?.answers ?? [];
+    if (!before || before.answers.length <= live.length) return null;
+    const replay = await this.#replayUpgrade(
+      context,
+      active.chain,
+      await this.#readPatches(context, active.chain),
+      this.#tip,
+      await this.#live(context, active),
+      {
+        activeRoleKeys: await activeRoleKeys(this.#full().adminPool, context),
+        retained: await this.#retainedBase(context, active),
+        answers: {
+          live,
+          liveChanges: active.upgrade?.patchIds.length ?? 0,
+          all: live,
+        },
+      },
+    );
+    return replay.status === 'compiled' || !replay.asks
+      ? null
+      : {
+          sourceReleaseId: active.releaseId,
+          baseReleaseRoot: this.#tip.compiled.releaseRoot,
+          asks: discloseAsks(
+            replay.asks,
+            await this.#upgradeDisclosureFields(context, active.releaseId),
+          ),
+        };
+  }
+
+  /** What of these parts is under way now, in words. */
+  async #underWay(
+    context: TrustedRequestContext,
+    parts: readonly PartThatRuns[],
+    say: (sort: CountedSort, many: number, part: PartThatRuns) => string,
+  ): Promise<string[]> {
+    if (!parts.length) return [];
+    const { rows } = await this.#full().adminPool.query<UnderWay>(
+      `SELECT * FROM north_star_internal.under_way($1,$2)
+       UNION ALL SELECT 'approval', operation_id, count(*) FROM platform.record_move_approvals
+         WHERE (tenant_id,environment_id,status)=($1,$2,'PENDING') AND withdrawn_at IS NULL GROUP BY operation_id`,
+      [context.tenantId, context.environmentId],
+    );
+    return parts.flatMap((part) =>
+      rows
+        .filter((one) => one.sort === part.sort && one.part === part.id)
+        .map(({ sort, many }) => say(sort, Number(many), part)),
+    );
+  }
+
+  /**
+   * UPGRADE-REPAIR-1: a person answers all that is asked, in one press, and the
+   * new version is prepared with it. Nothing goes live: it is read, approved
+   * and made live as every upgrade. Whoever may draft a change may answer.
+   */
+  async answerUpgrade(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<UpgradePreparation> {
+    const parsed = AnswerFormSchema.safeParse(input);
+    if (!parsed.success)
+      return {
+        status: 'invalid',
+        message: 'The answers are not well formed.',
+        issues: parsed.error.issues.map(({ message }) => message),
+      };
+    // Closed in the real sign-in until its own yes.
+    if (actor && isStaffRequest(actor))
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_ANSWERS_CLOSED',
+        message: 'Answering a new version is not open here yet.',
+      };
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    const stale = {
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_DRAFT_STALE',
+      message:
+        'The application changed since this page was opened. Open Customize again and answer what is asked there now.',
+    };
+    if (active.releaseId !== parsed.data.sourceReleaseId) return stale;
+    const { instead } = parsed.data;
+    const { asks } = (await this.upgradeQuestions(actor, instead)) ?? {};
+    if (!asks) {
+      const by = (await this.#upgrades(context)).findLast(
+        (one) =>
+          one.sourceReleaseId === active.releaseId &&
+          one.answers.length > (active.upgrade?.answers.length ?? 0),
+      );
+      if (!by || instead) return stale;
+      const titles = answerTitles(
+        active.chain,
+        await this.#readPatches(context, active.chain),
+      );
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_ANSWERED_ALREADY',
+        message: `Somebody else answered this in the meantime. ${by.answers
+          .map(
+            (one) =>
+              `${one.answer.do === 'leaveOut' ? 'Left out' : 'Changed to fit'}: ${titles(one)}.`,
+          )
+          .join(
+            ' ',
+          )} The new version stands ready with these answers. Open Customize to read it, and approve it or answer again.`,
+      };
+    }
+    const answers: UpgradeAnswer[] = [];
+    for (const answer of parsed.data.answers) {
+      const ask = asks.find(
+        ({ place }) => placeKey(place) === placeKey(answer),
+      );
+      const problem = answerProblem(answer, asks);
+      if (!ask || problem) return { status: 'refused', ...problem!, asks };
+      const { leaveOut } = ask;
+      if (
+        !('cannot' in leaveOut) &&
+        leaveOut.decides &&
+        !(await this.#permissionRoles(context)).length
+      )
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_AUTHOR_REQUIRED',
+          message: `${ask.title}: you need the right to change this application to decide this.`,
+          asks,
+        };
+      if (answer.answer.do === 'leaveOut') {
+        if (
+          !('cannot' in leaveOut) &&
+          leaveOut.said &&
+          !parsed.data.read.includes(leaveOut.said)
+        )
+          return {
+            status: 'refused',
+            code: 'CUSTOMIZE_ANSWER_WORDS',
+            message: `${ask.title}: leaving it out lets somebody do more, or something is checked less. Open the page again and read what is lost first.`,
+            asks,
+          };
+        if (ask.stuck.length)
+          return {
+            status: 'refused',
+            code: 'CUSTOMIZE_UNDER_WAY',
+            message: `${ask.title}: ${ask.stuck.join(' ')}`,
+            asks,
+          };
+        answers.push(answer);
+        continue;
+      }
+      const drafted = parseCustomizationPatch(answer.answer.to);
+      const admitted =
+        drafted.status === 'parsed'
+          ? await this.#admitChange(context, active, drafted.patch)
+          : {
+              ...drafted,
+              message: 'what is put in its place is not well formed',
+            };
+      if (admitted.status !== 'admitted')
+        return {
+          ...(admitted as Exclude<DraftOutcome, { status: 'drafted' }>),
+          message: `${ask.title}: ${admitted.message}`,
+          asks,
+        };
+      answers.push({
+        ...answer,
+        answer: {
+          do: 'change',
+          to: admitted.change as unknown as Record<string, unknown>,
+        },
+      });
+    }
+    const left = asks.filter(
+      ({ place }) => !answers.some((one) => placeKey(one) === placeKey(place)),
+    );
+    if (left.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_ANSWER_MISSING',
+        message: `Answer every question first. Still open: ${left.map(({ title }) => title).join('; ')}.`,
+        asks,
+      };
+    const sizes = withAnswers(active.upgrade?.answers ?? [], answers).map(
+      (one) => ({ one, bytes: Buffer.byteLength(canonicalize(one)) }),
+    );
+    const longest = sizes.toSorted(
+      (left, right) => right.bytes - left.bytes,
+    )[0]!;
+    if (
+      sizes.reduce((sum, { bytes }) => sum + bytes, 0) +
+        active.chain.length * 40 >
+      MAX_RECORDED_PATCH_BYTES - 8_192
+    )
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_ANSWERS_TOO_LARGE',
+        message: `These answers together are more than one upgrade can hold (64 KiB). The longest is the one about “${asks.find(({ place }) => placeKey(place) === placeKey(longest.one))?.title ?? 'an earlier version'}”: leave that one out, and add it again once the new version is live.`,
+        asks,
+      };
+    return this.#prepareUpgrade({
+      answers,
+      ...(instead && { instead }),
+      author: context,
+      sourceReleaseId: parsed.data.sourceReleaseId as MintedUuid,
+      baseReleaseRoot: parsed.data.baseReleaseRoot,
+    });
+  }
+
+  /** What stands in the place of a change is a new change: it is asked all that
+   * a draft is asked, on the design of the new version. */
+  async #replacementsChecked(
+    given: AnswersGiven,
+    answers: readonly UpgradeAnswer[],
+    live: ParsedRelease,
+    candidate: ParsedRelease,
+  ): Promise<
+    | { readonly refused: Exclude<UpgradePreparation, { status: 'drafted' }> }
+    | { readonly answers: readonly UpgradeAnswer[] }
+  > {
+    const now = new Set(given.answers.map(placeKey));
+    const normalized = parseNormalizedApplicationPackageJson(
+      candidate.normalizedDefinitionBytes,
+    );
+    const refuse = (
+      to: unknown,
+      problem: Exclude<UpgradePreparation, { status: 'drafted' | 'current' }>,
+    ) => ({
+      refused: {
+        ...problem,
+        message: `${changeMemberTitle(to as { kind: string })}: ${problem.message}`,
+      },
+    });
+    const pinned: UpgradeAnswer[] = [];
+    for (const one of answers) {
+      if (one.answer.do !== 'change' || !now.has(placeKey(one))) {
+        pinned.push(one);
+        continue;
+      }
+      const to = one.answer.to as unknown as CustomizationPatch;
+      const problem = await this.#savedChangeProblem(
+        given.author,
+        live,
+        candidate,
+        normalized,
+        to,
+      );
+      if (problem) return refuse(to, problem);
+      const bound = pinCompiledPostings(to, normalized);
+      if (!bound)
+        return refuse(to, {
+          status: 'refused',
+          code: 'CUSTOMIZE_POSTING_CONFLICT',
+          message:
+            'The posting target is missing or changed. Review the document and its posting together.',
+        });
+      pinned.push({
+        ...one,
+        answer: {
+          do: 'change',
+          to: bound as unknown as Record<string, unknown>,
+        },
+      });
+    }
+    if (pinned.some(({ answer }) => answer.do === 'change')) {
+      const { problem } = await this.#returned(given.author, live, candidate);
+      if (problem)
+        return {
+          refused: {
+            status: 'refused',
+            code: 'CUSTOMIZE_DUPLICATE_LABEL',
+            message: problem,
+          },
+        };
+    }
+    const { problem } = await this.#numbersInUse(given.author, live, candidate);
+    if (problem)
+      return {
+        refused: {
+          status: 'refused',
+          code: 'CUSTOMIZE_NUMBERING_INVALID',
+          message: problem,
+        },
+      };
+    return { answers: pinned };
+  }
+
+  /** What was answered to a new version that never went live, the latest first. */
+  async #answersBefore(
+    context: TrustedRequestContext,
+    active: ReleaseState,
+    upgradeId?: string,
+  ): Promise<readonly UpgradeAnswer[]> {
+    const live = new Set((active.upgrade?.answers ?? []).map(placeKey));
+    const latest = (await this.#upgrades(context)).findLast(
+      (one) =>
+        (upgradeId === undefined || one.upgradeId === upgradeId) &&
+        one.upgradeId !== active.upgrade?.upgradeId &&
+        one.answers.some((answer) => !live.has(placeKey(answer))),
+    );
+    return (latest?.answers ?? []).filter((one) => !live.has(placeKey(one)));
+  }
+
+  async #prepareUpgrade(
+    given?: AnswersGiven,
+    upgradeId?: string,
+  ): Promise<UpgradePreparation> {
     const context = await this.#context();
     return withReleaseScopeLock(
       this.#full().adminPool,
@@ -1863,11 +2363,42 @@ export class PostgresCustomizationService {
             'The current swap requires verification or recovery.',
           );
         const sourceReleaseId = serving.releaseId;
+        // Two people at once, or a newer version: the second is told.
+        if (given) {
+          const base = await this.#releaseIdForRoot(
+            context,
+            this.#tip.compiled.releaseRoot,
+          );
+          if (
+            given.sourceReleaseId !== sourceReleaseId ||
+            given.baseReleaseRoot !== this.#tip.compiled.releaseRoot
+          )
+            throw new CustomizationServiceRefusal(
+              'CUSTOMIZE_DRAFT_STALE',
+              'The application changed since this page was opened. Open Customize again and answer what is asked there now.',
+            );
+          const already = (await this.#upgrades(context)).findLast(
+            (one) =>
+              one.sourceReleaseId === sourceReleaseId &&
+              one.baseReleaseId === base,
+          );
+          if (already && already.upgradeId !== given.instead)
+            throw new CustomizationServiceRefusal(
+              'CUSTOMIZE_ANSWERED_ALREADY',
+              'Somebody else answered this in the meantime. Open Customize again: the new version stands ready with their answers.',
+            );
+        }
         let result: UpgradePreparation;
         try {
           await this.#repair(admin, context);
           const state = await this.#state(context, sourceReleaseId);
-          result = await this.#prepareReplay(admin, context, state);
+          result = await this.#prepareReplay(
+            admin,
+            context,
+            state,
+            given,
+            upgradeId,
+          );
         } catch (error) {
           const known =
             error instanceof CustomizationServiceRefusal ||
@@ -1886,6 +2417,8 @@ export class PostgresCustomizationService {
             message: error.message,
           };
         }
+        // What does not fit is told to whoever answered; the report stays.
+        if (given && result.status !== 'drafted') return result;
         const baseReleaseRoot = this.#tip.compiled.releaseRoot;
         const target = parseNormalizedApplicationPackageJson(
           this.#tip.normalizedDefinitionBytes,
@@ -1958,6 +2491,7 @@ export class PostgresCustomizationService {
           ...outcome,
           code,
           ...discloseUpgradeReport(report, outcome.message, code, fields),
+          ...(outcome.asks && { asks: discloseAsks(outcome.asks, fields) }),
           sourceReleaseId,
           baseReleaseRoot,
         };
@@ -2001,6 +2535,9 @@ export class PostgresCustomizationService {
     admin: pg.PoolClient,
     context: TrustedRequestContext,
     active: ReleaseState,
+    /** What a person answers now; else what was answered before is asked. */
+    given?: AnswersGiven,
+    which?: string,
   ): Promise<UpgradePreparation> {
     const baseReleaseId = await this.#releaseIdForRoot(
       context,
@@ -2014,9 +2551,9 @@ export class PostgresCustomizationService {
         'The platform upgrade has no recorded base or patch chain.',
       );
     this.#assertAuthoredBase();
+    const retained = await this.#retainedBase(context, active);
     const sourceBase = parseNormalizedApplicationPackageJson(
-      (await this.#loadRelease(context, active.baseReleaseId))
-        .normalizedDefinitionBytes,
+      retained.normalizedDefinitionBytes,
     );
     const targetBase = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
@@ -2039,38 +2576,67 @@ export class PostgresCustomizationService {
     const sourceDefinition = parseNormalizedApplicationPackageJson(
       source.normalizedDefinitionBytes,
     );
-    const activeRoles = await admin.query<{ role_key: string }>(
-      'SELECT role_key FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND revoked_at IS NULL',
-      [context.tenantId, context.environmentId],
-    );
-    const replay = await this.#replayUpgrade(
-      context,
-      active.chain,
-      patches,
-      this.#tip,
-      source,
-      { activeRoleKeys: activeRoles.rows.map((r) => r.role_key) },
-    );
+    const live = active.upgrade?.answers ?? [];
+    const make = async (now: readonly UpgradeAnswer[]) => {
+      const answers = withAnswers(live, now);
+      return {
+        answers,
+        replay: await this.#replayUpgrade(
+          context,
+          active.chain,
+          patches,
+          this.#tip,
+          source,
+          {
+            activeRoleKeys: await activeRoleKeys(admin, context),
+            retained,
+            answers: {
+              live,
+              liveChanges: active.upgrade?.patchIds.length ?? 0,
+              all: answers,
+            },
+          },
+        ),
+      };
+    };
+    let made = await make(given?.answers ?? []);
+    // An answer that was given, and not approved before this version or this
+    // design came, is taken again where exactly the same is asked.
+    if (!given && made.replay.status !== 'compiled' && made.replay.asks) {
+      const { asks } = made.replay;
+      const again = (await this.#answersBefore(context, active, which)).filter(
+        (one) => answerProblem(one, asks) === null,
+      );
+      if (again.length === asks.length && again.length > 0)
+        made = await make(again);
+    }
+    const { replay } = made;
+    let { answers } = made;
     if (replay.status !== 'compiled') return replay;
     const step = replay.steps[0]!;
     const candidate = parseSerializedRelease(step.release);
     const candidateDefinition = parseNormalizedApplicationPackageJson(
       candidate.normalizedDefinitionBytes,
     );
+    // What was left out is no reason any more, and what was changed is another.
+    const stands = asAnswered(active.chain, patches, answers);
+    const kept = answers.length
+      ? withoutGoneRules(sourceDefinition, candidateDefinition)
+      : sourceDefinition;
     const finding =
       finalFormulaConflict(
-        sourceDefinition,
+        kept,
         targetBase,
         sourceBase,
-        patches,
-        active.chain,
+        stands.changes,
+        stands.rows,
       ) ??
       finalFormulaConflict(
-        sourceDefinition,
+        kept,
         candidateDefinition,
         undefined,
-        patches,
-        active.chain,
+        stands.changes,
+        stands.rows,
       );
     if (finding)
       throw new CustomizationServiceRefusal(
@@ -2091,6 +2657,77 @@ export class PostgresCustomizationService {
       context,
       candidate.normalizedDefinitionBytes,
     );
+    if (given) {
+      const checked = await this.#replacementsChecked(
+        given,
+        answers,
+        source,
+        candidate,
+      );
+      if ('refused' in checked) return checked.refused;
+      answers = checked.answers;
+      // As for every change: who takes an approval off, or makes it another
+      // one, holds the owner's seat where there is one.
+      if (
+        isStaffRequest(given.author) &&
+        approvalsChanged(sourceDefinition, candidateDefinition, {
+          before: sourceBase,
+          after: targetBase,
+        }) &&
+        !(
+          await admin.query<{ held: boolean }>(
+            `SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS held`,
+            [context.tenantId, context.environmentId, given.author.principalId],
+          )
+        ).rows[0]?.held
+      )
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_AUTHOR_REQUIRED',
+          message:
+            'With these answers a step is approved by others than today, or by nobody. Only a person in the owner seat may answer that.',
+        };
+      // As for every change: nobody opens, or hands on, what they do not hold.
+      const opened = openedByName(sourceDefinition, candidateDefinition);
+      const handed = answers.flatMap(({ answer }) =>
+        answer.do === 'change' && answer.to.kind === 'saveStaffRole'
+          ? [
+              (
+                answer.to as Extract<
+                  CustomizationPatch,
+                  { kind: 'saveStaffRole' }
+                >
+              ).role,
+            ]
+          : [],
+      );
+      await withTrustedRequestTransaction(
+        this.connection.runtimePool,
+        given.author,
+        async (client) => {
+          const missing =
+            opened.length &&
+            (await undelegablePermission(
+              client,
+              given.author,
+              opened.map(({ permissionId }) => permissionId),
+            ));
+          if (missing)
+            throw unmarkNotHeld(
+              opened.find(({ permissionId }) => permissionId === missing)!,
+            );
+          for (const role of handed) {
+            const not = await undelegablePermission(
+              client,
+              given.author,
+              role.applicationPermissions,
+              role.sharedNames === true,
+            );
+            if (not) throw roleNotDelegable(not);
+          }
+        },
+      );
+    }
     const identity = await ensurePersistedRelease(
       this.connection.runtimePool,
       context,
@@ -2106,9 +2743,26 @@ export class PostgresCustomizationService {
         record.baseReleaseId === baseReleaseId &&
         record.candidateReleaseId === identity.releaseId,
     );
+    // One design stands in one row (0390). Other answers that come to the same
+    // design are not kept: the ones that stand there are shown, to be approved.
+    const others =
+      existing !== undefined &&
+      canonicalize(existing.answers) !== canonicalize(answers);
+    if (others) answers = existing.answers;
     // CODE-FLOW-1: one that rests in the new version has nothing to replay.
     const resting = restingWorkflows(candidate.compiled);
-    const upgradeText: string[] = [step.rendered.text];
+    const upgradeText: string[] = [
+      withAnswersGiven(
+        step.rendered,
+        answers,
+        active.chain,
+        patches,
+        wholeLoss(sourceDefinition, candidateDefinition, {
+          before: sourceBase,
+          after: targetBase,
+        }),
+      ).renderedText,
+    ];
     if (
       'workflows' in candidateDefinition &&
       candidateDefinition.workflows?.length
@@ -2132,14 +2786,15 @@ export class PostgresCustomizationService {
       return {
         status: 'drafted' as const,
         upgradeId: existing.upgradeId,
+        ...(others && { others: true as const }),
         renderedDiff: upgradeText.join('\n'),
         releaseRoot: candidate.compiled.releaseRoot,
       };
     }
-    const upgradeId = randomUUID() as MintedUuid;
     const payload = Buffer.from(
       canonicalize({
         version: 'northstar.customization-upgrade/v1',
+        ...(answers.length && { answers }),
         sourceReleaseId: active.releaseId,
         baseReleaseId,
         candidateReleaseId: identity.releaseId,
@@ -2162,9 +2817,19 @@ export class PostgresCustomizationService {
         }),
       }),
     );
+    if (payload.length > MAX_RECORDED_PATCH_BYTES)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_ANSWERS_TOO_LARGE',
+        message:
+          'These answers together are more than one upgrade can hold (64 KiB). Leave the largest change out and add it again once the new version is live.',
+      };
+    const upgradeId = upgradeIdOf(payload);
+    // The row says who made it, and only that person can write it so.
+    const author = given?.author ?? context;
     await withTrustedRequestTransaction(
       this.connection.runtimePool,
-      context,
+      author,
       async (client) => {
         await client.query(
           `INSERT INTO platform.customization_upgrades (
@@ -2181,7 +2846,7 @@ export class PostgresCustomizationService {
             identity.revisionId,
             payload,
             createHash('sha256').update(payload).digest('hex'),
-            context.principalId,
+            author.principalId,
             this.options.acknowledgement,
           ],
         );
@@ -2572,6 +3237,38 @@ export class PostgresCustomizationService {
     };
   }
 
+  /** Which of these versions were live here once. */
+  async #onceLive(
+    context: TrustedRequestContext,
+    upgrades: readonly Pick<
+      UpgradeRecord,
+      'candidateReleaseId' | 'upgradeId'
+    >[],
+  ): Promise<ReadonlySet<string>> {
+    if (!upgrades.length) return new Set();
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ release: string }>(
+          `SELECT DISTINCT activated_release_id::text AS release
+             FROM platform.release_activation_swap_receipts
+            WHERE tenant_id=$1 AND environment_id=$2 AND activated_release_id=ANY($3::uuid[])`,
+          [
+            context.tenantId,
+            context.environmentId,
+            upgrades.map(({ candidateReleaseId }) => candidateReleaseId),
+          ],
+        ),
+    );
+    const once = new Set(rows.map(({ release }) => release));
+    return new Set(
+      upgrades.flatMap(({ candidateReleaseId, upgradeId }) =>
+        once.has(candidateReleaseId) ? [upgradeId] : [],
+      ),
+    );
+  }
+
   /** UPGRADE-REPAIR-1: how the version this server runs stands with a company
    * that is on another; nothing where this server is the older one. */
   async #upgradeStands(
@@ -2599,6 +3296,19 @@ export class PostgresCustomizationService {
         (one.state === 'drafted' || one.state === 'approved'),
     );
     if (!waiting) return upgradeStandsOf({ told });
+    if (
+      waiting.answers.length > 0 &&
+      waiting.state === 'drafted' &&
+      (await this.#onceLive(context, [waiting])).size > 0
+    )
+      return upgradeStandsOf({
+        waiting: {
+          approved: false,
+          putUp: false,
+          storage: false,
+          wentBack: true,
+        },
+      });
     // Put up for a decision, and whether its storage keeps another change's
     // from being prepared meanwhile (0223, staff_storage_plan_waits).
     const { rows } = await withTrustedRequestTransaction(
@@ -2921,7 +3631,7 @@ export class PostgresCustomizationService {
               }
             : null)),
       upgrades: Object.freeze(upgrades),
-      activeChain: active.chain,
+      activeChain: (await this.#history(context, active)).rows,
       activeReleaseId: active.releaseId,
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
@@ -2948,6 +3658,8 @@ export class PostgresCustomizationService {
                 leftOpen.has(record.resultingReleaseId) && {
                   underWay: leftOpen.get(record.resultingReleaseId)!.says,
                 }),
+              ...(recordState === 'live' &&
+                aboutOf(active.upgrade?.answers, record.patchId)),
               ...(ownApproved.has(record.patchId)
                 ? { ownApproval: true as const }
                 : {}),
@@ -3642,7 +4354,7 @@ export class PostgresCustomizationService {
       .slice(-STARTER_DRAFTS_READ);
     const read = async (
       records: readonly PatchRecord[],
-      live: boolean,
+      live: false,
     ): Promise<StarterChange[]> => {
       const changes: StarterChange[] = [];
       for (const [index, change] of (
@@ -3665,9 +4377,16 @@ export class PostgresCustomizationService {
         one.active ? [[one.id, one.label] as const] : [],
       ),
     );
+    const live = await this.#history(context, active);
     const changes = [
       ...(await read(drafts, false)),
-      ...(await read(active.chain, true)),
+      ...live.rows
+        .map(({ patchId }, index) => ({
+          patchId,
+          change: live.changes[index]!,
+          live: true,
+        }))
+        .reverse(),
     ];
     return {
       namespace,
@@ -4191,6 +4910,150 @@ export class PostgresCustomizationService {
     }
   }
 
+  /**
+   * What is asked of a change while it is saved, on the design it leads to, and
+   * never of one that is recorded: of a draft, and of what somebody puts in the
+   * place of a change that a newer version of ours does not take.
+   */
+  async #savedChangeProblem(
+    context: TrustedRequestContext,
+    live: ParsedRelease,
+    candidate: ParsedRelease,
+    normalized: ReturnType<typeof parseNormalizedApplicationPackageJson>,
+    provisional: CustomizationPatch,
+  ): Promise<Exclude<DraftOutcome, { status: 'drafted' }> | null> {
+    // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
+    // that cannot meet its fields, or targets a field the platform writes,
+    // is refused while it is drafted, with the field's label.
+    const useIssues = logicBlockUseIssues(
+      normalized,
+      projectionBinding(
+        candidate.compiled,
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      ).payload,
+    );
+    if (useIssues.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        message: useIssues.join(' '),
+      };
+    // IMPORT-BOOKS-1: applying never judges a page of rows by its step, so that
+    // no later entry of the catalogue stops a company; a new one is judged here.
+    const pageOfRows = fileImportDraftProblem(
+      normalized as unknown as Record<string, unknown>,
+      provisional.kind === 'changeSet' ? provisional.patches : [provisional],
+    );
+    if (pageOfRows !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
+        message: pageOfRows,
+      };
+    // COPY-RECORD-1: likewise a fill that leaves out what its lines need.
+    const fillLeavesOut = lineFillDraftProblem(
+      normalized as unknown as Record<string, unknown>,
+      provisional.kind === 'changeSet' ? provisional.patches : [provisional],
+    );
+    if (fillLeavesOut !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LINE_FILL_INVALID',
+        message: fillLeavesOut,
+      };
+    const queryIssues = companyQueryIssues(
+      normalized,
+      parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+    );
+    if (queryIssues.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        message: queryIssues.join(' '),
+      };
+    // BATCH-250A fix (review F1, ruling): a role written by this change, and
+    // only by this change, must also view what it may change. Roles recorded
+    // earlier replay as they were (apply/staff-role.ts).
+    const unreadRole = draftedRoleMissingRead(
+      provisional,
+      normalized as unknown as Record<string, unknown>,
+    );
+    if (unreadRole !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: unreadRole.message,
+      };
+    // READ-RIGHT-1 (review round 2): a named approver who may not read what
+    // they approve is refused here, of the change being saved. Recorded
+    // changes compile as they did (`moveApprovalProblem`), or the company
+    // could never save another one.
+    const unableApprover = newNamedApproverProblem(
+      parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+      normalized,
+    );
+    if (unableApprover)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: unableApprover.rule,
+      };
+    // PRICE-DAYS-1: a new rate plan counts a share of a price as the owner
+    // decided; one recorded earlier compiles and bills as it did.
+    const share = newShareProblem(
+      parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+      normalized,
+    );
+    if (share !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
+        message: share,
+      };
+    // OUTSIDE-1: asked of the change being saved, for no design knows alone
+    // what its fields held in the releases before it.
+    if (declaresOutsideViews(normalized)) {
+      const costs = await this.#formerCosts(context);
+      const once = newFormerCostProblem(
+        parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+        normalized,
+        costs,
+      );
+      if (once)
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID',
+          message: once.rule,
+          ...memberWhere(
+            provisional,
+            ({ kind }) => kind === 'declareOutsideView',
+          ),
+        };
+    }
+    // TICK-ACT-1, BUTTON-ACTS-1: applying a stored button never fails for what it
+    // does, so that later changes and upgrades go on; a new one is refused here,
+    // on the design it leads to.
+    const buttonProblem = (change: CustomizationPatch) =>
+      newTickedButtonProblem(
+        normalized,
+        (change.kind === 'changeSet' ? change.patches : [change]).flatMap(
+          (one) => (one.kind === 'addPopupActionRevision' ? [one] : []),
+        ),
+      ) ?? engineButtonsProblem(change, normalized);
+    const buttonRefused = buttonProblem(provisional);
+    if (buttonRefused)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_POPUP_CONFLICT',
+        message: buttonRefused,
+        ...memberWhere(
+          provisional,
+          (m) => buttonProblem(m as CustomizationPatch) !== null,
+        ),
+      };
+    return null;
+  }
+
   async #draft(
     input: unknown,
     channel: AuthoringChannel,
@@ -4272,7 +5135,7 @@ export class PostgresCustomizationService {
         namespace: parseNormalizedApplicationPackageJson(
           this.#tip.normalizedDefinitionBytes,
         ).package.namespace,
-        chain: await this.#readPatches(context, active.chain),
+        chain: (await this.#history(context, active)).changes,
         change: parsed.patch,
         // BATCH-247A (review F2): the report says who chose.
         chosenBy: channel === 'conversationalAi' ? 'assistant' : 'person',
@@ -4467,140 +5330,14 @@ export class PostgresCustomizationService {
       ),
       normalized,
     );
-    // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
-    // that cannot meet its fields, or targets a field the platform writes,
-    // is refused while it is drafted, with the field's label.
-    const useIssues = logicBlockUseIssues(
+    const problem = await this.#savedChangeProblem(
+      context,
+      prepared.live,
+      candidate,
       normalized,
-      projectionBinding(
-        candidate.compiled,
-        PROJECTION_FAMILY_IDS.operationCatalog,
-      ).payload,
-    );
-    if (useIssues.length)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
-        message: useIssues.join(' '),
-      };
-    // IMPORT-BOOKS-1: applying never judges a page of rows by its step, so that
-    // no later entry of the catalogue stops a company; a new one is judged here.
-    const pageOfRows = fileImportDraftProblem(
-      normalized as unknown as Record<string, unknown>,
-      provisional.kind === 'changeSet' ? provisional.patches : [provisional],
-    );
-    if (pageOfRows !== null)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
-        message: pageOfRows,
-      };
-    // COPY-RECORD-1: likewise a fill that leaves out what its lines need.
-    const fillLeavesOut = lineFillDraftProblem(
-      normalized as unknown as Record<string, unknown>,
-      provisional.kind === 'changeSet' ? provisional.patches : [provisional],
-    );
-    if (fillLeavesOut !== null)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_LINE_FILL_INVALID',
-        message: fillLeavesOut,
-      };
-    const queryIssues = companyQueryIssues(
-      normalized,
-      parseNormalizedApplicationPackageJson(
-        prepared.live.normalizedDefinitionBytes,
-      ),
-    );
-    if (queryIssues.length)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
-        message: queryIssues.join(' '),
-      };
-    // BATCH-250A fix (review F1, ruling): a role written by this change, and
-    // only by this change, must also view what it may change. Roles recorded
-    // earlier replay as they were (apply/staff-role.ts).
-    const unreadRole = draftedRoleMissingRead(
       provisional,
-      normalized as unknown as Record<string, unknown>,
     );
-    if (unreadRole !== null)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
-        message: unreadRole.message,
-      };
-    // READ-RIGHT-1 (review round 2): a named approver who may not read what
-    // they approve is refused here, of the change being saved. Recorded
-    // changes compile as they did (`moveApprovalProblem`), or the company
-    // could never save another one.
-    const unableApprover = newNamedApproverProblem(
-      parseNormalizedApplicationPackageJson(
-        prepared.live.normalizedDefinitionBytes,
-      ),
-      normalized,
-    );
-    if (unableApprover)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
-        message: unableApprover.rule,
-      };
-    // PRICE-DAYS-1: a new rate plan counts a share of a price as the owner
-    // decided; one recorded earlier compiles and bills as it did.
-    const share = newShareProblem(
-      parseNormalizedApplicationPackageJson(
-        prepared.live.normalizedDefinitionBytes,
-      ),
-      normalized,
-    );
-    if (share !== null)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
-        message: share,
-      };
-    // OUTSIDE-1: asked of the change being saved, for no design knows alone
-    // what its fields held in the releases before it.
-    if (declaresOutsideViews(normalized)) {
-      const costs = await this.#formerCosts(context);
-      const live = parseNormalizedApplicationPackageJson(
-        prepared.live.normalizedDefinitionBytes,
-      );
-      const once = newFormerCostProblem(live, normalized, costs);
-      if (once)
-        return {
-          status: 'refused',
-          code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID',
-          message: once.rule,
-          ...memberWhere(
-            provisional,
-            ({ kind }) => kind === 'declareOutsideView',
-          ),
-        };
-    }
-    // TICK-ACT-1, BUTTON-ACTS-1: applying a stored button never fails for what it
-    // does, so that later changes and upgrades go on; a new one is refused here,
-    // on the design it leads to.
-    const buttonProblem = (change: CustomizationPatch) =>
-      newTickedButtonProblem(
-        normalized,
-        (change.kind === 'changeSet' ? change.patches : [change]).flatMap(
-          (one) => (one.kind === 'addPopupActionRevision' ? [one] : []),
-        ),
-      ) ?? engineButtonsProblem(change, normalized);
-    const buttonRefused = buttonProblem(provisional);
-    if (buttonRefused)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_POPUP_CONFLICT',
-        message: buttonRefused,
-        ...memberWhere(
-          provisional,
-          (m) => buttonProblem(m as CustomizationPatch) !== null,
-        ),
-      };
+    if (problem) return problem;
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
@@ -4952,7 +5689,7 @@ export class PostgresCustomizationService {
       namespace: parseNormalizedApplicationPackageJson(
         this.#tip.normalizedDefinitionBytes,
       ).package.namespace,
-      chain: await this.#readPatches(context, active.chain),
+      chain: (await this.#history(context, active)).changes,
       change: parsed.patch,
     });
   }
@@ -6606,7 +7343,7 @@ export class PostgresCustomizationService {
     // upgrade with another result. The newest is tried first; the first that
     // this worker makes again is the one, and only if none is, the owner reads
     // why.
-    const upgrades = (await this.#upgrades(context))
+    const ready = (await this.#upgrades(context))
       .toReversed()
       .filter(
         (upgrade) =>
@@ -6614,6 +7351,13 @@ export class PostgresCustomizationService {
           upgrade.baseReleaseId === base &&
           upgrade.candidateReleaseId !== live.releaseId,
       );
+    // UPGRADE-REPAIR-1: one that was answered and that the company went back
+    // from: a person decides whether it comes again, and with which answers.
+    const wentBack = await this.#onceLive(
+      context,
+      ready.filter(({ answers }) => answers.length > 0),
+    );
+    const upgrades = ready.filter(({ upgradeId }) => !wentBack.has(upgradeId));
     if (!upgrades.length) return [];
     const at = `${live.pointerId}:${String(live.fence)}:${live.releaseId}`;
     const older = await this.#olderThanLiveBase(context, live.releaseId, base);
@@ -6844,16 +7588,18 @@ export class PostgresCustomizationService {
       this.#tip.compiled.releaseRoot,
     );
     if (!own) return true;
-    const mine = parseNormalizedApplicationPackageJson(
+    this.#ownVersion ??= parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
     ).package.version;
+    // Only the number is asked for, not the design it stands in.
     const stored = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
       async (client) =>
         (
-          await client.query<{ desired_state: Buffer; given_first: boolean }>(
-            `SELECT revision.desired_state, own.created_at <= release.created_at AS given_first
+          await client.query<{ version: string | null; given_first: boolean }>(
+            `SELECT convert_from(revision.desired_state,'UTF8')::jsonb#>>'{package,version}' AS version,
+                    own.created_at <= release.created_at AS given_first
                FROM platform.tenant_releases release
                JOIN platform.tenant_releases own
                  ON (own.tenant_id,own.environment_id,own.release_id)=(release.tenant_id,release.environment_id,$4)
@@ -6863,21 +7609,17 @@ export class PostgresCustomizationService {
             [context.tenantId, context.environmentId, liveBase, own],
           )
         ).rows[0],
-    );
-    let theirs: unknown;
-    try {
-      theirs = stored
-        ? (
-            JSON.parse(stored.desired_state.toString('utf8')) as {
-              package?: { version?: unknown };
-            }
-          ).package?.version
-        : undefined;
-    } catch {
-      theirs = undefined;
-    }
-    if (!stored || typeof theirs !== 'string') return true;
-    const order = comparePackageVersions(mine, theirs);
+    ).catch((error: unknown) => {
+      // It is no text, or no JSON: its number cannot be read.
+      if (
+        error instanceof pg.DatabaseError &&
+        ['22021', '22P02', '22P05'].includes(error.code ?? '')
+      )
+        return undefined;
+      throw error;
+    });
+    if (!stored?.version) return true;
+    const order = comparePackageVersions(this.#ownVersion, stored.version);
     return order < 0 || (order === 0 && stored.given_first);
   }
 
@@ -6981,7 +7723,8 @@ export class PostgresCustomizationService {
       await this.#assertUpgradeBase(context, upgrade);
       // EXT-FIELDS-1: asked again: the name may have been live, in another
       // currency, and rolled back since this change was drafted.
-      const returned = upgrade
+      const plain = upgrade !== undefined && !upgrade.answers.length;
+      const returned = plain
         ? null
         : await this.#returnedAmounts(context, parent, candidate);
       if (returned)
@@ -6990,7 +7733,7 @@ export class PostgresCustomizationService {
           returned,
         );
       // NUMBER-OWN-1: somebody may have typed a higher number meanwhile.
-      const inUse = upgrade
+      const inUse = plain
         ? null
         : (await this.#numbersInUse(context, parent, candidate)).problem;
       if (inUse)
@@ -7090,6 +7833,35 @@ export class PostgresCustomizationService {
           queryIssues.join(' '),
         );
       let binding = releaseDiffBinding(parent, candidate);
+      if (upgrade?.answers.length) {
+        binding = {
+          ...binding,
+          ...withAnswersGiven(
+            binding,
+            upgrade.answers,
+            active.chain,
+            await this.#readPatches(context, active.chain),
+            wholeLoss(
+              parseNormalizedApplicationPackageJson(
+                parent.normalizedDefinitionBytes,
+              ),
+              parseNormalizedApplicationPackageJson(
+                candidate.normalizedDefinitionBytes,
+              ),
+              {
+                before: parseNormalizedApplicationPackageJson(
+                  (await this.#retainedBase(context, active))
+                    .normalizedDefinitionBytes,
+                ),
+                after: parseNormalizedApplicationPackageJson(
+                  (await this.#loadRelease(context, upgrade.baseReleaseId))
+                    .normalizedDefinitionBytes,
+                ),
+              },
+            ),
+          ),
+        };
+      }
       // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is
       // part of the reviewed text this approval is bound to.
       if (
@@ -7579,6 +8351,13 @@ export class PostgresCustomizationService {
           );
       }
       await this.#assertUpgradeBase(context, upgrade);
+      // UPGRADE-REPAIR-1: an approval in the real sign-in makes nothing again,
+      // so what was asked is asked once more here, of the company as it is now.
+      if (
+        upgrade &&
+        upgrade.answers.length > (active.upgrade?.answers.length ?? 0)
+      )
+        await this.#reproduceUpgrade(context, active, upgrade);
       // The persisted candidate may have been approved by a previous host.
       const candidate = await this.#loadRelease(
         context,
@@ -8241,6 +9020,13 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
         'the upgrade patch chain differs from its source release',
       );
+    const live = state.upgrade?.answers ?? [];
+    // The upgrade before it was answered, and its answers hold on.
+    if (!carriesOn(live, upgrade.answers))
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'the upgrade does not carry the answers of the version that is live',
+      );
     const parent = await this.#live(context, state);
     const base = await this.#loadRelease(context, upgrade.baseReleaseId);
     const replay = await this.#replayUpgrade(
@@ -8250,6 +9036,16 @@ export class PostgresCustomizationService {
       base,
       parent,
       {
+        retained: await this.#retainedBase(context, state),
+        answers: {
+          live,
+          liveChanges: state.upgrade?.patchIds.length ?? 0,
+          all: upgrade.answers,
+        },
+        // Which roles there are is only asked where it was asked of a person.
+        ...(upgrade.answers.length > live.length && {
+          activeRoleKeys: await activeRoleKeys(this.#full().adminPool, context),
+        }),
         recorded: {
           acknowledgement: upgrade.compilerAcknowledgement,
           profile: (
@@ -8259,10 +9055,15 @@ export class PostgresCustomizationService {
       },
     );
     if (replay.status !== 'compiled')
-      throw new CustomizationServiceRefusal(
-        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        replay.message,
-      );
+      throw replay.status === 'refused' && replay.asks
+        ? new CustomizationServiceRefusal(
+            'CUSTOMIZE_ANSWER_NOT_ASKED',
+            'Something changed in the company since this was answered, so other things are asked now. Open Customize and answer them again.',
+          )
+        : new CustomizationServiceRefusal(
+            'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+            replay.message,
+          );
     const candidate = parseSerializedRelease(replay.steps[0]!.release);
     if (
       candidate.compiled.releaseRoot !==
@@ -8824,10 +9625,10 @@ export class PostgresCustomizationService {
       };
     },
   ) {
-    const history = await this.#readPatches(context, state.chain);
+    const { rows, changes: history } = await this.#history(context, state);
     const baseRoot = await this.#root(context, state.baseReleaseId);
     const origins = [
-      ...state.chain,
+      ...rows,
       ...(options.recorded ? [options.recorded.record] : []),
     ].map((row) => ({
       patchId: row.patchId,
@@ -8855,6 +9656,22 @@ export class PostgresCustomizationService {
       startAt: history.length,
       ...(options.changeSetPreview && { changeSetPreview: true }),
     });
+  }
+
+  /**
+   * The changes behind the live design as they stand in it. Where an upgrade
+   * was answered that is without what was left out, and with what was put in
+   * the place of another; every later change was drafted on that.
+   */
+  async #history(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+  ): Promise<{
+    readonly rows: readonly PatchRecord[];
+    readonly changes: readonly CustomizationPatch[];
+  }> {
+    const changes = await this.#readPatches(context, state.chain);
+    return asAnswered(state.chain, changes, state.upgrade?.answers ?? []);
   }
 
   /** The live design's changes on a new first-party base, in one compile. */
@@ -8887,14 +9704,20 @@ export class PostgresCustomizationService {
       tip: serializeRelease(source),
       startAt: 0,
       upgradeBaseRoot: base.compiled.releaseRoot,
+      retained: canonicalAuthoredProjection(
+        parseNormalizedApplicationPackageJson(
+          options.retained.normalizedDefinitionBytes,
+        ),
+      ) as unknown as Record<string, unknown>,
+      ...(options.answers.all.length && { answers: options.answers }),
     });
   }
 
-  async #compile(
-    request: SandboxRequest,
-  ): Promise<
+  async #compile(request: SandboxRequest): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
-    | Exclude<DraftOutcome, { status: 'drafted' }>
+    | (Exclude<DraftOutcome, { status: 'drafted' }> & {
+        readonly asks?: readonly UpgradeAsk[];
+      })
   > {
     const response = await compileInSandboxWithStepCache(
       request,
@@ -8907,6 +9730,7 @@ export class PostgresCustomizationService {
       ...(response.replayDiagnostics && {
         replayDiagnostics: response.replayDiagnostics,
       }),
+      ...(response.asks && { asks: response.asks }),
       ...(response.missingCapability
         ? { missingCapability: response.missingCapability }
         : {}),
@@ -9194,6 +10018,27 @@ export class PostgresCustomizationService {
           if (step.approved_root !== step.content_hash)
             refuse(`release ${step.release_id} is not the one approved`);
         const replayed = upgrade ? lineage.at(-2)! : null;
+        // UPGRADE-REPAIR-1: whoever approved it read these answers and no
+        // others; the text they approved is kept with its preparation.
+        if (upgrade) {
+          const { rows } = await client.query<{ text: string | null }>(
+            `SELECT prep.reviewed_diff AS text
+               FROM platform.release_approvals a
+               JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+              WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.customization_upgrade_id=$3`,
+            [context.tenantId, context.environmentId, upgrade.upgradeId],
+          );
+          if (
+            !rows.some(({ text }) =>
+              upgrade.answers.length
+                ? text?.endsWith(`\n${answersMark(upgrade.answers)}`)
+                : !text || !ANSWERS_MARK.test(text),
+            )
+          )
+            refuse(
+              'the answers of the platform upgrade are not those approved',
+            );
+        }
         if (
           upgrade &&
           canonicalize(upgrade.patchIds as readonly string[]) !==
@@ -9440,6 +10285,9 @@ const PATCH_SELECT = `SELECT patch.assistant_helped, patch.compiler_acknowledgem
 
 interface UpgradeReplayOptions {
   readonly activeRoleKeys?: readonly string[];
+  /** UPGRADE-REPAIR-1: the shipped version the live design stands on. */
+  readonly retained: ParsedRelease;
+  readonly answers: ReplayAnswers;
   readonly recorded?: {
     readonly acknowledgement: AcknowledgementInput | null | undefined;
     readonly profile: CompilerSemanticProfileVersion;
@@ -9604,6 +10452,16 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
   }
   if (!payload || typeof payload !== 'object') return null;
   const patchIds = payload.patchIds;
+  // The approval names the upgrade by its ID, and the ID is made from these
+  // very bytes: with other answers, or without them, it is not that upgrade.
+  const answers = UpgradeAnswersSchema.safeParse(payload.answers ?? []);
+  if (
+    !answers.success ||
+    (madeFromItsBytes(row.upgrade_id)
+      ? upgradeIdOf(bytes) !== row.upgrade_id
+      : 'answers' in payload)
+  )
+    return null;
   if (
     createHash('sha256').update(bytes).digest('hex') !== row.payload_digest ||
     payload.version !== 'northstar.customization-upgrade/v1' ||
@@ -9629,8 +10487,253 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
     candidateReleaseId: row.candidate_release_id,
     candidateRevisionId: row.candidate_revision_id,
     patchIds: patchIds as MintedUuid[],
+    answers: answers.data,
   };
 }
+
+/** UPGRADE-REPAIR-1: a UUID of version 8 (RFC 9562) out of the row's SHA-256.
+ * Version 4 are the rows from before, which hold no answers. */
+function upgradeIdOf(payload: Uint8Array): MintedUuid {
+  const hex = createHash('sha256')
+    .update('northstar.customization-upgrade-id/v1\0')
+    .update(payload)
+    .digest('hex');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    `${((parseInt(hex[16]!, 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-') as MintedUuid;
+}
+const madeFromItsBytes = (upgradeId: string) => upgradeId[14] === '8';
+
+/** The label of whatever carries this ID, anywhere in a design. */
+function nameIn(design: unknown, id: string): string | undefined {
+  if (!design || typeof design !== 'object') return undefined;
+  const { label } = design as { readonly label?: unknown };
+  const words =
+    typeof label === 'string'
+      ? label
+      : (label as { readonly text?: unknown } | undefined)?.text;
+  if (
+    typeof words === 'string' &&
+    Object.entries(design).some(
+      ([key, value]) => value === id && /^(?:id|\w+Id|roleKey)$/u.test(key),
+    )
+  )
+    return words;
+  for (const one of Object.values(design)) {
+    const found = nameIn(one, id);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+interface AnswersGiven {
+  readonly answers: readonly UpgradeAnswer[];
+  readonly author: TrustedRequestContext;
+  readonly sourceReleaseId: MintedUuid;
+  readonly baseReleaseRoot: string;
+  /** Answered before, and not approved: these are given in its place. */
+  readonly instead?: string;
+}
+/** One page, one press: every answer, and the page it was given on. */
+const AnswerFormSchema = z.strictObject({
+  sourceReleaseId: z.uuid(),
+  baseReleaseRoot: z.string().regex(/^[0-9a-f]{64}$/u),
+  answers: UpgradeAnswersSchema.min(1),
+  instead: z.uuid().optional(),
+  /** The digests of the words that were read, where something is lost. */
+  read: z
+    .array(z.string().regex(/^[0-9a-f]{64}$/u))
+    .max(512)
+    .default([]),
+});
+/** What is asked, with what a person must know before they answer. */
+export interface UpgradeQuestion extends UpgradeAsk {
+  readonly saved: readonly {
+    readonly label: string;
+    readonly records: number;
+  }[];
+  /** Why it cannot be left out yet, and who takes that out of the way. */
+  readonly stuck: readonly string[];
+  /** What is under way in it, stays as it is and can still be ended. */
+  readonly goesOn: readonly string[];
+  /** The change with what was there, to be made to fit; null: only as a whole
+   * (one edit of a page), or it is about a restricted field. */
+  readonly fit: FitForm | null;
+  /** What the findings are about, by its name in either version, in their
+   * order; null: a restricted field, which is not named. */
+  readonly about: readonly (string | null)[];
+}
+export interface UpgradeQuestions {
+  readonly sourceReleaseId: MintedUuid;
+  readonly baseReleaseRoot: string;
+  readonly asks: readonly UpgradeQuestion[];
+}
+
+/** The answers of the live version with the ones given now; where both speak of
+ * one place the later one holds. In one order, so that the same answers give
+ * the same upgrade. */
+const withAnswers = (
+  live: readonly UpgradeAnswer[],
+  now: readonly UpgradeAnswer[],
+): readonly UpgradeAnswer[] => {
+  const again = new Set(now.map(placeKey));
+  return [
+    ...live.filter((one) => !again.has(placeKey(one))),
+    ...now.toSorted((left, right) =>
+      placeKey(left) < placeKey(right) ? -1 : 1,
+    ),
+  ];
+};
+/** The live design without the rules and shown figures that were left out. */
+function withoutGoneRules<
+  D extends ReturnType<typeof parseNormalizedApplicationPackageJson>,
+>(live: D, next: D): D {
+  const has = (
+    table: 'formulaRules' | 'calculatedDisplayFields',
+    key: string,
+  ) => {
+    const rows = (design: D) =>
+      ((design as Record<string, unknown>)[table] ?? []) as Record<
+        string,
+        unknown
+      >[];
+    const there = new Set(rows(next).map((row) => row[key]));
+    return { [table]: rows(live).filter((row) => there.has(row[key])) };
+  };
+  return {
+    ...live,
+    ...has('formulaRules', 'ruleId'),
+    ...has('calculatedDisplayFields', 'fieldId'),
+  };
+}
+/** The changes of a chain as they stand with these answers: without what was
+ * left out, and with what was put in the place of another. */
+function asAnswered(
+  chain: readonly PatchRecord[],
+  changes: readonly CustomizationPatch[],
+  answers: readonly UpgradeAnswer[],
+): {
+  readonly rows: readonly PatchRecord[];
+  readonly changes: readonly CustomizationPatch[];
+} {
+  if (!answers.length) return { rows: chain, changes };
+  const standing = answeredMembers(
+    changes,
+    chain.map(({ patchId }) => patchId),
+    answered(answers),
+  ).map((members) => asChain([members])[0]);
+  return {
+    rows: chain.filter((_, index) => standing[index]),
+    changes: standing.filter((one) => one !== undefined),
+  };
+}
+/** What was answered about one change of the live version, or nothing. */
+const aboutOf = (
+  answers: readonly UpgradeAnswer[] = [],
+  patchId: string,
+): { readonly answered?: 'leftOut' | 'changed' } => {
+  const about = answers.flatMap((one) =>
+    one.answer.do === 'leaveOut'
+      ? [one, ...one.answer.with].filter((place) => place.patchId === patchId)
+          .length
+        ? (['leftOut'] as const)
+        : []
+      : one.patchId === patchId
+        ? (['changed'] as const)
+        : [],
+  );
+  return about.length
+    ? { answered: about.includes('leftOut') ? 'leftOut' : 'changed' }
+    : {};
+};
+/** Whether answers hold every one of these, or another of the same place. */
+const carriesOn = (
+  live: readonly UpgradeAnswer[],
+  all: readonly UpgradeAnswer[],
+): boolean => {
+  const places = new Set(all.map(placeKey));
+  return live.every((one) => places.has(placeKey(one)));
+};
+
+async function activeRoleKeys(
+  /** Not the runtime's own role: that one sees only the roles it holds. */
+  admin: Pick<pg.PoolClient, 'query'>,
+  context: TrustedRequestContext,
+): Promise<string[]> {
+  const { rows } = await admin.query<{ role_key: string }>(
+    'SELECT role_key FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND revoked_at IS NULL ORDER BY role_key',
+    [context.tenantId, context.environmentId],
+  );
+  return rows.map(({ role_key }) => role_key);
+}
+
+/**
+ * UPGRADE-REPAIR-1: whoever approves an upgrade reads what was answered with
+ * it, and the approval binds these words. The digest at the end ties them to
+ * the very answers of the row.
+ */
+function withAnswersGiven(
+  binding: { readonly text: string } | { readonly renderedText: string },
+  answers: readonly UpgradeAnswer[],
+  chain: readonly PatchRecord[],
+  patches: readonly CustomizationPatch[],
+  whole: ReturnType<typeof wholeLoss>,
+): { readonly renderedText: string; readonly renderedDigest: string } {
+  const text = 'text' in binding ? binding.text : binding.renderedText;
+  const titles = answerTitles(chain, patches);
+  const renderedText = answers.length
+    ? [
+        text,
+        '',
+        'What was answered so that the new version fits:',
+        ...answers.map((one) =>
+          one.answer.do === 'leaveOut'
+            ? `- Left out: ${titles(one)}.${
+                one.answer.with.length
+                  ? ` With it: ${one.answer.with.map(titles).join('; ')}.`
+                  : ''
+              }`
+            : `- Changed to fit: ${titles(one)}. In its place: ${changeMemberTitle(one.answer.to as { kind: string })}.`,
+        ),
+        'What holds saved values is put away with every value, and shown again by the version before.',
+        ...(whole.lines.length
+          ? [
+              '',
+              'With all these answers together, beside what the new version changes by itself:',
+              ...whole.lines.map((line) => `- ${line}`),
+            ]
+          : []),
+        ...(whole.decides
+          ? [
+              'With these answers somebody may be able to do more than today, or something is checked, billed or booked otherwise. Read them with care.',
+            ]
+          : []),
+        answersMark(answers),
+      ].join('\n')
+    : text;
+  return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
+}
+const ANSWERS_MARK = /\nAnswers [0-9a-f]{64}$/u;
+const answersMark = (answers: readonly UpgradeAnswer[]) =>
+  `Answers ${createHash('sha256').update(canonicalize(answers)).digest('hex')}`;
+
+const answerTitles =
+  (chain: readonly PatchRecord[], patches: readonly CustomizationPatch[]) =>
+  (place: UpgradePlace): string => {
+    const change =
+      patches[chain.findIndex(({ patchId }) => patchId === place.patchId)];
+    const member = change && membersOf(change)[place.member];
+    return member
+      ? changeMemberTitle(member) +
+          (place.edit === undefined
+            ? ''
+            : ` (part ${String(place.edit + 1)} of it)`)
+      : 'a change that is not there';
+  };
 
 /**
  * Which draft outcomes go back to the model (AI-BUILD-1 slice 2). Only the

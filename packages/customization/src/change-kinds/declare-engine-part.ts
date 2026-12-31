@@ -249,6 +249,7 @@ export function enginePartSentences(from: Row, to: Row): string[] {
 export const enginePartKind = defineChangeKind({
   kind: 'declareEnginePart',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_ENGINE_PART_INVALID',
     repairable: true,

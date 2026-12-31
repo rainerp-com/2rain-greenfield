@@ -1,4 +1,5 @@
 import { declareBookingSet } from '../apply/booking-set.js';
+import { bookingSetRevision } from '../booking-set.js';
 import {
   BookingSetDraft,
   bookingSetTargets,
@@ -10,6 +11,21 @@ import { defineChangeKind } from './descriptor.js';
 export const bookingSet = defineChangeKind({
   kind: 'declareBookingSet',
   upgrade: true,
+  takenOff: {
+    holds: ['stock', 'check'],
+    running: ['out', 'held'],
+    seal: (patch) =>
+      patch.choices
+        ? {
+            ...patch,
+            setRevision: bookingSetRevision(
+              patch.setId,
+              patch.predecessor,
+              patch.choices,
+            ),
+          }
+        : patch,
+  },
   replayBlockingId: { expected: (patch) => patch.setRevision },
   refusal: {
     code: 'CUSTOMIZE_BOOKING_SET_CONFLICT',

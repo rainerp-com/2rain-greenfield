@@ -277,16 +277,12 @@ function effectDetail(
   );
 }
 
-function memberSection(
-  memberIndex: number,
-  member: { readonly kind: string },
-  title: string,
-  previous: State,
-  current: State,
-  carried: readonly number[] = [],
-): ChangeSetMemberSection {
-  const from = previous.definition;
-  const to = current.definition;
+/** What differs between two designs that are not compiled, in the words of the
+ * one renderer. */
+export function differenceInWords(
+  from: NormalizedApplicationPackage,
+  to: NormalizedApplicationPackage,
+) {
   const packageId = to.package.packageId;
   const changes = diffSemanticModels(from, to).filter(
     (change) => change.subjectId !== packageId,
@@ -298,16 +294,30 @@ function memberSection(
     storage: [],
   });
   // The renderer closes with three fixed lines (a blank, the stored-data and
-  // the roll-back sentences of a whole release); a member section drops
-  // exactly those. Review M1: never cut at a blank line inside the text (a
-  // consent may have several paragraphs).
+  // the roll-back sentences of a whole release); they are dropped, and exactly
+  // those. Review M1: never cut at a blank line inside the text (a consent may
+  // have several paragraphs).
+  return { changes, lines: withoutReleaseTail(rendered.lines) };
+}
+
+function memberSection(
+  memberIndex: number,
+  member: { readonly kind: string },
+  title: string,
+  previous: State,
+  current: State,
+  carried: readonly number[] = [],
+): ChangeSetMemberSection {
+  const from = previous.definition;
+  const to = current.definition;
+  const { changes, lines: rendered } = differenceInWords(from, to);
   const lines = [
     ...(carried.length
       ? [
           `This section also includes ${carried.map((i) => `change ${String(i + 1)}`).join(', ')}, which cannot be shown on its own.`,
         ]
       : []),
-    ...withoutReleaseTail(rendered.lines),
+    ...rendered,
   ];
   const changed = changedSections(previous, current);
   const keys = changedKeys(

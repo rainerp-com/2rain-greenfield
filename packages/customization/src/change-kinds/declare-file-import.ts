@@ -357,6 +357,7 @@ const choices = (
 export const fileImportKind = defineChangeKind({
   kind: 'declareFileImport',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
     repairable: true,

@@ -64,6 +64,7 @@ export function keptLinksOffers(
 export const keptLinksKind = defineChangeKind({
   kind: 'declareKeptLinks',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_KEPT_LINKS_INVALID',
     repairable: true,

@@ -68,6 +68,7 @@ export function changeHistorySentences(
 export const changeHistoryKind = defineChangeKind({
   kind: 'declareChangeHistory',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_CHANGE_HISTORY_INVALID',
     repairable: true,

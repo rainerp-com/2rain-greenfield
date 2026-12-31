@@ -43,6 +43,7 @@ const offered = (offer: unknown) => offer as DueTermsOffer;
 export const dueTermsKind = defineChangeKind({
   kind: 'declareDueTerms',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_DUE_TERMS_INVALID',
     repairable: true,

@@ -37,6 +37,7 @@ export const costPlanOffers = (
 export const costPlanKind = defineChangeKind({
   kind: 'declareCostPlan',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_COST_PLAN_INVALID',
     repairable: false,

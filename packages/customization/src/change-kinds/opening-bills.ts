@@ -13,6 +13,7 @@ import { draftId } from './draft-ids.js';
 export const openingBillsKind = defineChangeKind({
   kind: 'declareOpenItemCarryIn',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_OPEN_BILLS_INVALID',
     repairable: false,

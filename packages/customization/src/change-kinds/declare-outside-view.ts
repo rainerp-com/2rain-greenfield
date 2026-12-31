@@ -247,6 +247,7 @@ const offerNote = (offer: unknown): string => {
 export const outsideViewKind = defineChangeKind({
   kind: 'declareOutsideView',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   replayEntity: (patch) => patch.entity,
   refusal: {
     code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID',

@@ -1,0 +1,195 @@
+/**
+ * UPGRADE-REPAIR-1: what holds saved values is never dropped with a change that
+ * a company leaves out of a newer version of ours. It is PUT AWAY: it stays in
+ * the design as retired, asks nothing of a new record and stands on no page. So
+ * its column stays with every value, and the version before shows them again.
+ *
+ * No list of kinds: the design that is live and the new one are compared. Only
+ * what a company made is put away. That ours loses nothing is ours to see to,
+ * and the compiler refuses it as before.
+ */
+import { isTenantId, type Json } from './apply/shared.js';
+
+const rows = (design: Json, table: string): Json[] =>
+  (design[table] ?? []) as Json[];
+const target = (reference: unknown): string =>
+  String((reference as Json | undefined)?.targetId);
+
+/** What is stored, with its ID and what it cannot be read without. */
+const STORED = [
+  ['modules', 'moduleId'],
+  ['storageMappings', 'storageMappingId'],
+  ['entities', 'entityId'],
+  ['relations', 'relationId'],
+  ['fields', 'fieldId'],
+] as const;
+/** The tables that say how a field is stored. */
+const HOW_STORED = ['logicalFields', 'dateTimeFields', 'connectorBindings'];
+
+/** What was put away, by the IDs of its record types, links, fields, choices. */
+export interface PutAway {
+  readonly ids: readonly string[];
+}
+
+export function putAway(
+  design: Json,
+  live: Json,
+  /** The stored form of the live design: only there stands the column a
+   * record type keeps its stage in. */
+  stored: Json,
+): PutAway {
+  const ids: string[] = [];
+  const machines = new Set(
+    rows(design, 'stateMachines').map(({ machineId }) => stageField(machineId)),
+  );
+  const stages = rows(stored, 'fields').filter(
+    ({ fieldId }) =>
+      String(fieldId).includes(STAGE) && !machines.has(String(fieldId)),
+  );
+  live = { ...live, fields: [...rows(live, 'fields'), ...stages] };
+  const has = new Map<string, Set<string>>(
+    STORED.map(([table, key]) => [
+      table,
+      new Set(rows(design, table).map((row) => String(row[key]))),
+    ]),
+  );
+  const standing = new Set(has.get('entities'));
+  for (const [table, key] of STORED)
+    for (const row of rows(live, table)) {
+      const id = String(row[key]);
+      if (has.get(table)!.has(id) || !isTenantId(id.replace(STAGE, ':')))
+        continue;
+      has.get(table)!.add(id);
+      const kept = retired(table, row, standing);
+      const siblings = rows(design, table).filter(
+        (one) => ownerOf(table, one) === ownerOf(table, row),
+      );
+      // The order says nothing of what nobody sees; it only must be its own.
+      if (
+        row.orderKey !== undefined &&
+        siblings.some((one) => one.orderKey === row.orderKey)
+      )
+        kept.orderKey =
+          Math.max(...siblings.map((one) => Number(one.orderKey) || 0)) + 10;
+      design[table] = [...rows(design, table), kept];
+      if (table !== 'modules' && table !== 'storageMappings') ids.push(id);
+      if (table === 'fields')
+        for (const how of HOW_STORED)
+          for (const says of rows(live, how))
+            if (
+              says.fieldId === id &&
+              !rows(design, how).some((one) => one.fieldId === id)
+            )
+              design[how] = [...rows(design, how), structuredClone(says)];
+    }
+  // What may be empty in the live design may be empty in the records: it does
+  // not become a must again because the change that let it be empty goes.
+  for (const field of rows(design, 'fields')) {
+    const now = rows(live, 'fields').find(
+      ({ fieldId }) => fieldId === field.fieldId,
+    );
+    if (
+      now &&
+      isTenantId(String(field.fieldId)) &&
+      field.presence === 'required' &&
+      (now.presence ?? 'optional') !== 'required'
+    )
+      Object.assign(field, {
+        presence: 'optional',
+        defaultSemantics: now.defaultSemantics ?? 'nullable',
+      });
+  }
+  ids.push(...keepChoices(design, live));
+  return { ids };
+}
+
+/** The column a record type keeps its stage in is named after its machine. */
+const STAGE = ':derived_state_field.';
+const stageField = (machineId: unknown) =>
+  String(machineId).replace(':', STAGE);
+
+/**
+ * A choice, or a stage, that records can hold: its column goes on knowing it.
+ * It stays with its name, so that whatever names it finds it, and people can
+ * still pick it. Gives the IDs of those that were put back.
+ */
+export function keepChoices(design: Json, live: Json): string[] {
+  const kept: string[] = [];
+  const keep = (now: unknown, then: unknown, list: string, key: string) => {
+    const here = now as Json | undefined;
+    if (!here || !Array.isArray(here[list])) return;
+    const has = new Set(rows(here, list).map((one) => one[key]));
+    for (const one of rows(then as Json, list)) {
+      if (has.has(one[key]) || !isTenantId(String(one[key]))) continue;
+      const there = rows(here, list);
+      const named = String(one.label).toLowerCase();
+      here[list] = [
+        ...there,
+        {
+          ...structuredClone(one),
+          // Ours can bring one of the same name: two cannot be told apart.
+          ...(there.some(
+            ({ label }) => String(label).toLowerCase() === named,
+          ) && {
+            label: String(one.label).slice(0, 100) + BEFORE,
+          }),
+          ...(there.some(({ orderKey }) => orderKey === one.orderKey) && {
+            orderKey:
+              Math.max(...there.map((row) => Number(row.orderKey) || 0)) + 10,
+          }),
+        },
+      ];
+      kept.push(String(one[key]));
+    }
+  };
+  for (const field of rows(live, 'fields'))
+    keep(
+      rows(design, 'fields').find(({ fieldId }) => fieldId === field.fieldId)
+        ?.fieldType,
+      field.fieldType,
+      'options',
+      'optionId',
+    );
+  for (const machine of rows(live, 'stateMachines'))
+    keep(
+      rows(design, 'stateMachines').find(
+        ({ machineId }) => machineId === machine.machineId,
+      ),
+      machine,
+      'states',
+      'stateId',
+    );
+  return kept;
+}
+const BEFORE = ' (before)';
+
+const ownerOf = (table: string, row: Json): string =>
+  table === 'fields'
+    ? target(row.entity)
+    : table === 'relations'
+      ? target(row.sourceEntity)
+      : table === 'entities'
+        ? target(row.module)
+        : '';
+
+function retired(
+  table: string,
+  row: Json,
+  standing: ReadonlySet<string>,
+): Json {
+  const kept = structuredClone(row);
+  if (table === 'storageMappings') return kept;
+  kept.lifecycle = 'retired';
+  // Nobody can fill it in any more, so no new record waits for it. Of a record
+  // type that goes as a whole there is no new record.
+  if (!standing.has(ownerOf(table, row))) return kept;
+  // One that the database fills in by itself stops no new record either.
+  if (
+    table === 'fields' &&
+    row.presence === 'required' &&
+    row.defaultValue === undefined
+  )
+    Object.assign(kept, { presence: 'optional', defaultSemantics: 'nullable' });
+  if (table === 'relations' && row.required === true) kept.required = false;
+  return kept;
+}
