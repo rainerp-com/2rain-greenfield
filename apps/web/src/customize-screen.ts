@@ -885,7 +885,7 @@ import type { LogicBlockDefinition } from '../../../packages/canonical-model/src
 import type {
   DraftedRules,
   RuleTried,
-} from '../../../packages/postgres-provider/src/row-rule-trial.js';
+} from '../../../packages/runtime/src/row-rule-trial.js';
 import {
   logicBlockForm,
   logicBlockFromForm,
