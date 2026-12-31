@@ -173,6 +173,14 @@ test(
             [SAYS.unsure],
           );
         });
+        await t.test('a day of 23 hours is one day', async () => {
+          // Two days and an hour by the wall, over the start of summer time: a
+          // third day has begun, though only 48 hours went by.
+          assert.deepEqual(
+            linesOf(await ask(OUT, [['2026-03-07T09:00', '2026-03-09T10:00']])),
+            [cad('300.00')],
+          );
+        });
         await t.test(
           'priced by what is taken: the reason, no figure',
           async () => {
