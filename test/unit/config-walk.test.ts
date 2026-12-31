@@ -499,3 +499,37 @@ test('a button copies what the new record has to have: its checks are asked with
   );
   assert.notEqual(report.types.get(entity('bolt')), 'holds');
 });
+
+test('a record is told stuck where it stops, and not at a stage before that', () => {
+  const report = checkConfig(
+    designOf([
+      type('Oven'),
+      stages('oven', ['Cold', 'Hot', 'Heat']),
+      type('Shelf'),
+      stages('shelf', ['Free', 'Gone', 'Take down']),
+      type('Loaf'),
+      link('loaf', 'Oven', 'oven', true),
+      link('loaf', 'Shelf', 'shelf', true),
+      stages('loaf', ['Shaped', 'Baked', 'Bake'], ['Baked', 'Sold', 'Sell']),
+      waits('loaf', 'Bake', {
+        kind: 'linkedIn',
+        link: relation('loaf_oven'),
+        states: ['Hot'],
+      }),
+      waits('loaf', 'Sell', {
+        kind: 'linkedIn',
+        link: relation('loaf_shelf'),
+        states: ['Free'],
+      }),
+    ]),
+  );
+  const stuck = (act: string) =>
+    [...report.hints, ...report.findings].some(
+      ({ subject, story }) =>
+        subject === operation(`loaf_action_${act}`) &&
+        /never comes any more/u.test(story),
+    );
+  assert.ok(stuck('sell'));
+  // The oven can still be heated: it is not there that the loaf stops.
+  assert.ok(!stuck('bake'));
+});

@@ -1470,6 +1470,20 @@ export class World {
       ),
     };
   }
+  /** Of states with no way on those that can come to no other stage any more:
+   * there it stops, and not before. All, where it goes round among them. */
+  lastOf(some: readonly number[]): readonly number[] {
+    const on = new Set<number>();
+    for (const to of some)
+      for (const { from } of this.#back[to]!)
+        if (some.includes(from) && this.stageAt(from) !== this.stageAt(to))
+          on.add(from);
+    for (const to of on)
+      for (const { from } of this.#back[to]!)
+        if (some.includes(from)) on.add(from);
+    const last = some.filter((at) => !on.has(at));
+    return last.length ? last : some;
+  }
   /** Every act was done for sure or never at all, and so with every way on. */
   settled(): boolean {
     return (

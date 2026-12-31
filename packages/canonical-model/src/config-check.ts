@@ -1870,9 +1870,30 @@ export class Walk {
     need: Rule,
   ): ReturnType<Walk['impliedMusts']> {
     this.spend(20);
+    const saved = act.to === undefined ? [] : this.saved(act.entityId);
     const found = neededValues(
       need.want,
-      (operand) => this.domain(act, stage, operand),
+      (operand) => {
+        const domain = this.domain(act, stage, operand);
+        if (operand.kind === 'path' || !domain.answers || !saved.length)
+          return domain;
+        // An answer that no save lets in is no case of it.
+        const answers = domain.answers.filter(
+          (value) =>
+            this.ask(
+              act,
+              stage,
+              saved,
+              new Map([
+                [
+                  operandKeyOf(operand),
+                  { status: 'present', scalar: { kind: 'text', value } },
+                ],
+              ]),
+            ).can !== 'never',
+        );
+        return answers.length ? { ...domain, answers } : domain;
+      },
       MAX_MUST_CASES,
     );
     if (!found)
@@ -3517,7 +3538,7 @@ function inTime({
     );
     const freed = own.archived(stuck.never, archive);
     const stages = new Map<string, { at: number; hard: boolean }>();
-    for (const at of [...stuck.never, ...stuck.put]) {
+    for (const at of own.lastOf([...stuck.never, ...stuck.put])) {
       const stage = own.stageAt(at)!;
       const hard = !freed.has(at) && !stuck.put.includes(at);
       const known = stages.get(stage);
