@@ -142,6 +142,12 @@ test(
               [await terms(feed, second), await terms(box, second)],
               [null, null],
             );
+          },
+        );
+
+        await t.test(
+          'whoever filled them in signs both, and both stand',
+          async () => {
             await w.signer.sign(company, feed);
             await w.signer.sign(company, box);
             const { rows: stands } = await w.pool.query<{ status: string }>(
