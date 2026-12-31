@@ -230,7 +230,11 @@ export function recordTreeLevels(options: {
         pool,
         trustedContextForRequestRuntimeView(view),
         (client, snapshot) => {
-          const read = () => stepBelow(client, types, level, atMost, open);
+          const read = () =>
+            stepBelow(client, types, level, atMost, {
+              companies: ask.companies,
+              by: open,
+            });
           return snapshot ? read() : withModuleRuntimeRole(client, read);
         },
         MODULE_RUNTIME_READ_ROLE,
@@ -432,23 +436,36 @@ export function recordTreeLevels(options: {
           by: relationId,
         })),
     ];
+    // A list by a link tells where the linked record stands, and any of them
+    // where the one at the top does: each takes the right to those lists too.
+    const linkedType = new Map(
+      naming.map((one) => [one.relationId, one.targetEntityId]),
+    );
     const may = new Map<string, boolean>();
-    for (const { entityId: type } of asked)
-      if (!may.has(type)) {
-        const query = listOfType(view, type);
-        const company = query?.legalEntityScope ? (companies[0] ?? null) : null;
-        may.set(
-          type,
-          query !== undefined &&
-            !(query.legalEntityScope && company === null) &&
-            (await queryGateway.previewEligibility(
-              view as never,
-              query.queryId,
-              company,
-            )) === 'eligible',
-        );
-      }
-    return asked.filter(({ entityId: type }) => may.get(type));
+    for (const type of new Set([
+      entityId,
+      ...asked.map((one) => one.entityId),
+      ...linkedType.values(),
+    ])) {
+      const query = listOfType(view, type);
+      const company = query?.legalEntityScope ? (companies[0] ?? null) : null;
+      may.set(
+        type,
+        query !== undefined &&
+          !(query.legalEntityScope && company === null) &&
+          (await queryGateway.previewEligibility(
+            view as never,
+            query.queryId,
+            company,
+          )) === 'eligible',
+      );
+    }
+    return may.get(entityId)
+      ? asked.filter(
+          ({ entityId: type, by }) =>
+            may.get(type) && (by === undefined || may.get(linkedType.get(by)!)),
+        )
+      : [];
   };
   return { level, listsUnder };
 }

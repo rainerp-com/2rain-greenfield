@@ -148,11 +148,6 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'operations[].booking.asks.record.ownerRelationId': NEVER_OF_EXCHANGE,
   'operations[].booking.asks.record.backRelationId': NEVER_OF_EXCHANGE,
   'operations[].booking.asks.record.outRelationId': NEVER_OF_EXCHANGE,
-  // RECORD-TREE-3: a page its company arranged says where the link stands. What
-  // shows by its value (`showWhen`) is another path, and stays closed.
-  'surfaces[].layouts[].body.sections[].fields[].id': emit(
-    'where it stands on a page or a form; read live',
-  ),
   'surfaces[].list.madePlan.makes': emit('worked out at each read'),
   'surfaces[].list.madePlan.place': emit('worked out at each read'),
   'surfaces[].list.expected.thing': emit('worked out at each read'),

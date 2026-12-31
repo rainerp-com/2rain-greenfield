@@ -1804,6 +1804,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This code is in use at this partner already, for something else. Use another code, or change the one that is there.',
   MODULE_RECORD_TREE_TOO_LARGE:
     'Too many records stand under this one to go through at once. Open one further down.',
+  MODULE_RECORD_TREE_TOO_DEEP:
+    'More levels stand under this one than a tree may have, so it cannot be shown whole. Move the lowest records further up.',
   MODULE_RECORD_TREE_REFUSED:
     'A record cannot stand inside itself, in two places of one tree, or too deep in it. Choose another place.',
   MODULE_PIECE_STAYS:

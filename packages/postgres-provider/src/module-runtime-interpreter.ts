@@ -242,6 +242,7 @@ import {
   recordTreeRefused,
 } from './record-tree-guard.js';
 import {
+  RECORD_TREE_TOO_DEEP,
   RECORD_TREE_TOO_LARGE,
   recordsUnder,
   treeTypes,
@@ -27455,11 +27456,16 @@ async function treeScopePlan(
         legalEntityReadScopeJoinConjunction(top, readScope, values, 'c'),
       values,
     },
+    readScope?.legalEntityIds ?? [],
   );
-  if (under === 'tooMany')
+  if (under === 'tooMany' || under === 'tooDeep')
     throw failure(
-      'MODULE_RECORD_TREE_TOO_LARGE',
-      RECORD_TREE_TOO_LARGE(tree.label),
+      under === 'tooMany'
+        ? 'MODULE_RECORD_TREE_TOO_LARGE'
+        : 'MODULE_RECORD_TREE_TOO_DEEP',
+      (under === 'tooMany' ? RECORD_TREE_TOO_LARGE : RECORD_TREE_TOO_DEEP)(
+        tree.label,
+      ),
       asked.treeId,
     );
   const target = link ? requiredEntity(storage, link.targetEntityId) : entity;
@@ -27476,16 +27482,21 @@ async function treeScopePlan(
       ownRecordsPredicate(target, resolveOwnRecords(storage, plan), read, 'c'),
     );
     const id = `c.${quoted(target.recordIdentity.column)}`;
-    const { rows } = await client.query<{ id: string }>(
-      `SELECT ${id}::text AS id FROM north_star_module.${quoted(target.physicalTableName)} c
+    const company = target.legalEntity
+      ? `c.${quoted(target.legalEntity.column)}::text`
+      : 'NULL::text';
+    const { rows } = await client.query<{ id: string; company: string | null }>(
+      `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
         WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
           AND c.environment_id = north_star_internal.trusted_environment_id()
           AND ${id} = ANY($1::uuid[])
           AND ${own.join(' AND ')}${legalEntityReadScopeJoinConjunction(target, readScope, read, 'c')}`,
       read,
     );
-    const theirs = new Set(rows.map((one) => one.id));
-    met = met.filter((one) => theirs.has(one.id));
+    const known = (one: { id: string; company: string | null }) =>
+      `${one.id} ${one.company ?? ''}`;
+    const theirs = new Set(rows.map(known));
+    met = met.filter((one) => theirs.has(known(one)));
   }
   return {
     predicate: (alias, operands) => {
