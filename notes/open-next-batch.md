@@ -1,4 +1,4 @@
-by BATCH-305, 2026-12-31T18:16Z
+by OPEN-FOUR-1, 2026-12-31T18:20Z
 
 What is accepted and in no batch, for whoever opens the next one. (What stood here before is in BATCH-303 (on main), in BATCH-304, or in BATCH-305; see their claims.)
 Post `finding read-<work>` with the accepted commit and add one line here: the commit to take, its migration, and what it must go after.
