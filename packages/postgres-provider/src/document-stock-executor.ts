@@ -1,3 +1,4 @@
+import { askAhead } from './ready-before.js';
 import { goodsMarkColumns } from './result-marks.js';
 import { deadlockRetryNotice, withManyReads } from './request-context.js';
 import {
@@ -1110,6 +1111,14 @@ export class DocumentStockExecutor {
     if (!this.service.approvalPool || !grantId || !human)
       return approvalRequired();
     const { context, view, definition, channel, idempotencyKey } = request;
+    await askAhead(
+      this.service.pool,
+      context,
+      view,
+      definition.operationId,
+      p.record,
+      idempotencyKey,
+    );
     await this.service.approvalPool.query(
       'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)',
       [

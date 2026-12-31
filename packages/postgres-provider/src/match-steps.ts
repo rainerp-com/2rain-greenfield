@@ -5,6 +5,7 @@
  * open, adds up what was ticked, says what becomes of the rest, and gives the ledger the
  * person's yes. It knows no bank, no card and no page.
  */
+import { tickedIn } from '../../canonical-model/src/ask-list.js';
 import type { Pool, PoolClient } from 'pg';
 
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
@@ -1164,7 +1165,7 @@ export function bankMatching(options: {
       problem: null,
     };
     if (!filled) return asking;
-    const ticked = (answers.entries ?? '').split(',').filter(Boolean);
+    const ticked = tickedIn(answers.entries ?? '');
     if (ticked.length === 0)
       return { ...asking, problem: 'Tick what this line stands for.' };
     const side = read.mirrors.find((one) => ticked.includes(mirrorKey(one)));

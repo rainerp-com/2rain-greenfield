@@ -1,3 +1,7 @@
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -1158,7 +1162,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       // again), and so is the rest of a bill whose earlier month is not booked.
       if (review.closedThrough !== null && review.date <= review.closedThrough)
         return refused(
-          `The books are closed through ${review.closedThrough}, so nothing can be booked on ${review.date}. Reopen that month on the company page first. Nothing was changed.`,
+          `The books are closed through ${review.closedThrough}, so nothing can be booked on ${review.date}. Reopen that month with ${buttonNamed('reopenBooks')} first. Nothing was changed. ${whereButton('reopenBooks')}`,
         );
       if (review.ends !== undefined && review.earlierOpen !== null)
         return refused(

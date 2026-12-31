@@ -150,12 +150,12 @@ test(
           const open = await http(actor).open(at[LINES]!, tie.actionId, line);
           const boxes = [
             ...open.html.matchAll(
-              /<label><input type="checkbox" name="(tick:entries:[^"]+)"[^>]*>[^<]*<\/label>/gu,
+              /<input type="checkbox" name="(ask:entries@[^"]+)"[^>]* aria-label="([^"]*)"/gu,
             ),
           ];
           const ticks = amounts.map((amount) => {
-            const box = boxes.find(([label]) =>
-              text(label).trim().endsWith(` ${amount}`),
+            const box = boxes.find(([, , label]) =>
+              text(label!).trim().endsWith(` ${amount}`),
             );
             assert.ok(
               box,
@@ -167,7 +167,7 @@ test(
             stepButton: tie.actionId,
             stepRow: line,
             stepStage: 'review',
-            stepSeveral: 'entries',
+            'ask:entries': '',
             ...Object.fromEntries(ticks.map((name) => [name, '1'])),
             ...more,
           });
@@ -344,7 +344,7 @@ test(
               tie.actionId,
               line,
             );
-            assert.doesNotMatch(open.html, /tick:entries/u);
+            assert.doesNotMatch(open.html, /ask:entries@/u);
           },
         );
 

@@ -1,3 +1,8 @@
+import { askedOperations } from '../../canonical-model/src/books-acts.js';
+import {
+  PLACED_THINGS_AGENT_READER,
+  placedThingsOf,
+} from '../../canonical-model/src/placed-things.js';
 import {
   BESIDE_SURFACE_READER,
   usesTwoSides,
@@ -49,6 +54,10 @@ import {
   bindRecordCopies,
   declaresRecordCopy,
 } from '../../canonical-model/src/record-copy.js';
+import {
+  bindReadyBefore,
+  declaresReadyBefore,
+} from '../../canonical-model/src/ready-before.js';
 import {
   pricedValues,
   startingEvidence,
@@ -824,6 +833,9 @@ export function lowerBaseProjectionPayloads(
     agentCapability.minimumVersion,
     confirmationRequiredFor.length > 0 ? 2 : 1,
     reversibility ? REVERSIBILITY_AGENT_READER : 1,
+    placedThingsOf(verificationPackageRevision)
+      ? PLACED_THINGS_AGENT_READER
+      : 1,
     hasSavedListLayouts(verificationPackageRevision) ? 3 : 1,
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
@@ -1678,6 +1690,16 @@ export function lowerBaseProjectionPayloads(
       partnerCodes: bindPartnerCodes(verificationPackageRevision),
     };
   }
+  // CLOSE-LIST-1: the presses that wait until lists are empty.
+  if (declaresReadyBefore(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      readyBefore: bindReadyBefore(verificationPackageRevision),
+    };
+  }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
   // asks for a runtime that has their pages.
   if (declaresMonthlyBooks(verificationPackageRevision)) {
@@ -2361,8 +2383,11 @@ function operationCatalogPayload(
         : [],
     ),
   );
-  const argumentOperations = new Set(
-    original.surfaces
+  const argumentOperations = new Set([
+    // BOOKS-PARTS-1: an act of the catalogue asks for them itself; no Task of a
+    // page says so in a design that places its acts.
+    ...(placedThingsOf(original) ? askedOperations(original) : []),
+    ...original.surfaces
       .filter((surface) => surface.lifecycle === 'active')
       .flatMap((surface) => {
         const composition = (
@@ -2380,7 +2405,7 @@ function operationCatalogPayload(
             )
           : [];
       }),
-  );
+  ]);
   const fieldsByEntity = groupBy(
     packageRevision.fields.filter((field) => field.lifecycle === 'active'),
     (field) => field.entity.targetId,

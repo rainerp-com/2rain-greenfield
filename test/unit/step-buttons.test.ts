@@ -34,6 +34,8 @@ import {
   compiledPopups,
   ENGINE_ACTION_SURFACE_READER,
   engineButtonReader,
+  FULL_PAGE_SURFACE_READER,
+  PICKED_ASK_SURFACE_READER,
   engineButtonsReader,
   OWN_RIGHT_ACTION_SURFACE_READER,
   everyPageButtons,
@@ -57,6 +59,7 @@ import {
 } from '../../packages/canonical-model/src/step-catalog.js';
 import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
 import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
+import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
@@ -659,10 +662,10 @@ const GOOD: Readonly<Record<string, string>> = {
   minute: '2026-05-04T08:00',
   yesNo: 'yes',
   choice: 'gate',
+  several: 'gate',
   record: RECORD,
   company: COMPANY,
   file: `${randomUUID()} may.csv`,
-  several: 'one,two',
   secret: 'sealed.made-up',
 };
 const goodAnswers = ({ button }: StepButtonEntry) => {
@@ -1698,6 +1701,71 @@ test('a fault while asking whether it was done is never a “no”', async () =>
   }
 });
 
+test('a list that is open stands on the form of a button, with no yes beside it', () => {
+  // BATCH-295: CLOSE-LIST-1 on a button of BOOKS-PARTS-1.
+  const button = {
+    actionId: 'a',
+    label: 'x',
+    title: 'x',
+    yes: 'x',
+    place: 'record',
+  };
+  const seen = 'a'.repeat(64);
+  const drawn = (mayGoOn: boolean, asked = false) =>
+    stepPage(
+      {
+        kind: 'waits',
+        button,
+        operationId: 'made.up:operation.shut',
+        company: randomUUID(),
+        ready: {
+          label: 'Shut the kiln',
+          day: '2031-05-01',
+          checks: [
+            {
+              key: 'pots',
+              label: 'Pots',
+              surfaceId: 'made.up:surface.pots',
+              standing: {
+                state: 'open',
+                count: 1,
+                rows: [{ name: 'Blue <bowl>', who: null, due: null }],
+                seen,
+              },
+              mayPass: mayGoOn,
+            },
+          ],
+        },
+        answers: { day: '2031-05-01' },
+        past: [],
+        mayGoOn,
+      },
+      { rowId: null, answers: {}, search: {}, asked },
+      {
+        url: '/',
+        link: () => null,
+        changes: () => [],
+        requestKey: randomUUID(),
+        readyList: () => (surfaceId) => `/?surface=${surfaceId}`,
+      },
+    ).html;
+  const never = drawn(false);
+  assert.match(never, /Pots: 1 open \(Blue &lt;bowl&gt;\)/u);
+  assert.match(never, /This has to be empty first/u);
+  assert.match(never, /href="\/\?surface=made\.up:surface\.pots"/u);
+  assert.doesNotMatch(never, /readyReason|value="confirm"|Go on with/u);
+  // What was filled in goes along, whatever is still open.
+  assert.match(never, /name="ask:day" value="2031-05-01"/u);
+  const passes = drawn(true, true);
+  assert.match(passes, /name="readyReason:pots"/u);
+  assert.match(
+    passes,
+    new RegExp(`name="readySeen:pots" value="${seen}"`, 'u'),
+  );
+  assert.match(passes, /Say why you go past it/u);
+  assert.doesNotMatch(passes, /value="confirm"/u);
+});
+
 test('a form keeps its key until it has done its work', () => {
   const requestKey = randomUUID();
   const button = {
@@ -1726,6 +1794,7 @@ test('a form keeps its key until it has done its work', () => {
         button,
         act: { label: 'x', does: 'x', effects: [], fixed: [] },
         parts: [],
+        answers: { a: 'b' },
         digest: 'd',
         proof: null,
       }),
@@ -2532,6 +2601,24 @@ test('an act whose engine asks the whole right, and a fourth button in a place, 
     [many(0), many(3), many(4)],
     [0, ENGINE_ACTION_SURFACE_READER, OWN_RIGHT_ACTION_SURFACE_READER],
   );
+  // BATCH-295: a question picked from a list needs the newer reader, also on a
+  // page that is as full as only the reader before it takes.
+  const picked = {
+    ...one!,
+    inputs: [
+      { ...one!.inputs[0], from: { source: 'x:source.a', value: 'x:b' } },
+    ],
+  } as unknown as PopupRevision;
+  const full = Array.from({ length: 17 }, () => one!);
+  assert.deepEqual(
+    [full, [...full, picked], [picked]].map(engineButtonReader),
+    [
+      FULL_PAGE_SURFACE_READER,
+      PICKED_ASK_SURFACE_READER,
+      PICKED_ASK_SURFACE_READER,
+    ],
+  );
+  assert.ok(PICKED_ASK_SURFACE_READER > FULL_PAGE_SURFACE_READER);
 });
 
 /** An answer of type `record` is read for its shape only; that this person could
@@ -2589,7 +2676,13 @@ test('every entry says truly what it does, compared with what its operations and
     if (entry.family === 'booking') assert.ok(says('books'), entry.kind);
     const button = buttonEntry(entry.kind);
     if (!button) continue;
-    const engines = sources.filter((text) => text.includes(`'${entry.kind}'`));
+    // The acts on a company as a whole share one half, which names none.
+    const act = booksAct(entry.kind);
+    const engines = sources.filter((text) =>
+      act
+        ? text.includes('function companyActEngines')
+        : text.includes(`'${entry.kind}'`),
+    );
     assert.equal(engines.length, 1, `${entry.kind} has one engine file`);
     for (const [effect, reaches] of REACHES)
       if (reaches.test(engines[0]!))
@@ -2743,6 +2836,7 @@ test('a name a browser sent never comes back as part of the page', () => {
       button,
       act: { label: entry.button.label, does: 'x', effects: [], fixed: [] },
       parts: [],
+      answers: { '"><b id="own">': 'v' },
       digest: 'd',
       proof: null,
     },
@@ -2774,6 +2868,8 @@ test('a form is read by its own names, and nothing else is one', () => {
       answers: { 'lines.0.item': 'x' },
       search: { 'lines.0.item': 'bow' },
       linked: { 'lines.0.item': 'x' },
+      past: [],
+      asked: false,
       yes: { digest: '', proof: null, requestKey: '', carry: null },
     },
   );

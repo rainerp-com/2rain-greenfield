@@ -71,6 +71,10 @@ import {
   RECORD_COPY_OPERATION_READER,
 } from './record-copy.js';
 import {
+  READY_BEFORE_OPERATION_READER,
+  declaresReadyBefore,
+} from './ready-before.js';
+import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
 } from './company-budget.js';
@@ -274,7 +278,12 @@ import {
   hasClockStarts,
 } from './clock-starts.js';
 import { CLOCK_ASKS_OPERATION_READER, hasClockAsks } from './clock-asks.js';
-import { hasRateAsks, RATE_ASKS_OPERATION_READER } from './rate-asks.js';
+import {
+  hasRateAsks,
+  hasWideRateAsks,
+  RATE_ANY_FIELD_OPERATION_READER,
+  RATE_ASKS_OPERATION_READER,
+} from './rate-asks.js';
 import {
   GATHERED_COST_OPERATION_READER,
   hasGatheredCost,
@@ -656,6 +665,8 @@ export function postingOperationReaderFloors(
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // MADE-COST-1: an older runtime would drop what a rate is for.
   if (hasRateAsks(revision)) declared.push(RATE_ASKS_OPERATION_READER);
+  // COST-RATE-1: and refuse a field it does not know a rate can name.
+  if (hasWideRateAsks(revision)) declared.push(RATE_ANY_FIELD_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
@@ -909,6 +920,9 @@ export function postingOperationReaderFloors(
   // PARTNER-CODES-1: one below this would let a code stand for two records.
   if (declaresPartnerCodes(revision))
     declared.push(PARTNER_CODE_OPERATION_READER);
+  // CLOSE-LIST-1: a runtime below this rung would let the press through.
+  if (declaresReadyBefore(revision))
+    declared.push(READY_BEFORE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // EXCEL-IN-1: nor rows that are lines, or a name that becomes a record.

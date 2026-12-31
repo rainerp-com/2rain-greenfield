@@ -1,3 +1,4 @@
+import { askAhead, settlePress } from './ready-before.js';
 /**
  * WORK-LOG slice 1: the provider half of `worklog.entry/v1`.
  *
@@ -194,29 +195,44 @@ class WorkLogCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       prepared.readBackDefinition !== request.readBackDefinition
     )
       return refused();
+    await askAhead(
+      this.service.pool,
+      request.context,
+      request.view,
+      request.definition.operationId,
+      command.recordId,
+      request.idempotencyKey,
+    );
     const actor = await this.service.actorIssuer.issue(request.context);
     const result = await withIdempotentTransaction(
       this.service.pool,
       request.context,
-      async (client) =>
-        (
-          await client.query<{ result: WriterResult }>(
-            'SELECT platform.worklog_apply($1,$2,$3,$4,$5,$6) AS result',
-            [
-              request.view.release.releaseId,
-              request.view.pointer.fence,
-              request.definition.operationId,
-              request.idempotencyKey,
-              command,
-              {
-                ...actor.actor,
-                requestId: actor.requestId,
-                channel: request.channel,
-                policyVersion: request.policyVersion,
-              },
-            ],
-          )
-        ).rows[0]!.result,
+      async (client) => {
+        const { rows } = await client.query<{ result: WriterResult }>(
+          'SELECT platform.worklog_apply($1,$2,$3,$4,$5,$6) AS result',
+          [
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            request.idempotencyKey,
+            command,
+            {
+              ...actor.actor,
+              requestId: actor.requestId,
+              channel: request.channel,
+              policyVersion: request.policyVersion,
+            },
+          ],
+        );
+        const written = rows[0]!.result;
+        // CLOSE-LIST-1: the lists this press waits for, before it counts.
+        await settlePress(this.service.pool, request.context, client, {
+          operationId: request.definition.operationId,
+          recordId: String(command.recordId),
+          invocationId: written.refused ? undefined : written.invocationId,
+        });
+        return written;
+      },
     );
     if (result.refused) return refused(result.refused);
     let record: SemanticOperationResultEnvelope['readBack'] = null;

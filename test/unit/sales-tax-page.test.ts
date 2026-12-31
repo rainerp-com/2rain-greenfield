@@ -1,3 +1,4 @@
+import { taxSettingsBody } from '../../apps/web/src/component-registry.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -503,6 +504,39 @@ test('the yes for an account comes from a person', async () => {
   assert.deepEqual(asked, []);
   assert.equal((await page(true)).kind, 'go');
   assert.deepEqual(asked, ['person']);
+});
+
+test('without the button “Put account” the page stands, and says where the account is chosen', async () => {
+  const page = await taxSettingsPage(
+    { principalId: COMPANY } as never,
+    new URL(`http://page.local/?salesTax&form=account&tax=tax-a&use=paid`),
+    {
+      companies: [company],
+      today: () => Promise.resolve({ day: TODAY, own: true }),
+      customers: () => assert.fail('no customer is asked for'),
+      customerNames: () => Promise.resolve(new Map()),
+      accountReview: () => assert.fail('nothing is reviewed'),
+      accountConfirm: () => assert.fail('nothing is chosen'),
+      screens: {
+        standing: () =>
+          Promise.resolve({
+            allCompanies: true,
+            ready: [COMPANY],
+            waiting: [],
+          }),
+        readSettings: () => Promise.resolve(settings()),
+        readProofs: () =>
+          Promise.resolve({ customerTypes: [], count: 0, proofs: [] }),
+        putAccount: () => null,
+      } as never,
+    },
+    null,
+  );
+  assert.ok(page.kind === 'main');
+  const html = taxSettingsBody(page);
+  assert.match(html, /add it in Customize; it comes with “Books”/u);
+  assert.doesNotMatch(html, /Choose (?:the|another) account</u);
+  assert.match(html, /data-tax-rates/u);
 });
 
 test('the page is composed in the local demo and not in the real sign-in', () => {

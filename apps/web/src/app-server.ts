@@ -1,6 +1,6 @@
+import { heldByFormerCopy } from '../../../packages/runtime/src/agreed-prices.js';
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
-import { STEP_FILE_BYTES } from '../../../packages/postgres-provider/src/step-engines.js';
-import { STEP_FILE } from './step-button.js';
+import { STEP_FILE, STEP_FILE_BYTES } from './step-button.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_UNTOLD,
@@ -2282,6 +2282,10 @@ async function handleRequest(
                   trustedContextForRequestRuntimeView(view),
                   gateways?.companyQueries &&
                     queryTrial(view, gateways, gateways.companyQueries),
+                  heldByFormerCopy(view).map((one) => ({
+                    ...one,
+                    label: pageFieldLabels(view)(one.fieldId),
+                  })),
                 ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
@@ -3675,7 +3679,11 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany, typeOfPage } from './surface-runtime.js';
+import {
+  assistantCompany,
+  pageFieldLabels,
+  typeOfPage,
+} from './surface-runtime.js';
 export {
   assistantCompany,
   fileImportPages,

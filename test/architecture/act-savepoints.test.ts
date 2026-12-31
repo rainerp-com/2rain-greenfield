@@ -43,6 +43,9 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'move-approval-service.ts approval_step_decided': [1, APPROVALS],
   'move-approval-service.ts earlier_steps': [1, APPROVALS],
   'move-approval.ts approval_steps': [1, APPROVALS],
+  // Compared with, never sent: going back is let through when the time is up.
+  'ready-before.ts SAVEPOINT': [1, READS],
+  'ready-before.ts ready_list': [1, READS],
   'record-import-rehearsal.ts import_source_row': [1, OWN_ACTS],
   'record-merge-carry.ts stock_in_books': [1, READS],
   'record-merge.ts merge_guard': [1, READS],

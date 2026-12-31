@@ -55,6 +55,8 @@ import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
 import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
 import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
 import type { MenuCountOffer } from './change-kinds/declare-menu-count.js';
+import type { EnginePartOffer } from './change-kinds/declare-engine-part.js';
+import type { ReadyBeforeOffer } from './change-kinds/declare-ready-before.js';
 import type { MatchingOffer } from './change-kinds/declare-matching.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
@@ -443,7 +445,17 @@ export interface SavedViewTarget {
   };
 }
 
+/** COST-LATER-1: a field that keeps an amount back though nothing copies into
+ * it any more: what did, and until when. */
+export interface KeptBackField {
+  readonly entityId: string;
+  readonly label: string;
+  readonly by: string;
+  readonly until?: string;
+}
+
 export interface CustomizationTargets {
+  readonly keptBack?: readonly KeptBackField[];
   /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
   readonly linkedSteps?: readonly LinkedStepTarget[];
   /** LINKED-STEP-MOVE-2: the steps moves do today, each may be taken off. */
@@ -631,6 +643,8 @@ export interface CustomizationTargets {
   readonly takenLimitOffers?: readonly TakenLimitOffer[];
   readonly newBesideOffers?: readonly NewBesideOffer[];
   readonly menuCountOffers?: readonly MenuCountOffer[];
+  readonly enginePartOffers?: readonly EnginePartOffer[];
+  readonly readyBeforeOffers?: readonly ReadyBeforeOffer[];
   readonly matchingOffers?: readonly MatchingOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
@@ -2666,6 +2680,7 @@ export function customizationTargets(
       CHANGE_KINDS,
       definition as unknown as Readonly<Record<string, unknown>>,
       past,
+      catalogue,
     ),
     reports: reportTargets(definition),
     sourceReports: sourceReportTargets(definition),

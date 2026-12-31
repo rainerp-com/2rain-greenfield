@@ -1,8 +1,8 @@
 {
-  "shipped": "393a1fbad0f785ccc3cd550c0216ca6cd212cafe1805a9104b6e39b8fbab4aa8",
+  "shipped": "91670e7c6ad4f6a56f7c18a7488f35be10e02a6acbe37c2816b2df1f17132f8f",
   "designs": {
     "booked visit, a cost object": {
-      "releaseRoot": "4ed9f5588f9a6c14c36ac87dc18dfc4b75d711eaedcc6f35d45a9fe9a5dd952d",
+      "releaseRoot": "95f9da35417e9526e902b402ce496ac1f7f66fc4ca04168e1a2f66cee87ca0f7",
       "reads": {
         "ledgerCostObjects": {
           "sources": [
@@ -321,7 +321,7 @@
       }
     },
     "booked visit, a dimension": {
-      "releaseRoot": "e9998d8fae3f8dc42ac7124cdc3f93f9f78685fba706f024bf3e3f06ab06332f",
+      "releaseRoot": "43406c506ae0692b42a05eade01054d5e58fbeeef11071b197bde748abeb4409",
       "reads": {
         "ledgerCostObjects": {
           "sources": [],
@@ -678,7 +678,7 @@
       }
     },
     "three in one": {
-      "releaseRoot": "d1e9a46704ba02812d061bd89038c281802ac4feea0a326d78a329a909ee6af2",
+      "releaseRoot": "0450481bd921d825a994b60f1fd7a236e3130650982346f0b149bf2f7f0918ae",
       "reads": {
         "ledgerCostObjects": {
           "sources": [
@@ -3828,7 +3828,7 @@
       ]
     },
     "combined rental, repair and distribution": {
-      "releaseRoot": "901334b941efdb7bb885f45ad5af7a8e2243c21662a82e28cdea4b1189c9d124",
+      "releaseRoot": "02b978b078251715ce34cdc807da05e610ba675bb3bf431b2f9e78aec34ce902",
       "reads": {
         "ledgerCostObjects": null,
         "ledgerDimensions": null,

@@ -5,7 +5,7 @@ import test from 'node:test';
 import pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { bookkeepingFixedAssetActions } from '../../packages/domain/src/bookkeeping/fixed-assets.js';
+import { booksPage, reviewedAct } from '../helpers/books-act-press.js';
 import { worldOver } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -284,9 +284,6 @@ test(
            * the typed values by argument name: what it binds and shows, by
            * argument name, or its refusal.
            */
-          const actions = bookkeepingFixedAssetActions(
-            (kind, name) => `${NS}${kind}.${name}`,
-          );
           const pageReview = async (
             step: 'accounts' | 'register' | 'run' | 'dispose',
             company: string,
@@ -296,42 +293,21 @@ test(
             bound?: Record<string, string>;
             shown?: Record<string, string>;
           }> => {
-            const action = actions.find(
-              (x) =>
-                x.actionId === `${NS}action.bookkeeping_fixed_asset_${step}`,
-            )! as unknown as Parameters<
-              typeof app.runtime.taskInputReview.review
-            >[1];
-            const inputId = (argument: string) =>
-              `${NS}input.bookkeeping_fixed_asset_${step}_${argument.replace(/[A-Z]/gu, (c) => '_' + c.toLowerCase())}`;
+            const action = reviewedAct(`fixed_asset_${step}`);
             const result = await app.runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               (view) =>
                 app.runtime.taskInputReview.review(
                   view,
-                  action,
+                  action as never,
                   company,
-                  Object.fromEntries(
-                    Object.entries(typed).map(([k, v]) => [inputId(k), v]),
-                  ),
+                  typed,
                 ),
             );
             assert.ok(result, 'the page has no review for ' + step);
             if (result.kind !== 'reviewed')
               return { refused: String(result.message) };
-            const byArgument = (values: Readonly<Record<string, string>>) =>
-              Object.fromEntries(
-                Object.entries(values).map(([id, v]) => [
-                  id
-                    .slice(inputId('').length)
-                    .replace(/_([a-z])/gu, (_m, c: string) => c.toUpperCase()),
-                  v,
-                ]),
-              );
-            return {
-              bound: byArgument(result.inputs),
-              shown: byArgument(result.shown),
-            };
+            return { bound: result.inputs, shown: result.shown };
           };
 
           // Two companies the owner builds through the product.
@@ -707,75 +683,12 @@ test(
           await t.test(
             'the company page reviews every asset and amount before posting November',
             async () => {
-              const cookie = 'northstar-demo-actor=manager';
-              const page = `${app.baseUrl}/?${new URLSearchParams({
-                surface: NS + 'surface.legal_entity_detail',
-                record: a,
-              }).toString()}`;
-              const visit = async (form?: URLSearchParams) => {
-                const response = await fetch(page, {
-                  redirect: 'manual',
-                  headers: {
-                    cookie,
-                    ...(form && {
-                      'content-type': 'application/x-www-form-urlencoded',
-                    }),
-                  },
-                  ...(form && { method: 'POST', body: form.toString() }),
-                });
-                return { status: response.status, html: await response.text() };
-              };
-              const formWith = (html: string, marker: string) => {
-                const forms = [
-                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
-                ].filter((m) => m[0].includes(marker));
-                assert.equal(
-                  forms.length,
-                  1,
-                  'expected one form with ' + marker,
-                );
-                return forms[0]![0];
-              };
+              const page = booksPage(app.baseUrl, a);
               const decoded = (v: string) =>
-                v
-                  .replaceAll('&quot;', '"')
-                  .replaceAll('&#39;', "'")
-                  .replaceAll('&lt;', '<')
-                  .replaceAll('&gt;', '>')
-                  .replaceAll('&amp;', '&');
-              const fieldsOf = (form: string) => {
-                const fields = new URLSearchParams();
-                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
-                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
-                  if (name === undefined) continue;
-                  fields.set(
-                    decoded(name),
-                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
-                  );
-                }
-                return fields;
-              };
-              const opened = await visit();
-              assert.equal(opened.status, 200, 'the company page did not load');
-              const action = NS + 'action.bookkeeping_fixed_asset_run';
-              const taskPage = await visit(
-                fieldsOf(
-                  formWith(
-                    opened.html,
-                    `name="compositionAction" value="${action}"`,
-                  ),
-                ),
-              );
-              assert.equal(taskPage.status, 200, 'the run Task did not open');
-              const typed = fieldsOf(
-                formWith(taskPage.html, 'name="taskToken"'),
-              );
-              typed.set(
-                NS + 'input.bookkeeping_fixed_asset_run_month',
-                '2026-11',
-              );
-              typed.set('taskStage', 'prepare');
-              const reviewed = await visit(typed);
+                v.replaceAll('&#39;', "'").replaceAll('&amp;', '&');
+              const reviewed = await page.prepare('fixed_asset_run', {
+                month: '2026-11',
+              });
               assert.equal(reviewed.status, 200, reviewed.html.slice(0, 400));
               const text = decoded(reviewed.html);
               assert.ok(
@@ -786,11 +699,7 @@ test(
               );
               assert.ok(text.includes('Register: #1 Machine'));
               const before = await entries(a);
-              const fields = fieldsOf(
-                formWith(reviewed.html, 'name="preparedId"'),
-              );
-              fields.set('taskStage', 'confirm');
-              const confirmed = await visit(fields);
+              const confirmed = await page.confirm(reviewed);
               assert.equal(confirmed.status, 200, confirmed.html.slice(0, 400));
               assert.equal(
                 await entries(a),

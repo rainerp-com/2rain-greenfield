@@ -6,6 +6,8 @@ import {
   menuCountsOf,
   menuEntries,
 } from '../../../canonical-model/src/menu-count.js';
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
+import { unplacedThings } from '../../../canonical-model/src/placed-things.js';
 import { applyMenuCount } from '../apply/declare-menu-count.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
@@ -36,11 +38,14 @@ export const MenuCountPatch = z.strictObject({
 
 export function menuCountOffers(
   definition: Readonly<Record<string, unknown>>,
+  _past: unknown,
+  catalogue: Pick<EngineCatalogue, 'sources'>,
 ): MenuCountOffer[] {
-  const all = countChoices(definition);
+  const unplaced = unplacedThings(definition, catalogue);
+  const all = countChoices(definition, undefined, unplaced);
   if (all.length === 0) return [];
   const counts = menuCountsOf(definition);
-  return menuEntries(definition).map(({ entry, label }) => {
+  return menuEntries(definition, unplaced).map(({ entry, label }) => {
     const now = counts.find((one) => one.entry === entry);
     // What the entry itself leads to stands first.
     const own = all.filter((one) => one.surface === entry);

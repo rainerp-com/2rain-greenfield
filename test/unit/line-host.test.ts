@@ -22,6 +22,8 @@ import {
 } from '../../packages/canonical-model/src/source-list.js';
 import {
   ENGINE_ACTION_SURFACE_READER,
+  FULL_PAGE_SURFACE_READER,
+  PICKED_ASK_SURFACE_READER,
   OWN_RIGHT_ACTION_SURFACE_READER,
 } from '../../packages/canonical-model/src/popup-actions.js';
 import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
@@ -46,7 +48,10 @@ import {
 } from '../../packages/canonical-model/src/field-numbering.js';
 import { CLOCK_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/clock-asks.js';
 import { GATHERED_COST_OPERATION_READER } from '../../packages/canonical-model/src/gathered-cost.js';
-import { RATE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/rate-asks.js';
+import {
+  RATE_ANY_FIELD_OPERATION_READER,
+  RATE_ASKS_OPERATION_READER,
+} from '../../packages/canonical-model/src/rate-asks.js';
 import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
 import { CLOCK_BREAK_SURFACE_READER } from '../../packages/canonical-model/src/time-clock.js';
 import {
@@ -153,6 +158,7 @@ import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/do
 import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import { RECORD_COPY_OPERATION_READER } from '../../packages/canonical-model/src/record-copy.js';
+import { READY_BEFORE_OPERATION_READER } from '../../packages/canonical-model/src/ready-before.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
   REPORT_CHART_SURFACE_READER,
@@ -503,6 +509,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CUSTOMER_LINK_READ_SURFACE_READER,
     // LINK-SET-LATER S3, in the family of operations.
     LINK_LATER_OPERATION_READER,
+    // BOOKS-PARTS-1, in the family of pages.
+    FULL_PAGE_SURFACE_READER,
+    // BOOKS-EASE-1, in the family of pages.
+    PICKED_ASK_SURFACE_READER,
     // REPORT-OPENS-1, in the family of pages.
     REPORT_PAPERS_SURFACE_READER,
     BOOKING_MOMENTS_OPERATION_READER,
@@ -524,6 +534,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CLOCK_BREAK_SURFACE_READER,
     // MADE-COST-1, in the family of operations.
     RATE_ASKS_OPERATION_READER,
+    // COST-RATE-1, in the family of operations.
+    RATE_ANY_FIELD_OPERATION_READER,
     GATHERED_COST_OPERATION_READER,
     // RECORD-PARTS-1, in the family of pages.
     LAYOUT_PARTS_SURFACE_READER,
@@ -549,6 +561,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINE_STOCK_SETS_OPERATION_READER,
     // PARTNER-CODES-1.
     PARTNER_CODE_OPERATION_READER,
+    // CLOSE-LIST-1.
+    READY_BEFORE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
     PAPER_CODE_SURFACE_READER,
     // REPORT-TWO-1: a report with a second side.

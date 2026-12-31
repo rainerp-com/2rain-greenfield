@@ -5,7 +5,13 @@
  * nothing. So its page, the statements, the cash flow, the reconciliation of
  * each account and turning it back need to know nothing of it.
  */
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
 import type { Pool } from 'pg';
+
+import { STORED_CURRENCY_CODES } from '../../canonical-model/src/logical-field.js';
 
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
@@ -167,12 +173,17 @@ export function moneyMoveEngine(options: {
       const journal = await journalOf(view);
       if (!journal) return refused('unavailable');
       if (!filled) {
-        const companies = await own(view, thing.company ? [thing.company] : []);
+        // On the page of a company it is that company.
+        const here =
+          thing.entityId === ledgerOwnerType(view)
+            ? thing.recordId
+            : thing.company;
+        const companies = await own(view, here ? [here] : []);
         const company =
           answers.company ||
           (companies.length === 1
             ? companies[0]!.id
-            : companies.find(({ id }) => id === thing.company)?.id) ||
+            : companies.find(({ id }) => id === here)?.id) ||
           '';
         const money = companies.some(({ id }) => id === company)
           ? await moneyOf(view, journal, company, '')
@@ -190,11 +201,16 @@ export function moneyMoveEngine(options: {
             ...(money && { day: money.today }),
             ...(held.size === 1 && { currency: [...held][0]! }),
           },
-          choices: { company: companies, from: accounts, to: accounts },
+          choices: {
+            company: companies,
+            from: accounts,
+            to: accounts,
+            currency: STORED_CURRENCY_CODES.map((id) => ({ id, label: id })),
+          },
           hints:
             money && accounts.length < 2
               ? [
-                  'This company has fewer than two accounts with statements in use. Add one, or say of another that it has statements.',
+                  `This company has fewer than two accounts with statements in use. Add one with ${buttonNamed('putAccount')}, or say of another that it has statements. ${whereButton('putAccount')}`,
                 ]
               : [],
           problem: null,

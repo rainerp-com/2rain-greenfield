@@ -64,6 +64,12 @@ const STATEMENT = {
   person:
     'A person reads what a line of a statement is, and what it is tied to',
 };
+const SET_UP = {
+  person: 'A person sets up the books, and reads what cannot be changed later',
+};
+const CLOSE = {
+  person: 'A person reads what is still open before the books close or open',
+};
 const DOOR = { person: 'It lets rows from outside in, by a key they hold' };
 const THEIR_ANSWER = { person: 'It is the answer that a person is asked for' };
 
@@ -112,6 +118,22 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   startFromLines: STATEMENT,
   matchLine: STATEMENT,
   undoMatch: STATEMENT,
+  startReconciliation: STATEMENT,
+  matchBankLines: STATEMENT,
+  postBankLine: STATEMENT,
+  completeReconciliation: STATEMENT,
+  reopenReconciliation: STATEMENT,
+  discardReconciliation: STATEMENT,
+  setBooksStart: SET_UP,
+  putAccount: SET_UP,
+  setUpChart: SET_UP,
+  setUpStockBooks: SET_UP,
+  chooseAssetAccounts: SET_UP,
+  chooseBetweenAccounts: SET_UP,
+  chooseWear: SET_UP,
+  closeBooks: CLOSE,
+  closeYear: CLOSE,
+  reopenBooks: CLOSE,
   connectRows: DOOR,
   askRowsNow: DOOR,
   renewRowsKey: DOOR,
@@ -133,6 +155,8 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   ledgerFile: { cannot: 'BOOKS-ASK-1' },
   makeBillThere: { cannot: 'TOGETHER-1' },
   nameOwnCompany: { cannot: 'TOGETHER-1' },
+  postBetweenCompanies: { cannot: 'TOGETHER-1' },
+  reverseBetweenCompanies: { cannot: 'TOGETHER-1' },
   prepareDue: { cannot: 'BOOKS-RUN-1' },
   emailPaper: { cannot: 'AI-SEND-1' },
   sendReminder: { cannot: 'AI-SEND-1' },
@@ -182,4 +206,11 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   costsBack: { cannot: BUTTON },
   becomeEquipment: { cannot: BUTTON },
   backToStock: { cannot: BUTTON },
+  depositReceipts: { cannot: BUTTON },
+  voidDeposit: { cannot: BUTTON },
+  putAssetInService: { cannot: BUTTON },
+  depreciateAssets: { cannot: BUTTON },
+  disposeOfAsset: { cannot: BUTTON },
+  recognizeOverTime: { cannot: BUTTON },
+  reverseRecognized: { cannot: BUTTON },
 };

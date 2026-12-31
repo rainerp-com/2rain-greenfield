@@ -92,6 +92,7 @@ import { amountMatchingSchemas } from './amount-matching.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { partnerCodeSchemas } from './partner-codes.js';
+import { readyBeforeSchemas } from './ready-before.js';
 import { recordCodeSchemas } from './record-codes.js';
 import { recordCopySchemas } from './record-copy-schema.js';
 import { newBesideSchemas } from './new-beside.js';
@@ -102,6 +103,7 @@ import {
   SourceReportChoicesSchema,
 } from './source-report.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { placedThingSchemas } from './placed-things-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
@@ -4008,10 +4010,13 @@ const recordCopies = recordCopySchemas(CanonicalIdSchema);
 const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
 // NEW-BESIDE-1: the record types people may add from a form that links to them.
 const newBeside = newBesideSchemas(CanonicalIdSchema);
+const readyBefore = readyBeforeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
 const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+// BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
+const placedThings = placedThingSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
@@ -4619,8 +4624,10 @@ const v6NormalizedShape = {
   ...recordCopies,
   ...partnerCodes,
   ...newBeside,
+  ...readyBefore,
   ...companyBudget,
   ...monthlyBooks,
+  ...placedThings,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
@@ -4828,8 +4835,10 @@ const v6AuthoredShape = {
   ...recordCopies,
   ...partnerCodes,
   ...newBeside,
+  ...readyBefore,
   ...companyBudget,
   ...monthlyBooks,
+  ...placedThings,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,

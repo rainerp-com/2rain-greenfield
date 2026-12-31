@@ -85,12 +85,17 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
-  more: Pick<
+  {
+    authored = booksAuthored(chain),
+    ...more
+  }: Pick<
     ComposedApplicationServerOptions,
     'assistantModel' | 'assistantRunsAtOnce' | 'formFill'
-  > = {},
+  > & {
+    /** The same company on another base, as it is before its changes. */
+    authored?: ReturnType<typeof booksAuthored>;
+  } = {},
 ) {
-  const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
     authored as never,
     customPermissionBindings(authored),
@@ -111,6 +116,8 @@ export async function withMonthlyBooks(
           ...(await worldOf(app, pool, slug, databaseUrl)),
           compiledApplication,
           databaseUrl,
+          /** For a second start on the same database, with another design. */
+          connection: { databaseUrl, tenantSlug: slug },
         });
       } finally {
         await app.close();
@@ -255,9 +262,9 @@ async function worldOf(
   };
 
   return {
+    databaseUrl,
     app,
     pool,
-    databaseUrl,
     world,
     tenantId,
     environmentId,
@@ -478,4 +485,8 @@ export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
   /** What the application was started with, for a test that changes it. */
   readonly compiledApplication: ReturnType<typeof rentalApplication>;
   readonly databaseUrl: string;
+  readonly connection: {
+    readonly databaseUrl: string;
+    readonly tenantSlug: string;
+  };
 };

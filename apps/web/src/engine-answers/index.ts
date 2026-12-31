@@ -16,6 +16,7 @@ import './journals.js';
 import './papers.js';
 import './presses.js';
 import './price-of-time.js';
+import './readiness.js';
 import './stock.js';
 import './supply.js';
 import './time.js';

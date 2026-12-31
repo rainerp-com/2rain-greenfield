@@ -12,6 +12,7 @@ import { conditionWords } from './condition.js';
 import { withChargeAsFigure } from './charge-figure-source.js';
 import {
   engineCatalogue,
+  engineSourceIndex,
   type ProvidedFigure,
   type ProvidedSource,
 } from './engine-sources.js';
@@ -33,6 +34,7 @@ import {
   REMINDERS_SOURCE,
   type ReminderDueType,
 } from './reminder-source.js';
+import { askedSources, type PopupRevision } from './popup-actions.js';
 import { bindTickActions, type CompiledTickAction } from './tick-actions.js';
 
 export interface EnginesInUse {
@@ -58,6 +60,7 @@ interface Design {
     readonly lifecycle?: string;
     readonly dataSource?: { readonly targetId?: string };
     readonly list?: SurfaceList;
+    readonly popupActions?: readonly unknown[];
     readonly layouts?: readonly {
       readonly body: { readonly parts?: readonly RecordPart[] };
     }[];
@@ -77,6 +80,47 @@ interface Design {
   readonly workflows?: readonly {
     readonly grants?: { readonly reads?: readonly string[] };
   }[];
+}
+
+/** BOOKS-EASE-1: the lists of the company that a question is picked from, with
+ * the columns the questions name and those these need. */
+function pickedRecords(
+  definition: unknown,
+  surfaces: NonNullable<Design['surfaces']>,
+) {
+  const columns = new Map<string, Set<string>>();
+  for (const { lifecycle, popupActions = [] } of surfaces)
+    for (const { status, inputs } of popupActions as readonly PopupRevision[])
+      for (const { from } of lifecycle === 'retired' || status !== 'active'
+        ? []
+        : inputs) {
+        if (!from || recordSourceList(from.sourceId) === null) continue;
+        const named = columns.get(from.sourceId) ?? new Set<string>();
+        columns.set(from.sourceId, named.add(from.columnId));
+        if (from.beside) named.add(from.beside);
+      }
+  if (!columns.size) return [];
+  const index = engineSourceIndex(definition);
+  return [...columns].flatMap(([sourceId, named]) => {
+    const source = index.of(sourceId);
+    if (!source) return [];
+    for (const { columnId, value } of source.columns) {
+      const unit =
+        value.kind === 'money'
+          ? value.currency
+          : value.kind === 'quantity'
+            ? value.unit
+            : null;
+      if (named.has(columnId) && unit && typeof unit !== 'string')
+        named.add(unit.columnId);
+    }
+    return [
+      {
+        ...source,
+        columns: source.columns.filter(({ columnId }) => named.has(columnId)),
+      },
+    ];
+  });
 }
 
 /** Null for a release none of whose lists or reports uses an engine, a condition
@@ -133,11 +177,16 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       if (read !== undefined && recordSourceList(read) === null)
         sources.add(read);
   }
+  // BOOKS-EASE-1: a question of a button names the list it is picked from.
+  for (const sourceId of askedSources(surfaces, true)) sources.add(sourceId);
+  // BOOKS-EASE-1: a field of a record's form is picked from a source.
+  const catalogue = engineCatalogue(definition);
+  for (const { sourceId, fills } of catalogue.sources.values())
+    if (fills?.length) sources.add(sourceId);
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)
     return null;
-  const catalogue = engineCatalogue(definition);
   return Object.freeze({
     tickActions,
     openDocuments: sources.has(OPEN_DOCUMENTS_SOURCE)
@@ -146,11 +195,14 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     reminders: sources.has(REMINDERS_SOURCE)
       ? reminderDueTypes(definition)
       : [],
-    sources: [...catalogue.sources.values()].flatMap((one) => {
-      const { ready, ...source } = one;
-      void ready;
-      return sources.has(source.sourceId) ? [source] : [];
-    }),
+    sources: [
+      ...[...catalogue.sources.values()].flatMap((one) => {
+        const { ready, ...source } = one;
+        void ready;
+        return sources.has(source.sourceId) ? [source] : [];
+      }),
+      ...pickedRecords(definition, surfaces),
+    ],
     figures: [...catalogue.figures.values()].filter(({ figureId }) =>
       figures.has(figureId),
     ),

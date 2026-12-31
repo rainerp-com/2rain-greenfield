@@ -731,6 +731,11 @@ function normalizeParsed(
           ),
         ),
       }),
+    // BOOKS-PARTS-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.placedThings && {
+        placedThings: [...authored.placedThings].sort(compareCodeUnits),
+      }),
     // INTERCO-BILL-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.ownCompanyBills && {
@@ -886,6 +891,14 @@ function normalizeParsed(
           .sort((left, right) =>
             compareCodeUnits(left.entityId, right.entityId),
           ),
+      }),
+    // CLOSE-LIST-1: emitted only when declared; the lists of a press keep the
+    // order they were put in, which is the one a person reads them in.
+    ...(authored.languageVersion === 'v6' &&
+      authored.readyBefore && {
+        readyBefore: [...authored.readyBefore].sort((left, right) =>
+          compareCodeUnits(left.operationId, right.operationId),
+        ),
       }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&

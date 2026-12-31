@@ -249,7 +249,7 @@ test('what was written as it stands now: which box, and what belongs in it', () 
   );
   assert.match(
     priorSentence({ ...close, expectedPrior: '' })!,
-    /was left empty, and that is not what stands in the books\. Look at the company page/u,
+    /was left empty, and that is not what stands in the books\. Look at what stands there now/u,
     'a day was told that could not be read',
   );
   assert.match(

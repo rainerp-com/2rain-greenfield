@@ -1089,6 +1089,20 @@ test(
             assert.deepEqual(read.roots, [root]);
             const line = read.lines[0]!;
             assert.equal(line.label, 'Customer signature');
+            // COST-LATER-1: the bundle holds the paper, so it asks what the paper
+            // prints (`kept-cost-later` proves the question itself).
+            const gateway = documents as unknown as {
+              printsWithheld: () => Promise<boolean>;
+            };
+            const asked = t.mock.method(gateway, 'printsWithheld', () =>
+              Promise.resolve(true),
+            );
+            await assert.rejects(
+              officeBundle(a.record, line.outcomes[0]!.outcomeId),
+              /^Error: “[^”]+\.pdf” prints an amount you may not see, so it does not open for you\./u,
+            );
+            assert.equal((await office(a.record)).lines.length, 1);
+            asked.mock.restore();
             assert.equal(line.fieldId, slotField);
             const outcome = line.outcomes[0]!;
             assert.equal(outcome.outcomeId, signed!.outcome);

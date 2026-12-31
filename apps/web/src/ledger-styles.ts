@@ -482,6 +482,9 @@ body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 .form-field--wide{grid-column:1/-1}
 .form-fields input,.form-fields select,.list-controls input,.list-controls select,.list-page-jump input,.composition-inputs input,.composition-inputs select,.reference-search input{width:100%;min-height:var(--ctl-h);padding:0 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body)}
 .draft-header textarea,.editor-create__fields textarea,.composition-inputs textarea{width:100%;padding:8px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body);resize:vertical}
+form[data-step-ask]{display:grid;gap:12px;max-width:720px;margin-top:12px}
+form[data-step-ask]>.field{display:grid;gap:5px}
+form[data-step-ask]>button{justify-self:start}
 /* Every text control reads the sheet and ink, whatever form it sits in. */
 input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input),select,textarea{border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}
 /* VISUAL §4.7: a control's edge meets 3:1 (--field-border); hover darkens it;
@@ -1583,6 +1586,18 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .ask-lines>button{justify-self:start}
 .ask-actions{margin:16px 0 0}
 [data-step-ask]>.form-field__hint{margin-top:8px}
+/* BOOKS-EASE-1: rows that are ticked, and one that is found by its letters. */
+[data-step-several]{min-width:0;margin:0;padding:0;border:0}
+[data-step-several]>legend{padding:0 0 6px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+[data-step-ticks]{border-collapse:collapse}
+[data-step-ticks] :is(th,td){padding:0 18px 0 0;border-bottom:1px solid var(--rule);text-align:left}
+[data-step-ticks] .numeric{text-align:right}
+[data-step-ticks] label{display:flex;align-items:center;min-height:var(--ctl-h);font-size:var(--t-body)}
+[data-step-ticks] .numeric label{justify-content:flex-end}
+[data-step-ticks] input{width:18px;min-height:18px;margin:0;accent-color:var(--accent)}
+.ask-ticked{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0 0}
+[data-asks] datalist+select{margin-top:6px}
+.ask-leads{justify-self:start}
 /* What a button reads out before the yes: tables with room between their columns. */
 :is([data-step-changes],[data-step-table]){margin:16px 0;border-collapse:collapse}
 :is([data-step-changes],[data-step-table]) caption{padding:0 0 6px;font-weight:600;text-align:left}
@@ -1595,6 +1610,8 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 @container ledger (max-width:800px){
 [data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
 .form-fields .ask-choices label{min-height:44px}
+[data-step-ticks] label{min-height:44px}
+[data-step-ticks] input{width:22px;min-height:22px}
 .ask-lines :is(table,tbody,tr,td){display:block}
 .ask-lines thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ask-lines tr{padding:10px 0;border-top:1px solid var(--rule)}

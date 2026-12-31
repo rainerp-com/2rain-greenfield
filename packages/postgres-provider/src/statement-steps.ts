@@ -6,6 +6,7 @@
  * file, puts its questions to the person and gives the ledger their yes. It knows no
  * bank, no card and no page.
  */
+import { tickedIn } from '../../canonical-model/src/ask-list.js';
 import type { Pool } from 'pg';
 
 import {
@@ -313,7 +314,7 @@ const rowAnswers = (why: string): readonly StepChoice[] => {
   }
 };
 const ticksOf = (said: string | undefined): ReadonlySet<string> =>
-  new Set((said ?? '').split(',').filter(Boolean));
+  new Set(tickedIn(said ?? ''));
 const COLUMNS = 'day days amount sign out in numbers words words2 number'.split(
   ' ',
 );
@@ -940,7 +941,7 @@ export function statementEngines(options: {
           ? [
               [one, answers[one]],
               ...(answers[`${one}But`]
-                ? ([[`${one}But`, answers[`${one}But`]!.split(',')]] as [
+                ? ([[`${one}But`, tickedIn(answers[`${one}But`]!)]] as [
                     string,
                     unknown,
                   ][])
@@ -1439,7 +1440,7 @@ export function statementEngines(options: {
         ...asking,
         problem: `Write both balances in ${currency}, like 1200.50.`,
       };
-    const late = (answers.late ?? '').split(',').filter(Boolean);
+    const late = tickedIn(answers.late ?? '');
     const ticked = seen.late.filter(({ lineId }) => late.includes(lineId));
     const total = ticked.reduce(
       (all, { amount }) => all + BigInt(amount),

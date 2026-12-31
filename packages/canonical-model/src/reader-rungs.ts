@@ -118,8 +118,10 @@ import { PARTNER_CODE_OPERATION_READER } from './partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from './record-codes.js';
 import { RECORD_COPY_OPERATION_READER } from './record-copy.js';
 import { NEW_BESIDE_SURFACE_READER } from './new-beside.js';
+import { READY_BEFORE_OPERATION_READER } from './ready-before.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
+import { PLACED_THINGS_AGENT_READER } from './placed-things.js';
 import { OWN_COMPANY_BILLS_OPERATION_READER } from './own-company-bills.js';
 import { TICK_ACTIONS_OPERATION_READER } from './tick-actions.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
@@ -190,7 +192,10 @@ import {
   CORRECTED_TIME_SURFACE_READER,
 } from './clock-stages.js';
 import { CLOCK_ASKS_OPERATION_READER } from './clock-asks.js';
-import { RATE_ASKS_OPERATION_READER } from './rate-asks.js';
+import {
+  RATE_ANY_FIELD_OPERATION_READER,
+  RATE_ASKS_OPERATION_READER,
+} from './rate-asks.js';
 import { GATHERED_COST_OPERATION_READER } from './gathered-cost.js';
 import { CLOCK_START_OPERATION_READER } from './clock-starts.js';
 import { COMPANY_RULE_OPERATION_READER } from './company-rule.js';
@@ -480,7 +485,9 @@ import {
 } from './progress.js';
 import {
   ENGINE_ACTION_SURFACE_READER,
+  FULL_PAGE_SURFACE_READER,
   OWN_RIGHT_ACTION_SURFACE_READER,
+  PICKED_ASK_SURFACE_READER,
   POPUP_READER,
 } from './popup-actions.js';
 import {
@@ -657,7 +664,9 @@ export const SURFACE_READER_RUNGS = rungTable({
   MAP_VIEW_READER,
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
   ENGINE_ACTION_SURFACE_READER,
+  FULL_PAGE_SURFACE_READER,
   OWN_RIGHT_ACTION_SURFACE_READER,
+  PICKED_ASK_SURFACE_READER,
   POPUP_READER,
   PRESENTATION_READER,
   RECORD_CREATED_TRIGGER_READER,
@@ -768,6 +777,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   RECORD_CODE_OPERATION_READER,
   RECORD_COPY_OPERATION_READER,
   PARTNER_CODE_OPERATION_READER,
+  READY_BEFORE_OPERATION_READER,
   FILE_IMPORT_DESIGN_OPERATION_READER,
   FILE_IMPORT_LINES_OPERATION_READER,
   COMPANY_BUDGET_OPERATION_READER,
@@ -891,6 +901,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   CLOCK_STAGE_OPERATION_READER,
   LABOUR_RATE_OPERATION_READER,
   RATE_ASKS_OPERATION_READER,
+  RATE_ANY_FIELD_OPERATION_READER,
   GATHERED_COST_OPERATION_READER,
   WORK_LOG_OPERATION_READER,
   TRANSITION_GUARD_OPERATION_READER,
@@ -941,6 +952,7 @@ export const QUERY_READER_RUNGS = rungTable({
 /** agent-discovery reader rungs. */
 export const AGENT_READER_RUNGS = rungTable({
   REVERSIBILITY_AGENT_READER,
+  PLACED_THINGS_AGENT_READER,
 });
 
 function highest(rungs: Readonly<Record<string, number>>): number {

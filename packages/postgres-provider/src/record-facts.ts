@@ -18,6 +18,7 @@ import {
   MAX_LINKED_HERE,
   partsReads,
   type FactCatalogs,
+  type CompiledFact,
   type FactRead,
 } from '../../canonical-model/src/record-fact.js';
 import { showsText } from '../../canonical-model/src/given-text.js';
@@ -34,6 +35,7 @@ import { readTakePosition } from './line-stock-draft.js';
 import { partsOutFact } from './parts-out.js';
 import { creditLimitFact } from './credit-limit-fact.js';
 import { billsPaidFact } from './bills-paid-fact.js';
+import { listEmptyFact } from './ready-before.js';
 import { noOtherFact } from './same-record.js';
 import { fieldChangedFact } from './field-changed.js';
 import { linkedActiveFact, linksAgreeFact } from './linked-record-facts.js';
@@ -229,7 +231,7 @@ export interface Asked<C> {
   readonly condition: C;
   readonly names: ConditionNames;
 }
-type Kind = CompiledMoveCondition['kind'];
+type Kind = CompiledFact['kind'];
 /**
  * FACTS-1: what stands in the way, as a value, so that a page can show it
  * without reading the sentence. It holds what the sentence may tell this
@@ -267,7 +269,7 @@ export const hidden = (sentence: string): FactAnswer => ({
 });
 /** Null when the fact holds. */
 type Answer<K extends Kind> = (
-  asked: Asked<Extract<CompiledMoveCondition, { kind: K }>>,
+  asked: Asked<Extract<CompiledFact, { kind: K }>>,
 ) => Promise<FactAnswer | null>;
 
 /** The compiled catalogs of a request, as `record-fact.ts` reads them. */
@@ -1083,6 +1085,8 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   hasLine: hasLineFact,
   bankMatched: bankMatchedFact,
   noOther: (asked) => noOtherFact(asked),
+  // CLOSE-LIST-1.
+  listEmpty: (asked) => listEmptyFact(asked),
   unchangedFor: (asked) => fieldChangedFact(asked),
   partsBack: partsOutFact,
   partsBilled: partsOutFact,

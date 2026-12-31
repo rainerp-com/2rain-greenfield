@@ -1,5 +1,20 @@
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
+import { loadFieldPicks, pickedValue, picksOfForm } from './field-picks.js';
+import {
+  duringPress,
+  holdingBack,
+  pressUnderWay,
+  readyBeforePress,
+} from '../../../packages/runtime/src/ready-before-press.js';
+import {
+  gonePastHtml,
+  gonePastOf,
+  isReadyField,
+  readyBeforeHtml,
+  readyListHref,
+} from './ready-before-page.js';
+import type { ReadyBeforeGateway } from '../../../packages/runtime/src/ready-before-press.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
@@ -7,11 +22,8 @@ import {
   type WrittenFile,
 } from '../../../packages/canonical-model/src/file-layout.js';
 import {
-  digestOf as digestOfFile,
-  type ListFilesGateway,
-} from '../../../packages/postgres-provider/src/list-files.js';
-import {
   CHANGED_SINCE,
+  digestOf as digestOfFile,
   summedColumn,
   voidedSince,
   FILE_ID,
@@ -29,6 +41,7 @@ import {
   writtenFile,
   type FilePlace,
   type FileRows,
+  type ListFilesGateway,
 } from './list-file-pages.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import {
@@ -62,14 +75,12 @@ import {
   BULK_ALL,
   BULK_JOB,
   bulkable,
+  BulkNotNow,
   bulkPages,
+  BulkRefusal,
   type BulkCompanyJob,
   type BulkJobs,
 } from './bulk-pages.js';
-import {
-  BulkNotNow,
-  BulkRefusal,
-} from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { ColumnReads } from '../../../packages/runtime/src/import-profile/sheet-table.js';
 import { FILE_JOB_MILLISECONDS, FILE_JOB_PRESSES } from './file-job-page.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
@@ -1958,6 +1969,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
+  /** CLOSE-LIST-1: what a press waits for. */
+  readonly readyBefore?: ReadyBeforeGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -3459,6 +3472,14 @@ async function renderSurfaceRuntimeWithDataInContext(
     : entry?.shared
       ? entry.selected
       : null;
+  // BOOKS-EASE-1: what the boxes of a form are picked from, for its company.
+  if (selection.selected.surfaceRole === 'form')
+    await picksOfForm(
+      view,
+      gateways.rowsOfRecord,
+      companyOfForm(binding, url),
+      formFieldIds(selection.selected),
+    );
   if (binding.query.legalEntityScope && legalEntitySelection.length === 0) {
     return renderSelectedSurface(
       view,
@@ -13437,6 +13458,78 @@ async function submitSurfaceRuntimeIntentInContext(
       step === 'asked' ? '' : await linesOverBefore(),
     );
   };
+  // CLOSE-LIST-1: what the press goes past is part of the yes, so every yes that
+  // is given or read below is one to these reasons.
+  const past = gonePastOf(submission);
+  if (past.length && pressUnderWay()?.operationId !== operation.operationId)
+    return duringPress(
+      {
+        view,
+        operationId: operation.operationId,
+        input: {},
+        past,
+        byPerson: true,
+      },
+      () =>
+        submitSurfaceRuntimeIntentInContext(
+          view,
+          requestUrl,
+          submission,
+          gateways,
+          transport,
+          sameOrigin,
+        ),
+    );
+  const waitsFor = async (): Promise<SurfaceRuntimeResponse | null> => {
+    const recordId = submission.recordId ?? '';
+    const company = binding.query.sourceEntityId.endsWith(
+      ':entity.legal_entity',
+    )
+      ? recordId
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
+    if (
+      !gateways.readyBefore ||
+      typeof submission.confirmationGrant === 'string' ||
+      operation.confirmation !== 'humanRequired' ||
+      !readyBeforePress(view, operation.operationId) ||
+      !recordId ||
+      !company ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible' ||
+      // Asked for its approval first: the lists are looked at with the yes.
+      (approvalMove && (await approvalStep()).step)
+    )
+      return null;
+    const ready = await gateways.readyBefore.standing(view, {
+      operationId: operation.operationId,
+      recordId,
+      company,
+      input: {},
+    });
+    const holding = ready ? holdingBack(ready, past) : [];
+    return ready && holding.length
+      ? renderReadyBefore(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          readyBeforeHtml(
+            ready,
+            past,
+            readyListHref(view, operation.operationId, company),
+          ),
+          holding.every(({ mayPass }) => mayPass),
+        )
+      : null;
+  };
+  const waiting = await waitsFor();
+  if (waiting) return waiting;
   let input: SurfaceOperationInput;
   if (issue) {
     if (!submission.confirmationGrant) {
@@ -13555,6 +13648,53 @@ async function submitSurfaceRuntimeIntentInContext(
     const given = askedArguments(asks, submission);
     if (Object.keys(given).length) input = { ...input, arguments: given };
   }
+  // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
+  // however it was typed.
+  const ownCompany = companyOfForm(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  const pickedFrom =
+    selection.selected.surfaceRole === 'form' &&
+    (intent === 'create' || intent === 'update')
+      ? await loadFieldPicks(
+          view,
+          gateways.rowsOfRecord,
+          ownCompany,
+          formFieldIds(selection.selected),
+        )
+      : {};
+  let notPicked: FormFieldRefusal | null = null;
+  // What the record holds already stays as it is, also when its list does not
+  // offer it any more.
+  const held =
+    intent === 'update' && submission.recordId && Object.keys(pickedFrom).length
+      ? await readShownRecord(
+          view,
+          selection.surfaces,
+          gateways,
+          binding.query.sourceEntityId,
+          submission.recordId,
+          ownCompany ?? '',
+        )
+      : null;
+  for (const [fieldId, choices] of Object.entries(pickedFrom)) {
+    const part = input.values ? 'values' : 'patch';
+    const values = input[part] as
+      | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+      | undefined;
+    const typed = values?.[fieldId];
+    if (typeof typed !== 'string' || !typed) continue;
+    if (typed === held?.values[fieldId]) continue;
+    const found = pickedValue(choices, typed);
+    if ('value' in found)
+      input = { ...input, [part]: { ...values, [fieldId]: found.value } };
+    else
+      notPicked ??= {
+        ...formFieldRefusal([fieldId], input),
+        message: found.says,
+      };
+  }
   // ROLE-SHARED-2: for which company a press by a tick is, as its form asked.
   const { tickPress } = selection.selected;
   const pressed = tickPress ? pressCompanyOf(tickPress, submission) : null;
@@ -13598,6 +13738,7 @@ async function submitSurfaceRuntimeIntentInContext(
       ? blankRequiredTextRefusal(operation, input)
       : null;
   if (blankRequired) return drawnAgain(blankRequired);
+  if (notPicked) return drawnAgain(notPicked);
   // LINK-START-1: a link that is only suggested is shown before it is saved.
   const suggested =
     selection.selected.surfaceRole === 'form' && intent === 'create'
@@ -13890,6 +14031,12 @@ async function submitSurfaceRuntimeIntentInContext(
       },
       operation.operationId,
     );
+  const goesPast = (
+    invocation: ReturnType<typeof gateways.operationMediation.issueInvocation>,
+  ) =>
+    past.length
+      ? gateways.operationMediation.goingPast(view, invocation, past)
+      : invocation;
   const invokeReviewed = () =>
     gateways.operationGateway.invoke(
       view,
@@ -13900,13 +14047,17 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.idempotencyKey ?? '',
       ),
       tickCompany
-        ? gateways.operationMediation.issueTickPress(view, tickCompany)
-        : gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            undefined,
-            undefined,
-            followsReadOf(submission),
+        ? goesPast(
+            gateways.operationMediation.issueTickPress(view, tickCompany),
+          )
+        : goesPast(
+            gateways.operationMediation.issueInvocation(
+              view,
+              'UI',
+              undefined,
+              undefined,
+              followsReadOf(submission),
+            ),
           ),
     );
   try {
@@ -14752,6 +14903,7 @@ async function submitStepButton(
     turn: linkTurn(view, submission[OPENED_BY]),
     signIn: gateways.contactStaffOrigin ?? null,
     beside: (entityId, linkId) => besideOffer(view, entityId, linkId),
+    readyList: (operationId, one) => readyListHref(view, operationId, one),
     changes: ({ changes, zone }) =>
       changeWords(
         view,
@@ -15701,6 +15853,16 @@ function legalEntitySelectionForSurface(
   return scope ? url.searchParams.getAll(scope.operand.parameterId) : [];
 }
 
+/** BOOKS-EASE-1: the company a form of a record is drawn for and saved in, the
+ * same for both; none for a record of no company, or of more than one. */
+function companyOfForm(
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): string | undefined {
+  const all = legalEntitySelectionForSurface(binding, url);
+  return all.length === 1 ? all[0] : undefined;
+}
+
 /** The landing launcher's company, for a page that has none of its own. */
 /** CLOSED-WORDS-1: the page is there and the person's company too, only the
  * right is not. It names the page, and tells of no record. */
@@ -16064,7 +16226,7 @@ export async function loadStaffNames(
 }
 
 /** The words the release's own pages use for a field, first a list's. */
-function pageFieldLabels(
+export function pageFieldLabels(
   view: RuntimeViewContract.RequestRuntimeView,
 ): (fieldId: string) => string {
   const words = new Map<string, string>();
@@ -20756,7 +20918,9 @@ function renderConfirmationTransition(
           STILL_TO_COME,
           STILL_TO_COME_SEEN,
           FOLLOWS_READ,
-        ].includes(key) && !key.startsWith(ARRIVAL_DAY),
+        ].includes(key) &&
+        !key.startsWith(ARRIVAL_DAY) &&
+        !isReadyField(key),
     )
     .map(
       ([key, value]) =>
@@ -20767,31 +20931,40 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button>${cancelHere(requestUrl, submission, `<a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a>`)}</form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}
+${gonePastHtml(pressUnderWay())}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button>${cancelHere(requestUrl, submission, `<a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a>`)}</form></main></body></html>`,
     statusCode: 200,
   });
 }
 
-/** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
-function renderVoidQuestion(
+/** What a step asks before its yes: the question itself, and a way on where there
+ * is one. Nothing is confirmed by it. */
+function renderStepQuestion(
   surface: CompiledSurfaceDefinition,
   operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
-  question: string,
-  nothing = 'Nothing is voided yet.',
+  {
+    question,
+    nothing,
+    answers,
+    mark = '',
+    goesOn = true,
+  }: {
+    readonly question: string;
+    readonly nothing: string;
+    /** The fields this question fills itself, so they are not carried along. */
+    readonly answers: (name: string) => boolean;
+    readonly mark?: string;
+    readonly goesOn?: boolean;
+  },
 ): SurfaceRuntimeResponse {
   const at = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(`${at.pathname}${at.search}`);
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
-        ![
-          'confirmationGrant',
-          'confirmed',
-          VOID_REASON_FIELD,
-          VOID_AGAIN_FIELD,
-        ].includes(key),
+        !['confirmationGrant', 'confirmed'].includes(key) && !answers(key),
     )
     .map(
       ([key, value]) =>
@@ -20800,10 +20973,42 @@ function renderVoidQuestion(
     .join('');
   const label = escapeHtml(operation.label);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
-    statusCode: 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"${mark}><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}${goesOn ? '<button class="primary-action" type="submit">Continue</button>' : ''}<a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
+    statusCode: goesOn ? 200 : 422,
   });
 }
+
+/** CLOSE-LIST-1: what the step waits for; no way on where nobody goes past it. */
+const renderReadyBefore = (
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  goesOn: boolean,
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing: 'Nothing has been done yet.',
+    answers: isReadyField,
+    goesOn,
+  });
+
+/** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
+const renderVoidQuestion = (
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  nothing = 'Nothing is voided yet.',
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing,
+    answers: (name) => [VOID_REASON_FIELD, VOID_AGAIN_FIELD].includes(name),
+    mark: ' data-void-question',
+  });
 
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';

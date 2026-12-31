@@ -10,7 +10,10 @@
 import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
+  heldNow,
+  readsAreLent,
   withReadSnapshot,
+  withTrustedRequestCheck,
   withTrustedRequestRead,
   type ReadSnapshotHandle,
 } from './request-context.js';
@@ -33,6 +36,15 @@ export function withReportSnapshot<T>(
     ) => Promise<R>,
   ) => Promise<T>,
 ): Promise<T> {
+  // CLOSE-LIST-1: a press that reads a list while it is made reads on its own
+  // connection, where its locks are held and its own work is seen. Each read is
+  // a savepoint that is rolled back, so nothing it wrote could stay.
+  if (readsAreLent(pool, context))
+    return work((run) =>
+      withTrustedRequestCheck(pool, context, async (client) =>
+        run(client, await heldNow(client, context)),
+      ),
+    );
   return withReadSnapshot(
     pool,
     () =>

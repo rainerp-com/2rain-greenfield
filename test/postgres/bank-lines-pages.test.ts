@@ -46,6 +46,8 @@ const BUTTONS = [
   ['bringInStatement', 'New statement'],
   ['startFromLines', 'Compare'],
   ['moveMoney', 'Between accounts'],
+  // An act of the part "Bank": it says before its yes what 294 says there.
+  ['discardReconciliation', 'Throw it away'],
 ] as const;
 /** As the maker of a card writes it: with a reference to an unknown bank. */
 const ofxOf = (
@@ -111,7 +113,7 @@ test(
             stepStage: 'review',
             ...Object.fromEntries(
               Object.entries(typed).map(([id, value]) => [
-                id.includes(':') || id === 'stepSeveral' ? id : `ask:${id}`,
+                id.includes(':') ? id : `ask:${id}`,
                 value,
               ]),
             ),
@@ -229,7 +231,7 @@ test(
             assert.equal(asked.status, 422);
             assert.match(asked.text, /look like lines that are here/u);
             assert.equal(
-              [...asked.html.matchAll(/type="checkbox" name="tick:againBut:/gu)]
+              [...asked.html.matchAll(/type="checkbox" name="ask:againBut@/gu)]
                 .length,
               2,
             );
@@ -238,8 +240,8 @@ test(
               ...base,
               file: held,
               again: 'same',
-              stepSeveral: 'againBut',
-              'tick:againBut:1': '1',
+              againBut: '',
+              'ask:againBut@1': 'yes',
             });
             assert.equal(review.status, 200, review.text.slice(0, 900));
             assert.match(review.text, /New lines 2/u);
@@ -716,11 +718,18 @@ test(
               (await press('bringInStatement').yes(came)).text,
               /1 lines came in\. 1 were here already/u,
             );
+            const GO =
+              /go with it: 1\. .*because they were here: april\.csv\. Bring them in again/u;
             const said = await read();
-            assert.match(
-              said?.kind === 'reviewed' ? said.notice! : '',
-              /go with it: 1\. .*because they were here: april\.csv\. Bring them in again/u,
-            );
+            assert.match(said?.kind === 'reviewed' ? said.notice! : '', GO);
+            const button = await press('discardReconciliation').review({
+              company: COMPANY,
+              bankAccountId: '1040',
+              currency: 'CAD',
+              reason: 'The wrong file',
+            });
+            assert.equal(button.status, 200, button.text.slice(0, 900));
+            assert.match(button.text, GO);
           },
         );
 

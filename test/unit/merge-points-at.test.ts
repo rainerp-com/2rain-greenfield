@@ -92,7 +92,7 @@ const HISTORY: Answers = {
     bill_clearing_settlements custody_events customer_statement_captures
     docgen_raised_records document_match_evaluations
     document_tax_assessments fixed_asset_depreciations fixed_asset_numbers
-    fixed_asset_run_lines inventory_document_grants ledger_entries
+    fixed_asset_run_lines fixed_asset_wear_changes inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
     open_item_line_accounts
@@ -136,6 +136,8 @@ const HISTORY: Answers = {
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
+  'what a step of the record waited for when it was taken, and why somebody went past it; nobody acts on it again and it keeps the name it had':
+    words('ready_before_answers'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
@@ -255,6 +257,7 @@ const NO_RECORD = [
     document_tax_line_rules document_tax_lines document_tax_withdrawals
     document_tolerances
     environments fixed_asset_account_settings fixed_asset_runs
+    fixed_asset_wear_choices wear_ways
     fresh_tenant_install_evidence
     fresh_tenant_intermediate_release_admissions
     immutable_release_write_guard inventory_legacy_grants
@@ -269,7 +272,8 @@ const NO_RECORD = [
     ledger_recognition_postings ledger_scheduled_reversals list_files open_item_approval_grants
     outside_doors outside_notes outside_plans outside_sessions
     paper_openings pick_list_sources
-    open_item_number_counters progress_chain_releases receipt_key_events
+    open_item_number_counters progress_chain_releases ready_before_boundaries
+    receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts
     record_move_approval_decisions record_template_assignments
@@ -452,6 +456,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'recordCopies',
       'partnerCodes',
       'newBeside',
+      'readyBefore',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
@@ -476,6 +481,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'outsideViews',
       'package',
       'permissions',
+      'placedThings',
       'postingRules',
       'quantityEntries',
       'queries',

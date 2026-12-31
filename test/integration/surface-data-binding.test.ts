@@ -2321,7 +2321,7 @@ for (const [name, failure, shown] of [
       'INVENTORY_STOCK_ACTION_NOT_ENABLED',
       STOCK_ACTION_NOT_ENABLED_SENTENCE,
     ),
-    'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.',
+    'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to use “Choose the accounts of stock (set up stock accounting)”. If no page has the button “Choose the accounts of stock (set up stock accounting)”, add it in Customize; it comes with “Stock in the books”.',
   ],
   [
     // POSTED-FREEZE-1: the freeze of an issued value says its sentence.

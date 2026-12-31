@@ -182,7 +182,7 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
     THEN RAISE EXCEPTION 'agent.limitOther' USING ERRCODE='23505'; END IF;
   RETURN which; END $$;
 
--- The function of 0434 as it stands there, but for one thing: an act of the AI that is about no record, as a message may be,
+-- The function of 0438 as it stands there, but for one thing: an act of the AI that is about no record, as a message may be,
 -- is there too, for the person it was done for and nobody else.
 CREATE OR REPLACE FUNCTION platform.agent_trail_rows(c uuid,released uuid,types text[],since timestamptz,record uuid,proofs uuid[],most integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

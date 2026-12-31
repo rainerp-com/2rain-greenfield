@@ -47,6 +47,7 @@
   "declareFileImport",
   "declareRecordCodes",
   "declareRecordCopy",
+  "declareReadyBefore",
   "declareFirstPage",
   "declareFollower",
   "declareHeldMoney",
@@ -91,5 +92,6 @@
   "unNarrowPermission",
   "declareCostLines",
   "declarePartnerCodes",
-  "declareNewBeside"
+  "declareNewBeside",
+  "declareEnginePart"
 ]

@@ -49,6 +49,8 @@ const ADMITTED: readonly {
       'open-item-detail.ts': 2,
       'paper-read.ts': 1,
       'pick-sheet-read.ts': 3,
+      // Who went past an open list: the same, and the company that was asked for.
+      'ready-before-read.ts': 2,
       'record-changes-read.ts': 1,
       'record-follows-host.ts': 2,
       'step-due-read.ts': 1,

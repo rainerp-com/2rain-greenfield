@@ -159,12 +159,12 @@ test(
           );
           const boxes = [
             ...html.matchAll(
-              /<label><input type="checkbox" name="(tick:entries:[^"]+)"([^>]*)>([^<]*)<\/label>/gu,
+              /<input type="checkbox" name="(ask:entries@[^"]+)"([^>]*) aria-label="([^"]*)"/gu,
             ),
-          ].map(([label, name, more]) => ({
+          ].map(([, name, more, label]) => ({
             name: name!,
             ticked: / checked/u.test(more!),
-            says: text(label).trim(),
+            says: text(label!).trim(),
           }));
           return { text: text(html), boxes };
         };
@@ -177,7 +177,7 @@ test(
             stepButton: tie.actionId,
             stepRow: id,
             stepStage: 'review',
-            stepSeveral: 'entries',
+            'ask:entries': '',
             ...Object.fromEntries(names.map((name) => [name, '1'])),
           });
           return { ...answer, text: text(answer.html) };
@@ -259,9 +259,7 @@ test(
             const own = form.boxes.filter(({ ticked }) => ticked);
             assert.deepEqual(
               own.map(({ says }) => says),
-              [
-                `${LATER} To your account 1000 Till, “MONEY FROM BANK” · 400.00`,
-              ],
+              [`${LATER} To your account 1000 Till, “MONEY FROM BANK”, 400.00`],
             );
             const right = await review(out, [own[0]!.name]);
             assert.deepEqual(cellsOf(right.html).slice(-2), [

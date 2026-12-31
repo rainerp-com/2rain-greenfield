@@ -263,6 +263,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-PARTS-1: an act of the books by its button: for exactly what the
+    // review showed, inside the run of the person's own yes, spent at once.
+    'packages/postgres-provider/src/company-act-step.ts',
     // DEMAND-1: the one plan that comes true is archived with the press that takes
     // its numbers over: its revision and the figures are those the person read.
     'packages/postgres-provider/src/expected-plans.ts',
@@ -297,6 +300,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // which the ledger works out again under the lock of the account.
     'packages/postgres-provider/src/statement-steps.ts',
     'packages/postgres-provider/src/tick-run.ts',
+    // WEAR-1: how one asset wears, or what is new on an account: for the months
+    // the register worked out and the person read, at their own yes.
+    'packages/postgres-provider/src/wear-step.ts',
     // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
     // that is rolled back while they read it, and in the transaction of their
     // yes, whose digest is what they read. Never for the workflow's robot.
