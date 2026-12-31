@@ -904,7 +904,10 @@ export type SurfaceDataRenderState =
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
@@ -5310,7 +5313,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (entry) => entry.ownApproval,
       );
       const selfApproved = ownApproved.length
-        ? '<section class="panel" role="status" data-own-approvals><h2>Changes approved by their own author</h2><ul>' +
+        ? '<section class="panel" role="status" data-own-approvals><h2>' +
+          (ownApproved.some((entry) => entry.ownApproval!.version)
+            ? 'Approved by one person alone'
+            : 'Changes approved by their own author') +
+          '</h2><ul>' +
           ownApproved
             .map(
               (entry) =>

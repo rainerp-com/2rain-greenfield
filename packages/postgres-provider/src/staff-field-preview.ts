@@ -361,7 +361,7 @@ export async function ownApprovedChanges(
   readonly {
     reason: string;
     failures: number;
-    ownApproval: { label: string };
+    ownApproval: { label: string; version?: true };
   }[]
 > {
   const { rows } = await client.query<{
@@ -385,13 +385,14 @@ export async function ownApprovedChanges(
   return rows.map(({ payload, approved }) => ({
     reason: payload
       ? `approved by its own author, the sole owner, on ${approved}; nobody else checked it`
-      : `approved by the only person who can approve, on ${approved}; nobody else checked it with the company's own changes`,
+      : `approved on ${approved} by the only person who could approve it then; nobody else checked it with the company's own changes`,
     failures: 0,
     // OWNER-JOURNEYS-5 (ruling 4): the same words as the request line.
     ownApproval: {
       label: payload
         ? customizeChangeTitleFromPayload(payload)
         : 'New version of the application',
+      ...(!payload && { version: true as const }),
     },
   }));
 }

@@ -27,12 +27,18 @@ import { ITEM, shippedVersion, withOurs } from '../helpers/shipped-version.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
 import { ownerSession, transport } from '../helpers/staff-preview-client.js';
+import { plantTwin } from '../helpers/planted-upgrade.js';
+import { pending } from '../helpers/staff-passkey-review.js';
+import {
+  launchStaffBrowser,
+  ownerPageFor,
+} from '../helpers/staff-browser-sign-in.js';
 import { firstCompany } from '../helpers/staff-second-company.js';
 
 const ALONE = 'decision requires a separate approver';
 const WAITS = `${ALONE} (another approver can now decide)`;
 const SENTENCE =
-  'You are the only person who can approve changes, so you are approving this new version yourself. Nobody else has checked it with your own changes. To have a second person check changes, name a reviewer.';
+  'You are the only person who can approve a new version, so you are approving this one yourself. Nobody else has checked it with your own changes. To have a second person check new versions, name a second approver.';
 const refusal = (error: Error & { detail?: string }) =>
   error.detail ? `${error.message} (${error.detail})` : error.message;
 const note = (label: string) => ({
@@ -86,37 +92,48 @@ test('a sole owner takes a new version that carries the changes of the company, 
         'COMMIT',
       );
 
-      const next = shippedVersion(withOurs([{ label: 'Dock note' }], '1.0.0'), {
-        envelope: readCompiledRelease('apps/web/release/app.compiled'),
-      });
-      const booted = await createComposedApplicationRuntime({
-        authenticateRequest: async () => null,
-        compiledApplication: next.envelope,
-        customization: {
+      // A server of ours starts with a newer version, and the worker puts it up.
+      const ship = async (names: readonly string[], before: unknown) => {
+        const next = shippedVersion(
+          withOurs(
+            names.map((label) => ({ label })),
+            '1.0.0',
+          ),
+          { envelope: before },
+        );
+        const booted = await createComposedApplicationRuntime({
+          authenticateRequest: async () => null,
+          compiledApplication: next.envelope,
+          customization: {
+            acknowledgement: next.acknowledgement,
+            firstPartyAuthored: next.authored,
+          },
+          databaseUrl: review.databaseUrl('postgres'),
+          tenantSlug: 'staff-browser',
+          migrationsDirectory: 'db/migrations',
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        });
+        const drafted = booted.customizationUpgrade;
+        await booted.close();
+        assert.ok(drafted?.status === 'drafted', JSON.stringify(drafted));
+        const release = {
+          authored: next.authored,
+          compiled: next.envelope,
           acknowledgement: next.acknowledgement,
-          firstPartyAuthored: next.authored,
-        },
-        databaseUrl: review.databaseUrl('postgres'),
-        tenantSlug: 'staff-browser',
-        migrationsDirectory: 'db/migrations',
-        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-        writeInvariants: INVENTORY_WRITE_INVARIANTS,
-        inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-      });
-      const drafted = booted.customizationUpgrade;
-      await booted.close();
-      assert.ok(drafted?.status === 'drafted', JSON.stringify(drafted));
-      const release = {
-        authored: next.authored,
-        compiled: next.envelope,
-        acknowledgement: next.acknowledgement,
+        };
+        const staged: { status: string; preparationId?: MintedUuid }[] = [];
+        await review.activations({ release, staging: new Map(), staged });
+        const preparation = staged[0]?.preparationId;
+        assert.ok(preparation, JSON.stringify(staged));
+        return { drafted, release, preparation };
       };
-      const staged: { status: string; preparationId?: MintedUuid }[] = [];
-      await review.activations({ release, staging: new Map(), staged });
-      const preparation = staged[0]?.preparationId;
-      assert.ok(preparation, JSON.stringify(staged));
-
+      const { drafted, release, preparation } = await ship(
+        ['Dock note'],
+        readCompiledRelease('apps/web/release/app.compiled'),
+      );
       // She reads the notice, and then the review on Decisions.
       const app = await ownerSession(f);
       const person = await staffRequestEntry(review.runtime, () => ({
@@ -148,17 +165,18 @@ test('a sole owner takes a new version that carries the changes of the company, 
           randomBytes(32),
         ],
       );
-      const choice = {
+      const choiceOf = (of: MintedUuid) => ({
         kind: 'customize',
         company: null,
-        targets: [preparation],
-      };
+        targets: [of],
+      });
+      const choice = choiceOf(preparation);
       interface Reviewed {
         digest: string;
         terms: { targets: { ownApproval?: Record<string, unknown> }[] };
       }
-      const asOwner = () =>
-        (f.identity.review(choice, handle) as Promise<Reviewed>).then(
+      const asOwner = (of = choice) =>
+        (f.identity.review(of, handle) as Promise<Reviewed>).then(
           ({ terms }) => {
             const { reason, approvers, draftedBy, sentence } =
               terms.targets[0]!.ownApproval ?? {};
@@ -186,6 +204,7 @@ test('a sole owner takes a new version that carries the changes of the company, 
       const target = (
         client: pg.PoolClient | pg.Pool,
         principal = owner as string,
+        says: (error: Error & { hint?: string }) => unknown = refusal,
       ) =>
         client
           .query<{ item: { ownApproval?: { reason: string } } }>(
@@ -195,7 +214,7 @@ test('a sole owner takes a new version that carries the changes of the company, 
           .then(
             ({ rows }) =>
               rows[0]!.item.ownApproval?.reason ?? 'as somebody else',
-            (error: Error) => refusal(error),
+            (error: Error) => says(error),
           );
 
       // A second approver, before anything is pressed: it is theirs to decide.
@@ -226,8 +245,47 @@ test('a sole owner takes a new version that carries the changes of the company, 
         'the author of an upgrade was offered it while somebody else can approve',
       );
       assert.equal(await target(pool, second), 'as somebody else');
+      // That person made one of the changes in it: nobody here may, and she is
+      // not told to wait for them.
+      const bothMade = <T>(ask: (client: pg.PoolClient) => Promise<T>) =>
+        replica(async (client) => {
+          await client.query(
+            'UPDATE platform.customization_patches SET authored_by=$2 WHERE patch_id=$1',
+            [changes[1], second],
+          );
+          return ask(client);
+        });
+      assert.equal(await bothMade((client) => target(client, second)), ALONE);
+      assert.equal(
+        await bothMade((client) => target(client, owner, ({ hint }) => hint)),
+        'nobody here may approve this new version. It carries the changes of your company, and everybody who can approve made one of them. Name another second approver, who made none.',
+      );
       await approver(false);
       assert.deepEqual(await asOwner(), offered);
+      // Somebody who reviews designs only can approve no new version, so she is
+      // still the only one.
+      assert.equal(
+        await replica(async (client) => {
+          await client.query('SET LOCAL session_replication_role = origin');
+          await client.query(
+            'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,gen_random_uuid())',
+            [tenantId, second, owner],
+          );
+          await client.query('SET LOCAL session_replication_role = replica');
+          await client.query(
+            `INSERT INTO platform.staff_decision_proofs (tenant_id,environment_id,principal_id,family_id,session_generation,decision_kind,
+               outcome,target_ids,terms,decision_digest,method,assurance,authenticated_at,expires_at,proof_id)
+             SELECT e.tenant_id,$3,e.principal_id,gen_random_uuid(),'\\x00','reviewer','appoint',ARRAY[e.principal_id],'{}',
+               decode(repeat('00',32),'hex'),'webauthn','user-verified-passkey',now(),now()+interval '1 minute',e.authority_event_id
+               FROM platform.release_approver_eligibility_events e
+              WHERE e.tenant_id=$1 AND e.principal_id=$2 ORDER BY e.policy_version DESC LIMIT 1`,
+            [tenantId, second, environmentId],
+          );
+          return target(client);
+        }),
+        'sole-owner',
+        'a design reviewer counted as somebody who can approve a new version',
+      );
 
       // Something in it that is not the live design: another text of a change.
       const with_ = (sql: string, values: unknown[] = []) =>
@@ -255,6 +313,40 @@ test('a sole owner takes a new version that carries the changes of the company, 
         ),
         ALONE,
         'a sole owner was offered an upgrade that drops a live change',
+      );
+      // The same changes in another order, in a row beside the prepared one.
+      const replays = async (upgrade: string) =>
+        (
+          await pool.query<{ exactly: boolean }>(
+            'SELECT north_star_internal.staff_upgrade_replays_live($1,$2,$3) AS exactly',
+            [tenantId, environmentId, upgrade],
+          )
+        ).rows[0]!.exactly;
+      const twin = await plantTwin(
+        pool,
+        drafted.upgradeId,
+        changes.toReversed(),
+      );
+      assert.equal(await replays(drafted.upgradeId), true);
+      assert.equal(
+        await replays(twin.upgradeId),
+        false,
+        'an upgrade with the live changes in another order counted as the same',
+      );
+      await twin.takeAway();
+      // A change that nobody approved, tied to the release she would approve.
+      assert.equal(
+        await with_(
+          `INSERT INTO platform.customization_patches
+           SELECT (jsonb_populate_record(NULL::platform.customization_patches, to_jsonb(k) || jsonb_build_object(
+                     'patch_id', gen_random_uuid(), 'parent_revision_id', gen_random_uuid(),
+                     'resulting_release_id', p.target_release_id))).*
+             FROM platform.customization_patches k JOIN platform.release_activation_preparations p ON p.preparation_id=$2
+            WHERE k.patch_id=$1`,
+          [changes[0], preparation],
+        ),
+        ALONE,
+        'a sole owner was offered an upgrade with a drafted change beside it',
       );
       // Without the owner's seat nobody approves what they made, even alone.
       assert.equal(
@@ -299,8 +391,8 @@ test('a sole owner takes a new version that carries the changes of the company, 
 
       // Pressed, and somebody else can approve before it is recorded: not
       // applied, for good. Pressed again, alone: recorded, and live.
-      const press = async () => {
-        const reviewed = (await f.identity.review(choice, handle)) as Reviewed;
+      const press = async (of = choice) => {
+        const reviewed = (await f.identity.review(of, handle)) as Reviewed;
         return scoped(
           f.identity.pool,
           realm,
@@ -313,7 +405,7 @@ test('a sole owner takes a new version that carries the changes of the company, 
                   environmentId,
                   digest(handle),
                   owner,
-                  [preparation],
+                  of.targets,
                   reviewed.digest,
                 ],
               )
@@ -334,7 +426,48 @@ test('a sole owner takes a new version that carries the changes of the company, 
       await approver(true);
       assert.deepEqual(await verify(late), ['refused']);
       await approver(false);
-      const proof = await press();
+
+      // And in the browser: she finds it on Decisions by its name, reads that
+      // nobody else checked it and how to name somebody, and approves it.
+      const browser = await launchStaffBrowser(f);
+      review.onClose(() => browser.close());
+      const { page } = await ownerPageFor(browser, f);
+      const rows = (await pending(page, realm.identityOrigin)).filter(
+        ({ kind }) => kind === 'customize',
+      );
+      const index = rows.findIndex((row) => row.target === preparation);
+      assert.ok(index >= 0, 'the sole owner cannot find the new version');
+      const button = page
+        .getByRole('button', { name: /^customize ·/u })
+        .nth(index);
+      assert.match(
+        (await button.textContent()) ?? '',
+        /New version of the application/u,
+      );
+      await button.click();
+      await page.getByRole('button', { name: 'Review terms' }).click();
+      const words = page.locator('#terms [data-own-approval]');
+      await words.waitFor();
+      assert.equal((await words.textContent())?.trim(), SENTENCE);
+      assert.equal(
+        await words
+          .getByRole('link', { name: 'name a second approver' })
+          .getAttribute('href'),
+        '/staff',
+      );
+      assert.match(
+        (await page.locator('#terms [data-own-approval-help]').textContent()) ??
+          '',
+        /^Invite the person on Staff first, then choose “Name second approver” here on Decisions\. A design reviewer cannot approve a new version\./u,
+      );
+      await page
+        .getByRole('button', { name: 'Approve this new version myself' })
+        .click();
+      const confirmed = page.getByText(/Confirmed\. Decision reference /u);
+      await confirmed.waitFor();
+      const proof = (await confirmed.textContent())!
+        .split('Decision reference ')[1]!
+        .trim();
       assert.deepEqual(await verify(proof), ['recorded']);
       const approved = await pool.query<{
         own: { reason: string; author: string; departures: { name: string }[] };
@@ -351,6 +484,44 @@ test('a sole owner takes a new version that carries the changes of the company, 
           ({ name }) => name === 'Second person',
         ),
       );
+      // The row itself asks once more what the review and the verifier asked.
+      const again = (sql?: string) =>
+        replica(async (client) => {
+          await client.query(
+            'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval',
+          );
+          if (sql) await client.query(sql, [changes[1]]);
+          return client
+            .query<{ own: { proof?: string } | null }>(
+              `INSERT INTO platform.release_approvals
+               SELECT (jsonb_populate_record(NULL::platform.release_approvals, to_jsonb(a) || $2::jsonb)).*
+                 FROM platform.release_approvals a WHERE a.staff_proof_id=$1
+               RETURNING staff_own_approval AS own`,
+              [
+                proof,
+                JSON.stringify({
+                  approval_id: randomUUID(),
+                  activation_attempt_id: randomUUID(),
+                  staff_proof_id: late,
+                  staff_review_target: null,
+                  staff_own_approval: null,
+                }),
+              ],
+            )
+            .then(
+              ({ rows: [row] }) => row?.own?.proof === late,
+              (error: Error) => error.message,
+            );
+        });
+      assert.equal(await again(), true);
+      assert.equal(
+        await again(
+          `UPDATE platform.customization_patches SET payload=payload||convert_to(' ','UTF8'),
+             payload_digest=encode(sha256(payload||convert_to(' ','UTF8')),'hex') WHERE patch_id=$1`,
+        ),
+        ALONE,
+        'the approval row did not ask whether the upgrade replays the live design',
+      );
       assert.equal(await stands(), 'approved');
       assert.deepEqual(
         (await review.activations({ release, staging: new Map() })).map(
@@ -363,7 +534,22 @@ test('a sole owner takes a new version that carries the changes of the company, 
       const visit = transport(f, app);
       assert.match(
         (await visit(previewPaths(f).builder)).html,
-        /<li data-own-approval><strong>New version of the application<\/strong>: approved by the only person who can approve/u,
+        /<h2>Approved by one person alone<\/h2><ul><li data-own-approval><strong>New version of the application<\/strong>: approved on [^<]* by the only person who could approve it then/u,
+      );
+
+      // And the version after it, on top of a new version she approved herself.
+      const after = await ship(['Dock note', 'Gate note'], release.compiled);
+      const last = choiceOf(after.preparation);
+      assert.deepEqual(await asOwner(last), offered);
+      assert.deepEqual(await verify(await press(last)), ['recorded']);
+      assert.deepEqual(
+        (
+          await review.activations({
+            release: after.release,
+            staging: new Map(),
+          })
+        ).map(({ status }) => status),
+        ['SWAPPED_VERIFIED'],
       );
     },
     { drafts: true },

@@ -15,9 +15,9 @@
 -- a design does. A platform release that is no company's upgrade stays as it was.
 -- No table, column, role, permission or grant.
 
--- The changes behind release `live`, each with the SHA-256 its approval names, by
--- the activations that selected each release (`readCustomizationLineage` reads the
--- same). NULL where an approval is unclear or the way does not end at a release of
+-- The changes behind release `live` in the order they are applied, each with the
+-- SHA-256 its approval names (0390), by the activations that selected each release
+-- (`readCustomizationLineage` reads the same). NULL where an approval is unclear or the way does not end at a release of
 -- ours, for then nobody can say what is live.
 CREATE FUNCTION north_star_internal.live_changes(t uuid,e uuid,live uuid)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -43,18 +43,22 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
      WHERE v.provenance='tenantAuthored' AND NOT b.unclear AND NOT b.upgraded
   ) CYCLE release SET again USING way
   SELECT CASE WHEN bool_or(b.unclear OR b.again) OR NOT bool_or(v.provenance='firstParty') THEN NULL
-      ELSE (SELECT coalesce(jsonb_object_agg(one->>'patch',one->>'digest'),'{}') FROM back c,jsonb_array_elements(c.changes) one) END
+      ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object('patch',one->'patch','digest',one->'digest') ORDER BY c.before,place),'[]')
+        FROM back c,jsonb_array_elements(c.changes) WITH ORDINALITY listed(one,place)) END
     FROM back b JOIN platform.tenant_releases r ON (r.tenant_id,r.environment_id,r.release_id)=(t,e,b.release)
     JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
 $$;
 
--- Whether an upgrade replays the live design's changes, each byte for byte, and
--- nothing else. Written the closed way: anything but a definite yes is a no.
+-- Whether an upgrade replays the live design's changes, each byte for byte and in
+-- their order, and nothing else: no other change stands behind its result, or it
+-- would be in the terms that are signed. Written the closed way: anything but a
+-- definite yes is a no.
 CREATE FUNCTION north_star_internal.staff_upgrade_replays_live(t uuid,e uuid,upgrade uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT coalesce((SELECT jsonb_array_length(convert_from(u.payload,'UTF8')::jsonb->'patchIds')=(SELECT count(*) FROM jsonb_object_keys(n.changes))
-      AND n.changes=(SELECT jsonb_object_agg(one->>'patch',one->>'digest')
-        FROM jsonb_array_elements(north_star_internal.approved_changes(t,e,u.candidate_release_id,u.upgrade_id,NULL)) one)
+  SELECT coalesce((SELECT jsonb_array_length(convert_from(u.payload,'UTF8')::jsonb->'patchIds')=jsonb_array_length(n.changes)
+      AND n.changes=north_star_internal.approved_changes(t,e,u.candidate_release_id,u.upgrade_id,NULL)
+      AND NOT EXISTS (SELECT FROM platform.customization_patches k
+        WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(t,e,u.candidate_release_id))
     FROM platform.customization_upgrades u
     JOIN platform.active_release_pointers p ON (p.tenant_id,p.environment_id,p.release_id)=(u.tenant_id,u.environment_id,u.source_release_id)
     CROSS JOIN LATERAL (SELECT north_star_internal.live_changes(t,e,u.source_release_id) AS changes) n
@@ -94,8 +98,9 @@ DECLARE item jsonb; granted jsonb; upgrade uuid; BEGIN
       IF granted IS NOT NULL THEN
         RETURN item || jsonb_build_object('ownApproval', granted || CASE WHEN upgrade IS NOT NULL THEN jsonb_build_object(
           'draftedBy','platform',
-          'sentence','You are the only person who can approve changes, so you are approving this new version yourself. '
-            ||'Nobody else has checked it with your own changes. To have a second person check changes, name a reviewer.')
+          -- A design reviewer approves no new version (0192), so one may be here.
+          'sentence','You are the only person who can approve a new version, so you are approving this one yourself. '
+            ||'Nobody else has checked it with your own changes. To have a second person check new versions, name a second approver.')
           ELSE jsonb_build_object(
           'draftedBy', CASE WHEN EXISTS (SELECT FROM platform.customization_patches k
               WHERE (k.tenant_id,k.environment_id)=(t,e) AND k.channel='conversationalAi'
@@ -106,7 +111,11 @@ DECLARE item jsonb; granted jsonb; upgrade uuid; BEGIN
       IF platform.staff_has_role(t,e,p,'staff-owner')
         AND north_star_internal.staff_design_approvers(t,e,p,target) > 0 THEN
         RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',
-          HINT=coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),''); END IF; END IF;
+          HINT=CASE WHEN upgrade IS NOT NULL AND NOT EXISTS (SELECT FROM north_star_internal.staff_design_approver_rows(t,e,p,target) other
+              WHERE NOT north_star_internal.staff_upgrade_made_by(t,e,upgrade,other.principal_id))
+            THEN 'nobody here may approve this new version. It carries the changes of your company, and everybody who can approve made one of them. '
+              ||'Name another second approver, who made none.'
+            ELSE coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),'') END; END IF; END IF;
     RAISE EXCEPTION 'decision requires a separate approver'; END IF;
   RETURN item; END $$;
 

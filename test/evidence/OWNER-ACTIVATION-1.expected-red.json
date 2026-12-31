@@ -150,7 +150,7 @@
       "name": "author-reviews-own-design",
       "claim": "The author of a submitted design, even with membership and approver eligibility, cannot open a review of it, so no self-approved attempt exists for the activation worker to pick up.",
       "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
-      "original": "        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',\n          HINT=coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),''); END IF; END IF;\n    RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
+      "original": "        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',\n          HINT=CASE WHEN upgrade IS NOT NULL AND NOT EXISTS (SELECT FROM north_star_internal.staff_design_approver_rows(t,e,p,target) other\n              WHERE NOT north_star_internal.staff_upgrade_made_by(t,e,upgrade,other.principal_id))\n            THEN 'nobody here may approve this new version. It carries the changes of your company, and everybody who can approve made one of them. '\n              ||'Name another second approver, who made none.'\n            ELSE coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),'') END; END IF; END IF;\n    RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
       "replacement": "        NULL; END IF; END IF; END IF;",
       "test": {
         "files": ["test/postgres/staff-owner-activation.test.ts"],

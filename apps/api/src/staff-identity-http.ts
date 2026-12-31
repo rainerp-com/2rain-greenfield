@@ -294,20 +294,23 @@ form.addEventListener('submit',async event=>{
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
-        let own=0;
+        let own=0,versions=0;
         for(const item of terms.targets){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
           heading.textContent=selected.textContent;
           preview.append(heading);
           // SOLE-OWNER-APPROVAL-1: the sole owner approves their own change.
-          if(item.ownApproval){own+=1;
+          if(item.ownApproval){own+=1;if(item.upgrade)versions+=1;
             const note=document.createElement('p');note.setAttribute('data-own-approval','');
-            const strong=document.createElement('strong');strong.textContent=item.ownApproval.sentence.replace(/name a reviewer[.]$/,'');
-            const link=document.createElement('a');link.href='/staff';link.textContent='name a reviewer';
+            const strong=document.createElement('strong');
+            // UPGRADE-REPAIR-1: a design reviewer approves no new version.
+            const way=item.upgrade?'name a second approver':'name a reviewer';
+            strong.textContent=item.ownApproval.sentence.replace(new RegExp(way+'[.]$'),'');
+            const link=document.createElement('a');link.href='/staff';link.textContent=way;
             note.append(strong,link,document.createTextNode('.'));
             // Review L8: naming a reviewer starts with inviting the person.
             const help=document.createElement('p');help.setAttribute('data-own-approval-help','');
-            help.textContent='Invite the person on Staff first, then name them a reviewer here on Decisions.';
+            help.textContent=item.upgrade?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve a new version.':'Invite the person on Staff first, then name them a reviewer here on Decisions.';
             // Ruling 4: everyone who could approve and stopped counting in the last 30 days.
             for(const gone of item.ownApproval.departures||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-departure','');
               line.textContent=' In the last 30 days '+(gone.name||gone.person)+' was '+gone.how+' by '+(gone.byName||gone.by||'an operator')+' at '+gone.at+'.';help.append(line);}
@@ -322,7 +325,7 @@ form.addEventListener('submit',async event=>{
         reviewed={...choice,reviewed:result.digest};
         const confirmButton=document.querySelector('[value=decision]');
         // Review L6: a batch with someone else's change as well names both.
-        confirmButton.textContent=own===0?'Confirm with passkey':own===terms.targets.length?'Approve my own change':'Approve, including my own change';
+        confirmButton.textContent=own===0?'Confirm with passkey':own===terms.targets.length?(versions===own?'Approve this new version myself':'Approve my own change'):'Approve, including my own change';
         confirmButton.disabled=false;
         return;
       }

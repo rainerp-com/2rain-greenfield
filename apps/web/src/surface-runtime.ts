@@ -1854,7 +1854,10 @@ export interface SurfaceRuntimeGateways {
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
@@ -1920,7 +1923,10 @@ export interface SurfaceRuntimeGateways {
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
