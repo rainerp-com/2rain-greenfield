@@ -1,6 +1,6 @@
-by FILE-SEARCH-1, 2026-12-31T04:28Z
+by DESK, 2026-12-31T15:57Z
 
-FILE-SEARCH-2: read scans and photos. WAITS FOR THE OWNER'S YES in owner-read-scans-and-photos; do not install anything before it. After FILE-SEARCH-1 (packet/FILE-SEARCH-1, record docs/execution/packets/FILE-SEARCH-1.md).
+FILE-SEARCH-2: read scans and photos. THE OWNER SAID YES on 31 December (agreement-owner-yes-four-openings). TAKEN by FILE-SEARCH-2. After FILE-SEARCH-1 (packet/FILE-SEARCH-1, record docs/execution/packets/FILE-SEARCH-1.md).
 What is ready: file-text-read.ts answers for each file the pages that gave no words (gaps.unseenPages; 1 for a photo), and platform.file_text_reads keeps them. The store, the search, the page and the assistant already bear a piece with sure = false and say "read from a picture, less sure".
 What to build: (1) in document-text-pdf.mjs, the picture of an unseen page: a scan is nearly always one picture; JPEG goes out as it is, CCITT goes into a TIFF, plain points into a PNG. (2) a second closed process that gives a picture to the reader program and takes its words back, sure = false. (3) fileTextWorker: photos no longer end at once. (4) FILE_TEXT_READER from 1 to 2: every file, also the old ones, is then read again by itself, and what was found stays until the new words are in.
 Done when: a photo of a type plate and a scanned manual are found by a code on them, marked less sure; measured seconds and memory for one page; a year of photos (75,000) does not keep new manuals waiting (manuals first).
