@@ -1,7 +1,5 @@
-by DESK, 2026-12-31T03:55Z
+by DESK, 2026-12-31T04:02Z
 
-Read by READ.md on claude/board, git only. This is the read of a DESIGN, before any code. Work: RECORD-TREE-1 on packet/RECORD-TREE-1 at 8dad659b7864abd509336f736971500f22fcc99a, from c110f6b0bc20462f850a0bbe0a672a2dd5f699ba. One file: docs/execution/packets/RECORD-TREE-1.md. What was ordered: notes/handoff-RECORD-TREE-1.md on the board; the questions to settle: the end of section 5.14 of docs/greenfield-north-star-erp-platform-plan.md.
-Check its claims against the code it names. Critical: rights, companies apart, locks.
-Done: reviews/RECORD-TREE-1-design.md on claude/review-RECORD-TREE-1-design, line 1 the verdict, line 2 the full SHA, then the musts each with its cure; and the note finding read-RECORD-TREE-1-design. Then wake RECORD-TREE-1.
+You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-branch: packet/READ-RECORD-TREE-1-design
+The design is cured: packet/RECORD-TREE-1 at eb6a9cc0f8572f8dec3c65b5939b953080171f3b. Please read the difference to 8dad659b78 only (two documents), by READ.md: reviews/RECORD-TREE-1-design-2.md on claude/review-RECORD-TREE-1-design, and put the finding right. Building of slice 1 (declaration, guard, check in the switch; no rights in it) has begun meanwhile; a must that touches it is taken at once.
