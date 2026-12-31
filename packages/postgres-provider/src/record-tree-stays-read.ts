@@ -46,7 +46,7 @@ import {
 import { companyAccountHorizon } from './open-item-detail.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
 import { treeTypes, type TreeType } from './record-tree-walk.js';
-import { withTrustedRequestRead } from './request-context.js';
+import { withManyReads, withTrustedRequestRead } from './request-context.js';
 
 /** How many records, and stays, one page tells, and when asked for older ones. */
 export const STAYS_ON_PAGE = 25;
@@ -60,7 +60,8 @@ const MOVED_ASKED = 2_000;
 export interface StaysAsk {
   readonly entityId: string;
   readonly recordId: string;
-  /** The company of the record; null where all companies share it. */
+  /** The company its page is open for. A record that all companies share is of
+   * none, whatever stands here; it then says the time zone alone. */
   readonly company: string | null;
   /** `here`: what stood in this record. `there`: where this record stood. */
   readonly which: 'here' | 'there';
@@ -234,6 +235,10 @@ export function recordStaysRead(options: {
     const types = new Map(
       treeTypes(storage, union).map((type) => [type.entityId, type]),
     );
+    // The record says whose it is, not its page: that of a shared record can
+    // hand on the company somebody works in.
+    const company =
+      types.get(ask.entityId)!.company === null ? null : ask.company;
     const treesOf = (relationId: string) =>
       trees
         .filter((tree) =>
@@ -309,8 +314,7 @@ export function recordStaysRead(options: {
     const nameOf = (entityId: string, row: SemanticRecordDto) =>
       recordLabel(row, recordLabelFields(view, entityId));
 
-    if (!(await readAs(ask.entityId, ask.recordId, ask.company)))
-      return 'withheld';
+    if (!(await readAs(ask.entityId, ask.recordId, company))) return 'withheld';
     const told: (typeof union.links)[number][] = [];
     for (const link of links.values())
       if (await linkShown(link.from, link.relationId)) told.push(link);
@@ -342,23 +346,31 @@ export function recordStaysRead(options: {
       const own = await module((client) =>
         storedPlaces(client, types.get(ask.entityId)!, [ask.recordId]),
       );
-      records = own.filter(({ company }) => company === ask.company);
+      records = own.filter((one) => one.company === company);
     } else if (told.length) {
       const kinds = [...new Set(told.map(({ from }) => from))];
       // Under a record that all companies share, those of each company in which
       // this person may read the type.
       const companies =
-        ask.company === null
+        company === null
           ? await module((client) => everyCompany(client, storage))
-          : [ask.company];
+          : [company];
       const allowed = new Map<string, readonly string[]>();
-      for (const type of kinds) {
-        const may: string[] = [];
-        if (types.get(type)!.company !== null)
-          for (const one of companies)
-            if (await readOf(type, one)) may.push(one);
-        allowed.set(type, may);
-      }
+      // Asked together: there can be many companies.
+      await withManyReads(pool, async () => {
+        for (const type of kinds) {
+          const scoped = types.get(type)!.company !== null;
+          const may = await Promise.all(
+            (scoped ? companies : []).map(async (one) =>
+              (await readOf(type, one)) ? one : null,
+            ),
+          );
+          allowed.set(
+            type,
+            may.flatMap((one) => one ?? []),
+          );
+        }
+      });
       const once = await platform(async (client) => {
         const { rows } = await client.query<{ type: string; id: string }>(
           `SELECT record_type AS type, record_id AS id
@@ -484,7 +496,7 @@ export function recordStaysRead(options: {
       );
       const found = new Map(
         await inBatches([...places], async ([key, { place, link }]) => {
-          const row = await readAs(link.to, place, ask.company);
+          const row = await readAs(link.to, place, company);
           return [key, row ? nameOf(link.to, row) : null] as const;
         }),
       );

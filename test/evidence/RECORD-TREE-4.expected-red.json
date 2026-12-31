@@ -40,8 +40,8 @@
       "name": "record-tree-past-other-company",
       "claim": "Rights 9: the same ID in another company tells nothing here.",
       "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
-      "original": "records = own.filter(({ company }) => company === ask.company);",
-      "replacement": "records = own.filter(({ company }) => company !== undefined);",
+      "original": "records = own.filter((one) => one.company === company);",
+      "replacement": "records = own.filter((one) => one.company !== undefined);",
       "test": {
         "files": ["test/postgres/record-tree-past.test.ts"]
       },
@@ -50,6 +50,23 @@
           "file": "test/postgres/record-tree-past.test.ts",
           "name": "another company and another tenant are never told",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-page-company",
+      "claim": "Rights 9: the record says whose it is, not the page it stands on.",
+      "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
+      "original": "types.get(ask.entityId)!.company === null ? null : ask.company;",
+      "replacement": "types.get(ask.entityId) === undefined ? null : ask.company;",
+      "test": {
+        "files": ["test/postgres/record-tree-past.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "a page shows it where it is placed",
+          "expected": "did not match the regular expression"
         }
       ]
     },

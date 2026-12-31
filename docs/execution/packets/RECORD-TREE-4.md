@@ -50,7 +50,7 @@ The page of a shared record handed on no company, so what stood in a yard was ne
 Customize refused to arrange any part on a page that shows a link marked "May be changed later": the arranged page's own list of fields stood in no list of what goes by a link. One line in `link-set-dependents.ts`; on the board for slices 3 and 5.
 
 ## Where
-`record-tree-source.ts` (the two sources), `record-tree-stays.ts` (from changes to stays), `record-tree-stays-read.ts` (the read and its rights), `engine-answers/record-tree.ts` (the words), migration `0448_record_tree_past.sql`. 
+`record-tree-source.ts` (the two sources), `record-tree-stays.ts` (from changes to stays), `record-tree-stays-read.ts` (the read and its rights), `engine-answers/record-tree.ts` (the words), migration `0448_record_tree_past.sql`.
 **Closed:** the sources are there only for a design with a tree, and making one waits for the owner's yes. **Live from the first day, for every company:** the one line under "Found on the way". Customize stops refusing to arrange a page that shows a link which may change later; it gives no right and changes no page by itself.
 
 ## Gates (Node 22.22.2, PostgreSQL 16)

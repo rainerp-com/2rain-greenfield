@@ -27,6 +27,7 @@ import {
   STAYS_ON_PAGE,
 } from '../../packages/postgres-provider/src/record-tree-stays-read.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { ITEM } from '../helpers/item-cost-people.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { linkLaterPages, type Preview } from '../helpers/link-later-world.js';
 import {
@@ -43,6 +44,8 @@ const NOOK = 'custom_nook';
 const CABIN = 'custom_cabin';
 const TRINKET = 'custom_trinket';
 const YARD = 'custom_yard';
+const ITEM_TYPE = 'item';
+const entityOf = (type: string) => `northstar.app:entity.${type}`;
 const pageOf = (type: string) => `northstar.app:surface.${type}_detail`;
 /** The company places both on the page of a nook, and one on that of a yard, as its form sends it. */
 const placed = (type: string) => (authored: Record<string, unknown>) =>
@@ -90,15 +93,29 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
       target: entity('yard'),
       label: 'In yard',
     } as never,
+    // An item is shared as well, and its page is open for a company.
+    {
+      kind: 'addLink',
+      entity: entityOf(ITEM_TYPE),
+      target: entity('yard'),
+      label: 'In yard',
+    } as never,
+    {
+      kind: 'addLink',
+      entity: entity('nook'),
+      target: entityOf(ITEM_TYPE),
+      label: 'At item',
+    } as never,
     WHERE_IT_IS as never,
     {
       kind: 'declareRecordTree',
       stands: 'yes',
       name: 'Yards',
-      links: [link('nook_in_yard')],
+      links: [link('nook_in_yard'), link('item_in_yard'), link('nook_at_item')],
     } as never,
     placed(NOOK) as never,
     placed(YARD) as never,
+    placed(ITEM_TYPE) as never,
   );
   const w = await roleReadsWorldOf('record-tree-past', release);
   const { runtime } = w.world;
@@ -164,7 +181,7 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
   const behind = (type: string, id: string, at: string, to: string | null) =>
     w.admin.query(
       `UPDATE north_star_module."${physicalNameFor('table', `northstar.app:entity.${type}`)}"
-          SET "${physicalNameFor('column', `northstar.app:relation.${type}_${at}/target-record-id`)}" = $2
+          SET "${physicalNameFor('column', `northstar.app:relation.${type === ITEM_TYPE ? 'custom_item' : type}_${at}/target-record-id`)}" = $2
         WHERE record_id = $1`,
       [id, to],
     );
@@ -483,7 +500,9 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
                 // A yard is of no company, and its page asks for none.
                 local === YARD
                   ? ''
-                  : `&${encodeURIComponent(`northstar.app:parameter.${local}_get_legal_entity_scope`)}=${COMPANY}`
+                  : local === ITEM_TYPE
+                    ? `&${encodeURIComponent('northstar.app:parameter.on_hand_legal_entity_id')}=${COMPANY}`
+                    : `&${encodeURIComponent(`northstar.app:parameter.${local}_get_legal_entity_scope`)}=${COMPANY}`
               }`,
               { headers: { cookie: `northstar-demo-actor=${who.actor}` } },
             )
@@ -499,6 +518,23 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
         const all = await page(YARD, yard);
         assert.match(all, /Theirs[^]*Now/u);
         assert.match(all, /Ours[^]*Now/u);
+        // The page of an item, with a company chosen: the item is of none.
+        await behind(ITEM_TYPE, ITEM, 'in_yard', yard);
+        await add(NOOK, 'Our shelf', { at_item: ITEM });
+        await w.made(
+          NOOK,
+          { name: 'Their shelf' },
+          { at_item: ITEM },
+          w.ana,
+          w.companyB,
+        );
+        const item = await page(ITEM_TYPE, ITEM);
+        const [, here = '', there = ''] = item.split(
+          /data-known="northstar\.recordtree:source\.[a-z_]+"/u,
+        );
+        assert.match(here, /Their shelf[^]*Now/u);
+        assert.match(here, /Our shelf[^]*Now/u);
+        assert.match(there, /Yard[^]*Not recorded[^]*Now/u);
         await inOneCompany(COMPANY);
         const his = await page(YARD, yard, w.ben);
         assert.match(his, /Ours[^]*Now/u);
