@@ -35,10 +35,14 @@ export const trialReads: {
   asked: number;
 } = { asked: 0 };
 
-/** The companies whose rows a read may show: once for a request, before the scope
- * of the read is given out. Null: the read is of no such part. */
+type States = Awaited<ReturnType<NonNullable<typeof trialReads.states>>>;
+const once = new WeakMap<object, Promise<States>>();
+
+/** The companies whose rows a read may show, before the scope of the read is given
+ * out. The first read of a request asks for every part and every company of the
+ * person; all others of that request read the answer. Null: it is of no part. */
 export async function companiesWithPart(
-  view: unknown,
+  view: object,
   queryId: string,
   companies: readonly string[],
 ): Promise<readonly string[] | null> {
@@ -46,13 +50,23 @@ export async function companiesWithPart(
   if (!parts.length) return null;
   // A read that cannot be answered refuses: no answer is never "there".
   if (!trialReads.states) throw new Error('The parts could not be read.');
-  trialReads.asked += 1;
-  const states = await trialReads.states(
-    view,
-    companies,
-    parts.map(({ partId }) => partId),
-  );
+  let asked = once.get(view);
+  if (!asked) {
+    trialReads.asked += 1;
+    asked = trialReads.states(
+      view,
+      companies,
+      trialParts.map(({ partId }) => partId),
+    );
+    once.set(view, asked);
+  }
+  const states = await asked;
   return companies.filter((one) =>
-    states.some(({ company, state }) => company === one && state !== 'away'),
+    states.some(
+      ({ company, part, state }) =>
+        company === one &&
+        state !== 'away' &&
+        parts.some(({ partId }) => partId === part),
+    ),
   );
 }

@@ -124,9 +124,9 @@ test(
           );
           const owner = partOwner(pool, scope, seat);
           let statements = 0;
-          trialReads.states = async (_view, companies, parts) =>
-            owner_read(companies, parts);
-          const owner_read = async (
+          trialReads.states = async (_view, _companies, parts) =>
+            statesOf([A, B], parts);
+          const statesOf = async (
             companies: readonly string[],
             parts: readonly string[],
           ) => {
@@ -164,37 +164,33 @@ test(
               recordId,
               expectedRevision: 1,
             });
-          /** An ordinary list is of one company: the page asks once for each. */
-          const listed = async (companies: readonly string[]) => {
-            const found = [];
-            for (const one of companies) found.push(await listOf(one));
-            const rows = found.flatMap((one) =>
-              one === 'not there' ? [] : one,
-            );
-            return found.every((one) => one === 'not there')
-              ? 'not there'
-              : (rows as string[]).toSorted();
-          };
-          const listOf = (company: string) =>
+          /** An ordinary list is of one company: a page over several asks once for
+           * each, in one request. */
+          const listed = (companies: readonly string[]) =>
             runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               async (view) => {
-                const got = await runtime.queryGateway.invoke(view, {
-                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-                  queryId: LENT,
-                  arguments: {
-                    includeArchived: false,
-                    [`${NS}:parameter.custom_kite_loan_list_legal_entity_scope`]:
-                      company,
-                  },
-                } as never);
-                return got.outcome === 'unsupported'
-                  ? 'not there'
-                  : got.records
-                      .map((r) =>
-                        String(r.values[id('field', 'kite_loan_name')]),
-                      )
-                      .toSorted();
+                const rows: string[] = [];
+                let there = false;
+                for (const company of companies) {
+                  const got = await runtime.queryGateway.invoke(view, {
+                    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                    queryId: LENT,
+                    arguments: {
+                      includeArchived: false,
+                      [`${NS}:parameter.custom_kite_loan_list_legal_entity_scope`]:
+                        company,
+                    },
+                  } as never);
+                  if (got.outcome === 'unsupported') continue;
+                  there = true;
+                  rows.push(
+                    ...got.records.map((r) =>
+                      String(r.values[id('field', 'kite_loan_name')]),
+                    ),
+                  );
+                }
+                return there ? rows.toSorted() : 'not there';
               },
             );
 
@@ -240,6 +236,11 @@ test(
           statements = 0;
           const both = await listed([A, B]);
           assert.equal(both.length, 41);
+          assert.equal(
+            statements,
+            1,
+            'once for the request, over both companies',
+          );
 
           assert.equal(await listed([B]), 'not there');
           // A read that fails refuses.
