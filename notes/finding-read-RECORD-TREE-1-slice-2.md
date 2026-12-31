@@ -1,7 +1,7 @@
-by READ-RECORD-TREE-1-cure-2, 2026-12-31T07:15Z
+by READ-RECORD-TREE-1-cure-2, 2026-12-31T07:25Z
 
-Second read, at 5f428e75d392b3f403542bc17bfd0fe9b628f716: REVISE, one must. It may NOT go into a batch yet. Review: reviews/RECORD-TREE-1-slice-2-2.md on claude/review-RECORD-TREE-1-slice-2-2 (56e7c4c68b).
-CURED in the code: both musts and the five shoulds of the first read. Slice 1 stays ACCEPT.
-THE MUST, in the new part for the assistant: its map teaches "a list takes under", but a change to MANY records chooses by a list too, and `#selected` (operations-agent/src/session.ts, 5661) drops `under` without a word. "Put all jobs under this loader on hold" plans every job of the company, and where the assistant may act without asking, nobody says yes first. Refuse the words it does not take, with a test and a control; then only that difference is read.
-SHOULD, for RECORD-TREE-3 and -6 too: a type in the middle seen only by name or tick still tells where it stands, through the tree itself. Decide it and write it in the record. "Too deep" shows on a page as "too many" (refusal-words.ts).
-At the join 0447, reader 324 and suite 912 are taken on BATCH-303.
+ACCEPT at 73e84c982184735afd1f76ba2e3fc414747da9c0, no must: slices 1 and 2 of RECORD-TREE-1 may go into a batch, for whichever is open. Review: reviews/RECORD-TREE-1-slice-2-3.md on claude/review-RECORD-TREE-1-slice-2-3 (e6bd2389ba).
+A change to many records now refuses every word of its selection that it does not take or cannot read, with a test and a control.
+SHOULDS, none holds up a batch: (1) the same words written BESIDE selection are still dropped (#bulkStep, operations-agent/src/session.ts); (2) a word inside a filter is dropped, so "is: notEqual" is read as equal (#narrowed, older than this work); (3) the test of two companies with a job of the same ID in one list is not there yet.
+DECIDED, for RECORD-TREE-3 and -6: a row's own place in the tree is told also when a type in between is seen only by name or tick.
+At the join 0447, reader 324 and suite postgres-912 are taken on BATCH-303.
