@@ -17457,6 +17457,8 @@ async function prepareMutationBody(
           throw failure(
             'MODULE_ARCHIVE_BOOKED',
             clockRunsSentence(
+              request.view,
+              entity.entityId,
               clocked
                 ? await clockedIn(
                     client,

@@ -467,6 +467,15 @@ test('a line of another company never adds to a record', async () => {
   assert.equal(Object.hasOwn(shown.values, JOB_LINES), false);
 });
 
+/** WORDS-PLAIN: as it was archived when nothing asked for its clock. */
+const putAwayBefore = async (w: TimeWorld, type: string, id: string) => {
+  const { rowCount } = await w.admin.query(
+    `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${type}`)} SET archived_at=clock_timestamp() WHERE record_id=$1`,
+    [id],
+  );
+  assert.equal(rowCount, 1);
+};
+
 test('clocking out still works on an archived line of an archived record, and no new clock starts there', async () => {
   const { w, at } = await world();
   const job = await w.record(JOB, 'J-ARCHIVED');
@@ -486,14 +495,8 @@ test('clocking out still works on an archived line of an archived record, and no
       'Ana Ruiz and Ben Okafor are still clocked in on this record. Each of them clocks out first, then archive it. Nothing was changed.',
   });
   // Put away before that was asked.
-  for (const [type, id] of [
-    [TASK, line],
-    [JOB, job],
-  ] as const)
-    await w.admin.query(
-      `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${type}`)} SET archived_at=clock_timestamp() WHERE record_id=$1`,
-      [id],
-    );
+  await putAwayBefore(w, TASK, line);
+  await putAwayBefore(w, JOB, job);
   await at(15);
   const out = await w.clockOut(w.ana, TASK, line, String(byTask.entryId), 1);
   assert.equal(out.seconds, 900, 'a person was locked into a clock');
@@ -561,8 +564,8 @@ test('a record waits for whoever is clocked in on a line of it: Close, and an ac
     ),
   );
   await w.clockOut(w.ben, TASK, other, String(ben.entryId), 1);
-  // A line that is removed meanwhile still has its clock.
-  await archive(w, TASK, line);
+  // A line that was removed under it still has its clock.
+  await putAwayBefore(w, TASK, line);
   assert.ok(await press(w, job, 'pause'), 'a removed line hides its clock');
   assert.ok(await press(w, job, 'close'));
   await w.clockOut(w.ana, TASK, line, String(entry.entryId), 1);

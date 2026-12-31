@@ -36,6 +36,7 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'linked-step-runner.ts linked_step_others': [1, READS],
   'linked-step-runner.ts linked_step_state': [1, READS],
   'linked-step-stock.ts linked_step_moved': [1, READS],
+  'module-runtime-interpreter.ts archive_asked': [1, READS],
   'module-runtime-interpreter.ts board_page_read': [1, READS],
   'module-runtime-interpreter.ts calendar_page_read': [1, READS],
   'module-runtime-interpreter.ts linked_move_approval': [1, APPROVALS],

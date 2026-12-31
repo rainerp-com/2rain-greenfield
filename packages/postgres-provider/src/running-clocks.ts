@@ -33,16 +33,43 @@ export const timeRight = (
       query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
   )?.permissionId;
 
-export function clockRunsSentence(names: readonly string[] | null): string {
-  if (!names?.length)
-    return 'Somebody is still clocked in on this record. They clock out first, then it can be archived. Nothing was changed.';
-  const all =
-    names.length === 1
-      ? names[0]!
-      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
-  return names.length === 1
-    ? `${all} is still clocked in on this record. Clock out there first, then archive it. Nothing was changed.`
-    : `${all} are still clocked in on this record. Each of them clocks out first, then archive it. Nothing was changed.`;
+/** Whether somebody may put right the time of these records: a clock that its
+ * person forgot, or cannot stop, is ended there. */
+const timeCorrected = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+): boolean =>
+  (
+    view.projections.operation.payload as {
+      readonly operations?: readonly {
+        readonly lifecycle?: string;
+        readonly timeClock?: {
+          readonly entityId?: string;
+          readonly operation?: string;
+        };
+      }[];
+    }
+  ).operations?.some(
+    ({ lifecycle, timeClock }) =>
+      lifecycle === 'active' &&
+      timeClock?.entityId === entityId &&
+      timeClock.operation === 'correct',
+  ) ?? false;
+
+export function clockRunsSentence(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+  names: readonly string[] | null,
+): string {
+  const [who, first] = !names?.length
+    ? ['Somebody is', 'They clock out first, then it can be archived.']
+    : names.length === 1
+      ? [`${names[0]!} is`, 'Clock out there first, then archive it.']
+      : [
+          `${names.slice(0, -1).join(', ')} and ${names.at(-1)!} are`,
+          'Each of them clocks out first, then archive it.',
+        ];
+  return `${who} still clocked in on this record. ${first}${timeCorrected(view, entityId) ? ' A clock that was forgotten is ended by somebody who may correct time.' : ''} Nothing was changed.`;
 }
 
 /** Who is clocked in, by name, or null for who may not see it. It ends the
