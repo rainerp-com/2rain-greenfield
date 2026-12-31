@@ -122,7 +122,7 @@
     {
       "name": "under-costs-without-the-journals",
       "claim": "The costs of the books are told only to somebody who may read its journals.",
-      "file": "db/migrations/0495_record_costs.sql",
+      "file": "db/migrations/0496_record_costs.sql",
       "original": "OR NOT coalesce(north_star_internal.ledger_may_read(company),false)",
       "replacement": "OR north_star_internal.ledger_may_read(company) IS NULL",
       "test": {
@@ -139,7 +139,7 @@
     {
       "name": "under-costs-of-books-that-differ",
       "claim": "No cost is told of books whose lines and balances do not agree.",
-      "file": "db/migrations/0495_record_costs.sql",
+      "file": "db/migrations/0496_record_costs.sql",
       "original": "  IF NOT tied THEN RETURN NEXT; RETURN; END IF;",
       "replacement": "  IF tied IS NULL THEN RETURN NEXT; RETURN; END IF;",
       "test": {

@@ -412,6 +412,8 @@ export const reachabilityProducers = [
     'test/unit/row-rule-waits.test.ts',
     'test/unit/goods-between.test.ts',
     'test/unit/payment-door.test.ts',
+    'test/unit/taken-off-options.test.ts',
+    'test/unit/upgrade-answers-again.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -480,6 +482,7 @@ export const reachabilityProducers = [
     'test/unit/file-text.test.ts',
     'test/unit/record-under.test.ts',
     'test/unit/worked-lines.test.ts',
+    'test/unit/upgrade-answers-page.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -560,6 +563,7 @@ export const reachabilityProducers = [
     'test/unit/row-papers.test.ts',
     'test/unit/time-price.test.ts',
     'test/unit/customization-work-plan-waits.test.ts',
+    'test/unit/upgrade-left-out-stays.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -796,6 +800,7 @@ export const reachabilityProducers = [
     'test/unit/row-paper-share.test.ts',
     'test/unit/first-guess.test.ts',
     'test/unit/work-plan-waits.test.ts',
+    'test/unit/upgrade-answer-holds.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

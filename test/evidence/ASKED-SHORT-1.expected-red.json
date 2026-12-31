@@ -22,7 +22,7 @@
     {
       "name": "as1-counted-twice",
       "claim": "The same ask by the same person for the same customer within a day is one. Without it every press is another ask.",
-      "file": "db/migrations/0490_asked_short.sql",
+      "file": "db/migrations/0491_asked_short.sql",
       "original": "AND a.asked_at > now_at - interval '1 day' AND (a.asking_type, a.thing_type, a.thing_id) =",
       "replacement": "AND a.asked_at > now_at AND (a.asking_type, a.thing_type, a.thing_id) =",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "as1-filled-by-pressing",
       "claim": "A person cannot fill the table by pressing often: after sixty asks in a day nothing more is written, and the last one says so.",
-      "file": "db/migrations/0490_asked_short.sql",
+      "file": "db/migrations/0491_asked_short.sql",
       "original": "SELECT count(*) >= 60 FROM",
       "replacement": "SELECT count(*) >= 60000 FROM",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "as1-one-amount",
       "claim": "The amount of one record stands on one row, whatever else is asked on it. Without it each other thing and hour that was tried is the same fee again, and the database, which holds it too, keeps none of those asks.",
-      "file": "db/migrations/0490_asked_short.sql",
+      "file": "db/migrations/0491_asked_short.sql",
       "original": "AND a.worth IS NOT NULL AND a.ask_id IS DISTINCT FROM was.ask_id",
       "replacement": "AND a.worth IS NULL AND a.ask_id IS DISTINCT FROM was.ask_id",
       "test": {

@@ -5,7 +5,7 @@
     {
       "name": "goods-odd-closed-by-word",
       "claim": "Using more than the list says stays shut until its own word is opened, also for who has the tick.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "SELECT north_star_internal.stock_part_open('usedBeyond') AND u.has,u.has,",
       "replacement": "SELECT u.has,u.has,",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "goods-odd-in-no-role",
       "claim": "Nobody may do it whose role has no tick.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "    AND north_star_internal.ledger_may(c,'northstar.roles:permission.'||mark,'northstar.roles:scope.'||mark)\n",
       "replacement": "",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "goods-odd-slip-not-confirmed",
       "claim": "An estimate ends when the goods moved, not when a slip was prepared.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "      AND (s.slip_id IS NULL OR EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.source_record_id,m.source_entity_id,m.effect)=\n        (n.tenant_id,n.environment_id,n.company_id,s.slip_id,s.slip_entity_id,'issue')))),0),0)",
       "replacement": "      ),0),0)",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "goods-odd-put-away",
       "claim": "A record is not put away while goods used on it stand open.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "AND l.quantity>0)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
       "replacement": "AND false)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "goods-odd-other-company",
       "claim": "One company is told nothing of what another used.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "ON (m.tenant_id,m.environment_id,m.company_id)=(at.t,at.e,c)\n",
       "replacement": "ON (m.tenant_id,m.environment_id)=(at.t,at.e)\n",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "goods-odd-cost-unseen",
       "claim": "Who may not see what goods cost is not told what they cost in the books.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "CASE WHEN at.seen THEN round(k.books,k.minor_scale) END",
       "replacement": "round(k.books,k.minor_scale)",
       "test": {
@@ -139,7 +139,7 @@
     {
       "name": "goods-odd-said-meanwhile",
       "claim": "What somebody said meanwhile is not written over.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "ORDER BY w.number DESC LIMIT 1) IS DISTINCT FROM was::numeric THEN",
       "replacement": "ORDER BY w.number DESC LIMIT 1) IS DISTINCT FROM was::numeric AND false THEN",
       "test": {
@@ -156,7 +156,7 @@
     {
       "name": "goods-odd-back-of-three",
       "claim": "What comes back takes its part of the other cost along.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "w.unit_cost*(-m.quantity_delta-coalesce(m.back,0))",
       "replacement": "w.unit_cost*(-m.quantity_delta)",
       "test": {
@@ -217,7 +217,7 @@
     {
       "name": "goods-odd-refused-in-real-sign-in",
       "claim": "A signed-in owner cannot turn refused goods on before it is reviewed.",
-      "file": "db/migrations/0492_goods_odd.sql",
+      "file": "db/migrations/0493_goods_odd.sql",
       "original": "      ('declareStockCosts','$.**.refused'),\n",
       "replacement": "",
       "test": {

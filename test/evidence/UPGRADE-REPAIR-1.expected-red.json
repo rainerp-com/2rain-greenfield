@@ -243,7 +243,7 @@
     {
       "name": "answers-closed-in-the-sign-in",
       "claim": "In the real sign-in no answered upgrade can be written at all, by whichever way, until one migration opens it (permissions).",
-      "file": "db/migrations/0489_upgrade_answers_closed.sql",
+      "file": "db/migrations/0490_upgrade_answers_closed.sql",
       "original": "    AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id))\n",
       "replacement": "    AND false\n",
       "test": {
@@ -260,7 +260,7 @@
     {
       "name": "answered-before-the-sign-in",
       "claim": "A new version that was answered before the company had staff accounts is not approved in the real sign-in either (permissions).",
-      "file": "db/migrations/0489_upgrade_answers_closed.sql",
+      "file": "db/migrations/0490_upgrade_answers_closed.sql",
       "original": "  FOR EACH ROW WHEN (NEW.customization_upgrade_id IS NOT NULL)\n",
       "replacement": "  FOR EACH ROW WHEN (false)\n",
       "test": {

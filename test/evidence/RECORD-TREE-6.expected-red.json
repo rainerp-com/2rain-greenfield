@@ -39,7 +39,7 @@
     {
       "name": "role-tree-database-by-the-link-alone",
       "claim": "Rights 7: the database compares two roles by the whole rule, as the program does.",
-      "file": "db/migrations/0494_role_tree.sql",
+      "file": "db/migrations/0495_role_tree.sql",
       "original": "jsonb_build_array(own->'relationId',own->'tree')",
       "replacement": "jsonb_build_array(own->'relationId')",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "role-tree-database-crosses-companies",
       "claim": "Rights 9: the same, asked of the database.",
-      "file": "db/migrations/0494_role_tree.sql",
+      "file": "db/migrations/0495_role_tree.sql",
       "original": "CASE WHEN one.company IS NULL THEN '' ELSE format(' AND c.%I=w.company',one.company) END)); END LOOP;\n  FOR",
       "replacement": "''::text)); END LOOP;\n  FOR",
       "test": {
@@ -158,7 +158,7 @@
     {
       "name": "role-tree-open-in-the-database",
       "claim": "Passing down stays closed in the real sign-in, in the database too.",
-      "file": "db/migrations/0494_role_tree.sql",
+      "file": "db/migrations/0495_role_tree.sql",
       "original": "('declareRoleReads','$.**.ownUnder')",
       "replacement": "('declareRoleReads','$.**.ownUnderNothing')",
       "test": {
