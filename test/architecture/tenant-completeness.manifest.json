@@ -1808,6 +1808,24 @@
     },
     {
       "schema": "platform",
+      "table": "goods_beyond",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "goods_beyond_settled",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "goods_work_costs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "cost_hours",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

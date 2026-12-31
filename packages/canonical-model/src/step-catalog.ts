@@ -44,7 +44,11 @@ import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { stockDocumentOf } from './stock-document.js';
-import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
+import {
+  STOCK_HOLDS_SOURCE,
+  STOCK_TRACE_SOURCE,
+  STOCK_USED_SOURCE,
+} from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { personLinks } from './role-reads.js';
 import { companyListOf } from './company-lists.js';
@@ -144,6 +148,9 @@ export type StepEngineKind =
   | 'holdStock'
   | 'holdTraced'
   | 'releaseStock'
+  | 'useBeyond'
+  | 'settleBeyond'
+  | 'sayWorkCost'
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
@@ -1306,6 +1313,32 @@ const HOLD_REFUSALS = {
   said: 'Nothing was held.',
 } as const;
 const HOLD_UNDO = { entry: 'releaseStock' } as const;
+const BEYOND_REASON: StepAsk = { ...REASON, label: 'Why', maximumLength: 300 };
+const BEYOND_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You may not use more than the list of stock says in this company. Nothing was written down. The owner can tick it on a role: “May use more than the list of stock says there is”.',
+  notOpen:
+    'Using more than the list of stock says is not open here yet. Nothing was written down.',
+  changed:
+    'Something changed since you looked. Nothing was written down and nothing was taken.',
+  waits:
+    'A stock slip of this record waits. Confirm or discard it first. Nothing was written down.',
+  said: 'Nothing was written down and nothing was taken.',
+} as const;
+/** The record types whose lines take stock, each with its own Take. */
+const takesStock = (operation: Row): StepOffer | null => {
+  const host = (operation.lineStock as Row | undefined)?.host as
+    Row | undefined;
+  return host
+    ? {
+        entityId: String(host.entity),
+        operationIds: [String(operation.operationId)],
+      }
+    : null;
+};
+const someTakeStock = ({ bound }: DesignIndex): boolean =>
+  bound('lineStock').length > 0;
 /** Where there is stock at all: its movements say what was ever here. */
 const whereStockIs = ({ part }: DesignIndex): readonly string[] => {
   const types = part('entities').flatMap(({ entityId, lifecycle }) =>
@@ -3941,6 +3974,165 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
       again: 'A second press finds it released and changes nothing.',
       undo: { entry: 'holdStock' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  // GOODS-ODD-1: goods the list of stock does not have, and what a used thing
+  // counts on one record.
+  useBeyond: {
+    // The slip it prepares moves stock once a person confirms it.
+    ...engine('useBeyond', ['record', 'value', 'draft'], {
+      notAStep: 'a person says how many were used, and why more than there are',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Used more than the list says',
+        does: 'It is for goods that were used although the list of stock does not have them all. What is there goes on an ordinary stock slip, which a person confirms as always. The rest is written down on the record at an estimated cost, with a reason, and stays on a list until somebody settles it. The rest moves no stock and is in no books.',
+        asks: [
+          {
+            id: 'line',
+            label: 'Line',
+            type: 'choice',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'used',
+            label: 'How many of it were used now, all together',
+            type: 'quantity',
+            required: true,
+            starts: 'empty',
+            after: 'line',
+          },
+          {
+            id: 'cost',
+            label: 'What one costs, estimated',
+            type: 'text',
+            required: false,
+            starts: 'now',
+            maximumLength: 20,
+            after: 'line',
+          },
+          BEYOND_REASON,
+        ],
+        offered: { byOperation: takesStock },
+        whoMay:
+          'a person with a role on which the company ticked “May use more than the list of stock says there is”, and who may take stock for the record,',
+        reads: [
+          'how many are there and go on a slip, and how many the list does not have',
+          'what those are estimated to cost',
+        ],
+        refusals: BEYOND_REFUSALS,
+        again: 'The same form writes it down once, however often it is sent.',
+        undo: { entry: 'settleBeyond' },
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    also: ['movesStock'],
+  },
+  settleBeyond: {
+    // The slip it prepares moves stock once a person confirms it.
+    ...engine('settleBeyond', ['record', 'value', 'draft'], {
+      notAStep: 'a person says what became of it',
+      button: {
+        version: 1,
+        on: { row: STOCK_USED_SOURCE },
+        label: 'Settle',
+        does: 'It settles goods that were used and that the list of stock did not have. They came in after all, or the list was counted wrong: then they are on the list by now, and an ordinary stock slip takes them for the record; the estimate ends when a person confirms that slip. Or they were not used, and the estimate ends at once.',
+        asks: [
+          {
+            id: 'answer',
+            label: 'What became of it',
+            type: 'choice',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'quantity',
+            label: 'How many',
+            type: 'quantity',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'number',
+            label: 'Lot or serial number, where the item has one',
+            type: 'text',
+            required: false,
+            starts: 'empty',
+            maximumLength: 160,
+          },
+          BEYOND_REASON,
+        ],
+        offered: {
+          byDesign: (index) =>
+            someTakeStock(index) ? [answers(STOCK_USED_SOURCE)] : [],
+        },
+        whoMay:
+          'a person with a role on which the company ticked “May use more than the list of stock says there is”',
+        reads: [
+          'what was used, on which record, and why',
+          'whether as many are on the list now, and what is taken',
+        ],
+        refusals: {
+          ...BEYOND_REFUSALS,
+          already: 'It is settled already. Nothing was changed.',
+          fromStock:
+            'These goods were taken from stock, so there is nothing to settle.',
+        },
+        again: 'The same form settles it once, however often it is sent.',
+        undo: 'A slip that is not confirmed yet can be discarded, and it stands on the list again. Said “not used” by mistake: write it down once more.',
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    also: ['movesStock'],
+  },
+  sayWorkCost: engine('sayWorkCost', ['record', 'value', 'figures'], {
+    notAStep: 'a person says what it counts on this record, and why',
+    button: {
+      version: 1,
+      on: { row: STOCK_USED_SOURCE },
+      label: 'Another cost for this record',
+      does: 'It says what one of the goods that were taken for a record counts there, with a reason. Only that record counts it so. The value of the stock and the books stay as they are, and both figures are shown side by side. Left empty, the cost of the books counts again.',
+      asks: [
+        {
+          id: 'cost',
+          label: 'What one counts here (empty: as in the books)',
+          type: 'text',
+          required: false,
+          starts: 'now',
+          maximumLength: 20,
+        },
+        BEYOND_REASON,
+      ],
+      offered: {
+        byDesign: (index) =>
+          someTakeStock(index) ? [answers(STOCK_USED_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May say another cost of used goods, for one record only”, and who may see what goods cost,',
+      reads: [
+        'what it cost in the books, what it counts on the record now, and what it will count',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You may not say another cost here. Nothing was changed. It takes the right to see what goods cost, and a role on which the owner ticked “May say another cost of used goods, for one record only”.',
+        notOpen:
+          'Another cost for one record is not open here yet. Nothing was changed.',
+        changed: 'Something changed since you looked. Nothing was changed.',
+        notTaken:
+          'This was not taken from stock, so the books have no cost of it. Settle it first.',
+        noOneCost:
+          'The cost of these goods is not known yet, or is in two currencies, so no other one can be said. Nothing was changed.',
+        already: 'It counts so already. Nothing was changed.',
+        said: 'Nothing was changed.',
+      },
+      again: 'The same form says it once, however often it is sent.',
+      undo: { entry: 'sayWorkCost' },
       compared: 'underLocks',
       keys: 'form',
     },

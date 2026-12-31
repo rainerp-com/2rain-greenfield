@@ -17441,6 +17441,8 @@ async function prepareMutationBody(
               'Things are still counted under this one. Take them out on its page first, then archive it. Nothing was changed.',
             'stockFinish.stillWaits':
               'Some of its cost waits on an account while it is being made. Take that back on its page first, then archive it. Nothing was changed.',
+            'goodsOdd.stillOpen':
+              'Goods were used here that the list of stock did not have, and nobody settled them yet. Settle them first, where goods used on a record are listed. Nothing was changed.',
             'booking.classMemberActive':
               'This one is still counted under its kind. Take it out on the page of the kind first, then archive it. Nothing was changed.',
           }[error.message];

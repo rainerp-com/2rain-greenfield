@@ -8,6 +8,7 @@ import {
 } from '../../../canonical-model/src/stock-cost.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { recordComposition } from './editor.js';
+import { applyRefusedGoods } from './refused-goods.js';
 import {
   type Json,
   type Outcome,
@@ -35,6 +36,8 @@ export const STOCK_COSTS_SENTENCES = {
     'A bill at another price can follow the goods only on a supplier bill whose lines are compared with what arrived. {Type} is not one.',
   priceDeclared: 'A {Type} at another price already follows the goods.',
   taken: '{Type} already has a member this change did not create ({id}).',
+  oneOfTwo:
+    'Refused goods are said on an arrival, and another price on a bill: choose one of the two.',
   pageFull:
     'The {Type} page already shows {count} actions; adding costs to stock needs 2 more.',
 } as const;
@@ -146,6 +149,10 @@ export function applyStockCosts(
 ): Outcome | null {
   const fail = (sentence: string) =>
     refusal('CUSTOMIZE_STOCK_COSTS_INVALID', sentence);
+  if (patch.refused)
+    return patch.billPrice
+      ? fail(STOCK_COSTS_SENTENCES.oneOfTwo)
+      : applyRefusedGoods(authored, patch.entity);
   const entity = stockCostsHosts(authored).find(
     (candidate) => candidate.entityId === patch.entity,
   );

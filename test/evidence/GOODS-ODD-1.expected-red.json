@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "packet": "GOODS-ODD-1",
+  "entries": [
+    {
+      "name": "goods-odd-closed-by-word",
+      "claim": "Using more than the list says stays shut until its own word is opened, also for who has the tick.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "SELECT north_star_internal.stock_part_open('usedBeyond') AND u.has,u.has,",
+      "replacement": "SELECT u.has,u.has,",
+      "test": {
+        "files": ["test/postgres/goods-beyond.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "off for everybody, and closed until it is opened",
+          "expected": "'notOpen'"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-in-no-role",
+      "claim": "Nobody may do it whose role has no tick.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "    AND north_star_internal.ledger_may(c,'northstar.roles:permission.'||mark,'northstar.roles:scope.'||mark)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/goods-work-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "closed, and in no role",
+          "expected": "'review'"
+        },
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "a tick in another company opens nothing here",
+          "expected": "'done'"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-slip-not-confirmed",
+      "claim": "An estimate ends when the goods moved, not when a slip was prepared.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "      AND (s.slip_id IS NULL OR EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.source_record_id,m.source_entity_id,m.effect)=\n        (n.tenant_id,n.environment_id,n.company_id,s.slip_id,s.slip_entity_id,'issue')))),0),0)",
+      "replacement": "      ),0),0)",
+      "test": {
+        "files": ["test/postgres/goods-beyond.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "received after all: taken at what they cost",
+          "expected": "0 notUsed 0.00 0.00"
+        },
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "a slip that is discarded settles nothing",
+          "expected": "'already' !== 'waits'"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-take-leaves-out",
+      "claim": "The ordinary Take does not take a second time what was noted as used.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "      (noted.get(lineId) ?? 0n) +\n",
+      "replacement": "      0n +\n",
+      "test": {
+        "files": ["test/postgres/goods-beyond.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "the ordinary Take leaves them out",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "received after all: taken at what they cost",
+          "expected": "'refused' !== 'done'"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-put-away",
+      "claim": "A record is not put away while goods used on it stand open.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "AND l.quantity>0)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
+      "replacement": "AND false)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
+      "test": {
+        "files": ["test/postgres/goods-beyond.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "nothing of it is put away while they stand open",
+          "expected": "was put away"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-other-company",
+      "claim": "One company is told nothing of what another used.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "ON (m.tenant_id,m.environment_id,m.company_id)=(at.t,at.e,c)\n",
+      "replacement": "ON (m.tenant_id,m.environment_id)=(at.t,at.e)\n",
+      "test": {
+        "files": ["test/postgres/goods-beyond.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "another company has none of it",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-cost-unseen",
+      "claim": "Who may not see what goods cost is not told what they cost in the books.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "CASE WHEN at.seen THEN round(k.books,k.minor_scale) END",
+      "replacement": "round(k.books,k.minor_scale)",
+      "test": {
+        "files": ["test/postgres/goods-work-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "who may not see costs reads neither figure",
+          "expected": "\\+ +80,"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-said-meanwhile",
+      "claim": "What somebody said meanwhile is not written over.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "ORDER BY w.number DESC LIMIT 1) IS DISTINCT FROM was::numeric THEN",
+      "replacement": "ORDER BY w.number DESC LIMIT 1) IS DISTINCT FROM was::numeric AND false THEN",
+      "test": {
+        "files": ["test/postgres/goods-work-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "two people at once: the second reads again",
+          "expected": "-   'changed'"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-back-of-three",
+      "claim": "What comes back takes its part of the other cost along.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "w.unit_cost*(-m.quantity_delta-coalesce(m.back,0))",
+      "replacement": "w.unit_cost*(-m.quantity_delta)",
+      "test": {
+        "files": ["test/postgres/goods-work-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "what comes back takes its part along",
+          "expected": "2 stock 20.00 10.01"
+        },
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "the list says it in its own view",
+          "expected": "10.01"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-last-cent",
+      "claim": "What the good ones cost together is what is paid for all that arrived, to the last cent.",
+      "file": "packages/customization/src/apply/refused-goods.ts",
+      "original": "rounding: 'awayFromZero'",
+      "replacement": "rounding: 'towardZero'",
+      "test": {
+        "files": ["test/unit/refused-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/refused-goods.test.ts",
+          "name": "what the good ones cost together is what is paid, to the last cent",
+          "expected": "at [0-9.]+, [0-9]+ refused|\\+ [0-9]+n"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-supplier-bears",
+      "claim": "What the supplier bears is not paid.",
+      "file": "packages/customization/src/apply/refused-goods.ts",
+      "original": "            right: sum(term(quantity), term(F.borne)),\n",
+      "replacement": "            right: sum(term(F.arrived)),\n",
+      "test": {
+        "files": ["test/unit/refused-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/refused-goods.test.ts",
+          "name": "10 at 9.00, 1 refused: 9 at 10.00 or 9 at 9.00",
+          "expected": "9000n"
+        },
+        {
+          "file": "test/unit/refused-goods.test.ts",
+          "name": "what the good ones cost together is what is paid, to the last cent",
+          "expected": "\\+ [0-9]+n"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-refused-in-real-sign-in",
+      "claim": "A signed-in owner cannot turn refused goods on before it is reviewed.",
+      "file": "db/migrations/0447_goods_odd.sql",
+      "original": "      ('declareStockCosts','$.**.refused'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "declareStockCosts"
+        }
+      ]
+    },
+    {
+      "name": "goods-odd-refused-form",
+      "claim": "Nor does a ready form write it.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "!Object.hasOwn(at, 'billPrice') && !Object.hasOwn(at, 'refused')",
+      "replacement": "!Object.hasOwn(at, 'billPrice')",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review",
+          "expected": "refused goods are taken"
+        }
+      ]
+    }
+  ]
+}

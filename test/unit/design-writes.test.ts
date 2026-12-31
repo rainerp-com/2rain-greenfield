@@ -161,6 +161,8 @@ const STEP_EXEMPT: Exempt = {
     'takeActBack undoAppAct',
   'the ID of the row and the reason a person typed: no amount and no day':
     'sayRight',
+  'a note beside the stock, how it was settled, and what a used thing counts on one record; the stock and its cost are not touched':
+    'useBeyond settleBeyond sayWorkCost',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',

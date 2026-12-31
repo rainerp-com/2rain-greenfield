@@ -75,6 +75,8 @@ const ADMITTED: readonly {
   {
     why: 'The record the person acts on, its own lines, or a list no role can be cut from.',
     files: {
+      // GOODS-ODD-1: only that the record itself is cancelled, once it was opened.
+      'goods-odd-action.ts': 1,
       'line-item-later.ts': 1,
       'lines-moved.ts': 1,
       // The payment that is taken back, and the papers it comes off: told only to

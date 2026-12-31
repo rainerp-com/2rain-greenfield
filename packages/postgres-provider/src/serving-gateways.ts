@@ -165,6 +165,7 @@ import { documentMarkEngine } from './document-mark-action.js';
 import { documentSendReader } from './document-send.js';
 import { clockInNamedEngine } from './clock-named-action.js';
 import { lotEngine, lotSetupEngines } from './lot-expiry-action.js';
+import { goodsOddEngines } from './goods-odd-action.js';
 import { stockHoldEngines } from './stock-hold-action.js';
 import { dailyStockScreens } from './daily-stock-screens.js';
 import { pickSourceEngine } from './pick-source-action.js';
@@ -1550,6 +1551,7 @@ export function composeServingGateways(
     ...lotSetupEngines({ lots: expiringLots, queryGateway }),
     pickSourceEngine({ stock: expiringLots }),
     ...stockHoldEngines({ pool: runtimePool, queryGateway }),
+    ...goodsOddEngines({ ...acting, pool: runtimePool, queryGateway }),
     customerAccessEngine(documents),
     documentMarkEngine('markSent', marking),
     documentMarkEngine('takeBackSent', marking),

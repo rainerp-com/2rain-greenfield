@@ -220,6 +220,11 @@ test('a ready form writes the same kinds in the worker and in SQL, and never a p
     false,
     'a bill at another price is taken',
   );
+  assert.equal(
+    member('declareStockCosts', { refused: true }),
+    false,
+    'refused goods are taken',
+  );
   assert.equal(member('guardMove', { requires: { kind: 'signed' } }), true);
   assert.equal(member('guardMove', { requires: { kind: 'linkedIn' } }), false);
   assert.equal(member('addDocumentField', { type: 'signature' }), true);

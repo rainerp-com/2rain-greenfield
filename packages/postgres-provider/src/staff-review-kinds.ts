@@ -415,7 +415,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     declareLineStock: ['beforeApproval'],
     // BILL-PRICE-1: a bill at another price than its goods came in at.
-    declareStockCosts: ['billPrice'],
+    // GOODS-ODD-1: and refused goods on the lines of an arrival.
+    declareStockCosts: ['billPrice', 'refused'],
     // BILL-FIRST-1: how many days back stock may be dated.
     declareFarDates: ['of=stockBack'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
@@ -661,6 +662,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * `erasing_rules`): without it no rule can be written down, signed or listed:
  *   eraseRules     an owner may sign how long words and files are kept, and a
  *                  company may tick who may press "Do not erase"
+ * and GOODS-ODD-1, stock and money (migration `goods_odd`), asked by their own
+ * functions, each with the tick on a role that goes with it:
+ *   usedBeyond     goods used that the list of stock does not have, noted
+ *   workCost       another cost of used goods, for one record only
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
@@ -701,6 +706,8 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'setCalendar',
   'eraseRules',
   'moreFiles',
+  'usedBeyond',
+  'workCost',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -726,6 +733,8 @@ export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
     releaseStock: 'stockRelease',
     seeCompany: 'roleCompanyPage',
     sendPapers: 'roleSends',
+    setWorkCost: 'workCost',
+    useBeyond: 'usedBeyond',
   });
 const tickParts = (change: unknown): readonly TickPart[] => {
   const choices = (change as { role?: { choices?: unknown } }).role?.choices;
@@ -924,6 +933,8 @@ const onNoForm = (change: unknown): boolean => {
           (carries(one, 'spreadCosts') ||
             carries(one, 'recognizeOverTime') ||
             carries(one, 'lineAccounts'))) ||
+        // GOODS-ODD-1: refused goods on the lines of an arrival.
+        (one.kind === 'declareStockCosts' && carries(one, 'refused')) ||
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // BANK-MATCH-1: booked with nobody asked, or waiting for the bank.
@@ -1034,7 +1045,7 @@ export function readyFormMember(member: SingleCustomizationPatch): boolean {
       return at.type === 'signature';
     // BILL-PRICE-1: a bill at another price waits for its own review.
     case 'declareStockCosts':
-      return !Object.hasOwn(at, 'billPrice');
+      return !Object.hasOwn(at, 'billPrice') && !Object.hasOwn(at, 'refused');
     // What is exchanged and what is stock, never dates or corrections.
     case 'addBookingSlotTasks': {
       const choices = at.choices as Readonly<Record<string, unknown>>;
