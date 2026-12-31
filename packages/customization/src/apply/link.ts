@@ -124,7 +124,7 @@ const linkLocal = (entityId: string) =>
 export function requiredLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     REQUIRED_LINK_LATER_CAPABILITY,
-    'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required", or say with "olderRecords" what is asked of the records that are there.',
+    'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required".',
   );
 }
 

@@ -63,12 +63,12 @@ async function labelOf(
   client: Pick<PoolClient, 'query'>,
   id: string,
 ): Promise<string> {
-  const { rows } = await client.query<{ label: string | null }>(
-    `SELECT north_star_internal.must_label($1) AS label`,
+  const { rows } = await client.query<{ said: string | null }>(
+    `SELECT north_star_internal.must_label($1) AS said`,
     [id],
   );
   // A link has no name of its own in the design: the words of its ID.
   return (
-    rows[0]?.label ?? id.slice(id.lastIndexOf('.') + 1).replaceAll('_', ' ')
+    rows[0]?.said ?? id.slice(id.lastIndexOf('.') + 1).replaceAll('_', ' ')
   );
 }

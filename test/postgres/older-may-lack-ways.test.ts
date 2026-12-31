@@ -5,36 +5,22 @@
  * insert of its own; an app outside and a workflow of the company's own stand in
  * `-app` and `-workflow`. On record types that no code names.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
-import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import {
-  applyCustomizationPatches,
   customPermissionBindings,
-  CustomizationPatchSchema,
   deriveLineStockIds,
-  draftLinkedDocument,
-  preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
-import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
-import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { worldOver } from '../agent/agent-world.js';
-import { receivePricedStock } from '../helpers/builder-priced-receipt.js';
 import {
   authoredWith,
   baseAuthored,
   NS,
 } from '../helpers/change-history-fixture.js';
-import {
-  firstPartyAuthored,
-  migrationsDirectory,
-} from '../helpers/customization-fixture.js';
 import { said, takesFile, withShop } from '../helpers/file-import-world.js';
+import { ent } from '../helpers/line-stock-fixture.js';
+import { prepareLineStockWorld, TAKE } from '../helpers/line-stock-world.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { formOf, sender } from '../helpers/posted-form.js';
 import {
@@ -42,7 +28,6 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-type Json = Record<string, unknown>;
 const LONG = { timeout: 1_200_000 };
 const entity = (type: string) => `${NS}:entity.custom_${type}`;
 const field = (type: string, name: string) =>
@@ -204,124 +189,38 @@ test('a form, a file and a button', LONG, async (t) => {
   }, release);
 });
 
-test('an engine that writes its records itself', LONG, async () => {
-  const source = 'custom_outgoing_requests';
-  const ns = `${NS}:`;
-  const ids = deriveLineStockIds(`${ns}entity.${source}_lines`);
-  const drafted = CustomizationPatchSchema.parse(
-    draftLinkedDocument(
-      firstPartyAuthored,
-      `${ns}entity.location`,
-      'Outgoing requests',
-      'number',
-      {
-        linesLabel: 'Entries',
-        valueLabel: 'Requested',
-        headerReference: { label: 'Customer', target: `${ns}entity.party` },
-        reference: { label: 'Product', target: `${ns}entity.item` },
-        stock: 'demandAndTakeWithCost',
-      },
-    ),
-  );
-  const applied = applyCustomizationPatches(
-    firstPartyAuthored,
-    [
-      preparePatchForRecording(drafted),
-      preparePatchForRecording(
-        CustomizationPatchSchema.parse({
-          kind: 'addField',
-          entity: ids.slipEntityId,
-          field: { label: 'Colour', ...marked },
-        }),
-      ),
-    ],
-    undefined,
-    true,
-  );
-  assert.ok(applied.status === 'applied', JSON.stringify(applied));
-  await withEphemeralPostgres(
+test('an engine that writes its records itself', LONG, () =>
+  withEphemeralPostgres(
     'older-engine',
-    async ({ connection }) => {
-      const runtime = await createComposedApplicationRuntime({
-        compiledApplication: rentalApplication(
-          applied.authored as never,
-          customPermissionBindings(applied.authored),
-        ),
-        databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
-        tenantSlug: 'older-engine',
-        migrationsDirectory,
-        inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-        localDemoIdentity: true,
-        queryPolicyNarrowing: 'none',
-        capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-        writeInvariants: INVENTORY_WRITE_INVARIANTS,
-      });
+    async ({ connection, pool }) => {
+      const w = await prepareLineStockWorld(connection, pool, 'older-engine');
       try {
-        const world = worldOver(runtime, String(connection.database));
-        const made = async (local: string, values: Json, links: Json = {}) =>
-          (await world.create(local, values as never, links as never)).recordId;
-        /** One that all companies share. */
-        const shared = async (local: string, values: Json) => {
-          const recordId = randomUUID();
-          await world.invoke(`${local}_create`, {
-            recordId,
-            relations: {},
-            values: Object.fromEntries(
-              Object.entries(values).map(([key, value]) => [
-                `${ns}field.${local}_${key}`,
-                value,
-              ]),
-            ) as never,
-          });
-          return recordId;
-        };
-        const location = await shared('location', {
-          code: 'MAIN',
-          name: 'Main',
-          type: `${ns}option.warehouse`,
-        });
-        const customer = await shared('party', {
-          number: 'C-01',
-          name: 'Account A',
-          contact_summary: 'Agreed terms',
-        });
-        const product = await shared('item', {
-          sku: 'UNIT-1',
-          name: 'Sample',
-          base_unit: 'EA',
-        });
-        await receivePricedStock(world, product, location);
-        const recordId = await made(
-          source,
-          { name: 'Job 1' },
-          { customer, location },
-        );
-        await made(
-          `${source}_lines`,
-          { line_number: '1', description: 'Part', requested: '6' },
-          { parent: recordId, product },
-        );
-        await world.invoke(`${source}_action_open`, {
-          recordId,
-          expectedRevision: 1,
-        });
-        const told = await world
-          .invoke(ids.takeOperationId.slice(`${ns}operation.`.length), {
-            recordId,
-          })
-          .then(
-            (done) => JSON.stringify(done),
+        const { slipEntityId } = deriveLineStockIds(ent('repair_order_lines'));
+        const kit = await w.stockItem('KIT-1', '40');
+        const order = async (name: string) =>
+          (await w.order(name, [{ description: 'Kits', qty: '10', item: kit }]))
+            .recordId;
+        const take = async (recordId: string) =>
+          w.world.invoke(TAKE, { recordId }).then(
+            (done) => String(done.outcome),
             (error: Error & { cause?: Error }) =>
               `${error.message} ${error.cause?.message ?? ''}`,
           );
-        console.log('# the engine', told.slice(0, 600));
-        assert.match(told, /Colour/u);
-        assert.doesNotMatch(told, /"outcome":"succeeded"/u);
+        const [first, second] = [await order('RP-1'), await order('RP-2')];
+        assert.equal(await take(first), 'succeeded');
+        await w.ship({
+          kind: 'addField',
+          entity: slipEntityId,
+          field: { label: 'Colour', ...marked },
+        });
+        const told = await take(second);
+        assert.match(told, /“Colour” must be filled in on a new record/u);
+        assert.equal((await w.slips(second)).length, 0);
+        assert.equal((await w.slips(first)).length, 1);
       } finally {
-        await runtime.close();
+        await w.close();
       }
     },
     LINEAGE_INSTALL_VOLUME,
-  );
-});
+  ),
+);

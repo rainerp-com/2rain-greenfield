@@ -1,4 +1,4 @@
-import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
+import { mustBeGiven } from '@north-star/canonical-model';
 import type {
   LogicBlockDefinition,
   LogicBlockPort,
