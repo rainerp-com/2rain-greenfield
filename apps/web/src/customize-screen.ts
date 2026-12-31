@@ -4354,7 +4354,7 @@ function fieldRows(mode: 'record' | 'line' | 'additional'): string {
 }
 
 function recordTypeForm(targets: CustomizationTargets): string {
-  return `<form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Equipment"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('record')}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button class="primary-action" type="submit">Draft this record type</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type</legend><label>Name of the record type <input name="label" required placeholder="Work orders"></label><label>What one of them is called (optional) <input name="one" maxlength="80" placeholder="Work order"></label><label>Ownership <select name="companyOwnership"><option value="">Shared across companies</option><option value="entityOwned">Each record belongs to one company</option></select></label>${fieldRows('record')}<p>The first field names each record. Leave unused rows empty.</p>${recordTypeDetails(targets.linkTargets ?? [])}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRecordType"><p><button class="primary-action" type="submit">Draft this record type</button></p></fieldset></form>`;
 }
 
 function extendRecordTypeForm(targets: CustomizationTargets): string {
@@ -5901,6 +5901,7 @@ export function patchFromForm(
               ).filter((entry) => entry !== null),
               kind: 'addRecordType',
               label,
+              ...(form.one?.trim() ? { one: form.one.trim() } : {}),
               ...(form.companyOwnership
                 ? { companyOwnership: form.companyOwnership }
                 : {}),

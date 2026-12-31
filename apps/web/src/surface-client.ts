@@ -58,6 +58,50 @@ const smallerPhoto = async (file, large, drawings) => {
   });
 })();
 (() => {
+  // LIST-LOOK-1: a list wider than its card says so above its rows, and turns
+  // to its further columns by a button: by mouse, by key or by touch.
+  if (typeof ResizeObserver !== 'function') return;
+  const tables = '[data-declared-list] > .data-table-wrap';
+  const seen = new WeakSet();
+  const say = (wrap) => {
+    const place = wrap.parentElement?.querySelector('.list-summary');
+    if (!place) return;
+    let button = place.querySelector('[data-more-columns]');
+    const wide = wrap.scrollWidth - wrap.clientWidth;
+    // Without a side scroll the rows are cards, or all of it is there.
+    if (wide < 2 || getComputedStyle(wrap).overflowX === 'visible') { if (button) button.hidden = true; return; }
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary-action';
+      button.setAttribute('data-more-columns', '');
+      button.addEventListener('click', () => {
+        const back = button.getAttribute('data-more-columns') === 'back';
+        const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        wrap.scrollTo({ left: back ? 0 : wrap.scrollLeft + wrap.clientWidth * 0.8, behavior: calm ? 'auto' : 'smooth' });
+      });
+      place.append(button);
+    }
+    button.hidden = false;
+    const back = Math.abs(wrap.scrollLeft) >= wide - 1;
+    button.setAttribute('data-more-columns', back ? 'back' : 'on');
+    const words = back ? '← First columns' : 'More columns →';
+    if (button.textContent !== words) button.textContent = words;
+  };
+  const sizes = new ResizeObserver((changed) => { for (const { target } of changed) say(target.closest('.data-table-wrap')); });
+  const find = () => {
+    for (const wrap of document.querySelectorAll(tables)) {
+      if (seen.has(wrap)) continue;
+      seen.add(wrap);
+      sizes.observe(wrap);
+      if (wrap.firstElementChild) sizes.observe(wrap.firstElementChild);
+      wrap.addEventListener('scroll', () => say(wrap), { passive: true });
+    }
+  };
+  find();
+  document.addEventListener('northstar-parts-changed', find);
+})();
+(() => {
   // SMALL-FIXES-1: menus lie over the page, so one that opens closes the others.
   // One inside another, or around it, stays open.
   const menus = 'details:has(> .action-overflow__menu), details.shell-account';

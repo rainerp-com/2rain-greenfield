@@ -409,6 +409,7 @@ import {
   atPlace,
   awayFromFrame,
   barsWords,
+  besideCreates,
   drawAs,
   drawnAs,
   ownPageBody,
@@ -962,6 +963,7 @@ import {
   relationLabel,
   renderDefaultParts,
   entityLabel,
+  newRecordLabel,
   recordWorkspaceOwners,
   fieldLabel,
   findRelatedSurface,
@@ -23688,7 +23690,7 @@ async function shownPart(
     return {
       kind: 'create',
       key,
-      label: `New ${entityLabel(surface).toLowerCase()}`,
+      label: newRecordLabel(surface, surfaces),
       href: surfaceHref(surface, undefined, false, links),
     };
   }
@@ -24671,6 +24673,27 @@ async function renderOwnPage(
   const standing = new Set<string>();
   let noCompany = false;
   let drawings = 0;
+  // One button for one act: a list beside the page's own button to make a
+  // record offers none. Where that button does not show, the list keeps its.
+  const made = new Map<OwnPage['parts'][number], FirstPageShown>();
+  for (const part of page.parts) {
+    if (part.kind !== 'create') continue;
+    const one = await shownPart(
+      view,
+      part,
+      surfaces,
+      company,
+      gateways,
+      now,
+      0,
+    ).catch(() => null);
+    if (one && one !== 'noCompany') made.set(part, one);
+  }
+  const forms = new Set(
+    [...made.keys()].flatMap((part) =>
+      part.kind === 'create' ? [part.surface] : [],
+    ),
+  );
   for (const part of page.parts) {
     if (part.kind === 'words') {
       const key = `words ${part.text}`;
@@ -24721,16 +24744,19 @@ async function renderOwnPage(
       }
       const one =
         part.kind === 'list'
-          ? await listPiece(
-              view,
-              lists.find((at) => at.part === part),
-              surfaces,
-              company,
-              gateways,
-              url.searchParams.get(PLACE_TYPING + key),
-              drawings >= MOST_DRAWINGS_ON_A_PAGE,
+          ? await besideCreates(forms, () =>
+              listPiece(
+                view,
+                lists.find((at) => at.part === part),
+                surfaces,
+                company,
+                gateways,
+                url.searchParams.get(PLACE_TYPING + key),
+                drawings >= MOST_DRAWINGS_ON_A_PAGE,
+              ),
             )
-          : await shownPart(
+          : (made.get(part) ??
+            (await shownPart(
               view,
               part,
               surfaces,
@@ -24738,7 +24764,7 @@ async function renderOwnPage(
               gateways,
               now,
               drawings,
-            );
+            )));
       if (one === 'noCompany') noCompany = true;
       else if (one) {
         if ('drawn' in one) {
