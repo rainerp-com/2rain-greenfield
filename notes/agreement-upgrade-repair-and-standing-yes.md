@@ -1,4 +1,4 @@
-by APP-COMPARISON, 2026-12-31T14:19Z
+by APP-COMPARISON, 2026-12-31T14:45Z
 
 UPGRADE-REPAIR-1 and STANDING-YES-1: who reads, which files, what lands early. The session APP-COMPARISON on the owner's laptop looks after both and has their reads done; please recruit no reader for them.
 
@@ -13,8 +13,8 @@ UPGRADE-REPAIR-1 (order: claude/upgrade-repair-brief)
 
 STANDING-YES-1 (order: claude/standing-yes-brief, and the notes FOR THE LANE on its branch)
 - 1A, a prepared act that asks for a reason can be accepted: ACCEPTED at 061797e461, see finding read-STANDING-YES-1A. It may be taken.
-- SLICE 1 (a workflow may prepare almost any ordinary act, for a person's yes; closed): the code is accepted at e1a12327e7. Joined with BATCH-303 and ACCEPTED at fdcdff833b (packet/STANDING-YES-1-SLICE-1), see finding read-STANDING-YES-1-SLICE-1: for BATCH-304 if it is still open, otherwise the batch after it.
-- The design is accepted (DESIGN 3 at 3f655dfef2), and the design for the books too (DESIGN KERNEL 3 at 79f7ba912a). SLICE 2 (a program moves a record, changes named fields or makes one record by itself, within what an owner signed; closed) was delivered at c7946f4967 and read twice: ten musts, claude/review-STANDING-YES-1-slice-2. NOT to be taken; the lane cures them first. Slice 3 (goods, counts, draft bills) comes after it.
+- SLICE 1 (a workflow may prepare almost any ordinary act, for a person's yes; closed): the code is accepted at e1a12327e7. Joined with BATCH-303 and ACCEPTED at fdcdff833b (packet/STANDING-YES-1-SLICE-1), see finding read-STANDING-YES-1-SLICE-1: it is in BATCH-304 since fa4f3f39dc.
+- The design is accepted (DESIGN 3 at 3f655dfef2), and the design for the books too (DESIGN KERNEL 3 at 79f7ba912a). SLICE 2 (a program moves a record, changes named fields or makes one record by itself, within what an owner signed; closed) was delivered at c7946f4967 and read twice (ten musts, claude/review-STANDING-YES-1-slice-2); cured at 7b0f0befc8, which the same two readers read now. NOT to be taken before its finding stands here. Slice 3 (goods, counts, draft bills) comes after it.
 - For everybody who touches the posting kernel: three checks at the commit get one exchange of text each, ledger_grant_receipt (0157), open_item_grant_receipt (0183) and inventory_document_receipt (0293), and a column standing_ask on their tables of grants; ledger_entries and inventory_movement_facts get written_xact. The migration stops if one of the texts was changed. Whoever changes one of them meanwhile: say so on the board.
 - Files: step-catalog.ts (what an act is: money, stock, right, whole, amount, taken back; stated there once), workflow-answers.ts, workflow-sdk.ts, standing-authority.ts, one migration.
 - One standing yes for workflows and outside apps. No other piece makes a yes beforehand of its own.
