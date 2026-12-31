@@ -57,15 +57,16 @@ SELECT north_star_internal.erasing_answer('open_item_old_numbers', 'a bill', fal
   '', '', 'document_date legacy_folded legacy_number', 'currency_code entity_id source_key');
 
 -- An old number stands once in a company, whether its bill came in with an entry or without one. Two tables keep them, so
--- two presses with one number wait for each other here.
-CREATE FUNCTION north_star_internal.open_item_old_number_free(company uuid, entity text, scope uuid, number text, source text) RETURNS void
+-- two presses with one number wait for each other here. `booked`: this one comes in with an entry; the table of those
+-- refuses its own second one (0155).
+CREATE FUNCTION north_star_internal.open_item_old_number_free(company uuid, entity text, scope uuid, number text, source text, booked boolean) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('northstar.openitem:old-number:' || t || ':' || e || ':' || company || ':' || entity || ':' || scope || ':' || lower(number), 0));
-  IF EXISTS (SELECT FROM platform.open_item_carry_ins c WHERE (c.tenant_id, c.environment_id, c.company_id, c.source_key) = (t, e, company, source) AND c.released_at IS NULL)
+  IF NOT booked AND EXISTS (SELECT FROM platform.open_item_carry_ins c WHERE (c.tenant_id, c.environment_id, c.company_id, c.source_key) = (t, e, company, source) AND c.released_at IS NULL)
     OR EXISTS (SELECT FROM platform.open_item_old_numbers c WHERE (c.tenant_id, c.environment_id, c.company_id, c.source_key) = (t, e, company, source) AND c.released_at IS NULL)
     THEN RAISE EXCEPTION 'openItemCarryIn.sourceKeyTaken'; END IF;
-  IF EXISTS (SELECT FROM platform.open_item_carry_ins c WHERE (c.tenant_id, c.environment_id, c.company_id, c.entity_id, c.number_scope, c.legacy_folded)
+  IF NOT booked AND EXISTS (SELECT FROM platform.open_item_carry_ins c WHERE (c.tenant_id, c.environment_id, c.company_id, c.entity_id, c.number_scope, c.legacy_folded)
         = (t, e, company, entity, scope, lower(number)) AND c.released_at IS NULL)
     OR EXISTS (SELECT FROM platform.open_item_old_numbers c WHERE (c.tenant_id, c.environment_id, c.company_id, c.entity_id, c.number_scope, c.legacy_folded)
         = (t, e, company, entity, scope, lower(number)) AND c.released_at IS NULL)
@@ -114,7 +115,7 @@ DO $$ DECLARE x record; said text; BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION ''ledger.unknownCurrency''; END IF;
     IF (item->>''scale'')::int > minor OR outstanding <> trunc(outstanding, minor) THEN RAISE EXCEPTION ''openItemPost.scaleExceedsCurrency''; END IF;
     PERFORM north_star_internal.open_item_old_number_free(company, item->>''entityId'', CASE WHEN item->>''direction'' = ''payable'' THEN party
-      ELSE ''00000000-0000-0000-0000-000000000000''::uuid END, legacy, btrim(g.input#>>''{arguments,sourceKey}''));
+      ELSE ''00000000-0000-0000-0000-000000000000''::uuid END, legacy, btrim(g.input#>>''{arguments,sourceKey}''), false);
     INSERT INTO platform.open_item_old_numbers (tenant_id, environment_id, company_id, entity_id, record_id, number_scope, legacy_number, document_date,
         currency_code, outstanding, source_key, grant_id)
       VALUES (t, e, company, item->>''entityId'', item_id, CASE WHEN item->>''direction'' = ''payable'' THEN party
@@ -126,16 +127,18 @@ DO $$ DECLARE x record; said text; BEGIN
 '),
     ('platform.open_item_carry_in(uuid,uuid,text,uuid)', '  -- One item, one writer call, one entry (STOP item 3).
 ', '  PERFORM north_star_internal.open_item_old_number_free(company, item->>''entityId'', CASE WHEN payable THEN party
-    ELSE ''00000000-0000-0000-0000-000000000000''::uuid END, legacy, btrim(g.input#>>''{arguments,sourceKey}''));
+    ELSE ''00000000-0000-0000-0000-000000000000''::uuid END, legacy, btrim(g.input#>>''{arguments,sourceKey}''), true);
   -- One item, one writer call, one entry (STOP item 3).
 '),
     -- Such a bill never waits to be sent: the old program sent it.
-    ('north_star_internal.open_items_not_waiting(text,uuid[])', '      AND c.mode = ''create'' ', '      AND c.mode = ''create''
-  UNION
-  SELECT o.record_id,''carriedIn'' FROM platform.open_item_old_numbers o
+    ('north_star_internal.open_items_not_waiting(text,uuid[])', '  SELECT c.record_id,''carriedIn'' FROM platform.open_item_carry_ins c
+', '  SELECT o.record_id,''carriedIn'' FROM platform.open_item_old_numbers o
     WHERE (o.tenant_id,o.environment_id,o.entity_id)
         =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity)
-      AND (records IS NULL OR o.record_id = ANY(records)) '),
+      AND (records IS NULL OR o.record_id = ANY(records))
+  UNION ALL
+  SELECT c.record_id,''carriedIn'' FROM platform.open_item_carry_ins c
+'),
     ('north_star_internal.open_item_sends_read(text,uuid[],uuid[])', 'JOIN platform.open_item_carry_ins c ON',
       'JOIN (SELECT i.tenant_id,i.environment_id,i.entity_id,i.record_id,i.company_id FROM platform.open_item_carry_ins i
         UNION SELECT o.tenant_id,o.environment_id,o.entity_id,o.record_id,o.company_id FROM platform.open_item_old_numbers o) c ON'),
@@ -149,6 +152,12 @@ DO $$ DECLARE x record; said text; BEGIN
       '  IF NOT north_star_internal.books_begun(c,true) THEN books.books_start:=NULL; END IF;
   RETURN (CASE WHEN books.home_currency IS NULL'),
     ('platform.opening_bills_read(uuid,bigint,text,uuid,text)', '''open'',coalesce(', '''open'',books.books_start IS NULL OR coalesce('),
+    -- What was owed on an earlier day, held against the account: once books have begun, a paper that was in none of them and is
+    -- void stood on no day of theirs. Its void is of its own date (the reader takes the later of the two).
+    ('platform.opening_bills_taken_back(uuid,uuid[])', 'AND i.record_id=ANY(records) AND i.released_at IS NOT NULL', 'AND i.record_id=ANY(records) AND i.released_at IS NOT NULL
+  UNION ALL SELECT v.entity_id,v.record_id,''0001-01-01'' FROM platform.open_item_post_dispositions v
+    WHERE (v.tenant_id,v.environment_id,v.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+      AND v.record_id=ANY(records) AND v.reason_code=''openItem.void'' AND v.not_posted=''booksNotStarted'' AND north_star_internal.books_begun(c,true)'),
     -- "Issued, but not in the books": a paper made void that never was in them is missing nowhere.
     ('platform.ledger_posting_coverage(uuid,uuid,bigint,text,date,date,jsonb,integer)', 'AND h.%6$I::text IN ($7,$8,$9,$10)
 ', 'AND h.%6$I::text IN ($7,$8,$9,$10)
@@ -193,6 +202,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN QUERY SELECT f.begun, f.sets_up, f.reads, f.day_set FROM platform.books_first_day(owner) f; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.books_begun(uuid, boolean),
-  north_star_internal.open_item_old_number_free(uuid, text, uuid, text, text),
+  north_star_internal.open_item_old_number_free(uuid, text, uuid, text, text, boolean),
   platform.books_first_day(uuid), platform.books_first_day_of(uuid, text, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.books_first_day(uuid), platform.books_first_day_of(uuid, text, uuid) TO north_star_runtime;

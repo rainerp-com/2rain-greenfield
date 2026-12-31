@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "packet": "ADOPT-4",
+  "entries": [
+    {
+      "name": "old-number-twice",
+      "claim": "An old number comes in once in a company, also once its books began: a second one would be the same debt twice.",
+      "file": "db/migrations/0500_papers_without_books.sql",
+      "original": "= (t, e, company, entity, scope, lower(number)) AND c.released_at IS NULL)\n    THEN",
+      "replacement": "= (t, e, company, entity, scope, lower(number)) AND c.released_at IS NULL AND NOT booked)\n    THEN",
+      "test": {
+        "files": ["test/postgres/old-bills-without-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/old-bills-without-books.test.ts",
+          "name": "an old number stands once in a company, before its books begin and after",
+          "expected": "an old number came in a second time once the books began"
+        }
+      ]
+    },
+    {
+      "name": "void-outside-with-tax",
+      "claim": "A paper with sales tax that is in no books is not made void once the books began, until an accountant has said how its tax comes back.",
+      "file": "db/migrations/0500_papers_without_books.sql",
+      "original": "      IF prior.not_posted = ''booksNotStarted'' AND north_star_internal",
+      "replacement": "      IF false AND north_star_internal",
+      "test": {
+        "files": ["test/postgres/old-bills-without-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/old-bills-without-books.test.ts",
+          "name": "a paper that is in no books is made void without an entry, once they began too",
+          "expected": "a paper with sales tax was made void outside the books"
+        }
+      ]
+    },
+    {
+      "name": "issued-into-books-that-began",
+      "claim": "Once the first day has come nothing is issued into the time before it, and what is issued has its entry.",
+      "file": "db/migrations/0500_papers_without_books.sql",
+      "original": "      '  IF NOT north_star_internal.books_begun(company) THEN period.books_start := NULL; END IF;\n  SELECT m.version",
+      "replacement": "      '  period.books_start := NULL;\n  SELECT m.version",
+      "test": {
+        "files": ["test/postgres/first-day-to-come.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-day-to-come.test.ts",
+          "name": "papers of a company whose first day is months away",
+          "expected": "a paper was issued into last year"
+        },
+        {
+          "file": "test/postgres/first-day-to-come.test.ts",
+          "name": "papers of a company whose first day is months away, in the other order",
+          "expected": "a paper was issued into last year"
+        },
+        {
+          "file": "test/postgres/first-day-to-come.test.ts",
+          "name": "the day comes at midnight: before it a note, from it on an entry",
+          "expected": "what was read before midnight was pressed after it"
+        }
+      ]
+    },
+    {
+      "name": "void-of-an-entry-before-the-day",
+      "claim": "What has an entry is made void by its opposite, also where the clock of the company says that the first day is still to come.",
+      "file": "db/migrations/0500_papers_without_books.sql",
+      "original": "    IF original.entry_id IS NULL AND NOT north_star_internal.books_begun(company)",
+      "replacement": "    IF NOT north_star_internal.books_begun(company)",
+      "test": {
+        "files": ["test/postgres/first-day-to-come.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-day-to-come.test.ts",
+          "name": "the day comes at midnight: before it a note, from it on an entry",
+          "expected": "a paper that is in the books was made void without its opposite"
+        },
+        {
+          "file": "test/postgres/first-day-to-come.test.ts",
+          "name": "the last day before: an old bill is booked on it, as ever",
+          "expected": "void on the last day"
+        }
+      ]
+    }
+  ]
+}

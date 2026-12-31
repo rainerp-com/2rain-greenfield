@@ -1,4 +1,4 @@
-// postgres-suite: postgres-978 (estimate 120 s)
+// postgres-suite: postgres-979 (estimate 120 s)
 /**
  * BOOKS-WORDS-1 on PostgreSQL: somebody who gives lessons and keeps no books
  * issues, is paid, credits and voids, on the pages and through the assistant,

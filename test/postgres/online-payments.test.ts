@@ -15,6 +15,7 @@ import {
   refusal,
   withOnlinePayments,
 } from '../helpers/online-payment-world.js';
+import { firstOf, NS } from '../helpers/monthly-books-world.js';
 import {
   NORTH_PAY,
   SOUTH_MONEY,
@@ -88,6 +89,35 @@ test(
               revision: 0,
             },
           );
+        },
+      );
+
+      await t.test(
+        'ADOPT-4: a first day that is still to come is in the way of no payment',
+        async () => {
+          const at = randomUUID();
+          const own = (local: string) => `${NS}:field.legal_entity_${local}`;
+          await w.g.done('legal_entity_create', {
+            recordId: at,
+            relations: {},
+            values: {
+              [own('code')]: 'TOCOME',
+              [own('name')]: 'Harbour to come',
+              [own('is_default')]: false,
+              [own('status')]: `${NS}:option.legal_entity_status_active`,
+            },
+          });
+          await w.openBooks(at, firstOf(2));
+          const paper = await w.invoice(customer, '500', at);
+          const told = async () =>
+            (await w.review(paper, { company: at }))?.refused;
+          assert.equal(await told(), null);
+          await w.asOwner(
+            'SELECT north_star_internal.ledger_set_books_start($1,$2)',
+            [at, firstOf(-1)],
+          );
+          // It is an older paper now, until it is brought into the books.
+          assert.equal(await told(), 'pay.books');
         },
       );
 
