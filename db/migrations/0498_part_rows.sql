@@ -89,8 +89,8 @@ INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,thing_id
       CASE WHEN s.turned_on THEN 'begun' ELSE 'ending' END,(s.changed_at AT TIME ZONE 'UTC')::date,'carried',s.principal_id,s.changed_at
     FROM platform.stock_part_switches s ORDER BY s.change_no;
 -- Whoever says yes is a person (0245, 0469). An item is made by a file or an app too, as today.
-CREATE TRIGGER standing_never_a_person BEFORE INSERT ON platform.part_rows
-  FOR EACH ROW WHEN (NEW.door<>'thing') EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.part_rows
+  FOR EACH ROW WHEN (NEW.door IS DISTINCT FROM 'thing') EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 CREATE OR REPLACE FUNCTION platform.stock_parts_on(c uuid) RETURNS TABLE(part text,item_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -168,8 +168,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     north_star_internal.trusted_environment_id(),nullif(current_setting('north_star.principal_id',true),'')::uuid)
 $$;
 -- Alone with the live version, at most two seconds of waiting. Whoever has to count
--- first takes it, counts, and then adds the row in the same transaction. Nothing is
--- locked after it but the row that is added, so nobody waits in a circle.
+-- first takes it, counts, and then adds the row in the same transaction. After it only
+-- the row that is added is locked, and requests for a yes, as a go-live locks them.
 CREATE FUNCTION platform.part_alone() RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE before text:=current_setting('lock_timeout'); BEGIN
@@ -182,6 +182,14 @@ DECLARE before text:=current_setting('lock_timeout'); BEGIN
   EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'part.busy'; END;
   PERFORM set_config('lock_timeout',before,true); END $$;
 
+-- WHO ASKS. The logins of the application, for the customer of their trusted request. The
+-- login that answers an outside program (0469) only while a call of it is live, and then
+-- for the company of that call alone (`only_in`); without one it is told nothing at all.
+CREATE FUNCTION north_star_internal.part_scope() RETURNS TABLE(t uuid,e uuid,only_in uuid)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),NULL::uuid WHERE session_user<>'north_star_program'
+  UNION ALL SELECT s.tenant_id,s.environment_id,s.company_id FROM north_star_internal.program_scope() s WHERE session_user='north_star_program'
+$$;
 -- What a part consists of now: the newest word of each.
 CREATE FUNCTION north_star_internal.part_things_now(t uuid,e uuid) RETURNS SETOF platform.part_things
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -194,8 +202,8 @@ CREATE FUNCTION platform.parts_of(things text[])
 RETURNS TABLE(thing text,sort text,part text,label text,width text,finishes boolean,box jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT v.id,v.sort,n.part,n.label,n.width,v.sort='act' AND v.id=ANY(n.finishes),v.box
-    FROM north_star_internal.part_things_now(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) n
-    CROSS JOIN LATERAL (SELECT 'act',a,NULL::jsonb FROM unnest(n.acts) a UNION ALL SELECT 'read',r,NULL FROM unnest(n.reads) r
+    FROM north_star_internal.part_scope() a CROSS JOIN LATERAL north_star_internal.part_things_now(a.t,a.e) n
+    CROSS JOIN LATERAL (SELECT 'act',o,NULL::jsonb FROM unnest(n.acts) o UNION ALL SELECT 'read',r,NULL FROM unnest(n.reads) r
       UNION ALL SELECT 'page',g,NULL FROM unnest(n.pages) g UNION ALL SELECT 'stop',s,NULL FROM unnest(n.stops) s
       UNION ALL SELECT 'box',coalesce(b->>'fieldId',b->>'relationId'),b FROM jsonb_array_elements(n.boxes) b) v(sort,id,box)
     WHERE n.width<>'design' AND v.id=ANY(things) ORDER BY v.id,n.part
@@ -204,13 +212,15 @@ $$;
 -- THE ONE QUESTION. One row for each company and part that is asked. `there` for a
 -- part of the whole customer; `away` for one that nobody knows. `seen` is the number
 -- of the newest change of that company and part: a press that was read before compares it.
--- `chosen`: away, and it waits for its first act.
+-- `chosen`: away, and it waits for its first act. A company that this login may not ask
+-- about is not in the answer, and a gap in the answer is never "there" (part-rows.ts).
 CREATE FUNCTION platform.part_state(companies uuid[],parts text[],thing uuid)
 RETURNS TABLE(company uuid,part text,state text,seen bigint,chosen boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT c.id,p.id,CASE WHEN w.width='design' OR n.state='begun' THEN 'there' WHEN n.state='ending' THEN 'ending' ELSE 'away' END,
       coalesce(n.change_no,0),coalesce(w.width<>'design' AND n.state='chosen',false)
-    FROM (SELECT DISTINCT x AS id FROM unnest(companies) x) c CROSS JOIN (SELECT DISTINCT x AS id FROM unnest(parts) x) p
+    FROM north_star_internal.part_scope() a JOIN (SELECT DISTINCT x AS id FROM unnest(companies) x) c ON c.id=coalesce(a.only_in,c.id)
+    CROSS JOIN (SELECT DISTINCT x AS id FROM unnest(parts) x) p
     LEFT JOIN LATERAL (SELECT x.width FROM platform.part_things x WHERE (x.tenant_id,x.environment_id,x.part)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),p.id) ORDER BY x.change_no DESC LIMIT 1) w ON true
     LEFT JOIN LATERAL (SELECT r.state,r.change_no FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=
@@ -229,7 +239,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT i.id,CASE WHEN n.change_no IS NOT NULL THEN CASE WHEN d.state='begun' THEN d.answer ELSE 'none' END END,n.from_day,n.changed_at,
       EXISTS (SELECT FROM platform.part_carried r WHERE (r.tenant_id,r.environment_id,r.question)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),asked))
-    FROM (SELECT DISTINCT x AS id FROM unnest(things) x) i
+    FROM north_star_internal.part_scope() a JOIN (SELECT DISTINCT x AS id FROM unnest(things) x) i ON c=coalesce(a.only_in,c)
     LEFT JOIN LATERAL (SELECT r.change_no,r.from_day,r.changed_at FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.question,r.thing_id)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,asked,i.id) ORDER BY r.change_no DESC LIMIT 1) n ON true
     LEFT JOIN LATERAL (SELECT r.state,r.answer FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.question,r.thing_id)=
@@ -259,6 +269,18 @@ LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
       FROM (SELECT greatest(pg_snapshot_xmax(pg_current_snapshot())::text::bigint,pg_current_xact_id_if_assigned()::text::bigint) AS next) m) w
 $$;
 
+-- An ending has no go-live, and one that has goes to a design that knows the act still: so
+-- `under_way_kept` (0480) takes nothing back. Open requests for a yes to an act that
+-- starts something of the part are taken back here, in these companies, as a change of
+-- the design takes them back, and whoever asked is told on the record.
+CREATE FUNCTION north_star_internal.part_requests_back(t uuid,e uuid,named text,companies uuid[]) RETURNS void
+LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+  UPDATE platform.record_move_approvals a SET withdrawn_at=clock_timestamp(),withdrawn_by_release=p.release_id
+    FROM platform.active_release_pointers p,north_star_internal.part_things_now(t,e) x
+    WHERE (p.tenant_id,p.environment_id)=(t,e) AND x.part=named AND (a.tenant_id,a.environment_id)=(t,e) AND a.legal_entity_id=ANY(companies)
+      AND a.status IN ('PENDING','APPROVED') AND a.withdrawn_at IS NULL AND a.operation_id=ANY(x.acts) AND a.operation_id<>ALL(x.finishes)
+$$;
+
 -- DOOR 2, the owner's seat. For a company it is alone with the live version. For a
 -- thing in it the caller has taken its stock first; the version is SHARED, never taken
 -- alone, for a posting takes its stock first too and the other way round both would
@@ -270,7 +292,7 @@ $$;
 CREATE FUNCTION platform.part_row_add(c uuid,named text,thing_type text,thing uuid,becomes text,day date,after timestamptz)
 RETURNS bigint LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  of platform.part_things; was platform.part_rows; at timestamptz; today date; stored text; n bigint; BEGIN
+  of platform.part_things; was platform.part_rows; at timestamptz; today date; stored text; n bigint; before text:=current_setting('lock_timeout'); BEGIN
   IF NOT north_star_internal.part_owner() THEN RAISE EXCEPTION 'part.denied' USING ERRCODE='42501'; END IF;
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'part.requiresReadCommitted'; END IF;
   IF becomes IS NULL OR becomes NOT IN ('chosen','begun','ending') OR (thing IS NULL)<>(thing_type IS NULL)
@@ -302,6 +324,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,thing_id,state,from_day,question,answer,door,principal_id,changed_at)
     VALUES(t,e,c,named,thing,becomes,coalesce(day,today),CASE WHEN thing IS NOT NULL THEN of.question END,CASE WHEN thing IS NOT NULL THEN of.answer END,'owner',
       nullif(current_setting('north_star.principal_id',true),'')::uuid,greatest(at,after,was.changed_at)) RETURNING change_no INTO n;
+  IF thing IS NULL AND becomes='ending' THEN
+    PERFORM set_config('lock_timeout','2000ms',true); BEGIN
+      PERFORM north_star_internal.part_requests_back(t,e,named,ARRAY[c]);
+    EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'part.busy'; END;
+    PERFORM set_config('lock_timeout',before,true); END IF;
   RETURN n; END $$;
 
 -- DOOR 3, the making of a thing, or an edit of one that never moved: the answer in its
@@ -352,7 +379,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SE
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   p platform.active_release_pointers; went platform.release_activation_swap_receipts; said platform.release_approvals; written xid;
   design jsonb; before jsonb; entries jsonb; wide jsonb; members jsonb:='[]'; named jsonb; payload bytea;
-  one record; master text; every uuid[]; first_time boolean; at timestamptz:=clock_timestamp(); today date; many integer:=0; BEGIN
+  one record; master text; every uuid[]; first_time boolean; at timestamptz:=clock_timestamp(); today date; many integer:=0; more integer; BEGIN
   SELECT * INTO p FROM platform.active_release_pointers a WHERE (a.tenant_id,a.environment_id)=(t,e);
   SELECT r.* INTO went FROM platform.release_activation_swap_receipts r WHERE (r.tenant_id,r.environment_id,r.activated_release_id,r.fence)=(t,e,p.release_id,p.fence);
   SELECT r.xmin INTO written FROM platform.release_activation_swap_receipts r WHERE r.swap_receipt_id=went.swap_receipt_id;
@@ -407,7 +434,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,state,from_day,door,principal_id,changed_at)
         SELECT t,e,n.id,one.part,n.becomes,today,'goLive',said.approving_human_id,at FROM next n
           WHERE n.becomes IS NOT NULL AND n.becomes IS DISTINCT FROM n.state ORDER BY n.id;
-      GET DIAGNOSTICS many=ROW_COUNT; END LOOP; END IF;
+      GET DIAGNOSTICS more=ROW_COUNT; many:=many+more; END LOOP; END IF;
 
   INSERT INTO platform.part_things(tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,open,question,answer,release_id)
     SELECT t,e,n.* ,p.release_id FROM (
@@ -423,6 +450,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       AND (o.width,o.label,o.acts,o.finishes,o.reads,o.pages,o.stops,o.boxes) IS NOT DISTINCT FROM (n.width,n.label,n.acts,n.finishes,n.reads,n.pages,n.stops,n.boxes)
       AND (o.open,o.question,o.answer) IS NOT DISTINCT FROM (n.open,n.question,n.answer))
     ORDER BY n.part;
+  PERFORM north_star_internal.part_requests_back(t,e,x.part,array_agg(x.company_id)) FROM platform.part_rows x
+    WHERE (x.tenant_id,x.environment_id,x.door,x.state,x.changed_at)=(t,e,'goLive','ending',at) GROUP BY x.part;
   RETURN many; END $$;
 
 -- 0480's question, for one company. What is of no company alone counts for each: it may
@@ -449,9 +478,10 @@ $$;
 
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['north_star_internal.part_row_kept()','north_star_internal.stock_part_id(text)','north_star_internal.part_owner()',
-      'platform.part_alone()','north_star_internal.part_things_now(uuid,uuid)','platform.parts_of(text[])','platform.part_state(uuid[],text[],uuid)',
+      'platform.part_alone()','north_star_internal.part_scope()','north_star_internal.part_things_now(uuid,uuid)','platform.parts_of(text[])','platform.part_state(uuid[],text[],uuid)',
       'north_star_internal.thing_answers(uuid,text,uuid[],date)','north_star_internal.item_followed(uuid,uuid[],date)',
       'north_star_internal.part_table(uuid,uuid,text)','north_star_internal.part_written_here(xid)',
+      'north_star_internal.part_requests_back(uuid,uuid,text,uuid[])',
       'platform.part_row_add(uuid,text,text,uuid,text,date,timestamptz)','north_star_internal.part_thing_made(text,uuid,text,text)',
       'north_star_internal.part_go_live()','north_star_internal.under_way(uuid,uuid,uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',routine); END LOOP; END $access$;
