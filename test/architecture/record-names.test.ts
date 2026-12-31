@@ -46,6 +46,9 @@ const ADMITTED: readonly {
       'match-papers.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
+      // EXPLAIN-1: what an odd entry is called, told to who may read its whole
+      // list; and who said that it is right, by the function of the history.
+      'odd-source-read.ts': 2,
       'open-item-detail.ts': 2,
       'paper-read.ts': 1,
       'pick-sheet-read.ts': 3,
@@ -71,9 +74,15 @@ const ADMITTED: readonly {
     },
   },
   {
+    why: 'What is expected asks every list it reads, whole: who is kept from one, or to their own records, is told nothing of it (`restsOfNoBillYet`). One asks only which of its own journal drafts are archived; one the name of the supplier that others were merged into, whose list is asked whole as well; one a bill that names no work, whose list and whose supplier are asked too (ACCRUE-2).',
+    files: { 'no-bill-yet-read.ts': 4 },
+  },
+  {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      // The names of the person's own companies, told only where they passed.
+      'grouped-report.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
@@ -99,8 +108,11 @@ const ADMITTED: readonly {
       'buying-orders.ts': 1,
       'credit-exposure.ts': 2,
       'direct-delivery.ts': 4,
-      'docgen-bill.ts': 3,
+      // One of them: the lines a press cannot bill, told only to who reads them.
+      'docgen-bill.ts': 4,
       'docgen-capability-executor.ts': 1,
+      // COLLECT-SAYS-1: of types that Collect bills, for who may read them.
+      'docgen-collect-blank.ts': 1,
       'docgen-collect.ts': 2,
       'docgen-hand-typed.ts': 1,
       'docgen-invoiced-guard.ts': 1,

@@ -11,6 +11,7 @@ import {
   OperationsAgentSession,
   type PlanForApproval,
 } from '../../packages/operations-agent/src/index.js';
+import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { withFestival } from '../helpers/given-record-world.js';
 
@@ -220,6 +221,87 @@ test('the assistant makes a record with its lines in one act', async (t) => {
       assert.match(await plans(30, { bulk: 'run' }), /^runs at once/u);
       assert.equal(asked.length, 2);
     });
+
+    await t.test(
+      'a limit counts its lines too, and it has one proof',
+      async () => {
+        const LINE = 'northstar.app:entity.custom_kite_festival_lines';
+        let limits: readonly AiLimit[] = [];
+        let asked = 0;
+        const limited = new OperationsAgentSession({
+          runtime: w.f.app.runtime,
+          personHeaders: { cookie: 'northstar-demo-actor=manager' },
+          companyId: w.f.scope,
+          approve: () => {
+            asked += 1;
+            return Promise.resolve(true);
+          },
+          limits: {
+            read: () => Promise.resolve(limits),
+            somebodyThere: () => true,
+          },
+          immediateEdits: [],
+        });
+        const never: AiLimit = {
+          limitId: 'no-lines',
+          kinds: 'all',
+          recordTypeIds: [LINE],
+          how: 'never',
+          when: 'always',
+          above: null,
+        };
+        const planned = async (lines: number) =>
+          (await limited.call('erp_plan', plan(kites(lines), []) as never))
+            .content as unknown as Said;
+        limits = [never];
+        assert.equal(
+          (await planned(2)).outcome,
+          'refused',
+          'a limit on the lines was passed over',
+        );
+        // It came between the yes and the deed: it counts all the same.
+        limits = [];
+        const { planId } = await planned(2);
+        assert.equal(asked, 1);
+        limits = [never];
+        const before = await w.counts();
+        const refused = (
+          await limited.call('erp_execute', {
+            planId,
+            executionIdempotencyKey: 'late',
+          } as never)
+        ).content as unknown as Said;
+        assert.equal(refused.steps[0]!.outcome, 'not-run');
+        assert.deepEqual(await w.counts(), before);
+
+        limits = [];
+        const { planId: second } = await planned(3);
+        const ties = async () =>
+          (
+            await w.f.pool.query<{ proof: string; n: number }>(
+              `SELECT x.proof_id::text AS proof,count(*)::int AS n FROM platform.agent_trail_ties x
+               JOIN platform.agent_trail t USING (tenant_id,environment_id,proof_id)
+              WHERE t.kind='act' AND t.operation_id LIKE '%custom_kite_festival_create'
+              GROUP BY 1 ORDER BY max(x.tied_at)`,
+            )
+          ).rows;
+        const known = await ties();
+        const done = (
+          await limited.call('erp_execute', {
+            planId: second,
+            executionIdempotencyKey: 'proven',
+          } as never)
+        ).content as unknown as Said;
+        assert.equal(done.outcome, 'executed', JSON.stringify(done));
+        const now = await ties();
+        assert.equal(
+          now.length,
+          known.length + 1,
+          'it has no proof of its own',
+        );
+        assert.ok(now.at(-1)!.n >= 1);
+      },
+    );
 
     await t.test('every price that differs is on the card', async () => {
       const rows = kites(25);

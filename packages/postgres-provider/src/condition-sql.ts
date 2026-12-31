@@ -9,6 +9,7 @@ import type { PoolClient } from 'pg';
 import {
   asksToday,
   operandKey,
+  plainWords,
   type Condition,
   type ConditionOperand,
   type ConditionValue,
@@ -74,7 +75,13 @@ export function needsDays(
 ): boolean {
   if (asksToday(condition)) return true;
   const walk = (one: Condition): boolean => {
-    if (one.kind === 'required') return false;
+    if (one.kind === 'required' || one.kind === 'hasWords') return false;
+    if (one.kind === 'dayOfMonth')
+      return (
+        one.operand.kind !== 'literal' &&
+        one.operand.kind !== 'today' &&
+        column(one.operand).as === 'moment'
+      );
     if (one.kind === 'not') return walk(one.term);
     if (one.kind !== 'comparison') return one.terms.some(walk);
     return [one.left, one.right].some(
@@ -95,6 +102,11 @@ const OPERATORS = {
   greaterThan: '>',
   greaterThanOrEqual: '>=',
 } as const;
+
+/** `plainWords` of a text of the row, step for step. The collation is ICU's, as
+ * the language's own small letters are. */
+const wordsSql = (text: string) =>
+  `btrim(regexp_replace(replace(lower(regexp_replace(normalize(${text}, NFKD), '[\\u0300-\\u036f]', '', 'g') COLLATE "und-x-icu"), 'ς', 'σ'), '[\\u0001-\\u002f\\u003a-\\u0040\\u005b-\\u0060\\u007b-\\u00bf\\u2000-\\u206f\\u3000-\\u303f]+', ' ', 'g'))`;
 
 export function conditionSql(
   condition: Condition,
@@ -182,6 +194,19 @@ export function conditionSql(
           : `(${scope.column(one.operand).sql} IS NOT NULL)`;
       case 'comparison':
         return `(${comparison(one)})`;
+      case 'hasWords': {
+        const text = side(one.operand);
+        const words = plainWords(one.words);
+        if (text.as !== 'text' || words === '')
+          return refuse('words are looked for in a text');
+        return `(strpos(' ' || ${wordsSql(text.sql)} || ' ', ${bind(` ${words} `)}::text) > 0)`;
+      }
+      case 'dayOfMonth': {
+        const day = side(one.operand);
+        if (day.as !== 'day' && day.as !== 'moment')
+          return refuse('a day of the month is asked of a day');
+        return `(extract(day FROM ${dayOf(day)}) BETWEEN ${bind(one.first)}::int AND ${bind(one.last)}::int)`;
+      }
       case 'not':
         return `(NOT ${walk(one.term)})`;
       default:

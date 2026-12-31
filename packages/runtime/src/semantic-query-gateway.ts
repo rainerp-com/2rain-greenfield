@@ -70,6 +70,18 @@ import {
 } from './declared-report.js';
 import { requestDeadline } from './request-deadline.js';
 import {
+  answerSource,
+  askable,
+  mayAsk,
+  seesWhole,
+  sourceContract,
+  type SourceAnswer,
+  type SourceAnswerHost,
+  type SourceAskAnswer,
+  type SourceQuestion,
+  type SourceTaking,
+} from './sources-answer.js';
+import {
   reportBodyFields,
   reportCollection,
   reportDependencies,
@@ -739,6 +751,15 @@ export interface SemanticQueryExecutor {
   executeReportRecords?(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
   ): Promise<ReportRecordsResult>;
+  /** BOOKS-ASK-1: what an engine lists, as somebody asks it in words. */
+  executeSourceAsk?(
+    request: Pick<GroupedExecution, 'view' | 'queries' | 'remaining'> & {
+      readonly company: string;
+      readonly reads: SourceReport;
+      readonly parameters: Readonly<Record<string, unknown>>;
+      readonly taking: SourceTaking;
+    },
+  ): Promise<SourceAskAnswer>;
   execute(
     request: SemanticQueryExecutionRequest,
   ): Promise<SemanticQueryResultEnvelope>;
@@ -2045,6 +2066,124 @@ export class SemanticQueryGateway {
           return { kind: 'unavailable' };
         }
       },
+    );
+  }
+
+  /** BOOKS-ASK-1: what a report or a list of an engine is asked with. All goes
+   * through the run of a person's report, which asks the rights. */
+  #sourceHost(
+    view: IssuedRequestRuntimeView,
+    company: string,
+  ): SourceAnswerHost {
+    const now =
+      this.registeredQueryLatency?.monotonicMilliseconds ??
+      (() => performance.now());
+    const readable = async (reads: SourceReport) =>
+      (await this.executor?.sourceReportReadable?.({
+        view,
+        reads,
+        company,
+        queries: this,
+      })) === true;
+    return {
+      view,
+      sources: this.reportSources(),
+      mayReport: (queryId) => this.previewReport(view, queryId, company),
+      mayWhole: async (queryId) => {
+        const report = await this.#authorizeReport(
+          view,
+          queryId,
+          company,
+          false,
+        ).catch(() => null);
+        return !!report && report.linkLists.every(({ hidden }) => !hidden);
+      },
+      readable,
+      grouped: (queryId, parameters, cursor) =>
+        this.invokeGrouped(view, {
+          queryId,
+          company,
+          parameters,
+          pageSize: REPORT_READER_POLICY.page,
+          ...(cursor !== undefined && { cursor }),
+        }),
+      run: (reads, parameters, taking) => {
+        const deadline = now() + REPORT_READER_POLICY.deadlineMs;
+        const outer = requestDeadline.getStore();
+        const remaining = () => {
+          const ms = Math.min(outer?.() ?? Infinity, deadline - now());
+          if (ms <= 0) throw new Error('REPORT_DEADLINE');
+          return Math.max(1, Math.floor(ms));
+        };
+        return requestDeadline.run(
+          () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
+          async (): Promise<SourceAskAnswer> => {
+            if (!this.executor?.executeSourceAsk)
+              return { kind: 'unavailable' };
+            try {
+              return await this.executor.executeSourceAsk({
+                view,
+                company,
+                reads,
+                parameters,
+                taking,
+                queries: this,
+                remaining,
+              });
+            } catch (error) {
+              if (
+                error instanceof Error &&
+                (error.message === 'REPORT_DEADLINE' ||
+                  ('code' in error && error.code === '57014'))
+              )
+                return { kind: 'narrow' };
+              throw error;
+            }
+          },
+        );
+      },
+    };
+  }
+  /** Null: the company's design has nothing by this name. */
+  async invokeSource(
+    view: IssuedRequestRuntimeView,
+    request: SourceQuestion & { readonly company: string },
+  ): Promise<SourceAnswer | null> {
+    assertRequestRuntimeView(view);
+    return answerSource(this.#sourceHost(view, request.company), request);
+  }
+  /** The reports and sources this person may ask here, for a map. */
+  async askableSources(
+    view: IssuedRequestRuntimeView,
+    company: string,
+  ): ReturnType<typeof askable> {
+    assertRequestRuntimeView(view);
+    return askable(this.#sourceHost(view, company));
+  }
+  /** What can be asked of one, by its columns; null: nothing by this name, or
+   * it is not this person's to read. */
+  async describeSource(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ): Promise<ReturnType<typeof sourceContract>> {
+    assertRequestRuntimeView(view);
+    const host = this.#sourceHost(view, company);
+    return (await mayAsk(host, queryId)) ? sourceContract(host, queryId) : null;
+  }
+
+  /** Whether this person may read ALL that a report, an engine's or the records of
+   * a list are worked out from: a figure of it may then be told them. */
+  async seesSource(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ): ReturnType<typeof seesWhole> {
+    assertRequestRuntimeView(view);
+    return seesWhole(
+      this.#sourceHost(view, company),
+      this.askRests(view, company),
+      queryId,
     );
   }
 
@@ -5145,6 +5284,8 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
       // BANK-MATCH-1: read by the ledger alone, at each match.
       ...(Object.hasOwn(payload, 'amountMatching') ? ['amountMatching'] : []),
+      // BANK-RULES-1: read by row-make.ts of the provider.
+      ...(Object.hasOwn(payload, 'rowRules') ? ['rowRules'] : []),
       // READ-SCOPE-1: read by role-reads.ts of this package.
       ...(Object.hasOwn(payload, 'roleReads') ? ['roleReads'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),

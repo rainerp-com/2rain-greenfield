@@ -4,6 +4,8 @@ import {
 } from '../../canonical-model/src/engine-sources.js';
 import type { LogicBlockOptions } from './logic-block-runtime.js';
 import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { createCompaniesTogetherGateway } from './companies-together.js';
+import { answerTogetherOf } from './together-source-read.js';
 import { answerCompanyQueriesOf } from './company-query-source.js';
 import {
   companyQueriesOf,
@@ -25,6 +27,7 @@ import { statementIssuePermission } from '../../canonical-model/src/customer-sta
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { NO_MAIL_SERVICE } from '../../runtime/src/mail-sender.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
@@ -93,6 +96,10 @@ import { createOutsideDoorsGateway } from './outside-door.js';
 import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
+import './agent-trail-read.js';
+import { AgentTrail } from './agent-trail.js';
+import { takeActBackEngine } from './agent-trail-action.js';
+import { sayRightEngine } from './odd-right-action.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
@@ -106,6 +113,8 @@ import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './work-log-source-read.js';
+import { noBillYetEngines } from './no-bill-yet-action.js';
+import './no-bill-yet-read.js';
 import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -180,6 +189,11 @@ import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
+import { paperEngines } from './paper-steps.js';
+import { bankLineHost } from './row-hosts.js';
+import { bankBeside } from './row-bank-beside.js';
+import { rowMakeEngines, typeLabel } from './row-make.js';
+import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
@@ -287,6 +301,7 @@ import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
   withManyReads,
+  withoutPageSnapshot,
   withoutReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -1103,6 +1118,13 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // An AI employee and work with nobody present are asked live at every read.
+    together: (view, rights) => {
+      const context = trustedContextForRequestRuntimeView(view);
+      return agentDelegationOf(context) || standingAuthorityOf(context)
+        ? rights()
+        : withManyReads(runtimePool, rights);
+    },
     // Built below; a page asks only once all of this stands.
     acts: (kind) => engines.of(kind),
     beside: {
@@ -1266,6 +1288,15 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  // TOGETHER-1: the statements of several companies, for whatever lists them.
+  const companiesTogether = createCompaniesTogetherGateway({
+    pool: runtimePool,
+    readBetween: (view, companies, links) =>
+      ownCompanyBills.readBetween(view, companies, links),
+    linkedOwed: (view, seller, buyer, ...days) =>
+      ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, ...days),
+  });
+  answerTogetherOf(runtimePool, companiesTogether);
   // CODE-FLOW-1: a person answers what a company's own workflow proposes.
   const restsAskerOf = async (releaseId: string) => ({
     gateway: queryGateway,
@@ -1325,6 +1356,31 @@ export function composeServingGateways(
     queryGateway,
     policy,
   });
+  const rowMaking = rowMakeEngines({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    rowsOf: sourceLists.rowsOfRecord,
+    hosts: [
+      bankLineHost({
+        ...acting,
+        pool: runtimePool,
+        beside: bankBeside({
+          pool: runtimePool,
+          policy,
+          queryGateway,
+          typeLabel,
+        }),
+      }),
+    ],
+    reverses: () => engines.of('turnBack'),
+    limitsNow: (view, company) =>
+      new AgentLimitsOfPerson(
+        runtimePool,
+        trustedContextForRequestRuntimeView(view),
+        company,
+      ).list(),
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1381,6 +1437,12 @@ export function composeServingGateways(
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+    ...noBillYetEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     ...codeEngines,
     forgetChoiceEngine({
       pool: runtimePool,
@@ -1475,6 +1537,15 @@ export function composeServingGateways(
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    // BOOKS-PROOF-1: an act of the assistant, by the step that takes it back.
+    takeActBackEngine({
+      ...acting,
+      trail: new AgentTrail(runtimePool),
+      queryGateway,
+      engineOf: (kind) => engines.of(kind),
+    }),
+    // EXPLAIN-1: a row of the odd entries that is right.
+    sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...companyActEngines({
       ...acting,
@@ -1484,7 +1555,9 @@ export function composeServingGateways(
       readyBefore,
     }),
     ...matching.engines,
+    ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
     ...outsideRowsEngines({ pool: runtimePool }),
+    ...rowMaking.engines,
     ...statementEngines({
       ...acting,
       pool: runtimePool,
@@ -1534,13 +1607,20 @@ export function composeServingGateways(
     companyMoves,
     linkChanges,
     ownCompanyBills,
+    companiesTogether,
     engines,
     ledgerFiles,
     stepButtons,
     // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
     matchItself: matching.itself,
+    bookRowsItself: rowMaking.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
+    // BANK-RULES-1: what a rule would have done, before anybody agrees to it.
+    ruleTrial: rowRuleTrial({
+      pool: runtimePool,
+      rowsOf: sourceLists.rowsOfRecord,
+    }) satisfies RowRuleTrial,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -1798,7 +1878,8 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['authorizeOwnOrWholeType']>
   ): ReturnType<SemanticQueryGateway['authorizeOwnOrWholeType']> {
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
+    // The rights of one source are asked together (`withManyReads`).
+    return withoutPageSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
   }
 
   override async invokeOpenItemDetail(
@@ -1818,6 +1899,32 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['invokeReportRecords']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.invokeReportRecords(...args));
+  }
+
+  /** BOOKS-ASK-1: like a report, asked of the release the view names. */
+  override async invokeSource(
+    ...args: Parameters<SemanticQueryGateway['invokeSource']>
+  ): ReturnType<SemanticQueryGateway['invokeSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeSource(...args));
+  }
+  override async askableSources(
+    ...args: Parameters<SemanticQueryGateway['askableSources']>
+  ): ReturnType<SemanticQueryGateway['askableSources']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.askableSources(...args));
+  }
+  override async seesSource(
+    ...args: Parameters<SemanticQueryGateway['seesSource']>
+  ): ReturnType<SemanticQueryGateway['seesSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.seesSource(...args));
+  }
+  override async describeSource(
+    ...args: Parameters<SemanticQueryGateway['describeSource']>
+  ): ReturnType<SemanticQueryGateway['describeSource']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.describeSource(...args));
   }
 
   override async invokeAggregate(

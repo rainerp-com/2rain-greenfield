@@ -25,8 +25,12 @@ import {
 } from './engine-source-reads.js';
 import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { groupOf, type GroupedAccount } from './ledger-groups.js';
+import { asRuntime } from './record-holds.js';
 import { recordNameSql } from './record-name-sql.js';
 
+/** What stands in a row for a name the ledger keeps from this person. */
+const HIDDEN_MARK = 'One that is not shown to you';
+const HIDDEN_JOB = 'Another job';
 const CLASSES = ['asset', 'liability', 'equity', 'income', 'expense'] as const;
 /** The group of every kind in every class, and of a kind the chart gets later. */
 const GROUPS = Object.fromEntries(
@@ -50,6 +54,17 @@ const daysOf = async (at: EngineReadAt) =>
       gate(at),
     )
   ).rows[0];
+
+/** There are no days for two reasons. Whoever passes the gate of the statements
+ * is told the other one: the books of this company have not started. */
+const neverStarted = async (at: EngineReadAt): Promise<boolean> =>
+  asRuntime(at.client, async () => {
+    const { rows } = await at.client.query<{ may: boolean }>(
+      'SELECT platform.ledger_report_access($1,$2,$3,$4) AS may',
+      gate(at),
+    );
+    return rows[0]!.may;
+  });
 
 /** The type of the paper an entry came from, and its customer or supplier. */
 function partyJoins(at: EngineReadAt) {
@@ -118,11 +133,16 @@ const paperNames = (at: EngineReadAt) =>
     ),
   ].map((typeId) => ({ typeId }));
 /** What the paper of a row is called, or what settled it. */
-function paperJoins(at: EngineReadAt, side: 'from' | 'by', alias: string) {
+function paperJoins(
+  at: EngineReadAt,
+  side: 'from' | 'by',
+  alias: string,
+  types: readonly { readonly typeId: string }[] = paperNames(at),
+) {
   const joins: string[] = [];
   const cases: string[] = [];
   const values: string[] = [];
-  for (const [i, { typeId }] of paperNames(at).entries()) {
+  for (const [i, { typeId }] of types.entries()) {
     const paper = recordNameSql(
       at.view,
       at.storage,
@@ -159,7 +179,7 @@ function jobJoins(at: EngineReadAt) {
   }
   // Told only to who may read every type of job there is; one that is hidden
   // then is of a type the ledger names to nobody.
-  if (cases.length) cases.push(`WHEN b.job_type='hidden' THEN 'Another job'`);
+  if (cases.length) cases.push(`WHEN b.job_type='hidden' THEN '${HIDDEN_JOB}'`);
   return { joins, cases, values };
 }
 
@@ -191,7 +211,18 @@ registerEngineSourceReader({
   provider: BOOKS_PROVIDER,
   async source(at, sourceId): Promise<EngineRelation> {
     const days = await daysOf(at);
-    if (!days) return { kind: 'refused' };
+    if (!days)
+      return (await neverStarted(at))
+        ? { kind: 'refused', notYet: true }
+        : { kind: 'refused' };
+    // The functions of the ledger keep their plans. After five readings on one
+    // connection PostgreSQL would take a plan made for any company and any days:
+    // it goes through all entries once for each account, and a year of 100,000
+    // entries took nine seconds in place of one (EXPLAIN-1). And what it would
+    // compile first is read before it is compiled. In this transaction alone.
+    await at.client.query(
+      "SELECT set_config('plan_cache_mode','force_custom_plan',true),set_config('jit','off',true)",
+    );
     const said = [
       `Books start ${days.start}, closed through ${days.closed ?? 'no day yet'}.`,
     ];
@@ -266,7 +297,7 @@ registerEngineSourceReader({
       // one that is all the same stands in a row of its own, never as if the
       // line had no mark.
       const said = (sql: string | null) =>
-        `CASE WHEN ${id}='hidden' THEN 'One that is not shown to you' ELSE ${sql ?? 'NULL::text'} END`;
+        `CASE WHEN ${id}='hidden' THEN '${HIDDEN_MARK}' ELSE ${sql ?? 'NULL::text'} END`;
       return [
         {
           join: called.on(`nullif(${id},'hidden')`, '$1'),
@@ -282,8 +313,16 @@ registerEngineSourceReader({
     const papers = at.declared?.columns.find(
       (c) => c.columnId === C.from,
     )?.value;
+    // Asked for the record alone, its column names the same types.
+    const record = at.declared?.columns.find(
+      (c) => c.columnId === C.record,
+    )?.value;
     const known =
-      papers?.kind === 'choice' ? papers.options.map((o) => o.optionId) : [];
+      papers?.kind === 'choice'
+        ? papers.options.map((o) => o.optionId)
+        : record?.kind === 'record'
+          ? [...record.typeIds]
+          : [];
     if (byPaid) {
       const goods = at.chosen?.[GOODS_CHOICE];
       // The block refuses a report that does not say; so does the database.
@@ -332,6 +371,16 @@ registerEngineSourceReader({
         said,
       };
     }
+    const paper = named(C.paper, () =>
+      paperJoins(
+        at,
+        'from',
+        'f',
+        known
+          .filter((typeId) => typeId !== OTHER_RECORD)
+          .map((typeId) => ({ typeId })),
+      ),
+    );
     return {
       kind: 'statement',
       text: `SELECT b.*,${groupSql()} AS account_group,
@@ -339,16 +388,19 @@ registerEngineSourceReader({
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
-          ${party.sql} AS party,${job.sql} AS job${marks
+          ${party.sql} AS party,${job.sql} AS job,${paper.sql} AS paper,
+          ${wanted(C.record) ? `CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type||' '||b.from_record END` : 'NULL::text'} AS record${marks
             .flatMap(({ columns }) =>
               columns.map(([as, , sql]) => `,${sql} AS mark_${as}`),
             )
             .join('')}
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
-        ${[...party.joins, ...job.joins, ...marks.map(({ join }) => join)].join(' ')}`,
+        ${[...party.joins, ...job.joins, ...paper.joins, ...marks.map(({ join }) => join)].join(' ')}`,
       values,
       columns: {
         ...account,
+        paper: C.paper,
+        record: C.record,
         day: C.day,
         entry: C.entry,
         how: C.how,
@@ -364,6 +416,7 @@ registerEngineSourceReader({
         ),
       },
       said,
+      keptAs: [HIDDEN_MARK, HIDDEN_JOB],
     };
   },
 });

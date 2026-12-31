@@ -21,6 +21,8 @@ import {
   besideSide,
   sidesProblem,
 } from './source-beside.js';
+import { explainedReport, explainProblem } from './source-explain.js';
+import { explainSchema } from './source-explain-schema.js';
 import {
   isFigureColumn,
   perOf,
@@ -148,6 +150,8 @@ export const SourceReportChoicesSchema = z.strictObject({
   csv: z.boolean(),
   /** REPORT-TWO-1: a second source set against the rows, row by row. */
   beside: besideSchema({ canonicalId, label, condition }).optional(),
+  /** EXPLAIN-1: which lines changed by more than a limit, and by what. */
+  explain: explainSchema(columnId).optional(),
 });
 export type SourceReportChoices = z.infer<typeof SourceReportChoicesSchema>;
 
@@ -258,7 +262,15 @@ export function sourceReportProblem(
   const theirs = choices.beside && sourceOf(choices.beside.sourceId);
   return (
     (source && unsaidChoice(source, choices, theirs)) ??
-    sourceReportMisfit(choices, sourceOf)
+    sourceReportMisfit(choices, sourceOf) ??
+    // A report whose causes are not there any more still stands: it says so.
+    (source && choices.explain
+      ? explainProblem(
+          source,
+          choices.explain,
+          explainedReport(choices, theirs),
+        )
+      : null)
   );
 }
 /** The same without a choice that is still to be made: such a report is there,

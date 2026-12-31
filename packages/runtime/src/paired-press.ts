@@ -8,6 +8,7 @@
  */
 import { canonicalize } from '@north-star/canonical-model';
 import type { ImmutableJsonValue } from './request-runtime-view.js';
+import { readByAPerson, type Warned } from './review-warnings.js';
 
 export interface PairedPress {
   readonly kind: 'deliver' | 'takeBack';
@@ -35,7 +36,7 @@ export type PairedStep =
   /** Confirms the document the step before it prepared. */
   | { readonly do: 'post'; readonly operationId: string };
 
-interface Review {
+interface Review extends Warned {
   readonly input: Record<string, ImmutableJsonValue>;
   readonly summary: string;
   readonly columns: readonly string[];
@@ -59,7 +60,9 @@ export function pairedReview(
     press.kind === 'deliver'
       ? `The supplier delivers these goods straight to the customer for ${press.record}. They come in and leave in one step, at the same cost, so nothing is in stock before or after. They count as taken for ${press.record}. First: ${sentence(own.summary)} Then: ${others.map((r) => sentence(r.summary)).join(' ')}`
       : `These goods went straight to the customer for ${press.record}. This takes the whole delivery back: they come off ${press.slips!.join(' and ')} and go back to the supplier in one step, at the same cost, so nothing is in stock before or after, and both the order and ${press.record} are open again. First: ${others.map((r) => sentence(r.summary)).join(' ')} Then: ${sentence(own.summary)}`;
+  const warnings = readByAPerson(own, ...others);
   return {
+    ...(warnings && { warnings }),
     input: {
       ...own.input,
       arguments: {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-867 (estimate 90 s)
+// postgres-suite: postgres-870 (estimate 90 s)
 /**
  * BANK-MATCH-1, slice 3, on real pages: the list "Lines and what fits" as Customize offers it,
  * with its two buttons. Each open line says its best guess and why; what fits exactly is matched

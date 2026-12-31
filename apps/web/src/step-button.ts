@@ -308,7 +308,7 @@ function picked(
  * server adds up; the review says it again before the yes. */
 function tickedRows(
   ask: StepAskShown,
-  under: { readonly describedBy: string },
+  under: { readonly describedBy: string; readonly wrong: boolean },
 ): string {
   const choices = ask.choices ?? [];
   const now = tickedIn(ask.value);
@@ -326,7 +326,7 @@ function tickedRows(
     ).values(),
   ];
   const box = (id: string, label: string) =>
-    `<input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${id}`)}" id="${h(`${domId(ask.id)}-${id}`)}" value="yes"${now.includes(id) ? ' checked' : ''} aria-label="${h(label)}"${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}>`;
+    `<input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${id}`)}" id="${h(`${domId(ask.id)}-${id}`)}" value="yes"${now.includes(id) ? ' checked' : ''} aria-label="${h(label)}"${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}>`;
   const rows = choices.map((one) => {
     const words = pickWords(one);
     const cells = one.cells ?? [{ label: '', value: words }];
@@ -436,6 +436,8 @@ export function stepPage(
      * of that record's own page. */
     readonly changes: ChangesInWords;
     readonly beside?: BesideAsked;
+    /** BANK-RULES-1: this person may draft the change an act calls for. */
+    readonly drafts?: boolean;
     /** CLOSE-LIST-1: the address of a list a press waits for. */
     readonly readyList?: (
       operationId: string,
@@ -723,6 +725,10 @@ export function stepPage(
             : answer.more
               ? `<p data-step-more>${h(answer.more)}</p>${stepButton(page.url, button)}`
               : ''
+        }${
+          answer.suggests && page.drafts
+            ? `<form method="post" class="panel" data-step-suggests action="/?customize">${hidden('action', 'draft')}${hidden('suggested', JSON.stringify(answer.suggests.change))}<p>${h(answer.suggests.says)}</p><button class="secondary-action">${h(answer.suggests.label)}</button></form>`
+            : ''
         }`,
       );
   }

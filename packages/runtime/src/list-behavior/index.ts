@@ -418,6 +418,8 @@ export interface SharedListCoverage {
   /** Parts of the source, by name, that this person may read and that could not
    * be read just now: never one that is kept from them. */
   readonly unread?: readonly string[];
+  /** EXPLAIN-1: and those whose engine keeps nothing in this company yet. */
+  readonly notYet?: readonly string[];
   /** What waits for this person on records they may not open: how many, in the
    * words of the source, and nothing else. It is part of no count and no sum.
    * LOT-TRACE-1: or what a source that answers typed words says of its answer. */

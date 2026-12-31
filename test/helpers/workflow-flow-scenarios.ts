@@ -20,6 +20,15 @@ import {
 } from './workflow-flow-levy.js';
 import { entity, field, state } from './workflow-flow-world.js';
 
+/** AI-WARNS-1: who sends a zibbet to service is told when it got another name. */
+export const renamedZibbet = () => ({
+  kind: 'guardMove',
+  entity: entity('zibbet'),
+  action: 'Needs service',
+  requires: { kind: 'unchangedFor', field: 'Name', days: 7 },
+  otherwise: 'warn',
+});
+
 export async function proposalScenarios(t: TestContext, desk: FlowDesk) {
   const at = trade(desk);
   const { pool, tenantId } = desk;
@@ -74,6 +83,35 @@ export async function proposalScenarios(t: TestContext, desk: FlowDesk) {
       ],
     );
   });
+
+  await t.test(
+    'AI-WARNS-1: a yes to a workflow reads the warning of the act first',
+    async () => {
+      const { zibbet } = await at.back('Renamed', '260');
+      const [service] = await at.open(zibbet);
+      const calm = await read(desk, service!.proposalId);
+      assert.ok(calm?.status === 'review', J(calm));
+      assert.equal(calm.does.warnings, undefined);
+      await desk.world.invoke('custom_zibbet_update', {
+        recordId: zibbet,
+        expectedRevision: 1,
+        patch: { [field('zibbet_name')]: 'Another zibbet' },
+      });
+      const late = await desk.as('manager', (answers, view) =>
+        answers.yes(view, service!.proposalId, calm.digest),
+      );
+      assert.equal(late?.status, 'changed', J(late));
+      const warned = await read(desk, service!.proposalId);
+      assert.ok(warned?.status === 'review', J(warned));
+      assert.match(
+        warned.does.warnings?.join(' ') ?? 'AI-WARNS-1: no warning was shown',
+        /“Name” of .* was changed on/u,
+      );
+      const said = await yes(desk, service!.proposalId);
+      assert.ok(said?.status === 'answered', J(said));
+      assert.equal(await at.moves(zibbet), 1);
+    },
+  );
 
   await t.test('250 hours: nothing is proposed', async () => {
     const { outing, zibbet } = await at.back('Quiet', '250');

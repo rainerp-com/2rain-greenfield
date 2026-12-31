@@ -1,4 +1,8 @@
 import {
+  EXPLAIN_SURFACE_READER,
+  saysWhatChanged,
+} from '../../canonical-model/src/source-explain-schema.js';
+import {
   BESIDE_SURFACE_READER,
   usesTwoSides,
 } from '../../canonical-model/src/source-beside.js';
@@ -1113,6 +1117,18 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Reports with two sides and the surface reader floor disagree.',
+    );
+  if (
+    declaredSurfaces.some(
+      (s) =>
+        isRecord(s) && isRecord(s.report) && saysWhatChanged(s.report.body),
+    )
+      ? surfaceFloor < EXPLAIN_SURFACE_READER
+      : surfaceFloor === EXPLAIN_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports that say what changed and the surface reader floor disagree.',
     );
   if (
     declaredSurfaces.some(

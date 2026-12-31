@@ -254,6 +254,19 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line structure a generation writes (X5 generation)',
   },
+  // OUTSIDE-1-A5: the further lists of such a button, as its first one.
+  'documentGenerations[].target.moreLines[].backLinkRelationId': {
+    class: 'never',
+    reason: 'a raised line names the line it came from (created-lists.ts)',
+  },
+  'documentGenerations[].target.moreLines[].fromRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation copies from (created-lists.ts)',
+  },
+  'documentGenerations[].target.moreLines[].toRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation writes (created-lists.ts)',
+  },
   // MAKE-STOCK-1: the one line a Raise makes from the record itself.
   'documentGenerations[].target.ownLine.toRelationId': {
     class: 'never',

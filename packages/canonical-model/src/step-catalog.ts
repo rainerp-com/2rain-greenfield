@@ -40,6 +40,8 @@ import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { stockDocumentOf } from './stock-document.js';
 import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
+import { personLinks } from './role-reads.js';
+import { companyListOf } from './company-lists.js';
 import {
   BANK_FITS_SOURCE,
   BANK_LINES_SOURCE,
@@ -52,6 +54,14 @@ import {
 } from './outside-source-ids.js';
 import { isCompanyEntity } from './role-choices.js';
 import { recordGetOf } from './record-fact.js';
+import { recordSourceList } from './record-source-id.js';
+import {
+  ROW_FITS_SOURCE,
+  ROW_MAKES_SOURCE,
+  rowMakesListed,
+} from './row-make-ids.js';
+import { TRAIL_ACTS_SOURCE } from './ai-trail-names.js';
+import { ODD_SOURCE } from './odd-names.js';
 import { needTypes } from './buying-needs-types.js';
 import {
   expectedCreateOf,
@@ -136,6 +146,10 @@ export type StepEngineKind =
   | 'bringInStatement'
   | 'takeStatementBack'
   | 'startFromLines'
+  | 'sayHolder'
+  | 'unsayHolder'
+  | 'tieToLine'
+  | 'takeOffLine'
   | 'matchLine'
   | 'undoMatch'
   | 'connectRows'
@@ -144,6 +158,9 @@ export type StepEngineKind =
   | 'endRows'
   | 'rowsKeyGone'
   | 'answerRow'
+  | 'makeFromRow'
+  | 'bookByRules'
+  | 'undoMake'
   | 'writeOff'
   | 'sayYes'
   | 'sayNo'
@@ -158,6 +175,8 @@ export type StepEngineKind =
   | 'addAiLimit'
   | 'liftAiLimit'
   | 'stopBulkJob'
+  | 'takeActBack'
+  | 'sayRight'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -172,6 +191,9 @@ export type StepEngineKind =
   | 'costsBack'
   | 'becomeEquipment'
   | 'backToStock'
+  | 'draftNoBillYet'
+  | 'answerNoBillYet'
+  | 'sayNoBillYet'
   | 'chooseWear'
   | BooksActKind;
 /** The engine actions that make a draft, or run the person's own clock. */
@@ -346,7 +368,14 @@ export interface StepRow {
  * it stands on that of a record and of a list alike.
  */
 export type StepOn =
-  'record' | 'line' | 'list' | 'page' | { readonly row: string };
+  | 'record'
+  | 'line'
+  | 'list'
+  | 'page'
+  /** BANK-RULES-1: a row of any source that says what its rows are: beside it in
+   * a list, and on its page where it is a record. */
+  | 'row'
+  | { readonly row: string };
 
 export type StepAskType =
   /** One of what the engine offers. */
@@ -655,6 +684,11 @@ const ANSWERED_BEFORE =
   'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
 /** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
 export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** ACCRUE-1: what is expected and not here, one thing at one month-end a row. */
+export const NO_BILL_YET_ROWS = 'northstar.nobillyet:source.not_here';
+const NO_BILL_YET_BY =
+  'whoever may make journal drafts here, and may read everything the row is worked out from,';
+
 /** BULK-1: the source whose rows are the changes to many records that run in a
  * company. */
 export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
@@ -1525,7 +1559,13 @@ const STATEMENT_ENTRIES = {
       ask('words', 'Column of the words', 'choice'),
       ask('words2', 'More words', 'choice'),
       ask('number', 'Column with the bank’s own number of each line', 'choice'),
-      ...BALANCES,
+      ask(
+        'opening',
+        'Balance at the start, or “none” if the file prints none',
+        'text',
+        { maximumLength: 30 },
+      ),
+      BALANCES[1],
       ask('again', 'Lines that look like lines that are here', 'choice'),
       ask('againBut', 'But the other way round for', 'several'),
       ask(
@@ -1811,6 +1851,172 @@ const ROWS_ENTRIES = {
     again:
       'A row is answered once, until the service says something new of it.',
     undo: 'Take the line back by its own acts, or bring in a file.',
+  }),
+} as const;
+
+const PAPER_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notThere: 'This line is not there any more, or it is not yours to see.',
+  there: 'This record is on that line already.',
+  notOn: 'This record is on no line that you can see.',
+  twice:
+    'This line and this record would both count in the books. Take one of them back first.',
+} as const;
+/** CARD-1: whose an account is, and the papers of its lines. */
+const HOLDER_ENTRIES = {
+  sayHolder: statementEntry('sayHolder', {
+    on: 'record',
+    label: 'Whose account this is',
+    does: 'It says that this record holds an account from a day on. The person whom the record names now sees the lines of that account from that day: day, words and amount, and no balance. If the record names somebody else later, nobody sees them until it is said again. It can also say that nobody holds the account from a day on, as when a card is handed back. Nothing is posted.',
+    asks: [
+      ask('account', 'Account', 'choice', { ...NEEDED, starts: 'now' }),
+      ask('link', 'The person is the one under', 'choice', {
+        ...NEEDED,
+        starts: 'now',
+      }),
+      ask('from', 'From day', 'day', NEEDED),
+    ],
+    offered: { byDesign: holdsAccounts },
+    reads: ['the accounts with statements, and who holds each of them'],
+    again: 'An account has one holder from a day.',
+    undo: { entry: 'unsayHolder' },
+  }),
+  unsayHolder: statementEntry('unsayHolder', {
+    on: 'record',
+    label: 'Take the account back',
+    does: 'It takes back that this record holds an account. Its person no longer sees the lines. The lines and their papers stay.',
+    asks: [ask('held', 'Account', 'choice', { ...NEEDED, starts: 'now' })],
+    offered: { byDesign: holdsAccounts },
+    reads: ['the accounts that this record holds'],
+    again: 'It is taken back once.',
+    undo: { entry: 'sayHolder' },
+  }),
+  tieToLine: paperEntry('tieToLine', {
+    on: 'record',
+    label: 'Find its line',
+    does: 'It puts this record on the line of a statement it belongs to. Nothing is booked, and nothing is matched.',
+    asks: [ask('line', 'Line', 'choice', { ...NEEDED, starts: 'now' })],
+    offered: { byDesign: tiesToLines },
+    reads: [
+      'the amounts, days and words of this record, and the lines this person may see',
+    ],
+    again: 'A record stands on a line once.',
+    undo: { entry: 'takeOffLine' },
+  }),
+  takeOffLine: paperEntry('takeOffLine', {
+    on: 'record',
+    label: 'Take it off its line',
+    does: 'It takes this record off a line of a statement. The record and the line stay as they are.',
+    asks: [ask('line', 'Line', 'choice', { ...NEEDED, starts: 'now' })],
+    offered: { byDesign: tiesToLines },
+    reads: ['the lines this record is on'],
+    again: 'It is taken off once.',
+    undo: { entry: 'tieToLine' },
+  }),
+} as const;
+const ROW_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You need the right to make what this makes, and to do each step of it here. Nothing was done.',
+  notFound: 'This is not there any more. Look again.',
+  changed: 'Something changed since you looked. Look again. Nothing was done.',
+  refused: 'It was refused. Nothing was done.',
+  taken: 'Somebody did this just now. Look again. Nothing was done.',
+} as const;
+/** BANK-RULES-1: what a company makes of a row of a source, and its undo. */
+const ROW_ENTRIES = {
+  makeFromRow: engine('makeFromRow', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what is made of a row',
+    button: {
+      version: 1,
+      on: 'row',
+      label: 'Book',
+      does: 'It makes of this row what one of your rules says: a record with its lines, and the steps the rule names. Where the row is a line of a statement and the record is posted on its account, the line is matched with it at once.',
+      asks: [
+        ask('rule', 'What it is', 'choice', { required: true, starts: 'now' }),
+        ask('day', 'On which day', 'day', { required: true, starts: 'now' }),
+        {
+          id: 'parts',
+          label: 'What it goes to',
+          type: 'lines',
+          most: 20,
+          asks: [
+            ask('to', 'To', 'text', { required: true }),
+            ask('beside', 'For', 'record'),
+            ask('how', 'How much', 'choice', { required: true }),
+            ask('much', 'Amount or percent', 'quantity'),
+          ],
+        },
+      ],
+      offered: {
+        byDesign: ({ part, operationsOf }) => rowRuleOffers(part, operationsOf),
+      },
+      reads: [
+        'the row, your rules for it, and which of them fit',
+        'what is made, line by line, and what the books answer to it',
+      ],
+      refusals: ROW_REFUSALS,
+      again: 'A row is booked once.',
+      undo: { entry: 'undoMake' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookByRules: engine('bookByRules', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep:
+      'a person reads every row that is booked and every one that is left',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Book what the rules know',
+      does: 'It goes over all rows that are not done, of this list or, on the list of all rows and their rules, of every list. Each row that exactly one of your rules fits, and that nothing else could be, is booked as that rule says, each by itself. The page shows before the yes what it books, and what it leaves and why.',
+      asks: [],
+      offered: {
+        // Where a rule fits rows by itself, and on the list of all of them.
+        byDesign: ({ part, operationsOf }) =>
+          rowRuleOffers(
+            (key) =>
+              key === 'rowRules' ? part(key).filter(rowRuleFits) : part(key),
+            operationsOf,
+          ),
+      },
+      reads: [
+        'every row that is not done, and which of your rules fit it',
+        'what is open and could be one of them: entries, bills and invoices, money between your own accounts',
+      ],
+      refusals: ROW_REFUSALS,
+      again: 'A row is booked once, whoever presses and however often.',
+      undo: { entry: 'undoMake' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  undoMake: engine('undoMake', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what is taken back',
+    button: {
+      version: 1,
+      on: { row: ROW_MAKES_SOURCE },
+      label: 'Undo the booking',
+      does: 'It takes back in one step all that was made of a row: the match, the entry in the books on the day of the press, or the record itself. The row is then open again.',
+      asks: [],
+      offered: {
+        // Wherever its list can stand: what a rule made is taken back also
+        // when that rule, or every rule, is gone. Its engine asks the rights.
+        byDesign: ({ part }) =>
+          rowMakesListed(part('surfaces')) || part('rowRules').length
+            ? [{ sourceId: ROW_MAKES_SOURCE, operationIds: [], needs: 'any' }]
+            : [],
+      },
+      reads: ['what was made of the row, and what happened with it since'],
+      refusals: ROW_REFUSALS,
+      again: 'It is undone once.',
+      undo: 'Book the row again. A rule never does that by itself.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
   }),
 } as const;
 
@@ -4320,6 +4526,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   ...STATEMENT_ENTRIES,
   ...MATCH_ENTRIES,
   ...ROWS_ENTRIES,
+  ...HOLDER_ENTRIES,
+  ...ROW_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {
@@ -4500,6 +4708,156 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // ACCRUE-1: what is expected and not here. A draft, and two words of a person.
+  draftNoBillYet: engine('draftNoBillYet', ['record', 'draft', 'figures'], {
+    notAStep: 'a person reads why it is expected, and says yes to the draft',
+    button: {
+      version: 1,
+      on: { row: NO_BILL_YET_ROWS },
+      label: 'Draft the entry',
+      does: 'It makes one journal draft for what is missing: the cost of the month on its last day, against costs that are owed. The journal says itself that it is turned back on the day after. Where the paper has come in the same month, it drafts the opposite of the entry that stands. Nothing is posted.',
+      asks: [
+        {
+          id: 'account',
+          label: 'Account on the other side',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'cost',
+          label: 'Account of the cost',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
+      keys: 'form',
+      reads: [
+        'why it is expected, and every paper behind the amount',
+        'both lines of the draft, its day and the day it is turned back',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need to read everything this is worked out from, and to make journal drafts here. Nothing was made.',
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+        notNow: 'Nothing can be drafted for this now.',
+        noWayBack:
+          'The journal of this company cannot turn itself back. In Customize, give its lines a job or another mark, so that its Post is read first, and put “Reverse on” on its form.',
+      },
+      again: 'A second press opens the draft of the first one.',
+      undo: 'Archive the draft. It can be drafted again then.',
+      compared: 'underLocks',
+    },
+  }),
+  answerNoBillYet: engine('answerNoBillYet', ['record', 'value'], {
+    notAStep: 'a person says what they know of it',
+    button: {
+      version: 1,
+      on: { row: NO_BILL_YET_ROWS },
+      label: 'Say what it is',
+      does: 'It keeps what a person says of something expected: that it does not come this month or any more, that an entry by hand was it or was not, for which month a paper is, that two things that may be one are both owed. It is kept with the name and the reason, and can be said another way later. Nothing is drafted or posted.',
+      asks: [
+        {
+          id: 'answer',
+          label: 'What it is',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        { ...REASON, required: false },
+      ],
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
+      keys: 'form',
+      reads: ['what is expected and why', 'what follows from the answer'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+      },
+      again: 'The same form sent twice is one answer.',
+      undo: 'Say it another way: the newest answer counts.',
+      compared: 'underLocks',
+    },
+  }),
+  sayNoBillYet: engine('sayNoBillYet', ['record', 'value'], {
+    notAStep: 'a person says what counts as regular in this company',
+    button: {
+      version: 1,
+      on: { row: NO_BILL_YET_ROWS },
+      label: 'What is regular here',
+      does: 'It keeps what this company counts as regular: how many months are looked at, in how many of them it came, after how many without it nothing is expected, and from which amount on. Of something that is counted, such as hours, it keeps what one costs on average, and up to which day it stood in the books at the end of the month. Nothing is drafted or posted.',
+      asks: [
+        {
+          id: 'scope',
+          label: 'For',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        ...(
+          [
+            ['months', 'Months that are looked at'],
+            ['least', 'It came in at least this many of them'],
+            ['stopAfter', 'No longer expected after this many without it'],
+          ] as const
+        ).map(([id, label]): StepAsk => ({
+          id,
+          label,
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 2,
+        })),
+        {
+          id: 'from',
+          label: 'Only from this amount on (0: any)',
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 19,
+        },
+        {
+          id: 'rate',
+          label: 'What one costs on average',
+          type: 'amount',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'currency',
+          label: 'Currency',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'through',
+          label: 'In the books at that month-end, up to and with',
+          type: 'day',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
+      keys: 'form',
+      reads: ['what counts now, and what will count', 'for what it counts'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound:
+          'This is not expected any more, or you may not read all it is worked out from.',
+      },
+      again: 'The same form sent twice is one answer.',
+      undo: 'Say other numbers: the newest ones count.',
+      compared: 'underLocks',
+    },
+  }),
   // BULK-1: an owner sees what runs in the company, and may stop it.
   stopBulkJob: engine('stopBulkJob', ['record', 'value'], {
     notAStep: BY_AN_OWNER,
@@ -4525,6 +4883,109 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           'The change is compared. How far it is may have moved on since it was read.',
       },
       keys: 'form',
+    },
+  }),
+  // BOOKS-PROOF-1: an act of the assistant, taken back from the list of them.
+  // What takes it back is said for every step in `takes-back.ts`.
+  takeActBack: engine('takeActBack', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads what is taken back, and says yes to exactly that',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: TRAIL_ACTS_SOURCE },
+      label: 'Take it back',
+      does: 'It takes back one act of the assistant, by the step the design names for it and with the right of whoever presses: old values are written again, a record is restored or moved back, a journal is turned back on a day. Where a step has a review of its own, it says on which page that is done.',
+      asks: [
+        {
+          id: 'day',
+          label: 'On which day, where it is turned back in the books',
+          type: 'day',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: () => [answers(TRAIL_ACTS_SOURCE)] },
+      keys: 'form',
+      reads: [
+        'what the assistant did, and on which record',
+        'whether the record was changed since',
+        'what is written, or posted, when it is taken back',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need the right to the step that takes this back. Nothing was changed.',
+        notFound: 'This act is not here, or you may not open its record.',
+        changed:
+          'The record was changed after the assistant did this, so taking it back would undo that as well. Nothing was changed.',
+        elsewhere: 'This is taken back on the page of its record.',
+        nowhere:
+          'No step of the design takes this back by itself. Open the record and correct it there.',
+      },
+      again:
+        'A second press finds the record changed by the first one, and changes nothing.',
+      undo: 'Do it again on the record, as any other change.',
+      // The step itself compares the version of the record, or the books.
+      compared: 'underLocks',
+    },
+  }),
+  // EXPLAIN-1: a row that a rule calls worth a look is right: one record of the
+  // type the rule names, made by that type's own create step.
+  sayRight: engine('sayRight', ['record', 'draft'], {
+    notAStep: 'a person looks at one entry and says that it is right',
+    button: {
+      version: 1,
+      on: { row: ODD_SOURCE },
+      label: 'It is right',
+      does: 'It makes one record that says this entry is right, of the record type the rule names, with the right to make such a record. The entry leaves “Worth a look” and stands under “Said to be right”, with name and reason. The entry itself is not changed.',
+      asks: [
+        {
+          id: 'why',
+          label: 'Why it is right',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 240,
+        },
+      ],
+      offered: {
+        // The right is that of making the record; which one, the rule says.
+        byDesign: ({ part, operationsOf }) => {
+          const operationIds = [
+            ...new Set(
+              part('oddRules').flatMap(({ right }) =>
+                right
+                  ? operationsOf(
+                      String((right as Row).entityId),
+                      'createRecordEffect',
+                    ).map(({ operationId }) => String(operationId))
+                  : [],
+              ),
+            ),
+          ].sort();
+          return operationIds.length
+            ? [{ sourceId: ODD_SOURCE, operationIds, needs: 'any' }]
+            : [];
+        },
+      },
+      keys: 'form',
+      reads: ['the entry, its rule and what it was compared with'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need the right to make the record that says so. Nothing was changed.',
+        notFound:
+          'This entry is not worth a look any more, or you may not read all its rule goes by.',
+        already: 'It was said already that this entry is right.',
+        nowhere:
+          'This rule names no record type on which it can be written down. It is said in Customize.',
+        unavailable: 'The record could not be made. Nothing was changed.',
+      },
+      again: 'A second press finds it said already and changes nothing.',
+      undo: 'Archive the record that says so; the entry is worth a look again.',
+      // The database keeps one live record for each mark in a company.
+      compared: 'underLocks',
     },
   }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
@@ -4870,6 +5331,65 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   ) as Record<BooksActKind, StepCatalogEntry>),
 };
 
+/** Whether a rule fits rows by itself (`fitsRows`), as a design holds it. */
+const rowRuleFits = ({ direction, amount, when }: Row): boolean =>
+  direction !== undefined || amount !== undefined || when !== undefined;
+/** BANK-RULES-1: each source, or type of record, that a rule is for. Its engine
+ * asks every right a rule takes, so none is asked for all of them here. */
+function rowRuleOffers(
+  part: DesignIndex['part'],
+  operationsOf: DesignIndex['operationsOf'],
+): StepOffer[] {
+  const found = new Map<string, Set<string>>();
+  for (const rule of part('rowRules')) {
+    const { entityId, then } = rule.make as {
+      readonly entityId: string;
+      readonly then: readonly string[];
+    };
+    const [create] = operationsOf(entityId, 'createRecordEffect');
+    const list = recordSourceList(String(rule.sourceId));
+    const on =
+      list === null
+        ? String(rule.sourceId)
+        : listedType(part('surfaces'), part('queries'), list);
+    if (!create || !on) continue;
+    const all = found.get(on) ?? new Set<string>();
+    [String(create.operationId), ...then].forEach((one) => all.add(one));
+    found.set(on, all);
+  }
+  // Beside its own list each row stands on the one of all rows and their rules.
+  const every = new Set(
+    part('rowRules')
+      .filter(rowRuleFits)
+      .flatMap((rule) => {
+        const { entityId, then } = rule.make as {
+          readonly entityId: string;
+          readonly then: readonly string[];
+        };
+        const [create] = operationsOf(entityId, 'createRecordEffect');
+        return create ? [String(create.operationId), ...then] : [];
+      }),
+  );
+  if (every.size) found.set(ROW_FITS_SOURCE, every);
+  return [...found].map(([on, all]) => ({
+    ...(on.includes(':entity.') ? { entityId: on } : { sourceId: on }),
+    operationIds: [...all].sort(),
+    needs: 'any' as const,
+  })) as StepOffer[];
+}
+/** The record type whose records a list shows. */
+function listedType(
+  surfaces: readonly Row[],
+  queries: readonly Row[],
+  listSurfaceId: string,
+): string | null {
+  const id = (value: unknown) =>
+    (value as { readonly targetId?: string } | undefined)?.targetId;
+  const surface = surfaces.find((one) => one.surfaceId === listSurfaceId);
+  const query = queries.find((one) => one.queryId === id(surface?.dataSource));
+  return id(query?.sourceEntity) ?? null;
+}
+
 /** Whether a button of the catalogue asks what this act needs. */
 let asked: ReadonlySet<string> | undefined;
 export const askedByButton = (capabilityId: string): boolean =>
@@ -4989,6 +5509,67 @@ const takesStatements = (operations: readonly Row[]) =>
 /** BANK-MATCH-1: the one that ties their lines to the books. */
 const matchesLines = (operations: readonly Row[]) =>
   runsCapability(operations, 'northstar.ledger:capability.bank_match');
+/** CARD-1: an act on what a line of a statement is proved by. */
+function paperEntry(
+  kind: StepEngineKind,
+  button: Pick<
+    StepButton,
+    'on' | 'label' | 'does' | 'asks' | 'offered' | 'reads' | 'again' | 'undo'
+  >,
+): StepCatalogEntry {
+  return engine(kind, ['record', 'figures'], {
+    notAStep: 'a person looks which line a paper belongs to',
+    button: {
+      version: 1,
+      refusals: PAPER_REFUSALS,
+      compared: 'underLocks',
+      keys: 'derived',
+      ...button,
+    },
+  });
+}
+/** The types of a company whose records name somebody who can sign in. */
+function holdsAccounts({ part }: DesignIndex): readonly StepOffer[] {
+  const operationIds = takesStatements(part('operations'));
+  const def = Object.fromEntries(
+    ['entities', 'relations', 'queries', 'surfaces', 'fields'].map((key) => [
+      key,
+      part(key),
+    ]),
+  );
+  return operationIds.length
+    ? part('entities').flatMap(({ entityId, lifecycle }) =>
+        lifecycle !== 'retired' &&
+        companyListOf(def, String(entityId), true) !== undefined &&
+        personLinks(def, String(entityId)).length
+          ? [{ entityId: String(entityId), operationIds }]
+          : [],
+      )
+    : [];
+}
+/** Every type of a company whose records can be changed. */
+function tiesToLines({
+  part,
+  operationsOf,
+}: DesignIndex): readonly StepOffer[] {
+  if (!takesStatements(part('operations')).length) return [];
+  const def = Object.fromEntries(
+    ['entities', 'queries', 'surfaces', 'fields'].map((key) => [
+      key,
+      part(key),
+    ]),
+  );
+  return part('entities').flatMap(({ entityId, lifecycle }) => {
+    const [edit] = operationsOf(String(entityId), 'updateRecordEffect')
+      .map(({ operationId }) => String(operationId))
+      .sort();
+    return edit &&
+      lifecycle !== 'retired' &&
+      companyListOf(def, String(entityId), true) !== undefined
+      ? [{ entityId: String(entityId), operationIds: [edit] }]
+      : [];
+  });
+}
 /** On the page of any record type: the company is asked, starting with that of the
  * page. A role's tick may open it for one company alone, so its engine asks. */
 function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {

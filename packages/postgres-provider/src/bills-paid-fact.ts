@@ -41,6 +41,7 @@ import {
   type FactAnswer,
 } from './record-facts.js';
 import { storedInvoiceLinesSql } from './record-invoiced-read.js';
+import { trimmedText } from '../../canonical-model/src/money-text.js';
 
 export type CompiledBillsPaid = Extract<
   CompiledMoveCondition,
@@ -55,13 +56,7 @@ const units = (value: string | null): bigint => {
   const all = BigInt(match[2]! + (match[3] ?? '').padEnd(SCALE, '0'));
   return match[1] ? -all : all;
 };
-const text = (value: bigint): string => {
-  const whole = String(value / 10n ** BigInt(SCALE));
-  const rest = String(value % 10n ** BigInt(SCALE))
-    .padStart(SCALE, '0')
-    .replace(/0+$/u, '');
-  return rest ? `${whole}.${rest}` : whole;
-};
+const text = (value: bigint): string => trimmedText(value, SCALE);
 /** So many percent of an amount, to the cent, half a cent up. */
 const shareOf = (value: bigint, percent: bigint): bigint => {
   const cent = 10n ** BigInt(SCALE - 2);

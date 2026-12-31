@@ -101,6 +101,7 @@ import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { takeBackSentence } from '../../canonical-model/src/press-undo.js';
 import { lineMoveSentence } from '../../canonical-model/src/line-move.js';
+import { customerOnLine } from '../../canonical-model/src/document-generation.js';
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
@@ -201,6 +202,7 @@ import {
 } from '@north-star/canonical-model';
 import type {
   DocumentGenerationDeclaration,
+  DocumentGenerationMapping,
   DocumentGenerationRelationLines,
   DocumentGenerationTakenLines,
   PostingRuleDeclaration,
@@ -212,6 +214,7 @@ import {
 import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
+  createdLists,
   DOCGEN_PER_LINE_CAP,
   DOCGEN_PER_LINKED_CAP,
   itemFlowsOf,
@@ -292,16 +295,19 @@ import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
 import { newBesideSentences } from './change-kinds/declare-new-beside.js';
 import { matchingSentences } from './change-kinds/declare-matching.js';
+import { rowRuleSentences } from './row-rule-words.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
+import { oddRuleSentences } from './odd-rule-words.js';
 import { recordCopySentences } from './change-kinds/declare-record-copy.js';
 import { readyBeforeSentences } from './change-kinds/declare-ready-before.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { tickedButtonSentences } from './ticked-button.js';
+import { noBillYetSentences } from './change-kinds/declare-no-bill-yet.js';
 import { enginePartSentences } from './change-kinds/declare-engine-part.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
@@ -317,6 +323,12 @@ import { numberingChangeSentences } from './own-numbering.js';
 import { billRulesSentences } from './bill-rules-draft.js';
 import { readySentence } from './ready-to-bill-draft.js';
 import { buttonConditionSentence } from './button-condition-draft.js';
+import {
+  answerLabels,
+  changedAnswerSentences,
+  choiceWords,
+} from './created-lists-words.js';
+import { takesNewParts } from '../../canonical-model/src/created-lists.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -1289,6 +1301,8 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...farDatesSentences(from as unknown as Json, to as unknown as Json),
     ...matchingSentences(from as unknown as Json, to as unknown as Json),
+    // BANK-RULES-1: what is made of a row.
+    ...rowRuleSentences(from, to),
   );
   // TOTALS-RULE-1: what other records may take from a record.
   lines.push(
@@ -1309,6 +1323,10 @@ export function renderReleaseDiff(input: {
     ...recordCopySentences(from as unknown as Json, to as unknown as Json),
     ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
   );
+  // EXPLAIN-1: what is worth a look.
+  lines.push(
+    ...oddRuleSentences(from as unknown as Json, to as unknown as Json),
+  );
   // CLOSE-LIST-1: which steps wait until a list is empty.
   lines.push(
     ...readyBeforeSentences(from as unknown as Json, to as unknown as Json),
@@ -1319,6 +1337,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // ACCRUE-1: what is expected and not here.
+  lines.push(
+    ...noBillYetSentences(from as unknown as Json, to as unknown as Json),
+  );
   // BOOKS-PARTS-1: a part of an engine that comes to a page, or goes.
   lines.push(
     ...enginePartSentences(from as unknown as Json, to as unknown as Json),
@@ -1855,6 +1877,7 @@ export function renderReleaseDiff(input: {
         ...changedDraftName(from, to, before, generation),
         ...changedReadySentences(to, before, generation),
         ...changedConditionSentences(to, before, generation),
+        ...changedAnswerSentences(from.fields, to.fields, before, generation),
         ...(JSON.stringify(before.rules ?? null) ===
         JSON.stringify(generation.rules ?? null)
           ? []
@@ -6400,8 +6423,17 @@ function documentGenerationSentence(
         (to.fields.find((f) => f.fieldId === id)?.entity as Json | undefined)
           ?.targetId,
       ) === generation.sourceEntityId;
+    const perLine = customerOnLine(
+      (to.relations ?? []).map((one) => ({
+        relationId: String(one.relationId),
+        sourceEntityId: String(
+          (one.sourceEntity as Json | undefined)?.targetId,
+        ),
+      })),
+      target,
+    );
     const fence = [
-      named(target.counterpartyRelationId),
+      ...(perLine ? [] : [named(target.counterpartyRelationId)]),
       ...('fieldId' in target.currency ? [named(target.currency.fieldId)] : []),
       'company',
       ...(target.earned.kind === 'field' && onHeader(target.earned.fieldId)
@@ -6460,9 +6492,12 @@ function documentGenerationSentence(
         g.target.lines.relationId === lines.relationId,
     );
     return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}${lineSays(lines.words, named)}. ` +
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for ${perLine ? 'the' : 'its'} ${named(target.counterpartyRelationId)}${perLine ? ' of that line: one draft for each customer, all of them or none' : ''}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}${lineSays(lines.words, named)}. ` +
       wordsRule(lines.words) +
       (lines.words ? `${draftNameWords(to, generation)} ` : '') +
+      (perLine
+        ? `A line without a ${named(target.counterpartyRelationId)} is billed to nobody. A line that stands on a bill of one customer goes to no other until that bill is void or the line is off its draft; a line for two customers is entered as two lines. `
+        : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
       pricedBillWords(
         to,
@@ -6489,7 +6524,37 @@ function documentGenerationSentence(
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
     );
   }
-  const copies = target.header.map((m) => named(m.from));
+  // OUTSIDE-1-A5: with several lists, partners or addresses it matters into
+  // which field a thing goes. A button of before is read as it always was.
+  const says = takesNewParts(target, (id) => {
+    const type = to.fields.find((f) => f.fieldId === id)?.fieldType;
+    return (type as Json | undefined)?.kind as string | undefined;
+  })
+    ? (pair: DocumentGenerationMapping) =>
+        `${named(pair.from)} into ${named(pair.to)}`
+    : (pair: DocumentGenerationMapping) => named(pair.from);
+  const copies = target.header.map(says);
+  const lists = createdLists(target);
+  const answer = answerLabels(to.fields);
+  const chosen = choiceWords(to.fields, [
+    ...target.header,
+    ...lists.flatMap(({ map }) => map),
+  ]);
+  const listWords = (list: (typeof lists)[number]) =>
+    `${lineTable(list.fromRelationId)} lines${
+      list.only
+        ? ` whose ${named(list.only.fieldId)} is ${list.only.optionIds.map((one) => `“${answer(one)}”`).join(' or ')}${list.shortfall ? ' and' : ''}`
+        : ''
+    }${
+      // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.
+      list.shortfall
+        ? ` whose ${named(list.shortfall.neededFieldId)} is more than their ${named(list.shortfall.haveFieldId)}`
+        : ''
+    } into ${lineTable(list.toRelationId)}${list.map.length ? ` (copying ${and(list.map.map(says))})` : ''}${
+      list.shortfall
+        ? `, with the difference copied into ${named(list.shortfall.toFieldId)}; if no line is short the button refuses`
+        : ''
+    }`;
   // More than one link on the new record points back at the source type:
   // say which one the button fills.
   // X5-DOCGEN-3b: a built-in target may have no back link, then no note.
@@ -6534,7 +6599,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand; one that was archived, or cancelled for good, does not.${lines} A ${linked} the person may not see is counted, never named, and gets none.` +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand; one that was archived, or cancelled for good, does not.${lines}${chosen} A ${linked} the person may not see is counted, never named, and gets none.` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   }
@@ -6542,7 +6607,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live and not cancelled for good.` +
+      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live and not cancelled for good.${chosen}` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   return (
@@ -6555,21 +6620,16 @@ function documentGenerationSentence(
     }` +
     (copies.length ? `, copying ${and(copies)}` : '') +
     (target.ownLine
-      ? `, with one line made from it (copying ${and(target.ownLine.map.map((m) => named(m.from)))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
+      ? `, with one line made from it (copying ${and(target.ownLine.map.map(says))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
       : '') +
-    (target.lines
-      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines${
-          // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.
-          target.lines.shortfall
-            ? ` whose ${named(target.lines.shortfall.neededFieldId)} is more than their ${named(target.lines.shortfall.haveFieldId)}`
-            : ''
-        } into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}${
-          target.lines.shortfall
-            ? `, with the difference copied into ${named(target.lines.shortfall.toFieldId)}; if no line is short the button refuses`
-            : ''
-        }, each calculated and checked as if a person added it`
+    (lists.length
+      ? `, and up to 100 ${lists.length > 1 ? 'lines in all: ' : ''}${lists.map(listWords).join('; ')}, each calculated and checked as if a person added it${lists.length > 1 ? ', and all of it made or nothing' : ''}`
       : '') +
     '. ' +
+    (lists.some(({ only }) => only)
+      ? 'A line whose answer is in none of the lists stays behind, and the press says how many. '
+      : '') +
+    (chosen ? `${chosen.trim()} ` : '') +
     (target.repeat === 'once'
       ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +

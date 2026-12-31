@@ -56,6 +56,9 @@ const ASKED: Answers = {
     open_item_supplied_lines`),
   "a supplier's credit still expected: `require_record_archivable`": words(`
     bill_clearing_claims stock_return_credit_uses stock_return_credits_due`),
+  'what is expected of a supplier and was drafted for it, which counts for the one that stayed: `mergedParties`':
+    words(`
+    no_bill_yet_takes no_bill_yet_words`),
   'a record that has another one, or that another one has: `record_holds_among`, `require_record_archivable`':
     words(`
     record_holds`),
@@ -123,6 +126,10 @@ const HISTORY: Answers = {
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
+  'what was made from a row: its undo lets the row go also when the record is archived, as a merge leaves it':
+    words('row_makes'),
+  'that a rule was looked at before anybody agreed to it, word for word as it was then':
+    words('row_rule_looks'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,
@@ -164,6 +171,9 @@ const HISTORY: Answers = {
 
 /** Not asked, and listed as a gap in the packet record. */
 const GAPS: Answers = {
+  'a choice that was forgotten stands under a fingerprint of its values and does not go along: for the record that stays, an earlier choice may be proposed until somebody forgets it there':
+    words(`
+    choice_memory_forgotten`),
   'an approval that waits for the record itself is not asked; it is stale after the merge':
     words(`
     record_move_approvals`),
@@ -177,6 +187,9 @@ const GAPS: Answers = {
   'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
     words(`
     agent_run_contents`),
+  'the proof of what the AI read and did: history of the record it was done on, which stays, archived, and can still be opened':
+    words(`
+    agent_trail agent_trail_contents agent_trail_ties`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
@@ -186,6 +199,12 @@ const GAPS: Answers = {
   'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
     words(`
     list_file_rows`),
+  'who may see the lines of an account: after the merge nobody does, until it is said of the record that stays':
+    words(`
+    bank_account_holders`),
+  'which line a record proves: after the merge the line says that its paper is missing, and the record that stays is put on it':
+    words(`
+    bank_line_papers`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -227,7 +246,6 @@ const NO_RECORD = [
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
-    choice_memory_forgotten
     bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
     bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
@@ -421,6 +439,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  rowRules:
+    'names sources, types, fields and values a person typed; what was made is in row_makes',
   amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:
@@ -434,6 +454,10 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type and its links; a code is a live record that links to the one that goes, and is asked as any other: it blocks',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+  noBillYetRules:
+    'rules: names record types; bills, words and entries of a merged supplier count for the one that stayed, `mergedParties`',
+  oddRules:
+    'names record types; what was said to be right stays with the entry it was said of',
   recordFollowers:
     'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
   workflows: 'gap: a workflow that waits for the record is not asked',

@@ -5,7 +5,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { STAFF_KINDS_NEVER_OPENED } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import {
+  openedKinds,
+  partWaits,
+  readyFormMember,
+  STAFF_KINDS_NEVER_OPENED,
+  STAFF_PARTS_OPENABLE,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import {
+  closedInSets,
+  OPEN_IN_A_SET,
+  OPENS_BY_NAME,
+} from '../helpers/closed-in-sets.js';
 import { functionTexts } from '../helpers/last-function-text.js';
 
 test('the last text of the closed parts holds the rows of every earlier one', () => {
@@ -42,6 +53,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'arrangeLayout $.**.written',
   ],
   'BOOKS-REPORT-1': ['addReportRevision $.**.sourceId'],
+  'EXPLAIN-1': ['addReportRevision $.**.explain'],
   'TICK-ACT-1': ['addPopupActionRevision $.**.kind ? (@ == "tickedRows")'],
   'RECORD-PARTS-1': [
     'addLayoutRevision $.**.kind ? (@ == "arrangeParts")',
@@ -83,6 +95,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'saveListView $.**.fileOnce',
     'addDocumentTemplateRevision $.**.words',
   ],
+  'TOGETHER-1': ['declareDocumentGeneration $.**.eachCustomer'],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],
@@ -145,6 +158,25 @@ test('the last text of the parts that wait names those of BILL-CONTROL-1', () =>
   const last = functionTexts('north_star_internal.staff_part_waits').at(-1)!;
   for (const part of ['approvalLines', 'supplierMoney'])
     assert.equal(last.text.split(`('${part}',jsonb_path_exists(`).length, 2);
+});
+
+test('every closed part of a kind that a ready form writes waits inside a set too', () => {
+  const taken = (names: readonly string[]) =>
+    closedInSets()
+      .filter(
+        ({ change }) =>
+          change.patches.every((one) => readyFormMember(one as never)) &&
+          !partWaits(change, openedKinds(names)),
+      )
+      .map(({ name }) => name)
+      .sort();
+  assert.ok(closedInSets().length > 50, 'the parts were not read');
+  assert.deepEqual(
+    taken(STAFF_PARTS_OPENABLE),
+    [...Object.keys(OPEN_IN_A_SET), ...Object.keys(OPENS_BY_NAME)].sort(),
+    'a part is closed alone and open inside a set. Put it into onNoForm and into staff_part_waits; if a ready form writes it, on the list of closed-in-sets.ts with the reason',
+  );
+  assert.deepEqual(taken([]), Object.keys(OPEN_IN_A_SET).sort());
 });
 
 test('what a company writes as code is never opened in the real sign-in, by our list or by the database', () => {

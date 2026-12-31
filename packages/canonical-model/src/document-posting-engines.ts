@@ -3,6 +3,11 @@ import {
   declaresAmountMatching,
 } from './amount-matching.js';
 import {
+  CONDITION_WORDS_OPERATION_READER,
+  declaresConditionWords,
+} from './condition.js';
+import { declaresRowRules, ROW_RULE_OPERATION_READER } from './row-rule.js';
+import {
   declaresTickActions,
   TICK_ACTIONS_OPERATION_READER,
 } from './tick-actions.js';
@@ -78,7 +83,12 @@ import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
 } from './company-budget.js';
+import { declaresOddRules, ODD_RULE_OPERATION_READER } from './odd-rules.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
+import {
+  declaresNoBillYet,
+  NO_BILL_YET_OPERATION_READER,
+} from './no-bill-yet.js';
 import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
 import {
   RECORD_FOLLOWER_OPERATION_READER,
@@ -907,6 +917,11 @@ export function postingOperationReaderFloors(
   // BANK-MATCH-1: a runtime below this rung would book no difference and say nothing.
   if (declaresAmountMatching(revision))
     declared.push(AMOUNT_MATCHING_OPERATION_READER);
+  // BANK-RULES-1: a runtime below this rung would drop the rules and say nothing.
+  if (declaresRowRules(revision)) declared.push(ROW_RULE_OPERATION_READER);
+  // A list would open empty, or not at all, on a runtime without the two leaves.
+  if (declaresConditionWords(revision))
+    declared.push(CONDITION_WORDS_OPERATION_READER);
   if (declaresBankMatched(revision))
     declared.push(BANK_MATCHED_OPERATION_READER);
   if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
@@ -915,6 +930,8 @@ export function postingOperationReaderFloors(
   // SCAN-1: a runtime below this rung finds no record by a code.
   if (declaresRecordCodes(revision))
     declared.push(RECORD_CODE_OPERATION_READER);
+  // EXPLAIN-1: a runtime below this rung has no reader for the rows.
+  if (declaresOddRules(revision)) declared.push(ODD_RULE_OPERATION_READER);
   // COPY-RECORD-1: a runtime below this rung has no button that copies.
   if (declaresRecordCopy(revision)) declared.push(RECORD_COPY_OPERATION_READER);
   // PARTNER-CODES-1: one below this would let a code stand for two records.
@@ -933,6 +950,8 @@ export function postingOperationReaderFloors(
   // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.
   if (declaresMonthlyBooks(revision))
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
+  // ACCRUE-1: nor what is expected and not here.
+  if (declaresNoBillYet(revision)) declared.push(NO_BILL_YET_OPERATION_READER);
   // INTERCO-BILL-1: nor the bills between our own companies.
   if (declaresOwnCompanyBills(revision))
     declared.push(OWN_COMPANY_BILLS_OPERATION_READER);
