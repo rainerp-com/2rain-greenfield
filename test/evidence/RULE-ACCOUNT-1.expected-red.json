@@ -55,6 +55,11 @@
           "file": "test/postgres/rule-account.test.ts",
           "name": "another company: each on its own account, and never on the other’s",
           "expected": "the account of another company was found"
+        },
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "no paper finds another account than before: the plan of before beside the plan of now",
+          "expected": "a paper finds another account than before"
         }
       ]
     },
