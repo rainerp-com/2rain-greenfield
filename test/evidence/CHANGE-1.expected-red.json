@@ -93,7 +93,7 @@
         {
           "file": "test/unit/live-change.test.ts",
           "name": "a difference is put on the design it was worked out on, and on no other",
-          "expected": "\\[Object|!== null|actual|deepEqual"
+          "expected": "Expected values to be strictly (deep-)?equal"
         }
       ]
     },
