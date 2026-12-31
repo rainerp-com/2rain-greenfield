@@ -50,7 +50,7 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
           interval: { kind: 'time', start: from, end: to },
         }),
       );
-    const tuesday = (id: string, day: string, hour = 19, at?: string) =>
+    const tuesday = (id: string, day: string, hour = 19, at = room) =>
       hold(
         id,
         `2027-05-${day}T${String(hour)}:00`,

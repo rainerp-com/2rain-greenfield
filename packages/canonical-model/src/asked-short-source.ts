@@ -65,9 +65,15 @@ export const ASKED_BY = {
   you: `${P}:by.s2_you`,
 } as const;
 
-/** What the reading half needs again: the fields that name each type. */
+/** What the reading half needs again: of which types a thing, a place and
+ * whoever it is for can be, and the fields that name each. */
 export interface AskedShortNames {
-  readonly names: Readonly<Record<string, readonly string[]>>;
+  readonly names: Readonly<
+    Record<
+      'thing' | 'place' | 'for',
+      Readonly<Record<string, readonly string[]>>
+    >
+  >;
 }
 
 const named = (def: unknown, entityIds: readonly string[]) =>
@@ -188,12 +194,20 @@ registerEngineSourceProvider({
       );
       return type && worth ? [{ type, worth }] : [];
     });
-    const all = [...new Set([...things, ...places, ...forWhom])].sort();
     const counted = wholly(def, [...new Set([...things, ...places])].sort());
+    const called = (entityIds: readonly string[]) =>
+      Object.fromEntries(
+        named(def, entityIds).map(({ entityId, fieldIds }) => [
+          entityId,
+          fieldIds,
+        ]),
+      );
     const detail: AskedShortNames = {
-      names: Object.fromEntries(
-        named(def, all).map(({ entityId, fieldIds }) => [entityId, fieldIds]),
-      ),
+      names: {
+        thing: called(things),
+        place: called(places),
+        for: called(forWhom),
+      },
     };
     const columns: readonly EngineColumnDeclaration[] = [
       ...recordColumns(types, ASKED_SHORT),

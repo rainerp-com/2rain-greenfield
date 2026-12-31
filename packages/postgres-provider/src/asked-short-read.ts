@@ -45,21 +45,25 @@ registerEngineSourceReader({
     )!.detail as unknown as AskedShortNames;
     // What each record is called, by its type: one join for each type and use.
     const joins: string[] = [];
-    const named = (as: string) => {
-      const called = Object.entries(names).map(([entityId, fieldIds], k) => {
-        const of = dueStorage(storage, entityId, 'shared');
-        const alias = `${as}_${String(k)}`;
-        joins.push(
-          `LEFT JOIN ${of.table} ${alias} ON a.${as}_type = ${sqlText(entityId)} AND (${alias}.tenant_id, ${alias}.environment_id, ${alias}.${of.id}) =
+    const named = (as: keyof AskedShortNames['names']) => {
+      const called = Object.entries(names[as]).map(
+        ([entityId, fieldIds], k) => {
+          const of = dueStorage(storage, entityId, 'shared');
+          const alias = `${as}_${String(k)}`;
+          joins.push(
+            `LEFT JOIN ${of.table} ${alias} ON a.${as}_type = ${sqlText(entityId)} AND (${alias}.tenant_id, ${alias}.environment_id, ${alias}.${of.id}) =
              (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), a.${as}_id)`,
-        );
-        return fieldIds.map(
-          (id) => `nullif(${alias}.${of.column(id)}::text, '')`,
-        );
-      });
+          );
+          return fieldIds.map(
+            (id) => `nullif(${alias}.${of.column(id)}::text, '')`,
+          );
+        },
+      );
       return called.length ? `COALESCE(${called.flat().join(', ')})` : 'NULL';
     };
-    const [what, place, customer] = ['thing', 'place', 'for'].map(named);
+    const [what, place, customer] = (['thing', 'place', 'for'] as const).map(
+      named,
+    );
     const released = bind(view.release.releaseId);
     const asked = bind(types.map(({ entityId }) => entityId));
     const by = only?.by && NARROWED[only.by.columnId];
@@ -82,9 +86,9 @@ registerEngineSourceReader({
                a.worth, a.currency, COALESCE(a.who, 'Somebody without a name here') AS who,
                CASE WHEN a.mine THEN ${sqlText(ASKED_BY.you)} ELSE ${sqlText(ASKED_BY.others)} END AS asked_by, a.asked_at, a.times, a.met, CASE WHEN a.more THEN ${sqlText(MORE)} END AS note
           FROM north_star_internal.asked_short_rows($1::uuid, ${released}::uuid, ${asked}::text[], ${String(ASKED_SHORT_DAYS)}) a
-          JOIN ${from} ON a.asking_type = ${sqlText(entityId)} AND r.${of.id} = a.asking_id
+          JOIN ${from} ON r.${of.id} = a.asking_id
           ${joins.join('\n          ')}
-         WHERE ${[where, ...narrowed].join(' AND ')}`,
+         WHERE a.asking_type = ${sqlText(entityId)} AND ${[where, ...narrowed].join(' AND ')}`,
       )
       .join('\nUNION ALL\n');
     const has = new Set(
