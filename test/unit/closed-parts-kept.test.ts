@@ -3,6 +3,7 @@
  * states the whole function again. The last text holds the rows of all of them.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -17,7 +18,11 @@ import {
   OPEN_IN_A_SET,
   OPENS_BY_NAME,
 } from '../helpers/closed-in-sets.js';
-import { functionTexts } from '../helpers/last-function-text.js';
+import {
+  changesInPlace,
+  functionTexts,
+  lastFunctionText,
+} from '../helpers/last-function-text.js';
 
 test('the last text of the closed parts holds the rows of every earlier one', () => {
   const rows = (sql: string) =>
@@ -119,9 +124,9 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
 
 for (const [lane, closed] of Object.entries(OF_LANES))
   test(`the last text of the closed parts holds the rows of ${lane}`, () => {
-    const last = functionTexts(
+    const last = lastFunctionText(
       'north_star_internal.staff_member_closed_part',
-    ).at(-1)!.text;
+    );
     for (const row of closed) {
       const [kind, ...path] = row.split(' ');
       assert.equal(
@@ -161,9 +166,9 @@ for (const [name, row] of [
 /** BATCH-285: a part that waits for a yes of its own, by its name, in the other
  * list. The next text of that function has to hold these as well. */
 test('the last text of the parts that wait names those of BILL-CONTROL-1', () => {
-  const last = functionTexts('north_star_internal.staff_part_waits').at(-1)!;
+  const last = lastFunctionText('north_star_internal.staff_part_waits');
   for (const part of ['approvalLines', 'supplierMoney'])
-    assert.equal(last.text.split(`('${part}',jsonb_path_exists(`).length, 2);
+    assert.equal(last.split(`('${part}',jsonb_path_exists(`).length, 2);
 });
 
 test('every closed part of a kind that a ready form writes waits inside a set too', () => {
@@ -195,4 +200,31 @@ test('what a company writes as code is never opened in the real sign-in, by our 
     assert.ok(STAFF_KINDS_NEVER_OPENED.includes(kind), kind);
     assert.ok(last.includes(`'${kind}'`), kind);
   }
+});
+
+test('the last text that the tests read is the one that lives in the database, with every change in place', () => {
+  const { routines } = JSON.parse(
+    readFileSync('db/schema.snapshot.json', 'utf8'),
+  ) as { routines: { schema: string; name: string; definition: string }[] };
+  const body = (text: string) => /\$(\w*)\$([\s\S]*)\$\1\$/u.exec(text)![2];
+  for (const name of ['staff_member_closed_part', 'staff_part_waits']) {
+    const live = routines.filter(
+      (one) => one.schema === 'north_star_internal' && one.name === name,
+    );
+    assert.equal(live.length, 1);
+    assert.equal(
+      body(lastFunctionText(`north_star_internal.${name}`)),
+      body(live[0]!.definition),
+      name,
+    );
+  }
+  // A form nobody taught the reader is refused, never passed over.
+  assert.throws(
+    () =>
+      changesInPlace(
+        'x.y',
+        "DO $$ BEGIN EXECUTE overlay(pg_get_functiondef('x.y(uuid)'::regprocedure) placing 'a' from 1); END $$;",
+      ),
+    /in a form nobody can read/u,
+  );
 });

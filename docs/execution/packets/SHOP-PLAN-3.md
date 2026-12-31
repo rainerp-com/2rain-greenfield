@@ -1,8 +1,8 @@
 # SHOP-PLAN-3 — Work that waits for several others, for time to pass, and for a place to stand
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
-Branch `packet/SHOP-PLAN-3` from `packet/BATCH-296` b20d36da9. Third part of the work plan; charter `SHOP-PLAN-3-charter.md` on `claude/lane-briefs`, its design read done and settled there. Critical by content: bookings, rights, migration 0447.
+Branch `packet/SHOP-PLAN-3` from `packet/BATCH-296` b20d36da9. Third part of the work plan; charter `SHOP-PLAN-3-charter.md` on `claude/lane-briefs`, its design read done and settled there. Critical by content: bookings, rights, migration 0466. **On 31 December** `packet/BATCH-301` a7c40bb549 merged in, and the read at c63612536c (REVISE, `reviews/SHOP-PLAN-3-1.md`) cured: see “After the read”.
 
 ## FOR THE OWNER
 **What a company can now choose on its work plan**, each by itself, under “More: waiting and places” in Customize:
@@ -10,7 +10,7 @@ Branch `packet/SHOP-PLAN-3` from `packet/BATCH-296` b20d36da9. Third part of the
 2. *Hours that must pass after it*, *Hours within which what follows must start*, and from which date and time they count.
 3. For each machine or place: the work is there *with it and after it*, or *only after it*; for how long; on how many places.
 
-**New in the database (migration 0447):** no table, no right, no role, no setting, no login. One index, so that old finished work does not slow the plan (`trust_business_change_documents_recent_idx`). Two functions that were there got lines more, in the text that stood in the database: `staff_member_closed_part` and `staff_part_waits`. Checked against the picture of the database: these three and nothing else.
+**New in the database (migration 0466):** no table, no right, no role, no setting, no login. One index, so that old finished work does not slow the plan (`trust_business_change_documents_recent_idx`). Two functions that were there got lines more, in the text that stood in the database: `staff_member_closed_part` and `staff_part_waits`. Checked against the picture of the database: these three and nothing else.
 **What stays closed in the real sign-in:** all of it. Work plans as a whole wait for a review of their own; the four new parts (`afterRows`, `intoRelationId`, `passing`, `stands`) are closed by their own words too, alone and in a set, also where work plans are opened.
 **A company that chooses none of it** keeps everything: for four shops of the older kinds the design, the compiled release and the approver's sentences are the same bytes as on the base, and so are 300 made-up pages. In Customize it sees one folded line more.
 
@@ -26,7 +26,7 @@ The work plan block (`addWorkPlan`), widened; no new block, page, record type or
 - **Why the work type's date-and-time field may be read here:** one path more in the list of what may read such a field (`date-time-field.ts`).
 
 ## Doors and functions
-Schema `afterRows`, `intoRelationId`, `passing`, `stands`; reader 322 (pages), PostgreSQL suites 910 to 912, migration 0447: all provisional. `planWork` (several links, `done`, `standing`), `timedPlacer` (`standDone`, `standIdle`, `standBooked`, `beginAt`, `laterStart`), `workPlanPage`; new reads `awaitedBySeveral`, `doneSince`, `stillStanding` in the interpreter; the query gateway asks the right to the list by itself.
+Schema `afterRows`, `intoRelationId`, `passing`, `stands`; `WORK_PLAN_WAITS_SURFACE_READER` 326, PostgreSQL suites 954 to 956, migration 0466: all provisional. `planWork` (several links, `done`, `standing`), `timedPlacer` (`standDone`, `standIdle`, `standBooked`, `beginAt`, `laterStart`), `workPlanPage`; new reads `awaitedBySeveral`, `doneSince`, `stillStanding` in the interpreter; the query gateway asks the right to the list by itself.
 
 ## Proof
 - **Every date of the charter**, to the letter: `work-plan-waits` (unit); New York on 1 November in `work-plan-read`; most of them again on PostgreSQL.
@@ -34,8 +34,8 @@ Schema `afterRows`, `intoRelationId`, `passing`, `stands`; reader 322 (pages), P
 - **By clicking**, in a real browser, for both trades: a plain plan, all choices, the approver's sentences, the date, taken off again, the page as it was.
 - **Measured** (median of 5 on PostgreSQL): 1,000 jobs with 4,800 links 0.53 to 0.60 s; 200 with places after them 0.15 to 0.18 s; beside 10,000 old done ones 0.15 to 0.21 s, beside 100,000 0.23 s. Before and after, without the choices: 1,000 jobs 0.14 and 0.14 to 0.18 s, with 1,400 bookings 0.36 and 0.35 to 0.40 s.
 
-## Controls (`test/evidence/SHOP-PLAN-3.expected-red.json`, 10)
-`sp3-every-piece-holds`, `sp3-quote-holds-no-order`, `sp3-time-after-done`, `sp3-time-begins-once`, `sp3-place-taken-once`, `sp3-place-by-night`, `sp3-done-still-stands` (bookings); `sp3-list-needs-its-right`, `sp3-hidden-piece-untold`, `sp3-hidden-standing-said` (permissions). All red for their reason and restored. `pd-hidden-end-unsaid` points at the new text; it and 18 older ones on these files are red and restored too (all but `sp2-fee-behind-follower`, whose text did not change).
+## Controls (`test/evidence/SHOP-PLAN-3.expected-red.json`, 12)
+`sp3-every-piece-holds`, `sp3-quote-holds-no-order`, `sp3-time-after-done`, `sp3-time-begins-once`, `sp3-place-taken-once`, `sp3-place-by-night`, `sp3-done-still-stands`, `sp3-typed-code-stops-nobody`, `sp3-used-quote-moves-nobody` (bookings); `sp3-list-needs-its-right`, `sp3-hidden-piece-untold`, `sp3-hidden-standing-said` (permissions). All red for their reason and restored. `pd-hidden-end-unsaid` points at the new text; it and 18 older ones on these files are red and restored too (all but `sp2-fee-behind-follower`, whose text did not change).
 
 ## Gates
 Node 22.22.2, PostgreSQL 16 in the sandbox. **PostgreSQL:** `work-plan-waits` 8, `-many` 2, `-clicks` 3; neighbours `work-plan` 19, `shop-several` 17, `shop-several-stock` 1, `plan-dates` 6, `batch-279-work-begun` 1, `proof2-make-plan` 10, `approval-steps-closed` 4, `button-lists` 12; `migrations` 10, `application-grants` 4, `engine-grants-explicit` 6, `trust-substrate` 3: all pass.
@@ -43,12 +43,20 @@ Node 22.22.2, PostgreSQL 16 in the sandbox. **PostgreSQL:** `work-plan-waits` 8,
 **Architecture**, the 24 files that name what is touched: 207 pass, 5 fail: four need `docker ps`, which this sandbox has not; the fifth is under Filed. `preflight`: 17 of 19 steps pass; `records` needs commits this shallow checkout does not hold, `lock-observability` is under Filed.
 **Not run:** the whole suites (GitHub's), `check:reachability`, a real model call for the draft.
 
+## After the read
+1. **Must 1, cured:** hours are cut at 1,000,000 in the SQL and in the arithmetic (`passingSeconds`), also for the time that must pass: above some 100 million hours the page named no day either. On PostgreSQL a bar code typed on our own done work and on that of another company leaves everybody the plan.
+2. **Must 2, said:** by the second way that the read allows, in a sentence to the approver and under Limits; the arithmetic that was read stays.
+3. **Should 1, cured:** a quote with its hours used takes its places when its turn comes, after agreed work; the slow check has the same rule. **Should 2, cured:** done work in a place that is not on the page is left out. **Should 3** stays: only a word.
+
+**For the joiner:** this migration comes after the last that states or changes the two functions; 0488, as asked, cannot be given here, for the program refuses a gap. `last-function-text.ts` is that of BATCH-303, word for word.
+
 ## Limits
 - Two or more places where the plan chooses, together with a place afterwards: it tries the people of the first of them in turn, not every mixture, so a start could be later than the very first moment; never a place twice.
 - Work that starts together and also needs places afterwards: the same.
 - The whole plan is not made over 20,000 links between open work, and says so.
+- **A place by night:** work that goes on the next day holds its place only in the hours in which it is worked on. Between them the plan can put there what only stands there, in either order, and marks nothing. The approver reads it in a sentence; a test holds both orders. A booking does hold the night.
 - What stands in a place is not in “Planned 5 h of 8 h” of that place: the day says “Stands here” with the names.
-- A wrong “Hours it stands” on old done work (years) makes the plan look at as many years of changes.
+- Hours that stand or must pass are cut at 1,000,000 (over a hundred years). A wrong “Hours it stands” on old done work makes the plan look at as many years of changes.
 
 ## Test it yourself
 1. Customize, Work plan of a type with a list whose rows link back to it: under “More: waiting and places” choose the list, and hours that must pass after it. Read the sentences, approve, activate.

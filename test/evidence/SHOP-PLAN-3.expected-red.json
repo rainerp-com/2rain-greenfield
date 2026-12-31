@@ -196,7 +196,7 @@
         {
           "file": "test/postgres/work-plan-waits.test.ts",
           "name": "a bar code typed as hours stops nobody’s plan: over a hundred years are as good as for ever",
-          "expected": "timestamp out of range"
+          "expected": "sqlstate=22008"
         }
       ]
     },
