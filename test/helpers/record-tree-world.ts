@@ -17,7 +17,10 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import type { LinkChangeAnswer } from '../../packages/postgres-provider/src/link-change-gateway.js';
+import type {
+  LinkChangeAnswer,
+  LinkChangeAsk,
+} from '../../packages/postgres-provider/src/link-change-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { linkLaterPages, type Preview } from './link-later-world.js';
 import { entity, link, shoreTypes } from './record-tree-types.js';
@@ -204,10 +207,12 @@ export async function shoreWorld(
     approved,
     activate,
     ship,
+    layouts: async () => (await opened.service.targets()).layouts!,
     create,
     look,
     put,
     preview,
+    change: async (ask: LinkChangeAsk) => answered(await pages.change(ask)),
     revision,
     /** Both places of a nook, as they are stored: in a nook, in a cabin. */
     places: async (kind: 'nook' | 'trinket', one: Placed) => {

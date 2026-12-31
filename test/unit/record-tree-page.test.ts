@@ -24,9 +24,14 @@ import {
   applyLinkLater,
   linkLaterHosts,
 } from '../../packages/customization/src/apply/declare-link-later.js';
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { offeredForms } from '../../packages/customization/src/offered-forms.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
-import { applyChain, authoredWith } from '../helpers/change-history-fixture.js';
+import {
+  applyChain,
+  authoredWith,
+  historyRelease,
+} from '../helpers/change-history-fixture.js';
 import {
   entity,
   shoreTypes,
@@ -129,6 +134,40 @@ test('a built-in type links to its own kind, optionally, and moves', () => {
   assert.match(
     refusal({ ...itemInItem, required: true }),
     /optional|required/u,
+  );
+});
+
+test('each built-in type stands in its own kind, within its own company', () => {
+  const locals = ['item', 'sales_order', 'purchase_order'];
+  const links = locals.map((local) => ({
+    kind: 'addLink',
+    entity: `${N}entity.${local}`,
+    target: `${N}entity.${local}`,
+    label: 'Inside',
+  }));
+  const { artifacts } = historyRelease(links as never)
+    .application as unknown as {
+    artifacts: { canonicalBytesBase64: string }[];
+  };
+  const { relations } = artifacts
+    .map(
+      ({ canonicalBytesBase64 }) =>
+        JSON.parse(
+          Buffer.from(canonicalBytesBase64, 'base64').toString('utf8'),
+        ) as StorageTargetPayloadV1 & { kind?: string },
+    )
+    .find(({ kind }) => kind === 'storageTargetPayload')!;
+  assert.deepEqual(
+    locals.map((local) =>
+      relations
+        .find(
+          ({ relationId }) =>
+            relationId === `${N}relation.custom_${local}_inside`,
+        )!
+        .foreignKey.sourceColumns.includes('legal_entity_id'),
+    ),
+    // An item is of all companies, an order of one.
+    [false, true, true],
   );
 });
 

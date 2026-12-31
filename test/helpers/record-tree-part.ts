@@ -13,30 +13,44 @@ import {
 
 const N = 'northstar.app:';
 
-/** The change that puts the tree on the page of `local`, drafted on a design. */
+type Layouts = NonNullable<ReturnType<typeof customizationTargets>['layouts']>;
+
+/** The change that puts the tree on the page of `local`, on these layouts. */
+export const treePart = (
+  layouts: Layouts,
+  local: string,
+  treeId: string,
+  label: string,
+): Record<string, unknown> =>
+  layoutCommand(
+    layouts.find(
+      ({ body }) =>
+        body.surfaceId === `${N}surface.${local}_detail` &&
+        body.mode === 'detail',
+    )! as never,
+    {
+      action: 'addPart',
+      part: {
+        label,
+        entries: [
+          {
+            source: treeSourceId(treeId),
+            show: 'tree',
+            columns: TREE_COLUMNS.map(({ columnId }) => ({ columnId })),
+          },
+        ],
+      },
+    } as never,
+  ) as unknown as Record<string, unknown>;
+/** The same, drafted on a design. */
 export const treeOnPage =
-  (local: string, treeId: string, label: string) =>
-  (authored: unknown): Record<string, unknown> =>
-    layoutCommand(
-      customizationTargets(authored as never).layouts!.find(
-        ({ body }) =>
-          body.surfaceId === `${N}surface.${local}_detail` &&
-          body.mode === 'detail',
-      )! as never,
-      {
-        action: 'addPart',
-        part: {
-          label,
-          entries: [
-            {
-              source: treeSourceId(treeId),
-              show: 'tree',
-              columns: TREE_COLUMNS.map(({ columnId }) => ({ columnId })),
-            },
-          ],
-        },
-      } as never,
-    ) as unknown as Record<string, unknown>;
+  (local: string, treeId: string, label: string) => (authored: unknown) =>
+    treePart(
+      customizationTargets(authored as never).layouts!,
+      local,
+      treeId,
+      label,
+    );
 
 /** The rows of a drawn tree, each with how deep it stands. */
 export function treeRows(html: string, treeId: string): string[] {

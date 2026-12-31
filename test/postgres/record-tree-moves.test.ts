@@ -10,6 +10,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { entity, link, WHERE_IT_IS } from '../helpers/record-tree-types.js';
 import { refusalOf, shoreWorld } from '../helpers/record-tree-world.js';
 
@@ -199,6 +200,60 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
             await w.place('shelf', other),
             inner.recordId,
             'it follows',
+          );
+        });
+
+        await t.test('a built-in type under its own kind', async () => {
+          const N = 'northstar.app:';
+          const item = `${N}entity.item`;
+          const inside = `${N}relation.custom_item_inside`;
+          await w.ship({
+            kind: 'changeSet',
+            patches: [
+              { kind: 'addLink', entity: item, target: item, label: 'Inside' },
+              {
+                kind: 'declareLinkLater',
+                entity: item,
+                links: [inside],
+                change: 'yes',
+              },
+              {
+                kind: 'declareLinkLater',
+                entity: `${N}entity.location`,
+                links: [`${N}relation.location_parent`],
+                change: 'yes',
+              },
+              {
+                kind: 'declareRecordTree',
+                stands: 'yes',
+                name: 'Inside each other',
+                links: [inside],
+              },
+            ],
+          });
+          // Two items there are; the check of a release leaves them archived.
+          const items = `north_star_module."${physicalNameFor('table', item)}"`;
+          const { rows } = await pool.query<{ id: string }>(
+            `UPDATE ${items} SET archived_at = NULL
+              WHERE record_id IN (SELECT record_id FROM ${items} ORDER BY record_id LIMIT 2)
+              RETURNING record_id::text AS id`,
+          );
+          assert.equal(rows.length, 2);
+          const [a, b] = rows.map(({ id }) => id) as [string, string];
+          const put = (recordId: string, to: string) =>
+            refusalOf(
+              w.change({
+                entityId: item,
+                recordId,
+                relationId: inside,
+                company: null,
+                to,
+              }),
+            );
+          assert.equal(await put(a, b), 'succeeded');
+          assert.match(
+            await put(b, a),
+            /lies under it in “Inside each other”/u,
           );
         });
 

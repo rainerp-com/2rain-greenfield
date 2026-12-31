@@ -308,6 +308,7 @@ export const reachabilityProducers = [
     'test/unit/row-rules-shut.test.ts',
     'test/unit/together-sources.test.ts',
     'test/unit/ai-warns.test.ts',
+    'test/unit/record-tree-page.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
