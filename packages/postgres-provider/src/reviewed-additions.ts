@@ -95,7 +95,7 @@ export async function storedAdditions(
       change && saved
         ? whatReturns(saved.raw, change.wasLive, source, candidate)
         : [],
-    // No program of a company is put up for a review in the real sign-in.
+    // A program of a company is signed beside this text, as a term of its own.
     workflow: null,
     assistantHelped: change?.helped === true,
   };

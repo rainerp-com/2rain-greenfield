@@ -18,7 +18,7 @@ Lane 2026-12-31, `packet/ANSWERS-SIGNED-1` from `packet/BATCH-304` 2654399549. C
 - Where a company took a change back before it had staff accounts, and the very same change is the first thing somebody adds again there, it reads "Someone else already drafted this change". It goes as soon as another change is live. Older than this piece.
 - What was left out keeps its name: a field that was put away cannot be added again under the same name, and the page says so (UPGRADE-REPAIR-1). It can under another name.
 - A review whose text is refused stays on Decisions until it is withdrawn or runs out. A new version of ours that is refused so is not put up a second time on the same live design. No way there is known: it takes altered rows, or a server that words the comparison otherwise in between.
-- A company's own programs (PROGRAMS-SIGNED-1): their review has one more part, the program's own text. `ReviewedAdditions.workflow` is its place; the worker and the verifier both say `null` today, and both have to fill it in.
+- A company's own programs (PROGRAMS-SIGNED-1) are signed beside this text, as a term of their own, so `ReviewedAdditions.workflow` stays empty for the worker and for the verifier. Agreed with that piece on the board.
 
 ## HOW
 - **One function makes the text**: `reviewedText` (`reviewed-text.ts`): the comparison, the answers, customers at 0, a shared record type, what comes back, the assistant's sentence, a program's review. The draft, the review page, the worker, the approval and the verifier all call it. The words are the same as before, byte for byte.
