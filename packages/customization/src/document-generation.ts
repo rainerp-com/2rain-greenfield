@@ -1,7 +1,10 @@
 import { RecordFact } from './when-then.js';
 import { createHash } from 'node:crypto';
 
-import { DOCGEN_MORE_LISTS } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  DOCGEN_FILE_PLACES,
+  DOCGEN_MORE_LISTS,
+} from '../../canonical-model/src/document-generation-schema.js';
 
 import {
   CanonicalIdSchema,
@@ -76,6 +79,8 @@ const wideCopies = {
   moments: map.min(1).optional(),
   answers: answers.optional(),
 };
+/** OUTSIDE-1-A6: a files field, or one kind of file of it. */
+const filePlace = z.strictObject({ field: id, kind: id.optional() });
 const createLines = z.strictObject({
   from: id,
   to: id,
@@ -400,6 +405,16 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       kind: z.literal('answers'),
       button: id,
       answers,
+    }),
+    // OUTSIDE-1-A6: which files a live button takes along, and what a press
+    // does when one does not go; no place takes all of it off.
+    z.strictObject({
+      kind: z.literal('files'),
+      button: id,
+      files: z
+        .array(z.strictObject({ from: filePlace, to: filePlace }))
+        .max(DOCGEN_FILE_PLACES),
+      whenLeft: z.enum(['stop', 'goOn']).default('stop'),
     }),
     // STAGE-BILLS-1: what the lines of a live billing button are: an agreed
     // total, an extra, never billed, waiting; a difference that is charged on;

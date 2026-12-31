@@ -87,7 +87,7 @@ export const partnerCodeLinks = (def: unknown, entityId: string) =>
       target(one.sourceEntity) === entityId &&
       one.required === true &&
       typeOf(def, target(one.targetEntity)) !== undefined &&
-      listOf(def, target(one.targetEntity)) !== undefined,
+      nameListOf(def, target(one.targetEntity)) !== undefined,
   );
 
 const textOf = (field: Json | undefined) =>
@@ -108,7 +108,7 @@ export const partnerCodeTexts = (def: unknown, entityId: string) => {
 };
 
 /** The type's own whole list, with what its records are called by. */
-function ownList(def: unknown, entityId: string): Json | undefined {
+export function ownList(def: unknown, entityId: string): Json | undefined {
   const own = `${entityId.replace(':entity.', ':query.')}_list`;
   return rows(def, 'queries').find(
     (one) =>
@@ -119,7 +119,7 @@ function ownList(def: unknown, entityId: string): Json | undefined {
       !one.readModel,
   );
 }
-function listOf(
+export function nameListOf(
   def: unknown,
   entityId: string,
 ): { readonly queryId: string; readonly fieldId: string } | undefined {
@@ -274,7 +274,7 @@ export const bindPartnerCodes = (def: unknown): readonly BoundPartnerCodes[] =>
       ) as Json | undefined;
       return {
         entityId,
-        ...listOf(def, entityId)!,
+        ...nameListOf(def, entityId)!,
         readQueryId: read ? String(read.queryId) : null,
       };
     };

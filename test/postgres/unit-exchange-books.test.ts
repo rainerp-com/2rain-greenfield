@@ -1,4 +1,4 @@
-// postgres-suite: postgres-562 (estimate 238 s)
+// postgres-suite: postgres-562 (estimate 157 s)
 /**
  * UNIT-EXCHANGE-1 in a company WITH stock accounting. The two units may be of
  * different items: each keeps its own value. Worked out by hand, both items

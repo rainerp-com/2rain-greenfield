@@ -156,11 +156,12 @@ export function sendsWhereLaterIsBooked(
     entity?: { targetId?: string };
     stateFieldId?: string;
     toStateId?: string;
-    conditions?: readonly { kind: string }[];
+    conditions?: readonly { kind: string; askedWhen?: unknown }[];
   };
   if (
     to.kind !== 'transitionStateEffect' ||
-    to.conditions?.some((c) => c.kind === 'notBooked')
+    // OUTSIDE-1-A1: a rule asked only of some says nothing of the others.
+    to.conditions?.some((c) => c.kind === 'notBooked' && !c.askedWhen)
   )
     return false;
   return operations.some((operation) => {

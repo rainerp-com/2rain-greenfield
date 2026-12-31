@@ -225,6 +225,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     ledger:
       'bindingUnavailable companyRegistryUnavailable dateBasisRefused dimensionKind',
     lineFill: 'unwritableTarget',
+    module: 'invalidRecordTree',
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
     openItemCarryIn: 'undeclared',
@@ -1339,6 +1340,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line has another unit than its order or arrival. Use the same unit.',
 
   // ---- Records --------------------------------------------------------------
+  'release.underWay':
+    'Something is under way that nobody could end any more in that design: somebody is on the clock, or a booking is out or still to come. End it first.',
   MODULE_ARCHIVE_RESTRICTED:
     'Other records still name this one. Archive those first, or leave this one as it is.',
   MODULE_CHANGE_APPROVAL_ALREADY_PENDING:
@@ -1635,12 +1638,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Settings, sign-in, connections, scheduled work ------------------------
   'calendar.changeNotFutureDayStart':
     'A change of the calendar begins at the start of a day that is still to come. Choose tomorrow or later.',
-  'calendar.defaultVersionClosed':
-    'The calendar for all companies stays as it is. Give a company one of its own instead.',
+  'calendar.changedSince':
+    'The time zone or the start of the day was changed since you looked. Look at it again.',
+  'calendar.companyOwn':
+    'This company has a time zone and a day of its own, so it cannot be set here.',
+  'calendar.dayNotOffered':
+    'That day has begun, or is too near or too far. Choose the day again.',
+  'calendar.formOther':
+    'This form was sent before with something else in it. Open it again.',
   'calendar.overrideBackdated':
     'This company has stock or other work in that time already, so its calendar cannot begin there. Choose a later day.',
+  'calendar.sameAsBefore':
+    'This is how it is already. Choose another time zone or another hour.',
+  'calendar.sharedPlace':
+    'This business has more than one place to work in, and they share one time zone. It cannot be set here.',
   'calendar.timeZoneUnknown':
     'This time zone is not known. Choose one from the list.',
+  'calendar.tooFarAtOnce':
+    'This moves the clock by a whole day at once, so a day would be left out or come back. Change the time zone first, and the hour of the day from a later day on.',
   'calendar.undeclared':
     'This company has no business calendar. An owner sets one up in Settings first.',
   'calendar.versionOutOfOrder':
@@ -1773,6 +1788,41 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'outside.proofRequired':
     'These pages open only with the passkey of the owner who wrote them down.',
   'outside.unavailable': 'This company cannot be opened now.',
+  'erasing.companies':
+    'Choose companies that are there. For records all companies share, choose none.',
+  'erasing.copyOlder':
+    'The copy kept outside lacks something this database knows. Look for the newest copy.',
+  'erasing.copyOther': 'The copy kept outside belongs to another database.',
+  'erasing.designUnread':
+    'A design that was live before cannot be read, so it is not known what it left behind. No rule holds until it can be.',
+  'erasing.holdTheRecord':
+    'This is a line of another record and goes with it. Press “Do not erase” on that record.',
+  'erasing.mayNotHold':
+    'You may not press “Do not erase” here. An owner can give your role that right.',
+  'erasing.noBackupDays':
+    'No rule can be signed yet: whoever set this system up must first say how long backups stay and where the copy outside stands.',
+  'erasing.noRestoreNumber':
+    'Whoever set this system up must first give it the number that is changed when a backup is put back.',
+  'erasing.notChecked':
+    'The design that is live now is still being checked. Try again in a minute.',
+  'erasing.noteNotDue':
+    'The rules were checked by somebody else meanwhile. Nothing is left to do.',
+  'erasing.notOpenedHere':
+    'Rules for how long something is kept are not open here yet. Ask whoever set this system up.',
+  'erasing.onlyForward':
+    'What was signed can only be stopped, not changed. Write the rule down and sign it anew.',
+  'erasing.ownerOnly': 'Only an owner can do this.',
+  'erasing.proofRequired':
+    'A rule holds only with the passkey of who signs it.',
+  'erasing.read':
+    'Something in the design reads a value this rule names, so it cannot be signed. Change the rule in Customize.',
+  'erasing.ruleUnreadable':
+    'This rule names something that is not stored any more. Change it in Customize.',
+  'erasing.sayWhy': 'Say why, in 1 to 500 characters.',
+  'erasing.secondRequired':
+    'Somebody else can approve too, so that person has to confirm this rule.',
+  'erasing.unavailable':
+    'This is not there any more, or you may not read it. Look again.',
   'standing.needsAPerson':
     'This needs a person. Do it yourself on its own page.',
   'standing.notAPerson': 'Only a person can sign for this.',
@@ -1913,6 +1963,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PARTNER_CODE_TAKEN:
     'This code is in use at this partner already, for something else. Use another code, or change the one that is there.',
+  MODULE_RECORD_TREE_TOO_LARGE:
+    'Too many records stand under this one to go through at once. Open one further down.',
+  MODULE_RECORD_TREE_TOO_DEEP:
+    'More levels stand under this one than a tree may have, so it cannot be shown whole. Move the lowest records further up.',
+  MODULE_RECORD_TREE_REFUSED:
+    'A record cannot stand inside itself, in two places of one tree, or too deep in it. Choose another place.',
   MODULE_PIECE_STAYS:
     'What was finished here is used or booked already, so this cannot be taken back. Free it first.',
   MODULE_POSTED_VALUE_FROZEN:

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-925 (estimate 110 s)
+// postgres-suite: postgres-539 (estimate 36 s)
 /**
  * ACCRUE-1 on PostgreSQL: a bill that comes every month and did not come. Six of
  * them come to 410.00 on average, so 410.00 is drafted for the month; the real

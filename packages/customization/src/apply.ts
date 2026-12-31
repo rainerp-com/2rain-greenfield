@@ -15,9 +15,12 @@ import {
   menuCountSources,
 } from '../../canonical-model/src/menu-count.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { outsideFormProblem } from '../../canonical-model/src/outside-form.js';
+import { erasingProblem } from '../../canonical-model/src/erasing.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
+import { placePlanProblem } from '../../canonical-model/src/place-plan.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
@@ -704,6 +707,15 @@ export function applyCustomizationPatches(
         message: outside.rule,
         patchIndex: patches.length - 1,
       });
+    // OUTSIDE-1-C6: a new thing an action, an approval or a rule looks at.
+    const outsideForm = recorded ? null : outsideFormProblem(authored);
+    if (outsideForm)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OUTSIDE_FORM_INVALID' as const,
+        message: outsideForm.rule,
+        patchIndex: patches.length - 1,
+      });
     const outsidePage = recorded ? null : outsidePageProblem(authored);
     if (outsidePage)
       return Object.freeze({
@@ -719,6 +731,24 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_MENU_COUNT_INVALID' as const,
         message: counted.rule,
+        patchIndex: patches.length - 1,
+      });
+    // ROUTES-3: a field, link or stage taken away that a place plan reads.
+    const placed = recorded ? null : placePlanProblem(authored);
+    if (placed)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_PLACE_PLAN_INVALID' as const,
+        message: placed.message,
+        patchIndex: patches.length - 1,
+      });
+    // OUTSIDE-1, E: a field or stage taken away that a rule still names.
+    const erasing = recorded ? null : erasingProblem(authored);
+    if (erasing)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_ERASING_INVALID' as const,
+        message: erasing.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a

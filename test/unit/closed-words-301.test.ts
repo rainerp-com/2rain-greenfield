@@ -65,8 +65,15 @@ test('every whole kind waits for a review of its own', () => {
     for (const channel of ['visualBuilder', 'conversationalAi'])
       assert.ok(!staffReviewAdmits({ channel, kind }, openedKinds([])), kind);
     assert.ok(!admits(inASet({ kind }), []), `${kind} in a set`);
-    assert.ok(!STAFF_KINDS_OPENABLE.includes(kind), `${kind} can be opened`);
-    assert.ok(STAFF_KINDS_AFTER_OWN_REVIEW.includes(kind), kind);
+    // PART-OPEN-1 had its own review: the owner's yes can open it, six parts by
+    // name. Shut it is all the same, as asked above.
+    const reviewed = kind === 'declareEnginePart';
+    assert.equal(
+      STAFF_KINDS_OPENABLE.includes(kind),
+      reviewed,
+      `${kind} can be opened`,
+    );
+    assert.equal(STAFF_KINDS_AFTER_OWN_REVIEW.includes(kind), !reviewed, kind);
   }
 });
 

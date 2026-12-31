@@ -33,6 +33,19 @@ export const CORRECTED_COLUMNS = toldColumns('northstar.time', [
   ['reason', 'Reason'],
 ]);
 
+/** LABOUR-COST-2: the rates of a company, told on the records whose time they
+ * value, and only to who may read them. */
+export const PAY_RATES_SOURCE = 'northstar.time:source.pay_rates';
+export const PAY_RATE_COLUMNS = toldColumns('northstar.time', [
+  ['person', 'Person'],
+  ['for', 'For'],
+  ['starts', 'From', 'date'],
+  ['rate', 'Rate per hour', 'money'],
+  ['currency', 'Currency'],
+  ['added_by', 'Added by'],
+  ['today', 'Today'],
+]);
+
 /** SOURCES-MORE-1: the time engine declares these beside its lists of the whole
  * company, in `time-source.ts`: one engine, one provider. */
 export const recordTimeSources = (
@@ -69,6 +82,18 @@ export const recordTimeSources = (
       row: 'One version of an entry that was corrected, added or removed.',
       columns: CORRECTED_COLUMNS,
       typeIds,
+    }),
+    ...sourceOfOneRecord(revision, {
+      sourceId: PAY_RATES_SOURCE,
+      label: 'Pay rates',
+      row: 'One pay rate of this company, and the day it starts.',
+      columns: PAY_RATE_COLUMNS,
+      typeIds: rows(revision, 'operations').flatMap((operation) => {
+        const clock = operation.timeClock as Json | undefined;
+        return active(operation) && clock?.operation === 'setRate'
+          ? [String(clock.entityId)]
+          : [];
+      }),
     }),
   ];
 };

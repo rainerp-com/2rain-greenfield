@@ -660,6 +660,14 @@ test('the stored form of a part of a page is what owners have signed', () => {
       { kind: 'page', pageId: 'test.shop:page.two' },
       '[{"kind":"page","pageId":"test.shop:page.two"},"Two"]',
     ],
+    // OUTSIDE-1-C6: a form and the parts of one; no form here.
+    ...(['form', 'dates', 'basket'] as const).map(
+      (kind) =>
+        [
+          { kind, formId: 'test.shop:form.one' },
+          `[{"formId":"test.shop:form.one","kind":"${kind}"},"test.shop:form.one"]`,
+        ] as const,
+    ),
   ] as const;
   const { outsidePages } = outsidePageSchemas(CanonicalIdSchema);
   // As the worker reads a design: with whatever the schema adds.

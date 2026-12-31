@@ -41,6 +41,7 @@ const [TRAILER, RENT, PAPER] = [
   'custom_rents',
   'custom_papers',
 ] as const;
+const CERTIFICATE = 'custom_certificates';
 const state = (local: string) => `${NS}:state.${TRAILER}_${local}`;
 const STOPPED = ['out', 'awaiting_check', 'cleaning', 'in_repair'];
 /** Three links of a trailer to its papers: a rule of each kind reads one. */
@@ -113,7 +114,7 @@ function changes(): Patch[] {
   type(
     'Rents',
     RENT,
-    ['Agreed', 'On hire', 'Checking', 'Washing', 'Signed', 'Closed'],
+    ['Agreed', 'On hire', 'Checking', 'Washing', 'Signed', 'Closed', 'Vouched'],
     [
       ['Start', 'Agreed', 'On hire'],
       ['End', 'On hire', 'Checking'],
@@ -122,7 +123,16 @@ function changes(): Patch[] {
       ['Finish', 'Washing', 'Closed'],
       ['Sign off', 'On hire', 'Signed'],
       ['Settle', 'Signed', 'Closed'],
+      ['Vouch', 'On hire', 'Vouched'],
+      ['File', 'Vouched', 'Closed'],
     ],
+  );
+  // OUTSIDE-1-A3: a certificate names the trailer it is for.
+  type(
+    'Certificates',
+    CERTIFICATE,
+    ['Open', 'Given'],
+    [['Give', 'Open', 'Given']],
   );
   const link = (from: string, label: string, to: string) => ({
     kind: 'addLink',
@@ -144,6 +154,18 @@ function changes(): Patch[] {
     })),
     ...PAPERS.map((label) => link(TRAILER, label, PAPER)),
     link(RENT, 'Loader', TRAILER),
+    link(CERTIFICATE, 'Trailer', TRAILER),
+    {
+      kind: 'guardMove',
+      entity: entity(RENT),
+      action: 'Vouch',
+      requires: {
+        kind: 'linkedHas',
+        link: `${NS}:relation.${RENT}_loader`,
+        named: `${NS}:relation.${CERTIFICATE}_trailer`,
+        states: ['Given'],
+      },
+    },
   );
   const rule = (paper: string, more: object, otherwise?: 'warn') => ({
     kind: 'guardMove',
@@ -222,6 +244,28 @@ function changes(): Patch[] {
       operation: op(`${TRAILER}_action_${move}`),
       ...(keeps ? { keeps } : {}),
     })),
+    // OUTSIDE-1-A4: words before one of these is handed out.
+    {
+      kind: 'guardMove',
+      entity: entity(TRAILER),
+      action: 'Hand out',
+      requires: {
+        kind: 'wordsAgreed',
+        title: 'Heavy load',
+        text: 'Whoever hands it out has looked at its brakes.',
+      },
+      askedWhen: {
+        kind: 'hasWords',
+        schemaVersion: 'v6',
+        operand: {
+          kind: 'field',
+          schemaVersion: 'v6',
+          fieldId: `${NS}:field.${TRAILER}_name`,
+          select: 'value',
+        },
+        words: 'heavy',
+      },
+    },
   );
   return more;
 }
@@ -328,6 +372,30 @@ test('a booking cancelled after an exchange: the rent goes on with the other one
   await w.move(TRAILER, first, 'take_back');
   await endsWith(w, rent, second, 'the rent took the loader it gave back');
   assert.equal(await w.state(TRAILER, first), 'available');
+});
+
+test('what has to name the loader names the one the rent has now, not the first', async () => {
+  const w = await shared();
+  const [first, second] = await trailers(w, 'V');
+  const certified = async (trailer: string) => {
+    const { recordId } = await w.world.create(
+      CERTIFICATE,
+      { name: 'Certificate' },
+      { trailer },
+    );
+    await w.move(CERTIFICATE, recordId, 'give');
+  };
+  const rent = await started(w, 'V', first);
+  await certified(first);
+  await rent.exchange(second);
+  assert.equal(
+    await refused(w.move(RENT, rent.id, 'vouch')),
+    'MODULE_TRANSITION_GUARD_REFUSED',
+    'OUTSIDE-1-A3 the first loader was asked',
+  );
+  await certified(second);
+  await w.move(RENT, rent.id, 'vouch');
+  assert.equal(await w.state(RENT, rent.id), 'vouched');
 });
 
 test('returned before the rent starts: it starts with the loader it signed for, and goes on with that one', async () => {
@@ -502,6 +570,25 @@ for (const [code, link, said] of [
     assert.equal(await w.state(TRAILER, second), 'available');
     assert.equal((await holds(w, first)).at(-1)!.until, null);
   });
+
+test('an exchange says beforehand that words have to be agreed to, and offers no yes', async () => {
+  const w = await shared();
+  const [first] = await trailers(w, 'W');
+  const { recordId: heavy } = await w.world.create(
+    TRAILER,
+    { name: 'Heavy loader' },
+    { insurance: await paper(w, 'Insurance heavy') },
+  );
+  const rent = await started(w, 'W', first);
+  const review = await exchangePage(w, rent.id, heavy).review();
+  assert.ok(
+    review.includes('data-task-review-refusal') &&
+      /Hand out asks a person to agree to “Heavy load” first/u.test(review),
+    `BATCH-302 the review did not say that words are asked: ${review}`,
+  );
+  assert.doesNotMatch(review, /value="confirm"/u);
+  assert.equal(await w.state(TRAILER, heavy), 'available');
+});
 
 /**
  * BATCH-262, with ONE-DOOR-1: an action of the rent that needs an approval.

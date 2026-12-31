@@ -1,4 +1,4 @@
-// postgres-suite: postgres-795 (estimate 420 s)
+// postgres-suite: postgres-795 (estimate 183 s)
 /**
  * WRITTEN-AT-APPLY-1, the platform upgrade: a company whose live design an
  * older version of ours worded gets the upgrade, reads our newer words in it,

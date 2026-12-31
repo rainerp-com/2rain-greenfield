@@ -1,4 +1,4 @@
-// postgres-suite: postgres-702 (estimate 120 s)
+// postgres-suite: postgres-702 (estimate 67 s)
 /**
  * SCAN-1 in Chromium, on record types a tea house made up: no scan is lost
  * without a word. A scan that opens a page keeps those after it, and that page

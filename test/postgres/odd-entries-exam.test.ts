@@ -1,4 +1,4 @@
-// postgres-suite: postgres-897 (estimate 120 s)
+// postgres-suite: postgres-437 (estimate 148 s)
 /**
  * EXPLAIN-1: the rules a company would take first, over the books of the exam
  * (BOOKS-EXAM-1): five months in which two mistakes were planted, and the exam
@@ -27,6 +27,10 @@ import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { applied } from '../helpers/books-ask-design.js';
 import { oddList } from '../helpers/odd-entries-world.js';
 
+/** The days from the first paper of the exam to today. */
+const SINCE = Math.ceil(
+  (Date.now() - Date.parse('2026-06-01T00:00Z')) / 86_400_000,
+);
 const COSTS = [`${C.group}=operating`, `${C.group}=costOfSales`];
 const rule = (label: string, more: object) => ({
   kind: 'declareOddRule',
@@ -83,7 +87,7 @@ test(
                 {
                   sourceId: ODD_SOURCE,
                   company: COMPANY,
-                  days: 365,
+                  days: SINCE,
                   most: 1_000,
                 },
               );

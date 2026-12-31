@@ -316,6 +316,7 @@ export const enginePartKind = defineChangeKind({
     reviewLabel: (label) =>
       label ? `Part ${label}` : 'Add a part, or take one off',
     fields: [],
+    listed: true,
     offerInput: (offer) => {
       const { part, page, show } = offer as EnginePartOffer;
       return { part, ...(page && { page }), show };

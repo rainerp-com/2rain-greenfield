@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 60 s)
+// postgres-suite: postgres-305 (estimate 53 s)
 /**
  * CURRENCY-1 slice 2 on PostgreSQL: an account says its currency and takes no
  * other; money that changes its currency is two entries with one home amount,

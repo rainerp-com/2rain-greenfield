@@ -392,6 +392,22 @@ export interface DocumentGateway {
     onlyWhether?: boolean,
     deadline?: DocumentDeadline,
   ): Promise<SmallPictureShown>;
+  /** FILE-ROOM-1: the small copy of a stored picture that a list shows, for who
+   * may open the file itself; made at the first look. */
+  listPicture?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    linkId: string,
+    versionId: string,
+    deadline?: DocumentDeadline,
+  ): Promise<SmallPictureShown>;
+  /** FILE-ROOM-1: how full the room for files is, in percent, once four fifths
+   * of it are used, for who may add files here; else null. */
+  roomUsed?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    deadline?: DocumentDeadline,
+  ): Promise<number | null>;
   upload(
     view: RequestRuntimeView,
     target: DocumentTarget,
@@ -403,6 +419,9 @@ export interface DocumentGateway {
   /** FILE-OFF-1: whether files are taken off and put back here at all; asked
    * with the list of files, never by a page. */
   takesFilesOff?(view: RequestRuntimeView): Promise<boolean>;
+  /** FILE-ROOM-1: whether the newer kinds and larger files are open here. For
+   * the words of a page; the door asks again for every file. */
+  takesMoreFiles?(view: RequestRuntimeView): Promise<boolean>;
   /** Null while that is closed. */
   fileChanges?(
     view: RequestRuntimeView,

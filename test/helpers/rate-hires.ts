@@ -34,6 +34,7 @@ import {
 } from './hire-design.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { pressFollowed } from './press-followed.js';
+import { withTestClockAway } from './test-clock-away.js';
 
 export { UNITS, VISITS, type HireRule };
 type Row = Record<string, unknown>;
@@ -178,15 +179,8 @@ async function openHires(
       ]);
     };
     await startClock(new Date());
-    /** The clock is no table of a release, so it is put away meanwhile. */
-    const releasing = async (run: () => Promise<void>) => {
-      const { rows } = await pool.query<{ instant: Date }>(
-        'SELECT instant FROM public.booking_test_clock',
-      );
-      await pool.query('DROP TABLE public.booking_test_clock');
-      await run();
-      await startClock(rows[0]!.instant);
-    };
+    const releasing = (run: () => Promise<void>) =>
+      withTestClockAway(pool, run);
     /** The last change taken back, and the later rules made again under their
      * names. */
     const rollBack = () =>

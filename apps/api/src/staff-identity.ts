@@ -56,12 +56,17 @@ function field(value: unknown, limit: number): string {
 /**
  * OWNER-JOURNEYS-5 (ruling 4): the title of a reviewed Customize change from
  * its terms (the patches the review shows), or undefined when the terms name
- * no patch.
+ * no patch. UPGRADE-REPAIR-1: a new version of ours carries every change of the
+ * company, so it is called by what is new in it.
  */
 export function customizeDecisionTitle(terms: unknown): string | undefined {
   const target = (terms as { targets?: unknown } | null)?.targets;
   const first = Array.isArray(target) ? (target[0] as unknown) : undefined;
-  const patches = (first as { patches?: unknown } | undefined)?.patches;
+  const { patches, upgrade } = (first ?? {}) as {
+    patches?: unknown;
+    upgrade?: unknown;
+  };
+  if (upgrade) return 'New version of the application';
   if (!Array.isArray(patches) || patches.length === 0) return undefined;
   const changes = patches.map(
     (patch) => (patch as { change?: unknown } | null)?.change,
@@ -806,14 +811,15 @@ export class StaffIdentity {
     // SCHED-3A: scheduled work is switched off, so no page offers its decision.
     // SIGNIN-YES-1: nor a workflow step; a waiting one brings its own choice.
     // SEND-MAIL-1: an app that has not added "Send by email" does not see it.
-    // OUTSIDE-1: nor "Show pages outside" without the installer's word.
+    // OUTSIDE-1: nor "Show pages outside", nor how long records are kept, without
+    // the installer's word.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND NOT retired AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND NOT retired AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) AND (kind<>'eraseByRule' OR platform.erasing_offered($1,$2)) ORDER BY display_order,kind",
         [this.realm.tenantId, this.realm.environmentId],
       )
     ).rows;

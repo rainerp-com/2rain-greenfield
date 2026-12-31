@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "ROUTES-3B-2",
+  "entries": [
+    {
+      "name": "pf-trip-held",
+      "claim": "Bookings: the trip is held before its plan is read, also where no booking changes and no stop is there yet. Without it the plan is read while somebody is changing the trip, and only the change of the link notices, after all else was done, and is not tried again.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "ORDER BY r.${trips.id} FOR UPDATE NOWAIT`",
+      "replacement": "ORDER BY r.${trips.id}`",
+      "test": {
+        "files": ["test/postgres/place-plan-fit.test.ts"],
+        "namePattern": "^two people into a trip that is empty and books nothing: one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-fit.test.ts",
+          "name": "two people into a trip that is empty and books nothing: one of them",
+          "expected": "'refused' !== 'held'"
+        }
+      ]
+    },
+    {
+      "name": "pf-booked-is-what-is-checked",
+      "claim": "Bookings: a trip that names another vehicle than the one that is booked does not hold. Without it limits are checked on the one while the other stays taken, and the named one looks free to everybody.",
+      "file": "packages/canonical-model/src/place-plan-route.ts",
+      "original": "      if (named !== live.unitId) {",
+      "replacement": "      if (named !== live.unitId && !live) {",
+      "test": {
+        "files": ["test/postgres/place-plan-fit.test.ts"],
+        "namePattern": "^(?:what is booked is compared with the trip, in words)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-fit.test.ts",
+          "name": "what is booked is compared with the trip, in words",
+          "expected": "Another"
+        }
+      ]
+    },
+    {
+      "name": "pf-bookings-their-right",
+      "claim": "Permissions: until when a trip is booked rests on the right to read its bookings. Without it somebody without that right reads it in the plan and in the places.",
+      "file": "packages/canonical-model/src/place-plan.ts",
+      "original": "    ...(plan.bookingsQueryId && { readQueryIds: [plan.bookingsQueryId] }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/place-plan-fit.test.ts"],
+        "namePattern": "^(?:who may not read one part of it has no button and learns nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-fit.test.ts",
+          "name": "who may not read one part of it has no button and learns nothing",
+          "expected": "no-bookings"
+        }
+      ]
+    },
+    {
+      "name": "pf-left-takes-none",
+      "claim": "Bookings: a trip that has left by the clock of the database takes no stop, however long ago its place was read. Without it the driver, who is gone, has a stop that nobody told of.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "leaves <= Number(now.now)",
+      "replacement": "leaves <= 0",
+      "test": {
+        "files": ["test/postgres/place-plan-fit.test.ts"],
+        "namePattern": "^(?:it left between the look and the yes: nothing goes into it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-fit.test.ts",
+          "name": "it left between the look and the yes: nothing goes into it",
+          "expected": "It is in “Gone” now"
+        }
+      ]
+    },
+    {
+      "name": "pf-out-asks-the-stage",
+      "claim": "Bookings: a trip in a stage in which what it booked may not be moved takes no stop, also where no booking would change. Without it a stop that fits the booked time goes into a trip that is marked as out.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "return held ? [[id, 'out']] : [];",
+      "replacement": "return held && !id ? [[id, 'out']] : [];",
+      "test": {
+        "files": ["test/postgres/place-plan-fit.test.ts"],
+        "namePattern": "^(?:marked as out before its time: no stop more, also where no booking would change)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-fit.test.ts",
+          "name": "marked as out before its time: no stop more, also where no booking would change",
+          "expected": "It is in “Out” now"
+        }
+      ]
+    }
+  ]
+}

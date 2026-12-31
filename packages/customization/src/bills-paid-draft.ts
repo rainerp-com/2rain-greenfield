@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 import {
+  amountPayers,
   billsPaidOffer,
   billsPaidProblem,
   letGoStageProblem,
@@ -16,6 +17,7 @@ import {
   type BillsPaidDeclaration,
   type BillsPaidOffer,
 } from '../../canonical-model/src/bills-paid.js';
+import type { PaidAmount } from '../../canonical-model/src/paid-amount-schema.js';
 import {
   MAX_MOVE_CONDITIONS,
   type MoveConditionDefinition,
@@ -26,6 +28,15 @@ import {
   type Json,
 } from '../../canonical-model/src/record-fact.js';
 import { rolesWith } from './credit-limit-draft.js';
+import {
+  amountAsked,
+  amountCounts,
+  amountWords,
+  DRAFTER_PAID_AMOUNT,
+  offeredAmounts,
+  PAID_AMOUNT_GUIDANCE,
+  PaidAmountRequirement,
+} from './paid-amount-draft.js';
 import { recordFactCondition } from './record-fact-draft.js';
 
 const id = z.string().min(1).max(180);
@@ -35,6 +46,8 @@ export const BillsPaidRequirement = z.strictObject({
   kind: z.literal('billsPaid'),
   /** So many percent of what is billed; absent, all of it. */
   share: z.string().min(1).max(8).optional(),
+  /** OUTSIDE-1-A7: or so much, whatever its bills come to. */
+  amount: PaidAmountRequirement.optional(),
   /** The kinds of held money (record types) that count as paid; absent, none. */
   held: z.array(id).min(1).max(64).optional(),
   /** Asked again when it is handed over or its stock is taken. */
@@ -73,12 +86,17 @@ export function applyBillsPaid(
   const type = labelOf(source, entityId);
   const action = String(chosen.label);
   const offer = billsPaidOffer(source, entityId);
-  if (!offer)
+  if (!offer || (offer.unbilled && !requires.amount))
     return `No button and no price rule bills a customer from ${type}, so there is no bill to wait for. Add how ${type} is billed first.`;
   const share =
     requires.share === undefined ? undefined : paidShareText(requires.share);
   if (share === null)
     return 'The share that has to be paid is a percentage above 0 and below 100, with at most four decimals. Leave it empty for all of it.';
+  if (requires.amount && share !== undefined)
+    return 'Say either a share of its bills or an amount, not both.';
+  const amount: PaidAmount | string | undefined =
+    requires.amount && amountAsked(offer, type, requires.amount);
+  if (typeof amount === 'string') return amount;
   if (requires.atOut && !offer.goesOut)
     return `Nothing of ${type} goes out: no booking of it is handed over, and its lines are not taken from stock.`;
   const held = [...new Set(requires.held ?? [])].sort();
@@ -112,6 +130,7 @@ export function applyBillsPaid(
   ): BillsPaidDeclaration => ({
     kind: 'billsPaid',
     ...(share === undefined ? {} : { share }),
+    ...(amount ? { amount } : {}),
     ...(held.length ? { held } : {}),
     ...(requires.atOut && otherwise === 'refuse' ? { atOut: true } : {}),
     otherwise,
@@ -177,8 +196,10 @@ export function billsPaidSentence(
   const own = rows(machine, 'transitions').filter((move) =>
     actions.includes(String(move.label)),
   );
-  const what =
-    condition.share === undefined
+  const { amount } = condition;
+  const what = amount
+    ? amountWords(source, amount)
+    : condition.share === undefined
       ? 'all that its bills come to'
       : `${condition.share} % of what its bills come to`;
   if (condition.otherwise === 'warn') {
@@ -199,7 +220,9 @@ export function billsPaidSentence(
   const [counted, apart] = [kinds(true), kinds(false)];
   return [
     `${moves} on ${type} is refused until ${what} is paid.`,
-    `What counts is every issued bill that a button or a price rule made from the record or its lines, whole, also where it bills other records too. A bill in draft, or none at all, is not enough. A payment that was taken back does not count, a credit note lowers what has to be paid, and nothing is converted from another currency.`,
+    amount
+      ? amountCounts(amount, type, amountPayers(source, entityId))
+      : `What counts is every issued bill that a button or a price rule made from the record or its lines, whole, also where it bills other records too. A bill in draft, or none at all, is not enough. A payment that was taken back does not count, a credit note or a write-off lowers what has to be paid and is no payment, and nothing is converted from another currency.`,
     ...(counted.length
       ? [
           `Money held for the record as ${joined(counted, 'and')} counts as paid.`,
@@ -207,7 +230,7 @@ export function billsPaidSentence(
       : []),
     ...(apart.length
       ? [
-          `Money held for it as ${joined(apart, 'or')} does not count: the bills have to be paid beside it.`,
+          `Money held for it as ${joined(apart, 'or')} does not count${amount ? '' : ': the bills have to be paid beside it'}.`,
         ]
       : []),
     ...(condition.atOut
@@ -239,6 +262,7 @@ export const DRAFTER_BILLS_PAID = {
   billsPaid: z
     .strictObject({
       share: z.string().min(1).max(8).optional(),
+      ...DRAFTER_PAID_AMOUNT,
       held: z.array(id).min(1).max(64).optional(),
       atOut: z.literal(true).optional(),
       letThrough: z.strictObject({ action: id, reason: id }).optional(),
@@ -246,8 +270,9 @@ export const DRAFTER_BILLS_PAID = {
     .optional(),
 } as const;
 export const BILLS_PAID_GUIDANCE =
-  'billsPaid, only where the target lists it, stops the action until the bills of the record are paid ("nothing goes out before it is paid"): share, a percentage such as 50, only when the request names a part; atOut true, only where it is listed, asks again at the hand-over and when stock is taken, and is right whenever the request is about something that goes out. held: the listed kinds of held money that count as paid; leave it out and none does. Take those listed as part of the price unless the request says otherwise, and never a security that comes back, such as a damage deposit. letThrough only when the request says that somebody may let one go unpaid: action, ANOTHER listed action, with atOut one that leads to a stage nothing else leads to, and reason, a listed text; if there is no such action or text, say that it has to be added first. Never warn.';
+  'billsPaid, only where the target lists it, stops the action until the bills of the record are paid ("nothing goes out before it is paid"): share, a percentage such as 50, only when the request names a part; atOut true, only where it is listed, asks again at the hand-over and when stock is taken, and is right whenever the request is about something that goes out. held: the listed kinds of held money that count as paid; leave it out and none does. Take those listed as part of the price unless the request says otherwise, and never a security that comes back, such as a damage deposit. letThrough only when the request says that somebody may let one go unpaid: action, ANOTHER listed action, with atOut one that leads to a stage nothing else leads to, and reason, a listed text; if there is no such action or text, say that it has to be added first. Never warn.' +
+  PAID_AMOUNT_GUIDANCE;
 export const offeredBillsPaid = (offer: BillsPaidOffer | undefined): string =>
   offer
-    ? `. Its bills (billsPaid is possible${offer.goesOut ? ', atOut too' : ''}${offer.held.length ? `; held: ${offer.held.map((one) => `${one.entityId} (${one.label}${one.partOfPrice ? ', part of the price' : ''})`).join(', ')}` : ''})`
+    ? `. Its bills (billsPaid is possible${offer.goesOut ? ', atOut too' : ''}${offer.held.length ? `; held: ${offer.held.map((one) => `${one.entityId} (${one.label}${one.partOfPrice ? ', part of the price' : ''})`).join(', ')}` : ''}${offeredAmounts(offer)})`
     : '';

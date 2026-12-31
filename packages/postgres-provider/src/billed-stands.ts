@@ -64,8 +64,10 @@ import {
 } from './fulfillment.js';
 import { belongingLinks } from './record-above.js';
 import { asRuntime } from './record-facts.js';
+import { rulesAsked } from './asked-when-read.js';
+import { totalsOf } from './module-runtime-interpreter.js';
 
-type View = Pick<RequestRuntimeView, 'projections'>;
+type View = Pick<RequestRuntimeView, 'projections' | 'release'>;
 type Entity = StorageTargetPayloadV1['entities'][number];
 export interface StandsScope {
   readonly client: PoolClient;
@@ -203,6 +205,7 @@ export function stageBook(
           relationId: one.relationId,
           entityId: one.sourceEntityId,
           stateFieldId: one.sourceStateFieldId,
+          ...(one.askedWhen && { askedWhen: one.askedWhen }),
         })),
     })),
     means: (state, meaning) => hasStageMeaning(surfaces, state, meaning),
@@ -213,6 +216,46 @@ export function stageBook(
     agreed: billButtonsOf(view, entityId)
       .filter(({ target }) => sharesOfTarget(target) !== null)
       .map(chosenBillStages),
+  };
+}
+
+/**
+ * OUTSIDE-1-A1: the same stages as one record knows them: a wait that is asked
+ * only of some is left out where it is plainly not asked of this one, as it
+ * stands now. By the one reader of the action itself, so what cannot be told
+ * was waited for.
+ */
+async function bookOfRecord<Book extends StageBook>(
+  { client, storage, view, company }: StandsScope,
+  book: Book,
+  {
+    entityId,
+    recordId,
+  }: { readonly entityId: string; readonly recordId: string },
+): Promise<Book> {
+  const some = book.moves
+    .flatMap(({ waitsFor }) => waitsFor)
+    .filter(({ askedWhen }) => askedWhen);
+  if (!some.length) return book;
+  const of = {
+    entityId,
+    company: entityOf(storage, entityId).legalEntity ? company : null,
+    releaseId: view.release.releaseId,
+  };
+  const { left } = await rulesAsked(
+    client,
+    storage,
+    of,
+    recordId,
+    some,
+    totalsOf(client, storage, view as RequestRuntimeView, entityId, of.company),
+  );
+  return {
+    ...book,
+    moves: book.moves.map((move) => ({
+      ...move,
+      waitsFor: move.waitsFor.filter((one) => !left.includes(one)),
+    })),
   };
 }
 
@@ -969,7 +1012,10 @@ export async function refuseBilledMove(
         );
         const at = held.rows[0]?.state;
         const waits = at
-          ? restsOn(book, at).find((x) => x.relationId === one.relationId)
+          ? restsOn(
+              await bookOfRecord(scope, book, { entityId, recordId: parent }),
+              at,
+            ).find((x) => x.relationId === one.relationId)
           : undefined;
         if (
           !waits ||
@@ -1009,7 +1055,7 @@ export async function workGone(
 ): Promise<{ readonly entityId: string; readonly words: string } | null> {
   const book = stageBook(scope.view, scope.storage, record.entityId);
   if (!book || state === null) return null;
-  for (const waits of restsOn(book, state)) {
+  for (const waits of restsOn(await bookOfRecord(scope, book, record), state)) {
     const left = await standing(scope, waits, record.recordId, null);
     if (!left.any && left.cancelled)
       return { entityId: waits.entityId, words: typeWords(waits.entityId) };
@@ -1033,13 +1079,31 @@ export async function recordName(
   return rows[0]?.name?.trim() || null;
 }
 
+/** An amount of a line table that is an agreed price, and the button that
+ * bills it. */
+export interface AgreedLines {
+  readonly relationId: string;
+  readonly amountFieldId: string;
+  readonly currency: Extract<
+    DocumentGenerationDeclaration['target'],
+    { readonly kind: 'bill' }
+  >['currency'];
+  readonly documentEntityId: string;
+  readonly button: string;
+  readonly lines: StorageTargetPayloadV1['entities'][number];
+  /** Where only a marked line is one: the field, and the marks that count. */
+  readonly marked: {
+    readonly fieldId: string;
+    readonly options: readonly string[];
+  } | null;
+}
 /** The line tables whose amount is an agreed price: billed in shares, or
  * (STAGE-BILLS-1) where its owner marks a line as the agreed total. */
-const agreedLines = (
+export const agreedLines = (
   view: View,
   storage: StorageTargetPayloadV1,
   entityId: string,
-) =>
+): readonly AgreedLines[] =>
   billButtonsOf(view, entityId).flatMap(({ target, label, rules }) => {
     const options = agreedOptions(rules);
     const billed =

@@ -6,7 +6,7 @@ import {
 } from '../../../packages/customization/src/condition-draft.js';
 import {
   conditionWords,
-  operandKey,
+  valueKey,
   type Condition,
   type ConditionValue,
 } from '../../../packages/canonical-model/src/condition.js';
@@ -69,7 +69,7 @@ export function conditionRows(
     `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
   const what = (chosen?: string) =>
     values
-      .map(({ operand, label }) => option(operandKey(operand), label, chosen))
+      .map((value) => option(valueKey(value), value.label, chosen))
       .join('');
   const how = (chosen?: string) =>
     conditionHows(values, ofCompany)

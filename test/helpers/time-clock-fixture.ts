@@ -97,6 +97,19 @@ export function timeClockRelease() {
   return fixture;
 }
 
+/** UPGRADE-REPAIR-1: the version of ours after it, without the clock of the
+ * Delivery. No company had it live yet. */
+export function timeClockReleaseWithoutDelivery() {
+  const base = readApp();
+  const authored = authoredOf(base, timeClockChain(base).slice(0, 3));
+  authored.package = base.package;
+  return nextPlatformRelease(
+    timeClockRelease(),
+    authored,
+    customPermissionBindings(authored),
+  );
+}
+
 /** The same with the ready list of clocked time, as one press in Customize adds
  * it: what the page “My time” was. */
 export function timeClockListsRelease() {

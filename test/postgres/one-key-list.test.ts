@@ -1,4 +1,4 @@
-// postgres-suite: postgres-198 (estimate 40 s)
+// postgres-suite: postgres-200 (estimate 32 s)
 /**
  * BATCH-301: a mailbox (MAIL-1) beside a connection that brings rows (BANK-LINK-1), in one
  * company. One list says which login opens which key, one guard says who changes such a

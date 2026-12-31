@@ -9,6 +9,7 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
+import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { openingLeft } from './opening-balances-step.js';
 import type { Pool } from 'pg';
 import {
@@ -546,20 +547,39 @@ export function moveEngine(options: Acting): StepEngine {
       const move = moveOf(view, thing, answers.operation);
       if (!move) return UNAVAILABLE;
       // AI-WARNS-1: whoever says yes here reads them here.
-      const warnings =
+      const looked =
         filled &&
         thing.recordId &&
         warnsBeforeMove(
           parsePinnedOperationCatalog(view.projections.operation.payload),
           move,
         )
-          ? await options.operationGateway.previewMoveWarnings(
+          ? ([
               view as OperationView,
               move.operationId,
               thing.recordId,
               thing.company,
-            )
-          : [];
+            ] as const)
+          : null;
+      // OUTSIDE-1-A4: words are agreed to on the page of the record alone.
+      const words = looked
+        ? wordsElsewhere(
+            move.label ?? 'This action',
+            await options.operationGateway.previewWords(...looked),
+          )
+        : null;
+      if (words?.sure)
+        return {
+          kind: 'refused' as const,
+          reason: 'refused' as const,
+          sentence: words.sentence,
+        };
+      const warnings = looked
+        ? [
+            ...(await options.operationGateway.previewMoveWarnings(...looked)),
+            ...(words ? [words.sentence] : []),
+          ]
+        : [];
       // CURRENCY-1: what a posting rule books at home on this step.
       const worth =
         filled && thing.recordId

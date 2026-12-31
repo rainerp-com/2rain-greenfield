@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 80 s)
+// postgres-suite: postgres-348 (estimate 51 s)
 /**
  * SAY-ENTRY-1 on PostgreSQL: what a person says is booked as what a person
  * clicks, to the cent. An amount over shares and over months, a journal taken

@@ -42,8 +42,8 @@
       "name": "be-guard-only-on-the-page",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "A refusing rule on an action is the server's, under the record's lock: were it only shown, the job would close while its unit is in repair.",
-      "original": "  if (fact)\n    throw failure(",
-      "replacement": "  if (fact && !conditions.length)\n    throw failure(",
+      "original": "    if (fact)\n      throw failure(",
+      "replacement": "    if (fact && !conditions.length)\n      throw failure(",
       "test": {
         "files": ["test/postgres/booking-edges-moves.test.ts"],
         "namePattern": "a job whose unit is in repair does not close; one without a unit does"
@@ -1210,7 +1210,7 @@
       "name": "be-exchange-rule-unsaid",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "A rule of the owner that refuses the unit’s action is said in its own words in the review of the exchange, whichever kind of rule it is.",
-      "original": "      ...(refusal ? { refusal } : {}),\n",
+      "original": "      ...(stop ? { refusal: stop } : {}),\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/booking-edges-exchange-return.test.ts"],

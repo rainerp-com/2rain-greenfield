@@ -1,0 +1,23 @@
+{
+  "packet": "OUTSIDE-1-C6",
+  "rationale": {
+    "unobserved": "What people outside the company may fill in and send (outsideForms), and the three parts of a page that show it. No first-party package declares a form, so the coverage packages do not observe one; only the staff preview reads it at run time and only the door's note signs it. outsideFormProblem is its check, called by Customize apply and the compiler; test/unit/outside-form.test.ts takes every option through apply, normalization, the refusals, the words and the note, and test/postgres/outside-form.test.ts and outside-form-preview.test.ts read it on PostgreSQL, all on made-up record types. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.outsideForms.$presence",
+    "authoredLanguage:$.outsideForms[].dates.$presence",
+    "authoredLanguage:$.outsideForms[].fields[].must",
+    "authoredLanguage:$.outsideForms[].fields[].must.$presence",
+    "authoredLanguage:$.outsideForms[].intro.$presence",
+    "authoredLanguage:$.outsideForms[].lines.$presence",
+    "authoredLanguage:$.outsideForms[].lines.chosen.$presence",
+    "authoredLanguage:$.outsideForms[].lines.fields[].must",
+    "authoredLanguage:$.outsideForms[].lines.fields[].must.$presence",
+    "authoredLanguage:$.outsideForms[].lines.manyField.$presence",
+    "authoredLanguage:$.outsideForms[].lines.must",
+    "authoredLanguage:$.outsideForms[].lines.must.$presence",
+    "authoredLanguage:$.outsideForms[].said.$presence",
+    "authoredLanguage:$.outsideForms[].schemaVersion",
+    "authoredLanguage:$.outsideForms[].step.$presence"
+  ]
+}

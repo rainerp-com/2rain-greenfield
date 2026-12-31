@@ -226,8 +226,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SMART-LIST-1 takes two away: Show, on the pages Late and Due, which are
     // ordinary lists now. TICK-ACT-1 takes one: Send, on the page Reminders.
     // SCREENS-UPGRADE-1: + Show, on a list's Display menu.
+    // HAND-SCREENS-1: the credit's button is a way of its part; see below.
     // LOOK-ONLY-1: one more, “Fill in” of a role that is ready.
-    '<button type="submit">': 45,
+    '<button type="submit">': 44,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -316,15 +317,14 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
-    // LOT-SERIAL-2: and Find on "Where did this number go".
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
     // PICK-LIST-1: Show for the days and place of the list.
     // CLOCKS-1 adds two: Clock in on work a person names, and End the day with
     // the clock on a job, once it was asked.
     // BOOKS-REPORT-1: the buttons of the pick list and of the list of lots left
-    // with those pages.
-    '<button type="submit">': 6,
+    // with those pages, and HAND-SCREENS-1: Find on "Where did this number go".
+    '<button type="submit">': 5,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
@@ -375,7 +375,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
-    '<button class="primary-action" type="submit">': 9,
+    // OUTSIDE-1-A4: + Go on, after the words an action asks to agree to.
+    '<button class="primary-action" type="submit">': 10,
     '<button name="taskStage" value="retry">': 1,
     '<button name="templateAction" value="${value}">': 1,
     '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,

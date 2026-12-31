@@ -378,6 +378,42 @@ export async function formerCostsOf(
   return now.held;
 }
 
+/** OUTSIDE-1, E: the designs that were live, in the order in which they last went
+ * live, up to and with this generation. */
+export async function liveDesignIdsOf(
+  client: Pick<PoolClient, 'query'>,
+  context: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>,
+  upTo: string,
+): Promise<readonly string[]> {
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT revision_id::text AS id FROM (${WAS_LIVE_SQL}) AS was
+      WHERE fence <= $3 GROUP BY revision_id ORDER BY max(fence)`,
+    [context.tenantId, context.environmentId, upTo],
+  );
+  return rows.map(({ id }) => id);
+}
+/** Those designs, a few held at a time. */
+export async function* designsOf(
+  client: Pick<PoolClient, 'query'>,
+  context: Pick<TrustedRequestContext, 'tenantId'>,
+  ids: readonly string[],
+): AsyncGenerator<{ readonly id: string; readonly design: unknown }> {
+  for (let at = 0; at < ids.length; at += READ_AT_ONCE) {
+    const some = ids.slice(at, at + READ_AT_ONCE);
+    const states = new Map(
+      (await statesOf(client, context, some)).map(
+        ({ id, desired_state: state }) => [id, state] as const,
+      ),
+    );
+    for (const id of some) {
+      const state = states.get(id);
+      // One that cannot be read must not pass for one that left nothing.
+      if (!state) throw new Error(`release revision ${id} cannot be read`);
+      yield { id, design: JSON.parse(Buffer.from(state).toString('utf8')) };
+    }
+  }
+}
+
 const keyOf = (
   fieldId: string,
   reads: readonly string[],

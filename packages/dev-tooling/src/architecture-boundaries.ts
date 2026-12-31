@@ -460,6 +460,19 @@ function scanPlainAuthorityViolations(
   const guestRetention =
     /^db\/migrations\/\d{4}_outside_guest\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // FILE-SEARCH-1: the words of a file are read from it anew at any time. They go
+  // when its bytes go, and when it is read again; only these two statements, each
+  // of one stored content, and their generated schema definition may delete them.
+  const wordsRetention =
+    /^db\/migrations\/\d{4}_file_texts\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
+  // OUTSIDE-1, E: the list of what is due to go is worked out anew each night and
+  // holds no words of a record; a row that is no longer due, or whose rule does
+  // not hold, leaves it. Only these two statements, and their generated schema
+  // definition, may delete one.
+  const dueListUpkeep =
+    /^db\/migrations\/\d{4}_erasing_rules\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -510,6 +523,30 @@ function scanPlainAuthorityViolations(
         'DELETE FROM platform.outside_begun b WHERE b.guest_id = ANY(due);',
         "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED);",
       ].some((statement) => source.startsWith(statement, match.index))
+    )
+      continue;
+    if (
+      wordsRetention &&
+      (source.startsWith(
+        'DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);',
+        match.index,
+      ) ||
+        source.startsWith(
+          'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);',
+          match.index,
+        ))
+    )
+      continue;
+    if (
+      dueListUpkeep &&
+      (source.startsWith(
+        'DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, rule)',
+        match.index,
+      ) ||
+        source.startsWith(
+          "DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId') AND NOT EXISTS (SELECT FROM found f WHERE f.item = l.item_id)",
+          match.index,
+        ))
     )
       continue;
     addViolation(

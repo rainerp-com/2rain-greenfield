@@ -19,8 +19,13 @@ const realDay = (value: string) =>
   Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
+export const lotExpiryWith = (company: string | null, itemId?: string) => ({
+  [LOT_EXPIRY_PARAMETER]: '',
+  ...(company && { company }),
+  ...(itemId && { item: itemId }),
+});
 export const lotExpiryHref = (company: string | null, itemId?: string) =>
-  `/?${new URLSearchParams({ [LOT_EXPIRY_PARAMETER]: '', ...(company && { company }), ...(itemId && { item: itemId }) }).toString()}`;
+  `/?${new URLSearchParams(lotExpiryWith(company, itemId)).toString()}`;
 export const PICK_STAGE = 'stage:';
 /** Where a type of booked unit is kept, or `off`. */
 export const PICK_UNIT = 'unit:';

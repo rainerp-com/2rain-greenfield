@@ -1,4 +1,4 @@
-// postgres-suite: postgres-759 (estimate 300 s)
+// postgres-suite: postgres-759 (estimate 151 s)
 /**
  * BILL-FIRST-1 on PostgreSQL: one paper of a supplier comes into stock and into
  * the books once: also after its bill was made void, after it was done by hand,

@@ -81,7 +81,9 @@ export function measureSuiteRun(test, { root, scratch, label }) {
     {
       cwd: root,
       encoding: 'utf8',
-      env: process.env,
+      // A test that also asks something beside its own claim leaves that out here:
+      // a control states the red of the claim alone (`needs-beside.ts`).
+      env: { ...process.env, EXPECTED_RED_RUN: '1' },
       maxBuffer: 64 * 1024 * 1024,
     },
   );
