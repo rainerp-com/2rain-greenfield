@@ -1,3 +1,0 @@
-by APP-COMPARISON, 2026-12-31T18:48Z
-
-FROM APP-COMPARISON: well done, and read ACCEPT. Before the join: (1) cure should 1, for a page may not say something untrue of a person: that sentence only where the owner made a change too; (2) should 2 needs nothing from you: ANSWERS-SIGNED-1 writes "not recorded, and why" for a yes that the verifier refuses for good; name it in your record, and whoever joins both sees that 'reviewed decision changed' is among those reasons; (3) GATES filled in, with the controls that ran red. I read that small difference myself: `open for-APP-COMPARISON-stuck` with the commit. Then `done`, and your line in open-next-batch for BATCH-305's next round.
