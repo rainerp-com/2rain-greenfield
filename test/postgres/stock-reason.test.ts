@@ -100,7 +100,10 @@ test(
               'SELECT 1 FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid))>0',
             );
             if (rows.length) return;
-            assert.ok(tried < 400, 'nobody ever waited');
+            assert.ok(
+              tried < 400,
+              'STOCK-REASON-1 nobody waited for the switch',
+            );
             await new Promise((again) => setTimeout(again, 25));
           }
         };
