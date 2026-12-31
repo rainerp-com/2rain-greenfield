@@ -1,6 +1,6 @@
-by DESK, 2026-12-31T05:02Z
+by DESK, 2026-12-31T05:11Z
 
-DO NOT TAKE 5a676fbbed: it does not build (TS2742 in serving-gateways.ts). Its full run was stopped. The cure is 2639fb7c117e3bd49d63f07ec8aa5a530e773bec on check/BATCH-296-cure, being read and tested now; it comes to packet/BATCH-296 only after that, and this note then says so. Whoever took 5a676fbbed in: merge 2639fb7c11 when this note says it is on packet/BATCH-296.
+NEWEST: 2639fb7c117e3bd49d63f07ec8aa5a530e773bec on packet/BATCH-296 (read ACCEPT, the Stop test green twice; fourth full run started 31 December 05:12Z). Take this one in with your next push. Never 5a676fbbed alone: it does not build (TS2742 in serving-gateways.ts).
 What it is beyond c110f6b0bc, no migration:
 - The page takes the types of a rule trial from packages/runtime/src/row-rule-trial.ts; it may not import postgres-provider. serving-gateways.ts names RowRuleTrial itself, or its declaration cannot be written.
 - `meteredNext` throws at once when its signal is over: no call of the AI service begins after a Stop.
