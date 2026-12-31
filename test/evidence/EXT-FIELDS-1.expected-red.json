@@ -278,8 +278,8 @@
       "name": "ext-old-currency-approve",
       "claim": "A change drafted before the field was live is asked again when it is approved.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      const returned = upgrade\n        ? null\n",
-      "replacement": "      const returned = record\n        ? null\n",
+      "original": "      const returned = plain\n        ? null\n",
+      "replacement": "      const returned = true\n        ? null\n",
       "test": {
         "files": ["test/postgres/returned-amounts.test.ts"]
       },
