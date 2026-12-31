@@ -4,7 +4,6 @@
  * follow its item by number, and another while it ends. Each comes back under
  * the answer of the day it comes back.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
