@@ -9,9 +9,7 @@
       "original": "::name FROM platform.outside_services s",
       "replacement": "::name FROM platform.outside_services s WHERE false",
       "test": {
-        "files": [
-          "test/postgres/one-key-list.test.ts"
-        ]
+        "files": ["test/postgres/one-key-list.test.ts"]
       },
       "kills": [
         {
@@ -43,9 +41,7 @@
       "original": "    IF f.made_by IS DISTINCT FROM p THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/one-key-list.test.ts"
-        ]
+        "files": ["test/postgres/one-key-list.test.ts"]
       },
       "kills": [
         {
@@ -67,9 +63,7 @@
       "original": "        if (says && 'agreed' in says) requireWorthRead(says.agreed, said!);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/online-payment-abroad.test.ts"
-        ]
+        "files": ["test/postgres/online-payment-abroad.test.ts"]
       },
       "kills": [
         {
@@ -96,9 +90,7 @@
       "original": "? pressAtWorth(pool, view, requestKey, abroad, worth, bring)",
       "replacement": "? bring(view)",
       "test": {
-        "files": [
-          "test/postgres/online-payment-abroad.test.ts"
-        ]
+        "files": ["test/postgres/online-payment-abroad.test.ts"]
       },
       "kills": [
         {
