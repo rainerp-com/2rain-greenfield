@@ -18,7 +18,9 @@ import {
   madeCostWorld,
 } from '../helpers/made-cost-world.js';
 import { SETUP } from '../helpers/made-cost-designs.js';
-import { entity, JOB } from '../helpers/part-for-record-designs.js';
+import { entity, JOB, ns } from '../helpers/part-for-record-designs.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { thrownAway } from '../helpers/engine-joined.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -212,7 +214,24 @@ test(
             async () => {
               const { id } = await job('1');
               await w.outside(id, '70');
+              // STANDING-YES-1: each is whole in one transaction, gone with it.
+              const undone = (kind: 'costsWait' | 'costsBack') =>
+                thrownAway(
+                  {
+                    runtime: w.runtime,
+                    kind,
+                    thing: {
+                      entityId: `${ns}entity.${JOB}`,
+                      recordId: id,
+                      company: COMPANY,
+                    },
+                    answers: { day: companyDay() },
+                  },
+                  waits,
+                );
+              await undone('costsWait');
               await w.put(id);
+              await undone('costsBack');
               assert.match(
                 await waitText('costsBack', id, { much: '20' }),
                 /not from one bill/u,

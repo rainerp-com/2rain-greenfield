@@ -110,6 +110,7 @@ import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
 import { withOrderingFor } from '../helpers/part-for-record-designs.js';
 import { timeBillingAuthored } from '../helpers/time-billing-fixture.js';
+import { askedOfCode } from '../../packages/canonical-model/src/prepared-acts.js';
 import {
   natureOfAct,
   proposalProblem,
@@ -748,16 +749,17 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
   assert.deepEqual(
     all.filter((one) => one.workflowMayPrepare).map(({ kind }) => kind),
     [
+      // STANDING-YES-1: also what posts, moves stock and sends, for a person’s yes.
       'move',
       'setField',
       'makeSlip',
       'makeRecord',
       'billLines',
       'billTime',
-      // STANDING-YES-1: what posts, moves stock and sends, for a person's yes.
       'moveGoods',
       'takeStock',
       'issueBill',
+      'changeLink',
       'fillLines',
       'markSent',
       'takeBackSent',
@@ -766,8 +768,14 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
       'turnBack',
       'moveMoney',
       'writeOff',
+      'costsWait',
+      'costsBack',
       'becomeEquipment',
       'backToStock',
+      'postBankLine',
+      'disposeOfAsset',
+      'recognizeOverTime',
+      'reverseRecognized',
     ],
   );
   for (const one of all) {
@@ -840,6 +848,18 @@ test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no r
       assert.ok(ask.type !== 'lines' && ask.said, `${one.kind}: ${ask.id}`);
       if (ask.id === 'reason') assert.equal(ask.said, 'person', one.kind);
     }
+    // Of these a program may state its own, never the person's nor the company.
+    assert.deepEqual(
+      askedOfCode(one as StepButtonEntry).map(({ id }) => id),
+      asks.flatMap((ask) =>
+        ask.type !== 'lines' &&
+        ask.said === 'states' &&
+        ask.id !== one.button.company?.ask
+          ? [ask.id]
+          : [],
+      ),
+      one.kind,
+    );
   }
 });
 

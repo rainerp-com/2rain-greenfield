@@ -1,4 +1,4 @@
-// postgres-suite: postgres-626 (estimate 200 s)
+// postgres-suite: postgres-904 (estimate 200 s)
 /**
  * STANDING-YES-1, slice 1, on PostgreSQL. A workflow of a company prepares, on
  * types that no code names, an act that posts to the books, one that an engine
@@ -294,6 +294,48 @@ test(
             );
             assert.equal(rows[0]!.status, 'open');
           });
+          await t.test(
+            'closed in a signed-in store by a word of its own',
+            async () => {
+              const id = await draft('60');
+              const asked = await prepared('issue', id);
+              // Say that answering what a workflow proposes were open there: every
+              // question of that kind is taken out, and this word stands alone.
+              await pool.query(`DO $$ DECLARE f oid; BEGIN
+                FOR f IN SELECT p.oid FROM pg_proc p WHERE p.proname LIKE 'workflow\\_%' AND p.prosrc LIKE '%mode=''pilot''%' LOOP
+                  EXECUTE replace(pg_get_functiondef(f),'mode=''pilot''','mode=''nowhere''');
+                END LOOP;
+                SET LOCAL session_replication_role='replica';
+                DELETE FROM north_star_internal.staff_store_mode;
+                INSERT INTO north_star_internal.staff_store_mode(mode) VALUES ('pilot'); END $$`);
+              const at = press(id, asked.proposalId);
+              const seen = review(
+                await as((view) => buttons.read(view, at, null)),
+              );
+              const said = await as((view) =>
+                buttons.agree(view, at, {}, seen),
+              );
+              assert.ok(said?.kind === 'refused', J(said));
+              assert.equal(said.reason, 'closed');
+              assert.equal(await issuedTimes(id), 0);
+              const more = async (act: string) =>
+                (
+                  await pool.query<{ more: boolean }>(
+                    `SELECT north_star_internal.workflow_prepares_more($1,$2,$3) AS more
+                       FROM set_config('north_star.tenant_id',$1::text,true) t, set_config('north_star.environment_id',$2::text,true) e`,
+                    [desk.tenantId, desk.environmentId, act],
+                  )
+                ).rows[0]!.more;
+              for (const [act, is] of [
+                [ISSUE, true],
+                [MARK, true],
+                ['northstar.app:operation.nowhere', true],
+                ['northstar.app:operation.custom_fee_note_update', false],
+                ['northstar.app:operation.custom_fee_note_archive', false],
+              ] as const)
+                assert.equal(await more(act), is, act);
+            },
+          );
         } finally {
           await desk.close();
         }

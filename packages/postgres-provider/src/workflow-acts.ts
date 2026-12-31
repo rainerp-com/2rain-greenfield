@@ -445,7 +445,11 @@ export function workflowEngines(
       company: proposal.company,
       rowId: null,
     };
-    const seen = await prepared.read(view, proposal.act, on, given, typed, at);
+    const seen = await prepared.read(view, proposal.act, on, given, typed, {
+      ...at,
+      // The key it is done under, once for its whole life.
+      requestKey: proposal.proposalId,
+    });
     if (seen.kind === 'refused' || seen.kind === 'nothing') return seen;
     const parts = [...(await before(view, proposal, moved)), ...seen.parts];
     if (seen.kind === 'ask') return { ...seen, parts };

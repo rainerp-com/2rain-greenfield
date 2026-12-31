@@ -13,7 +13,10 @@ import pg from 'pg';
 import { canonicalizeAndHash } from '../../packages/canonical-model/src/index.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { commitConfirmedSteps } from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import {
+  commitConfirmedSteps,
+  withRecordWrite,
+} from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import type {
   StepAnswers,
   StepThing,
@@ -52,14 +55,14 @@ export async function writingPool(
 
 class ThrownAway extends Error {}
 
-/** `count`: what there is of what the act writes. It grows by one, once. */
-export async function joinedOnce(
-  runtime: Pick<ComposedApplicationRuntime, 'engines' | 'entry'>,
-  kind: keyof typeof STEP_CATALOG,
-  thing: Omit<StepThing, 'rowId'>,
-  answers: StepAnswers,
-  count: () => Promise<number>,
-): Promise<void> {
+type Act = keyof typeof STEP_CATALOG;
+interface Joined {
+  readonly runtime: Pick<ComposedApplicationRuntime, 'engines' | 'entry'>;
+  readonly kind: Act;
+  readonly thing: Omit<StepThing, 'rowId'>;
+  readonly answers: StepAnswers;
+}
+async function pressing({ runtime, kind, thing, answers }: Joined) {
   assert.equal(
     (STEP_CATALOG[kind] as { readonly workflowMayPrepare?: boolean })
       .workflowMayPrepare,
@@ -73,33 +76,55 @@ export async function joinedOnce(
       { headers: { cookie: 'northstar-demo-actor=manager' } },
       (view) => act(view),
     );
-  const read = (view: RequestRuntimeView) =>
-    engine.read(view, on, answers, { filled: true, search: {} });
-  const pool = await writingPool(() => as(read));
   const requestKey = randomUUID();
-  const press = (keep: boolean) =>
+  const read = (view: RequestRuntimeView) =>
+    engine.read(view, on, answers, { filled: true, search: {}, requestKey });
+  const pool = await writingPool(() => as(read));
+  return (keep: boolean) =>
     as(async (view) => {
+      const context = trustedContextForRequestRuntimeView(view);
       const seen = await read(view);
       assert.ok(seen.kind === 'review', JSON.stringify(seen).slice(0, 900));
       const shown = JSON.stringify(canonicalizeAndHash(seen.agreed));
-      return commitConfirmedSteps(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        randomUUID(),
-        async () => {
-          const done = await seen.run({
-            requestKey,
-            proof: seen.proof?.() ?? null,
-            stillAgreed: (again) =>
-              JSON.stringify(canonicalizeAndHash(again)) === shown,
-            carry: null,
-          });
-          assert.equal(done.kind, 'done', JSON.stringify(done).slice(0, 900));
-          if (!keep) throw new ThrownAway();
-        },
-      );
+      return commitConfirmedSteps(pool, context, randomUUID(), async () => {
+        const done = await seen.run({
+          requestKey,
+          proof: seen.proof?.() ?? null,
+          stillAgreed: (again) =>
+            JSON.stringify(canonicalizeAndHash(again)) === shown,
+          carry: null,
+        });
+        assert.equal(done.kind, 'done', JSON.stringify(done).slice(0, 900));
+        if (keep) return;
+        // What the commit would ask is asked, and then all of it goes.
+        await withRecordWrite(pool, context, (client) =>
+          client.query('SET CONSTRAINTS ALL IMMEDIATE'),
+        );
+        throw new ThrownAway();
+      });
     });
+}
+
+/** Done with all that its commit asks, and thrown away: nothing stays. */
+export async function thrownAway(
+  act: Joined,
+  count: () => Promise<unknown>,
+): Promise<void> {
   const before = await count();
+  await assert.rejects((await pressing(act))(false), ThrownAway);
+  assert.deepEqual(await count(), before, `${act.kind} left something behind`);
+}
+
+/** `count`: what there is of what the act writes. It grows by one, once. */
+export async function joinedOnce(
+  runtime: Joined['runtime'],
+  kind: Act,
+  thing: Joined['thing'],
+  answers: StepAnswers,
+  count: () => Promise<number>,
+): Promise<void> {
+  const before = await count();
+  const press = await pressing({ runtime, kind, thing, answers });
   await assert.rejects(press(false), ThrownAway);
   assert.equal(await count(), before, `${kind} left something behind`);
   await press(true);

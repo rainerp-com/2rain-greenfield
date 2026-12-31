@@ -29,6 +29,7 @@ import {
   NS,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { thrownAway } from '../helpers/engine-joined.js';
 import { boxOf, pick, ticksIn, wordsOf } from '../helpers/ask-boxes.js';
 
 const KINDS = [
@@ -112,6 +113,33 @@ test(
         g.at(LOG, record, actionOf.get(kind)!, more);
       const first = firstOf(-1);
       const last = dayBefore(firstOf(0));
+      /** STANDING-YES-1: whole inside one transaction of another, and thrown
+       * away with it; then the same is really done, as below. */
+      const undone = (
+        kind: 'disposeOfAsset' | 'postBankLine',
+        answers: Readonly<Record<string, string>>,
+      ) =>
+        thrownAway(
+          {
+            runtime: w.app.runtime,
+            kind,
+            thing: {
+              entityId: `${NS}:entity.${LOG}`,
+              recordId: record,
+              company: COMPANY,
+            },
+            answers: { company: COMPANY, ...answers },
+          },
+          g.entries,
+        );
+      /** What a form would send, by the ask. */
+      const plain = (sent: Readonly<Record<string, string>>) =>
+        Object.fromEntries(
+          Object.entries(sent).map(([id, value]) => [
+            id.replace(/^ask:/u, ''),
+            value,
+          ]),
+        );
       const open = async (kind: Kind) => {
         const form = await at(kind).open();
         assert.equal(form.status, 200, form.text.slice(0, 900));
@@ -233,6 +261,11 @@ test(
         );
 
         const fee = await open('postBankLine');
+        await undone('postBankLine', {
+          bankAccountId: bank,
+          ...plain(pick(fee.html, 'statementLine', /Fee of/u)),
+          ...plain(pick(fee.html, 'accountId', /Bank fees/u)),
+        });
         await done(
           'postBankLine',
           await at('postBankLine').send({
@@ -510,6 +543,7 @@ test(
           wordsOf(gone.html, 'assetNumber')[0]!,
           /2 Skiff, 590\.00 CAD, in service/u,
         );
+        await undone('disposeOfAsset', { assetNumber: '2', date: firstOf(0) });
       });
 
       await t.test('no books yet is not the same as no right', async () => {

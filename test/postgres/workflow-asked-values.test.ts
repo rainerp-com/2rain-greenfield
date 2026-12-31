@@ -1,4 +1,4 @@
-// postgres-suite: postgres-626 (estimate 90 s)
+// postgres-suite: postgres-904 (estimate 90 s)
 /**
  * STANDING-YES-1A on PostgreSQL. A workflow prepares an act that asks whoever
  * does it for a reason, a day, a cause, a yes or no and a number. Whoever says

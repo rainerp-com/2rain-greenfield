@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "packet": "STANDING-YES-1",
+  "entries": [
+    {
+      "name": "sy1-code-states-what-is-a-persons",
+      "claim": "What only a person can say (a reason, an acknowledgement) is never taken from what a program stated. Without it a reason that nobody gave stands under the name of whoever says yes.",
+      "file": "packages/canonical-model/src/prepared-acts.ts",
+      "original": "    ({ id, said }) => said === 'states' && id !== button.company?.ask,",
+      "replacement": "    ({ id, said }) => said !== undefined && id !== button.company?.ask,",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"],
+        "pattern": "STANDING-YES-1: what may be prepared"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "STANDING-YES-1: what may be prepared says what it is, is whole, gives no right and compares again under its locks",
+          "expected": "takeBackSent"
+        }
+      ]
+    },
+    {
+      "name": "sy1-prepares-more-closed",
+      "claim": "In a signed-in store no yes is taken to a prepared act that books, bills, sends or moves stock, by a word of its own in the database, also where answering a workflow were open there already.",
+      "file": "db/migrations/0445_prepared_acts.sql",
+      "original": "    WHEN 'preparesMore' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')",
+      "replacement": "    WHEN 'preparesMore' THEN true",
+      "test": {
+        "files": ["test/postgres/workflow-prepared-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-prepared-acts.test.ts",
+          "name": "closed in a signed-in store by a word of its own",
+          "expected": "refused"
+        }
+      ]
+    }
+  ]
+}

@@ -1457,6 +1457,7 @@ const NO_ASSETS_HERE =
   'You need the right to set up fixed assets in this company. Nothing was changed.';
 const COST_DAY: StepAsk = {
   id: 'day',
+  said: 'states',
   label: 'Up to and on which day',
   type: 'day',
   required: true,
@@ -2547,6 +2548,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   changeLink: engine('changeLink', ['record', 'value', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('none', BY_DESIGN),
     notAStep: 'a person reads what follows from it before it changes',
     button: {
       version: 1,
@@ -2556,6 +2559,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'link',
+          said: 'states',
           label: 'Which link',
           type: 'choice',
           required: true,
@@ -2563,6 +2567,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'to',
+          said: 'states',
           label: 'Which one it should be',
           type: 'record',
           required: false,
@@ -2571,6 +2576,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'empty',
+          said: 'states',
           label: 'Leave it empty',
           type: 'yesNo',
           required: false,
@@ -2578,6 +2584,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'others',
+          said: 'states',
           label: 'Change what is suggested with it too',
           type: 'yesNo',
           required: false,
@@ -5120,6 +5127,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   costsWait: {
     ...engine('costsWait', ['record', 'figures'], {
+      workflowMayPrepare: true,
+      nature: nature('review', { money: true }),
       notAStep: 'a person reads the amount and names the day',
       button: {
         version: 1,
@@ -5149,6 +5158,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   costsBack: {
     ...engine('costsBack', ['record', 'figures'], {
+      workflowMayPrepare: true,
+      nature: nature('review', { money: true }),
       notAStep: 'a person reads the amount and names the day',
       button: {
         version: 1,
@@ -5159,6 +5170,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           COST_DAY,
           {
             id: 'much',
+            said: 'states',
             label: 'How much (empty: all that waits)',
             type: 'amount',
             required: false,
@@ -5358,10 +5370,15 @@ function companyAct({
   posts,
   undo,
   offersFrom,
+  prepared,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
     notAStep: 'a person fills it in and reads what it does to the company',
     ...(posts && { onlyByYes: 'posts' }),
+    ...(prepared && {
+      workflowMayPrepare: true,
+      nature: nature('review', { money: true }),
+    }),
     button: {
       version: 1,
       on: 'record',
@@ -5373,6 +5390,7 @@ function companyAct({
           label: 'Company',
           type: 'company',
           required: true,
+          ...(prepared && { said: 'states' as const }),
           starts: 'now',
         },
         ...asks.map(
@@ -5390,6 +5408,7 @@ function companyAct({
             label: words,
             type,
             required: !optional,
+            ...(prepared && { said: 'states' as const }),
             starts: 'now',
             ...(type === 'text' && { maximumLength: most ?? 200 }),
             ...((type === 'choice' || type === 'several') && { after }),
