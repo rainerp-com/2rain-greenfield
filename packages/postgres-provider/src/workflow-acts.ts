@@ -19,6 +19,7 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { begunForGone, runEnd } from '../../canonical-model/src/run-ends.js';
+import { askedValues } from './act-asks.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -69,6 +70,11 @@ export const actLabel = (view: RequestRuntimeView, act: string): string =>
       (one) => one.operationId === act,
     ) as (RegisteredOperationDefinition & { label?: string }) | undefined
   )?.label ?? wordsOf(act);
+
+const definitionOfAct = (view: RequestRuntimeView, act: string) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).find(
+    (one) => one.operationId === act,
+  );
 
 /** Why a run stopped, in words. */
 export const stopWords = (reason: string | null): string | null =>
@@ -242,6 +248,10 @@ export function workflowEngines(
       };
     };
 
+  /** What the act behind a row asks; `null`: something without a box here. */
+  const asksOf = async (view: RequestRuntimeView, thing: StepThing) =>
+    UUID.test(thing.rowId ?? '') ? answers.asks(view, thing.rowId!) : [];
+
   const sayYes: StepEngine = {
     kind: 'sayYes',
     // Without a row yet: whoever is told of a row holds its right.
@@ -249,8 +259,56 @@ export function workflowEngines(
       thing.rowId === null || (await proposalOf(view, thing)) !== null,
     did: async (view, thing) =>
       (await didOf('done')(view, thing)) ?? didOf('agreed')(view, thing),
-    async read(view, thing) {
-      const found = await answers.read(view, thing.rowId ?? '');
+    asks: async (view, thing) =>
+      ((await asksOf(view, thing)) ?? []).map(({ ask }) => ask),
+    async read(view, thing, typed, { filled }) {
+      const asks = await asksOf(view, thing);
+      if (asks === null)
+        return refused('refused', {
+          sentence:
+            'The act asks for something that cannot be filled in here. Do it on the page of its record. Nothing was done.',
+        });
+      const told = asks.length ? await proposalOf(view, thing) : null;
+      // It was there a moment ago: a right went away, or it was taken back.
+      if (asks.length && !told) return refused('notFound');
+      const given = askedValues(
+        told ? definitionOfAct(view, told.shown.act) : undefined,
+        asks,
+        typed,
+      );
+      if (told && (!filled || 'says' in given)) {
+        const { shown: proposal } = told;
+        return {
+          kind: 'ask',
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                { label: 'What', value: actLabel(view, proposal.act) },
+                { label: 'On', value: await onOf(view, proposal) },
+                {
+                  label: 'Prepared by the workflow',
+                  value: proposal.workflowId,
+                },
+              ],
+            },
+            saidOf(proposal.says),
+          ],
+          starts: {},
+          choices: Object.fromEntries(
+            asks.flatMap(({ ask, choices }) =>
+              choices ? [[ask.id, choices]] : [],
+            ),
+          ),
+          hints: [
+            'The act asks this of whoever does it. No workflow fills it in.',
+          ],
+          problem: filled && 'says' in given ? given.says : null,
+          ...(filled && 'says' in given && { problemAt: given.at }),
+        };
+      }
+      const values = 'values' in given ? given.values : {};
+      const found = await answers.read(view, thing.rowId ?? '', values);
       const stop = await standing(view, found);
       if (stop || found?.status !== 'review') return stop!;
       const { proposal, does, moved, digest } = found;
@@ -310,7 +368,12 @@ export function workflowEngines(
         // are taken by the act's own transaction, which nobody else joins.
         locks: null,
         run: async () => {
-          const said = await answers.yes(view, proposal.proposalId, digest);
+          const said = await answers.yes(
+            view,
+            proposal.proposalId,
+            digest,
+            values,
+          );
           if (
             said?.status === 'answered' &&
             (said.answer === 'done' || said.answer === 'agreed')

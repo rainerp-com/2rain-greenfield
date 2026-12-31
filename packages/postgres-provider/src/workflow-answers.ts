@@ -49,6 +49,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { actAsks, askedFields, type ActAsk } from './act-asks.js';
 import { storageOf } from './charge-so-far.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -754,13 +755,19 @@ export function createWorkflowAnswers(options: {
         becomes: becomes[fieldId]!,
       }));
 
-  /** The input the act's own button sends, for the record as it stands now. */
+  /** The input the act's own button sends, for the record as it stands now.
+   * What the act asks of whoever does it is `given`, by the person alone:
+   * what an older plan says of it is left out, also where nothing is asked now. */
   const inputOf = (
     definition: RegisteredOperationDefinition,
     row: Row,
     revision: number,
+    given: Values,
   ): Values => ({
-    ...row.plan.input,
+    ...Object.fromEntries(
+      Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
+    ),
+    ...(Object.keys(given).length && { arguments: given }),
     ...(definition.inputContract?.closedArgumentKeys.includes(
       'expectedRevision',
     ) && { expectedRevision: revision }),
@@ -768,14 +775,14 @@ export function createWorkflowAnswers(options: {
 
   /** The act once, inside the transaction of its caller; what it does is read
    * in there, through the person's own reads. */
-  const pressed = async (view: RequestRuntimeView, row: Row) => {
+  const pressed = async (view: RequestRuntimeView, row: Row, given: Values) => {
     const own = view as OwnView;
     const definition = definitionOf(view, row.act);
     const at = { recordTypeId: row.record_type, recordId: row.record_id };
     const before = await recordFor(view, at, row.company_id);
     if (!definition || !before)
       throw new SemanticOperationPolicyDeniedError(row.act, own);
-    const input = inputOf(definition, row, before.revision);
+    const input = inputOf(definition, row, before.revision, given);
     const result = await operations.invoke(
       own,
       {
@@ -855,6 +862,7 @@ export function createWorkflowAnswers(options: {
       // what the person may not read, but no new ID, number or moment.
       agreed: [
         before.revision,
+        ...(Object.keys(given).length ? [given] : []),
         does.changes,
         drafted?.entityId ?? null,
         drafted?.digest ?? null,
@@ -1073,10 +1081,30 @@ export function createWorkflowAnswers(options: {
       );
     },
 
+    /** What the act asks of whoever says yes to it. Empty: nothing, or there is
+     * nothing for this person to say yes to. `null`: a value has no box here. */
+    async asks(
+      view: RequestRuntimeView,
+      proposalId: string,
+    ): Promise<readonly ActAsk[] | null> {
+      // What a workflow does itself after a yes it says whole itself.
+      if (isAsked(proposalId)) return [];
+      const [row] = await rowsOf(view, { proposal: proposalId }, 1);
+      const definition = row && definitionOf(view, row.act);
+      if (!askedFields(definition).length) return [];
+      const found = await one(view, proposalId);
+      return !found ||
+        (await stopped(view, found.row, found.shown, found.rests))
+        ? []
+        : actAsks(view, definition);
+    },
+
     /** Null: there is no such proposal for this person. */
     async read(
       view: RequestRuntimeView,
       proposalId: string,
+      /** What they filled in for the act, by its field. */
+      given: Values = {},
     ): Promise<FlowReview | null> {
       if (isAsked(proposalId)) return asked.read(view, proposalId);
       const found = await one(view, proposalId);
@@ -1091,7 +1119,7 @@ export function createWorkflowAnswers(options: {
           pool,
           trustedContextForRequestRuntimeView(view),
           randomUUID(),
-          () => pressed(view, row),
+          () => pressed(view, row, given),
         );
         return {
           status: 'review',
@@ -1114,6 +1142,7 @@ export function createWorkflowAnswers(options: {
       view: RequestRuntimeView,
       proposalId: string,
       digest: string,
+      given: Values = {},
     ): Promise<FlowOutcome | null> {
       if (isAsked(proposalId))
         return asked.decide(view, proposalId, 'APPROVED', digest);
@@ -1145,7 +1174,7 @@ export function createWorkflowAnswers(options: {
                 ).rows[0]!,
             );
             if (taken.answer !== 'taken') throw new Standing(taken.answer);
-            const done = await pressed(view, row);
+            const done = await pressed(view, row, given);
             const agreed = [...done.agreed, ...(warnings ?? [])];
             if (digestOf(view, row, taken.seen, agreed) !== digest)
               throw new FiguresChanged();
