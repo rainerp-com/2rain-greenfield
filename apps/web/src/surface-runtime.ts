@@ -12605,11 +12605,35 @@ async function submitSurfaceRuntimeIntentInContext(
     !boardOperation && gateways.recordApprovals
       ? moveNeedingApproval(view, operation.operationId)
       : undefined;
-  // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
-  // for an approval is asked for with its values by the approval's own page.
-  // CHANGE-ACT: of every kind, links too, and with what has to be filled in.
+  // LOST-UNIT-1B: an action that asks opens its fields first. CHANGE-ACT: of
+  // every kind, links too, and with what has to be filled in; and so does one
+  // that needs a yes, which is given to the record with these values. Pressed
+  // after the yes, its boxes start with what was agreed to.
+  const agreedTo = async () =>
+    gateways.recordApprovals && approvalMove
+      ? gateways.recordApprovals
+          .history(view, {
+            entityId: approvalMove.entityId,
+            recordId: submission.recordId ?? '',
+            companyId:
+              legalEntitySelectionForSurface(
+                binding,
+                new URL(requestUrl, 'http://surface-runtime.local'),
+              )[0] ?? null,
+          })
+          .then((requests) => {
+            const open = openApproval(
+              requests.filter(
+                (one) => one.operationId === operation.operationId,
+              ),
+            );
+            // A request for a move holds the values by their fields.
+            return open?.input ?? undefined;
+          })
+          .catch(() => undefined)
+      : undefined;
   const asks =
-    operation.transition && !approvalMove
+    operation.transition && !(approvalMove && linked)
       ? await whatIsAsked(
           view,
           selection.surfaces,
@@ -12618,6 +12642,7 @@ async function submitSurfaceRuntimeIntentInContext(
           operation,
           submission,
           requestUrl,
+          agreedTo,
         )
       : null;
   const askedAs = asks ? asForm(view, submission, requestUrl, binding) : null;
@@ -26962,6 +26987,10 @@ async function whatIsAsked(
   operation: CompiledSurfaceDataBinding['operations'][number],
   submission: AskedSubmission,
   requestUrl: string,
+  /** What a yes was asked for with, or given to. */
+  agreedTo: () => Promise<
+    Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>> | undefined
+  >,
 ): Promise<readonly AskedField[] | null> {
   const effect = parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -27000,15 +27029,18 @@ async function whatIsAsked(
           links.map(({ fieldId }) => fieldId),
         ).catch(() => null)
       : null;
+  const agreed = await agreedTo();
   const stands = (id: string) =>
-    record?.values[id] ?? record?.relationLabels?.[id]?.recordId;
+    agreed?.[id] ??
+    record?.values[id] ??
+    record?.relationLabels?.[id]?.recordId;
   return [
     ...fields.map((field) => ({
       ...field,
       ...(moments.has(field.fieldId) && { kind: MOMENT }),
       // Paragraphs, and a currency: a text with a box of its own.
       ...(written.has(field.fieldId) && { kind: OWN_TEXT }),
-      ...(field.must && { now: stands(field.fieldId) }),
+      ...((field.must || agreed) && { now: stands(field.fieldId) }),
     })),
     ...(await Promise.all(
       links.map(async ({ fieldId, fieldLabel, link }): Promise<AskedField> => {
