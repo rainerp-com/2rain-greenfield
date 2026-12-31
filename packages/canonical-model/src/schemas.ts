@@ -104,6 +104,7 @@ import { rowRuleSchemas } from './row-rule.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { oddRuleSchemas } from './odd-rules.js';
+import { otherNameSchemas } from './other-names.js';
 import { partnerCodeSchemas } from './partner-codes.js';
 import { readyBeforeSchemas } from './ready-before.js';
 import { recordCodeSchemas } from './record-codes.js';
@@ -4035,6 +4036,8 @@ const oddRules = oddRuleSchemas(CanonicalIdSchema);
 const recordCopies = recordCopySchemas(CanonicalIdSchema);
 // PARTNER-CODES-1: the record types whose rows are the codes of a partner.
 const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
+// OTHER-NAMES-1: the record types whose rows are other names, or words.
+const otherNames = otherNameSchemas(CanonicalIdSchema);
 // NEW-BESIDE-1: the record types people may add from a form that links to them.
 const newBeside = newBesideSchemas(CanonicalIdSchema);
 const readyBefore = readyBeforeSchemas(CanonicalIdSchema);
@@ -4649,6 +4652,7 @@ const v6NormalizedShape = {
   ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,
@@ -4861,6 +4865,7 @@ const v6AuthoredShape = {
   ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,

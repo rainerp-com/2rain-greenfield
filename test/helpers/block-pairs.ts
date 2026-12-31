@@ -223,6 +223,7 @@ export const BLOCKS = {
       'declareRecordCodes',
       'declareOddRule',
       'declarePartnerCodes',
+      'declareOtherNames',
       'declareNewBeside',
       'declareReadyBefore',
       'declareBudget',

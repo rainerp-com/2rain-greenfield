@@ -2899,6 +2899,17 @@ part(
     ],
   },
 );
+// OTHER-NAMES-1: the names of a type of ours stand in a list it makes.
+part(
+  'record.otherNames',
+  'A place is found by other names',
+  'declareOtherNames',
+  {
+    kind: 'declareOtherNames',
+    entity: 'northstar.app:entity.location',
+    names: 'on',
+  },
+);
 part(
   'record.newBeside',
   'A place can be added from a form that links to it',

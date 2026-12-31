@@ -1030,6 +1030,8 @@ export type SurfaceDataRenderState =
       readonly places?: ReadonlyMap<string, string>;
       /** LOT-TRACE-1: of records of the list, what is kept for them and held. */
       readonly keptHeld?: ReadonlyMap<string, string>;
+      /** OTHER-NAMES-1: by which other name the search found a record. */
+      readonly alsoCalled?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
   | {
@@ -1918,6 +1920,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? { places: context.data.places }
             : {}),
           ...(data.keptHeld && { keptHeld: data.keptHeld }),
+          ...(data.alsoCalled && { alsoCalled: data.alsoCalled }),
           chargeRefusal: totalled.missing,
           totalHref: listTotalHref(context),
           ...(data.result.listCoverage.totalCount === 0 && {
@@ -7546,6 +7549,14 @@ function partWay(
   own: SemanticRecordDto | undefined,
 ): string {
   const { opens } = way;
+  const formOf = (entityId: string, editor: boolean) =>
+    context.surfaces?.find(
+      (surface) =>
+        surface.lifecycle === 'active' &&
+        surface.surfaceRole === 'form' &&
+        (surface.documentEditor !== undefined) === editor &&
+        surfaceSourceEntityId(context.view, surface) === entityId,
+    );
   const [page, recordId, archived] =
     opens === 'thisPage'
       ? [context.surface, own?.recordId, own?.archived ?? false]
@@ -7556,13 +7567,11 @@ function partWay(
             false,
           ]
         : [
-            context.surfaces?.find(
-              (surface) =>
-                surface.lifecycle === 'active' &&
-                surface.surfaceRole === 'form' &&
-                surface.documentEditor &&
-                surfaceSourceEntityId(context.view, surface) === opens.form,
-            ),
+            formOf(opens.form, true) ??
+              // A plain form of a new record: a type a company made.
+              (opens.recordId === undefined
+                ? formOf(opens.form, false)
+                : undefined),
             opens.recordId,
             false,
           ];
@@ -10177,6 +10186,8 @@ export interface DeclaredListRenderInput {
   /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
   /** LOT-TRACE-1: said under the name of a record that reads as covered. */
   readonly keptHeld?: ReadonlyMap<string, string>;
+  /** OTHER-NAMES-1: by which other name the search found a record. */
+  readonly alsoCalled?: ReadonlyMap<string, string>;
   /** TOTALS-LINE-1: the way from a total of the row to what it counted. */
   readonly totalHref?: (
     record: SemanticRecordDto,
@@ -11114,7 +11125,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             const title = text ?? record.recordId.slice(0, 8);
             const href = input.detailHref(record);
             const held = input.keptHeld?.get(record.recordId);
-            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}${held ? `<br><span class="muted" data-kept-held>${escapeHtml(held)}</span>` : ''}</td>`;
+            const called = input.alsoCalled?.get(record.recordId);
+            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}${held ? `<br><span class="muted" data-kept-held>${escapeHtml(held)}</span>` : ''}${called ? `<br><span class="muted" data-also-called>Also called: ${escapeHtml(called)}</span>` : ''}</td>`;
           }
           if (column.role === 'status') {
             const role = declaredStatusRole(column, record);
@@ -11238,7 +11250,11 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // Figures withheld by current policy are said once, above the rows.
   const withheld =
     withheldFiguresNote(list, input.progressWithheld, input.supplyWithheld) +
-    withheldNamesNote(list, input.labelsWithheld);
+    withheldNamesNote(list, input.labelsWithheld) +
+    // OTHER-NAMES-1: a search that went by the word list says so.
+    (coverage.searchedAlso?.length
+      ? `<p class="muted" role="status" data-searched-also>Also looked for: ${escapeHtml(coverage.searchedAlso.join(', '))}</p>`
+      : '');
   // A rule that could not be judged on some row says so quietly, once.
   const toneNote = unavailable.size
     ? `<p class="muted list-tone-note" data-tone-unavailable="${escapeHtml([...unavailable].join(' '))}">Some colour rules could not be judged for every row: ${escapeHtml(

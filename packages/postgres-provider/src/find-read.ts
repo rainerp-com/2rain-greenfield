@@ -28,6 +28,7 @@ import {
 import { recordsNamed } from '../../runtime/src/named-records.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import {
+  otherNamesOfView,
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
@@ -117,11 +118,15 @@ async function listsToAsk({
       readonly surfaces: readonly ListPage[];
     }
   ).surfaces;
+  // OTHER-NAMES-1: a name, or a word that means the same, is no answer itself:
+  // what is called so is.
+  const names = new Set(otherNamesOfView(view).map((one) => one.entityId));
   const lists = (source?.parts ?? []).flatMap(({ partId, rests }) => {
     const type = types[partId];
     const query = registeredQueryFromPinnedView(view, rests.queryIds[0]!);
     return partIds.includes(partId) &&
       type &&
+      !names.has(type.entityId) &&
       query?.sourceEntityId === type.entityId
       ? [
           {
@@ -201,10 +206,13 @@ const SAID = [FITS.exact, FITS.field, FITS.begins, FITS.holds] as const;
 
 /** What of a record the words are in, the best first. */
 function fitOf(
-  { type }: Asked,
+  asked: Asked,
   record: SemanticRecordDto,
   text: string,
+  /** OTHER-NAMES-1: other words for it that the list looked for as well. */
+  also: readonly string[] = [],
 ): { readonly fit: Fit; readonly where: string | null } {
+  const { type } = asked;
   const { compact, tokens } = parseSearchText(text);
   let best: { fit: Fit; where: string | null } = { fit: 4, where: null };
   const said: [string, unknown, boolean][] = [
@@ -236,6 +244,13 @@ function fitOf(
     if (fit && (fit < best.fit || best.where === null))
       best = { fit, where: `${label}: ${value.slice(0, 200)}` };
   }
+  if (best.where === null)
+    for (const other of also) {
+      const { where } = fitOf(asked, record, other);
+      // It is not what was typed, so it never fits better than having it in it.
+      if (where)
+        return { fit: 4, where: `${where} (“${other}” means the same)` };
+    }
   return best;
 }
 
@@ -320,7 +335,12 @@ async function find(
     }
     const { title } = asked.type;
     for (const record of records.values()) {
-      const { fit, where } = fitOf(asked, record, text);
+      const { fit, where } = fitOf(
+        asked,
+        record,
+        text,
+        found.listCoverage.searchedAlso,
+      );
       const name = record.displayValues?.[title] ?? record.values[title];
       rows.push({
         rowId: `${asked.entityId} ${record.recordId}`,
@@ -560,7 +580,13 @@ function beside(
   const best = new Map<string, Rows[number]>();
   for (const row of [...found.rows, ...places.rows]) {
     const known = best.get(row.rowId);
-    if (!known || row.values[FIND.fit]! < known.values[FIND.fit]!)
+    if (
+      !known ||
+      row.values[FIND.fit]! < known.values[FIND.fit]! ||
+      // As good, and it says in what.
+      (known.values[FIND.where] === null &&
+        row.values[FIND.fit] === known.values[FIND.fit])
+    )
       best.set(row.rowId, row);
   }
   const all = [...best.values()].sort((a, b) =>

@@ -21,7 +21,8 @@ import {
   recordsNamed,
   registerNamedPlace,
 } from '../../packages/runtime/src/named-records.js';
-import { COMPANY, NS } from '../agent/agent-world.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { findPageOf, plain } from '../helpers/find-anything-page.js';
 import {
   entity,
   keyedRoleReadsRelease,
@@ -31,13 +32,6 @@ import {
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { readyList } from '../helpers/source-lists.js';
-
-const LIST = `${NS}:surface.custom_find_anything_list`;
-const plain = (html: string) =>
-  html
-    .replaceAll(/<[^>]+>/gu, ' ')
-    .replaceAll(/\s+/gu, ' ')
-    .trim();
 
 test('what a place adds to a search', { timeout: 600_000 }, async (t) => {
   const release = keyedRoleReadsRelease(
@@ -100,53 +94,12 @@ test('what a place adds to a search', { timeout: 600_000 }, async (t) => {
     }),
   ];
   try {
-    const find = async (
+    const page = await findPageOf(app.baseUrl, w.ana.actor, MACHINE, COMPANY);
+    const find = (
       q: string,
       actor: string = w.ana.actor,
       company: string = COMPANY,
-    ) => {
-      const response = await fetch(
-        `${app.baseUrl}/?${new URLSearchParams({
-          surface: LIST,
-          [scope]: company,
-          q,
-        }).toString()}`,
-        {
-          headers: { cookie: `northstar-demo-actor=${actor}` },
-          redirect: 'manual',
-        },
-      );
-      const body = await response.text();
-      return {
-        status: response.status,
-        location: response.headers.get('location'),
-        body,
-        rows: [
-          ...body.matchAll(/<tr data-compact-card[^>]*>([\s\S]*?)<\/tr>/gu),
-        ].map(([, row]) =>
-          [
-            ...row!.matchAll(
-              /<td data-column-label="[^"]+"[^>]*>([\s\S]*?)<\/td>/gu,
-            ),
-          ].map(([, cell]) => plain(cell!)),
-        ),
-      };
-    };
-    const start = await fetch(
-      `${app.baseUrl}/?${new URLSearchParams({
-        surface: `${NS}:surface.${MACHINE}_list`,
-        [`${NS}:parameter.${MACHINE}_list_legal_entity_scope`]: COMPANY,
-      }).toString()}`,
-      { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
-    );
-    const scope = [
-      .../<form class="shell-search"[\s\S]*?<\/form>/u
-        .exec(await start.text())![0]
-        .matchAll(/name="([^"]+)" value/gu),
-    ]
-      .map(([, name]) => name!)
-      .find((name) => name.startsWith(`${NS}:parameter.`))!;
-    assert.ok(scope);
+    ) => page.find(q, actor, company);
 
     const kiln = await w.made(MACHINE, { name: 'Harrow kiln' });
     const press = await w.made(MACHINE, { name: 'Tamber press' });
@@ -165,7 +118,7 @@ test('what a place adds to a search', { timeout: 600_000 }, async (t) => {
     await t.test('one record: it opens; several: with why', async () => {
       const one = await find('oven');
       assert.equal(one.status, 303);
-      assert.ok(one.location!.includes(kiln), one.location!);
+      assert.ok(one.location.includes(kiln), one.location);
       const { rows } = await find('both');
       assert.deepEqual(rows, [
         ['Harrow kiln', 'Machines', 'Other word: both', 'Exactly'],
@@ -232,7 +185,7 @@ test('what a place adds to a search', { timeout: 600_000 }, async (t) => {
         said(await find('quorvxne'), 'quorvxne'),
       );
       assert.ok(
-        (await find('quorvane', w.ana.actor, w.companyB)).location!.includes(
+        (await find('quorvane', w.ana.actor, w.companyB)).location.includes(
           far,
         ),
       );

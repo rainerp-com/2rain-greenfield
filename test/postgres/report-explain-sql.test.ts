@@ -1,4 +1,4 @@
-// postgres-suite: postgres-899 (estimate 60 s)
+// postgres-suite: postgres-597 (estimate 60 s)
 /**
  * EXPLAIN-1, the statement alone: a quarry's loads, by weight and by money, that
  * no code names. Worked out by hand first; then drawn loads against a model that

@@ -527,6 +527,7 @@ import {
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
+import { foundByName } from '../../../packages/runtime/src/other-names.js';
 import { partnersOf } from '../../../packages/runtime/src/partner-codes.js';
 import {
   everyPageButtons,
@@ -4628,6 +4629,29 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             keptHeld: new Map([...held].map(([id, { short }]) => [id, short])),
           };
+      }
+      // OTHER-NAMES-1: a record that was found by another name says by which.
+      if (
+        ofRecords &&
+        data.status === 'READY' &&
+        data.records.length &&
+        data.result?.listCoverage?.search.trim()
+      ) {
+        const alsoCalled = await foundByName(
+          { view, company: compositionScope, queries: gateways.queryGateway },
+          binding.query.sourceEntityId,
+          data.result.listCoverage.search,
+          data.records.map(({ recordId, values, displayValues }) => ({
+            recordId,
+            texts: [
+              ...Object.values(values),
+              ...Object.values(displayValues ?? {}),
+            ],
+          })),
+        )
+          // The list itself still shows.
+          .catch(() => null);
+        if (alsoCalled?.size) data = { ...data, alsoCalled };
       }
       if (
         ofRecords &&

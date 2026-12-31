@@ -457,6 +457,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type; a code stays with its record, whose page says where a merged one leads',
   recordCopies:
     'names a record type and what of it goes along; no record of it',
+  otherNames:
+    'names a record type and its link; a name is a live record that links to the one that goes, and is asked as any other: it blocks',
   partnerCodes:
     'names a record type and its links; a code is a live record that links to the one that goes, and is asked as any other: it blocks',
   dueRules:
@@ -483,6 +485,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'recordCodes',
       'recordCopies',
       'partnerCodes',
+      'otherNames',
       'newBeside',
       'readyBefore',
       'createOnlyFields',

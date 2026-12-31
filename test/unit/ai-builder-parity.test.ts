@@ -1755,6 +1755,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // COPY-RECORD-1: the same form; parity is asserted in
   // declare-record-copy-customize.test.ts.
   'declareRecordCopy',
+  // OTHER-NAMES-1: likewise, in declare-other-names-customize.test.ts.
+  'declareOtherNames',
   // PARTNER-CODES-1: the same form; parity is asserted in
   // declare-partner-codes-customize.test.ts.
   'declarePartnerCodes',

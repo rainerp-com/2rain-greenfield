@@ -216,6 +216,7 @@
     "test/unit/declare-odd-rule-customize.test.ts": 13,
     "test/unit/declare-ordered-cost-customize.test.ts": 30,
     "test/unit/declare-own-company-bills-customize.test.ts": 56,
+    "test/unit/declare-other-names-customize.test.ts": 15,
     "test/unit/declare-partner-codes-customize.test.ts": 15,
     "test/unit/declare-permission-by-name-customize.test.ts": 22,
     "test/unit/declare-place-plan-customize.test.ts": 21,

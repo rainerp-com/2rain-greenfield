@@ -8,6 +8,7 @@ import './billing.js';
 import './bookings.js';
 import './bulk-jobs.js';
 import './codes.js';
+import './other-names.js';
 import './costing.js';
 import './custody.js';
 import './due.js';

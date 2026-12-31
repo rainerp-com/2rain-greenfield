@@ -5186,5 +5186,69 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareOtherNames": {
+    "change": {
+      "kind": "declareOtherNames",
+      "entity": "northstar.app:entity.custom_harness",
+      "names": "on"
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:action.custom_other_names_of_harness_open_harness",
+        "northstar.app:assertion.custom_other_names_of_harness_walking_slice",
+        "northstar.app:column.custom_other_names_of_harness_link_harness",
+        "northstar.app:column.custom_other_names_of_harness_other_name",
+        "northstar.app:entity.custom_other_names_of_harness",
+        "northstar.app:field.custom_other_names_of_harness_other_name",
+        "northstar.app:list_column.custom_other_names_of_harness_list_other_name",
+        "northstar.app:module.custom_other_names_of_harness",
+        "northstar.app:operation.custom_other_names_of_harness_archive",
+        "northstar.app:operation.custom_other_names_of_harness_create",
+        "northstar.app:operation.custom_other_names_of_harness_restore",
+        "northstar.app:operation.custom_other_names_of_harness_update",
+        "northstar.app:parameter.custom_other_names_of_harness_get_legal_entity_scope",
+        "northstar.app:parameter.custom_other_names_of_harness_list_legal_entity_scope",
+        "northstar.app:parameter.custom_other_names_of_harness_resolve_legal_entity_scope",
+        "northstar.app:parameter.custom_other_names_of_harness_search_legal_entity_scope",
+        "northstar.app:permission.custom_other_names_of_harness_archive",
+        "northstar.app:permission.custom_other_names_of_harness_create",
+        "northstar.app:permission.custom_other_names_of_harness_read",
+        "northstar.app:permission.custom_other_names_of_harness_restore",
+        "northstar.app:permission.custom_other_names_of_harness_update",
+        "northstar.app:query.custom_other_names_of_harness_get",
+        "northstar.app:query.custom_other_names_of_harness_list",
+        "northstar.app:query.custom_other_names_of_harness_resolve",
+        "northstar.app:query.custom_other_names_of_harness_search",
+        "northstar.app:relation.custom_other_names_of_harness_harness",
+        "northstar.app:resolve-key.custom_other_names_of_harness_name",
+        "northstar.app:selection.custom_other_names_of_harness_get_1",
+        "northstar.app:selection.custom_other_names_of_harness_list_1",
+        "northstar.app:selection.custom_other_names_of_harness_resolve_1",
+        "northstar.app:selection.custom_other_names_of_harness_search_1",
+        "northstar.app:slot.custom_other_names_of_harness_detail_breadcrumb",
+        "northstar.app:slot.custom_other_names_of_harness_detail_child_tables",
+        "northstar.app:slot.custom_other_names_of_harness_detail_command_bar",
+        "northstar.app:slot.custom_other_names_of_harness_detail_key_facts",
+        "northstar.app:slot.custom_other_names_of_harness_detail_sections",
+        "northstar.app:slot.custom_other_names_of_harness_detail_title_status",
+        "northstar.app:slot.custom_other_names_of_harness_form_breadcrumb",
+        "northstar.app:slot.custom_other_names_of_harness_form_command_bar",
+        "northstar.app:slot.custom_other_names_of_harness_form_key_facts",
+        "northstar.app:slot.custom_other_names_of_harness_form_sections",
+        "northstar.app:slot.custom_other_names_of_harness_form_title_status",
+        "northstar.app:slot.custom_other_names_of_harness_list_bulk_actions",
+        "northstar.app:slot.custom_other_names_of_harness_list_data_grid",
+        "northstar.app:slot.custom_other_names_of_harness_list_title",
+        "northstar.app:storage.custom_other_names_of_harness",
+        "northstar.app:surface.custom_other_names_of_harness_detail",
+        "northstar.app:surface.custom_other_names_of_harness_form",
+        "northstar.app:surface.custom_other_names_of_harness_list"
+      ],
+      "types": {
+        "northstar.app:field.custom_other_names_of_harness_other_name": "textFieldType, maximumLength 240"
+      },
+      "versions": []
+    }
   }
 }

@@ -962,6 +962,7 @@ const NEED_WORDS: Readonly<Record<NeedKind, string>> = {
   linkedHereIn: 'the records that name it are in a stage',
   countedInFull: 'nothing is left to count',
   linkedActive: 'a linked record is still there',
+  planHolds: 'the work plan at its place holds',
   linksAgree: 'two links agree',
   noOther: 'no other record says the same',
   creditLimit: 'a credit limit holds',

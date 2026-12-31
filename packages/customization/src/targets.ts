@@ -82,6 +82,7 @@ import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js'
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
+import type { OtherNamesOffer } from './change-kinds/declare-other-names.js';
 import type { PartnerCodesOffer } from './change-kinds/declare-partner-codes.js';
 import type { RecordCodesOffer } from './change-kinds/declare-record-codes.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
@@ -682,6 +683,7 @@ export interface CustomizationTargets {
   readonly fileImportOffers?: readonly FileImportOffer[];
   readonly recordCodesOffers?: readonly RecordCodesOffer[];
   readonly partnerCodesOffers?: readonly PartnerCodesOffer[];
+  readonly otherNamesOffers?: readonly OtherNamesOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];

@@ -602,6 +602,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareChangeHistory | yes (schema) | yes | - |
 | declareFileImport | yes (schema) | yes | - |
 | declareRecordCodes | yes (schema) | yes | - |
+| declareOtherNames | yes (schema) | yes | - |
 | declarePartnerCodes | yes (schema) | yes | - |
 | declareBuyingOrders | yes (schema) | yes | - |
 | declareMonthlyBooks | yes (schema) | yes | - |

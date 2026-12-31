@@ -319,6 +319,7 @@ export const reachabilityProducers = [
     'test/unit/route-check.test.ts',
     'test/unit/count-button.test.ts',
     'test/unit/upgrade-stands.test.ts',
+    'test/unit/declare-other-names-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

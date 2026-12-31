@@ -275,6 +275,8 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { otherTexts, wordRuns } from '../../canonical-model/src/other-names.js';
+import { escapeLikePattern } from '../../canonical-model/src/search-key.js';
 import { listSearchTerms, type ListSearchTerm } from './search-places.js';
 import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
 import { itemMergedSentence } from './inventory-posting-error.js';
@@ -22872,6 +22874,11 @@ async function executeQueryOnClient(
       ...(progressPlan?.supply?.entities ?? []),
       ...(figuresPlan?.entities ?? []),
       ...(searchChildPlans ?? []).map((plan) => plan.child),
+      ...(definition.queryType === 'list'
+        ? (list?.sameWords ?? []).map(({ entityId }) =>
+            requiredEntity(storage, entityId),
+          )
+        : []),
       ...rollupPlans.map((plan) => plan.lines),
     ],
   );
@@ -23058,13 +23065,14 @@ async function executeQueryOnClient(
             ? undefined
             : await mergedRecords(client, entity),
           await engineFigurePlan(client, request.view, storage, list),
-          await listSearchTerms(client, {
-            view: request.view,
-            entityId: entity.entityId,
-            companies: readScope?.legalEntityIds ?? null,
-            text: list.query.search,
-            matchMode: list.query.matchMode,
-          }),
+          await searchesOf(
+            client,
+            request.view,
+            storage,
+            entity,
+            list,
+            readScope,
+          ),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -27937,7 +27945,36 @@ function searchChildrenPlan(
   const requested = list.query.searchChildren;
   // Nothing to search, nothing read: the gateway authorizes the children
   // only for a search, and the statement adds them only to one.
-  if (!requested || list.query.search.trim() === '') return null;
+  if (list.query.search.trim() === '') return null;
+  // OTHER-NAMES-1: and the types whose rows are other names of these records,
+  // which the gateway allowed.
+  const names = (list.otherNames ?? []).map((one) => {
+    const target = requiredEntity(storage, one.childEntityId);
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === one.relationId &&
+        candidate.sourceEntityId === target.entityId &&
+        candidate.targetEntityId === entity.entityId,
+    );
+    const column = target.columns.find(
+      (candidate) =>
+        candidate.canonicalFieldId === one.fieldId &&
+        candidate.fieldContract.fieldKind === 'textFieldType',
+    );
+    if (!relation || !column)
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'other names do not match the compiled storage',
+        one.relationId,
+      );
+    safeIdentifier(target.physicalTableName);
+    return Object.freeze({
+      child: target,
+      relationColumn: relation.relationColumn.physicalName,
+      column,
+    });
+  });
+  if (!requested) return names.length ? Object.freeze(names) : null;
   const refuse = (subject: string, message: string): never => {
     throw new SharedListContractError(
       'LIST_FIELD_NOT_AUTHORIZED',
@@ -27945,8 +27982,8 @@ function searchChildrenPlan(
       subject,
     );
   };
-  return Object.freeze(
-    requested.map((child) => {
+  return Object.freeze([
+    ...requested.map((child) => {
       const authorized = (list.searchChildren ?? []).find(
         (candidate) =>
           candidate.queryId === child.queryId &&
@@ -27988,7 +28025,106 @@ function searchChildrenPlan(
         column,
       });
     }),
-  );
+    ...names,
+  ]);
+}
+
+/** OTHER-NAMES-1: rows of a word list that can matter to one search. */
+const MOST_WORD_ROWS = 200;
+
+/**
+ * What a search also looks for, by the words this person's companies say mean
+ * the same. Only rows with a word that stands in the text, whole, are read. A
+ * text somebody looks up exactly, or with a slip in it, is what it is.
+ */
+async function searchedAlso(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  list: AuthorizedSharedListRequest,
+  readScope: VerifiedLegalEntityReadScope | null,
+): Promise<readonly string[]> {
+  const { search, matchMode } = list.query;
+  if (!list.sameWords?.length || matchMode !== 'substring') return [];
+  const runs = wordRuns(search);
+  if (!runs.length) return [];
+  const held: string[] = [];
+  for (const { entityId, fieldId } of list.sameWords) {
+    const entity = requiredEntity(storage, entityId);
+    const column = entity.columns.find(
+      (one) => one.canonicalFieldId === fieldId,
+    );
+    if (!column) continue;
+    const alias = 'same_words';
+    const values: unknown[] = [];
+    const text = `${qualified(alias, column.physicalName)}::text`;
+    const key = entity.searchKey;
+    // The stored key is the cheap look; whether a whole entry of the row is one
+    // of the runs is asked after it, by the same fold.
+    const stored =
+      key && keyReads(key, column.physicalName)
+        ? `${qualified(alias, key.physicalName)} LIKE ANY(${parameter(
+            values,
+            runs.map((run) => `%${escapeLikePattern(run)}%`),
+          )}::text[])`
+        : null;
+    const fold = (sql: string) =>
+      stored
+        ? `north_star_module.nsm_search_key_v1(${sql})`
+        : `regexp_replace(lower(${sql}), '[^[:alnum:]]+', '', 'g')`;
+    const wanted = parameter(values, runs);
+    const scope = legalEntityReadScopeJoinConjunction(
+      entity,
+      readScope,
+      values,
+      alias,
+    );
+    const { rows } = await client.query<{ words: string }>(
+      `SELECT ${text} AS words
+         FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
+        WHERE ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${scope}${stored ? `\n          AND ${stored}` : ''}
+          AND EXISTS (SELECT 1 FROM regexp_split_to_table(${text}, '[=;,\n]+') AS entry(word)
+                WHERE ${fold('entry.word')} = ANY(${wanted}::text[]))
+        ORDER BY ${qualified(alias, entity.recordIdentity.column)}
+        LIMIT ${String(MOST_WORD_ROWS)}`,
+      values,
+    );
+    held.push(...rows.map((row) => row.words));
+  }
+  return otherTexts(search, held);
+}
+
+/** One text that is looked for, with what each part of the product adds. */
+interface ListSearch {
+  readonly text: string;
+  readonly places: readonly ListSearchTerm[];
+}
+
+/** What a list looks for: the typed text first, then what means the same. */
+async function searchesOf(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  list: AuthorizedSharedListRequest,
+  readScope: VerifiedLegalEntityReadScope | null,
+): Promise<readonly ListSearch[]> {
+  const { search, matchMode } = list.query;
+  const searches: ListSearch[] = [];
+  for (const text of [
+    search,
+    ...(await searchedAlso(client, storage, list, readScope)),
+  ])
+    searches.push({
+      text,
+      places: await listSearchTerms(client, {
+        view,
+        entityId: entity.entityId,
+        companies: readScope?.legalEntityIds ?? null,
+        text,
+        matchMode,
+      }),
+    });
+  return searches;
 }
 
 /**
@@ -28356,7 +28492,7 @@ async function listSharedRecords(
   merged: ReadonlyMap<string, string> = new Map(),
   /** SMART-LIST-1: figures of the catalogue beside each record. */
   engine: EngineFigurePlan | null = null,
-  places: readonly ListSearchTerm[] = [],
+  searches: readonly ListSearch[] = [{ text: list.query.search, places: [] }],
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -28455,34 +28591,37 @@ async function listSharedRecords(
     sourceAlias,
   );
   if (list.query.search.trim() !== '') {
-    const own = searchPredicate(
-      entity,
-      selectedColumns,
-      sourceAlias,
-      relationPlans,
-      searchChildren ?? [],
-      readScope,
-      list.query.search,
-      list.query.matchMode,
-      values,
-      places,
-    );
-    predicates.push(
-      merged.size === 0
-        ? own
-        : `(${own} OR ${mergedSearchPredicate(
-            entity,
-            selectedColumns,
-            sourceAlias,
-            searchChildren ?? [],
-            readScope,
-            list.query.search,
-            list.query.matchMode,
-            merged,
-            values,
-            places,
-          )})`,
-    );
+    const terms = searches.flatMap(({ text, places }) => [
+      searchPredicate(
+        entity,
+        selectedColumns,
+        sourceAlias,
+        relationPlans,
+        searchChildren ?? [],
+        readScope,
+        text,
+        list.query.matchMode,
+        values,
+        places,
+      ),
+      ...(merged.size === 0
+        ? []
+        : [
+            mergedSearchPredicate(
+              entity,
+              selectedColumns,
+              sourceAlias,
+              searchChildren ?? [],
+              readScope,
+              text,
+              list.query.matchMode,
+              merged,
+              values,
+              places,
+            ),
+          ]),
+    ]);
+    predicates.push(terms.length === 1 ? terms[0]! : `(${terms.join(' OR ')})`);
   }
   appendQueryFilterPredicates(
     entity,
@@ -28956,6 +29095,13 @@ async function listSharedRecords(
     returnedCount: records.length,
     schemaVersion: SHARED_LIST_RESULT_VERSION,
     search: list.query.search,
+    ...(searches.length > 1
+      ? {
+          searchedAlso: Object.freeze(
+            searches.slice(1).map(({ text }) => text),
+          ),
+        }
+      : {}),
     sort: list.query.sort,
     totalCount,
     ...(sumField
