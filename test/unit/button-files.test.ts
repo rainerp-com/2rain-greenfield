@@ -202,7 +202,8 @@ void test('OUTSIDE-1-A6: the approver reads which files go, into what, and what 
     '“Photos, Front” of “Zibbet” into “Pictures, Seen” of “Quillon”',
     '“Shots” of “Things” into “Snaps” of “Lent things”',
     'taken off one of the two, it stays on the other',
-    'When one stays behind, nothing is made.',
+    'When one stays behind, nothing is made; but one that was taken off or did not pass the check never stops the press.',
+    'a page for people outside that shows that place shows it too',
   ])
     assert.ok(said.includes(words), `${words}\n${said}`);
   const goes = after(plain.authored, takesFiles('goOn')).authored;
@@ -220,7 +221,13 @@ void test('OUTSIDE-1-A6: a press says numbers and reasons, never a name', () => 
     adding: 0,
     place: 0,
   };
-  const said = { carried: 2, left: none, stopped: false, full: null };
+  const said = {
+    carried: 2,
+    left: none,
+    held: none,
+    stopped: false,
+    full: null,
+  };
   assert.equal(filesRefusal('Make', said), undefined);
   assert.deepEqual(filesNotes(said), ['2 files went along.']);
   assert.deepEqual(filesNotes({ ...said, carried: 0 }), []);
@@ -230,7 +237,23 @@ void test('OUTSIDE-1-A6: a press says numbers and reasons, never a name', () => 
     'Left behind: 1 file that you may not open, 2 files that were taken off.',
   ]);
   assert.match(
-    filesRefusal('Make', { ...said, carried: 0, left, stopped: true })!,
-    /not all of them can go: 1 file that you may not open, 2 files that were taken off\. Nothing was made/u,
+    filesRefusal('Make', {
+      ...said,
+      carried: 0,
+      left,
+      held: { ...none, closed: 1 },
+      stopped: true,
+    })!,
+    /not all of them can go: 1 file that you may not open\. Nothing was made\. Put that right/u,
+  );
+  assert.match(
+    filesRefusal('Make', {
+      ...said,
+      carried: 0,
+      left,
+      held: { ...none, unchecked: 1 },
+      stopped: true,
+    })!,
+    /was sent within the last day, and this passes by itself\. Put that right/u,
   );
 });

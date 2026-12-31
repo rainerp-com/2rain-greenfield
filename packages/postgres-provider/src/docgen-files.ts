@@ -117,14 +117,18 @@ export function fileMoves(
   );
 }
 
+type Reasons = Readonly<
+  Record<
+    'closed' | 'off' | 'unchecked' | 'refused' | 'adding' | 'place',
+    number
+  >
+>;
 interface Carried {
   readonly carried: number;
-  readonly left: Readonly<
-    Record<
-      'closed' | 'off' | 'unchecked' | 'refused' | 'adding' | 'place',
-      number
-    >
-  >;
+  readonly left: Reasons;
+  /** Of those, the ones that stop the press: never one that was taken off, nor
+   * one the check refused, which nobody can put right. */
+  readonly held: Reasons;
   readonly stopped: boolean;
   readonly full: 'place' | 'store' | null;
 }
@@ -145,7 +149,7 @@ export async function carryFiles(
 const files = (count: number, one: string, many: string) =>
   count === 1 ? `1 ${one}` : `${String(count)} ${many}`;
 /** How many did not go, and why: never which. */
-const leftWords = ({ left }: Carried): readonly string[] =>
+const leftWords = (left: Reasons): readonly string[] =>
   (
     [
       ['closed', 'that you may not open', 'that you may not open'],
@@ -177,7 +181,11 @@ export function filesRefusal(
     return `${button}: the new record has no room for all files that go along. Nothing was made.`;
   if (said.full === 'store')
     return `${button}: there is no more room for files in this business. Nothing was made.`;
-  return `${button} takes files along, and not all of them can go: ${leftWords(said).join(', ')}. Nothing was made. Put that right, or let the button go on without them.`;
+  const waits =
+    said.held.unchecked > 0
+      ? ' A file that is not checked yet was sent within the last day, and this passes by itself.'
+      : '';
+  return `${button} takes files along, and not all of them can go: ${leftWords(said.held).join(', ')}. Nothing was made.${waits} Put that right, or let the button go on without them.`;
 }
 /** What a press that made its records says of the files. `said` is undefined
  * for a press sent again: what it said the first time is not known any more. */
@@ -186,7 +194,7 @@ export const filesNotes = (said: Carried | undefined): readonly string[] => {
     return [
       'This press was made before. Which files went along stands on the new record.',
     ];
-  const left = leftWords(said);
+  const left = leftWords(said.left);
   return [
     ...(said.carried > 0
       ? [`${files(said.carried, 'file', 'files')} went along.`]

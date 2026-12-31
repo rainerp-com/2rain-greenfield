@@ -150,7 +150,10 @@ test(
                 review,
                 /“Make a quillon” takes files along: “Photos, Front” of “Zibbet” into “Pictures, Seen” of “Quillon”, “Shots” of “Things” into “Snaps” of “Lent things”/u,
               );
-              assert.match(review, /When one stays behind, nothing is made\./u);
+              assert.match(
+                review,
+                /When one stays behind, nothing is made; but one that was taken off/u,
+              );
               await live();
             },
           );

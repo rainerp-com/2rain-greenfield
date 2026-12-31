@@ -92,12 +92,14 @@ export function filesOf({ app, as, pool }: TeaWorld) {
         seen,
       }),
     );
-  /** A file that was sent and is not on the record: not checked, or refused. */
+  /** A file that was sent and is not on the record: not checked, refused, or
+   * passed and never put there. Bytes of its own, unless they are said. */
   const waiting = async (
     of: string,
     recordId: string,
     where: PlaceName,
-    clean: false | null,
+    clean: boolean | null,
+    bytes = Buffer.concat([PIXEL, Buffer.from(randomUUID())]),
   ) => {
     const { field, kind } = PLACE[where] as { field: string; kind?: string };
     const view = await as('manager', (one) => Promise.resolve(one));
@@ -118,7 +120,7 @@ export function filesOf({ app, as, pool }: TeaWorld) {
         recordId,
         field,
         kind ?? null,
-        PIXEL,
+        bytes,
         clean,
       ],
     );

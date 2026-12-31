@@ -27,7 +27,7 @@ export const buttonFilesForms = (buttons: readonly FileButton[]): string =>
           )
           .join(
             '',
-          )}<label>When a file cannot go, because the person may not open or add it, it was taken off, or it is not checked yet <select name="filesLeft"><option value="stop"${one.whenLeft === 'stop' ? ' selected' : ''}>make nothing and say how many</option><option value="goOn"${one.whenLeft === 'goOn' ? ' selected' : ''}>make the record without it and say how many</option></select></label><button type="submit">Preview change</button></fieldset></form>`,
+          )}<label>When a file cannot go, because the person may not open or add it or it is not checked yet (one that was taken off or did not pass the check never stops the press) <select name="filesLeft"><option value="stop"${one.whenLeft === 'stop' ? ' selected' : ''}>make nothing and say how many</option><option value="goOn"${one.whenLeft === 'goOn' ? ' selected' : ''}>make the record without it and say how many</option></select></label><button type="submit">Preview change</button></fieldset></form>`,
     )
     .join('');
 

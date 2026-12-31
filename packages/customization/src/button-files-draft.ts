@@ -167,10 +167,10 @@ export function buttonFilesSentence(
   };
   return (
     `“${label}” takes files along: ${files.places.map(({ from, to }) => `${said(from)} into ${said(to)}`).join(', ')}. ` +
-    'Each becomes a file of the new record too, by a link of its own to the same checked file: taken off one of the two, it stays on the other. Who may open files there can then open it. ' +
+    'Each becomes a file of the new record too, by a link of its own to the same checked file: taken off one of the two, it stays on the other. Who may open files there can then open it, and a page for people outside that shows that place shows it too. ' +
     'Only a file goes that the person who presses may open and may add there. One they may not, one that was taken off, and one that is not checked yet or did not pass the check stay behind, and the press says how many, without a name. ' +
     (files.whenLeft === 'stop'
-      ? 'When one stays behind, nothing is made.'
+      ? 'When one stays behind, nothing is made; but one that was taken off or did not pass the check never stops the press.'
       : 'When one stays behind, the record is made without it.')
   );
 }

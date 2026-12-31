@@ -1,6 +1,6 @@
 # OUTSIDE-1-A6 — The button that makes a record takes the files along
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
 Branch `packet/OUTSIDE-1-A6` from `packet/OUTSIDE-1-A5` 9fd1701639 (accepted). Row A6 of `OUTSIDE-1-SITE.md`, sections 11 (point 2) and 16. **Critical**: files, rights, a migration.
 
@@ -18,8 +18,8 @@ Branch `packet/OUTSIDE-1-A6` from `packet/OUTSIDE-1-A5` 9fd1701639 (accepted). R
 - **Said by a change of its own** on a button that is there (`kind: files`), as "what the answers become" is, so an older button can have it too. The form "Files that go along", the assistant (`buttonFiles`) and the member come to the same. The approver reads each place, what the link means, who can then open it, and what a press does when a file cannot go.
 - **A link of its own, no copy.** In `document_versions` a link and a version are one row, and signatures, customer links and emails find their record by the version. So the new record gets a row of its own (own link, own version number) that names the same checked bytes in `document_blobs`. No byte is written.
 - **What then happens to each side.** Taken off, or put back, on one: the other stays as it is. What holds a file (a signature, an invoice, a customer's link) holds it on its own record only. How long it is kept is said by the place it stands in. An action that needs a file finds it.
-- **What does not go, and is said by number and reason, never by name:** a file the presser may not open; one that was taken off; one that is not checked yet; one that did not pass; one they may not add to the new record.
-- **Stop is the start value.** "Go on" makes the record and says how many stayed behind. No room in the new place, or in the store, always stops: it is refused by hand as well.
+- **What does not go, and is said by number and reason, never by name:** a file the presser may not open; one that was taken off; one that is not checked yet; one that did not pass; one they may not add to the new record. Whoever may not open files there is told only that.
+- **Stop is the start value**, and one that was taken off or did not pass never stops: nobody can put it right, so it is told and the record is made. What stops is a file the presser may not open or may not add, or one not checked yet. The refusal counts only those. "Go on" makes the record and says how many stayed behind. No room in the new place, or in the store, always stops: it is refused by hand as well.
 - **All in one deed:** linked in the transaction that makes the record, after its lines, under the lock of files. The function takes only a record made in that very transaction and company.
 - **One for each line or linked record:** each gets the files of its own; with linked ones also those that the linked record's own button takes.
 
@@ -27,8 +27,8 @@ Branch `packet/OUTSIDE-1-A6` from `packet/OUTSIDE-1-A5` 9fd1701639 (accepted). R
 The question "may open" and "may add" (`document_fields`), "fits here" (`document_file_policy`), "is it off" (`document_link_off`), the count of the store, the press of A5 with its lock and once-store. A5 touched only where a new line now gets its number before it is made, and where a copied line names the line it came from.
 
 ## Decided here
-- **A file that was taken off stops the press too,** as the order says. With "stop", a record that ever had one taken off cannot be pressed until it is put back or the button goes on. **For the orchestrator:** say if such a file should only be told and never stop; it is one line in 0421.
-- A file that was sent and refused by the check counts for the 24 hours it is kept.
+- **Ruled after the first read:** a file taken off, or refused by the check, is told by number and never stops, also for somebody who may not open it.
+- Of files that were sent and are not on the record only two kinds count, for the 24 hours they are kept: not checked yet, and refused. One that passed and was never put there is no file of the record. A first try counts no more once the same bytes stand in that place, or were put there after it was sent. The refusal says that a file not checked yet was sent within the last day and that it passes by itself.
 - Files waiting on somebody's unsaved form are not on the record yet, and are not counted.
 - A press sent again after its answer was lost says that it was made before, and to look at the new record; what stayed behind is not kept.
 - **The number is 0421, not 0440:** the loader refuses a gap.
@@ -46,5 +46,6 @@ The question "may open" and "may add" (`document_fields`), "fits here" (`documen
 
 ## Limits
 - Papers made here (PDFs) do not go. A file of a line whose list does not go stays with it.
-- For erasing (piece E): bytes may now stand behind two links; they go only with the last one.
+- **For erasing (piece E, for E2's order):** bytes may now stand behind two links and go only with the last one. A file that went along has a `version_id` of its own, so whoever erases, or holds, must follow `carried_from`, both ways and over several steps: by the version alone the second link is missed.
+- If a page for people outside shows the place on the new record, it shows a file that went along too; the approver reads it.
 - **For the join:** the migration after A5's; reader number 310; pins, schema picture and shared lists made again.

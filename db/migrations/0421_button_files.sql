@@ -22,15 +22,17 @@ CREATE UNIQUE INDEX document_versions_carried_once ON platform.document_versions
   (tenant_id, environment_id, entity_id, record_id, carried_from) WHERE carried_from IS NOT NULL;
 
 -- moves: [{fromEntity, fromRecord, toEntity, toRecord, stop, places: [{fromField, fromKind, toField, toKind}]}].
--- Answers {carried, left: {closed, off, unchecked, refused, adding, place}, stopped, full}: how many went and
--- how many did not, never which. `stopped` and `full` mean that nothing was written, and the press refuses.
+-- Answers {carried, left: {closed, off, unchecked, refused, adding, place}, held, stopped, full}: how many went
+-- and how many did not, never which; `held` counts of those only the ones that stop a press which stops.
+-- `stopped` and `full` mean that nothing was written, and the press refuses.
+-- A file that was taken off, or that the check refused, is told and never stops: nobody can put it right.
 CREATE FUNCTION platform.carry_record_files(company uuid, moves jsonb, active_release uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE
   i record; storage jsonb; scope text := company::text; move record; file record;
   asked jsonb := '{}'::jsonb; opens jsonb; adds jsonb;
   there jsonb; why text; at_revision bigint; wanted jsonb := '[]'::jsonb; carried integer := 0;
   gone jsonb := '{"closed":0,"off":0,"unchecked":0,"refused":0,"adding":0,"place":0}'::jsonb;
-  stopped boolean := false; taken bigint; made uuid; BEGIN
+  held jsonb := gone; may_open boolean; taken bigint; made uuid; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'Files go along under READ COMMITTED' USING ERRCODE = '25001'; END IF;
   SELECT * INTO i FROM platform.document_identity();
@@ -65,7 +67,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
     opens := nullif(asked->('opens ' || move.from_entity),'null'::jsonb);
     adds := nullif(asked->('adds ' || move.to_entity),'null'::jsonb);
     FOR file IN
-      SELECT p.*, v.link_id, v.retention_class, b.content_type, b.byte_length, NULL::boolean AS clean, v.version_id IS NULL AS waits
+      SELECT p.*, v.link_id, v.retention_class, b.content_type, b.byte_length, false AS waits,
+          platform.document_link_off(i.tenant_id,i.environment_id,v.link_id) AS rests
         FROM jsonb_to_recordset(move.places) AS p("fromField" text, "fromKind" text, "toField" text, "toKind" text)
         JOIN platform.document_versions v ON (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.field_id)
           = (i.tenant_id,i.environment_id,scope,move.from_entity,move.from_record,p."fromField")
@@ -73,25 +76,31 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
         JOIN platform.document_blobs b ON (b.tenant_id,b.environment_id,b.owner_scope,b.digest)
           = (v.tenant_id,v.environment_id,v.owner_scope,v.digest)
       UNION ALL
-      -- Sent, and not on the record: not checked yet, or it did not pass.
-      SELECT p.*, NULL, NULL, NULL, NULL, s.scan_clean, true
+      -- Sent, and not on the record: not checked yet, or it did not pass. One that passed and was never put
+      -- there is no file of the record; nor is one whose bytes stand there, or were put there after it was sent.
+      SELECT p.*, NULL, NULL, NULL, NULL, true, s.scan_clean IS FALSE
         FROM jsonb_to_recordset(move.places) AS p("fromField" text, "fromKind" text, "toField" text, "toKind" text)
         JOIN platform.document_upload_staging s ON (s.tenant_id,s.environment_id,s.owner_scope,s.entity_id,s.record_id,s.field_id)
           = (i.tenant_id,i.environment_id,scope,move.from_entity,move.from_record,p."fromField")
           AND s.category_id IS NOT DISTINCT FROM p."fromKind" AND s.generated_source IS NULL
           AND s.stage_kind = 'attach' AND s.retired_at IS NULL AND s.expires_at > clock_timestamp()
-        WHERE NOT EXISTS (SELECT FROM platform.document_versions v
-          WHERE (v.tenant_id,v.environment_id,v.upload_id) = (s.tenant_id,s.environment_id,s.upload_id))
+        WHERE s.scan_clean IS NOT TRUE AND NOT EXISTS (SELECT FROM platform.document_versions v
+          WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.field_id,v.digest)
+              = (s.tenant_id,s.environment_id,s.owner_scope,s.entity_id,s.record_id,s.field_id,s.digest)
+            AND v.category_id IS NOT DISTINCT FROM s.category_id
+            AND (v.created_at > s.expires_at - interval '24 hours'
+              OR NOT platform.document_link_off(v.tenant_id,v.environment_id,v.link_id)))
       ORDER BY link_id
     LOOP
       there := NULL;
+      -- What read_document_version asks; of one that is only sent, no more is known than the right.
+      may_open := opens IS NOT NULL AND (file.waits OR EXISTS (SELECT FROM platform.document_file_policy(opens,
+          file."fromField",file."fromKind",file.content_type,file.byte_length) policy
+        WHERE policy IS NOT NULL AND (policy->>'retention') IS NOT DISTINCT FROM file.retention_class));
       why := CASE
-        WHEN file.waits THEN CASE WHEN file.clean IS FALSE THEN 'refused' ELSE 'unchecked' END
-        -- What read_document_version asks.
-        WHEN opens IS NULL OR NOT EXISTS (SELECT FROM platform.document_file_policy(opens,file."fromField",
-            file."fromKind",file.content_type,file.byte_length) policy
-          WHERE policy IS NOT NULL AND (policy->>'retention') IS NOT DISTINCT FROM file.retention_class) THEN 'closed'
-        WHEN platform.document_link_off(i.tenant_id,i.environment_id,file.link_id) THEN 'off'
+        WHEN NOT may_open THEN 'closed'
+        WHEN file.waits THEN CASE WHEN file.rests THEN 'refused' ELSE 'unchecked' END
+        WHEN file.rests THEN 'off'
         WHEN adds IS NULL THEN 'adding' END;
       IF why IS NULL THEN
         there := platform.document_file_policy(adds,file."toField",file."toKind",file.content_type,file.byte_length);
@@ -101,12 +110,13 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
           'record',move.to_record,'revision',at_revision,'field',file."toField",'kind',file."toKind",'policy',there);
       ELSE
         gone := jsonb_set(gone,ARRAY[why],to_jsonb((gone->>why)::integer + 1));
-        stopped := stopped OR move.stop; END IF; END LOOP; END LOOP;
+        IF move.stop AND NOT file.rests THEN
+          held := jsonb_set(held,ARRAY[why],to_jsonb((held->>why)::integer + 1)); END IF; END IF; END LOOP; END LOOP;
   -- As for a file put there by hand: the room of the place, of the kind and of the whole store.
   IF EXISTS (SELECT FROM (SELECT count(*) OVER (PARTITION BY w->>'record', w->>'field') > (w#>>'{policy,fieldLimit}')::integer
         OR count(*) OVER (PARTITION BY w->>'record', w->>'field', w->>'kind') > (w#>>'{policy,categoryLimit}')::integer AS over
       FROM jsonb_array_elements(wanted) w) counted WHERE counted.over) THEN
-    RETURN jsonb_build_object('carried',0,'left',gone,'stopped',true,'full','place'); END IF;
+    RETURN jsonb_build_object('carried',0,'left',gone,'held',held,'stopped',true,'full','place'); END IF;
   SELECT coalesce(sum((w->>'bytes')::bigint),0) INTO taken FROM jsonb_array_elements(wanted) w;
   IF taken > 0 AND (SELECT coalesce(sum(b.byte_length),0) FROM platform.document_versions v
       JOIN platform.document_blobs b USING (tenant_id,environment_id,owner_scope,digest)
@@ -114,8 +124,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
     + (SELECT coalesce(sum(b.byte_length),0) FROM platform.document_blobs b
       WHERE (b.tenant_id,b.environment_id) = (i.tenant_id,i.environment_id) AND b.unversioned_reserve)
     + taken > 104857600 THEN
-    RETURN jsonb_build_object('carried',0,'left',gone,'stopped',true,'full','store'); END IF;
-  IF stopped THEN RETURN jsonb_build_object('carried',0,'left',gone,'stopped',true,'full',NULL); END IF;
+    RETURN jsonb_build_object('carried',0,'left',gone,'held',held,'stopped',true,'full','store'); END IF;
+  IF EXISTS (SELECT FROM jsonb_each_text(held) h WHERE h.value <> '0') THEN
+    RETURN jsonb_build_object('carried',0,'left',gone,'held',held,'stopped',true,'full',NULL); END IF;
   FOR file IN SELECT w, v FROM jsonb_array_elements(wanted) w JOIN platform.document_versions v
       ON (v.tenant_id,v.environment_id,v.link_id) = (i.tenant_id,i.environment_id,(w->>'link')::uuid) LOOP
     -- The check it passed goes with it: same bytes, same policy of the scanner.
@@ -128,7 +139,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
     INSERT INTO platform.document_attachment_audit (tenant_id,environment_id,link_id,operation_id)
       VALUES (i.tenant_id,i.environment_id,made,replace(file.w->>'entity',':entity.',':operation.document_attach_'));
     carried := carried + 1; END LOOP;
-  RETURN jsonb_build_object('carried',carried,'left',gone,'stopped',false,'full',NULL); END $$;
+  RETURN jsonb_build_object('carried',carried,'left',gone,'held',held,'stopped',false,'full',NULL); END $$;
 REVOKE ALL ON FUNCTION platform.carry_record_files(uuid,jsonb,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.carry_record_files(uuid,jsonb,uuid) TO north_star_runtime;
 

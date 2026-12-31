@@ -6,10 +6,22 @@
       "name": "a6-closed-file-goes",
       "claim": "A file that the person who presses may not open never goes along.",
       "file": "db/migrations/0421_button_files.sql",
-      "original": "IS NOT DISTINCT FROM file.retention_class) THEN 'closed'",
-      "replacement": "IS NOT DISTINCT FROM file.retention_class) THEN NULL",
-      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "original": "WHEN NOT may_open THEN 'closed'",
+      "replacement": "WHEN NOT may_open THEN NULL",
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
       "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "nor does it stop somebody who may not open files there",
+          "expected": "may not open"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that is not checked yet stops the press, and no other is named",
+          "expected": "may not open"
+        },
         {
           "file": "test/postgres/button-files.test.ts",
           "name": "a file the presser may not open does not go, nor one they may not add",
@@ -23,7 +35,9 @@
       "file": "db/migrations/0421_button_files.sql",
       "original": "platform.document_fields(scope,move.to_entity,'upload',active_release)); END IF;",
       "replacement": "platform.document_fields(scope,move.to_entity,'view',active_release)); END IF;",
-      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/button-files.test.ts",
@@ -36,13 +50,108 @@
       "name": "a6-taken-off-file-goes",
       "claim": "A file that was taken off never goes along, and the press says so.",
       "file": "db/migrations/0421_button_files.sql",
-      "original": "        WHEN platform.document_link_off(i.tenant_id,i.environment_id,file.link_id) THEN 'off'\n",
+      "original": "        WHEN file.rests THEN 'off'\n",
       "replacement": "",
-      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/button-files.test.ts",
-          "name": "one that was taken off, is not checked or did not pass stops the press",
+          "name": "one that was taken off does not go, is told, and stops nothing",
+          "expected": "4 files went along"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the first try of a file that was sent again counts no more",
+          "expected": "taken off"
+        }
+      ]
+    },
+    {
+      "name": "a6-taken-off-stops",
+      "claim": "A file that was taken off, or that the check refused, never stops the press: nobody can put it right.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "        IF move.stop AND NOT file.rests THEN",
+      "replacement": "        IF move.stop THEN",
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that was taken off does not go, is told, and stops nothing",
+          "expected": "not all of them can go"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "nor does it stop somebody who may not open files there",
+          "expected": "not all of them can go"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that did not pass the check is told and stops nothing",
+          "expected": "not all of them can go"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that is not checked yet stops the press, and no other is named",
+          "expected": "1 file that is not checked yet"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the first try of a file that was sent again counts no more",
+          "expected": "not all of them can go"
+        }
+      ]
+    },
+    {
+      "name": "a6-passed-upload-stops",
+      "claim": "An upload that passed and was never put on the record is no file of it, and stops nothing.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "s.scan_clean IS NOT TRUE AND NOT EXISTS",
+      "replacement": "NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that passed and was never put on the record is no file of it",
+          "expected": "not all of them can go"
+        }
+      ]
+    },
+    {
+      "name": "a6-sent-again-stops",
+      "claim": "The first try of a file that stands on the record since is over, and stops nothing.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "            AND v.category_id IS NOT DISTINCT FROM s.category_id\n",
+      "replacement": "            AND false\n",
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the first try of a file that was sent again counts no more",
+          "expected": "not all of them can go"
+        }
+      ]
+    },
+    {
+      "name": "a6-undo-over-added-file",
+      "claim": "A press is not taken back over a file that somebody added since.",
+      "file": "db/migrations/0421_button_files.sql",
+      "original": "AND (v.carried_from IS NULL OR EXISTS (SELECT FROM platform.document_link_events x",
+      "replacement": "AND (v.carried_from IS NOT NULL AND EXISTS (SELECT FROM platform.document_link_events x",
+      "test": {
+        "files": ["test/postgres/button-files-on.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-files-on.test.ts",
+          "name": "files that came with a press are taken back with it; one that was added since is not",
           "expected": "Missing expected rejection"
         }
       ]
@@ -62,7 +171,17 @@
       "kills": [
         {
           "file": "test/postgres/button-files.test.ts",
-          "name": "one that was taken off, is not checked or did not pass stops the press",
+          "name": "one that did not pass the check is told and stops nothing",
+          "expected": "did not pass"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that is not checked yet stops the press, and no other is named",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the first try of a file that was sent again counts no more",
           "expected": "Missing expected rejection"
         },
         {
@@ -78,7 +197,9 @@
       "file": "db/migrations/0421_button_files.sql",
       "original": "(i.tenant_id,i.environment_id,pg_current_xact_id(),move.to_entity,move.to_record,company,'created')) THEN",
       "replacement": "(i.tenant_id,i.environment_id,o.writer_xid,move.to_entity,move.to_record,company,'created')) THEN",
-      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/button-files.test.ts",
@@ -93,7 +214,9 @@
       "file": "db/migrations/0421_button_files.sql",
       "original": "    + taken > 104857600 THEN",
       "replacement": "    > 104857600 THEN",
-      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/button-files.test.ts",
@@ -108,11 +231,23 @@
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
       "original": "            if (refusal) refused(refusal);",
       "replacement": "            void refusal;",
-      "test": { "files": ["test/postgres/button-files.test.ts"] },
+      "test": {
+        "files": ["test/postgres/button-files.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/button-files.test.ts",
-          "name": "one that was taken off, is not checked or did not pass stops the press",
+          "name": "nor does it stop somebody who may not open files there",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "one that is not checked yet stops the press, and no other is named",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/button-files.test.ts",
+          "name": "the first try of a file that was sent again counts no more",
           "expected": "Missing expected rejection"
         },
         {
@@ -138,7 +273,9 @@
       "file": "db/migrations/0421_button_files.sql",
       "original": "      ('declareDocumentGeneration','$.**.files'),\n      ('declareDocumentGeneration','$.**.kind ? (@ == \"files\")'),\n",
       "replacement": "",
-      "test": { "files": ["test/postgres/closed-parts-in-sets.test.ts"] },
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/closed-parts-in-sets.test.ts",
@@ -153,7 +290,9 @@
       "file": "db/migrations/0421_button_files.sql",
       "original": "      ? (exists(@.files) || @.kind == \"files\")')",
       "replacement": "      ? (exists(@.noFiles))')",
-      "test": { "files": ["test/postgres/closed-parts-in-sets.test.ts"] },
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/closed-parts-in-sets.test.ts",
@@ -178,7 +317,9 @@
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
       "original": "            // OUTSIDE-1-A6: files that go along.\n            'files',\n            'kind=files',\n",
       "replacement": "",
-      "test": { "files": ["test/unit/closed-parts-kept.test.ts"] },
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/closed-parts-kept.test.ts",

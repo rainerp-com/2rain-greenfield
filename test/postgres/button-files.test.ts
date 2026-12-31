@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { filedHouse, takesFiles } from '../helpers/button-files-design.js';
-import { filesOf, notes } from '../helpers/button-files-world.js';
+import { filesOf, notes, PIXEL } from '../helpers/button-files-world.js';
 import {
   LENT,
   link,
@@ -99,42 +99,165 @@ test(
           assert.ok(await file(ZIB, from.recordId), 'it went with the second');
         });
 
+        let second: string | undefined;
+        const secondCompany = async () => (second ??= await w.secondCompany());
+        const turned = async (of: string, id: string, name: string) => {
+          const files = await f.files(of, id);
+          const { linkId } = files.find((one) => one.fileName === name)!;
+          await f.turn(of, id, linkId, true, 0);
+          return () => f.turn(of, id, linkId, false, 1);
+        };
+        /** Every clerk without this right, until the roles are set again. */
+        const without = async (permission: string) => {
+          await w.roles({ company: null });
+          await w.pool.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at=now()
+               FROM platform.current_policy_roles r
+              WHERE r.role_id=g.role_id AND r.role_key LIKE 'clerk-%' AND g.permission_id=$1`,
+            [permission],
+          );
+        };
+        const OPEN = 'northstar.documents:permission.download';
+
         await t.test(
-          'one that was taken off, is not checked or did not pass stops the press',
+          'one that was taken off does not go, is told, and stops nothing',
           async () => {
             const from = await full();
-            const files = await f.files(ZIB, from.recordId);
-            const paper = files.find((one) => one.fileName === 'paper.png')!;
+            await turned(ZIB, from.recordId, 'paper.png');
+            const done = await press(from);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            assert.match(
+              notes(done),
+              /3 files went along\. Left behind: 1 file that was taken off\./u,
+            );
+            const [made] = await quillons(from.recordId);
+            assert.deepEqual(await f.names(QUIL, made!.recordId), [
+              'front.png',
+            ]);
+          },
+        );
+
+        await t.test(
+          'nor does it stop somebody who may not open files there',
+          async () => {
+            const from = await zibbet([], { name: 'Off' });
+            await f.add(ZIB, from.recordId, 'papers', 'one.png');
+            await turned(ZIB, from.recordId, 'one.png');
+            const both = await zibbet([], { name: 'Off and on' });
+            await f.add(ZIB, both.recordId, 'papers', 'one.png');
+            await f.add(ZIB, both.recordId, 'papers', 'two.png');
+            await turned(ZIB, both.recordId, 'one.png');
+            await without(OPEN);
+            try {
+              const done = await press(from, { actor: 'buyer' });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              assert.match(
+                notes(done),
+                /Left behind: 1 file that you may not open\./u,
+              );
+              // Only the one that stands is what stops here.
+              await assert.rejects(
+                press(both, { actor: 'buyer' }),
+                /not all of them can go: 1 file that you may not open\. Nothing/u,
+              );
+            } finally {
+              await w.roles({ company: null });
+            }
+          },
+        );
+
+        await t.test(
+          'one that did not pass the check is told and stops nothing',
+          async () => {
+            const from = await full();
+            await f.waiting(THINGS, from.lines[0]!, 'shots', false);
+            const done = await press(from);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            assert.match(
+              notes(done),
+              /4 files went along\. Left behind: 1 file that did not pass the check\./u,
+            );
+          },
+        );
+
+        await t.test(
+          'one that is not checked yet stops the press, and no other is named',
+          async () => {
+            const from = await full();
+            await turned(ZIB, from.recordId, 'paper.png');
+            await f.waiting(THINGS, from.lines[0]!, 'shots', false);
+            const checked = await f.waiting(ZIB, from.recordId, 'front', null);
             const before = [await all(), await f.links()];
-            await f.turn(ZIB, from.recordId, paper.linkId, true, 0);
-            const refusal = async (words: RegExp) => {
-              await assert.rejects(press(from), (error: Error) => {
-                assert.match(error.message, words);
-                assert.match(error.message, /Nothing was made/u);
-                assert.doesNotMatch(error.message, /\.png/u, 'a name is told');
+            await assert.rejects(press(from), (error: Error) => {
+              assert.match(
+                error.message,
+                /not all of them can go: 1 file that is not checked yet\. Nothing was made\. A file that is not checked yet was sent within the last day, and this passes by itself\./u,
+              );
+              assert.doesNotMatch(error.message, /\.png/u, 'a name is told');
+              return true;
+            });
+            assert.deepEqual([await all(), await f.links()], before);
+            assert.equal((await quillons(from.recordId)).length, 0);
+            // Whoever may not open files there is not told that one waits.
+            await without(OPEN);
+            try {
+              await assert.rejects(press(from, { actor: 'buyer' }), (error) => {
+                assert.match(String(error), /files that you may not open\./u);
+                assert.doesNotMatch(String(error), /check/u);
                 return true;
               });
-              assert.deepEqual([await all(), await f.links()], before);
-              assert.equal((await quillons(from.recordId)).length, 0);
-            };
-            await refusal(/not all of them can go: 1 file that was taken off/u);
-            await f.turn(ZIB, from.recordId, paper.linkId, false, 1);
-            const checked = await f.waiting(ZIB, from.recordId, 'front', null);
-            await refusal(
-              /not all of them can go: 1 file that is not checked yet/u,
-            );
-            const gone = await f.waiting(
-              THINGS,
-              from.lines[0]!,
-              'shots',
-              false,
-            );
-            await refusal(
-              /not all of them can go: 1 file that is not checked yet, 1 file that did not pass the check/u,
-            );
+            } finally {
+              await w.roles({ company: null });
+            }
             await checked();
-            await gone();
             assert.equal((await press(from)).outcome, 'succeeded');
+          },
+        );
+
+        await t.test(
+          'one that passed and was never put on the record is no file of it',
+          async () => {
+            const from = await full();
+            await f.waiting(ZIB, from.recordId, 'front', true);
+            const done = await press(from);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            assert.doesNotMatch(notes(done), /Left behind/u);
+          },
+        );
+
+        await t.test(
+          'the first try of a file that was sent again counts no more',
+          async () => {
+            const from = await zibbet([], { name: 'Again' });
+            await f.waiting(ZIB, from.recordId, 'front', null, PIXEL);
+            // Not on the record yet, nor by the same bytes in another place.
+            await f.add(ZIB, from.recordId, 'back', 'back.png');
+            await assert.rejects(
+              press(from),
+              /1 file that is not checked yet/u,
+            );
+            await f.add(ZIB, from.recordId, 'front', 'front.png');
+            const done = await press(from);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            assert.doesNotMatch(notes(done), /Left behind/u);
+
+            // Taken off since, the first try stays over; one sent after that waits.
+            const other = await zibbet([], { name: 'Again and off' });
+            await f.waiting(ZIB, other.recordId, 'front', null, PIXEL);
+            await f.add(ZIB, other.recordId, 'front', 'front.png');
+            await turned(ZIB, other.recordId, 'front.png');
+            const third = await zibbet([], { name: 'Off and sent' });
+            await f.add(ZIB, third.recordId, 'front', 'front.png');
+            await turned(ZIB, third.recordId, 'front.png');
+            await f.waiting(ZIB, third.recordId, 'front', null, PIXEL);
+            assert.match(
+              notes(await press(other)),
+              /Left behind: 1 file that was taken off\./u,
+            );
+            await assert.rejects(
+              press(third),
+              /1 file that is not checked yet/u,
+            );
           },
         );
 
@@ -227,16 +350,7 @@ test(
           async () => {
             const from = await full();
             const before = [await all(), await f.links()];
-            const without = async (permission: string) => {
-              await w.roles({ company: null });
-              await w.pool.query(
-                `UPDATE platform.current_policy_permission_grants g SET revoked_at=now()
-                   FROM platform.current_policy_roles r
-                  WHERE r.role_id=g.role_id AND r.role_key LIKE 'clerk-%' AND g.permission_id=$1`,
-                [permission],
-              );
-            };
-            await without('northstar.documents:permission.download');
+            await without(OPEN);
             await assert.rejects(
               press(from, { actor: 'buyer' }),
               /not all of them can go: 4 files that you may not open\. Nothing was made/u,
@@ -312,7 +426,7 @@ test(
         });
 
         await t.test('it stays in the company of the record', async () => {
-          const company = await w.secondCompany();
+          const company = await secondCompany();
           const from = await zibbet([], { company });
           await f.add(ZIB, from.recordId, 'front', 'theirs.png', { company });
           assert.equal((await press(from)).outcome, 'succeeded');
@@ -329,6 +443,10 @@ test(
             const two = await zibbet([], { name: 'Old' });
             await press(two);
             const [old] = await quillons(two.recordId);
+            const company = await secondCompany();
+            const theirs = await zibbet([], { company });
+            await press(theirs);
+            const [theirNew] = await quillons(theirs.recordId);
             const view = await w.as('manager', (now) => Promise.resolve(now));
             const client = await w.pool.connect();
             try {
@@ -337,23 +455,43 @@ test(
                 "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true), set_config('north_star.principal_id',$3,true)",
                 [view.tenantId, view.environmentId, view.principalId],
               );
-              await assert.rejects(
+              const carry = (fromRecord: string, toRecord: string) =>
                 client.query('SELECT platform.carry_record_files($1,$2,$3)', [
                   COMPANY,
                   JSON.stringify([
                     {
                       fromEntity: `${N}entity.${ZIB}`,
-                      fromRecord: one.recordId,
+                      fromRecord,
                       toEntity: `${N}entity.${QUIL}`,
-                      toRecord: old!.recordId,
+                      toRecord,
                       stop: false,
                       places: [],
                     },
                   ]),
                   view.release.releaseId,
-                ]),
-                /This attachment or record is unavailable/u,
+                ]);
+              const refused = async (fromRecord: string, toRecord: string) => {
+                await client.query('SAVEPOINT here');
+                await assert.rejects(
+                  carry(fromRecord, toRecord),
+                  /This attachment or record is unavailable/u,
+                );
+                await client.query('ROLLBACK TO here');
+              };
+              await refused(one.recordId, old!.recordId);
+              // As if this very act had made both, each for the named company:
+              // then only the company of the record itself is left to refuse.
+              await client.query(
+                `INSERT INTO platform.record_creation_occurrences (tenant_id,environment_id,writer_xid,request_id,
+                   action_id,record_type,record_id,company_id,kind)
+                 SELECT tenant_id,environment_id,pg_current_xact_id(),request_id,action_id,record_type,record_id,$2::uuid,kind
+                   FROM platform.record_creation_occurrences
+                  WHERE kind = 'created' AND record_id = ANY($1::uuid[])`,
+                [[old!.recordId, theirNew!.recordId], COMPANY],
               );
+              await carry(one.recordId, old!.recordId);
+              await refused(theirs.recordId, old!.recordId);
+              await refused(one.recordId, theirNew!.recordId);
             } finally {
               await client.query('ROLLBACK');
               client.release();
