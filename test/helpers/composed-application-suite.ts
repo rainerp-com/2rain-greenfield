@@ -4686,15 +4686,16 @@ export async function assertInventoryPostingAuthorizationBoundaries(
     const allowedA = await post(scopedA);
     assert.equal(allowedA.outcome, 'succeeded');
     assert.equal(allowedA.readBack?.revision, 2);
-    const foreignRejected = await rejectionCount('FAILED');
-    await assert.rejects(post(scopedB), unavailable);
+    // LOOK-ONLY-1: of another company's record only that the right is missing.
+    const foreignRejected = await rejectionCount('DENIED');
+    await assert.rejects(post(scopedB), SemanticOperationPolicyDeniedError);
     assert.equal(await movementCount(scopedB.sourceId), 0);
     assert.equal(await revision(scopedB.recordId), 1);
     await assertOneRejection(
       foreignRejected,
-      'FAILED',
+      'DENIED',
       postOperation,
-      unavailable.code,
+      'SEMANTIC_OPERATION_POLICY_DENIED',
       [scopedB.recordId, entityB],
     );
     await assert.rejects(
