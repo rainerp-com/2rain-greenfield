@@ -660,6 +660,32 @@ nightTest(
 );
 
 nightTest(
+  'a request for a yes that was taken back holds nothing',
+  async (w) => {
+    const [asked, back] = [
+      await w.doneJob(AGO(100)),
+      await w.doneJob(AGO(100)),
+    ];
+    await w.engineRow('record_move_approvals', {
+      record_id: asked,
+      status: 'APPROVED',
+    });
+    await w.engineRow('record_move_approvals', {
+      record_id: back,
+      status: 'APPROVED',
+      withdrawn_at: new Date().toISOString(),
+    });
+    const rule = await w.holds();
+    await w.nights(soon(), 1);
+    assert.deepEqual(
+      [(await w.row(rule, asked))!.waits, (await w.row(rule, back))!.waits],
+      ['an approval waits', null],
+      'a request that was taken back',
+    );
+  },
+);
+
+nightTest(
   'a record waits while a job over many has not come to it',
   async (w) => {
     const [plain, next, met, over] = [

@@ -107,6 +107,8 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
             rows.map(({ name }) => name),
             [
               'change_approval_consumed_here',
+              // Whether a record waits for a yes: not for one taken back.
+              'erasing_waits',
               'lines_move_facts',
               'link_rests',
               'move_approval_answers',
@@ -126,7 +128,12 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
               'move_approval_step_free',
               'move_approval_withdraw',
               'move_approval_worklist',
+              // Tells whoever asked that an upgrade took the request back.
+              'move_approvals_taken_back',
               'press_touched',
+              // What an upgrade would leave behind: requests that still wait.
+              'under_way_kept',
+              'under_way_stranded',
             ],
           );
           const blocks = async (name: string) =>

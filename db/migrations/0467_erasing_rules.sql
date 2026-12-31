@@ -1061,6 +1061,8 @@ CREATE FUNCTION north_star_internal.erasing_waits(t uuid, e uuid, members uuid[]
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH waiting(record, why, company) AS (
     SELECT unnest(ARRAY[a.record_id, a.target_id]), 'an approval waits', a.legal_entity_id FROM platform.record_move_approvals a WHERE (a.tenant_id, a.environment_id) = (t, e) AND a.status IN ('PENDING','APPROVED')
+        -- One that was taken back keeps its status and waits for nobody.
+        AND a.withdrawn_at IS NULL
     UNION ALL SELECT i.trigger_record_id, 'a workflow runs', i.legal_entity_id FROM platform.workflow_instances i JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id)
       WHERE (i.tenant_id, i.environment_id) = (t, e) AND r.status NOT IN ('COMPLETED','CANCELLED')
     UNION ALL SELECT w.record_id, 'a workflow waits for it', i.legal_entity_id FROM platform.workflow_record_waits w JOIN platform.workflow_runs r USING (tenant_id, environment_id, run_id)

@@ -190,6 +190,23 @@
           "expected": "a job that has not come to it"
         }
       ]
+    },
+    {
+      "name": "b303-a-request-taken-back-holds-nothing",
+      "claim": "How long things are kept: a request for a yes that was taken back keeps its status and makes no record wait.",
+      "file": "db/migrations/0467_erasing_rules.sql",
+      "original": "        AND a.withdrawn_at IS NULL\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a request for a yes that was taken back holds nothing",
+          "expected": "a request that was taken back"
+        }
+      ]
     }
   ]
 }
