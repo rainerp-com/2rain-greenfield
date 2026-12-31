@@ -1,9 +1,4 @@
-import {
-  active,
-  rows,
-  target,
-  type Json,
-} from '../../canonical-model/src/record-fact.js';
+import { active, rows, target } from '../../canonical-model/src/record-fact.js';
 
 /**
  * ONE-COPY-4: what every option of a booking reads from a design before it
@@ -11,7 +6,8 @@ import {
  * and the tasks on it. One place, so that a cure reaches every option.
  */
 export { active, rows, target };
-export type Row = Json;
+// Written out: the build names this type in what it declares.
+export type Row = Record<string, unknown>;
 
 export const ns = (value: string) => value.split(':')[0]!;
 export const ref = (kind: string, targetId: string) => ({

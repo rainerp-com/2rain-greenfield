@@ -99,6 +99,19 @@ test('a tick opens exactly its own presses', () => {
   );
 });
 
+test('the tick that closes the books goes by what the press does, not by what a design calls it', () => {
+  const of = (capabilityId: string) =>
+    pressTickOf({
+      operationId: 'any.app:operation.shut_up_shop',
+      capabilityId,
+    });
+  assert.equal(
+    of('northstar.ledger:capability.ledger_books_close'),
+    'closeMonth',
+  );
+  assert.equal(of('northstar.ledger:capability.ledger_books_reopen'), null);
+});
+
 test('the input of a press holds only what its tick may write', () => {
   const recordId = '71000000-0000-4000-8000-000000000001';
   const add = (values: Record<string, unknown>, more: object = {}) =>

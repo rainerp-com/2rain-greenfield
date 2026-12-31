@@ -4,6 +4,7 @@ import {
   sharedRecordFieldIds,
   sharedRecordRelationIds,
   tickedFieldsOf,
+  pressOfOperation,
   pressTickOf,
   type RoleChoice,
 } from '@north-star/canonical-model';
@@ -82,9 +83,9 @@ const pressesOf = (
   const closed = unplacedThings(definition);
   return (
     rows(definition, 'operations').some(
-      ({ operationId }) =>
-        pressTickOf({ operationId: String(operationId) }) === tick &&
-        !closed.has(String(operationId)),
+      (operation) =>
+        pressTickOf(pressOfOperation(operation)) === tick &&
+        !closed.has(String(operation.operationId)),
     ) ||
     rows(definition, 'staffRoles').some(({ choices }) =>
       (choices as readonly string[] | undefined)?.includes(tick),

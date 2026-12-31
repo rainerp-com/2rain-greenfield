@@ -34,6 +34,7 @@ import {
   hasSharedName,
   isCompanyEntity,
   pressTickGrant,
+  pressOfOperation,
   pressTickOf,
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
@@ -230,6 +231,8 @@ function tickAsked(
   input: ImmutableJsonValue,
   binding: CurrentPolicyPermissionBinding | undefined,
   pressList: SharedPressList | undefined,
+  /** What the press is in this release; its engine is read from it. */
+  operation: RegisteredOperationDefinition | undefined,
 ): {
   readonly tick: PressTick;
   /** The marks that open it, by permission and resource; any of them. */
@@ -274,6 +277,7 @@ function tickAsked(
   // Named by the press itself, never read out of what was posted.
   const tick = pressTickOf(
     {
+      ...(operation && pressOfOperation(operation)),
       operationId: input.operationId,
       entityId: binding.resourceId,
       verb: binding.action,
@@ -399,11 +403,11 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       binding?.scopeMode === 'membershipOnly' ? null : request.decisionInput,
     );
     const input = request.decisionInput;
-    const asked = tickAsked(input, binding, this.pressList);
     const operation =
       isRecord(input) && typeof input.operationId === 'string'
         ? this.#operations.get(input.operationId)
         : undefined;
+    const asked = tickAsked(input, binding, this.pressList, operation);
     const { deny: missingOperation, excluded } = roleNarrowingOf(
       operation,
       this.#restrictedPermissions.has(request.permissionId),

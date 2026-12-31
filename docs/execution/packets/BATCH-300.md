@@ -67,3 +67,13 @@ The brief says 0490, 370 and 1000 on. The loader takes no gap in the migrations,
 | `staff_choice_grants`, 0448 | 0416 (held stock) | three boxes |
 | `bank_source_not_matched`, 0448 | 0441 (CURRENCY-1) | the right to read alone |
 Every line of the base stands in each, but for the lines a piece changed; every line of a piece stands, but for the two of the return's currency above. The other 21 said anew were changed by nobody else.
+
+## Checked in the lane (no GitHub run was started)
+- **On the joined tree:** both type checks; eslint and prettier on every changed file; `regen-shared --check`; `check-expected-red.sh` (9,358 entries); shipped release, demo and lineage; the assistant's words compared as text with the base: only what the pieces add; its first call stays under 16,384 bytes. The database picture was made anew after each migration.
+- **PostgreSQL, green:** RESULTS
+- **Red on the base itself at 53d3851dea, not cured here:** `ready-before-doors` (0438, 0444), `link-set-later` (two doors), `source-report-rights` (one source), `step-buttons` (`depositReceipts`), `staff-review-kinds` (fields nobody ruled on yet: `apart` of a report, and those of batch 299). Batch 299 has cures for the first ones after that commit.
+- `check-records.sh` asks for an old commit this copy lacks.
+- **Not run here; the full run on GitHub answers them:** the whole PostgreSQL, unit, agent, browser and architecture suites, the 63 files that issue a bill in passing, and controls whose lines did not move. Nobody pressed the currency question of a tax return in a browser.
+
+## Next
+One read of the join. For it: `tax_return_currencies` and `own` in 0446; the end of 0447 and of 0449; the row paper's empty fields in `row-papers.ts` (`holds`); `prepareSourceReport` and `runSourceReport`; `pressesOf` in `role-choice-words.ts`; the table for the owner.

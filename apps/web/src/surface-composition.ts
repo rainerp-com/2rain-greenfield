@@ -39,6 +39,7 @@ import {
 } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   isCompanyEntity,
+  pressOfOperation,
   pressTickOf,
 } from '../../../packages/canonical-model/src/role-choices.js';
 import { recordColumnPath } from '../../../packages/canonical-model/src/record-sources.js';
@@ -1741,10 +1742,11 @@ const returnCreditOperations = (
  */
 export function tickCompanyOf(
   record: { readonly entityId: string; readonly recordId: string },
-  operationId: string,
+  operation: Parameters<typeof pressOfOperation>[0] | undefined,
 ): string | null {
-  return isCompanyEntity(record.entityId) &&
-    pressTickOf({ operationId }) !== null
+  return operation !== undefined &&
+    isCompanyEntity(record.entityId) &&
+    pressTickOf(pressOfOperation(operation)) !== null
     ? record.recordId
     : null;
 }
@@ -1764,7 +1766,14 @@ async function mayPress(
     return true;
   const [only, ...more] = operationIds;
   const company =
-    only !== undefined && !more.length ? tickCompanyOf(record, only) : null;
+    only !== undefined && !more.length && isCompanyEntity(record.entityId)
+      ? tickCompanyOf(
+          record,
+          parsePinnedOperationCatalog(view.projections.operation.payload).find(
+            ({ operationId }) => operationId === only,
+          ),
+        )
+      : null;
   return (
     company !== null &&
     (await gateway.previewTickEligibility(view, only!, company)) === 'eligible'
@@ -9373,7 +9382,7 @@ async function submitTaskStage(
           taskCompanyOf(
             current.data.ticked?.get(current.action.actionId),
             current.inputs,
-          ) ?? tickCompanyOf(current.data.record, operation.operationId);
+          ) ?? tickCompanyOf(current.data.record, operation);
         const result = await gateways.operationGateway.invoke(
           view,
           {

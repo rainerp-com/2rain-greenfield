@@ -239,6 +239,7 @@ const PRESS_TICKS = {
   addParties: {
     mark: 'adds_parties',
     presses: [],
+    capabilities: [],
   },
   prepareMonth: {
     mark: 'prepares_month',
@@ -248,11 +249,14 @@ const PRESS_TICKS = {
       'bookkeeping_bank_statement',
       'bookkeeping_bank_match',
     ],
+    capabilities: [],
   },
   // LOOK-ONLY-1: closing the books through a day, and never opening them again.
   closeMonth: {
     mark: 'closes_month',
-    presses: ['bookkeeping_books_close'],
+    presses: [],
+    // Known by what the press does in the ledger, whatever the design calls it.
+    capabilities: ['northstar.ledger:capability.ledger_books_close'],
   },
 } as const satisfies Partial<
   Record<
@@ -260,6 +264,7 @@ const PRESS_TICKS = {
     {
       readonly mark: string;
       readonly presses: readonly string[];
+      readonly capabilities: readonly string[];
     }
   >
 >;
@@ -280,6 +285,8 @@ export interface TickedPress {
   readonly operationId: string;
   readonly entityId?: string | undefined;
   readonly verb?: string | undefined;
+  /** What it does in an engine, where it is a press of one. */
+  readonly capabilityId?: string | undefined;
 }
 /** Read from the operation's own effect, authored or compiled. A move, an
  * archive or a link set later is neither adding nor correcting. */
@@ -288,7 +295,13 @@ export function pressOfOperation(operation: {
   readonly effect?: unknown;
 }): TickedPress {
   const effect = operation.effect as
-    { kind?: unknown; entity?: { targetId?: unknown } } | undefined;
+    | {
+        kind?: unknown;
+        entity?: { targetId?: unknown };
+        capability?: { targetId?: unknown };
+      }
+    | undefined;
+  const capabilityId = effect?.capability?.targetId;
   const verb =
     effect?.kind === 'createRecordEffect'
       ? 'create'
@@ -298,6 +311,7 @@ export function pressOfOperation(operation: {
   return {
     operationId: String(operation.operationId),
     ...(verb && { entityId: String(effect?.entity?.targetId ?? ''), verb }),
+    ...(typeof capabilityId === 'string' && { capabilityId }),
   };
 }
 const listedPress = (press: TickedPress, list: SharedPressList) => {
@@ -351,8 +365,13 @@ export function pressTickOf(
 ): PressTick | null {
   const local = press.operationId.split(':operation.')[1] ?? '';
   return (
-    PRESS_TICK_NAMES.find((tick) =>
-      (PRESS_TICKS[tick].presses as readonly string[]).includes(local),
+    PRESS_TICK_NAMES.find(
+      (tick) =>
+        (PRESS_TICKS[tick].presses as readonly string[]).includes(local) ||
+        (press.capabilityId !== undefined &&
+          (PRESS_TICKS[tick].capabilities as readonly string[]).includes(
+            press.capabilityId,
+          )),
     ) ?? (listedPress(press, list) ? 'addParties' : null)
   );
 }

@@ -14268,7 +14268,7 @@ async function submitSurfaceRuntimeIntentInContext(
         entityId: binding.query.sourceEntityId,
         recordId: submission.recordId ?? '',
       },
-      operation.operationId,
+      operation,
     );
   const goesPast = (
     invocation: ReturnType<typeof gateways.operationMediation.issueInvocation>,
