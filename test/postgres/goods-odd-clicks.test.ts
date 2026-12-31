@@ -4,7 +4,7 @@
  * the list has 3, reads it before the yes, finds the 2 on the list, settles them,
  * and says another cost of what was taken; the page of the job says both.
  */
-import '../helpers/use-orders-design.js';
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

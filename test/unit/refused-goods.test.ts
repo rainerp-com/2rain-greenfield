@@ -3,7 +3,7 @@
  * is offered the choice, what the approver reads, and the cents. The formulas are
  * run over odd quantities and prices and set beside a slow plain sum.
  */
-import '../helpers/use-orders-design.js';
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

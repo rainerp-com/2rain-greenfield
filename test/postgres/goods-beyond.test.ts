@@ -4,7 +4,7 @@
  * and uses 5 on a job: 3 come from stock for 12.00, and 2 stand on the job at an
  * estimated 4.00 each, in no stock and in no books, until somebody settles them.
  */
-import '../helpers/use-orders-design.js';
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

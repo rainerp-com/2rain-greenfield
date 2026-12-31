@@ -4,6 +4,7 @@
  * (`goods_used_of`); the names of the records and the items are joined here, by
  * the design and never by a type this file knows.
  */
+import { stockedTypeBeside } from './inventory-write-invariants.js';
 import { frozenLineStockBindings } from './line-stock-guard.js';
 import type { EngineOnly } from '../../canonical-model/src/engine-sources.js';
 import type { EngineReadAt, EngineRelation } from './engine-source-reads.js';
@@ -23,9 +24,9 @@ export async function goodsUsed(
       ),
     ),
   ].sort();
-  const ns = types[0]?.split(':')[0];
   const item =
-    ns && recordNameSql(at.view, at.storage, `${ns}:entity.item`, 'i');
+    types[0] &&
+    recordNameSql(at.view, at.storage, stockedTypeBeside(types[0]), 'i');
   const names = types.map((type, k) => ({
     type,
     name: recordNameSql(at.view, at.storage, type, `r${String(k)}`),
@@ -52,7 +53,7 @@ export async function goodsUsed(
   return {
     kind: 'statement',
     text: `SELECT h.row_id,h.entity_id||' '||h.record_id AS for_record,${called} AS for_name,
-        '${item.entity.entityId} '||${item.id} AS item,${item.sql} AS item_name,${item.code ?? 'NULL::text'} AS item_code,${item.name ?? 'NULL::text'} AS item_alone,
+        '${item.entity.entityId} '||${item.id} AS item,${item.sql} AS item_title,${item.code ?? 'NULL::text'} AS item_code,${item.name ?? 'NULL::text'} AS item_alone,
         h.unit,h.quantity,CASE WHEN h.source='stock' THEN 'stock' ELSE h.state END AS used_how,
         h.currency,h.books AS books_cost,h.counts AS record_cost,h.unit_counts AS one_counts,(h.changed='yes')::text AS cost_changed,
         h.reason,h.by_name AS said_by,h.day,(h.quantity>0)::text AS can
@@ -64,7 +65,7 @@ export async function goodsUsed(
       for_record: C.forRecord,
       for_name: C.forName,
       item: C.item,
-      item_name: C.title,
+      item_title: C.title,
       item_code: C.code,
       item_alone: C.titleAlone,
       unit: C.unit,

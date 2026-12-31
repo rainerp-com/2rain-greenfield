@@ -4,7 +4,7 @@
  * 60.00 on this repair. The stock, its value and the books keep 80.00, and both
  * figures stand side by side, for whoever may see what goods cost.
  */
-import '../helpers/use-orders-design.js';
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

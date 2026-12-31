@@ -7513,14 +7513,6 @@ function partWay(
   of?: string,
 ): string {
   const { opens } = way;
-  const formOf = (entityId: string, editor: boolean) =>
-    context.surfaces?.find(
-      (surface) =>
-        surface.lifecycle === 'active' &&
-        surface.surfaceRole === 'form' &&
-        (surface.documentEditor !== undefined) === editor &&
-        surfaceSourceEntityId(context.view, surface) === entityId,
-    );
   const [page, recordId, archived] =
     opens === 'thisPage'
       ? [context.surface, own?.recordId, own?.archived ?? false]

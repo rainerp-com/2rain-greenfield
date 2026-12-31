@@ -4,7 +4,7 @@
  * goods on in Customize. Its arrival lines count “Arrived” already, and one that
  * was typed before the change keeps its figures and comes into stock as it was.
  */
-import '../helpers/use-orders-design.js';
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

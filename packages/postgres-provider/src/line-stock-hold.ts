@@ -1884,11 +1884,15 @@ export async function applyLineStockHold(
       // ever bring it, so the move waits as before.
       if (binding.host.orderedOn !== undefined && free < need) need = free;
       if (need <= 0n) continue;
+      const lies = free > 0n ? free : 0n;
+      const [there, needs, lacks] = [lies, need, need - lies].map(
+        fulfillmentDecimal,
+      );
       if (free < need)
         throw toldShort(
           refuse(
             LINE_STOCK_HOLD_REFUSED,
-            `Only ${fulfillmentDecimal(free > 0n ? free : 0n)} of ${what} is free at this location; line ${line.number} needs ${fulfillmentDecimal(need)}. Nothing was held.${reholding ? ' This move holds the stock again, so it waits until that much is free.' : ''}`,
+            `Only ${there!} of ${what} is free at this location; line ${line.number} needs ${needs!}. Nothing was held.${reholding ? ' This move holds the stock again, so it waits until that much is free.' : ''}`,
           ),
           {
             asking: { entityId: binding.host.entity, recordId: hostId },
@@ -1900,8 +1904,8 @@ export async function applyLineStockHold(
               entityId: cols.binding.location.entityId,
               recordId: line.location,
             },
-            asked: fulfillmentDecimal(need),
-            short: fulfillmentDecimal(need - (free > 0n ? free : 0n)),
+            asked: needs!,
+            short: lacks!,
             unit: line.baseUnit,
             line: { entityId: binding.host.lineEntity, recordId: line.id },
           },

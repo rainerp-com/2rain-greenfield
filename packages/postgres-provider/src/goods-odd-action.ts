@@ -7,6 +7,7 @@
  * transaction, under the lock of the record that every slip and every edit of
  * its lines takes. The database asks every right again where it writes.
  */
+import { stockedTypeBeside } from './inventory-write-invariants.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
@@ -431,7 +432,7 @@ export function goodsOddEngines({
     readRecordLabels(
       queryGateway,
       view,
-      `${entityId.split(':')[0]!}:entity.item`,
+      stockedTypeBeside(entityId),
       [...new Set(ids)],
       company,
       true,
