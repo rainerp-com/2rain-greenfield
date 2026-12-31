@@ -186,7 +186,7 @@
       "name": "outside-pictures-limit-before-unpacking",
       "claim": "A file that states more points than are allowed is refused before it is unpacked.",
       "file": "packages/postgres-provider/src/small-picture-worker.mjs",
-      "original": "  if (width * height > MAX_POINTS) refuse('large');\n",
+      "original": "  if (width * height > FOR.points) refuse('large');\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/small-picture.test.ts"],
@@ -205,7 +205,7 @@
       "claim": "Nothing but the points of a picture goes into its small copy.",
       "file": "packages/postgres-provider/src/small-picture-worker.mjs",
       "original": "  return small.turned(turn ?? 1);\n",
-      "replacement": "  return { ...small.turned(turn ?? 1), exifBuffer: jpeg.decode(bytes, { maxResolutionInMP: 17, maxMemoryUsageInMB: MAX_JPEG_MEGABYTES }).exifBuffer };\n",
+      "replacement": "  return { ...small.turned(turn ?? 1), exifBuffer: jpeg.decode(bytes, { maxResolutionInMP: 17, maxMemoryUsageInMB: 320 }).exifBuffer };\n",
       "test": {
         "files": ["test/unit/small-picture.test.ts"],
         "namePattern": "^(?:the points alone go along: no place, device, time, comment, profile or preview)$"

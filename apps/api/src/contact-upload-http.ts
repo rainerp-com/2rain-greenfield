@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { escapeHtml } from '../../web/src/html.js';
 import {
   DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
   DOCUMENT_LARGE_BYTES,
   transferMilliseconds,
 } from '../../../packages/canonical-model/src/documents.js';
@@ -25,7 +26,7 @@ import type { ContactRealm } from './contact-identity.js';
 // the live grant.
 const sessionCookie = '__Host-contact-session';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
-const contentTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const contentTypes = new Set<string>(DOCUMENT_CONTENT_TYPES);
 
 export const contactUploadScript = `
 const csrfToken=document.querySelector('meta[name=csrf]').content;
@@ -111,7 +112,12 @@ export function contactUploads(
     // retry key and the file name.
     async upload(req: IncomingMessage, res: ServerResponse, grant: string) {
       const handle = cookieValue(req.headers.cookie, sessionCookie);
-      const declared = req.headers['content-type']?.split(';')[0] ?? '';
+      // What a computer does not know, or calls by another name, is told by its
+      // bytes; the slot says which kinds it takes.
+      const said = req.headers['content-type']?.split(';')[0] ?? '';
+      const declared = contentTypes.has(said)
+        ? said
+        : 'application/octet-stream';
       const category = req.headers['x-upload-category'];
       const key = req.headers['x-upload-key'];
       const name = decodeURIComponent(
@@ -122,7 +128,6 @@ export function contactUploads(
       check(
         handle &&
           req.headers['x-contact-csrf'] === csrf(handle) &&
-          contentTypes.has(declared) &&
           typeof category === 'string' &&
           category.length <= 180 &&
           typeof key === 'string' &&

@@ -6,9 +6,6 @@
  * request: there is no stage, no row and nothing to clean up. Attaching stays
  * PDF, JPEG and PNG only (`validateDocumentContent`).
  */
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import {
   checkFileSize,
   detectSpreadsheet,
@@ -23,6 +20,7 @@ import {
   type FileIntake,
   type FileReadContentType,
 } from '../../runtime/src/file-read.js';
+import { inClosedWorker } from './closed-worker.js';
 import {
   documentDigest,
   validateDocumentContent,
@@ -87,7 +85,6 @@ const MANY = {
   memory: 3072,
   heap: 1536,
 } as const;
-const MB = 1024 * 1024;
 
 /**
  * Parses one spreadsheet in a worker with no environment and only its pipes:
@@ -102,75 +99,28 @@ export async function readSpreadsheet(
 ): Promise<FileTables> {
   signal?.throwIfAborted();
   const bounds = allowed.rows > FILE_TABLE_LIMITS.rows ? MANY : USUAL;
-  const outputMax = bounds.output * MB;
   try {
     checkFileSize(bytes.length, allowed);
   } catch (error) {
     throw byName(error);
   }
-  const specifier = '@north-star/postgres-provider/document-sheet-worker';
-  // The production loader resolves from the source twin of a compiled module.
-  const workerPath =
-    typeof import.meta.resolve === 'function'
-      ? fileURLToPath(import.meta.resolve(specifier))
-      : createRequire(import.meta.url).resolve(specifier);
-  const limits = [
-    `--as=${String(bounds.memory * MB)}`,
-    `--cpu=${String(bounds.cpu)}`,
-    '--core=0',
-  ];
-  const worker = spawn(
-    'prlimit',
-    [
-      ...limits,
-      '--',
-      process.execPath,
-      '--jitless',
-      `--max-old-space-size=${String(bounds.heap)}`,
-      workerPath,
-      format,
-      JSON.stringify(allowed),
-    ],
-    { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
+  const { output } = await inClosedWorker(
+    {
+      specifier: '@north-star/postgres-provider/document-sheet-worker',
+      args: [format, JSON.stringify(allowed)],
+      ...bounds,
+    },
+    bytes,
+    signal,
   );
-  const stop = () => {
-    worker.kill('SIGKILL');
-  };
-  const timer = setTimeout(stop, bounds.clock * 1000);
-  signal?.addEventListener('abort', stop, { once: true });
-  try {
-    const output = await new Promise<string | null>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      worker.once('error', reject);
-      worker.stdout.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > outputMax) stop();
-        else chunks.push(chunk);
-      });
-      worker.once('close', (code) =>
-        resolve(
-          code === 0 && size <= outputMax
-            ? Buffer.concat(chunks).toString('utf8')
-            : null,
-        ),
-      );
-      worker.stdin.on('error', () => undefined);
-      worker.stdin.end(bytes);
-    });
-    signal?.throwIfAborted();
-    const answer = output
-      ? (JSON.parse(output) as {
-          tables?: FileTables;
-          refused?: { code: string; message: string };
-        })
-      : null;
-    if (answer?.tables) return answer.tables;
-    throw new FileReadRefusal(422, answer?.refused?.message ?? TOO_COMPLEX);
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', stop);
-  }
+  const answer = output
+    ? (JSON.parse(output) as {
+        tables?: FileTables;
+        refused?: { code: string; message: string };
+      })
+    : null;
+  if (answer?.tables) return answer.tables;
+  throw new FileReadRefusal(422, answer?.refused?.message ?? TOO_COMPLEX);
 }
 
 const byName = (error: unknown) =>

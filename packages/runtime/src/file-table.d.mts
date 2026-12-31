@@ -136,3 +136,42 @@ export declare function serialToIso(
   serial: number,
   date1904: boolean,
 ): string | null;
+
+/** An opened ZIP package whose directory was checked; file-text.mjs reads Word by it. */
+export interface ZipPackage {
+  readonly entries: ReadonlyMap<
+    string,
+    {
+      readonly name: string;
+      readonly method: number;
+      readonly compressed: number;
+      readonly uncompressed: number;
+      /** Where the part's own header stands in the file. */
+      readonly local: number;
+    }
+  >;
+}
+export declare function zipDirectory(
+  buffer: Uint8Array,
+  limits: Pick<FileTableLimits, 'unpackedBytes' | 'zipEntries'> & {
+    /** How many times larger a part over 1 MiB may unpack. No limit unless said. */
+    readonly ratio?: number;
+  },
+): ZipPackage;
+export declare function zipBytes(zip: ZipPackage, name: string): Buffer | null;
+export declare function zipText(zip: ZipPackage, name: string): string | null;
+export declare function relationships(
+  zip: ZipPackage,
+  part: string,
+): Map<string, { readonly type: string; readonly target: string }>;
+export declare function walkXml(
+  xml: string,
+  onOpen: (
+    name: string,
+    attrs: Readonly<Record<string, string>>,
+    selfClosing: boolean,
+  ) => void,
+  onClose: (name: string) => void,
+  onText?: (text: string) => void,
+): void;
+export declare function packageKind(bytes: Uint8Array): 'word' | 'excel' | null;

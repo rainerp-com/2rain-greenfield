@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { decode } from 'jpeg-js';
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import { crc32, inflateSync } from 'node:zlib';
 import {
   DOCUMENT_BLOB_MAX_BYTES,
   DOCUMENT_DEMO_SCANNER_LABEL,
 } from '../../canonical-model/src/documents.js';
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
+import { FileCheckRefusal, validatePdf } from './document-file-check.js';
+
+export { validatePdf } from './document-file-check.js';
 
 export interface DocumentScanner {
   readonly mode: 'real' | 'demo';
@@ -85,11 +85,14 @@ export async function validateDocumentContent(
     if (declared !== detected && declared !== 'application/octet-stream')
       throw new Error('content type mismatch');
     return detected;
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
     throw new DocumentRequestError(
       415,
-      'Choose a valid PDF, JPEG or PNG file.',
+      // Of a PDF it is known what is wrong, and what to do.
+      error instanceof FileCheckRefusal
+        ? error.message
+        : 'Choose a valid PDF, JPEG or PNG file.',
     );
   }
 }
@@ -235,62 +238,4 @@ function validatePng(bytes: Buffer): void {
     offset = end + 4;
   }
   throw new Error('PNG trailer missing');
-}
-
-// The OS address-space limit also covers native buffers and mappings. A worker
-// heap limit alone cannot bound those allocations. prlimit execs the worker in place.
-/** Refuses an unsafe PDF; answers how many pages a safe one has. */
-export async function validatePdf(
-  bytes: Buffer,
-  signal?: AbortSignal,
-): Promise<number> {
-  signal?.throwIfAborted();
-  const workerSpecifier = '@north-star/postgres-provider/document-pdf-worker';
-  // The production loader resolves from the source twin of a compiled module.
-  const workerPath =
-    typeof import.meta.resolve === 'function'
-      ? fileURLToPath(import.meta.resolve(workerSpecifier))
-      : createRequire(import.meta.url).resolve(workerSpecifier);
-  const worker = spawn(
-    'prlimit',
-    [
-      '--as=1073741824',
-      '--cpu=4',
-      '--core=0',
-      '--',
-      process.execPath,
-      '--jitless',
-      '--max-old-space-size=96',
-      workerPath,
-    ],
-    { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
-  );
-  const stop = () => {
-    worker.kill('SIGKILL');
-  };
-  const expires = performance.now() + 5000;
-  const timer = setTimeout(stop, 5000);
-  signal?.addEventListener('abort', stop, { once: true });
-  try {
-    const pages = await new Promise<number>((resolve, reject) => {
-      let counted = '';
-      worker.once('error', reject);
-      worker.stdout.on('data', (chunk: Buffer) => {
-        counted = (counted + chunk.toString('latin1')).slice(0, 8);
-      });
-      worker.once('close', (code) =>
-        code === 0 && performance.now() < expires
-          ? resolve(Number(counted))
-          : reject(new Error('PDF worker refused input')),
-      );
-      // An early refusal closes the pipe; the worker exit supplies the verdict.
-      worker.stdin.on('error', () => undefined);
-      worker.stdin.end(bytes);
-    });
-    signal?.throwIfAborted();
-    return pages;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', stop);
-  }
 }

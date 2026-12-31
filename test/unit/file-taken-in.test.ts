@@ -108,6 +108,33 @@ test('the size and the kinds of a place are asked of what is stored', async () =
   );
 });
 
+test('text, CSV and what is none of the kinds: told by the bytes, with a sentence that says what to do', async () => {
+  const text = Buffer.from('Pump 7; checked\r\nHose; torn\r\n');
+  for (const [declared, fileName, type] of [
+    ['text/plain', 'a.txt', 'text/plain'],
+    ['text/csv', 'a.csv', 'text/csv'],
+    // As Windows with Excel names it.
+    ['application/vnd.ms-excel', 'a.csv', 'text/csv'],
+  ] as const) {
+    const made = await take(text, declared, fileName);
+    assert.equal(made.contentType, type, declared);
+    assert.deepEqual(made.bytes, text);
+  }
+  await assert.rejects(take(text, 'application/pdf', 'a.pdf'), { status: 415 });
+  await assert.rejects(
+    take(Buffer.from('d0cf11e0a1b11ae1', 'hex'), 'application/msword', 'a.doc'),
+    { status: 415, message: /Save it as \.docx or \.xlsx/u },
+  );
+  await assert.rejects(
+    take(Buffer.from('<html><script>1</script></html>'), 'text/plain', 'a.txt'),
+    { status: 415 },
+  );
+  await assert.rejects(
+    take(text, 'text/csv', 'a.csv', { most: MiB, takes: ['application/pdf'] }),
+    { status: 415 },
+  );
+});
+
 test('a file may take long to arrive, and nothing else may', async () => {
   const server = createServer((asked, answer) => {
     asked.resume();

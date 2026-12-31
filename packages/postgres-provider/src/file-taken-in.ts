@@ -1,6 +1,13 @@
-import { DOCUMENT_PHOTO_MAX_BYTES } from '../../canonical-model/src/documents.js';
+import {
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENT_PHOTO_MAX_BYTES,
+} from '../../canonical-model/src/documents.js';
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
 import { validateDocumentContent } from './document-content.js';
+import {
+  FileCheckRefusal,
+  validateOfficeOrText,
+} from './document-file-check.js';
 import { pictureToStore } from './small-picture.js';
 
 /** How a JPEG and a PNG begin. */
@@ -8,11 +15,13 @@ const PICTURES = [
   ['image/jpeg', Buffer.from('ffd8', 'hex')],
   ['image/png', Buffer.from('89504e470d0a1a0a', 'hex')],
 ] as const;
+const begins = (bytes: Buffer, begin: Buffer) =>
+  bytes.subarray(0, begin.length).equals(begin);
 /** Which of the two it begins as, if it was sent as that or as no kind at all. */
 const isPicture = (bytes: Buffer, declared: string) =>
   PICTURES.some(
     ([kind, begin]) =>
-      bytes.subarray(0, begin.length).equals(begin) &&
+      begins(bytes, begin) &&
       (declared === kind || declared === 'application/octet-stream'),
   );
 
@@ -24,6 +33,45 @@ export const mostOnTheWay = (
   !takes || takes.includes('image/jpeg')
     ? Math.max(most, DOCUMENT_PHOTO_MAX_BYTES)
     : most;
+
+const isPdf = (bytes: Buffer) =>
+  bytes.subarray(0, 5).toString('latin1') === '%PDF-';
+const TEXTS = ['text/plain', 'text/csv'];
+
+/** What the file is, by its bytes; refused when it was sent as another of the
+ * kinds there are. Windows calls a CSV what it likes, so other words count for
+ * nothing. */
+async function checkedType(
+  bytes: Buffer,
+  declared: string,
+  fileName: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (isPdf(bytes) || PICTURES.some(([, begin]) => begins(bytes, begin)))
+    return validateDocumentContent(bytes, declared, signal);
+  try {
+    const type = await validateOfficeOrText(
+      bytes,
+      { contentType: declared, fileName },
+      signal,
+    );
+    if (
+      declared !== type &&
+      (DOCUMENT_CONTENT_TYPES as readonly string[]).includes(declared) &&
+      !(TEXTS.includes(type) && TEXTS.includes(declared))
+    )
+      throw new DocumentRequestError(
+        415,
+        'This file is not what its name says. Save it again, then add it again.',
+      );
+    return type;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof FileCheckRefusal)
+      throw new DocumentRequestError(415, error.message);
+    throw error;
+  }
+}
 
 export interface FileTakenIn {
   readonly bytes: Buffer;
@@ -65,7 +113,7 @@ export async function fileTakenIn(
   }
   if (bytes.length > place.most)
     throw new DocumentRequestError(413, 'The file exceeds this upload limit.');
-  const contentType = await validateDocumentContent(bytes, declared, signal);
+  const contentType = await checkedType(bytes, declared, fileName, signal);
   if (place.takes && !place.takes.includes(contentType))
     throw new DocumentRequestError(
       415,
