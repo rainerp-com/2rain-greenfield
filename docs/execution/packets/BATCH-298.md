@@ -53,10 +53,10 @@ Readers: operations 354, pages 326.
 - The warnings of 296 are read before a plan of the assistant in every way a paper is made; a price an app gives is marked "Typed over".
 
 ## Checked in the lane (no GitHub run was started)
-- **After 301, as `agreement-early-check` asks:** the compiler, integration, agent and contract suites and all architecture tests; both type projects, declarations, eslint, prettier, boundaries, names of documents, language coverage, the quoted lines of all 9,861 controls, shipped release, lineage, demo, shards; both pictures of the database. 85 unit files that either side changed.
+- **After 301, as `agreement-early-check` asks:** the compiler, integration, agent (120) and contract suites and all architecture tests (531 green, five red for the reasons below); both type projects, declarations, eslint, prettier, boundaries, names of documents, language coverage, the quoted lines of all 9,861 controls, shipped release, lineage, demo, shards; both pictures of the database. 85 unit files that either side changed.
 - **PostgreSQL, green after 301:** all 35 files of this batch's own, and those nearest to both, among them `standing-authority`, `closed-words-301`, `look-only-walk`, `online-payment-door`, `online-payments`, `mailbox-outbox`, `mailbox-reading`, `currency-said`, `batch-301-rules-abroad`, `connection-core`, `outside-rows-walls`, `role-choices-role`, `ready-set-clicks`, `books-ask`, `own-pages-speed`.
 - **Controls run red and restored after 301:** the six new ones (a gain nobody read, twice; a key for payments; an app that closes a month, and its box; a dollar account by its name) and three older ones whose lines moved.
-- **Red here only for want of a real Docker, of the whole history or of another user than root:** three of `dependency-boundaries`, one of `repository-hygiene`, one of `ci-checkout`, `check-records.sh`.
+- **Red here only for want of a real Docker, of the whole history or of another user than root:** three of `dependency-boundaries`, one of `repository-hygiene`, one of `ci-checkout`, `check-records.sh`; the rooms for sandbox code (`code-room`) pass with the Node of the machine, not with one kept under root's folder.
 - **Not run here, for GitHub:** the whole PostgreSQL and browser suites, the other unit files and controls.
 
 ## Open
