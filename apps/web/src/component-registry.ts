@@ -6965,7 +6965,7 @@ function taxNumbers(page: TaxMain): string {
       ? taxLink(page, 'number', 'Add a tax number')
       : page.allCompanies
         ? 'Add a place first. Then you can add a tax number.'
-        : 'There is no place yet. A person who may set up the accounts of all companies adds it first.'
+        : `There is no place yet. A person who may set up ${page.booksUnsaid ? '' : 'the accounts of '}all companies adds it first.`
   }</p></section>`;
 }
 
@@ -7402,7 +7402,7 @@ export function taxSettingsBody(
         '',
       )}<p><button class="primary-action" type="submit" name="taxStep" value="confirm">${escapeHtml(shown.yes)}</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">No, go back</a></p></form></section>`;
   }
-  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
+  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(TAX_WORDS[`${page.allCompanies ? 'shared' : 'own'}${page.booksUnsaid ? 'Unsaid' : ''}`])}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
 }
 
 /** SIGNIN-CARE-1: the reversals that wait for a person, on Today, until each

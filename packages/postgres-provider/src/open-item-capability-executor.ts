@@ -92,6 +92,7 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { withWarnings } from '../../runtime/src/review-warnings.js';
+import { firstDayWords } from '../../canonical-model/src/first-day-words.js';
 import { firstDayOf } from './first-day.js';
 import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
@@ -3446,11 +3447,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             };
           if (target && (units(total, scale) ?? 0n) <= 0n)
             return refused('openItem.amountInvalid');
-          if (target && plan.disposition !== 'posted')
-            return refused('openItem.postingRequired');
           // BOOKS-WORDS-1: without a first day nothing is said of books, and the
           // accounts are told to who may read the journal.
-          accountsUntold = !(await firstDayOf(client, owner)).readsJournal;
+          const books = await firstDayOf(client, owner);
+          accountsUntold = !books.readsJournal || plan.legs.length === 0;
+          if (target && plan.disposition === 'booksNotStarted')
+            return refusedInWords(
+              'openItem.postingRequired',
+              firstDayWords('firstDay.step', books),
+            );
+          if (target && plan.disposition !== 'posted')
+            return refused('openItem.postingRequired');
           if (plan.disposition === 'zeroTotal')
             detail = 'Zero total. No journal entry.';
           for (const { name, printed, computed } of plan.printedTax ?? [])

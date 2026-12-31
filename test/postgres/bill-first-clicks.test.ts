@@ -67,7 +67,7 @@ test('the paper that came first is booked in one press, by clicking', async (t) 
       for (const said of [
         `set “Received at” on the reed carts it makes\\. It is ${ago(4)}\\.`,
         'do Receive stock on the reed carts it makes: Receive stock at actual cost effective',
-        `Total CAD 120\\.00\\. Account map 0\\. Supplier: Grower A \\(G-01\\)\\. Document date: ${ago(0)}`,
+        `Total CAD 120\\.00\\. Supplier: Grower A \\(G-01\\)\\. Document date: ${ago(0)}`,
         'It pays nothing\\. All of it is done together, or none of it\\.',
       ])
         assert.match(review, new RegExp(said, 'u'));

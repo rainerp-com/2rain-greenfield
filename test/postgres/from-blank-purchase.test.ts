@@ -196,7 +196,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
           assert.deepEqual(
             shown,
             {
-              summary: 'Total CAD 20.00. Account map 0.',
+              summary: 'Total CAD 20.00.',
               rows: [
                 [
                   '2400 Accrued liabilities',
@@ -249,7 +249,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
           assert.deepEqual(
             shown,
             {
-              summary: 'Total CAD 20.00. Account map 0.',
+              summary: 'Total CAD 20.00.',
               rows: [
                 ['1000 Cash on hand', 'cash', '', '', '20.00'],
                 ['2000 Accounts payable', 'payable', '', '20.00', ''],

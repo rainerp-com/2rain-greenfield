@@ -437,7 +437,7 @@ test('a configured payable cannot expense a linked receipt during signed-in issu
       );
       assert.match(
         exact.review.summary,
-        /^Total CAD 20\.00\. Account map \d+\.$/u,
+        /^Total CAD 20\.00\.$/u,
       );
       assert.equal(exact.review.input.recordId, recordId);
       assert.equal(exact.review.input.expectedRevision, 1);

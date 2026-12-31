@@ -6,6 +6,7 @@ import {
   type CurrencyWorth,
 } from '../../canonical-model/src/currency-words.js';
 import {
+  booksUnsaid,
   firstDayWords,
   type FirstDay,
 } from '../../canonical-model/src/first-day-words.js';
@@ -225,7 +226,13 @@ export async function postRuleStep(
     if (/^(postingRule|ledger|bank|fixedAsset)\.[A-Za-z]+/u.test(message))
       throw new PostingRuleRefusal(
         message.split(':')[0]!,
-        postingRuleRefusalMessage(message, write, day),
+        // Without a first day it cannot be done, whatever else is missing: an
+        // account, a rate or a date. Only a stale page is worth another try.
+        day &&
+          booksUnsaid(day) &&
+          !/^(?:ledger\.staleRelease|postingRule\.recordChanged)/u.test(message)
+          ? firstDayWords('firstDay.step', day)
+          : postingRuleRefusalMessage(message, write, day),
       );
     throw error;
   }
