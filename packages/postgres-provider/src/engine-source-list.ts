@@ -79,6 +79,7 @@ import {
   readsAreLent,
   withTrustedRequestCheck,
   withTrustedRequestTransaction,
+  lookWaits,
   withoutReadSnapshot,
 } from './request-context.js';
 
@@ -244,7 +245,9 @@ export function createSourceListReader(options: {
       // A fault is not an answer: the next one asks again.
       answer.catch(() => known.delete(question));
     }
-    const may = await answer;
+    const look = { at: Date.now(), what: `answer ${question}`, stack: new Error('x').stack };
+    lookWaits.add(look);
+    const may = await answer.finally(() => lookWaits.delete(look));
     if (remaining() <= 1) throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
     return may;
   };

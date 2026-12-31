@@ -7,6 +7,7 @@
  * it.
  */
 import assert from 'node:assert/strict';
+Error.stackTraceLimit = 60;
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 

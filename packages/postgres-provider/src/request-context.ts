@@ -811,6 +811,18 @@ const LIVE_POLICY_VERSION_SQL = `SELECT COALESCE(
            '0'
          ) AS live_policy_version`;
 
+let lookN = 0;
+const lookPending = new Set<{ at: number; n: number; state: string; stack: string | undefined }>();
+export const lookWaits = new Set<{ at: number; what: string; stack: string | undefined }>();
+let lookSaid = 0;
+setInterval(() => {
+  const old = [...lookPending, ...lookWaits].filter((one) => Date.now() - one.at > 20_000);
+  if (old.length && lookSaid < 2) {
+    lookSaid += 1;
+    console.log('LOOK ------');
+    for (const one of old) console.log('LOOK', JSON.stringify({ ...one, stack: undefined }), '\n' + String(one.stack).split('\n').slice(2, 40).map((l) => 'LOOK    ' + l.trim().replace(/\/home\/runner\/work\/2rain-greenfield\/2rain-greenfield\//u, '')).join('\n'));
+  }
+}, 5_000).unref();
 class ReadSnapshot {
   #client: PoolClient | null = null;
   #identity: TrustedRequestContext | null = null;
@@ -1083,7 +1095,14 @@ class ReadSnapshot {
     await this.#exclusive(() => this.#discard());
   }
 
-  #exclusive<T>(step: () => Promise<T>): Promise<T> {
+  readonly n = (lookN += 1);
+  #exclusive<T>(asked: () => Promise<T>): Promise<T> {
+    const mark = { at: Date.now(), n: this.n, state: 'waits', stack: new Error('x').stack };
+    lookPending.add(mark);
+    const step = async () => {
+      mark.state = 'holds';
+      try { return await asked(); } finally { lookPending.delete(mark); }
+    };
     const result = this.#turn.then(step, step);
     this.#turn = result.catch(() => undefined);
     return result;
