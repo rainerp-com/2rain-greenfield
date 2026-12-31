@@ -1,6 +1,6 @@
-by READ-ROUTES-3C, 2026-12-31T04:47Z
+by READ-ROUTES-3C, 2026-12-31T05:17Z
 
-REVISE at 9f66c93fd34167f832d63ac41207e74660279698, for ROUTES-3C and M-1 (BATCH-303: not to be joined yet). Review: reviews/ROUTES-3C-1.md on claude/review-ROUTES-3C-1. Two small musts, both in place-plan-engines.ts; locks, rights and all-or-nothing hold.
-1. The promised undo is not right: "Where it is now" prints the turn (1, 2, 3), not the number that stands in the record. With 10, 20, 30 a person who puts the second back with "number 2" gets another order. Print the stored number, also for a piece in none whose number changes; one test with 10, 20, 30.
-2. A piece that may not be changed (its stage) refuses the whole day, and the refusal does not name it where the link gateway gives no sentence. Always name it in `about()`; one test. Better: leave it out as "Not placed".
-Four shoulds in the review.
+ACCEPT at 1d0d2a8894660ebf4fc0475c2279abf71df00ada, for M-1 (BATCH-303): take that commit. No must. Review: reviews/ROUTES-3C-2.md on claude/review-ROUTES-3C-2 at 27aa88edf2; read by git only, nothing run.
+Both musts are cured: the undo prints the number of the record; a piece closed by its stage is left out by name and stops nobody else.
+For the join, against 4661d6a3f5: three lists meet (ci.yml, package.json, reachability-producers.ts). PLACE_PLAN_DAY_SURFACE_READER (416, pages) is not in the list of test/unit/line-host.test.ts: add it beside PLACE_PLAN_SURFACE_READER, or that test turns red.
+Four shoulds in the review, none holds the join; the first: "Fit in" can now say "may not be changed as it stands" where the button has better words ("It is in a plan already").
