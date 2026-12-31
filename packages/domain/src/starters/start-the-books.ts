@@ -3,7 +3,8 @@
  * says yes to on the first day of its books. A company that takes it from Customize
  * has it as its own, and rewords, changes, copies or takes it off there.
  *
- * It holds no tax: a rate is shown only with the address of its official page and
+ * It takes old books as lists, each by its own page of files, where the app has
+ * one; it names no page and no record type. It holds no tax: a rate is shown only with the address of its official page and
  * the day that was read, and none was read yet.
  */
 const START = 'northstar.start';
@@ -59,7 +60,7 @@ export const START_THE_BOOKS = {
   setId: 'northstar.app:ready_set.custom_start_the_books',
   label: 'Start the books',
   about:
-    'The first day this company keeps its books here, and its accounts. Say where the company is and save: its accounts are proposed, and you change them, leave some out or add your own, such as a second bank or a credit card. Your year begins in January; if that is wrong, ask your accountant before you begin. Taxes are entered on the page “Sales tax”.',
+    'The first day of these books, and the accounts. Say where the company is and save: accounts are proposed. Change them, leave some out or add your own, such as a credit card. Say what each held or owed the day before, or give your old balances as a list; the list then counts. Your year begins in January; if that is wrong, ask your accountant first. Taxes are entered on the page “Sales tax”.',
   status: 'active',
   offered: {
     noneIn: `${START}:source.begun`,
@@ -79,6 +80,12 @@ export const START_THE_BOOKS = {
       options: options(PLACES),
     },
     {
+      questionId: 'currency',
+      label: 'Currency of the amounts below',
+      type: 'choice',
+      options: options({ CAD: 'CAD', USD: 'USD', EUR: 'EUR' }),
+    },
+    {
       questionId: 'accounts',
       label: 'Accounts',
       type: 'rows',
@@ -93,6 +100,12 @@ export const START_THE_BOOKS = {
           required: true,
           options: options(KINDS),
         },
+        {
+          questionId: 'holds',
+          label: 'Held the day before',
+          type: 'amount',
+        },
+        { questionId: 'owes', label: 'Owed the day before', type: 'amount' },
       ],
       from: {
         sourceId: `${START}:source.accounts`,
@@ -122,6 +135,40 @@ export const START_THE_BOOKS = {
         { ask: 'kind', row: 'kind' },
         { ask: 'label', row: 'name' },
       ],
+    },
+    {
+      stepId: 'more',
+      label: 'Accounts of the old books',
+      act: 'putAccounts',
+      lists: true,
+      answers: [],
+    },
+    {
+      stepId: 'papers',
+      label: 'What was open',
+      act: 'carryIn',
+      lists: true,
+      answers: [],
+    },
+    {
+      stepId: 'balances',
+      label: 'Balances of the day before',
+      act: 'openBooks',
+      lists: true,
+      typed: {
+        each: 'accounts',
+        of: 'code',
+        sides: ['holds', 'owes'],
+        currency: 'currency',
+      },
+      answers: [],
+    },
+    {
+      stepId: 'months',
+      label: 'Old books by month',
+      act: 'oldBooks',
+      lists: true,
+      answers: [],
     },
   ],
 } as const;

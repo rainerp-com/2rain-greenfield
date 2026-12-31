@@ -96,6 +96,8 @@ const ADMITTED: readonly {
   {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
+      // The accounts this program proposes for a place, the same for everybody.
+      'books-start-read.ts': 1,
       'document-attachments.ts': 1,
       'mail-files.ts': 1,
       // The names of the person's own companies, told only where they passed.

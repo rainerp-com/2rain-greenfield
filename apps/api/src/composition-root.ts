@@ -711,6 +711,7 @@ export async function openComposedApplicationRuntime(
         : {},
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     localDemoIdentity: true,
+    filePages: fileImportPages,
     ...(options.queryPolicyNarrowing && {
       queryPolicyNarrowing: options.queryPolicyNarrowing,
     }),

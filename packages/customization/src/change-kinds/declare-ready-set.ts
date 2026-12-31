@@ -3,7 +3,9 @@ import {
   actsForSets,
   asksInSet,
   readySetsOf,
+  setActLabel,
   setOfActs,
+  actOnList,
   type ReadySet,
 } from '../../../canonical-model/src/ready-set.js';
 import { readySetSchema } from '../../../canonical-model/src/ready-set-schema.js';
@@ -26,6 +28,8 @@ export interface ReadySetOffer {
     readonly label: string;
     /** `*` stands behind what has to be answered. */
     readonly asks: readonly string[];
+    /** It is done with a list from each page of files whose rows do it. */
+    readonly list?: true;
   }[];
   readonly types: readonly {
     readonly id: string;
@@ -62,7 +66,8 @@ export function readySetOffers(
 ): ReadySetOffer[] {
   const acts = actsForSets().map((act) => ({
     act,
-    label: buttonEntry(act)!.button.label,
+    label: setActLabel(act),
+    ...(actOnList(act) && { list: true as const }),
     asks: asksInSet(act).map(
       ({ id, required }) => `${id}${required ? '*' : ''}`,
     ),
@@ -117,7 +122,7 @@ export function readySetSentences(from: unknown, to: unknown): string[] {
       `The ready-made set “${set.label}” ${was?.status === 'active' ? 'is changed' : 'is new'}. ${set.about}`,
       ...set.steps.map(
         ({ label, act, each, when }) =>
-          `“${set.label}” does “${label}”${each ? ', once for each row' : ''}${when ? ', only after a yes to that' : ''}: ${buttonEntry(act)?.button.does ?? act}`,
+          `“${set.label}” does “${label}”${each ? ', once for each row' : ''}${when ? ', only after a yes to that' : ''}: ${buttonEntry(act)?.button.does ?? `${setActLabel(act)}, for each row of a list that a person gives: one for each page of files of this app that does so. How it is taken back, that page says.`}`,
       ),
       `“${set.label}” does nothing by itself: whoever holds the right to each act reads all of it and says yes. It gives nobody a right.`,
       set.offered
@@ -134,7 +139,7 @@ export const readySetKind = defineChangeKind({
     code: 'CUSTOMIZE_READY_SET_INVALID',
     repairable: true,
     rules: [
-      'declareReadySet with show true saves one whole ready-made set: a label, what it is for, and its acts, each one listed. Give acts alone and it asks everything they need; or give questions and steps, where each required answer (marked *) of an act comes from exactly one of says, answer or row, and an answered question is required too. show false with a listed setId takes it off. Refused: an act that is not listed, a second set of one name, and a change that changes nothing.',
+      'declareReadySet with show true saves one whole ready-made set: a label, what it is for, and its acts, each one listed. Give acts alone and it asks everything they need (an act marked list takes a list from its page of files, and its step has lists true and no answers); or give questions and steps, where each required answer (marked *) of an act comes from exactly one of says, answer or row, and an answered question is required too. show false with a listed setId takes it off. Refused: an act that is not listed, a second set of one name, and a change that changes nothing.',
     ],
   },
   targets: { key: 'readySetOffers', offers: readySetOffers },

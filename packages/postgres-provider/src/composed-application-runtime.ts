@@ -51,7 +51,7 @@ import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import type { MatchItself } from './match-steps.js';
-import type { ReadySetGateway } from './ready-set-run.js';
+import type { FilePages, ReadySetGateway } from './ready-set-run.js';
 import type { BookRowsItself } from './row-make-all.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -327,6 +327,8 @@ export type ComposedApplicationRuntimeOptions = (
   readonly metrics?: ObservabilityMetrics;
   /** Explicit local-only fixture identity and full-release grant provisioning. */
   readonly localDemoIdentity?: true;
+  /** BOOKS-START-1: the pages of files of a release, as the web offers them. */
+  readonly filePages?: FilePages;
   readonly localDemoWorkflowApprovals?: true;
   /**
    * The elapsed-time source the composed read ingress is timed from. It exists

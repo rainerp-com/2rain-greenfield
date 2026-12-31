@@ -671,6 +671,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * functions, each with the tick on a role that goes with it:
  *   usedBeyond     goods used that the list of stock does not have, noted
  *   workCost       another cost of used goods, for one record only
+ * and BOOKS-START-1, no part of a design, asked by the reader of old open papers
+ * (migration `ready_set_lists`):
+ *   openPapersHome whoever may bring them in reads which currency the books have
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
@@ -713,6 +716,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'moreFiles',
   'usedBeyond',
   'workCost',
+  'openPapersHome',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 

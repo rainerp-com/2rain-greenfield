@@ -135,6 +135,8 @@
     "apps/web/src/ready-set-screen.ts | ${h(title)} | 1": "test/postgres/ready-set-clicks.test.ts",
     "READY_SET": "the ready-made set block: which set an address opens; none: the list of them",
     "SET_COMPANY": "the ready-made set block: the company a set is filled in for",
+    "LIST_FOR": "the file import block: for which step of which ready-made set a list is given; test/postgres/ready-set-lists.test.ts",
+    "LIST_ANEW": "the file import block: another file is given for that step; test/postgres/ready-set-lists.test.ts",
     "'cell'": "the list block: the value of that row the page starts at",
     "'saved'": "the list block: the row that was just saved from the list",
     "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",

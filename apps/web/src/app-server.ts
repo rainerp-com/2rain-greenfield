@@ -1152,6 +1152,7 @@ async function handleRequest(
           fileImport,
           gateways.queryGateway,
           sent,
+          gateways.readySets,
         ),
       )
       .catch((error: unknown) =>

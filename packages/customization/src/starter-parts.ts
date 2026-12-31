@@ -22,6 +22,13 @@ import {
   mergedSteps,
   stepsOfMove,
 } from '../../canonical-model/src/merged-steps.js';
+import { fileImportDeclarations } from '../../canonical-model/src/file-import.js';
+import { isStep, rowStepsOf } from '../../canonical-model/src/row-step.js';
+import type { StepKind } from '../../canonical-model/src/step-catalog.js';
+import {
+  fileImportOffers,
+  pageChange,
+} from './change-kinds/declare-file-import.js';
 import { CREDIT_INVOICE_LINES } from '../../canonical-model/src/record-members.js';
 import { applyCustomizationPatches } from './apply.js';
 import { buyingOrderHosts } from './apply/declare-buying-orders.js';
@@ -191,6 +198,13 @@ type StarterForm =
       readonly form: 'enginePart';
       readonly part: string;
       readonly on: StarterTypeRef;
+    }
+  /** BOOKS-START-1: "Records from a file" on a record type whose rows do this
+   * act, with the page the act starts with, as its form offers it. */
+  | {
+      readonly form: 'filePage';
+      readonly on: StarterTypeRef;
+      readonly does: StepKind;
     }
   /** A paper of a record type. */
   | {
@@ -649,6 +663,18 @@ export function starterPartThere(
           : plan.buttons.length > 0 &&
               plan.buttons.every(({ predecessor }) => predecessor !== null);
       }
+      case 'filePage': {
+        const entity = typeOf(place, part.on);
+        const step = rowStepsOf(design, entity).find(
+          ({ kind }) => kind === part.does,
+        );
+        return fileImportDeclarations(design).some(
+          (one) =>
+            one.entityId === entity &&
+            step !== undefined &&
+            isStep(step, String(one.step?.operationId), one.step?.kind),
+        );
+      }
       case 'paper': {
         const entity = typeOf(place, part.on);
         const current = new Set(
@@ -901,6 +927,21 @@ function drafted(
       return lists.length
         ? { kind: 'changeSet', patches: [change, ...lists] }
         : change;
+    }
+    case 'filePage': {
+      const entity = typeOf(place, part.on);
+      const step = rowStepsOf(design, entity).find(
+        ({ kind }) => kind === part.does,
+      );
+      const page = fileImportOffers(design).find(
+        (one) =>
+          one.entityId === entity &&
+          !one.off &&
+          one.page === undefined &&
+          step !== undefined &&
+          isStep(step, String(one.step?.operationId), one.step?.kind),
+      )?.starts;
+      return page ? pageChange(entity, page) : null;
     }
     case 'paper': {
       const made = draftDocumentTemplate(

@@ -112,9 +112,9 @@
     {
       "name": "ledger-books-start-locked",
       "claim": "Books start never moves once the company has an entry.",
-      "file": "db/migrations/0454_ready_sets.sql",
-      "original": "THEN RAISE EXCEPTION 'ledger.booksStartLocked'; END IF;",
-      "replacement": "THEN NULL; END IF;",
+      "file": "db/migrations/0466_ready_set_lists.sql",
+      "original": "    THEN RETURN 'ledger.booksStartLocked'; END IF;",
+      "replacement": "    THEN RETURN NULL; END IF;",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },

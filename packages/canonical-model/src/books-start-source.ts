@@ -60,6 +60,7 @@ registerEngineSourceProvider({
           label: 'The beginning of the books',
           rests: {
             queryIds: journals,
+            // Whoever is kept to their own journals is told nothing of it.
             wholeQueryIds: journals,
             fieldIds: [],
             operationIds: [String(start.operationId)],

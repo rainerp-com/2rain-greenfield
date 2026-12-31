@@ -35,6 +35,23 @@
           "expected": "BATCH-303 under a record was left out of a sum"
         }
       ]
+    },
+    {
+      "name": "b304-currency-told-before-the-yes",
+      "claim": "Behind a real sign-in, whoever may bring old open papers in is not told which currency the books are kept in until the owner's yes is written down.",
+      "file": "db/migrations/0466_ready_set_lists.sql",
+      "original": "OR ''openPapersHome''=ANY(",
+      "replacement": "OR ''openPapersHome''<>ALL(",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "behind a real sign-in it waits for its word",
+          "expected": "BATCH-304 the currency of the books was told before the yes"
+        }
+      ]
     }
   ]
 }

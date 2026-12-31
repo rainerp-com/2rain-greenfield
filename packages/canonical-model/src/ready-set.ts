@@ -11,6 +11,7 @@
 import { pickedOne } from './ask-list.js';
 import { compareCodeUnits } from './diagnostics.js';
 import { engineSourceIndex } from './engine-sources.js';
+import { fileImportDeclarations, importIdOf } from './file-import.js';
 import { active, rows } from './record-fact.js';
 import type {
   ReadySet,
@@ -18,11 +19,14 @@ import type {
   ReadySetQuestion,
   ReadySetStep,
 } from './ready-set-schema.js';
+import { rowStepOf } from './row-step.js';
 import {
   buttonEntry,
   STEP_CATALOG,
   type StepAsk,
   type StepEngineKind,
+  type StepKind,
+  type StepRowKind,
 } from './step-catalog.js';
 
 export type { ReadySet, ReadySetQuestion, ReadySetStep };
@@ -38,12 +42,72 @@ export const readySetsOf = (design: unknown): readonly ReadySet[] =>
 export const readySetsInOrder = (all: readonly ReadySet[]): ReadySet[] =>
   [...all].sort((a, b) => compareCodeUnits(a.setId, b.setId));
 
+/** What a set does: an act behind a button, or an act on the rows of a list. */
+export type SetActKind = StepEngineKind | StepRowKind;
 const inSetOf = (act: string) => STEP_CATALOG[act as StepEngineKind]?.inSet;
+/** Whether an act is done with a list that a person gives. */
+export const actOnList = (act: string): act is StepRowKind =>
+  STEP_CATALOG[act as StepRowKind]?.onRow?.inSet === true;
+/** An act of a set in our words. */
+export const setActLabel = (act: string): string =>
+  buttonEntry(act)?.button.label ??
+  STEP_CATALOG[act as StepRowKind]?.onRow?.label ??
+  act;
 /** The acts a set may hold, in the order of the catalogue. */
-export const actsForSets = (): readonly StepEngineKind[] =>
+export const actsForSets = (): readonly SetActKind[] =>
   Object.values(STEP_CATALOG).flatMap(({ kind, inSet }) =>
-    inSet && buttonEntry(kind) ? [kind as StepEngineKind] : [],
+    (inSet && buttonEntry(kind)) || actOnList(kind) ? [kind as SetActKind] : [],
   );
+
+/** A page of "Records from a file" of this design that a step brings a list by. */
+export interface SetList {
+  /** The key of its step. */
+  readonly key: string;
+  readonly stepId: string;
+  readonly entityId: string;
+  readonly page: string;
+  readonly title: string;
+}
+/** A set in one design, with the pages its lists come by. */
+export type SetHere = ReadySet & { readonly lists?: readonly SetList[] };
+export function setIn(set: ReadySet, design: unknown): SetHere {
+  if (!set.steps.some(({ lists }) => lists)) return set;
+  const pages = fileImportDeclarations(design).flatMap((one) => {
+    const { entityId, step, title } = one;
+    const kind =
+      step && rowStepOf(design, entityId, step.operationId, step.kind)?.kind;
+    return kind ? [{ entityId, kind, title, page: importIdOf(one) }] : [];
+  });
+  const labels = new Map(
+    rows(design, 'entities').map((one) => [
+      String(one.entityId),
+      String(one.label),
+    ]),
+  );
+  return {
+    ...set,
+    lists: set.steps.flatMap(({ stepId, act, lists }) =>
+      lists
+        ? pages.flatMap(({ kind, entityId, page, title }): SetList[] =>
+            kind === act
+              ? [
+                  {
+                    key: `${stepId}:${act}.${page}`,
+                    stepId,
+                    entityId,
+                    page,
+                    // Two types may have a page of one name.
+                    title: `${labels.get(entityId) ?? entityId}: ${title ?? setActLabel(act)}`,
+                  },
+                ]
+              : [],
+          )
+        : [],
+    ),
+  };
+}
+/** The mark of a list that was given for a step: `list:` and the step's key. */
+export const LIST_GIVEN = 'list:';
 /** What a set still has to answer of an act: not the company, which is that of
  * the set, nor what the act says itself wherever it stands in one. */
 export const asksInSet = (act: string): readonly StepAsk[] => {
@@ -88,7 +152,9 @@ export function readySetProblem(set: ReadySet, design: unknown): string | null {
   if (new Set(set.steps.map(({ stepId }) => stepId)).size !== set.steps.length)
     return 'Two of its steps have the same ID.';
   for (const step of set.steps) {
-    const problem = stepProblem(step, questions);
+    const problem = actOnList(step.act)
+      ? listStepProblem(step, questions)
+      : stepProblem(step, questions);
     if (problem) return `“${step.label}”: ${problem}`;
   }
   for (const one of set.questions)
@@ -133,12 +199,37 @@ export function readySetProblem(set: ReadySet, design: unknown): string | null {
   return null;
 }
 
+/** The same of a step that is done with a list. */
+function listStepProblem(
+  { each, when, answers, lists, typed }: ReadySetStep,
+  questions: ReadonlyMap<string, ReadySetQuestion>,
+): string | null {
+  if (!lists || each !== undefined || answers.length)
+    return 'it is done with a list that a person gives, and answers nothing else.';
+  if (when !== undefined && questions.get(when)?.type !== 'yesNo')
+    return 'it waits for a yes to a question that is not one of yes or no.';
+  if (!typed) return null;
+  const from = questions.get(typed.each);
+  const column = (id: string) =>
+    from?.type === 'rows' &&
+    from.asks.find(({ questionId }) => questionId === id);
+  return column(typed.of) &&
+    typed.sides.every((id) => {
+      const side = column(id);
+      return side && side.type === 'amount';
+    }) &&
+    (questions.get(typed.currency)?.type ?? 'rows') !== 'rows'
+    ? null
+    : 'the amounts that are typed for it are asked by no question.';
+}
+
 function stepProblem(
   step: ReadySetStep,
   questions: ReadonlyMap<string, ReadySetQuestion>,
 ): string | null {
   if (!buttonEntry(step.act) || !inSetOf(step.act))
     return 'this act cannot stand in a ready-made set.';
+  if (step.lists || step.typed) return 'this act is not done with a list.';
   const each = step.each === undefined ? null : questions.get(step.each);
   if (step.each !== undefined && each?.type !== 'rows')
     return 'it is done for each row of a question that has no rows.';
@@ -184,8 +275,24 @@ export interface SetStepPlan {
    * place later is a step of its own and never counts as done. */
   readonly key: string;
   readonly label: string;
-  readonly act: StepEngineKind;
+  readonly act: SetActKind;
   readonly answers: SetAnswers;
+  /** The list it is done with. */
+  readonly list?: SetListGiven;
+}
+export interface SetListGiven {
+  readonly entityId: string;
+  readonly page: string;
+  /** What was said of a file on its page, as that page kept it. */
+  readonly given?: string;
+  /** Amounts that were typed: of what, and on which side. */
+  readonly typed?: {
+    readonly currency: string;
+    readonly rows: readonly {
+      readonly of: string;
+      readonly sides: readonly [string, string];
+    }[];
+  };
 }
 
 /** The rows of a question that say anything, by their number. */
@@ -229,6 +336,13 @@ export const askedOf = (
 
 /** The mark of a step a person left out of the proposal: `-` and its key. */
 export const LEFT_OUT = '-';
+/** The key of a step that brings what is missing of a list of which a part was
+ * taken back: that of the list, and which time it is. */
+export const missingKey = (key: string, time: number): string =>
+  `${listOfKey(key)}+${String(time)}`;
+export const listOfKey = (key: string): string => key.replace(/\+\d+$/u, '');
+/** So long is what was said of one list, at most. */
+const LIST_SAID = 60_000;
 /** A list as a person picks from it. */
 export const pickablesOf = ({ options = [] }: ReadySetPlainQuestion) =>
   options.map(({ optionId, label }) => ({ id: optionId, label }));
@@ -241,26 +355,60 @@ const pickedIn = (question: ReadySetPlainQuestion, value: string): string => {
     : (pickedOne(all, value).one?.id ?? value);
 };
 /** Only what the set asks, without spaces at the ends, and what is left out. */
-export const answersKept = (set: ReadySet, given: SetAnswers): SetAnswers => {
+export const answersKept = (set: SetHere, given: SetAnswers): SetAnswers => {
   const kept: Record<string, string> = {};
   for (const { key, question } of askedOf(set, given)) {
     const value = pickedIn(question, (given[key] ?? '').trim());
     if (value) kept[key] = value;
   }
-  for (const { key } of plannedSteps(set, kept))
-    if (given[LEFT_OUT + key] === 'yes') kept[LEFT_OUT + key] = 'yes';
+  for (const { key } of set.lists ?? []) {
+    const said = given[LIST_GIVEN + key];
+    if (said && said.length <= LIST_SAID) kept[LIST_GIVEN + key] = said;
+  }
+  const planned = new Set(plannedSteps(set, kept).map(({ key }) => key));
+  for (const [key, value] of Object.entries(given))
+    if (
+      value === 'yes' &&
+      key.startsWith(LEFT_OUT) &&
+      /^[^+]*(?:\+\d{1,3})?$/u.test(key) &&
+      planned.has(listOfKey(key.slice(LEFT_OUT.length)))
+    )
+      kept[key] = 'yes';
   return kept;
 };
 
 /** The acts these answers come to, in the order of the set, those that a
  * person left out as well. */
 export function plannedSteps(
-  set: ReadySet,
+  set: SetHere,
   answers: SetAnswers,
 ): readonly SetStepPlan[] {
   const questions = new Map(set.questions.map((one) => [one.questionId, one]));
   return set.steps.flatMap((step) => {
     if (step.when !== undefined && answers[step.when] !== 'yes') return [];
+    if (step.lists)
+      return (set.lists ?? [])
+        .filter(({ stepId }) => stepId === step.stepId)
+        .flatMap(({ key, entityId, page, title }, at): SetStepPlan[] => {
+          const given = answers[LIST_GIVEN + key];
+          const typed = at === 0 ? typedOf(step, questions, answers) : null;
+          return given || typed
+            ? [
+                {
+                  key,
+                  label: title,
+                  act: step.act as StepRowKind,
+                  answers: {},
+                  list: {
+                    entityId,
+                    page,
+                    ...(given && { given }),
+                    ...(typed && { typed }),
+                  },
+                },
+              ]
+            : [];
+        });
     const one = (key: string, row: string | null): SetStepPlan => ({
       key,
       label: step.label,
@@ -285,6 +433,25 @@ export function plannedSteps(
         )
       : [one(`${step.stepId}:${step.act}`, null)];
   });
+}
+
+/** The amounts that were typed for a step; null where there is none. */
+function typedOf(
+  { typed }: ReadySetStep,
+  questions: ReadonlyMap<string, ReadySetQuestion>,
+  answers: SetAnswers,
+): SetListGiven['typed'] | null {
+  const each = typed && questions.get(typed.each);
+  if (each?.type !== 'rows') return null;
+  const all = rowsFilled(each, answers).flatMap((at) => {
+    const said = (id: string) =>
+      (answers[`${each.questionId}.${String(at)}.${id}`] ?? '').trim();
+    const sides = typed!.sides.map(said) as [string, string];
+    return sides.some(Boolean) ? [{ of: said(typed!.of), sides }] : [];
+  });
+  return all.length
+    ? { currency: answers[typed!.currency] ?? '', rows: all }
+    : null;
 }
 
 const filledFrom = (
@@ -315,21 +482,31 @@ export function againOf<Step extends Pick<SetStepPlan, 'act' | 'answers'>>(
 
 /** How one done step is taken back: by which act, or why it stays. */
 export type SetStepBack =
-  | { readonly act: StepEngineKind; readonly answers: SetAnswers }
+  | { readonly act: SetActKind; readonly answers: SetAnswers }
   | { readonly stays: string };
 /** The acts whose work cannot go while the work of this one stands. */
-export const keptBy = (act: StepEngineKind): readonly StepEngineKind[] =>
+export const keptBy = (act: SetActKind): readonly StepKind[] =>
   inSetOf(act)?.takenBack.keeps ?? [];
+/** A list that posts: it rests on all that was done before it. */
+export const postsList = ({ act, list }: Pick<SetStepPlan, 'act' | 'list'>) =>
+  list !== undefined && STEP_CATALOG[act].posts === true;
 /** Why a step stays with another one that stays. */
 export const staysWith = (label: string): string =>
   `It stays, because “${label}” stays and needs it.`;
+/** And why nothing goes where not all of it can. */
+export const nothingGoes = (label: string): string =>
+  `It stays for now: “${label}” has to stay, and lists go back only together with all that came after and before them.`;
 /**
- * How the done steps of a set are taken back: first those that others wait for
- * (`keeps`), then last first. What stays keeps with it what it cannot stand
- * without.
+ * How the done steps of a set are taken back: first the lists that post, last
+ * first, because each rests on all that was done before it; then those that
+ * others wait for (`keeps`), then the rest, last first. What stays keeps with it what it
+ * cannot stand without.
  */
 export function backOf(
-  done: readonly Pick<SetStepPlan, 'key' | 'label' | 'act' | 'answers'>[],
+  done: readonly Pick<
+    SetStepPlan,
+    'key' | 'label' | 'act' | 'answers' | 'list'
+  >[],
 ): readonly { readonly key: string; readonly back: SetStepBack }[] {
   const held = new Map<string, string>();
   for (const { act, label } of done) {
@@ -338,14 +515,22 @@ export function backOf(
       for (const kept of keptBy(act)) held.set(kept, label);
   }
   const back = [...done].reverse();
+  const own = back.filter((one) => !postsList(one));
   return [
-    ...back.filter(({ act }) => keptBy(act).length),
-    ...back.filter(({ act }) => !keptBy(act).length),
-  ].map(({ key, act, answers }) => {
+    ...back.filter(postsList),
+    ...own.filter(({ act }) => keptBy(act).length),
+    ...own.filter(({ act }) => !keptBy(act).length),
+  ].map(({ key, act, answers, list }) => {
+    const by = held.get(act);
+    if (list)
+      return {
+        key,
+        back:
+          by === undefined ? { act, answers: {} } : { stays: staysWith(by) },
+      };
     const back = inSetOf(act)?.takenBack;
     if (!back) return { key, back: { stays: 'It cannot be taken back.' } };
     if ('stays' in back) return { key, back: { stays: back.stays } };
-    const by = held.get(act);
     if (by !== undefined) return { key, back: { stays: staysWith(by) } };
     return {
       key,
@@ -366,8 +551,13 @@ export function setOfActs(of: {
   const { acts, offered, ...named } = of;
   const upper = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
   const steps = acts.map((act, at) => {
-    const label = buttonEntry(act)?.button.label ?? act;
+    const label = setActLabel(act);
     const stepId = `step${String(at + 1)}`;
+    if (actOnList(act))
+      return {
+        step: { stepId, label, act, lists: true as const, answers: [] },
+        questions: [],
+      };
     return {
       step: {
         stepId,

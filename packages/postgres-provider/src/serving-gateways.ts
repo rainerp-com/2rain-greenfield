@@ -217,6 +217,8 @@ import { wearEngine } from './wear-step.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
+import type { FileLists } from './file-import-lists.js';
+import { createReadySetGateway, type FilePages } from './ready-set-run.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
 import { onlinePaymentBooking } from './online-payment-book.js';
@@ -237,7 +239,6 @@ import { postJournalEngine } from './journal-post-step.js';
 import { oldBooksEngine } from './old-books-step.js';
 import { openingBalancesEngine } from './opening-balances-step.js';
 import { putAccountEngine } from './account-put-step.js';
-import { createReadySetGateway } from './ready-set-run.js';
 import { taxReturnEngines } from './tax-return-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
@@ -390,6 +391,9 @@ export function composeServingGateways(
     readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
     readonly approvalPool?: pg.Pool;
     readonly localDemoIdentity?: true;
+    /** The pages of "Records from a file" of a release, as their lists offer
+     * them (`fileImportPages`). */
+    readonly filePages?: FilePages;
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
     readonly reportClock?: () => Date;
@@ -1339,6 +1343,8 @@ export function composeServingGateways(
   });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
+  /** BOOKS-START-1: its lists, once jobs are open here. */
+  let fileLists: FileLists | null = null;
   let filesOfButtons: StepFiles | null = null;
   const fileImports = (
     key: Buffer,
@@ -1362,6 +1368,7 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+    fileLists ??= gateway.lists;
     if (gateway.jobs) filesOfButtons = gateway.jobs;
     return gateway;
   };
@@ -1785,6 +1792,8 @@ export function composeServingGateways(
     engines,
     queryGateway,
     rowsOfSource: sourceLists.rowsOfRecord,
+    lists: () => fileLists,
+    ...(options.filePages && { filePages: options.filePages }),
     definition: async (releaseId) =>
       (await servingFor(releaseId)).openItems()
         .definition as VersionedNormalizedApplicationPackage,

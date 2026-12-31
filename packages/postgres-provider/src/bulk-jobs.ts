@@ -1306,6 +1306,8 @@ export class BulkJobs {
     /** BOOKS-IN-1: a later day for what stayed because the month of its own day
      * was closed. Everything else is tried on its own day. */
     later: string | null = null,
+    /** BOOKS-START-1: its ID, where whoever asks has to find it again. */
+    made: string = randomUUID(),
   ): Promise<BulkPreview> {
     const over = await this.#over(view, companyId, jobId);
     const doer = this.#doerOf(over);
@@ -1322,7 +1324,7 @@ export class BulkJobs {
         [
           companyId,
           jobId,
-          randomUUID(),
+          made,
           contract,
           doer.backTogether?.(over) ?? true,
           BULK_SAYS.unread,

@@ -438,11 +438,11 @@ export interface StepInSet {
         readonly unlessUsed?: true;
         /** Until when it goes, in words that follow "Taken back by …". */
         readonly until?: string;
-        readonly keeps?: readonly StepEngineKind[];
+        readonly keeps?: readonly StepKind[];
       }
     /** It is not taken back: why, as a sentence. `keeps`, in both: the acts
      * whose work cannot go while this stands. It is tried before them. */
-    | { readonly stays: string; readonly keeps?: readonly StepEngineKind[] };
+    | { readonly stays: string; readonly keeps?: readonly StepKind[] };
 }
 
 const EFFECTS = {
@@ -476,6 +476,10 @@ export interface StepRow {
   readonly label: string;
   /** What a person says of each record; a column of the list for each. */
   readonly asks: readonly StepAsk[];
+  /** BOOKS-START-1: a ready-made set may do it with a list that a person gives,
+   * under the one yes of the set. The list is then taken back as from its own
+   * page (`RowStep.undo`). Absent means never. */
+  readonly inSet?: true;
 }
 
 export type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
@@ -2762,6 +2766,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'A person says the number and the amount left of each: it comes with a row of a list.',
     onRow: {
       label: 'Bring in as open when the books start',
+      inSet: true,
       asks: [
         {
           id: 'number',
@@ -2793,6 +2798,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'It comes with the rows of a list. One journal is posted by the button of its own page.',
     onRow: {
       label: 'Post it with its lines',
+      inSet: true,
       asks: [
         {
           id: 'entry',
@@ -2815,6 +2821,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     button: 'It comes with the rows of a list of balances.',
     onRow: {
       label: 'Bring in as the balances when the books start',
+      inSet: true,
       asks: [
         {
           id: 'what',
@@ -2835,7 +2842,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     onlyByYes: 'posts',
     notAStep: 'a person reads the whole list and says yes',
     button: 'It comes with the rows of a list of old books by month.',
-    onRow: { label: 'Bring in as old books, month by month', asks: [] },
+    onRow: {
+      label: 'Bring in as old books, month by month',
+      asks: [],
+      inSet: true,
+    },
   },
   // By itself an account is put by the button of the company's page; here one for
   // each row of a list. It makes no record: it acts on the company.
@@ -2848,6 +2859,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'It comes with the rows of a list. One account is put by the button of the company’s page.',
     onRow: {
       label: 'Add an account for each row',
+      inSet: true,
       asks: [
         {
           id: 'code',
