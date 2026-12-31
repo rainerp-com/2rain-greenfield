@@ -290,6 +290,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     module: 'invalidCeiling invalidTableName trustedScopeRequired unknownTable',
     openItem:
       'alreadyNumbered appliedDiverged creditedImmutable emailImmutable freedImmutable grantImmutable isolationUnsupported numberImmutable numberUnbound policyUnverifiable receiptUnverified sendImmutable suppliedImmutable supplyDuplicate supplyUnbound taxUnbound voidImmutable',
+    part: 'changeAltered invalid notByCompany notInTheSwitch notInTheWrite requiresReadCommitted thingUnknown thingsUnreadable',
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
@@ -1153,6 +1154,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'stockLot.notOpen':
     'Last days of lots are not switched on here. Ask whoever looks after the application.',
   'stockLot.ownerOnly': 'Only an owner can do this.',
+  'stockLot.partInvalid':
+    'Say which item the last days are for. The pick list is for the whole company.',
   'stockLot.quantityInvalid': 'The quantity has to be more than 0.',
   'stockLot.reasonRequired': 'Say why this lot still goes out.',
   'stockLot.refused':
@@ -1582,6 +1585,29 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Lot and serial numbers cannot be switched off once they are on.',
 
   // ---- Paying online ---------------------------------------------------------
+  'part.busy':
+    'Somebody is saving something right now, so nothing was changed. Press again in a moment.',
+  'part.companiesNotSaid':
+    'All your companies have this part now. Say which of them keep it, and make the change again.',
+  'part.companyHasNot':
+    'This company does not have the part. Begin the part for the company first.',
+  'part.companyUnknown': 'Choose a company you may work in.',
+  'part.dayNotToday':
+    'A part begins or ends on the day itself. Leave the day out, and do it on that day.',
+  'part.denied': 'Only an owner can do this.',
+  'part.kept':
+    'What was written down about a part stays. Begin or end the part instead.',
+  'part.momentAhead':
+    'The last movement of this item is dated in the future. Check the date and time of it first.',
+  'part.notLive':
+    'The application is not running here yet. Try again when it is.',
+  'part.notThere': 'This part has ended here already, or it was never begun.',
+  'part.oneAnswer':
+    'This item is followed in another way here. End that first, then begin the new way.',
+  'part.thereAlready': 'This part is there already.',
+  'part.thingHasMoved':
+    'How this item is followed began on a day, so it cannot be changed by an edit. An owner ends it on the page of the parts.',
+  'part.unknown': 'There is no such part that one company can have by itself.',
   'pay.answer':
     'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
   'pay.bookFirst':

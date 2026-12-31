@@ -19,7 +19,7 @@ import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { act, entity, id, life } from './record-follows-fixture.js';
 import { seatStaffAccount } from './stock-tracking-owner.js';
 
-export const TIDEWATER = COMPANY;
+export const TIDEWATER: string = COMPANY;
 export const HARBOUR = 'd0000000-0000-4000-8000-00000000000b';
 export const LENDING = 'made.up:part.lending';
 export const KITE = entity('kite');
@@ -225,7 +225,10 @@ async function open(connection: pg.ClientConfig, pool: pg.Pool, kites: number) {
   interface GoLive {
     /** The entries of `partsAway`; nothing: the design has none. */
     readonly parts?: readonly object[];
-    readonly change?: { readonly kind: string };
+    readonly change?: {
+      readonly kind: string;
+      readonly [more: string]: unknown;
+    };
     /** Approved with another text than the one that is kept. */
     readonly altered?: true;
     readonly upgrade?: true;
