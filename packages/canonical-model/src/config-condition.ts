@@ -6,7 +6,10 @@
  * the condition cannot tell two values apart, so this is no sample: it is all.
  *
  * Two stored values compared with each other have no such cases. Then the
- * comparison is taken as open, and the answer says `exact: false`: "it may".
+ * comparison is taken as open. And a value that the system puts in, with nothing
+ * said of what it is, may be in any of its cases: a condition is met for sure
+ * only where people can give the others so that it holds in every one. Else the
+ * answer is "maybe", with what could not be decided.
  */
 import {
   inspectValidation,
@@ -16,6 +19,7 @@ import {
   type ValidationScalar,
 } from './formula-validation.js';
 import type { StatedAnswer } from './code-ring.js';
+import { met, type Met, type NotKnown } from './config-contract.js';
 
 type Json = Readonly<Record<string, unknown>>;
 type Kind = ValidationScalar['kind'];
@@ -23,8 +27,9 @@ type Kind = ValidationScalar['kind'];
 /** What one value can be, as the caller knows it. */
 export interface ValueDomain {
   readonly empty: boolean;
-  /** It can be filled in at all. */
-  readonly filled: boolean;
+  /** Why it can be filled in, or that it cannot. Not known: something fills it
+   * in, and it may be any of its cases. */
+  readonly filled: Met | NotKnown | { readonly can: 'no' };
   /** Its closed list of answers; absent: any value of its kind. */
   readonly answers?: readonly string[];
   /** The most letters it can have. */
@@ -44,12 +49,15 @@ export interface AskedCondition {
 }
 export type ConditionAnswer =
   | {
-      /** `surely`: there are values with which all of them hold. `maybe`: only
-       * when two stored values happen to compare well. `never`: none. */
+      /** `surely`: there are values with which all of them hold, and people can
+       * give them. `maybe`: only when what is not known happens to fit.
+       * `never`: none. */
       readonly can: 'surely' | 'maybe' | 'never';
       /** The same for a way in which one of them does not hold. */
       readonly canFail: 'surely' | 'maybe' | 'never';
       readonly cases: number;
+      /** What it hangs on, where it is `maybe`. */
+      readonly why?: string;
       /** Values with which they hold, by operand; absent when none. */
       readonly example?: Readonly<Record<string, string>>;
     }
@@ -142,7 +150,7 @@ function statedCases(
   leaf: Leaf,
   stated: StatedAnswer,
 ): ResolvedOperand[] | null {
-  const any: ValueDomain = { empty: false, filled: true };
+  const any: ValueDomain = { empty: false, filled: met('stated') };
   if (stated.kind === 'oneOf')
     return stated.values.map((value) =>
       value === ''
@@ -194,7 +202,7 @@ function statedCases(
 }
 function allCases(leaf: Leaf, domain: ValueDomain): ResolvedOperand[] | null {
   const cases: ResolvedOperand[] = domain.empty ? [{ status: 'absent' }] : [];
-  if (!domain.filled) return cases;
+  if (domain.filled.can === 'no') return cases;
   if (domain.answers)
     return [
       ...cases,
@@ -304,6 +312,14 @@ function allCases(leaf: Leaf, domain: ValueDomain): ResolvedOperand[] | null {
   }
 }
 
+/** Empty or not, where nothing else can be told apart. */
+const anyCase = ({
+  empty,
+  filled: { can },
+}: ValueDomain): ResolvedOperand[] => [
+  ...(empty ? [{ status: 'absent' } as const] : []),
+  ...(can === 'no' ? [] : [filled({ kind: 'text', value: 'filled in' })]),
+];
 const said = (one: ResolvedOperand): string =>
   one.status === 'present' ? String(one.scalar.value) : 'empty';
 
@@ -337,10 +353,19 @@ export function conditionsCan(
   const between = new Map<string, Json>();
   for (const { predicate } of asked)
     collect(predicate as Json, leaves, between);
-  const keys = [...leaves.keys()];
+  const domains = new Map(
+    [...leaves].map(([key, { operand }]) => [key, domainOf(operand)] as const),
+  );
+  /** First what people give, then what is not known: that has to fit whatever
+   * they gave. */
+  const unknown = (key: string) =>
+    domains.get(key)!.filled.can === 'open' && !domains.get(key)!.exactly;
+  const keys = [...leaves.keys()].sort(
+    (a, b) => Number(unknown(a)) - Number(unknown(b)),
+  );
+  const given = keys.filter((key) => !unknown(key)).length;
   const lists = keys.map((key) => {
-    const leaf = leaves.get(key)!;
-    return casesOf(leaf, domainOf(leaf.operand));
+    return casesOf(leaves.get(key)!, domains.get(key)!);
   });
   // A value that has no cases is open wherever it is compared.
   const openKeys = new Set(keys.filter((_, at) => lists[at] === null));
@@ -384,11 +409,7 @@ export function conditionsCan(
   }));
   const own = lists.map((one, at): ResolvedOperand[] => {
     if (one) return one;
-    const { empty, filled: can } = domainOf(leaves.get(keys[at]!)!.operand);
-    return [
-      ...(empty ? [{ status: 'absent' } as const] : []),
-      ...(can ? [filled({ kind: 'text', value: 'filled in' })] : []),
-    ];
+    return anyCase(domains.get(keys[at]!)!);
   });
   const openNames = [...open.values()].map((n) => `open:${String(n)}`);
   /** With one side empty nothing is compared: then nobody can say. */
@@ -413,12 +434,23 @@ export function conditionsCan(
         (strict ? result.value === 'true' : result.value !== 'false')
       );
     });
-  let can: 'surely' | 'maybe' | 'never' = 'never';
+  let can = 'never' as 'surely' | 'maybe' | 'never';
   let canFail: 'surely' | 'maybe' | 'never' = 'never';
   let example: Record<string, string> | undefined;
   const better = (is: typeof can, sure: boolean) =>
     sure ? 'surely' : is === 'surely' ? is : 'maybe';
   const outcomes = (at: number): { yes: boolean; no: boolean } => {
+    if (at < 0) {
+      let [yes, no] = [false, false];
+      for (const one of own[keys.length + at]!) {
+        now.set(keys[keys.length + at]!, one);
+        const found = outcomes(at + 1);
+        yes ||= found.yes;
+        no ||= found.no;
+        if (yes && no) break;
+      }
+      return { yes, no };
+    }
     if (at === openNames.length) {
       const yes = hold();
       return { yes, no: !yes };
@@ -445,14 +477,14 @@ export function conditionsCan(
   };
   const walk = (at: number): void => {
     if (can === 'surely' && canFail === 'surely') return;
-    if (at < keys.length) {
+    if (at < given) {
       for (const one of own[at]!) {
         now.set(keys[at]!, one);
         walk(at + 1);
       }
       return;
     }
-    const { yes, no } = outcomes(0);
+    const { yes, no } = outcomes(given - keys.length);
     if (yes && (can === 'never' || (!no && can !== 'surely')))
       example = Object.fromEntries(
         keys.map((key) => [key, said(now.get(key)!)]),
@@ -461,7 +493,17 @@ export function conditionsCan(
     if (no) canFail = better(canFail, !yes);
   };
   walk(0);
-  return { can, canFail, cases, ...(example ? { example } : {}) };
+  const why = [
+    ...keys.slice(given).map((key) => domains.get(key)!.filled),
+    ...(open.size
+      ? [{ why: 'It compares two stored values, so it may pass or not.' }]
+      : []),
+  ].flatMap((one) => ('why' in one ? [one.why] : []));
+  return {
+    ...{ can, canFail, cases },
+    ...(can === 'maybe' ? { why: [...new Set(why)].join(' ') } : {}),
+    ...(example ? { example } : {}),
+  };
 }
 
 /** A value that has to be filled in for a condition to hold. */
@@ -488,15 +530,7 @@ export function neededValues(
     [...leaves].map(([key, leaf]) => {
       const domain = domainOf(leaf.operand);
       const own = casesOf(leaf, domain);
-      return [
-        key,
-        own ?? [
-          ...(domain.empty ? [{ status: 'absent' } as const] : []),
-          ...(domain.filled
-            ? [filled({ kind: 'text', value: 'filled in' })]
-            : []),
-        ],
-      ] as const;
+      return [key, own ?? anyCase(domain)] as const;
     }),
   );
   const size = [...cases.values()].reduce((all, one) => all * one.length, 1);
@@ -537,7 +571,7 @@ export function neededValues(
     let example: Record<string, string> = {};
     const can = (now: ReadonlyMap<string, ResolvedOperand>) =>
       conditionsCan([asked], (one) => ({
-        ...{ empty: false, filled: false },
+        ...{ empty: false, filled: { can: 'no' } },
         exactly: now.get(keyOf(one))!,
       })).can !== 'never';
     const each = (

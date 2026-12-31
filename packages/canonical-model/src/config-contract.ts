@@ -11,6 +11,7 @@
  */
 import type { ActContract } from './act-behavior.js';
 import type { StatedAnswer } from './code-ring.js';
+import type { ValidationScalar } from './formula-validation.js';
 import { keyTree, type KeyNode, type Keys } from './config-keys.js';
 
 // ------------------------------------------------------------------ values
@@ -29,13 +30,65 @@ export type Value = {
       readonly entityId?: string;
     }
   /** It is filled in once, on another page: a calendar, a first day of the
-   * books. Page and right are part of it, so nobody can call it a guard. */
+   * books. Page and right are part of it, so nobody can call it a guard; where
+   * no page sets it yet, both are left out, and no cure names one. */
   | {
       readonly is: 'setUp';
-      readonly page: string;
-      readonly permissionId: string;
+      readonly page?: string;
+      readonly permissionId?: string;
     }
 );
+/** The company's business calendar: the day it is, and the zone of a moment. */
+export const CALENDAR = Object.freeze({
+  id: 'businessCalendar',
+  label: 'the business calendar',
+  is: 'setUp',
+}) satisfies Value;
+
+// ----------------------------------------------------------------- reasons
+
+/**
+ * SETUP-CHECK-3: why something counts as given, met or possible. A closed list:
+ * what has none of these is “not known”. So nothing is good only because nobody
+ * proved it wrong, and a plain “yes” cannot be written: `Met` asks for one.
+ */
+export const REASONS = Object.freeze({
+  box: 'somebody can fill it in there, and may',
+  must: 'the record cannot be made without it',
+  fixed: 'a fixed value goes in, and it fits',
+  made: 'whoever makes the record puts it in, and has it',
+  number: 'the system gives a number when the record is made',
+  stated: 'whoever gives it states all that it may be, and each fits',
+  act: 'somebody can do what brings it',
+  right: 'somebody holds every right it takes',
+  yes: 'somebody who may gives the yes',
+  values: 'there are values with which it holds, and people can give them',
+  limit: 'whoever does it can keep to it',
+  setUp: 'the company has said that it is filled in',
+  wayOut: 'on every way there something can still be done',
+  notAsked: 'nothing asks for it there',
+});
+export type Reason = keyof typeof REASONS;
+export interface Met {
+  readonly can: 'yes';
+  readonly because: Reason;
+}
+/** It could not be decided, and what that was, in plain words. */
+export interface NotKnown {
+  readonly can: 'open';
+  readonly why: string;
+}
+export const met = (because: Reason): Met => ({ can: 'yes', because });
+export const notKnown = (why: string): NotKnown => ({ can: 'open', why });
+
+/** What whoever fills in a value by itself says of it. Only the first two are
+ * followed; the third says in words where it comes from. */
+export type Gives =
+  | { readonly kind: 'stated'; readonly answers: StatedAnswer }
+  /** A text that nobody can foretell, never empty. */
+  | { readonly kind: 'number' }
+  /** “is worked out from “Height””: never a reason for anything. */
+  | { readonly kind: 'notFollowed'; readonly how: string };
 
 /** Holds where every named choice has one of the named answers. */
 export type AnswersWhen = Readonly<Record<string, readonly string[]>>;
@@ -90,6 +143,8 @@ export interface Fill extends About {
   /** It may find nothing (“the one place”, in a company with two). Always said:
    * a must that rests on such a filler alone is a hidden must. */
   readonly mayFail: boolean;
+  /** Exactly this goes in, where it is a fixed value. */
+  readonly is?: ValidationScalar;
   /** There is a box too, and this is what an empty one means. */
   readonly whenEmpty?: true;
 }
@@ -159,6 +214,11 @@ export type Want =
   | { readonly kind: 'changed'; readonly values: readonly string[] }
   /** What is given for this value is taken from nobody here. */
   | { readonly kind: 'refused'; readonly value: string }
+  /** Whoever does it can keep to it, and is refused past it: a percent, a
+   * number of lines. These are the values it is about. */
+  | { readonly kind: 'limit'; readonly values: readonly string[] }
+  /** Met already where the act itself is stated, and why. */
+  | { readonly kind: 'met'; readonly because: Reason }
   /** It is wrong in itself, whatever anybody does. */
   | { readonly kind: 'never'; readonly why: string }
   /** There is no such record that still counts. */
@@ -209,6 +269,13 @@ export interface Need {
   readonly sometimes?: true;
   /** The code of the refusal, where it comes from inside an engine. */
   readonly refusal?: string;
+  /** It holds that the own link names the very record that `theirs` of the one
+   * over `over` names. */
+  readonly same?: {
+    readonly own: string;
+    readonly over: string;
+    readonly theirs: string;
+  };
   /** What the owner can do about it, a whole sentence. */
   readonly cure: string;
 }
@@ -221,6 +288,12 @@ export type By =
       readonly rights: readonly ActRight[];
       /** Roles this act is taken from, whatever else they hold. */
       readonly notRoles?: readonly string[];
+      /** Roles that do it only on what they made themselves: they count where
+       * they hold what making one takes. */
+      readonly ownOnly?: {
+        readonly roles: readonly string[];
+        readonly makes: readonly string[];
+      };
       /** It changes what every company shares. A role is held in one company, so
        * it gives nobody this act; the owner's seat does. */
       readonly shared?: true;
@@ -268,6 +341,11 @@ export interface Act {
     /** It only writes this value there, and which one where that is known. */
     readonly sets?: string;
     readonly to?: string | boolean;
+    /** Or it is copied from this value of the own record, or is the day. */
+    readonly copies?: string;
+    readonly today?: true;
+    /** It acts on what this earlier step of the same act has just made. */
+    readonly madeBy?: string;
   }[];
   /** It makes records of these types too. */
   readonly alsoMakes?: readonly Makes[];
@@ -349,12 +427,11 @@ export interface Statement {
   readonly needs?: readonly { readonly actId: string; readonly need: Need }[];
   /** Fields it fills whenever a record of the type is saved. */
   readonly keeps?: readonly {
-    readonly entityId: string;
     readonly value: string;
     /** Never typed by a person, whatever box stands there. */
     readonly only?: true;
-    /** All it may put there, where whoever fills it states that. */
-    readonly answers?: StatedAnswer;
+    /** What it may put there, as far as whoever fills it can say. */
+    readonly gives: Gives;
     /** A company's own program fills it: its name. Taken off, the box is a
      * person's again. */
     readonly by?: string;

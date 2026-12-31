@@ -10,6 +10,7 @@
  */
 import './config-blocks-shown.js';
 import {
+  CALENDAR,
   notKnownYet,
   OWN,
   registerConfigBlock,
@@ -17,12 +18,15 @@ import {
   type ActRight,
   type Approver,
   type ConfigBlock,
+  type Fill,
+  type Gives,
   type Nature,
   type Need,
   type Statement,
   type Want,
   type Where,
 } from './config-contract.js';
+import { ownLineRoles } from './own-lines.js';
 import { mutualWaits, mutualWaitUnchecked } from './record-hold.js';
 import {
   active,
@@ -146,6 +150,7 @@ const sharedOp = (design: unknown, op: Json): boolean => {
  * opens it first, and what came of the press is read back. */
 const person = (design: unknown, op: Json, narrowed: readonly Json[]) => ({
   kind: 'person' as const,
+  ...ownOnly(design, op, narrowed),
   rights: rightsOf(
     [target(op.permission), 'press'],
     [
@@ -160,6 +165,22 @@ const person = (design: unknown, op: Json, narrowed: readonly Json[]) => ({
     .map((one) => String(one.roleKey)),
   ...(sharedOp(design, op) ? { shared: true as const } : {}),
 });
+/** A role that may change only lines it made itself has to be able to make one. */
+const ownOnly = (design: unknown, op: Json, narrowed: readonly Json[]) => {
+  const roles = narrowed.some(({ own }) => own)
+    ? ownLineRoles(design).get(String(op.operationId))
+    : undefined;
+  const maker =
+    roles &&
+    live(design, 'operations').find(
+      (one) =>
+        effectOf(one).kind === 'createRecordEffect' &&
+        target(effectOf(one).entity) === entityOfOp(design, op),
+    );
+  return roles
+    ? { ownOnly: { roles, makes: [target(maker?.permission)] } }
+    : {};
+};
 const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
 
 const archiveOf = (design: unknown, entityId: string) =>
@@ -171,23 +192,53 @@ const archiveOf = (design: unknown, entityId: string) =>
     )?.operationId,
   );
 
-/** Values no person types: worked out, numbered, looked up or moved. */
-function keptFields(design: unknown): ReadonlyMap<string, string> {
-  const kept = new Map<string, string>();
-  for (const [section, key] of [
-    ['rollups', 'fieldId'],
-    ['derivedTotals', 'fieldId'],
-    ['derivedDecimals', 'fieldId'],
-    ['calculatedDisplayFields', 'fieldId'],
-    ['resolvedValues', 'referenceValueFieldId'],
-    ['resolvedValues', 'basisFieldId'],
-  ] as const)
+/** Every field a formula reads, by its label. */
+const readBy = (design: unknown, expression: unknown): string => {
+  const found = new Set<string>();
+  const visit = (value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, one] of Object.entries(value))
+      if (key === 'fieldId') found.add(`“${fieldLabel(design, String(one))}”`);
+      else visit(one);
+  };
+  visit(expression);
+  return found.size ? ` from ${[...found].join(' and ')}` : '';
+};
+/** Values no person types, and what each says of what it may be. */
+function keptFields(design: unknown): ReadonlyMap<string, Gives> {
+  const kept = new Map<string, Gives>();
+  const add = (id: unknown, how: string) =>
+    id ? void kept.set(String(id), { kind: 'notFollowed', how }) : undefined;
+  for (const one of live(design, 'rollups')) {
+    const source = one.source as Json | undefined;
+    const of = target(
+      rowOf(design, 'relations', 'relationId', String(one.relationId))
+        ?.sourceEntity,
+    );
+    add(
+      one.fieldId,
+      `is ${one.operator === 'count' ? 'counted' : 'added up'} over ${source ? 'what an engine keeps' : `“${labelOf(design, of)}”`}${one.filter ? ', and only some of them count' : ''}`,
+    );
+  }
+  for (const section of [
+    'derivedTotals',
+    'derivedDecimals',
+    'calculatedDisplayFields',
+  ])
     for (const one of live(design, section))
-      if (one[key]) kept.set(String(one[key]), section);
-  for (const field of live(design, 'fields'))
-    if (field.numbering) kept.set(String(field.fieldId), 'numbering');
+      add(one.fieldId, `is worked out${readBy(design, one.expression)}`);
+  for (const one of live(design, 'resolvedValues'))
+    for (const key of ['referenceValueFieldId', 'basisFieldId'] as const)
+      add(one[key], 'is looked up');
+  for (const field of live(design, 'fields')) {
+    const { assignOn, onMoves } = (field.numbering ?? {}) as Json;
+    if (assignOn !== undefined || onMoves !== undefined)
+      add(field.fieldId, 'is empty until an action gives the number');
+    else if (field.numbering)
+      kept.set(String(field.fieldId), { kind: 'number' });
+  }
   for (const machine of live(design, 'stateMachines'))
-    kept.set(stateFieldIdOf(machine), 'stage');
+    add(stateFieldIdOf(machine), 'is the stage');
   // An open item's own columns are written by its engine alone.
   for (const item of live(design, 'openItems'))
     for (const key of [
@@ -197,7 +248,7 @@ function keptFields(design: unknown): ReadonlyMap<string, string> {
       'appliedFieldId',
       'balanceFieldId',
     ])
-      if (item[key]) kept.set(String(item[key]), 'openItems');
+      add(item[key], 'is written by the engine of open items');
   return kept;
 }
 
@@ -217,6 +268,14 @@ function omitted(design: unknown, entityId: string): ReadonlySet<string> {
   );
 }
 
+/** A fixed starting value, as a check reads it; others are not told apart. */
+const startsAs = ({ kind, value }: Json): Pick<Fill, 'is'> => {
+  const as = {
+    ...{ textValue: 'text', booleanValue: 'boolean' },
+    ...{ integerValue: 'integer', dateValue: 'date' },
+  }[String(kind)];
+  return as ? { is: { kind: as, value } as Fill['is'] & object } : {};
+};
 /** Records, fields and links: what the forms of a type show and fill in. */
 registerConfigBlock({
   block: 'record',
@@ -235,7 +294,9 @@ registerConfigBlock({
   reads: {
     entities: 'entityId label lifecycle=active|retired',
     fields: `fieldId entity@ref label lifecycle=active|retired
-      presence=optional|required defaultValue numbering
+      presence=optional|required numbering(assignOn onMoves)
+      defaultValue(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|textValue|timeValue
+        value)
       fieldType(kind=addressFieldType|booleanFieldType|dateFieldType|dateTimeFieldType|enumFieldType|exactDecimalFieldType|integerFieldType|moneyFieldType|quantityFieldType|textFieldType|timeFieldType
         maximumLength options(optionId label lifecycle=active|retired))`,
     relations: `relationId sourceEntity@ref targetEntity@ref required
@@ -272,8 +333,7 @@ registerConfigBlock({
       fields: `businessKey=none classification=confidential|internal|public|restricted
         collation=binary|unicodeCaseInsensitive reportable searchable
         defaultSemantics=coalesceAtRead|declaredDefault|none|nullable
-        defaultValue(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|textValue|timeValue
-          value baseUnit@ref currencyCode=CAD|USD minorUnit)
+        defaultValue(baseUnit@ref currencyCode=CAD|USD minorUnit)
         numbering(kind=documentSequence sequenceId start prefix minimumDigits
           scope=legalEntity|tenant)
         fieldType(baseUnit@ref calendar=iso8601 currencyCode=CAD|USD minorUnit
@@ -394,7 +454,11 @@ registerConfigBlock({
       const needs: Need[] = making
         ? [
             ...(byEntity.get(entityId) ?? [])
-              .filter((f) => f.presence === 'required')
+              // What is worked out may stay empty, must or not: it is saved.
+              .filter(
+                (f) =>
+                  f.presence === 'required' && !kept.has(String(f.fieldId)),
+              )
               .map((f) => ({ id: String(f.fieldId), label: String(f.label) })),
             ...(links.get(entityId) ?? [])
               .filter((r) => r.required === true)
@@ -516,6 +580,7 @@ registerConfigBlock({
                 with: 'its starting value',
                 from: [],
                 mayFail: false,
+                ...startsAs(f.defaultValue as Json),
               }))
           : [],
         needs,
@@ -523,18 +588,10 @@ registerConfigBlock({
     }
     return {
       acts,
-      keeps: [...kept].flatMap(([id]) => {
-        const field = rowOf(design, 'fields', 'fieldId', id);
-        return field
-          ? [
-              {
-                entityId: target(field.entity),
-                value: id,
-                only: true as const,
-              },
-            ]
-          : [];
-      }),
+      keeps: [...kept].map(([value, gives]) => ({
+        ...{ value, gives },
+        only: true as const,
+      })),
     };
   },
 });
@@ -619,32 +676,10 @@ registerConfigBlock({
   }),
 });
 
-/** A number that an action gives is empty until then. That is not known only
- * where something asks for it; nobody else ever notices. */
-function lateNumbers(design: unknown): NonNullable<Statement['open']> {
-  const late = live(design, 'fields').filter(({ numbering }) => {
-    const { assignOn, onMoves } = (numbering ?? {}) as Json;
-    return assignOn !== undefined || onMoves !== undefined;
-  });
-  if (!late.length) return [];
-  const asks = JSON.stringify([
-    ...['formulaRules', 'documentGenerations', 'logicBlocks'].map((section) =>
-      live(design, section),
-    ),
-    live(design, 'stateMachines').flatMap((machine) =>
-      rows(machine, 'transitions').map((t) => [t.conditions, t.approval]),
-    ),
-  ]);
-  return late
-    .filter(({ fieldId }) => asks.includes(`"${String(fieldId)}"`))
-    .map((field) => ({
-      block: 'filler',
-      entityId: target(field.entity),
-      subject: String(field.fieldId),
-      why: `“${String(field.label)}” is empty until an action gives the number, and something asks for it.`,
-    }));
-}
-
+type AskedAt = Pick<Need, 'says' | 'want' | 'cure' | 'sometimes'>;
+/** No page sets it today, so none is named. */
+const SET_UP_CURE =
+  'Have the business calendar of the company set up before anybody works there.';
 /** Values that start by themselves, are worked out, numbered or looked up. */
 registerConfigBlock({
   block: 'filler',
@@ -660,31 +695,33 @@ registerConfigBlock({
     },
   },
   reads: {
-    fields: 'numbering(assignOn onMoves)',
-    rollups: 'fieldId lifecycle',
-    derivedTotals: 'fieldId lifecycle',
-    derivedDecimals: 'fieldId lifecycle',
-    calculatedDisplayFields: 'fieldId lifecycle',
-    resolvedValues:
-      'fieldId entityId referenceValueFieldId basisFieldId lifecycle',
+    // What each may be is read for the words of “not known” (`keptFields`).
+    rollups: `fieldId lifecycle relationId operator=count|max|min|sum source
+      filter@condition label maximumLines`,
+    derivedTotals: 'fieldId lifecycle expression@expression',
+    derivedDecimals: `fieldId lifecycle entityId expression@expression
+      pricing(amountOffFieldId percentOffFieldId)`,
+    calculatedDisplayFields: 'fieldId lifecycle expression',
+    resolvedValues: 'fieldId referenceValueFieldId basisFieldId lifecycle',
+    dateTimeFields:
+      'entityId fieldId zoneSource(kind=companyBusinessCalendar|perRecordIana)',
   },
   quiet: {
     'which action gives it: it is empty until then, whichever that is': {
       fields: 'numbering(assignOn(transitionId))',
     },
-    'it is worked out, and asks nobody': {
-      rollups: `label entityId relationId aggregandFieldId filter@condition
-        materialize=onRead|stored maximumLines operator=count|max|min|sum scale
+    'how it is worked out: what comes of it is not known wherever something asks':
+      {
+        rollups: `entityId aggregandFieldId materialize=onRead|stored scale
         source(kind=booking|made|timeEntries count=days|months|weeks entityId slotId)
         window(fieldId from(fieldId inclusive shift(amount unit=days|hours|minutes))
           to(fieldId inclusive shift(amount unit=days|hours|minutes)))`,
-      derivedTotals: `label entityId expression@expression absentAs(fieldId value)
+        derivedTotals: `label entityId absentAs(fieldId value)
         gives=date|text|yesNo precision scale typed
         rounding=halfAwayFromZero`,
-      derivedDecimals: `entityId expression@expression absentAs(fieldId value)
-        typed rounding=halfAwayFromZero|halfEven
-        pricing(amountOffFieldId noChargeFieldId percentOffFieldId)`,
-      calculatedDisplayFields: `kind=calculatedDisplayField label entityId
+        derivedDecimals: `absentAs(fieldId value) pricing(noChargeFieldId)
+        typed rounding=halfAwayFromZero|halfEven`,
+        calculatedDisplayFields: `kind=calculatedDisplayField label entityId
         displaySinks(kind=list|record surfaceId)
         resultType(currency=CAD|USD precision scale unit)
         expression(kind=decimalArithmetic operator=add|multiply|subtract
@@ -692,10 +729,9 @@ registerConfigBlock({
             decimalType(currency=CAD|USD precision scale unit))
           right(kind=decimalLiteral|field fieldId value
             decimalType(currency=CAD|USD precision scale unit)))`,
-    },
+      },
     'how a moment is written': {
-      dateTimeFields: `entityId fieldId logicalType=dateTime
-        zoneSource(kind=companyBusinessCalendar|perRecordIana version=v1)`,
+      dateTimeFields: 'logicalType=dateTime zoneSource(version=v1)',
     },
   },
   open: {
@@ -704,16 +740,85 @@ registerConfigBlock({
       'a unit that is changed into another: what if none is known',
     'derivedDecimals.keepsSaved': 'when it is worked out again',
   },
-  states: (design): Statement => ({
-    open: lateNumbers(design),
-    keeps: live(design, 'resolvedValues')
-      .filter((one) => one.fieldId !== undefined)
-      .flatMap((one) =>
-        typeof one.entityId === 'string'
-          ? [{ entityId: one.entityId, value: String(one.fieldId) }]
+  states: (design): Statement => {
+    const needs: NonNullable<Statement['needs']>[number][] = [];
+    /** Asked of whoever makes such a record, and of whoever changes one. */
+    const ask = (entityId: string, kinds: readonly string[], need: AskedAt) =>
+      needs.push(
+        ...operationsWith(
+          design,
+          (op) =>
+            kinds.includes(String(effectOf(op).kind)) &&
+            target(effectOf(op).entity) === entityId,
+        ).map((actId) => ({
+          actId,
+          need: {
+            ...need,
+            ...{ block: 'filler', where: OWN, otherwise: 'refuse' as const },
+          },
+        })),
+      );
+    const [making, writing] = [
+      ['createRecordEffect'],
+      ['createRecordEffect', 'updateRecordEffect'],
+    ];
+    for (const one of live(design, 'rollups')) {
+      const lines = rowOf(
+        design,
+        'relations',
+        'relationId',
+        String(one.relationId),
+      );
+      if (lines)
+        ask(target(lines.sourceEntity), making, {
+          says: `“${String(one.label)}” takes at most ${String(one.maximumLines)} of them on one ${labelOf(design, target(lines.targetEntity))}`,
+          want: { kind: 'limit', values: [] },
+          cure: 'Let the total take more of them.',
+        });
+    }
+    for (const one of live(design, 'derivedDecimals')) {
+      const { amountOffFieldId, percentOffFieldId } = (one.pricing ??
+        {}) as Json;
+      const values = [amountOffFieldId, percentOffFieldId]
+        .filter((id) => typeof id === 'string')
+        .map(String);
+      if (values.length)
+        ask(String(one.entityId), writing, {
+          says: `${values.map((id) => `“${fieldLabel(design, id)}”`).join(' and ')} may not take off more than there is`,
+          want: { kind: 'limit', values },
+          cure: 'Take off less: at most 100 percent, and no more than the line.',
+        });
+    }
+    // Written in the zone of the company: without a calendar it has none.
+    for (const one of live(design, 'dateTimeFields')) {
+      const zone = one.zoneSource as Json;
+      const id = String(one.fieldId);
+      const field = rowOf(design, 'fields', 'fieldId', id);
+      if (zone.kind !== 'companyBusinessCalendar' || !field || !active(field))
+        continue;
+      ask(String(one.entityId), writing, {
+        says: `“${fieldLabel(design, id)}” is written by the business calendar of the company`,
+        want: { kind: 'filled', value: CALENDAR.id },
+        // Left empty, it asks for none.
+        ...(field.presence === 'required' ? {} : { sometimes: true as const }),
+        cure: SET_UP_CURE,
+      });
+    }
+    return {
+      needs,
+      values: [CALENDAR],
+      keeps: live(design, 'resolvedValues').flatMap((one) =>
+        one.fieldId !== undefined
+          ? [
+              {
+                value: String(one.fieldId),
+                gives: { kind: 'notFollowed' as const, how: 'is looked up' },
+              },
+            ]
           : [],
       ),
-  }),
+    };
+  },
 });
 
 /** Which act makes a move of a lifecycle: its own, or an engine's. */
@@ -1018,6 +1123,7 @@ interface Asks {
   readonly want: Want;
   readonly says: string;
   readonly cure: string;
+  readonly same?: Need['same'] & object;
 }
 const operationsWith = (
   design: unknown,
@@ -1199,6 +1305,10 @@ export const CONDITION_ASKS: {
             kind: 'changed',
             values: [c.ownRelationId, c.relationId, c.theirRelationId],
           },
+    same: {
+      ...{ own: c.ownRelationId, over: c.relationId },
+      theirs: c.theirRelationId,
+    },
     says: `“${fieldLabel(design, c.ownRelationId)}” has to be the one that “${fieldLabel(design, c.relationId)}” names`,
     cure: 'Let one of the links be changed in that stage, or let the rule only warn.',
   }),
@@ -1577,9 +1687,9 @@ registerConfigBlock({
 
 /** A step, on an action or in a rule of the company. */
 const STEP_READS = `operationId operationKind=action|move relationId
-  whenLinkEmpty=stop whenRefused=goOn madeBy setField(fieldId value:fixed(value))`;
-const STEP_QUIET = `kind=linkedStep stepId time=confirmation
-  setField(value:today() value:field(fieldId))`;
+  whenLinkEmpty=stop whenRefused=goOn madeBy setField(fieldId value:today()
+  value:fixed(value) value:field(fieldId))`;
+const STEP_QUIET = 'kind=linkedStep stepId time=confirmation';
 const stepsOpen = (place: string) =>
   Object.fromEntries(
     Object.entries({
@@ -1640,6 +1750,16 @@ registerConfigBlock({
     };
   },
 });
+type Step = ReturnType<typeof stepsOfMove>[number];
+/** What a step writes: a fixed value, a copy of the own record's, or the day. */
+const setsOf = ({ fieldId, value }: Step['setField'] & object) => ({
+  sets: fieldId,
+  ...(value.kind === 'fixed'
+    ? { to: value.value }
+    : value.kind === 'field'
+      ? { copies: value.fieldId }
+      : { today: true as const }),
+});
 /** The steps of every action, for the walk (`also`). */
 export function alsoOf(
   design: unknown,
@@ -1665,15 +1785,9 @@ export function alsoOf(
                     ? { at: 'linked' as const, relationId: step.relationId }
                     : OWN,
                   ...(step.rule ? { ifSaid: step.rule.logicBlockId } : {}),
-                  ...(step.setField
-                    ? {
-                        sets: step.setField.fieldId,
-                        ...(step.setField.value.kind === 'fixed'
-                          ? { to: step.setField.value.value }
-                          : {}),
-                      }
-                    : {}),
-                  ...(step.whenRefused === 'goOn' || step.rule || step.madeBy
+                  ...(step.setField ? setsOf(step.setField) : {}),
+                  ...(step.madeBy ? { madeBy: step.madeBy } : {}),
+                  ...(step.whenRefused === 'goOn' || step.rule
                     ? { mayStay: true as const }
                     : {}),
                 })),
@@ -1683,15 +1797,49 @@ export function alsoOf(
     }),
   );
 }
+/** A copy asks for what it copies, and the day of the press for a calendar. */
+const writes = (
+  design: unknown,
+  { fieldId, value }: Step['setField'] & object,
+  goesOn: boolean,
+): Need => {
+  const from = value.kind === 'field' ? value.fieldId : CALENDAR.id;
+  const day = from === CALENDAR.id;
+  return {
+    block: 'step over a link',
+    says: day
+      ? `the action writes the day it is for “${fieldLabel(design, fieldId)}”, by the business calendar of the company`
+      : `“${fieldLabel(design, from)}” has to be filled in, because the action copies it to “${fieldLabel(design, fieldId)}”`,
+    where: OWN,
+    want: { kind: 'filled', value: from },
+    otherwise: goesOn ? 'warn' : 'refuse',
+    cure: day
+      ? SET_UP_CURE
+      : `Make “${fieldLabel(design, from)}” a must, or let it be filled in where the action begins.`,
+  };
+};
 registerConfigBlock({
   block: 'step over a link',
   nature: { ...PLAIN, ...SAME('addLinkedStep') },
   reads: {
-    stateMachines: 'transitions(linkedSteps(relationId whenLinkEmpty=stop))',
+    stateMachines: `transitions(linkedSteps(relationId whenLinkEmpty=stop
+      whenRefused=goOn setField(fieldId value:field(fieldId))))`,
   },
   states: (design): Statement => ({
-    needs: eachMove(mergedSteps(design), (_machine, t, actIds) =>
-      stepsOfMove(mergedSteps(design), t)
+    needs: eachMove(mergedSteps(design), (_machine, t, actIds) => [
+      ...stepsOfMove(mergedSteps(design), t).flatMap(({ setField, ...step }) =>
+        setField && setField.value.kind !== 'fixed'
+          ? actIds.map((actId) => ({
+              actId,
+              need: writes(
+                design,
+                setField,
+                step.whenRefused === 'goOn' || step.rule !== undefined,
+              ),
+            }))
+          : [],
+      ),
+      ...stepsOfMove(mergedSteps(design), t)
         .filter((step) => step.relationId && step.whenLinkEmpty === 'stop')
         .flatMap((step) =>
           actIds.map((actId) => ({
@@ -1711,7 +1859,7 @@ registerConfigBlock({
             },
           })),
         ),
-    ),
+    ]),
   }),
 });
 
@@ -2080,6 +2228,7 @@ registerConfigBlock({
     documentEmails: `entityId templateId customerRelationId
       final(operationId stateIds)`,
     openItems: `entityId issue(operationId) states(open partiallySettled settled)`,
+    staffRoles: 'roleKey choices=sendPapers',
   },
   quiet: {
     'what the paper and its reminders say': {
@@ -2114,9 +2263,18 @@ registerConfigBlock({
         block: 'sent paper',
         label: 'Send by email',
         entityId,
-        by: op
-          ? person(design, op, narrowings(design))
-          : { kind: 'person', rights: [] },
+        by: {
+          ...(op
+            ? person(design, op, narrowings(design))
+            : { kind: 'person', rights: [] }),
+          // A role sends papers only by a tick of its own.
+          notRoles: rows(design, 'staffRoles')
+            .filter(
+              ({ choices }) =>
+                !(choices as string[] | undefined)?.includes('sendPapers'),
+            )
+            .map(({ roleKey }) => String(roleKey)),
+        },
         ...(from ? { from } : {}),
         shows: [],
         fills: [],
@@ -2222,18 +2380,21 @@ registerConfigBlock({
         for (const set of rows(use, 'sets')) {
           const said = ring?.answers[String(set.port)];
           keeps.push({
-            entityId,
             value: String(set.fieldId),
             by: String(block.label),
             ...(set.when === 'always' ? { only: true as const } : {}),
-            ...(said
+            gives: said
               ? {
+                  kind: 'stated',
                   answers:
                     said.kind === 'between' && Number(set.decimals) > 0
                       ? { ...said, places: Number(set.decimals) }
                       : said,
                 }
-              : {}),
+              : {
+                  kind: 'notFollowed',
+                  how: `is given by the program “${String(block.label)}”, which does not say what it may answer`,
+                },
           });
         }
         if (use.proposes) continue; // a rule that fails is gone on without
@@ -2352,7 +2513,7 @@ registerConfigBlock({
     },
     'rights on pages of ours, which no action of the design takes': {
       staffRoles: `manageStaff
-        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures|sendPapers|takeStock`,
+        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures|takeStock`,
     },
   },
   open: {

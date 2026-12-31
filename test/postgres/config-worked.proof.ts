@@ -7,13 +7,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
-import { hireRelease } from '../helpers/company-rule-fixture.js';
+import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import { entity } from '../helpers/config-made-up.js';
 import { presses } from '../helpers/config-press.js';
 import { WORKED } from '../helpers/config-worked.js';
 import { ConfigDriver, withConfigWorld } from '../helpers/config-world.js';
 
 const { PART = '0', OF = '1', ONLY = '' } = process.env;
+/** Whoever presses an action with a step on it reads that first. */
+const steps = (design: Row, type: string) =>
+  JSON.stringify(
+    (design.stateMachines as Row[]).filter((one) =>
+      String(one.machineId).endsWith(`custom_${type}`),
+    ),
+  ).includes('"linkedSteps"');
 for (const [at, { key, types, press, ...pair }] of WORKED.entries())
   for (const which of ['wrong', 'right'] as const) {
     if (at % Number(OF) !== Number(PART) || !key.includes(ONLY)) continue;
@@ -55,7 +62,7 @@ for (const [at, { key, types, press, ...pair }] of WORKED.entries())
                 one.on,
                 `${one.on}_${one.press}`,
                 made.get(one.of)!,
-                { reviewed: true },
+                { reviewed: steps(design, one.on) },
               );
             t.diagnostic(`${JSON.stringify(one)}: ${answer.slice(0, 400)}`);
             if (answer !== 'succeeded') no.push(answer);
