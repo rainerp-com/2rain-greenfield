@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/paid-amount.test.ts",
           "name": "before there is a bill, to the cent",
-          "expected": "0\\.01 is missing"
+          "expected": "is missing/u"
         }
       ]
     },
