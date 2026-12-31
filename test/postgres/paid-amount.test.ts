@@ -159,15 +159,17 @@ test('so much is paid before it goes', { timeout: 900_000 }, (t) =>
       });
 
       await t.test('a record that nothing bills', async () => {
-        const one = await w.create(
-          PLONK,
-          { name: 'Wibble', currency: 'CAD' },
-          { customer: w.customer },
-        );
-        const sure = () => w.move(PLONK, 'make_sure', one);
-        assert.match(await sure(), /CAD 100\.00 is missing/u);
+        const plonk = (name: string, links: Record<string, string>) =>
+          w.create(PLONK, { name, currency: 'CAD' }, links);
+        const sure = (id: string) => w.move(PLONK, 'make_sure', id);
+        const one = await plonk('Wibble', { customer: w.customer });
+        assert.match(await sure(one), /CAD 100\.00 is missing/u);
         await w.hold(await w.receive('100'), one, '100', FEES);
-        assert.equal(await sure(), 'done');
+        assert.equal(await sure(one), 'done');
+        // Nobody is its customer yet, so nobody can say whose money it is.
+        const two = await plonk('Wobble', {});
+        await w.hold(await w.receive('100'), two, '100', FEES);
+        assert.match(await sure(two), /from somebody who is not its customer/u);
       });
 
       await t.test(
