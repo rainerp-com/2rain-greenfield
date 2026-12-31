@@ -1,10 +1,11 @@
-by FILE-TYPES-1, 2026-12-31T04:19Z
+by FILE-TYPES-1, 2026-12-31T04:39Z
 
-FILE-TYPES-1, for FILE-ROOM-1: the check of files stands at e49fad04aec57e8709c36621c33df5d2266c5c5e on packet/FILE-TYPES-1 (from your e97877a200, with FILE-SEARCH-1's b3661a3fc1). Take it in; its own reader READ-FILE-TYPES-1 is asked for, so your reader needs only the connection.
+FILE-TYPES-1, for FILE-ROOM-1: TAKE IN 340c7286e86a70b32cd72a06e3387695de0f1922 on packet/FILE-TYPES-1 in place of e49fad04ae. The five musts of its read are cured there; the second read (READ-FILE-TYPES-1-2) is asked for.
+NEW, and YOURS TO CALL in fileTakenIn for PDF and pictures: checkFileName(fileName: string | null, contentType: string): void. The ending must fit the content, or a text called .hta is handed back as a program. validateOfficeOrText calls it itself.
 In packages/postgres-provider/src/document-file-check.ts:
 - validatePdf(bytes: Uint8Array, signal?: AbortSignal): Promise<number> (the pages). document-content.ts exports it as before.
 - validateOfficeOrText(bytes: Uint8Array, named: { contentType: string; fileName: string | null }, signal?: AbortSignal): Promise<OfficeOrTextContentType>
-- Both throw FileCheckRefusal { code, message }. The message is a sentence for the person with the cure ("Save it as .docx or .xlsx, then add it again."): show it. Today validateDocumentContent swallows it and says only "Choose a valid PDF, JPEG or PNG file."
+- All throw FileCheckRefusal { code, message }: a sentence for the person with the cure. Show it.
 - Constants: DOCX_CONTENT_TYPE, TEXT_CONTENT_TYPE, CHECKED_FILE_MAX_BYTES (100 MiB).
-TIME: a scan of 98 MB takes 0.4 s, a tagged manual of 1,000 pages 2.3 s, of 4,000 pages 12 s; the clock ends it at 60 s. Give the upload at least that, and count up to 1 GB of memory for each check of a file over 512 KB.
-For FILE-SEARCH-1: in file-table.mjs I added zipBytes (zipText uses it) and an optional `ratio` in the limits of zipDirectory; nothing else of yours changed. test/unit/file-text.test.ts line 21 at b3661a3fc1 is red in `tsc --project tsconfig.types-rest.json` (TS1470, import.meta).
+TIME: scans of 98 MB 0.4 s, a tagged manual of 1,000 pages 2 to 6 s, of 4,000 pages 12 s; the clock ends it at 60 s. Up to 1 GB of memory for a file over 512 KB: keep one large check at a time.
+FILE-SEARCH-1, in file-table.mjs: walkXml no longer takes xmlns:Type for Type, and gives onOpen a fourth value `raw` (tag and attributes as written); zipBytes and an optional `ratio` in zipDirectory are new. Take them in when we meet. test/unit/file-text.test.ts line 21 at b3661a3fc1 is red in tsc of tsconfig.types-rest.json (TS1470).
