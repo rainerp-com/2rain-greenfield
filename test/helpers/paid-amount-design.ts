@@ -117,7 +117,8 @@ const TYPES_OF_THESE: Step = {
       })),
     ]),
 };
-const TOGETHER: Step = {
+/** `taxCode`: the text of a visit that says the tax code of its line. */
+export const together = (taxCode?: string): Step => ({
   name: 'One bill collects the visits of a customer',
   draft: (authored) =>
     draftCollect(collectTargets(authored as never), 'Collect visits', {
@@ -135,19 +136,20 @@ const TOGETHER: Step = {
           earned: field(`${VISIT}_day`),
           quantity: { fieldId: field(`${VISIT}_hours`) },
           price: { fieldId: field(`${VISIT}_rate`) },
+          ...(taxCode && { taxCode: { fieldId: taxCode } }),
         },
       ],
     } as never),
-};
+});
 
 /** Without the rules, so a unit test can say its own. */
-export const AMOUNT_BASE: readonly Step[] = [
+export const BEFORE_TOGETHER: readonly Step[] = [
   ...HIRE_STEPS,
   STAGES,
   TYPES_OF_THESE,
   held('Fees held', 'F', PLONK),
-  TOGETHER,
 ];
+export const AMOUNT_BASE: readonly Step[] = [...BEFORE_TOGETHER, together()];
 export const AMOUNT_STEPS: readonly Step[] = [
   ...AMOUNT_BASE,
   amountRule(JOB, 'Make ready', {

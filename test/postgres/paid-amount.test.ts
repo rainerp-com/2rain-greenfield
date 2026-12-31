@@ -169,7 +169,10 @@ test('so much is paid before it goes', { timeout: 900_000 }, (t) =>
         // Nobody is its customer yet, so nobody can say whose money it is.
         const two = await plonk('Wobble', {});
         await w.hold(await w.receive('100'), two, '100', FEES);
-        assert.match(await sure(two), /from somebody who is not its customer/u);
+        assert.match(
+          await sure(two),
+          /Its customer is not filled in, so nobody knows whose money counts, and CAD 100\.00 does not\. Fill in the customer first/u,
+        );
       });
 
       await t.test(

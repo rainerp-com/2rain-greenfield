@@ -4,8 +4,11 @@
  * for the same record alone; nothing is worked out a second time. One currency
  * counts and nothing is rounded.
  *
+ * Only money that came in is a payment: what a write-off or a credit note took
+ * off is none, on a bill as in what is held.
+ *
  * A bill that bills other records too is paid for them first: what is left of
- * the payment once all that is not this record's lines is covered counts here.
+ * the payment once their lines are covered, with their tax, counts here.
  * So the same payment never carries the fixed amount of two records.
  */
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -15,10 +18,12 @@ import {
   type PaidSoFar,
 } from '../../canonical-model/src/paid-amount.js';
 import type { CompiledPaidAmount } from '../../canonical-model/src/paid-amount-schema.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { columnOf, entityOf, HERE } from './billed-stands.js';
+import { creditLinesOn } from './billing-credited.js';
 import {
   heldSaid,
-  paidOn,
+  least,
   text,
   units,
   type Bill,
@@ -28,6 +33,10 @@ import {
 import type { CreditAnswer } from './credit-limit-fact.js';
 import { asRuntime, hidden, tells, type Asked } from './record-facts.js';
 import { quotedIdentifier as identifier, recordTable } from './record-table.js';
+
+/** A cent in the units of `units`, at 18 places. */
+const CENT = 10n ** 16n;
+const above0 = (value: bigint) => (value < 0n ? 0n : value);
 
 type AskedAmount = Asked<CompiledBillsPaid>;
 /** How much has to be paid, and by whom; `wrong`: why nobody can say. */
@@ -80,35 +89,123 @@ export async function readAmount(
     : wrong(SAYS.noCurrency);
 }
 
-/** Of what was paid on a bill, what counts for this record. */
-async function paidForIt(
-  { client, storage: stored }: AskedAmount,
+/** What some lines of a bill come to with their tax, less what issued credits
+ * took back of them. The tax is what the reckoning of a credit of just that says
+ * (0297), from what was stored when the bill was issued: never a rate again. */
+async function stillClaimed(
+  client: AskedAmount['client'],
+  company: string,
   bill: Bill,
+  lines: readonly { readonly line: string; readonly left: bigint }[],
 ): Promise<bigint> {
-  const paid = paidOn(bill);
-  const shared = await asRuntime(client, async () => {
-    const { rows } = await client.query<{ others: boolean }>(
-      `SELECT EXISTS (SELECT 1 FROM platform.open_item_supplied_of($1) s
-                       WHERE NOT s.released AND s.line_id <> ALL($2::uuid[])) AS others`,
-      [bill.id, bill.own],
-    );
-    return rows[0]!.others;
-  });
-  if (!shared || !bill.lines) return paid;
+  const owing = lines.filter(({ left }) => left > 0n);
+  const net = lines.reduce((sum, { left }) => sum + left, 0n);
+  if (!owing.length) return least(net, 0n);
+  const { rows } = await client.query<{ whole: string | null }>(
+    `SELECT north_star_internal.tax_credit_fit($1,$2,$3,$4,$5)->>'whole' AS whole`,
+    [
+      company,
+      bill.entityId,
+      bill.id,
+      // Room for all of it: it is asked what they come to, not what fits.
+      text(2n * bill.total),
+      JSON.stringify(
+        owing.map(({ line, left }) => ({ line, amount: text(left) })),
+      ),
+    ],
+  );
+  // Without tax there is nothing to reckon.
+  const whole = rows[0]?.whole ?? null;
+  return whole === null ? net : units(whole);
+}
+
+/**
+ * Of what was paid on a bill, what counts for this record. The lines of others
+ * come first, with their tax and less what was credited on them. A credit that
+ * names no line is nobody's, so it is not taken off what the others claim. It
+ * is never more than its own lines still come to; where nothing is owed any
+ * more and no such credit stands, it is that, so a cent of rounding between two
+ * records is missing for neither.
+ */
+async function paidForIt(
+  { client, storage: stored, given }: AskedAmount,
+  bill: Bill,
+): Promise<{
+  readonly counts: bigint;
+  /** What counts for the other records of the bill. */
+  readonly others: bigint;
+  /** What was paid for lines that a credit took back since. */
+  readonly takenBack: bigint;
+}> {
+  const paid = bill.received;
+  if (paid <= 0n || !bill.lines)
+    return { counts: paid, others: 0n, takenBack: 0n };
   const storage = stored as unknown as StorageTargetPayloadV1;
   const { relationId, amountFieldId } = bill.lines;
   const parent = storage.relations.find((r) => r.relationId === relationId);
-  if (!parent) return 0n;
+  if (!parent)
+    throw new Error('paid amount: the lines of a bill have no storage');
   const line = entityOf(storage, parent.sourceEntityId);
-  const { rows } = await client.query<{ sum: string | null }>(
-    `SELECT sum(${columnOf(storage, line, amountFieldId)})::text AS sum
+  const { rows } = await client.query<{ id: string; amount: string | null }>(
+    `SELECT record_id::text AS id, ${columnOf(storage, line, amountFieldId)}::text AS amount
        FROM ${recordTable(line)}
-      WHERE ${HERE} AND archived_at IS NULL AND record_id = ANY($1::uuid[])
-        AND ${identifier(parent.relationColumn.physicalName)} = $2`,
-    [bill.own, bill.id],
+      WHERE ${HERE} AND archived_at IS NULL
+        AND ${identifier(parent.relationColumn.physicalName)} = $1`,
+    [bill.id],
   );
-  const left = paid - (bill.total - units(rows[0]!.sum));
-  return left < 0n ? 0n : left < paid ? left : paid;
+  const { view, company } = given;
+  const [supplied, credits] = await asRuntime(client, async () => [
+    (
+      await client.query<{ line: string }>(
+        `SELECT line_id::text AS line FROM platform.open_item_supplied_of($1) WHERE NOT released`,
+        [bill.id],
+      )
+    ).rows,
+    await creditLinesOn(
+      client,
+      {
+        storage,
+        operations: parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ),
+        scope: {
+          tenantId: view.tenantId,
+          environmentId: view.environmentId,
+          company: company!,
+        },
+      },
+      bill.entityId,
+      rows.map(({ id }) => id),
+    ),
+  ]);
+  const own = new Set(bill.own);
+  const shared = supplied.some((one) => !own.has(one.line));
+  const claimed = (ofOthers: boolean) =>
+    stillClaimed(
+      client,
+      company!,
+      bill,
+      rows
+        // A line somebody typed is nobody else's where the bill is its alone.
+        .filter(({ id }) => (shared && !own.has(id)) === ofOthers)
+        .map(({ id, amount }) => ({
+          line: id,
+          left: credits
+            .filter((one) => one.lineId === id)
+            .reduce((left, one) => left - one.cents * CENT, units(amount)),
+        })),
+    );
+  const its = await claimed(false);
+  const settled = bill.owes <= 0n && bill.loose === 0n;
+  const theirs = shared ? await claimed(true) : 0n;
+  const left = settled ? its : paid - theirs;
+  const counts = above0(least(paid, its, left));
+  const others = least(paid - counts, theirs);
+  return {
+    counts,
+    others,
+    takenBack: credits.length ? paid - counts - others : 0n,
+  };
 }
 
 /** The answer; `within` asks for the figures of a record that is paid too. */
@@ -138,26 +235,37 @@ export async function paidAmountAnswer(
     customers === null || (customer !== null && customers.has(customer));
   const issued = bills.filter((one) => !one.draft);
   let paid = 0n;
-  let whole = 0n;
+  let forOthers = 0n;
+  let takenBack = 0n;
+  let loose = 0n;
   let strangers = 0n;
   for (const one of issued)
     if (one.currency === currency) {
       if (!itsOwn(one.customer)) {
-        strangers += paidOn(one);
+        strangers += one.received;
         continue;
       }
-      whole += paidOn(one);
-      paid += await paidForIt(asked, one);
+      const its = await paidForIt(asked, one);
+      paid += its.counts;
+      forOthers += its.others;
+      takenBack += its.takenBack;
+      loose += one.loose;
     }
   const kinds = rule.held.map((kind) => {
     const own = funds.filter(
       (one) => one.itemId === kind.itemId && one.currency === currency,
     );
-    const sum = (ones: typeof own) =>
-      ones.reduce((all, one) => all + one.funds, 0n);
+    const sum = (ones: typeof own, of: 'funds' | 'money') =>
+      ones.reduce((all, one) => all + one[of], 0n);
+    const its = own.filter((one) => itsOwn(one.customer));
     if (kind.counts)
-      strangers += sum(own.filter((one) => !itsOwn(one.customer)));
-    return { ...kind, funds: sum(own.filter((one) => itsOwn(one.customer))) };
+      strangers += sum(
+        own.filter((one) => !itsOwn(one.customer)),
+        'money',
+      );
+    // What a credit note funds was never paid.
+    const money = sum(its, kind.counts ? 'money' : 'funds');
+    return { ...kind, funds: money, unpaid: sum(its, 'funds') - money };
   });
   const counted = kinds.filter((one) => one.counts);
   const missing =
@@ -169,12 +277,13 @@ export async function paidAmountAnswer(
     (one) => one.currency === currency && one.owes > 0n && itsOwn(one.customer),
   );
   const abroad = new Set([
-    ...issued.filter((one) => paidOn(one) > 0n).map((one) => one.currency),
+    ...issued.filter((one) => one.received > 0n).map((one) => one.currency),
     ...funds
       .filter((one) => counted.some(({ itemId }) => itemId === one.itemId))
       .map((one) => one.currency),
   ]);
   abroad.delete(currency);
+  const said = (value: bigint) => (value > 0n ? text(value) : null);
   const figures: PaidSoFar = {
     currency,
     needed: text(needed.units),
@@ -185,8 +294,14 @@ export async function paidAmountAnswer(
     counting: counted.map((one) => one.label),
     missing: over ? text(missing) : null,
     open: owing.map((one) => one.number?.trim() || null),
-    forOthers: whole > paid ? text(whole - paid) : null,
-    strangers: strangers > 0n ? text(strangers) : null,
+    forOthers: said(forOthers),
+    takenBack: said(takenBack),
+    loose: said(loose),
+    unpaid: counted
+      .filter((one) => one.unpaid > 0n)
+      .map((one) => heldSaid({ label: one.label, funds: one.unpaid })),
+    strangers: said(strangers),
+    noCustomer: customers?.size === 0,
     abroad: [...abroad].sort(),
   };
   return { ...answer(SAYS.figures(subject, figures), owing), over };

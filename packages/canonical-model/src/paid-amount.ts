@@ -34,9 +34,9 @@ export const paidAmountProblem = (
     ? 'the amount that has to be paid is a money field of the record that has a currency'
     : null;
 
-/** The links of a record that name its customer: those a button bills by, or
- * where none does, every link to the type whose money `items` are. */
-function customerLinks(
+/** The links of a record that name its customer: those a button or a price rule
+ * bills by, or where none does, every link to the type whose money `items` are. */
+export function customerLinks(
   revision: unknown,
   entityId: string,
   items: readonly Json[],
@@ -51,6 +51,12 @@ function customerLinks(
           : [];
     return own.map((one) => String(one.counterpartyRelationId));
   });
+  // The link a price rule reads stands on the record, for its lines too.
+  for (const plan of rows(revision, 'billingPlans')) {
+    const bindings = plan.bindings as Json | undefined;
+    const interval = bindings?.agreedInterval as Json | undefined;
+    if (bindings?.drafts) billedBy.push(String(interval?.customerFieldId));
+  }
   const links = rows(revision, 'relations').filter(active);
   const whose = new Set(
     items.map((item) =>
@@ -185,6 +191,14 @@ export interface PaidSoFar {
   readonly open: readonly (string | null)[];
   /** On bills that bill other records too, and counted for those. */
   readonly forOthers: string | null;
+  /** Paid for lines that a credit took back since: it pays nothing more. */
+  readonly takenBack: string | null;
+  /** Taken off its bills by a write-off, or a credit that names no line. */
+  readonly loose: string | null;
+  /** Held for it, but from a credit note and no payment. */
+  readonly unpaid: readonly HeldSaid[];
+  /** The record names no customer yet, so nobody's money counts. */
+  readonly noCustomer: boolean;
   /** Money of somebody who is not its customer, which pays nothing here. */
   readonly strangers: string | null;
   /** There is money for it in these, which pays nothing here. */
@@ -214,17 +228,36 @@ export const PAID_AMOUNT_SENTENCES = Object.freeze({
         : [
             `${money(f.forOthers)} more was paid on bills that bill other records too, and counts for those.`,
           ]),
-      ...(f.strangers === null
+      ...(f.takenBack === null
         ? []
         : [
-            `${money(f.strangers)} came from somebody who is not its customer and does not count.`,
+            `${money(f.takenBack)} was paid for lines that were credited since and does not count.`,
           ]),
+      ...(f.loose === null
+        ? []
+        : [
+            `${money(f.loose)} was taken off its bills by a write-off or by a credit that names no line: that is no payment, and where such a bill bills other records too it stands against this one.`,
+          ]),
+      ...(f.unpaid.length
+        ? [
+            `${kinds(f.unpaid)} is held for it from a credit note and not from a payment, and does not count.`,
+          ]
+        : []),
+      ...(f.noCustomer
+        ? [
+            `Its customer is not filled in, so nobody knows whose money counts${f.strangers === null ? '' : `, and ${money(f.strangers)} does not`}. Fill in the customer first.`,
+          ]
+        : f.strangers === null
+          ? []
+          : [
+              `${money(f.strangers)} came from somebody who is not its customer and does not count.`,
+            ]),
       ...(f.abroad.length
         ? [
             `Money in ${all(f.abroad, 'and')} does not count: nothing is converted.`,
           ]
         : []),
-      ...(f.missing === null
+      ...(f.missing === null || f.noCustomer
         ? []
         : [
             f.counting.length

@@ -24,6 +24,7 @@ import type { CompiledMoveCondition } from '../../canonical-model/src/move-condi
 import {
   heldForRelationId,
   isHeldMoney,
+  isMoneyReceived,
   isOpenItemTargetIssue,
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
@@ -64,6 +65,8 @@ export const text = (value: bigint): string => {
     .replace(/0+$/u, '');
   return rest ? `${whole}.${rest}` : whole;
 };
+export const least = (...of: readonly [bigint, ...bigint[]]): bigint =>
+  of.reduce((a, b) => (b < a ? b : a));
 /** So many percent of an amount, to the cent, half a cent up. */
 const shareOf = (value: bigint, percent: bigint): bigint => {
   const cent = 10n ** BigInt(SCALE - 2);
@@ -77,6 +80,8 @@ export interface HeldFunds {
   readonly customer: string | null;
   readonly currency: string;
   readonly funds: bigint;
+  /** Of that, what is money that came in, and no credit note. */
+  readonly money: bigint;
 }
 export interface Bill {
   readonly entityId: string;
@@ -88,6 +93,10 @@ export interface Bill {
   readonly owes: bigint;
   /** What credit notes that are used on it took off. */
   readonly credited: bigint;
+  /** What money that came in paid on it; a write-off and a credit note are none. */
+  readonly received: bigint;
+  /** What a write-off, or a credit that names none of its lines, took off. */
+  readonly loose: bigint;
   /** Its lines that were made from the record, and what kind they are. */
   readonly own: readonly string[];
   readonly customer: string | null;
@@ -177,6 +186,42 @@ export async function readPaid(
   const operations = parsePinnedOperationCatalog(catalog).flatMap((one) =>
     'openItem' in one && one.openItem ? [one.openItem] : [],
   );
+  /** What stands used on some documents of a type: money that came in, credits
+   * that name the lines they take back, and everything else. */
+  const usesOn = async (item: OpenItemTypeBinding, ids: readonly string[]) => {
+    const found = new Map<string, bigint>();
+    const applies = new Map(
+      operations.flatMap((one) => {
+        const apply = isOpenItemTargetIssue(one) ? one.apply : one;
+        return apply.bindingVersion === 'openItem.apply/v1' &&
+          apply.target.entityId === item.entityId
+          ? [[apply.application.entityId, apply] as const]
+          : [];
+      }),
+    );
+    for (const { application, source } of applies.values()) {
+      const kind = isMoneyReceived(source)
+        ? 'money'
+        : source.credits
+          ? 'byLine'
+          : 'loose';
+      const used = entityOf(storage, application.entityId);
+      const to = columnOf(storage, used, application.targetRelationId);
+      const { rows: uses } = await client.query<{ id: string; sum: string }>(
+        `SELECT ${to}::text AS id, sum(${columnOf(storage, used, application.amountFieldId)})::text AS sum
+           FROM ${recordTable(used)}
+          WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY($1::uuid[])
+          GROUP BY 1`,
+        [ids],
+      );
+      for (const { id, sum } of uses) {
+        const key = `${kind} ${id}`;
+        found.set(key, (found.get(key) ?? 0n) + units(sum));
+      }
+    }
+    return (kind: 'money' | 'byLine' | 'loose', id: string) =>
+      found.get(`${kind} ${id}`) ?? 0n;
+  };
   const bills: Bill[] = [];
   for (const { item } of items.size ? invoiceTypesOf(catalog, '') : []) {
     if (!billsACustomer(item) || item.credits) continue;
@@ -184,26 +229,10 @@ export async function readPaid(
       await rowsOf(item, 'record_id = ANY($2::uuid[])', [[...items.keys()]])
     ).filter(({ state }) => state !== item.states.void);
     if (!rows.length) continue;
-    const credited = new Map<string, bigint>();
-    for (const apply of operations) {
-      if (
-        apply.bindingVersion !== 'openItem.apply/v1' ||
-        apply.target.entityId !== item.entityId ||
-        !apply.source.credits
-      )
-        continue;
-      const used = entityOf(storage, apply.application.entityId);
-      const to = columnOf(storage, used, apply.application.targetRelationId);
-      const { rows: uses } = await client.query<{ id: string; sum: string }>(
-        `SELECT ${to}::text AS id, sum(${columnOf(storage, used, apply.application.amountFieldId)})::text AS sum
-           FROM ${recordTable(used)}
-          WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY($1::uuid[])
-          GROUP BY 1`,
-        [rows.map(({ id }) => id)],
-      );
-      for (const { id, sum } of uses)
-        credited.set(id, (credited.get(id) ?? 0n) + units(sum));
-    }
+    const uses = await usesOn(
+      item,
+      rows.map(({ id }) => id),
+    );
     for (const row of rows)
       bills.push({
         entityId: item.entityId,
@@ -213,7 +242,9 @@ export async function readPaid(
         currency: row.currency ?? '',
         total: units(row.total),
         owes: units(row.balance),
-        credited: credited.get(row.id) ?? 0n,
+        credited: uses('byLine', row.id),
+        received: uses('money', row.id),
+        loose: uses('loose', row.id),
         customer: row.customer,
         own: [...(items.get(row.id) ?? [])],
         lines: item.lines,
@@ -241,7 +272,13 @@ export async function readPaid(
     held.set(item.entityId, of);
     const entity = entityOf(storage, item.entityId);
     const link = columnOf(storage, entity, heldForRelationId(item.entityId));
-    for (const row of await rowsOf(item, `${link} = $2`, [recordId])) {
+    const rows = await rowsOf(item, `${link} = $2`, [recordId]);
+    if (!rows.length) continue;
+    const uses = await usesOn(
+      item,
+      rows.map(({ id }) => id),
+    );
+    for (const row of rows) {
       if (row.state === item.states.draft || row.state === item.states.void)
         continue;
       // What its balance says was released, or its payment was taken back.
@@ -253,6 +290,7 @@ export async function readPaid(
           customer: row.customer,
           currency: row.currency,
           funds,
+          money: least(funds, uses('money', row.id)),
         });
       }
     }
