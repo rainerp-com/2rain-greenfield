@@ -12,7 +12,7 @@ Branch `packet/BILL-TWICE-1` from b058cad449 (`packet/BATCH-304`). Critical: mon
 
 ## The fault, run on b058cad449, stock outside the books
 Two bills of one delivery, a draft made before the first was issued, a third at three times the price, one bill with the line twice, 10 billed where 4 of 10 had gone back, and two people at one moment: **all went through.** The review said a total only. Inside the books the same were refused, but only as `stockLineExpense`, which speaks of an account.
-What warned already: the page of a draft tells what other issued bills have of the line, to who may read them; "the same paper is never taken twice" only where a company chose it; a limit "because of a line" (BILL-CONTROL-1) only where a company set it. None of these stops an Issue by itself.
+What warned already (read, not pressed): the page of a draft tells what other issued bills have of the line, to who may read them; "the same paper is never taken twice" only where a company chose it; a limit "because of a line" (BILL-CONTROL-1) only where a company set it. The first never stops an Issue; the other two only where a company set them.
 
 ## The rule in five lines
 1. For each arrival line a bill names: what all issued bills that stand say of it, of every type of bill, this one included, less what the supplier credited by quantity for goods sent back, is at most what came in less what went back.
@@ -27,7 +27,24 @@ What warned already: the page of a draft tells what other issued bills have of t
 - **The supplier bills more than came.** Today a person issues the bill for what came; goods still to come are billed with their own delivery. The refusal says so. No way around was built.
 - **The price.** Inside the books, where a company chose that a bill may say another price, the review tells both prices and books the difference; without that choice such a bill is refused. Outside, the same sentence is told and nothing is booked. The figures are the price the goods came in at and the billed one, as inside; the ordered price stands on the page of the draft, as before. Who may not see a price reads that it was not compared.
 - A bill whose goods are not received yet is refused in both worlds; before, only inside.
-- Bringing in an old open bill (carry-in) asks the same rule.
+- Where refused goods are borne by the good ones, nine stay: the bill says 9 at the higher price, as inside the books today.
+- Bringing in an old open bill (carry-in) asks the same rule. The number series is taken before the arrival lines, as a list takes it.
 
 ## Roads pressed
 By hand; a button of the arrival; one press that makes order, arrival and bill and issues it; a yes given before the other bill, by the doors of pages, API, assistant, workflow and system. A file cannot issue at all ("unavailable for import"); what it drafts meets the rule at Issue. A bill read from a paper is a draft like these. **Not pressed separately:** a program of a company's own, ticked rows and a repeating plan; read in the code, all end in the same `#issue`.
+
+## Controls (`test/evidence/BILL-TWICE-1.expected-red.json`), both run red and restored
+`bt-other-bills-count`: other bills no longer count; the same delivery is billed again. `bt-one-turn-each`: no turn for an arrival line; two people with two types of bill each issue one for the same goods at one moment.
+
+## Checked in the lane (4 cores, PostgreSQL 16, Node 22.22.2)
+- Both type checks, eslint and prettier on every changed file, `regen-shared --check`, `check-expected-red.sh` (10,294 entries): clean.
+- PostgreSQL, each file whole on a fresh database: the three new ones (`bill-twice` 12 cases, `-books` 4, `-made-up` 3) and 54 that issue bills of goods, credits, returns or old bills. All green but `bill-first-clicks`, which stops on the company page before any bill ("Set the first day of the books") **and does the same on b058cad449**.
+- Four older files (`bill-price`, `-races`, `bill-first-arrival-alone`, `refused-goods`) expected `stockLineExpense` where a second or too large bill is now refused by name; only that text changed. The first and the last two were red with the old words and are green.
+- 170 unit, compiler, integration, agent and architecture files that name a changed file, the web contracts (94), and `test/architecture` whole (588). Red, and red on b058cad449 too: `link-set-later` 7 (`workflow-answers.ts` is on no list), `ci-checkout` 2 and 3 (shallow clone), `test-lock-observability` 8, 16, 17, 20, and `test-reachability` (shard 976 stands at 510 s of 480). Red here for want of a real Docker or another user, not run on the base: the three container guards and one lock deadline.
+- Nothing in a browser; the notice on the delivery was drawn by the page's own renderer. A person who may not read the other bills was tested on the words only, not on PostgreSQL. No run on GitHub.
+- Eleven small test files moved to other shards to make room; no shard was added.
+
+## Filed
+- A type of bill that a company took off, or whose link to arrivals was replaced, is no longer known to the rule, so its old bills do not count.
+- A bill line linked to an arrival by an ordinary link, without `stockLines`, says nothing about billing it and is not compared.
+- `goods taken in again` is refused for a company without stock in its books (known, READ-SAY-1); those goods come in on one more arrival.

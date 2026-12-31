@@ -1,4 +1,4 @@
-// postgres-suite: postgres-714 (estimate 230 s)
+// postgres-suite: postgres-817 (estimate 200 s)
 /**
  * BILL-TWICE-1 on PostgreSQL: the same rule in a company whose stock is in its
  * books. What the books keep of a delivery and what the rule counts agree: the

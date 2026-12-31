@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 60 s)
+// postgres-suite: postgres-698 (estimate 60 s)
 /**
  * NEW-BESIDE-1 in Chromium: what goes wrong around the small form loses nothing
  * of the first one, and makes no record that nobody is told of. A sign-in that

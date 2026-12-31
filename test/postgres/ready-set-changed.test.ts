@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 60 s)
+// postgres-suite: postgres-761 (estimate 60 s)
 /**
  * BOOKS-START-1 on PostgreSQL: a ready-made set that is changed in Customize
  * after somebody's yes. What was done by it is still only for who holds every
