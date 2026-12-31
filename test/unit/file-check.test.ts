@@ -847,6 +847,23 @@ test('a Word or Excel file that reads in two ways is refused', async () => {
       ),
     ],
     [
+      'an address after a tip that a field makes',
+      'link',
+      w(
+        '',
+        `${begin}<w:instrText>HYPERLINK \\o </w:instrText>${field('QUOTE "tip"')}<w:instrText> "ms-msdt:/id"</w:instrText>${end}`,
+      ),
+    ],
+    [
+      'a page of text that calls itself a drawing',
+      'hidden',
+      word({
+        types:
+          '<Override PartName="/word/header1.xml" ContentType="image/svg+xml"/>',
+        extra: [{ name: 'word/header1.xml', data: '<!DOCTYPE svg><w:hdr/>' }],
+      }),
+    ],
+    [
       'one backslash before an address',
       'link',
       word({ body: field(' HYPERLINK "\\ms-msdt:/id"') }),
@@ -905,6 +922,7 @@ test('a Word or Excel file that reads in two ways is refused', async () => {
           ) +
           field(' HYPERLINK \\l "part: one"') +
           field(' HYPERLINK "https://example.com" \\o "say \\"hi\\" note: x"') +
+          `${begin}<w:instrText>HYPERLINK "mailto:</w:instrText>${field('MERGEFIELD Email')}<w:instrText>"</w:instrText>${end}` +
           // A field in a field, and what it gives: page 3 of a counted list.
           `${begin}<w:instrText>IF </w:instrText>${inner}<w:instrText> = 1 "a" "b"</w:instrText><w:fldChar w:fldCharType="separate"/><mc:AlternateContent><mc:Choice>${field(' PAGE ')}</mc:Choice></mc:AlternateContent>${end}`,
         types:

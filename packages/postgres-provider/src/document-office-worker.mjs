@@ -210,7 +210,7 @@ function checkPart(zip, name, type, inside) {
     return;
   if (!/\.xml$/iu.test(name) && !/xml\s*(?:;|$)/iu.test(type)) return;
   // Drawing programs begin a drawing with the name of its kind.
-  plainXml(bytes, /^image\/svg\+xml/iu.test(type));
+  plainXml(bytes, /\.svg$/iu.test(name) && /^image\/svg\+xml/iu.test(type));
   if (/instrText|fldSimple/u.test(bytes.toString('latin1')))
     checkFields(zipText(zip, name));
   // DDE: "ask another program", which starts it.
@@ -283,9 +283,10 @@ function checkFields(xml) {
   let taking = false;
   let count = 0;
   const settle = ({ words }) => {
-    // What a field inside gives may be nothing, or stand between two words.
+    // What a field inside gives may be nothing, room, or a word of its own.
     checkField(words.join(''));
-    if (words.length > 1) checkField(words.join(' '));
+    if (words.length > 1)
+      for (const given of [' ', ' x ']) checkField(words.join(given));
   };
   walkXml(
     xml,
