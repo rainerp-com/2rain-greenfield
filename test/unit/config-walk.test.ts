@@ -12,6 +12,7 @@ import {
   type Finding,
 } from '../../packages/canonical-model/src/config-check.js';
 import { met } from '../../packages/canonical-model/src/config-contract.js';
+import { stateFieldIdOf } from '../../packages/canonical-model/src/record-fact.js';
 import {
   designOf,
   entity,
@@ -256,7 +257,6 @@ test('what has a record that can be booked is never refused for where it stands;
     operations: Record<string, unknown>[];
     stateMachines: {
       entity: { targetId: string };
-      stateField: { fieldId: string };
       states: { stateId: string; label: string }[];
     }[];
   };
@@ -266,7 +266,7 @@ test('what has a record that can be booked is never refused for where it stands;
   design.operations[0]!.booking = {
     resourceEntity: entity('saw'),
     resourceBlocks: {
-      fieldId: machine.stateField.fieldId,
+      fieldId: stateFieldIdOf(machine),
       values: machine.states
         .filter(({ label }) => label === 'Out')
         .map(({ stateId }) => stateId),
