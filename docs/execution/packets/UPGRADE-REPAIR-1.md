@@ -1,6 +1,6 @@
 # UPGRADE-REPAIR-1 — a company answers what stops its platform upgrade, itself, in Customize
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Lane 2026-12-31, `packet/UPGRADE-REPAIR-1` from `packet/BATCH-296` b20d36da9. Critical: it decides what is live. Steps 2 and 3 of ADR-0085.
 Which blocks make this, and can a company build it itself? None: this is Customize itself, the platform the blocks run on. No page, replay or answer names a kind, record type, field or trade.
