@@ -33,7 +33,11 @@ import {
 } from '../helpers/asked-short-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { field } from '../helpers/proof-names.js';
-import { hide, roleReadsRelease } from '../helpers/role-reads-fixture.js';
+import {
+  hide,
+  roleReadsRelease,
+  TECHNICIAN,
+} from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { sourceReportPatch } from '../helpers/source-report-designs.js';
 import { readReportPage } from '../helpers/source-report-pages.js';
@@ -73,6 +77,17 @@ const STEPS: readonly Step[] = [
           },
         ],
       },
+    }),
+  },
+  {
+    name: 'With its numbers',
+    draft: () => ({
+      kind: 'saveListView',
+      surface: ASKED_LIST,
+      label: 'By number',
+      columns: [A.title, A.what, A.asked, A.short, A.met],
+      sort: [],
+      filters: [],
     }),
   },
   { name: 'What tells them', draft: readyList(NOTICE_SOURCE) as never },
@@ -199,6 +214,35 @@ test('who is told what was not to be had', { timeout: 900_000 }, async (t) => {
         rows.find(({ recordId }) => recordId === id)?.values[A.worth],
         '95.00',
       );
+    },
+  );
+
+  await t.test(
+    'who may not open the rooms is not told how many were short',
+    async () => {
+      const numbers = [A.asked, A.short, A.met];
+      const seen = async () =>
+        (await read(w.ben, ASKED_LIST, 'By number')).rows;
+      const [before] = await seen();
+      assert.deepEqual(
+        numbers.map((id) => before!.values[id]),
+        ['1', '1', 'false'],
+      );
+      await w.holdsOnly(w.ben, {
+        key: TECHNICIAN,
+        may: (permissionId) => !permissionId.includes(ROOM),
+      });
+      const rows = await seen();
+      assert.equal(rows.length, 4, 'he may still see the evenings');
+      assert.ok(rows[0]!.text[A.title]);
+      for (const { values } of rows)
+        assert.deepEqual(
+          numbers.map((id) => values[id] ?? null),
+          [null, null, null],
+          'how many were short was told without the list of the rooms',
+        );
+      await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
+      assert.equal((await seen())[0]!.values[A.short], '1');
     },
   );
 

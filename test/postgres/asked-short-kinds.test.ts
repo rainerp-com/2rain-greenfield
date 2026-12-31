@@ -7,10 +7,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import {
   ASKED_SHORT as A,
   ASKED_SHORT_SOURCE,
 } from '../../packages/canonical-model/src/asked-short-source.js';
+import { askedShortKeeper } from '../../packages/postgres-provider/src/asked-short.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { ASKED_LIST, keepAsks } from '../helpers/asked-short-world.js';
 import { KIND_STEPS } from '../helpers/kind-count-steps.js';
@@ -82,6 +85,51 @@ test('some of a kind, and not enough', { timeout: 900_000 }, (t) =>
           const [row] = await read();
           // How many were free beside its own is not counted, and not guessed.
           assert.deepEqual(row, ['Small', '9 each', null, 'Birk']);
+        },
+      );
+      await t.test(
+        'a count that never answers holds nobody up: kept without it',
+        async () => {
+          // The login of the pages, as the keeper has it.
+          const own = new pg.Pool({
+            ...w.pool.options,
+            user: 'north_star_runtime',
+          });
+          const slow = askedShortKeeper(own, () => ({
+            invoke: () => new Promise<never>(() => undefined),
+          }));
+          const [last] = (
+            await w.pool.query<{
+              asking_id: string;
+              thing_id: string;
+              thing_type: string;
+            }>(
+              'SELECT asking_id, thing_id, thing_type FROM platform.asked_short LIMIT 1',
+            )
+          ).rows;
+          const began = performance.now();
+          await w.app.runtime.entry.run(manager, (view) => {
+            slow.keep(view, [
+              {
+                asking: { entityId: entity(UNIT), recordId: last!.asking_id },
+                thing: { entityId: last!.thing_type, recordId: last!.thing_id },
+                hours: { from: '2027-09-01T09:00', until: '2027-09-02T09:00' },
+                asked: '7',
+              },
+            ]);
+            return Promise.resolve();
+          });
+          assert.equal(await slow.settled(20), false, 'whoever closes waits');
+          assert.equal(await slow.settled(), true);
+          assert.ok(performance.now() - began < 5_000);
+          const { rows } = await w.pool.query(
+            'SELECT short, worth FROM platform.asked_short WHERE asked = 7',
+          );
+          assert.deepEqual(rows, [{ short: null, worth: null }]);
+          await w.pool.query(
+            "UPDATE platform.asked_short SET asked_at = asked_at - interval '500 days' WHERE asked = 7",
+          );
+          await own.end();
         },
       );
       await t.test('one by its name is one', async () => {

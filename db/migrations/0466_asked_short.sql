@@ -79,8 +79,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF NOT FOUND THEN RAISE EXCEPTION 'askedShort.invalid'; END IF; END IF;
   n.worth_of_line := ask ? 'worthOf';
   -- The record, or the line, says what all of it is worth; the part that was short is worth its share. Not counted, so not known.
-  SELECT round((ask->>'worth')::numeric * least(n.short / coalesce((ask->>'worthOf')::numeric, n.asked), 1), u.minor_unit), u.currency_code INTO n.worth, n.currency_code
-    FROM platform.ledger_currencies u WHERE u.currency_code = ask->>'currency' AND n.short IS NOT NULL AND (ask->>'worth')::numeric >= 0;
+  SELECT round((ask->>'worth')::numeric * least(n.short, b.base) / b.base, u.minor_unit), u.currency_code INTO n.worth, n.currency_code
+    FROM platform.ledger_currencies u, (SELECT coalesce((ask->>'worthOf')::numeric, n.asked) AS base) b WHERE u.currency_code = ask->>'currency' AND n.short IS NOT NULL AND (ask->>'worth')::numeric >= 0;
   -- Two companies never wait for each other here, nor two people of one, but for the company's own count.
   PERFORM pg_advisory_xact_lock(hashtextextended('northstar.asked_short:' || t || ':' || e || ':' || c || ':' || who, 0));
   -- Nor do two people take the amount of the same record at once. After the lock of the person, always, so nobody waits in a ring.

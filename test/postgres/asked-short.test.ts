@@ -41,20 +41,21 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
       groups.push(await w.create(GROUP, { name: `Group ${String(k)}` }));
     const evening = (name: string, group?: string, fee: string | null = '80') =>
       w.create(EVENING, { name, ...(fee && { fee }) }, group ? { group } : {});
-    const hold = async (id: string, from: string, to: string) =>
+    const hold = async (id: string, from: string, to: string, at = room) =>
       w.tried(
         HOLD,
         await w.onRecord(EVENING, id, {
-          resourceId: room,
+          resourceId: at,
           quantity: '1',
           interval: { kind: 'time', start: from, end: to },
         }),
       );
-    const tuesday = (id: string, day: string, hour = 19) =>
+    const tuesday = (id: string, day: string, hour = 19, at?: string) =>
       hold(
         id,
         `2027-05-${day}T${String(hour)}:00`,
         `2027-05-${day}T${String(hour + 2)}:00`,
+        at,
       );
     const settled = () => w.app.runtime.askedShort.settled();
     const kept = async () => {
@@ -196,6 +197,61 @@ test('asked for and not to be had', { timeout: 900_000 }, (t) =>
       assert.match(await tuesday(id, '11', 18), TAKEN);
       assert.equal((await kept()).at(-1)!.worth, null);
     });
+
+    await t.test(
+      'one evening that tries two rooms and other hours is worth its fee once',
+      async () => {
+        const small = await w.create(ROOM, { name: 'Small room' });
+        const attic = await w.create(ROOM, { name: 'Attic' });
+        assert.equal(
+          await tuesday(await evening('Ours, small'), '18', 19, small),
+          'succeeded',
+        );
+        const id = await evening('Tries them all', groups[5], '95');
+        for (const [hour, at] of [
+          [19, room],
+          [19, small],
+          [20, room],
+        ] as const)
+          assert.match(await tuesday(id, '18', hour, at), TAKEN);
+        await settled();
+        const mine = async () =>
+          (await read()).rows
+            .filter(({ recordId }) => recordId === id)
+            .toReversed();
+        assert.deepEqual(
+          (await mine()).map(({ values }) => values[A.worth] ?? null),
+          ['95.00', null, null],
+          'the fee of one evening was counted more than once',
+        );
+        assert.deepEqual(
+          (await mine()).map(({ values }) => values[A.met]),
+          ['false', 'false', 'false'],
+        );
+        await w.pool.query(
+          "UPDATE platform.asked_short SET asked_at = asked_at - interval '25 hours' WHERE asking_id = $1",
+          [id],
+        );
+        assert.match(await tuesday(id, '18', 19), TAKEN);
+        await settled();
+        assert.deepEqual(
+          (await mine())
+            .map(({ values }) => values[A.worth])
+            .filter((worth) => worth !== null && worth !== undefined),
+          ['95.00'],
+          'asked again a day later, the fee was counted again',
+        );
+        // It takes the attic: for those hours it has a room, for later ones not.
+        assert.equal(await tuesday(id, '18', 19, attic), 'succeeded');
+        const met = (await mine()).map(({ values, text }) => [
+          text[A.from]!.slice(-7),
+          values[A.met],
+        ]);
+        assert.equal(met.length, 4);
+        for (const [from, has] of met)
+          assert.equal(has, String(from === '7:00 PM'), JSON.stringify(met));
+      },
+    );
 
     await t.test(
       'the page says it before the yes: that is an ask too',

@@ -168,7 +168,7 @@ registerEngineSourceProvider({
       ),
     );
     if (!types.length) return [];
-    const { things, places } = askedThings(
+    const { things, places, books } = askedThings(
       def,
       new Set(types.map(({ entityId }) => entityId)),
     );
@@ -268,13 +268,17 @@ registerEngineSourceProvider({
         label: 'How often within a day',
         value: { kind: 'count', unit: 'times' },
       },
-      {
-        columnId: ASKED_SHORT.met,
-        label: 'Has it by now',
-        value: { kind: 'yesNo' },
-        empty: true,
-        rests: counted,
-      },
+      ...(books
+        ? [
+            {
+              columnId: ASKED_SHORT.met,
+              label: 'Has it by now',
+              value: { kind: 'yesNo' as const },
+              empty: true as const,
+              rests: counted,
+            },
+          ]
+        : []),
       plain(ASKED_SHORT.note, 'Note', 'text'),
     ];
     const has = new Set(columns.map(({ columnId }) => columnId));
@@ -286,6 +290,7 @@ registerEngineSourceProvider({
       ASKED_SHORT.short,
       ASKED_SHORT.forWhom,
       ASKED_SHORT.worth,
+      ASKED_SHORT.met,
       ASKED_SHORT.title,
       ASKED_SHORT.who,
       ASKED_SHORT.at,
@@ -297,7 +302,7 @@ registerEngineSourceProvider({
         sourceId: ASKED_SHORT_SOURCE,
         label: 'Asked for and not to be had',
         row: 'One time somebody asked for a thing, a kind of thing or an amount, and there was not enough.',
-        explains: `The same ask by the same person for the same customer within a day is one row, with the most that was asked for. What it would have been worth is the amount on the record it was asked on, for the part that was short, as it stood then. The amount of one record stands on one row only, the first; other things and hours asked for on it have none, so a sum never counts it twice. Where lines take stock it is the amount of the line, once for each thing on a record. It goes back ${String(ASKED_SHORT_DAYS)} days. An ask that was met later is still here; “Has it by now” says whether the record has booked as many of that kind of thing for all of those hours, and is empty for goods.`,
+        explains: `The same ask by the same person for the same customer within a day is one row, with the most that was asked for. What it would have been worth is the amount on the record it was asked on, for the part that was short, as it stood then. The amount of one record stands on one row only, the first; other things and hours asked for on it have none, so a sum never counts it twice. Where lines take stock it is the amount of the line, once for each thing on a record. It goes back ${String(ASKED_SHORT_DAYS)} days. An ask that was met later is still here${books ? '; “Has it by now” says whether the record has booked as many of that kind of thing for all of those hours, and is empty for goods' : ''}.`,
         columns,
         standsFor: { columnId: ASKED_SHORT.record },
         parts: typeParts(P, types),

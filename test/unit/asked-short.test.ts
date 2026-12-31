@@ -37,6 +37,14 @@ import {
   ROOM,
   SCHOOL_STEPS,
 } from '../helpers/asked-short-world.js';
+import {
+  applyChain,
+  ent,
+  fld,
+  hostChange,
+  lineStockMember,
+  rel,
+} from '../helpers/line-stock-fixture.js';
 import { entity, field, relation, type Json } from '../helpers/proof-names.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 
@@ -87,6 +95,52 @@ test('it is chosen, changed and taken off again, and leaves no trace', () => {
       worth: { fieldId: FEE, currency: { code: 'CAD' } },
     },
   ]);
+});
+
+test('lines that take stock offer an amount of a line, never one of the record', () => {
+  const money = (of: string, label: string) => ({
+    kind: 'addField',
+    entity: of,
+    field: { label, type: 'money', currency: { kind: 'fixed', code: 'CAD' } },
+  });
+  const of = ent('repair_order');
+  const amount = fld('repair_order_lines_amount');
+  const total = fld('repair_order_total');
+  const made = applyChain([
+    hostChange(),
+    money(of, 'Total'),
+    money(ent('repair_order_lines'), 'Amount'),
+    lineStockMember(),
+  ]);
+  assert.ok(made.status === 'applied', JSON.stringify(made));
+  const shop = made.authored as Json;
+  const offer = changeHistoryOffers(shop).find((one) => one.of)!;
+  assert.deepEqual(offer.worths, [
+    { id: amount, label: 'Lines: Amount', ofLine: true },
+  ]);
+  // The amount of a line may be the price of one: a person says it.
+  const worth = changeHistoryKind.builder.fields!.find(
+    ({ name }) => name === 'worth',
+  )!;
+  assert.deepEqual([worth.now!(offer), worth.shown!(offer)], ['', true]);
+  const whole = change(keepAsks(of, { worth: total }), shop);
+  assert.ok(whole.status === 'refused', 'the total of a job was taken');
+  assert.match(whole.message, /an amount of such a line/u);
+  const on = applied(keepAsks(of, { worth: amount }), shop);
+  assert.deepEqual(bindAskedShort(on)[0]!.worth, {
+    fieldId: amount,
+    currency: { code: 'CAD' },
+    line: {
+      entityId: ent('repair_order_lines'),
+      parent: rel('repair_order_lines_parent'),
+      thing: rel('repair_order_lines_item'),
+      quantityFieldId: fld('repair_order_lines_qty'),
+    },
+  });
+  assert.match(
+    changeHistorySentences(shop, on).join(),
+    /the amount of the whole line that takes the thing, once for each thing/u,
+  );
 });
 
 test('what cannot be is refused in words', () => {
@@ -163,6 +217,7 @@ test('Customize offers it, asks for whom and what it was worth, and says it', ()
     said!,
     /for whom by “Groups”, and what it would have been worth by “Fee”/u,
   );
+  assert.match(said!, /the amount of one record stands on one ask only/u);
   assert.match(said!, /It books and changes nothing, and nobody gets a right/u);
   assert.match(changeHistorySentences(on, school).join(), /no longer kept/u);
   assert.deepEqual(changeHistorySentences(on, on), []);

@@ -111,7 +111,10 @@ export const askedThings = (
 ): {
   readonly things: readonly string[];
   readonly places: readonly string[];
+  /** Whether one of them books: then an ask is for hours. */
+  readonly books: boolean;
 } => ({
+  books: booked(def).some(({ asks }) => asking.has(asks)),
   things: [
     ...new Set(
       [...booked(def), ...stocked(def)].flatMap(({ asks, thing }) =>
