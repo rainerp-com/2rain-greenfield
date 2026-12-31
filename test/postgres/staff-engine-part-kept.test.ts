@@ -6,13 +6,13 @@
  * person's yes each act has its button beside its Task. With several parts it is
  * a set, which only holds kinds that are open.
  */
-import '../helpers/use-orders-design.js';
+import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { engineParts } from '../../packages/canonical-model/src/engine-parts.js';
 import { partsInTasks } from '../../packages/customization/src/acts-that-go.js';
-import { ordersDesign } from '../helpers/use-orders-design.js';
+import { authoredBefore, older } from '../helpers/older-shipped-release.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   COMPANY_PAGE,
@@ -27,7 +27,7 @@ test(
   'a signed-in owner keeps every button of an older company in one press',
   { timeout: 900_000 },
   async () => {
-    const waiting = partsInTasks(ordersDesign());
+    const waiting = partsInTasks(authoredBefore);
     assert.ok(waiting.length > 1, 'the older design has no Tasks of the books');
     await withStaffBrowser(
       async (f) => {
@@ -81,7 +81,11 @@ test(
             part.label,
           );
       },
-      { drafts: true, customize: {} },
+      {
+        drafts: true,
+        customize: {},
+        initial: { authored: authoredBefore, compiled: older },
+      },
     );
   },
 );
