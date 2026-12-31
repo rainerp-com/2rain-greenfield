@@ -1,6 +1,6 @@
 # STANDING-YES-1A: whoever says yes fills in what the act asks
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/STANDING-YES-1A` from `packet/BATCH-296` at b3aa83431d. Critical: signing. **RULE ZERO. Which blocks make this, and can a company build the same without us?** The button "Say yes" that a company places in Customize, wider for every act; no page, block or button is new.
 
