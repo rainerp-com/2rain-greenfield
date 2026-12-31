@@ -51,6 +51,9 @@ export interface CostParts {
   readonly rollups: readonly Row[];
   readonly resolvedValues: readonly Row[];
   readonly copies: readonly FieldCopy[];
+  /** Where a price rule keeps what somebody last proposed: prices, and the IDs
+   * of a customer and a price list, as stored text and in no words. */
+  readonly proposals: readonly string[];
 }
 
 /**
@@ -98,6 +101,13 @@ export function fillsOf(
     .map(([, one]) => one);
 }
 
+/** Found by the billing rules, never by the name of a field. */
+export const priceProposalsOf = (def: unknown): readonly string[] =>
+  rows(def, 'billingPlans').flatMap(({ bindings }) => {
+    const { termsFieldId } = (bindings ?? {}) as Row;
+    return typeof termsFieldId === 'string' ? [termsFieldId] : [];
+  });
+
 export function costPartsOf(def: unknown): CostParts {
   return {
     entities: rows(def, 'entities').map(({ entityId }) => ({ entityId })),
@@ -111,15 +121,19 @@ export function costPartsOf(def: unknown): CostParts {
     rollups: rows(def, 'rollups'),
     resolvedValues: startsOf(def) as unknown as readonly Row[],
     copies: copiesOf(def),
+    proposals: priceProposalsOf(def),
   };
 }
 
 const standardCosts = ({ entities }: CostParts): readonly string[] =>
   entities.flatMap(({ entityId }) => standardCostFieldIds(String(entityId)));
-/** What the design itself says is a cost: every other one follows from these. */
+/** What the design itself says is a cost: every other one follows from these.
+ * A proposal of a price rule goes the same way: the text stays in its field, and
+ * in each field it was copied into, when the rule is taken off. */
 const saidToCost = (parts: CostParts): readonly string[] => [
   ...standardCosts(parts),
   ...parts.costLines.map(({ fieldId }) => fieldId),
+  ...parts.proposals,
 ];
 const markedUp = (parts: CostParts) =>
   startsOf(parts).filter(
@@ -179,6 +193,8 @@ export function costsAfter(parts: CostParts, before: FormerCosts): FormerCosts {
     if (own.has(id)) return 'the item itself';
     const line = parts.costLines.find(({ fieldId }) => fieldId === id);
     if (line) return `the cost line “${line.label}”`;
+    if (parts.proposals.includes(id))
+      return 'the price rule that kept its proposal there';
     const copy = parts.copies.find(
       ({ from, to }) => to === id && told.has(from),
     );

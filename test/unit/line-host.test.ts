@@ -7,6 +7,7 @@
 import { AMOUNT_WORDS_SURFACE_READER } from '../../packages/canonical-model/src/amount-words.js';
 import { FIELD_CHANGED_OPERATION_READER } from '../../packages/canonical-model/src/field-changed.js';
 import { FILE_LAYOUT_SURFACE_READER } from '../../packages/canonical-model/src/file-layout.js';
+import { TRY_IT_SURFACE_READER } from '../../packages/canonical-model/src/own-page.js';
 import { NO_BILL_YET_OPERATION_READER } from '../../packages/canonical-model/src/no-bill-yet.js';
 import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
@@ -131,6 +132,7 @@ import {
   ROLE_LOOKS_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
+  ROLE_APPS_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
@@ -615,6 +617,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     ROLE_SENDS_OPERATION_READER,
     // OUTSIDE-1, in the family of pages.
     OUTSIDE_VIEW_SURFACE_READER,
+    // DOOR-1, in the family of operations.
+    ROLE_APPS_OPERATION_READER,
     // LOOK-ONLY-1, in the family of operations.
     ROLE_LOOKS_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
@@ -669,6 +673,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     TAKEN_LIMIT_OPERATION_READER,
     // PAPERS-GAPS-1, in the family of pages.
     PAPER_GAPS_SURFACE_READER,
+    // OUTSIDE-1-B1: a page that asks a question.
+    TRY_IT_SURFACE_READER,
     // FORMULAS-1: one number in two families.
     FORMULA_FUNCTION_QUERY_READER,
     FORMULA_FUNCTION_OPERATION_READER,

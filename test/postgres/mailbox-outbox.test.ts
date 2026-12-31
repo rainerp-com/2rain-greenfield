@@ -92,7 +92,7 @@ test(
                     [COMPANY, forged],
                   ),
                 ),
-                'connection.denied',
+                'connection.ownerOnly',
               );
               for (const over of [
                 { host: '10.0.0.1' },
@@ -738,10 +738,14 @@ test(
                 return says;
               };
               for (const user of ['north_star_runtime', 'made_later']) {
-                assert.deepEqual(await tries(user, bank), ['done', 'done']);
+                // Whoever manages connections puts a key in; only an owner ends one.
+                assert.deepEqual(await tries(user, bank), [
+                  'done',
+                  'connection.ownerOnly',
+                ]);
                 assert.deepEqual(
                   await tries(user, box),
-                  ['connection.denied', 'connection.denied'],
+                  ['connection.denied', 'connection.ownerOnly'],
                   `${user} changed a mailbox without the owner’s seat`,
                 );
               }

@@ -12,7 +12,11 @@ import {
   OPEN_DOCUMENTS_SOURCE,
 } from '../../packages/canonical-model/src/index.js';
 import { compiledQuery } from './company-query-fixture.js';
+import { dayOfCompany } from './one-day.js';
 import { entity, field, operation, query } from './workflow-flow-world.js';
+
+/** A day still to come, whenever this runs: what waits for it is waiting. */
+const LATER = dayOfCompany(40);
 
 export const WHO_OWES = 'who-owes';
 const columns = [
@@ -107,7 +111,7 @@ export const callThem = (
   const open = sdk.query(${JSON.stringify(source)}, ${JSON.stringify(input)});
   if (open.outcome !== 'exact') return;
   const ticket = sdk.propose(${JSON.stringify(UPDATE)}, { recordId: event.recordId, patch: ${JSON.stringify(DAY)} }, ${JSON.stringify(CALLS)});
-  sdk.waitFor([{ day: '2027-02-01' }]);
+  sdk.waitFor([{ day: '${LATER}' }]);
   sdk.withdraw(ticket);
 `,
     fixtures: [
@@ -137,7 +141,7 @@ export const callThem = (
             result: 1,
           },
           {
-            call: { kind: 'waitFor', branches: [{ day: '2027-02-01' }] },
+            call: { kind: 'waitFor', branches: [{ day: LATER }] },
             result: { branch: 0, tickets: [] },
           },
           { call: { kind: 'withdraw', ticket: 1 }, result: 'withdrawn' },

@@ -2589,3 +2589,178 @@ test('AI-UNDO-1: an owned field its capability does not declare asks though the 
     'needsYes',
   );
 });
+
+/** What a person or a lookup would say, in the places an example leaves open. */
+const filledIn = (example: unknown): unknown =>
+  JSON.parse(
+    JSON.stringify(example)
+      .replaceAll(/"<recordId[^"]*>"/gu, JSON.stringify(PARTY))
+      .replaceAll('"<currency code>"', '"CAD"')
+      .replaceAll(/"<(?!recordId)[^"]*>"/gu, '"Word"'),
+  );
+
+test('BOOKS-READ-1: each contract shows an example of its own operation that has the right shape', async () => {
+  const { session } = guardedSession();
+  const { operations } = pinnedCatalog(compiledAppView('manager'));
+  let planned = 0;
+  for (let at = 0; at < operations.length; at += 5) {
+    const ids = operations.slice(at, at + 5).map((one) => one.operationId);
+    const { content } = await session.call('erp_discover', {
+      mode: 'contracts',
+      canonicalIds: ids,
+    });
+    const { contracts, notGiven = [] } = content as {
+      contracts: { operationId: string; example: { intents: object[] } }[];
+      notGiven?: string[];
+    };
+    assert.equal(contracts.length + notGiven.length, ids.length);
+    for (const { operationId, example } of contracts) {
+      const said = await session.call('erp_plan', filledIn(example));
+      assert.doesNotMatch(
+        JSON.stringify(said.content),
+        /A right example/u,
+        `${operationId}: ${JSON.stringify(example)}`,
+      );
+      planned += 1;
+    }
+  }
+  assert.ok(planned > 50, String(planned));
+});
+
+test('BOOKS-READ-1: a wrong shape is refused beside a right one, and an unknown word is never dropped', async () => {
+  const { session } = guardedSession();
+  for (const [tool, input, said] of [
+    ['erp_discover', {}, /"mode":"contracts","canonicalIds"/u],
+    [
+      'erp_discover',
+      { mode: 'contracts', ids: ['party_list'] },
+      /not know ids A right example: \{"mode":"contracts"/u,
+    ],
+    [
+      'erp_query',
+      { query: 'party_list' },
+      /queryId is required A right example/u,
+    ],
+    [
+      'erp_query',
+      { queryId: 'party_list', arguments: { name: 'x' } },
+      /arguments\.name.*A right example: .*party_list/u,
+    ],
+    ['erp_query', { queryId: 'party_list', limit: 0 }, /whole number/u],
+    ['erp_plan', {}, /intents.*A right example/u],
+    [
+      'erp_plan',
+      { intents: [{ operationId: 'party_create', fields: {} }] },
+      /has no fields A right example: .*party_create.*"values"/u,
+    ],
+    [
+      'erp_plan',
+      { intents: [{ operationId: 'party_update', target: 'x' }] },
+      /expected a record id.*A right example: .*party_update.*"patch"/u,
+    ],
+    ['erp_execute', {}, /planId is required A right example/u],
+    ['erp_verify', {}, /operationSessionId is required A right example/u],
+  ] as const) {
+    const { content, isError } = await session.call(tool, input);
+    assert.equal(isError, true, JSON.stringify(content));
+    assert.match((content as { error: string }).error, said);
+  }
+});
+
+test('BOOKS-READ-1: a view goes by all that its page goes by', async () => {
+  const { session, state } = guardedSession();
+  const asked: Record<string, unknown>[] = [];
+  state.onList = (_query, list) => {
+    asked.push(list as Record<string, unknown>);
+    return {
+      outcome: 'exact',
+      records: [],
+      listCoverage: {
+        ...list,
+        hasMore: false,
+        nextCursor: null,
+        totalCount: 0,
+      },
+    };
+  };
+  for (const [queryId, view] of [
+    ['sales_order_list', 'blocked'],
+    ['commercial_purchase_order_list', 'late'],
+    ['item_stock_list', 'shortage'],
+  ] as const) {
+    const catalog = pinnedCatalog(compiledAppView('manager'));
+    const preset = catalog.preset(catalog.query(queryId)!.queryId)!;
+    const { viewId } = preset.views!.find((one) =>
+      one.viewId.endsWith(`_${view}`),
+    )!;
+    const { content, isError } = await session.call('erp_query', {
+      queryId,
+      arguments: { view: viewId },
+    });
+    assert.equal(isError, false, JSON.stringify(content));
+  }
+  const [blocked, late, short] = asked as [any, any, any]; // eslint-disable-line @typescript-eslint/no-explicit-any
+  assert.equal(blocked.progress.supply.keep, 'short');
+  assert.equal(late.progress.openOnly, true);
+  assert.match(late.beforeFilters[0].before, /T00:00:00\.000Z$/u);
+  assert.ok(short.figures.keep.values.length > 0);
+});
+
+test('BOOKS-READ-1: in pages of any size each of 300 wide records comes exactly once', async () => {
+  const { session, state } = guardedSession();
+  const all = Array.from({ length: 300 }, (_, at) => ({
+    recordId: `00000000-0000-4000-8000-${String(at).padStart(12, '0')}`,
+    revision: 1,
+    archived: false,
+    values: { [`${NS}:field.party_name`]: 'n'.repeat(200 + ((at * 37) % 900)) },
+  }));
+  state.onList = (_query, list) => {
+    const { cursor, pageSize } = list as {
+      cursor: string | null;
+      pageSize: number;
+    };
+    const from = Number(cursor ?? 0);
+    const records = all.slice(from, from + pageSize);
+    const next = from + records.length;
+    return {
+      outcome: 'exact',
+      records,
+      listCoverage: {
+        ...list,
+        pageOffset: from,
+        totalCount: 300,
+        hasMore: next < 300,
+        nextCursor: next < 300 ? String(next) : null,
+      },
+    };
+  };
+  for (let limit = 1; limit <= 100; limit += 1) {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const { content, isError } = await session.call('erp_query', {
+        queryId: 'party_list',
+        limit,
+        ...(cursor && { cursor }),
+      });
+      assert.equal(isError, false, JSON.stringify(content));
+      assert.ok(JSON.stringify(content).length <= 16_000);
+      const part = content as {
+        records: { recordId: string }[];
+        given: string;
+        nextCursor?: string;
+      };
+      assert.equal(
+        part.given,
+        `${String(seen.length + 1)} to ${String(seen.length + part.records.length)} of 300`,
+      );
+      seen.push(...part.records.map(({ recordId }) => recordId));
+      cursor = part.nextCursor;
+    } while (cursor);
+    assert.deepEqual(
+      seen,
+      all.map(({ recordId }) => recordId),
+      `limit ${String(limit)}`,
+    );
+  }
+});

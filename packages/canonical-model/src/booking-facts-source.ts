@@ -1,3 +1,4 @@
+import { freeQuestions } from './booking-free-question.js';
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import { registerEngineSourceProvider } from './engine-sources.js';
 import { active, rows, type Json } from './record-fact.js';
@@ -17,6 +18,7 @@ export const SHORT_OF_KIND_COLUMNS = toldColumns('northstar.booking', [
 
 registerEngineSourceProvider({
   provider: 'northstar.booking',
+  questions: freeQuestions,
   sources: (revision) =>
     sourceOfOneRecord(revision, {
       sourceId: SHORT_OF_KIND_SOURCE,

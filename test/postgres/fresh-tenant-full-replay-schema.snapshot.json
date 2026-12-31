@@ -14464,6 +14464,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_2fpuj3wnw44ruscpvxychsdos2fmpssc7a4oqz576ss2uojetpvq",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.reservation_balance'::text, false) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
       "name": "nsm_p_43537ee7f4e80f1ba89a1a6357d919b3",
       "permissive": true,
@@ -14514,6 +14524,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.stock_count'::text, false) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
       "name": "nsm_p_2c6f904d59db33d5af37a791b0a11b25",
       "permissive": true,
@@ -14550,6 +14570,16 @@
       "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.price_list_assignment'::text, true) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     },
     {
@@ -14594,6 +14624,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.party'::text, true) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
       "name": "nsm_p_084be8b1b580857cb8f0282a24c6da9e",
       "permissive": true,
@@ -14630,6 +14670,16 @@
       "roles": ["north_star_outside_reader"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.price_list_entry'::text, true) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     },
     {
@@ -14674,6 +14724,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.price_list'::text, true) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
       "name": "nsm_p_345b8ddb6bf7667f652c4591bd820b15",
       "permissive": true,
@@ -14714,6 +14774,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.tax_code'::text, true) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
       "name": "nsm_p_2e3e89349a0a1df2008f51470e0a58f9",
       "permissive": true,
@@ -14750,6 +14820,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.location'::text, true) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     },
     {
@@ -14824,6 +14904,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_eiuo2pcfb2jatsjh32vdf2bjuseilmq32yuiorrfe35fahtycnfa",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.posted_stock_balance'::text, false) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_fuuq6ggffgozl4f665u5hvhlirq5szcbp3ygt6htzp2kfv2bytqa",
       "name": "nsm_p_cfa84a374cce8411e884f6004b090ee9",
       "permissive": true,
@@ -14861,6 +14951,16 @@
       "command": "a",
       "using_expression": null,
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_fuuq6ggffgozl4f665u5hvhlirq5szcbp3ygt6htzp2kfv2bytqa",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.party_role'::text, true) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -14914,6 +15014,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.bookkeeping_draft'::text, false) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
       "name": "nsm_p_8f1fa5e0a087b4018cc223ee29d5b0cd",
       "permissive": true,
@@ -14960,6 +15070,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.reservation'::text, false) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     },
     {
@@ -15034,6 +15154,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.inventory_movement'::text, false) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
       "name": "nsm_p_699a39dadd38754edbfd0b333f65c932",
       "permissive": true,
@@ -15070,6 +15200,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.party_address'::text, true) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     },
     {
@@ -15111,6 +15251,16 @@
       "command": "a",
       "using_expression": null,
       "check_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.item'::text, true) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
     },
     {
       "schema": "north_star_module",
@@ -15214,6 +15364,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.bookkeeping_draft_line'::text, false) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
       "name": "nsm_p_26e8722abd3d00283268c02a988c0de5",
       "permissive": true,
@@ -15264,6 +15424,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.inventory_transaction'::text, false) s(tenant_id, environment_id, company_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
       "name": "nsm_p_16f4f3de2d7b48f85e8c4accc0e17951",
       "permissive": true,
@@ -15310,6 +15480,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.stock_count_line'::text, false) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     },
     {
@@ -15374,6 +15554,16 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, record_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca",
       "name": "nsm_p_441b0b206933cf46426cb91a459ebda1",
       "permissive": true,
@@ -15410,6 +15600,16 @@
       "roles": ["north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_type('northstar.app:entity.item_alias'::text, true) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     },
     {
@@ -15460,6 +15660,16 @@
       "roles": ["north_star_module_materializer"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, legal_entity_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.company_id\n   FROM north_star_internal.program_type('northstar.app:entity.inventory_transaction_line'::text, false) s(tenant_id, environment_id, company_id)))",
       "check_expression": null
     }
   ],
@@ -16105,17 +16315,9 @@
     },
     {
       "schema": "north_star_module",
-      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
+      "relation": "nsm_t_2fpuj3wnw44ruscpvxychsdos2fmpssc7a4oqz576ss2uojetpvq",
       "grantor": "north_star_module_materializer",
-      "grantee": "north_star_module_materializer",
-      "privilege_type": "INSERT",
-      "is_grantable": false
-    },
-    {
-      "schema": "north_star_module",
-      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
-      "grantor": "north_star_module_materializer",
-      "grantee": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -16124,6 +16326,22 @@
       "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
+      "privilege_type": "INSERT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_materializer",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_materializer",
       "privilege_type": "UPDATE",
       "is_grantable": false
     },
@@ -16153,6 +16371,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_2zq7ip556smyuqtop2hew4cqj3ynsy6qhfddy7uu5dv4w52qlizq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16209,6 +16435,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16265,6 +16499,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16321,6 +16563,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16377,6 +16627,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16433,6 +16691,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16484,6 +16750,14 @@
       "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -16593,6 +16867,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_eiuo2pcfb2jatsjh32vdf2bjuseilmq32yuiorrfe35fahtycnfa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_fuuq6ggffgozl4f665u5hvhlirq5szcbp3ygt6htzp2kfv2bytqa",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16649,6 +16931,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_fuuq6ggffgozl4f665u5hvhlirq5szcbp3ygt6htzp2kfv2bytqa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16697,6 +16987,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16740,6 +17038,14 @@
       "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ipm7oek6o5izd7maldq2dnev25xe7ykljvdjm5hkoxomc3orwzda",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -16937,6 +17243,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -16988,6 +17302,14 @@
       "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -17105,6 +17427,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_nir3fh6bthiwndoonwqm37omk2zmsiz5c4wbsclocsyizlvfpwzq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -17249,6 +17579,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -17297,6 +17635,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_rsidednvakpgjpmchkdcaxhj3m46u3pac6vh3wakft7ifrehyyya",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -17340,6 +17686,14 @@
       "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_s7ncwlua5e72mfw5l7shlpjkodi2pztlwsi2si5xinuqyz4tjcia",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -17457,6 +17811,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_wwpcxa55fqy254f66ddzk2zlhblwakys5nkyqocpsjuhokmo3a7a",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -17569,6 +17931,14 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_materializer",
@@ -17612,6 +17982,14 @@
       "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_outside_reader",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xseeyxlxqiepowtuliovsfdqqr6a57htc3hwld744tilopsblxqq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -17761,6 +18139,15 @@
     },
     {
       "schema": "north_star_module",
+      "name": "nsm_search_key_v1",
+      "identity_arguments": "value text",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
       "name": "nsm_unicode_case_fold_v1",
       "identity_arguments": "value text",
       "grantor": "north_star_module_materializer",
@@ -17774,6 +18161,15 @@
       "identity_arguments": "value text",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "name": "nsm_unicode_case_fold_v1",
+      "identity_arguments": "value text",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     }
@@ -17808,6 +18204,13 @@
       "schema": "north_star_module",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_outside_reader",
+      "privilege_type": "USAGE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_program",
       "privilege_type": "USAGE",
       "is_grantable": false
     }

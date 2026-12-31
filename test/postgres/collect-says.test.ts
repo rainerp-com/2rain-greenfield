@@ -1,4 +1,4 @@
-// postgres-suite: postgres-896 (estimate 40 s)
+// postgres-suite: postgres-196 (estimate 40 s)
 /**
  * COLLECT-SAYS-1 on PostgreSQL: Collect finds a record by its customer, its
  * currency and the day it was earned. One where any of them is empty is on no

@@ -293,8 +293,8 @@
       "name": "t2-yes-of-a-person",
       "claim": "An AI employee with the right may prepare a change of the tax settings and never confirms it.",
       "file": "packages/postgres-provider/src/tax-settings-page.ts",
-      "original": "agentDelegationOf(context) ?? standingAuthorityOf(context)",
-      "replacement": "standingAuthorityOf(context)",
+      "original": "if (whoActs(context).kind !== 'person')",
+      "replacement": "if (whoActs(context).kind === 'scheduledRun')",
       "test": {
         "files": ["test/postgres/sales-tax-clicks.test.ts"]
       },

@@ -14,6 +14,7 @@ import {
   MANY_AT_ONCE_PROMPT,
   OPERATIONS_AGENT_SYSTEM_PROMPT,
   operationsAgentTools,
+  SAID_ENTRIES_PROMPT,
 } from './tools.js';
 import {
   askModel,
@@ -82,6 +83,8 @@ export interface AgentPreamble {
   readonly turnContext: string;
   /** BULK-1: jobs over many records are open here, so the model is told. */
   readonly manyAtOnce?: boolean;
+  /** SAY-ENTRY-1: entries are made from words here. */
+  readonly saysEntries?: boolean;
 }
 
 /**
@@ -96,14 +99,21 @@ export async function agentPreamble(
     session.businessMap(),
     session.turnContext(screen),
   ]);
-  return { businessMap, turnContext, manyAtOnce: session.manyAtOnce };
+  return {
+    businessMap,
+    turnContext,
+    manyAtOnce: session.manyAtOnce,
+    saysEntries: session.saysEntries,
+  };
 }
 
 /** The system prompt the model is given, with the map when there is one. */
 export function systemPrompt(preamble?: AgentPreamble): string {
-  const how = preamble?.manyAtOnce
-    ? `${OPERATIONS_AGENT_SYSTEM_PROMPT}\n\n${MANY_AT_ONCE_PROMPT}`
-    : OPERATIONS_AGENT_SYSTEM_PROMPT;
+  const how = [
+    OPERATIONS_AGENT_SYSTEM_PROMPT,
+    ...(preamble?.manyAtOnce ? [MANY_AT_ONCE_PROMPT] : []),
+    ...(preamble?.saysEntries ? [SAID_ENTRIES_PROMPT] : []),
+  ].join('\n\n');
   return preamble?.businessMap
     ? `${how}\n\n# Business map (what you may read and do; ! = the person must confirm)\n${BUSINESS_MAP_LEGEND}\n${preamble.businessMap}`
     : how;
@@ -143,7 +153,13 @@ export async function runOperationsAgent(
     options.session.noteRequest(options.request);
   // What the host can do decides what the model is told that it can do.
   const tools =
-    options.session.tools ?? operationsAgentTools(options.preamble?.manyAtOnce);
+    options.session.tools ??
+    operationsAgentTools(
+      options.preamble?.manyAtOnce,
+      false,
+      false,
+      options.preamble?.saysEntries,
+    );
   // Remove complete old exchanges if their replay would crowd out this request.
   conversation.splice(
     0,

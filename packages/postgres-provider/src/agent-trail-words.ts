@@ -3,6 +3,7 @@
  * in today, and what takes it back there. It names no type and no step.
  */
 import { catalogPostingRules } from '../../canonical-model/src/posted-amounts.js';
+import { entryOfActId } from '../../canonical-model/src/step-catalog.js';
 import {
   takesBack,
   type StepToTakeBack,
@@ -29,9 +30,11 @@ const DONE: Readonly<Record<string, string>> = {
   archive: 'Archive',
   restore: 'Restore',
 };
-/** What its button says; one without words of its own by what it does. */
+/** What its button says, an entry of the step catalogue by its own; one without
+ * words of its own by what it does. */
 export function actOf(view: RequestRuntimeView, operationId: string): string {
-  const label = stepOf(view, operationId)?.label;
+  const label =
+    stepOf(view, operationId)?.label ?? entryOfActId(operationId)?.button.label;
   if (label) return label;
   const typeId = typeOfAct(view, operationId);
   const verb = DONE[/_([a-z]+)$/u.exec(operationId)?.[1] ?? ''];
@@ -82,6 +85,8 @@ export function backWords(view: RequestRuntimeView, row: TrailRow): string {
     case 'onItsPage':
       return `On the page of the record, by “${actOf(view, by.operationId)}”`;
     default:
+      // An act that is no change of a record has none to correct.
+      if (entryOfActId(row.operationId!)) return 'No press takes this back';
       return 'No one press takes this back: open the record and correct it there';
   }
 }

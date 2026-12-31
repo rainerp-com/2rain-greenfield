@@ -131,7 +131,22 @@ const ALONE: Listed = {
     10,
     'The administrative login, when an application is installed.',
   ],
+  // DOOR-1: neither carries the identity of a request; a program's own
+  // transactions ask the check above.
+  'apps/api/src/program-door.ts': [
+    2,
+    'The front’s login: a pass or a count, no run.',
+  ],
+  'apps/api/src/program-answer.ts': [
+    2,
+    'Takes and closes the call of a program. The database asks whose it is; no run gets here.',
+  ],
   'apps/api/src/staff-main.ts': [3, 'When the host starts.'],
+  'apps/api/src/site-host.ts': [2, 'The installer’s command.'],
+  'apps/api/src/site-main.ts': [
+    2,
+    'The visitor’s login when the site starts. It reads by its own functions and writes nothing; so do its questions for an answer, which stand on a connection after the time that they have.',
+  ],
   'apps/api/src/staff-publisher.ts': [3, 'The publisher’s own login.'],
   'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
   'apps/api/src/receipt-sealer.ts': [6, 'The sealer’s own login.'],

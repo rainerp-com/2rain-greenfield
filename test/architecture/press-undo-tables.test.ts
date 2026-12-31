@@ -43,6 +43,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   outside_takers: 'which source takes rows from outside, and no record',
   confirmation_grants:
     'a yes that was offered; what it did leaves its own change',
+  connection_acts:
+    'what an app of the company did by itself; the change itself is asked',
   contact_access_events: 'comes with a customer link, which is asked',
   custody_positions:
     'who holds goods, a party of the program itself; its events are asked',

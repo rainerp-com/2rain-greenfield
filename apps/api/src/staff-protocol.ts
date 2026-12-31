@@ -1,8 +1,9 @@
-import { isIP, SocketAddress } from 'node:net';
 import { getDomain } from 'tldts';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { canonicalAddress, clientAddressOf } from './client-address.js';
+import { pressedHere } from './same-origin.js';
 export interface StaffRealm {
   readonly tenantId: string;
   readonly environmentId: string;
@@ -121,25 +122,15 @@ export function cookie(name: string, value: string, maxAge: number) {
     String(maxAge)
   );
 }
-function canonicalAddress(address: unknown) {
-  check(typeof address === 'string' && !address.includes('%'));
-  const version = isIP(address);
-  check(version);
-  if (version === 4) return address;
-  const canonical = new SocketAddress({ address, family: 'ipv6' }).address;
-  return canonical.startsWith('::ffff:') && isIP(canonical.slice(7)) === 4
-    ? canonical.slice(7)
-    : canonical;
-}
-
 export function clientAddress(trustedIngress: readonly string[]) {
-  const ingress = new Set(trustedIngress.map(canonicalAddress));
-  return (req: IncomingMessage) => {
-    const peer = canonicalAddress(req.socket.remoteAddress);
-    return ingress.has(peer)
-      ? canonicalAddress(req.headers['x-real-ip'])
-      : peer;
+  const known = (address: string | null): string => {
+    check(address);
+    return address;
   };
+  const read = clientAddressOf(
+    new Set(trustedIngress.map((one) => known(canonicalAddress(one)))),
+  );
+  return (req: IncomingMessage) => known(read(req));
 }
 
 export function attemptBucket(
@@ -155,13 +146,7 @@ export function attemptBucket(
 }
 
 export function sameOriginPost(req: IncomingMessage, origin: string) {
-  check(req.method === 'POST' && req.headers.host === new URL(origin).host);
-  const source = req.headers.origin,
-    site = req.headers['sec-fetch-site'];
-  check(
-    (source === origin || (!source && site === 'same-origin')) &&
-      (!site || site === 'same-origin'),
-  );
+  check(pressedHere(req, origin));
 }
 /**
  * The staff sign-in and account pages' one stylesheet, on the ERP host and the

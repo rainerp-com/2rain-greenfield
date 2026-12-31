@@ -1119,7 +1119,7 @@ test('the worker of the AI on the real gateway', async (t) => {
           for (const [pool, statement] of [
             [
               working,
-              `SELECT platform.agent_limit_add('${COMPANY}',gen_random_uuid(),NULL,NULL,'ask',false,NULL,NULL,NULL,NULL,NULL)`,
+              `SELECT platform.agent_limit_add('${COMPANY}',gen_random_uuid(),NULL,NULL,'ask',false,NULL,NULL,NULL,NULL,NULL,NULL)`,
             ],
             [
               working,

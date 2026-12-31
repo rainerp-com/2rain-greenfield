@@ -84,6 +84,14 @@ import type { restsAsker } from './engine-rests.js';
 import { reportBodyFields, reportCollection } from './report-authorization.js';
 import { besideRows, whatChanged } from './source-answer-changes.js';
 import {
+  givenSoFar,
+  holdMark,
+  markText,
+  mostThatFit,
+  ReadMarkError,
+  type ReadMark,
+} from './read-mark.js';
+import {
   ENDS_DISAGREE,
   sourceChoicesOf,
   type SourceReportPage,
@@ -148,22 +156,49 @@ export interface SourceQuestion {
   readonly queryId: string;
   readonly words: Readonly<Record<string, unknown>>;
   readonly offset: number;
+  /** BOOKS-READ-1: where the answer goes on, held against the rows before it.
+   * Without it nothing is held: a proof asks the same place again. */
+  readonly mark?: ReadMark | null;
   readonly most: number;
   /** The most letters of an answer. Rows beyond go to its "others". */
   readonly letters: number;
 }
-/** As many rows as fit: the others are added up, so nothing is cut off. */
+/** As many rows as fit: the others are added up, so nothing is cut off. A row
+ * that is too much alone is refused, and the mark goes on behind it. */
 function fitted(
   most: number,
   letters: number,
   build: (rows: number) => SourceAnswer,
 ): SourceAnswer {
-  for (let rows = most; ; rows = Math.floor(rows / 2)) {
-    const answer = build(rows);
-    if (rows <= 1 || JSON.stringify(answer.content).length <= letters)
-      return answer;
-  }
+  const rows = mostThatFit(most, letters, (count) => build(count).content);
+  if (rows || !most) return build(rows);
+  const { queryId, reads, nextCursor } = build(Math.min(1, most)).content;
+  return {
+    records: [],
+    content: {
+      queryId: queryId!,
+      reads: reads!,
+      outcome: 'too-much',
+      reason: `One row is too much for one answer, so nothing of it is given. Say it, and ask for fewer "figures" or for what you need of it.${nextCursor === undefined ? '' : ' nextCursor goes on behind it.'}`,
+      ...(nextCursor !== undefined && { nextCursor }),
+    },
+  };
 }
+/** A row as a mark is held against it. */
+const heldRow = ({ kind, id, names, cells }: AnswerRow) => [
+  kind,
+  id ?? null,
+  names,
+  cells,
+];
+const refusedMark = (
+  queryId: string,
+  reads: string,
+  { message }: ReadMarkError,
+): SourceAnswer => ({
+  records: [],
+  content: { queryId, reads, outcome: 'refused', reason: message },
+});
 /** The answer in words and figures, and what it opened. */
 export interface SourceAnswer {
   readonly content: Readonly<Record<string, ImmutableJsonValue>>;
@@ -196,6 +231,7 @@ function sourcesInUse(
     ...(view.engines?.sources ?? []).map(({ sourceId }) => sourceId),
     ...reportsOf(view).flatMap((report) => {
       const choices = sourceChoicesOf(report);
+      // Of a report with two sides both are there to be asked.
       return choices
         ? [
             choices.sourceId,
@@ -282,7 +318,9 @@ export async function askable(host: SourceAnswerHost): Promise<{
         ? [
             hasPeriod(source, choices!) ? 'has a period' : 'as it is now',
             choices!.rows.kind === 'lines' ? 'made of lines' : '',
-            `over ${local(source.sourceId)}`,
+            choices!.beside
+              ? `two lists side by side, read on its page; ask ${local(source.sourceId)} and ${local(choices!.beside.sourceId)}`
+              : `over ${local(source.sourceId)}`,
           ]
             .filter(Boolean)
             .join(', ')
@@ -641,13 +679,23 @@ export async function answerSource(
 async function answerFound(
   host: SourceAnswerHost,
   found: Found,
-  { words, offset, most, letters }: SourceQuestion,
+  question: SourceQuestion,
 ): Promise<SourceAnswer> {
+  const { words, mark = null, most, letters } = question;
+  const offset = mark?.place ?? question.offset;
   const { report } = found;
   if (report && !(await host.mayReport(report.queryId)))
     return none(report.queryId, { kind: 'hidden' }, 'a report');
   if (found.kind === 'grouped')
-    return answerGrouped(host, found.report, words, offset, most, letters);
+    return answerGrouped(
+      host,
+      found.report,
+      words,
+      offset,
+      mark,
+      most,
+      letters,
+    );
   const { source, choices: base, label, theirs } = found;
   let asked: SourceAsked;
   try {
@@ -679,7 +727,12 @@ async function answerFound(
     };
   }
   if (base?.beside)
-    return answerBeside(host, found, base, asked, { offset, most, letters });
+    return answerBeside(host, found, base, asked, words, {
+      offset,
+      mark,
+      most,
+      letters,
+    });
   const { choices, taking, parameters } = asked;
   const run = (one: Pick<SourceAsked, 'choices' | 'taking'>) => {
     const reading = askedSourceReport(host.sources!, one.choices, one.taking);
@@ -763,20 +816,45 @@ async function answerFound(
         why: 'This person may not read it. Say that it is kept, never leave it out.',
       },
     }),
-    ...(asked.notUsed.length && { notUsed: asked.notUsed }),
   };
-  if (answer.kind === 'rows')
-    return ((listed) =>
-      fitted(most, letters, (rows) =>
-        listedAnswer(
-          source,
+  const of = [found.queryId, words];
+  if (answer.kind === 'rows') {
+    const listed = answer;
+    // The rows before are read again, after these: what came, went or changed
+    // among them until now is seen.
+    const earlier = offset
+      ? await run({
           choices,
-          { ...listed, rows: listed.rows.slice(0, rows) },
-          head,
-          tail,
-          offset,
-        ),
-      ))(answer);
+          taking: { ...taking, rows: { offset: 0, most: offset } },
+        })
+      : null;
+    if (earlier && earlier.kind !== 'rows')
+      return none(
+        found.queryId,
+        earlier.kind === 'source' ? { kind: 'unavailable' } : earlier,
+        label,
+      );
+    const before = earlier?.kind === 'rows' ? earlier.rows : [];
+    try {
+      holdMark(mark, of, before);
+    } catch (error) {
+      if (error instanceof ReadMarkError)
+        return refusedMark(found.queryId, label, error);
+      throw error;
+    }
+    return fitted(listed.rows.length, letters, (rows) => {
+      const shown = listed.rows.slice(0, rows);
+      return listedAnswer(
+        source,
+        choices,
+        { ...listed, rows: shown },
+        head,
+        tail,
+        offset,
+        () => givenSoFar(of, [...before, ...shown]),
+      );
+    });
+  }
 
   const rows = answerRows(found, asked, answer);
   const inOrder =
@@ -797,8 +875,8 @@ async function answerFound(
     rows: true,
   };
   const whole = answer;
-  return fitted(most, letters, (shownRows): SourceAnswer => {
-    const { next, ...shown } = answerTable(rows, {
+  const table = (shownRows: number) =>
+    answerTable(rows, {
       names,
       figures: cells,
       compared: whole.times.length > 1,
@@ -808,6 +886,18 @@ async function answerFound(
       offset,
       most: shownRows,
     });
+  const held = table(0).ordered.map(heldRow);
+  try {
+    holdMark(mark, of, held.slice(0, offset));
+  } catch (error) {
+    if (error instanceof ReadMarkError)
+      return refusedMark(found.queryId, label, error);
+    throw error;
+  }
+  const left = Math.min(most, Math.max(0, held.length - offset));
+  return fitted(left, letters, (shownRows): SourceAnswer => {
+    const { next, ordered: _all, ...shown } = table(shownRows);
+    void _all;
     return {
       records: rows.flatMap(({ opens }) => opens ?? []).slice(0, 10),
       content: {
@@ -845,7 +935,12 @@ async function answerFound(
                   : 'the single rows of all of it; for one row take over what stands in its "is"',
             },
           }),
-        ...(next !== undefined && { nextCursor: String(next) }),
+        ...(next !== undefined && {
+          nextCursor: markText({
+            place: next,
+            same: givenSoFar(of, held.slice(0, next)),
+          }),
+        }),
       },
     };
   });
@@ -859,7 +954,8 @@ async function answerBeside(
   { queryId, label }: Extract<Found, { readonly kind: 'over' }>,
   base: SourceReportChoices,
   { parameters }: SourceAsked,
-  { offset, most, letters }: Omit<SourceQuestion, 'queryId' | 'words'>,
+  words: Readonly<Record<string, unknown>>,
+  { offset, mark, most, letters }: Omit<SourceQuestion, 'queryId' | 'words'>,
 ): Promise<SourceAnswer> {
   const report = openedSourceReport(host.sources!, base);
   const answer = report
@@ -874,6 +970,19 @@ async function answerBeside(
       label,
     );
   const [period] = answer.times;
+  // BOOKS-READ-1: it goes on by the one kind of mark, held against its rows.
+  const of = [queryId, words];
+  const held = (answer.beside?.rows ?? []).map(({ keys, pairs }) => [
+    keys,
+    pairs,
+  ]);
+  try {
+    holdMark(mark ?? null, of, held.slice(0, offset));
+  } catch (error) {
+    if (error instanceof ReadMarkError)
+      return refusedMark(queryId, label, error);
+    throw error;
+  }
   return fitted(most, letters, (shown): SourceAnswer => {
     const { say = [], ...rows } = besideRows(report, answer, offset, shown);
     const said = [
@@ -897,6 +1006,12 @@ async function answerBeside(
         readAt: answer.made,
         outcome: answer.beside?.count.all ? 'exact' : 'nothing-there',
         ...rows,
+        ...(rows.nextCursor !== undefined && {
+          nextCursor: markText({
+            place: offset + shown,
+            same: givenSoFar(of, held.slice(0, offset + shown)),
+          }),
+        }),
         ...whatChanged(
           report,
           answer.explained,
@@ -1069,12 +1184,18 @@ function listedAnswer(
   head: Readonly<Record<string, ImmutableJsonValue>>,
   tail: Readonly<Record<string, ImmutableJsonValue>>,
   offset: number,
+  same: () => string,
 ): SourceAnswer {
   const kept = new Set(answer.kept);
   // A record that a column names is said by its name and opened by its ID.
   const titles = new Set(
-    source.columns.flatMap(({ value }) =>
-      value.kind === 'record' && value.title ? [value.title.columnId] : [],
+    source.columns.flatMap(({ columnId, value }) =>
+      value.kind === 'record' &&
+      value.title &&
+      // A row that is the record says its own name in the field of it.
+      !(source.rowOf && columnId === source.standsFor?.columnId)
+        ? [value.title.columnId]
+        : [],
     ),
   );
   const units = new Set(
@@ -1201,7 +1322,12 @@ function listedAnswer(
         ),
       }),
       ...tail,
-      ...(more > 0 && { nextCursor: String(offset + answer.rows.length) }),
+      ...(more > 0 && {
+        nextCursor: markText({
+          place: offset + answer.rows.length,
+          same: same(),
+        }),
+      }),
     },
   };
 }
@@ -1221,6 +1347,7 @@ async function answerGrouped(
   report: RegisteredReport,
   words: Readonly<Record<string, unknown>>,
   offset: number,
+  mark: ReadMark | null,
   most: number,
   letters: number,
 ): Promise<SourceAnswer> {
@@ -1236,6 +1363,12 @@ async function answerGrouped(
   const filter = daysOfGrouped(report);
   const used = ['from', 'through', 'compare'];
   const elsewhere = Object.keys(words).filter((word) => !used.includes(word));
+  // BOOKS-READ-1: what would choose other rows refuses, as everywhere.
+  const choosing = elsewhere.filter((word) => word !== 'figures');
+  if (choosing.length)
+    return refused(
+      `This report is not asked with ${choosing.map((word) => `"${word}"`).join(', ')}, only with ${used.map((word) => `"${word}"`).join(', ')}. The query of its list takes "by", "conditions" and more.`,
+    );
   let times: (SourcePeriod | undefined)[] = [undefined];
   if (used.some((word) => words[word] !== undefined && words[word] !== null)) {
     if (!filter)
@@ -1351,20 +1484,30 @@ async function answerGrouped(
   const adds = effectiveMeasures(report).every(({ operator }) =>
     ['count', 'sum'].includes(operator.kind),
   );
-  return fitted(most, letters, (rows): SourceAnswer => {
-    const { next, ids, ...table } = answerTable(
-      [...rowsOf('group', 'groups'), ...rowsOf('total', 'totals')],
-      {
-        names: first.dimensionLabels,
-        figures: first.measureLabels,
-        compared: pages.length > 1,
-        asItStands: true,
-        inOrder: false,
-        turned: false,
-        offset,
-        most: rows,
-      },
-    );
+  const every = [...rowsOf('group', 'groups'), ...rowsOf('total', 'totals')];
+  const tableOf = (rows: number) =>
+    answerTable(every, {
+      names: first.dimensionLabels,
+      figures: first.measureLabels,
+      compared: pages.length > 1,
+      asItStands: true,
+      inOrder: false,
+      turned: false,
+      offset,
+      most: rows,
+    });
+  const of = [report.queryId, words];
+  const held = tableOf(0).ordered.map(heldRow);
+  try {
+    holdMark(mark, of, held.slice(0, offset));
+  } catch (error) {
+    if (error instanceof ReadMarkError) return refused(error.message);
+    throw error;
+  }
+  const left = Math.min(most, Math.max(0, held.length - offset));
+  return fitted(left, letters, (rows): SourceAnswer => {
+    const { next, ids, ordered: _all, ...table } = tableOf(rows);
+    void _all;
     const { others, ...without } = table;
     return {
       records: [],
@@ -1386,7 +1529,12 @@ async function answerGrouped(
         }),
         ...(moved.length && { sayBesideTheFigures: moved }),
         ...(elsewhere.length && { notUsed: elsewhere }),
-        ...(next !== undefined && { nextCursor: String(next) }),
+        ...(next !== undefined && {
+          nextCursor: markText({
+            place: next,
+            same: givenSoFar(of, held.slice(0, next)),
+          }),
+        }),
       },
     };
   });

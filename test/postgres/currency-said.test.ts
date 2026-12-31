@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 70 s)
+// postgres-suite: postgres-609 (estimate 70 s)
 /**
  * CURRENCY-1 on PostgreSQL: what is booked in another currency is said at home
  * before the yes, whichever way it is booked, and the report of money in and

@@ -49,6 +49,7 @@ export function idleRoleRights(
         // The list of companies shows a role its own.
         String(query.queryId).endsWith(':query.legal_entity_list') ||
         (role.sharedNames === true && hasSharedName(entityId)) ||
+        choices.includes('appShared') ||
         (tick !== null && isListChoice(tick) && choices.includes(tick)),
     );
   }

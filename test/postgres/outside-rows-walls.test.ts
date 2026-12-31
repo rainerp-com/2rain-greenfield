@@ -1161,8 +1161,9 @@ test('the walls of a connection', { timeout: 600_000 }, async (t) => {
             c.id,
             kind,
           ]);
-        await assert.rejects(add(LINES_B), /connection\.denied/u);
-        await add('another-kind');
+        // Of any kind: only an owner makes a connection (DOOR-1).
+        for (const kind of [LINES_B, 'another-kind'])
+          await assert.rejects(add(kind), /connection\.ownerOnly/u);
         const owner = await w.ownerSeat([RECONCILE, configure]);
         const asked = w.services.state.asked.length;
         await set(owner, 'paused');

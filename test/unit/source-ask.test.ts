@@ -212,7 +212,7 @@ test('a figure that is kept is said in every row and in the whole', () => {
 });
 
 test('words become the choices of a report', () => {
-  const { choices, taking, parameters, notUsed } = askSource(
+  const { choices, taking, parameters } = askSource(
     TIDES,
     {
       from: '2024-02',
@@ -220,7 +220,6 @@ test('words become the choices of a report', () => {
       compare: 'yearBefore',
       by: [{ column: 'Day', per: 'month' }, 'state'],
       conditions: [{ fieldId: 'State', is: 'equal', value: ['High water'] }],
-      colour: 'red',
     },
     null,
     PAGE,
@@ -229,7 +228,6 @@ test('words become the choices of a report', () => {
   assert.equal(choices.compare, 'yearBefore');
   assert.deepEqual([...taking.spans!], [[column('day'), 'month']]);
   assert.match(JSON.stringify(choices.keep), /"value":"high"/u);
-  assert.deepEqual(notUsed, ['colour']);
 });
 
 test('what cannot be used is refused by its name', () => {
@@ -238,6 +236,13 @@ test('what cannot be used is refused by its name', () => {
     /names "tide".*day, bay, state, coin, worth/u,
   );
   assert.match(refusal({ figures: ['bay'] }), /cannot be added up/u);
+  // BOOKS-READ-1: never an answer to another question than was asked.
+  assert.match(refusal({ colour: 'red' }), /not asked with "colour".*from, /u);
+  assert.match(refusal({ rows: true, by: ['bay'] }), /not grouped/u);
+  assert.match(
+    refusal({ rows: true, compare: 'before' }),
+    /Single rows are of one time/u,
+  );
   assert.match(refusal({ by: ['worth'] }), /is a figure/u);
   assert.match(refusal({ from: 'May' }), /"from" is a day/u);
   assert.match(

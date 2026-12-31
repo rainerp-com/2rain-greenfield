@@ -119,6 +119,9 @@ const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
   // Balances and old months are the Post of the journal that was brought in.
   '0453_moving_over.sql': [1, 'asks'],
   '0302_credit_limit_closed.sql': [1, 'no stage'],
+  // DOOR-2: what an app does alone; the record stands in its first stage before and
+  // after, or the function refuses it.
+  '0469_program_door.sql': [1, 'no stage'],
 };
 const WRITES_A_RECORD =
   /\bUPDATE\s+(?:ONLY\s+)?(?:north_star_module\.|\$\{|%I|%s|%\d\$I)/giu;

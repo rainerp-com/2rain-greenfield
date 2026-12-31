@@ -502,6 +502,7 @@ export const reviewPairs = (
 export {
   displayFieldValue,
   fieldFileCell,
+  outsideAnswerOf,
   logicalSuffix,
   presentedField,
   valueInFile,

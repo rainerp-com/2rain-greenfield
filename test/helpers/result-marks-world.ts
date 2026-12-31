@@ -55,23 +55,6 @@ export async function withResultMarks(
   );
 }
 
-/** What was added brings rights of its own, each once. */
-function withBindings(
-  authored: Record<string, unknown>,
-  bindings: readonly unknown[],
-) {
-  const known = new Set(bindings.map((one) => JSON.stringify(one)));
-  return {
-    authored,
-    bindings: [
-      ...bindings,
-      ...customPermissionBindings(authored as never).filter(
-        (one) => !known.has(JSON.stringify(one)),
-      ),
-    ],
-  };
-}
-
 /** A company where “Result by: Shop” is no part of the design it began with:
  * the owner turns it on, takes it back and turns it on again in Customize. */
 export async function withShopSwitched(
@@ -340,5 +323,22 @@ async function marks(w: World) {
     relink,
     setShopArchived,
     withoutShopRead,
+  };
+}
+
+/** What was added has rights of its own, beside those of the fixture. */
+function withBindings(
+  authored: Record<string, unknown>,
+  bindings: readonly unknown[],
+) {
+  const known = new Set(bindings.map((one) => JSON.stringify(one)));
+  return {
+    authored,
+    bindings: [
+      ...bindings,
+      ...customPermissionBindings(authored as never).filter(
+        (one) => !known.has(JSON.stringify(one)),
+      ),
+    ],
   };
 }

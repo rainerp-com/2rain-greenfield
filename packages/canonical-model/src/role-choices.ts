@@ -20,6 +20,12 @@ import {
 } from './documents.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
+import {
+  APP_ROLE_GRANT,
+  programAskPermissionId,
+  programSharedReadPermissionId,
+} from './program-rights.js';
+import { sharedReads } from './shared-names.js';
 
 type Json = unknown;
 
@@ -27,6 +33,9 @@ type Json = unknown;
 export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
+  'app',
+  'appAlone',
+  'appShared',
   'closeMonth',
   'customers',
   'holdStock',
@@ -51,6 +60,9 @@ export const ROLE_CHOICES_OPERATION_READER = 226;
 export const ROLE_PAPERS_OPERATION_READER = 268;
 /** ROLE-SEND-1: nor the tick for sending them to customers. */
 export const ROLE_SENDS_OPERATION_READER = 273;
+/** DOOR-1: nor that a role is for an app, and would give it to a person.
+ * Provisional; renumbered at integration. */
+export const ROLE_APPS_OPERATION_READER = 354;
 
 /** LOT-TRACE-1: nor the two ticks about held stock. Provisional; renumbered at
  * integration. */
@@ -565,6 +577,13 @@ export function declaresHoldTicks(definition: Json): boolean {
   );
 }
 
+/** DOOR-1: true when any staff role of the package is for an app. */
+export function declaresRoleApps(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) => Array.isArray(choices) && choices.includes('app'),
+  );
+}
+
 /** LOOK-ONLY-1: true when any staff role reads the bank lists, or opens the page
  * of its company, by a tick. */
 export function declaresLookTicks(definition: Json): boolean {
@@ -623,6 +642,13 @@ function released(definition: Json) {
 type Grant = readonly [permissionId: string, resourceId: string];
 const DOCUMENTS = 'northstar.documents:resource.attachments';
 
+/** The bank lists, the page of the company, and closing its month. */
+const NOT_FOR_AN_APP: readonly RoleChoice[] = [
+  'readBank',
+  'seeCompany',
+  'closeMonth',
+];
+
 /**
  * The grants the ticks of one role bring, from the live design and the reads
  * the SAME role names; sorted as the role's version sorts them.
@@ -646,7 +672,10 @@ export function roleChoiceGrants(
       active.has(entityId),
     ),
   );
-  const has = (choice: RoleChoice) => choices.includes(choice);
+  // An app gets none of these, whatever its role says (staff_choice_grants).
+  const refused = choices.includes('app') ? NOT_FOR_AN_APP : [];
+  const has = (choice: RoleChoice) =>
+    choices.includes(choice) && !refused.includes(choice);
   const grants: Grant[] = [];
   const opened = [...active].filter((entityId) => {
     const found = listed(entityId);
@@ -660,6 +689,25 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
+  if (has('app')) {
+    grants.push(APP_ROLE_GRANT);
+    // DOOR-2: an act the role names is asked for. Its own right the app holds
+    // only for what it may do alone; that the release says (`app-alone.ts`).
+    const chosen = new Set(applicationPermissions);
+    for (const permission of rows(definition, 'permissions').filter(live))
+      if (
+        permission.action !== 'read' &&
+        chosen.has(String(permission.permissionId))
+      )
+        grants.push([
+          programAskPermissionId(String(permission.permissionId)),
+          target(permission.resource),
+        ]);
+  }
+  if (has('appShared'))
+    for (const { entityId } of sharedReads(definition, applicationPermissions))
+      if (reads.has(entityId))
+        grants.push([programSharedReadPermissionId(entityId), entityId]);
   if (has('readBank')) grants.push(BANK_READ_GRANT);
   if (has('seeCompany')) grants.push(COMPANY_PAGE_GRANT);
   // A role that may not see contacts whole adds none.
