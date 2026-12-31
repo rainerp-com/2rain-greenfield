@@ -103,6 +103,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     '${{ needs.select-controls.outputs.head_sha }}',
     '${{ needs.select-controls.outputs.head_sha }}',
     '${{ needs.select-controls.outputs.head_sha }}',
+    '${{ needs.select-controls.outputs.head_sha }}',
+    '${{ needs.select-controls.outputs.head_sha }}',
     '${{ github.event.pull_request.head.sha }}',
     '${{ inputs.ref }}',
     '${{ inputs.ref }}',
@@ -117,6 +119,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     'select-controls',
     'control',
     'control-b',
+    'control-c',
+    'control-d',
     'controls-complete',
     'regen-snapshot',
     'snapshot-dispatch',
@@ -199,7 +203,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   );
   assert.match(control, /^ {4}timeout-minutes: 45$/mu);
   assert.match(control, /^ {6}fail-fast: false$/mu);
-  assert.match(control, /^ {6}max-parallel: 8$/mu);
+  assert.match(control, /^ {6}max-parallel: 4$/mu);
   assert.match(
     control,
     /^ {8}control: \$\{\{ fromJSON\(needs\.select-controls\.outputs\.names_a\) \}\}$/mu,
@@ -406,7 +410,7 @@ test('controls are the entries the head adds or changes since the merge base', (
     });
     assert.equal(
       readFileSync(output, 'utf8'),
-      'names=["edited","added"]\nnames_a=["edited"]\nnames_b=["added"]\ncount=2\n',
+      'names=["edited","added"]\nnames_a=["edited"]\nnames_b=["added"]\nnames_c=[]\nnames_d=[]\ncount=2\n',
     );
     const written = readFileSync(summary, 'utf8');
     assert.ok(written.includes('- `edited` (changed)'), written);
@@ -421,7 +425,7 @@ test('controls are the entries the head adds or changes since the merge base', (
     assert.equal(none.status, 0, none.stderr);
     assert.equal(
       readFileSync(empty, 'utf8'),
-      'names=[]\nnames_a=[]\nnames_b=[]\ncount=0\n',
+      'names=[]\nnames_a=[]\nnames_b=[]\nnames_c=[]\nnames_d=[]\ncount=0\n',
     );
     assert.match(
       none.stdout,
@@ -647,24 +651,30 @@ test('a control counts only when the log shows its red and its restored green', 
   }
 });
 
-test('both workflows run the controls in two equal matrices and count them', () => {
+test('both workflows run the controls in four equal matrices and count them', () => {
   for (const path of [workflowPath, '.github/workflows/main-evidence.yml']) {
     const workflow = readFileSync(path, 'utf8');
     const body = (id: string) => {
       const job = workflowJob(workflow, id);
       return job.slice(job.indexOf('\n')).split('\n\n')[0]?.trimEnd();
     };
-    assert.equal(
-      body('control-b'),
-      body('control')?.replaceAll('names_a', 'names_b'),
-      `${path}: the two matrices run different steps`,
-    );
+    for (const part of ['b', 'c', 'd'])
+      assert.equal(
+        body(`control-${part}`)?.replace(
+          `    # An older commit's own script names two parts only: the others are then empty.\n    if: needs.select-controls.outputs.names_${part} != '[]' && needs.select-controls.outputs.names_${part} != ''\n`,
+          `    if: needs.select-controls.outputs.names_${part} != '[]'\n`,
+        ),
+        body('control')?.replaceAll('names_a', `names_${part}`),
+        `${path}: the matrices run different steps`,
+      );
     for (const [id, part] of [
       ['control', 'a'],
       ['control-b', 'b'],
+      ['control-c', 'c'],
+      ['control-d', 'd'],
     ] as const) {
       const job = workflowJob(workflow, id);
-      assert.match(job, /^ {6}fail-fast: false\n {6}max-parallel: 8$/mu);
+      assert.match(job, /^ {6}fail-fast: false\n {6}max-parallel: 4$/mu);
       assert.match(job, /^ {4}timeout-minutes: 45$/mu);
       assert.match(
         job,
@@ -677,14 +687,14 @@ test('both workflows run the controls in two equal matrices and count them', () 
       );
       assert.ok(
         job.includes(
-          `    if: needs.select-controls.outputs.names_${part} != '[]'\n`,
+          `    if: needs.select-controls.outputs.names_${part} != '[]'${part < 'c' ? '' : ` && needs.select-controls.outputs.names_${part} != ''`}\n`,
         ),
       );
     }
     const complete = workflowJob(workflow, 'controls-complete');
     assert.match(
       complete,
-      /^ {4}needs: \[select-controls, control, control-b\]$/mu,
+      /^ {4}needs: \[select-controls, control, control-b, control-c, control-d\]$/mu,
     );
     // It runs after a red matrix too: a count that is short is said then.
     assert.match(
@@ -695,15 +705,28 @@ test('both workflows run the controls in two equal matrices and count them', () 
       'NAMES: ${{ needs.select-controls.outputs.names }}',
       'NAMES_A: ${{ needs.select-controls.outputs.names_a }}',
       'NAMES_B: ${{ needs.select-controls.outputs.names_b }}',
+      'NAMES_C: ${{ needs.select-controls.outputs.names_c }}',
+      'NAMES_D: ${{ needs.select-controls.outputs.names_d }}',
       'RESULT_A: ${{ needs.control.result }}',
       'RESULT_B: ${{ needs.control-b.result }}',
+      'RESULT_C: ${{ needs.control-c.result }}',
+      'RESULT_D: ${{ needs.control-d.result }}',
       'TOTAL_A: ${{ needs.control.outputs.total }}',
       'TOTAL_B: ${{ needs.control-b.outputs.total }}',
+      'TOTAL_C: ${{ needs.control-c.outputs.total }}',
+      'TOTAL_D: ${{ needs.control-d.outputs.total }}',
       'run: node scripts/expected-red-on-demand.mjs tally --summary "$GITHUB_STEP_SUMMARY"',
     ])
       assert.ok(complete.includes(line), `${path}: ${line}`);
     const select = workflowJob(workflow, 'select-controls');
-    for (const name of ['names', 'names_a', 'names_b', 'count'])
+    for (const name of [
+      'names',
+      'names_a',
+      'names_b',
+      'names_c',
+      'names_d',
+      'count',
+    ])
       assert.ok(
         select.includes(
           `      ${name}: \${{ steps.select.outputs.${name} }}\n`,
@@ -712,11 +735,11 @@ test('both workflows run the controls in two equal matrices and count them', () 
   }
 });
 
-test('up to 512 controls are dealt to two matrices of at most 256, each once; 513 are refused', () => {
+test('up to 1,024 controls are dealt to four matrices of at most 256, each once; 1,025 are refused', () => {
   const sandbox = createSandbox();
   try {
     const names = Array.from(
-      { length: 513 },
+      { length: 1025 },
       (_, index) => `control-${String(index + 1)}`,
     );
     const head = sandbox.commit('head', {
@@ -739,24 +762,28 @@ test('up to 512 controls are dealt to two matrices of at most 256, each once; 51
       );
       return {
         ...result,
-        lists: ['names', 'names_a', 'names_b'].map(
+        lists: ['names', 'names_a', 'names_b', 'names_c', 'names_d'].map(
           (key) => JSON.parse(lines[key] ?? '') as string[],
         ),
       };
     };
-    for (const count of [1, 2, 256, 257, 512]) {
+    for (const count of [1, 2, 5, 512, 645, 1024]) {
       const { lists, stderr } = select(count);
       assert.ok(lists, stderr);
-      const [all = [], a = [], b = []] = lists;
+      const [all = [], ...parts] = lists;
       assert.equal(all.length, count);
-      assert.ok(a.length <= 256 && b.length <= 256, String(count));
-      assert.deepEqual([...a, ...b].sort(), [...all].sort());
+      assert.equal(parts.length, 4);
+      assert.ok(
+        parts.every((part) => part.length <= 256),
+        String(count),
+      );
+      assert.deepEqual(parts.flat().sort(), [...all].sort());
     }
-    const refused = select(513);
+    const refused = select(1025);
     assert.equal(refused.status, 2);
     assert.match(
       refused.stderr,
-      /513 controls selected; GitHub runs at most 256/u,
+      /1025 controls selected; GitHub runs at most 256/u,
     );
   } finally {
     sandbox.remove();
@@ -772,6 +799,13 @@ test('the tally is green only when the controls run are the ones selected', () =
     RESULT_B: 'success',
     TOTAL_A: '2',
     TOTAL_B: '1',
+    // Fewer names than matrices: GitHub skips the empty ones.
+    NAMES_C: '[]',
+    NAMES_D: '[]',
+    RESULT_C: 'skipped',
+    RESULT_D: 'skipped',
+    TOTAL_C: '',
+    TOTAL_D: '',
   };
   const tally = (change: Partial<typeof green>) =>
     spawnSync(process.execPath, [script, 'tally'], {
@@ -782,7 +816,7 @@ test('the tally is green only when the controls run are the ones selected', () =
   assert.equal(passed.status, 0, passed.stderr);
   assert.equal(
     passed.stdout,
-    'All 3 selected controls ran and succeeded (2 + 1).\n',
+    'All 3 selected controls ran and succeeded (2 + 1 + 0 + 0).\n',
   );
   // One control leaves the second matrix empty: GitHub skips it.
   const one = {

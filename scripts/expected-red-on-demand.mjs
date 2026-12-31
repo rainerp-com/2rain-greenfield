@@ -19,9 +19,9 @@
  *            THAT entry (MUTATION_RED, EXPECTED_RED_RESTORED and the final OK),
  *            never on the exit code alone.
  *
- *   tally    RUN-FASTER-1: the controls run in two matrices (`control` and
- *            `control-b`), because GitHub runs none of a matrix above 256. This
- *            requires that the two parts hold every selected name once, that
+ *   tally    RUN-FASTER-1: the controls run in four matrices (`control` to
+ *            `control-d`), because GitHub runs none of a matrix above 256. This
+ *            requires that the parts hold every selected name once, that
  *            GitHub made exactly that many jobs (each job reports its matrix's
  *            own `strategy.job-total`) and that every one of them succeeded.
  *
@@ -39,14 +39,14 @@ const USAGE = `Usage:
       (a "controls:" line in $PR_BODY overrides the diff)
   expected-red-on-demand.mjs outcome --name <entry> --status <exit code|none> --log <file> [--sha <sha>] [--summary <file>]
   expected-red-on-demand.mjs tally [--summary <file>]
-      (reads $NAMES, $NAMES_A, $NAMES_B, $RESULT_A, $RESULT_B, $TOTAL_A, $TOTAL_B)`;
+      (reads $NAMES, and $NAMES_, $RESULT_ and $TOTAL_ of A, B, C and D)`;
 
 const MANIFEST_PATH = /^test\/evidence\/[^/]+\.expected-red\.json$/u;
 const ENTRY_NAME = /^[a-z][a-z0-9-]*$/u;
 const OVERRIDE_LINE = /^\s*controls:(.*)$/u;
-// GitHub refuses a matrix of more than 256 jobs, so there are two.
+// GitHub refuses a matrix of more than 256 jobs, so there are four.
 const MATRIX_LIMIT = 256;
-const MATRICES = 2;
+const MATRICES = 4;
 const REASON_LIMIT = 300;
 
 class UsageError extends Error {}
@@ -222,7 +222,7 @@ function boundedByMatrix(selection) {
   return selection;
 }
 
-/** The names of each matrix, dealt in turn so both have about half. */
+/** The names of each matrix, dealt in turn so each has about a quarter. */
 function matrixParts(names) {
   return Array.from({ length: MATRICES }, (_, part) =>
     names.filter((_name, index) => index % MATRICES === part),
@@ -247,7 +247,7 @@ function tally(environment) {
     return value;
   };
   const names = list('NAMES');
-  const parts = ['A', 'B'].map((part) => ({
+  const parts = ['A', 'B', 'C', 'D'].map((part) => ({
     part,
     names: list(`NAMES_${part}`),
     result: environment[`RESULT_${part}`] ?? '',
@@ -257,7 +257,7 @@ function tally(environment) {
   const dealt = parts.flatMap((part) => part.names);
   if (JSON.stringify(dealt.toSorted()) !== JSON.stringify(names.toSorted())) {
     problems.push(
-      `the two matrices hold ${dealt.length} names, not each of the ${names.length} selected once`,
+      `the matrices hold ${dealt.length} names, not each of the ${names.length} selected once`,
     );
   }
   let ran = 0;
@@ -440,7 +440,7 @@ function main(argv) {
         [
           `names=${JSON.stringify(selection.names)}`,
           ...matrixParts(selection.names).map(
-            (names, part) => `names_${'ab'[part]}=${JSON.stringify(names)}`,
+            (names, part) => `names_${'abcd'[part]}=${JSON.stringify(names)}`,
           ),
           `count=${selection.names.length}`,
           '',
