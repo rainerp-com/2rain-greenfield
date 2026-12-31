@@ -160,7 +160,7 @@
         {
           "file": "test/unit/outside-form.test.ts",
           "name": "what was said outside decides nothing",
-          "expected": "it was accepted"
+          "expected": "outside-c6-approval-by-what-was-said"
         }
       ]
     },

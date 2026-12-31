@@ -528,6 +528,25 @@ test('a form stands on pages for everyone alone, whole or by its parts', () => {
   );
 });
 
+test('a form says nothing of a record, so a role may still be kept from its fields', () => {
+  const role = (now: Json) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'tinker',
+      label: 'Tinker',
+      applicationPermissions: (now.permissions as { permissionId: string }[])
+        .map(({ permissionId }) => permissionId)
+        .filter((id) => id.includes(':permission.custom_')),
+    },
+  });
+  made(askZibbet(), role, {
+    kind: 'declareRoleReads',
+    roleKey: 'tinker',
+    entity: entity('zibbet'),
+    hiddenFields: [field('zibbet_phone'), field('zibbet_heads')],
+  });
+});
+
 test('the approver reads the form whole', () => {
   const plain = made();
   const said = outsideFormSentences(
@@ -688,7 +707,7 @@ test('a page says the same whether a need of the company is met or not', () => {
   const permit = (state: 'met' | 'missing' | 'looked' | 'unread') =>
     ({ kind: 'linkedActive', about: link('zibbet_permit'), state }) as const;
   const met = draw([note('met'), permit('met')]);
-  assert.ok(met.includes(COMPANY_LOOKS));
+  assert.ok(met.includes(COMPANY_LOOKS), 'outside-c6-met-or-not');
   for (const state of ['missing', 'looked', 'unread'] as const)
     assert.equal(
       draw([note('met'), permit(state)]),
