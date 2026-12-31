@@ -68,6 +68,55 @@ test('the sweep: every key and every answer the schema has is read, asks nothing
       assert.match(because, /\S+ \S+|colours/u, block);
 });
 
+test('what came since and nobody stated is “not known” by its own name, and stops nobody for sure', () => {
+  const swept = sweep();
+  const all = new Map([...swept.keys, ...swept.answers]);
+  for (const place of [
+    ...['askedShort', 'readyBefore', 'recordTrees', 'outsideForms'],
+    ...['outsideViews.basket', 'outsidePages.parts.kind=form'],
+    'surfaces.calendarResourceRows.body.sources.passing',
+    'staffRoles.choices=useBeyond',
+    'stateMachines.transitions.conditions:linkedHas',
+    'stateMachines.transitions.conditions:linkedIn.askedWhen',
+    'formulaRules.askedWhen',
+  ])
+    assert.equal(all.get(place), 'open', place);
+  // A check that no trip could pass is a fault. Asked only of some records, it
+  // is none, and is told as not known.
+  const never = (more: Row) => {
+    const design = designOf(MADE_UP[1]!.patches());
+    const name = own('voyage_name');
+    design.formulaRules = [
+      {
+        ...{ ruleId: 'moon', message: 'The moon', effect: 'refuse', ...more },
+        boundOperationIds: [operation('voyage_create')],
+        predicate: {
+          ...{ ...V, kind: 'all' },
+          terms: [
+            { ...V, kind: 'required', operand: name },
+            {
+              ...{ ...V, kind: 'not' },
+              term: { ...V, kind: 'required', operand: name },
+            },
+          ],
+        },
+      },
+    ];
+    const { types, findings } = checkConfig(design);
+    return [
+      types.get(entity('voyage')),
+      findings.some(({ subject }) => subject === 'formulaRules.askedWhen'),
+    ];
+  };
+  assert.deepEqual(never({}), ['doesNotHold', false]);
+  assert.deepEqual(
+    never({
+      askedWhen: { ...V, kind: 'required', operand: own('voyage_name') },
+    }),
+    ['notKnown', true],
+  );
+});
+
 const KEY = 'tideOfTheMoon';
 /** Each object of it stands in one place. */
 const alone = (design: Row) => JSON.parse(JSON.stringify(design)) as Row;

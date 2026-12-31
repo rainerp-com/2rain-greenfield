@@ -22,7 +22,12 @@
  * why, out of a closed list (`REASONS`), and has no other way to say yes. Its best word for people is "nothing found"
  * (`VERDICT_WORDS`): it never says that a set-up works.
  */
-import { checkAct, heldBehaviors, type ActValue } from './act-behavior.js';
+import {
+  checkAct,
+  heldBehaviors,
+  sideOf,
+  type ActValue,
+} from './act-behavior.js';
 import type { StatedAnswer } from './code-ring.js';
 import { alsoOf } from './config-blocks.js';
 import {
@@ -296,11 +301,40 @@ function insideOf(
       values: [],
     };
   const needs: Need[] = [];
-  const chosen: Record<string, string> = { ...own.chosen };
+  // A question or an answer that the contract does not have is not known, and
+  // counts as not answered: never as met (CHECK-JOIN-1).
+  const chosen: Record<string, string> = {};
+  for (const [id, one] of Object.entries(own.chosen)) {
+    const asked = contract.choices.find((choice) =>
+      [choice.id, ...(choice.sides ?? []).map((s) => sideOf(choice.id, s))]
+        // One answer for all sides, or one for each.
+        .includes(id),
+    );
+    if (asked?.answers.some((answer) => answer.id === one)) chosen[id] = one;
+    else
+      needs.push(
+        whole(
+          'open',
+          asked
+            ? `“${asked.label}” is answered “${one}”, and nobody has stated what that asks for.`
+            : `It is said how “${id}” is answered, and nobody has stated that question.`,
+        ),
+      );
+  }
   // An answer that is a setting is read there. A copy of it can be wrong.
-  for (const { id, label, setting } of contract.choices) {
+  for (const { id, label, setting, answers } of contract.choices) {
     if (setting === undefined) continue;
     const is = company?.settings?.[setting];
+    if (is !== undefined && !answers.some((answer) => answer.id === is)) {
+      delete chosen[id];
+      needs.push(
+        whole(
+          'open',
+          `“${label}” is a setting of the company (${setting}). It says “${is}”, and nobody has stated what that asks for.`,
+        ),
+      );
+      continue;
+    }
     const said = chosen[id];
     if (is !== undefined && (said === undefined || said === is))
       chosen[id] = is;

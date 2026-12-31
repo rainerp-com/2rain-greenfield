@@ -17,6 +17,7 @@ import './config-blocks-found.js';
 import './config-blocks-outside.js';
 import './config-blocks-buttons.js';
 import './config-blocks-keys.js';
+import './config-blocks-unsaid.js';
 import {
   CALENDAR,
   notKnownYet,
@@ -1437,6 +1438,12 @@ const CONDITION_REST: Pick<ConfigBlock, 'quiet' | 'open'> = {
     [`${CONDITIONS}:billsPaid.share`]: 'how much of a bill is enough',
     [`${CONDITIONS}:billsPaid.held`]: 'engine: which held money counts',
     [`${CONDITIONS}:billsPaid.atOut`]: 'engine: it is asked again later',
+    ...Object.fromEntries(
+      Object.keys(CONDITION_ASKS).map((kind) => [
+        `${CONDITIONS}:${kind}.askedWhen`,
+        'it is asked only of some records',
+      ]),
+    ),
   },
 };
 /** Which of them stop something for money or stock; a new one has to say. */
@@ -1465,7 +1472,8 @@ for (const kind of Object.keys(CONDITION_ASKS) as Kind[])
     states: (design): Statement => ({
       needs: eachMove(design, (machine, t, actIds) =>
         rows(t, 'conditions')
-          .filter((c) => c.kind === kind)
+          // One that is asked only of some records stops nobody for sure.
+          .filter((c) => c.kind === kind && c.askedWhen === undefined)
           .flatMap((c) => {
             const { over, ...asks } = CONDITION_ASKS[kind]!(
               design,
@@ -1578,6 +1586,7 @@ registerConfigBlock({
         existingRecords=grandfather examples(passes(*) refused(*))`,
     },
   },
+  open: { 'formulaRules.askedWhen': 'it is asked only of some records' },
   states: (design): Statement => {
     const moves = new Set(
       live(design, 'operations')
@@ -1605,30 +1614,33 @@ registerConfigBlock({
         .map((op) => String(op.operationId));
     };
     return {
-      needs: live(design, 'formulaRules').flatMap((rule) =>
-        [
-          ...((rule.boundOperationIds as string[] | undefined) ?? []),
-          ...saves((rule.boundOperationIds as string[] | undefined) ?? []),
-        ].map((actId) => ({
-          actId,
-          need: {
-            block: 'rule',
-            says: `the check “${String(rule.message)}” has to pass`,
-            where: OWN,
-            want: {
-              kind: 'holds' as const,
-              predicate: rule.predicate,
-              // X3: a check before an action takes a plain yes alone.
-              strict: moves.has(actId),
+      needs: live(design, 'formulaRules')
+        // One that is asked only of some records stops nobody for sure.
+        .filter(({ askedWhen }) => askedWhen === undefined)
+        .flatMap((rule) =>
+          [
+            ...((rule.boundOperationIds as string[] | undefined) ?? []),
+            ...saves((rule.boundOperationIds as string[] | undefined) ?? []),
+          ].map((actId) => ({
+            actId,
+            need: {
+              block: 'rule',
+              says: `the check “${String(rule.message)}” has to pass`,
+              where: OWN,
+              want: {
+                kind: 'holds' as const,
+                predicate: rule.predicate,
+                // X3: a check before an action takes a plain yes alone.
+                strict: moves.has(actId),
+              },
+              otherwise:
+                rule.effect === 'refuse'
+                  ? ('refuse' as const)
+                  : ('warn' as const),
+              cure: 'Change the check so that a record can pass it, or take it off.',
             },
-            otherwise:
-              rule.effect === 'refuse'
-                ? ('refuse' as const)
-                : ('warn' as const),
-            cure: 'Change the check so that a record can pass it, or take it off.',
-          },
-        })),
-      ),
+          })),
+        ),
     };
   },
 });
@@ -2175,7 +2187,11 @@ registerConfigBlock({
             copiedFrom(from),
           );
       // And so for each line it copies.
-      for (const { from, to } of rows(lined, 'map').map(pairOf))
+      // Where only some of them are copied, none is asked for sure.
+      for (const { from, to } of rows(
+        lined?.only === undefined ? lined : undefined,
+        'map',
+      ).map(pairOf))
         if (required(to))
           ask(
             `“${fieldLabel(design, from)}” has to be filled in on every line, because each new ${labelOf(design, linesTo)} needs it`,

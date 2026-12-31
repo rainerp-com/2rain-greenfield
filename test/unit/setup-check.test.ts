@@ -768,6 +768,22 @@ test('an engine’s act behind an action: every answer, setting, right and set-u
       }),
       ['notKnown', 'notKnown open'],
     );
+    // CHECK-JOIN-1: a setting that says something nobody stated, an answer and
+    // a question that the contract does not have: not known, and never met.
+    assert.deepEqual(
+      ask(stormChecks(true, {}), {
+        companies: [{ ...shop, settings: { 'oil.reason': 'atFullMoon' } }],
+      }),
+      ['notKnown', 'notKnown open'],
+    );
+    for (const chosen of [
+      { followed: 'atFullMoon' },
+      { followed: 'off', moon: 'full' },
+    ])
+      assert.deepEqual(
+        [...new Set(ask(stormChecks(true, { answers: [{ chosen }] })))],
+        ['notKnown', 'notKnown open'],
+      );
     // B4: the calendar stands on another page.
     assert.deepEqual(
       ask(stormChecks(true, {}), { companies: [{ ...shop, setUp: [] }] }),

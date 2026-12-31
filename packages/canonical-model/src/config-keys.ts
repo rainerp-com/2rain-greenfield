@@ -40,7 +40,7 @@ const SHAPES: Keys = {
   // Values of an example: a row may hold rows.
   any: '*@any',
   ref: `kind=${REF_KINDS} targetId`,
-  condition: `kind=required|comparison|not|all|any operator=equal|notEqual|lessThan|lessThanOrEqual|greaterThan|greaterThanOrEqual operand(${OPERAND}) left(${OPERAND}) right(${OPERAND}) term@condition terms@condition`,
+  condition: `kind=required|comparison|not|all|any operator=equal|notEqual|lessThan|lessThanOrEqual|greaterThan|greaterThanOrEqual operand(${OPERAND}) left(${OPERAND}) right(${OPERAND}) term@condition terms@condition words first last`,
   guard:
     'kind=allPredicate|anyPredicate|booleanPredicate|fieldComparisonPredicate|notPredicate field@ref operator=equals|greaterThan|greaterThanOrEqual|lessThan|lessThanOrEqual|notEquals term@guard terms@guard value(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|queryParameterReference|textValue|timeValue value baseUnit@ref currencyCode=CAD|USD minorUnit parameterId)',
   test: 'kind=all|any|compare|not|yes operator=equal|notEqual|lessThan|lessThanOrEqual|greaterThan|greaterThanOrEqual left@expression right@expression term@test terms@test of@expression',
@@ -79,6 +79,11 @@ function shapeOf(name: string): KeyNode {
         .get(side)!
         .keys.get('kind')!
         .openAnswers.set('worked', 'a formula inside a check');
+  if (name === 'condition') {
+    const kinds = node.keys.get('kind')!.openAnswers;
+    kinds.set('hasWords', 'whether these words stand in a text');
+    kinds.set('dayOfMonth', 'whether a day lies between two of a month');
+  }
   return node;
 }
 const childOf = (node: KeyNode, key: string): KeyNode => {

@@ -386,7 +386,7 @@ function cellFits(cell: Cell, one: ValueCase): boolean {
   );
 }
 const cellChoice = (value: string) => `the value ${value}`;
-const sideOf = (choice: string, side: string) => `${choice}@${side}`;
+export const sideOf = (choice: string, side: string) => `${choice}@${side}`;
 
 /**
  * The same act with choices alone: a question that has sides becomes one for
