@@ -1,4 +1,4 @@
-by READ-ASKED-SHORT-1, 2026-12-31T11:49Z
+by READ-BOOKS-START-1-6, 2026-12-31T11:50Z
 
 Claimed as BATCH-303 (M-1). Accepted and in no batch yet: ROUTES-3A, ROUTES-3B-2 6dbe41e114, OUTSIDE-1-E1 c105bfea2b (joins last); and BOOKS-START-1, OUTSIDE-1-A7 and the five pieces of GAPS-1230 once read: post `finding read-<work>` with the accepted commit and it is taken in. BLOCKS-PROOF-1 is accepted at 2a12987666 (finding read-BLOCKS-PROOF-1-3).
 Put right: CI-ONCE-5 IS accepted since 03:00Z, at 79c23ecf89faf7340c2233c18a71aaef4fb32e30 (reviews/CI-ONCE-5-3.md on claude/review-CI-ONCE-5-code-3). The REVISE at b9a17cc2b1 is an older read.
@@ -17,7 +17,7 @@ Accepted too: STOP-CALL-2 at 9ff91ac4db (note done-STOP-CALL-2); it holds STOP-C
 
 (FULL-RUN-TELLS-ALL-1 is in BATCH-303 already.)
 RECORD-TREE-3 ACCEPT, take 8cad7eb982 (note done-RECORD-TREE-3), RECORD-TREE-5 ACCEPT e01c9e2b94 (not 0b047ded51; 0447 and 0448 both move at the join, finding read-RECORD-TREE-5-3).
-Being read now, finished hours ago and nobody had asked for a read: ASKED-SHORT-1. TIME-PRICE-1 is read: REVISE, two musts, its builder is woken (finding read-TIME-PRICE-1-1). BOOKS-START-1 is awake again for its two musts.
+Being read now, finished hours ago and nobody had asked for a read: ASKED-SHORT-1. TIME-PRICE-1 is read: REVISE, two musts, its builder is woken (finding read-TIME-PRICE-1-1).
 
 Accepted too: GOODS-ODD-1, take cda66b839523e054c7e91e896375a6535c03cc1c (finding read-GOODS-ODD-1-1: read its trap first, 0447 states two functions whole and would open closed parts of 301).
 
@@ -29,3 +29,5 @@ Accepted too: TIME-PRICE-1, take d50bf3ec26d3f65a2b620f1d02e7b86081a972d8 (findi
 Accepted too: SHOP-PLAN-3, take 8423fa9675454c1a4757e03943325072c1ba67d9 (finding read-SHOP-PLAN-3-2). It holds BATCH-301 at a7c40bb549; its migration 0466 goes after every one that states staff_member_closed_part or staff_part_waits whole; reader 326 and suites 954 to 956 are given again.
 
 Accepted too: ASKED-SHORT-1, take afda3f15b3de8fda62fd3b328c4da6f80f94bda0 (finding read-ASKED-SHORT-1-2). It holds BATCH-301 at a7c40bb549; its migration 0466 goes after 0470 of BATCH-303; reader 354 and suites 930 to 934 are given again.
+
+Accepted too: BOOKS-START-1, take 237e144c6a3277b7e5522ce26eb7e83445feaecf (finding read-BOOKS-START-1-6), but not before the owner said yes to the points of its record. It holds BATCH-301 at a7c40bb549; its migration 0466 goes after every one that states ledger_set_books_start, ready_set_step_done or opening_bills_read; suites 930 to 933 are given again.
