@@ -16,6 +16,7 @@ import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { companyCodeRunsIn } from '../../packages/postgres-provider/src/company-code-place.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
+import { startKeeper } from '../helpers/code-room.js';
 import { hireBase } from '../helpers/company-rule-fixture.js';
 import { engineForm } from '../helpers/engine-press.js';
 import {
@@ -65,7 +66,11 @@ test(
     const { authored: drawn, compiled } = flowRelease();
     const authored = { ...drawn, package: hireBase().package };
     const rooms = roomThatComesAndGoes();
-    companyCodeRunsIn(rooms.room);
+    // Threads stand in for the rooms: a PostgreSQL shard of GitHub has no walls.
+    // With CODE_ROOM_REAL=1, as root on Linux, the real keeper serves this walk.
+    const keeper = process.env.CODE_ROOM_REAL ? await startKeeper() : null;
+    if (keeper) assert.match(keeper.said, /^UP /u);
+    companyCodeRunsIn(keeper?.room ?? rooms.room);
     let listed = () => {};
     let opened = false;
     try {
@@ -245,7 +250,10 @@ test(
                   'sole-owner',
                 );
                 await walk.goesLive();
-                assert.ok(rooms.state.asked > ran, 'it was tried in no room');
+                assert.ok(
+                  keeper ?? rooms.state.asked > ran,
+                  'it was tried in no room',
+                );
               },
             );
 
@@ -625,6 +633,7 @@ test(
       );
     } finally {
       listed();
+      await keeper?.stop();
     }
   },
 );
