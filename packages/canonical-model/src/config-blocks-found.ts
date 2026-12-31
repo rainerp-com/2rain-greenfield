@@ -21,6 +21,7 @@ import {
   rowOf,
   writersOf,
 } from './config-blocks.js';
+import { isMust, readAlone } from './config-blocks-alone.js';
 import {
   asksNothing,
   registerConfigBlock,
@@ -48,7 +49,8 @@ const text = (value: unknown) => String(value ?? '');
  * A value that starts from another record, a price or an earlier choice. Where
  * nothing is found, or two prices are equally close, it is refused only while
  * nobody types it (11090, 11140, 11289, 11414; `starting-prices.ts` 225, 299):
- * so it needs a box, and that box may stay empty.
+ * so it needs a box, and that box may stay empty. With no form open there is no
+ * box: that is asked in `config-blocks-alone.ts`.
  */
 registerConfigBlock({
   block: 'looked up',
@@ -64,20 +66,16 @@ registerConfigBlock({
     createOnlyFields: 'fieldId',
   },
   quiet: {
-    'where it is looked for, and what is taken; none of it has to be there': {
-      resolvedValues: `relationId through sourceFieldId percent atLeastFieldId
-        next(relationId through fieldId)
-        otherwise(kind=fixed|linked relationId through fieldId value)
-        bands(upToFieldId percentFieldId) referenceValueFieldId basisFieldId
-        prices(source(kind=lists|offers relationId itemFieldId minimumFieldId
+    'how it is looked up; with a form open none of it has to be there': {
+      resolvedValues: `percent otherwise(value) bands(upToFieldId percentFieldId)
+        basisFieldId prices(source(kind=lists|offers relationId itemFieldId minimumFieldId
           range(fromFieldId toFieldId) rankFieldId nameFieldId currencyFieldId
           match(fieldId value)
           assignment(relationId partyFieldId range(fromFieldId toFieldId))
           own(code fieldId) onlyLists(entityId fieldId) itemRelationId
           partyRelationId numberFieldId daysFieldId lastPaid)
-          quantityFieldId unitFieldId party(via relationId) day(via fieldId)
-          currency(via fieldId))
-        remembers(same(via fieldId) notIn day(via fieldId) guess) suggest
+          quantityFieldId unitFieldId day(via fieldId) currency(via fieldId))
+        remembers(same(via fieldId) notIn day(via fieldId) guess)
         names(source next otherwise bands upTo atLeast same)`,
     },
     'of a price that a supplied document looks up, said at its lists': {
@@ -270,10 +268,7 @@ registerConfigBlock({
           `Let the lines of ${labelOf(design, source)} name records that are there.`,
         );
         // `line-fill-action.ts` 190 to 223, and 103 for one that is scaled.
-        const always = (id: string) =>
-          !kept.has(id) &&
-          (rowOf(design, 'fields', 'fieldId', id)?.presence === 'required' ||
-            rowOf(design, 'relations', 'relationId', id)?.required === true);
+        const always = (id: string) => isMust(design, id, kept);
         const notSaid = (id: string) =>
           `${name(id)} may stay empty on the lines of ${labelOf(design, source)}, and the lines are refused then; which of them have it is not followed.`;
         const gives = new Map(
@@ -295,6 +290,7 @@ registerConfigBlock({
             .filter((one) => target(one.sourceEntity) === to)
             .filter(({ required }) => required === true)
             .map(({ relationId }) => text(relationId)),
+          // One that starts by itself is asked for in `config-blocks-alone.ts`.
         ].filter((id) => id !== text(fill.targetLines) && !started.has(id));
         for (const id of musts) {
           const copied = gives.get(id);
@@ -370,6 +366,7 @@ registerConfigBlock({
                   ...map.flatMap(
                     (pair) => linkTo(design, text(pair.from)) || [],
                   ),
+                  ...readAlone(design, to),
                 ].map(
                   (of) =>
                     [target(readOf(design, of)?.permission), 'read'] as const,

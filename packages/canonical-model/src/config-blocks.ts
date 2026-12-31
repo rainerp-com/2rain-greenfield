@@ -9,6 +9,7 @@
  * without a ring (`code-ring.ts`).
  */
 import './config-blocks-shown.js';
+import './config-blocks-alone.js';
 import './config-blocks-found.js';
 import './config-blocks-outside.js';
 import './config-blocks-buttons.js';
@@ -2143,6 +2144,18 @@ registerConfigBlock({
               relationId: String(lined!.fromRelationId),
             },
           );
+      // Without a line there is nothing to make (KIND-1-CURE: its own way was
+      // refused, “nothing new to raise on this record”).
+      if (goal.perLine)
+        ask(
+          `it makes one for each line, so there has to be one`,
+          { kind: 'some' },
+          'Let lines be added before that button.',
+          {
+            at: 'here',
+            relationId: String((goal.perLine as Json).relationId),
+          },
+        );
       // One is made for each that stands so: some have to get there.
       const stateIds = (each?.stateIds ?? []) as string[];
       if (each && stateIds.length)
