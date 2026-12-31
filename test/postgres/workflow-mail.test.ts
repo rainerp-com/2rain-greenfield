@@ -21,6 +21,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { inSignedStore, openPrograms } from '../helpers/programs-word.js';
 import { clockDesk, COMPANY, J } from '../helpers/workflow-clock-desk.js';
 import {
   field,
@@ -265,6 +266,34 @@ test(
               await starts().catch(() => undefined);
               assert.equal((await runs('Order 7')).length, 1, 'a second run');
               await marked('started');
+            },
+          );
+
+          await t.test(
+            'PROGRAMS-SIGNED-1: with the real sign-in an email starts nothing until the word is on',
+            async () => {
+              await comes('Order signed', { words: 'Two crates' });
+              await inSignedStore(pool, async () => {
+                await assert.rejects(
+                  m.as(
+                    ada.principalId,
+                    'SELECT platform.mail_start_put($1,$2,$3,$4,NULL)',
+                    [COMPANY, 'orders', randomUUID(), box],
+                  ),
+                  /schedule\.unavailable/u,
+                );
+                await starts();
+                assert.deepEqual(await became('Order signed'), [
+                  'orders: waits',
+                ]);
+                await openPrograms(pool);
+                await starts();
+                await desk.work();
+                assert.deepEqual(
+                  (await runs('Order signed')).map(({ status }) => status),
+                  ['COMPLETED'],
+                );
+              });
             },
           );
 

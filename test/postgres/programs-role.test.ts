@@ -1,4 +1,4 @@
-// postgres-suite: postgres-991 (estimate 300 s)
+// postgres-suite: postgres-990 (estimate 300 s)
 /**
  * PROGRAMS-ROLE-1: an owner gives a workflow that a record starts a role made
  * for programs, by the button on the list of clocks and with their passkey, in

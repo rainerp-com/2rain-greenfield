@@ -28,7 +28,11 @@ import type {
   PreparedActGateway,
   PreparedStated,
 } from './prepared-act-gateway.js';
-import { GOING_ON_SIGNED, PROGRAMS_SIGNED } from './programs-here.js';
+import {
+  GOES_ON_SIGNED,
+  GOING_ON_SIGNED,
+  PROGRAMS_SIGNED,
+} from './programs-here.js';
 import { CASH_ASK } from './workflow-answers.js';
 import { isAsked } from './workflow-asked.js';
 import type {
@@ -946,7 +950,12 @@ export function workflowEngines(
         { id: 'putAway', label: 'Put it away: it goes on no more' },
       ];
       const what = can.find(({ id }) => id === given.what)?.id;
-      const parts = await runParts(view, run);
+      const parts = [
+        ...(await runParts(view, run)),
+        ...(run.goesOnSigned
+          ? [{ kind: 'follows' as const, sentences: [GOES_ON_SIGNED] }]
+          : []),
+      ];
       if (!filled || !what)
         return {
           kind: 'ask',

@@ -415,6 +415,8 @@ export interface FlowRunTold {
   readonly ownerName: string | null;
   /** It failed at a step that can be tried again. */
   readonly mayGoOn: boolean;
+  /** It may, and that takes a passkey on Decisions. */
+  readonly goesOnSigned: boolean;
   /** Whose rights it has, when they are no part of the company: it cannot go on,
    * whoever presses. An empty name: it is not known. */
   readonly gone: string | null;
@@ -2066,10 +2068,9 @@ export function createWorkflowAnswers(options: {
         byFile: beganByFile(row),
         mine: row.mine === true,
         ownerName: row.owner_name,
-        // PROGRAMS-SIGNED-1: with the real sign-in a run that stood still goes on
-        // by a signed Retry alone, which there is for a new version only.
-        mayGoOn:
-          row.may_go_on === true && !(signs && row.status === 'SUSPENDED'),
+        // PROGRAMS-SIGNED-1: with the real sign-in it goes on by a signed Retry.
+        mayGoOn: row.may_go_on === true && !signs,
+        goesOnSigned: row.may_go_on === true && signs,
         gone: row.gone ? (row.gone_name ?? '') : null,
         status: row.status,
         reason: row.reason,

@@ -1352,6 +1352,23 @@ test('every place that asks whether somebody is a person answers no for a robot'
         [],
       ],
       'platform.erasing_news': ['platform.erasing_news() IS NOT NULL', []],
+      // PROGRAMS-ROLE-1: which role a workflow has, and who gives it one.
+      'platform.workflow_role_put': [
+        "platform.workflow_role_put($1,'three-tallies',NULL)",
+        [w.west],
+      ],
+      'platform.workflow_role_choices': [
+        'EXISTS (SELECT FROM platform.workflow_role_choices($1))',
+        [w.west],
+      ],
+      'platform.workflow_role_standing': [
+        "EXISTS (SELECT FROM platform.workflow_role_standing($1,'{}'))",
+        [w.west],
+      ],
+      'north_star_internal.is_workflow_robot': [
+        'north_star_internal.is_workflow_robot($1,$2)',
+        [tenantId, p],
+      ],
     };
     // This world has no staff sign-in, so the word is written as its command writes it.
     const word = await w.admin.connect();
@@ -1435,6 +1452,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.erasing_hold_off',
       'platform.erasing_listed',
       'platform.erasing_of_record',
+      // PROGRAMS-ROLE-1: of a run, of a row of memberships, and behind a passkey:
+      // they name a workflow's robot, and ask nothing of the caller.
+      'platform.workflow_role_gone',
+      'north_star_internal.program_stands_in_its_company',
+      'north_star_internal.connection_consume',
     ]);
     const { rows } = await w.admin.query<{ name: string }>(
       `SELECT DISTINCT p.pronamespace::regnamespace::text||'.'||p.proname AS name FROM pg_proc p

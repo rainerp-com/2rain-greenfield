@@ -473,8 +473,11 @@ test(
               const { rows } = await pool.query<{
                 reason: string;
                 on: boolean;
+                signed: string | null;
               }>(
-                `SELECT reason, north_star_internal.workflow_may_go_on('SUSPENDED',reason) AS on
+                `SELECT reason, north_star_internal.workflow_may_go_on('SUSPENDED',reason) AS on,
+                        CASE WHEN north_star_internal.workflow_may_go_on('SUSPENDED',reason)
+                          THEN north_star_internal.workflow_stood_for(reason) END AS signed
                    FROM unnest($1::text[]) WITH ORDINALITY AS u(reason,n) ORDER BY n`,
                 [reasons],
               );
@@ -483,6 +486,8 @@ test(
                 reasons.map((reason) => ({
                   reason,
                   on: runEnd(reason).goesOn,
+                  // What whoever signs that it goes on reads (PROGRAMS-SIGNED-1).
+                  signed: runEnd(reason).goesOn ? runEnd(reason).words : null,
                 })),
               );
             },

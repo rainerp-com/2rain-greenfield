@@ -30,6 +30,9 @@ export const PROGRAMS_SIGNED =
 export const GOING_ON_SIGNED =
   'Letting it go on after a new version takes your passkey: do it on Decisions. Nothing was done here.';
 
+export const GOES_ON_SIGNED =
+  'It can go on where it stood. That takes your passkey: choose it on Decisions, under Retry suspended workflow.';
+
 export async function readProgramsHere(
   db: Pick<Pool | PoolClient, 'query'>,
 ): Promise<ProgramsHere> {
