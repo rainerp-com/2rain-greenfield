@@ -278,8 +278,8 @@
       "name": "pk1-page-mixes-records",
       "claim": "On a list page each record of one customer has its own terms (silent harm: a large one shown at the price of a small one).",
       "file": "packages/postgres-provider/src/billing-quote.ts",
-      "original": "  JSON.stringify({ recordId, customerId, start });",
-      "replacement": "  JSON.stringify({ customerId, start });",
+      "original": "  JSON.stringify({ recordId, customerId, start, unsaved });",
+      "replacement": "  JSON.stringify({ customerId, start, unsaved });",
       "test": {
         "files": ["test/postgres/price-kind.test.ts"]
       },
