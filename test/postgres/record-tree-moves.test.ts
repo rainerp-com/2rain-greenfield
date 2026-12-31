@@ -204,6 +204,58 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
           );
         });
 
+        await t.test(
+          'a place that is only suggested is asked too',
+          async () => {
+            await w.ship({
+              kind: 'declareStartingValue',
+              entity: entity('nook'),
+              fieldId: link('nook_in_nook'),
+              from: `${link('nook_chart')} ${link('chart_shows')}`,
+              suggest: 'yes',
+            });
+            const from = await w.add('nook', 'From');
+            const to = await w.add('nook', 'To');
+            const chart = await w.add('chart', 'Shows To', { shows: to });
+            const one = await w.add('nook', 'One', { in_nook: from });
+            const seen = await w.preview('nook', one, 'chart', chart);
+            assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+            assert.deepEqual(
+              [seen.suggested.map(({ taken }) => taken), seen.trees],
+              [[true], ['Where it is']],
+              'what goes with it is told',
+            );
+            // Beside another kind of place it would be a second one, so it stays.
+            const hut = await w.add('cabin', 'Hut');
+            const in_hut = await w.add('nook', 'In hut', { in_cabin: hut });
+            const beside = await w.preview('nook', in_hut, 'chart', chart);
+            assert.ok(beside.kind === 'preview', JSON.stringify(beside));
+            assert.deepEqual(
+              [beside.suggested.map(({ closed }) => closed), beside.trees],
+              [[true], []],
+            );
+            // The place it stands in is kept from this person: it reads as empty,
+            // and the record goes out of it by no yes of theirs.
+            const show = w.keepFrom(from);
+            try {
+              const kept = await w.preview('nook', one, 'chart', chart);
+              assert.ok(kept.kind === 'preview', JSON.stringify(kept));
+              assert.deepEqual(
+                [kept.suggested.map(({ closed }) => closed), kept.trees],
+                [[true], []],
+                'a suggested place takes it out of a hidden one',
+              );
+              await w.move('nook', one, 'chart', chart);
+            } finally {
+              show();
+            }
+            assert.deepEqual(await w.places('nook', one), [
+              from.recordId,
+              null,
+            ]);
+          },
+        );
+
         await t.test('a built-in type under its own kind', async () => {
           const N = 'northstar.app:';
           const item = `${N}entity.item`;

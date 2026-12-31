@@ -601,7 +601,41 @@ export function createLinkChangeGateway(options: {
         places.push({ relationId, from });
       }
     }
-    return { presses, places, trees: trees.map(({ label: called }) => called) };
+    const changed = new Set([
+      ask.relationId,
+      ...places.map(({ relationId }) => relationId),
+    ]);
+    // A place it leaves may stand in one more tree: it goes out of that too.
+    return {
+      presses,
+      places,
+      trees: pinnedRecordTrees(view.projections.surface.payload)
+        .filter(({ links }) =>
+          links.some(({ relationId }) => changed.has(relationId)),
+        )
+        .map(({ label: called }) => called),
+    };
+  };
+  /** The trees a link moves the record in that is only suggested with the chosen
+   * one; null where it stays as it is. Nobody chose that place, so it goes out of
+   * no record that is kept from this person, and leaves no other place. */
+  const suggestedMove = async (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    seen: Parameters<typeof leavesFor>[2],
+    one: { readonly relationId: string; readonly to: string },
+  ): Promise<readonly string[] | null> => {
+    const type = seen.storage.relations.find(
+      ({ relationId }) => relationId === one.relationId,
+    )!.targetEntityId;
+    const moved = await leavesFor(
+      view,
+      { ...ask, relationId: one.relationId, to: one.to },
+      seen,
+      await label(view, type, one.to, ask.company),
+      true,
+    );
+    return 'refused' in moved || moved.presses.length ? null : moved.trees;
   };
 
   /** Every link of the press, in one transaction that ends as `through` says. */
@@ -755,7 +789,12 @@ export function createLinkChangeGateway(options: {
     );
     const own = actions(view, ask.entityId);
     const closed = new Set<string>();
-    for (const { relationId } of offers) {
+    const suggestedIn = new Map<string, readonly string[]>();
+    for (const offer of offers) {
+      const { relationId } = offer;
+      const moves = await suggestedMove(view, ask, seen, offer);
+      if (moves) suggestedIn.set(relationId, moves);
+      else closed.add(relationId);
       const by = own.find(({ effect }) => effect.relationId === relationId);
       if (!by || !(await mayPress(view, by.operationId, ask.company)))
         closed.add(relationId);
@@ -901,7 +940,12 @@ export function createLinkChangeGateway(options: {
       changes: changes && { ...changes, leftOut: false },
       more: told === 'withheld' || told.unseen === true,
       leaves: leaves.places,
-      trees: leaves.trees,
+      trees: [
+        ...new Set([
+          ...leaves.trees,
+          ...[...takes.keys()].flatMap((id) => suggestedIn.get(id) ?? []),
+        ]),
+      ],
       waits: sum((done) => done.waits, moves),
       agreed: moves.some(({ change }) => change.done!.agreed),
       stops: sum((done) => done.stops),
@@ -917,7 +961,9 @@ export function createLinkChangeGateway(options: {
         ),
       ),
       followers: followers.flatMap((one) => one?.sentences ?? []),
-      billed: action.effect.asks?.includes('billed') ?? false,
+      billed: moves.some(({ action: { effect } }) =>
+        effect.asks?.includes('billed'),
+      ),
       confirmation: {
         token: mediation.issueOrdinaryGrant(view, action.operationId, {
           recordId: ask.recordId,
@@ -1009,7 +1055,8 @@ export function createLinkChangeGateway(options: {
           if (
             by &&
             ask.takes.includes(one.relationId) &&
-            (await mayPress(view, by.operationId, ask.company))
+            (await mayPress(view, by.operationId, ask.company)) &&
+            (await suggestedMove(view, ask, seen, one))
           )
             presses.push(pressOf(by, ask.recordId, one.to, false));
         }

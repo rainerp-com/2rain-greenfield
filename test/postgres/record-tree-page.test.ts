@@ -92,12 +92,13 @@ test('a tree on a page', async (t) => {
     ...[SITE, MACHINE, JOB].map((type) => treeOnPage(type, TREE, 'Below')),
   );
   try {
-    const site = async (name: string) => {
+    const site = (name: string) => siteIn(null, name);
+    const siteIn = async (inside: string | null, name: string) => {
       const recordId = randomUUID();
       const made = await w.invokeAs(w.ana, `${SITE}_create`, {
         recordId,
         values: { [`${N}field.${SITE}_name`]: name },
-        relations: {},
+        relations: inside ? { [relation(`${SITE}_inside`)]: inside } : {},
       });
       assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
       return recordId;
@@ -428,6 +429,25 @@ test('a tree on a page', async (t) => {
       assert.ok(hers.took < 5_000 && his.took < 5_000);
       assert.equal(his.told.length, 51);
       assert.match(his.told.at(-1)!, /Show the next 50/u);
+      // Two lists on one page: sixty sites, and a hundred machines after them.
+      const wide = await site('Wide');
+      for (let n = 0; n < 60; n += 1) await siteIn(wide, `S${String(n)}`);
+      for (let n = 0; n < 100; n += 1)
+        await w.made(MACHINE, { name: `M${String(n)}` }, { on_site: wide });
+      const met: string[] = [];
+      for (const [n, count] of [50, 50, 50, 10].entries()) {
+        const { rows: told } = await tree(
+          w.ana,
+          SITE,
+          wide,
+          [],
+          n ? { [`from:${SOURCE}`]: `${wide}.${String(n)}` } : {},
+        );
+        const names = told.filter((one) => /^[SM]\d/u.test(one));
+        assert.equal(names.length, count, `page ${String(n + 1)}`);
+        met.push(...names);
+      }
+      assert.equal(new Set(met).size, 160, 'each one once');
       const second = await timed(w.ben, { [`from:${SOURCE}`]: `${big}.1` });
       assert.equal(second.told.length, 11);
       assert.match(second.told.at(-1)!, /Show the 50 before these/u);

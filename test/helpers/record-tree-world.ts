@@ -212,6 +212,40 @@ export async function shoreWorld(
     look,
     put,
     preview,
+    /** One record is kept from whoever asks, as a rule of their role keeps it:
+     * no read answers with it, and none says that another one names it. */
+    keepFrom: ({ recordId }: Placed) => {
+      const gateway = app.runtime.queryGateway as unknown as {
+        invoke?: (...asked: unknown[]) => Promise<{
+          records?: readonly {
+            recordId: string;
+            relationLabels?: Record<string, { recordId?: string }>;
+          }[];
+        }>;
+      };
+      const own = gateway.invoke!;
+      gateway.invoke = async (...asked) => {
+        const answer = await own.apply(gateway, asked);
+        return {
+          ...answer,
+          records: answer.records
+            ?.filter((one) => one.recordId !== recordId)
+            .map((one) => ({
+              ...one,
+              ...(one.relationLabels && {
+                relationLabels: Object.fromEntries(
+                  Object.entries(one.relationLabels).filter(
+                    ([, label]) => label.recordId !== recordId,
+                  ),
+                ),
+              }),
+            })),
+        };
+      };
+      return () => {
+        delete gateway.invoke;
+      };
+    },
     change: async (ask: LinkChangeAsk) => answered(await pages.change(ask)),
     revision,
     /** Both places of a nook, as they are stored: in a nook, in a cabin. */

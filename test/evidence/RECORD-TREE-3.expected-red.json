@@ -171,6 +171,23 @@
           "expected": "a tick told where a record stands|strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "tree-suggested-place-unasked",
+      "claim": "Rights 8: a place that is only suggested with a chosen link takes no record out of one the person may not open.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "      if (moves) suggestedIn.set(relationId, moves);\n      else closed.add(relationId);",
+      "replacement": "      suggestedIn.set(relationId, moves ?? []);",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "a place that is only suggested is asked too",
+          "expected": "a suggested place takes it out of a hidden one"
+        }
+      ]
     }
   ]
 }

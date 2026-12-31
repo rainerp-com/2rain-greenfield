@@ -8,6 +8,7 @@ Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its 0b9f4863c me
 
 ## For the owner: what is new
 - **In the database: nothing.** No table, function, right, role, login, tick or clock. A reader number, 325, provisional: an older program refuses a page that holds a tree.
+- **In Customize, without any tree:** an item, a sales order and a purchase order can get a link to another of its own kind; and such a link, a link the company added to these types, and the location a location is in can be marked "May be changed later", for whoever may edit the record. No new permission. Where adding links is open in the real sign-in, the link to the own kind is open with it; "May be changed later" waits for its own review there.
 - **Closed:** a tree is there only for a design that declares one, and `declareRecordTree` waits for the owner's yes.
 
 ## What people get
@@ -22,7 +23,7 @@ Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its 0b9f4863c me
 2. Under a record that is kept from them, what they may open stands under "Something you may not open", without a name, a type, an ID or a number. "There may be others that you may not open" is said each time, whether it is so or not.
 3. The address opens only a row that is shown: the ID of a hidden record in it changes nothing.
 4. **The full right to a type, or nothing:** a type seen only by name, by a tick, or by a right in one company to what all companies share counts as hidden here, for a row, for a list by a link and for the record of the page itself ("Not shown to you."). It is the same question slice 1 asks (`fullRight`). That a visible record stands somewhere under this one is still told, as the contract has it (rights 1).
-5. Nobody moves a record out of, or into, one they may not open. The check goes by what is stored, for a hidden place reads as empty. Before this a person could empty such a link without knowing it.
+5. By a link they choose, or one that is suggested with it, nobody moves a record out of, or into, one they may not open. The check goes by what is stored, for a hidden place reads as empty. A suggested place that would do so, or be a second one, stays as it is and says so. **A place the system fills in by itself** (a starting value without "only suggest") is the company's rule and no person's choice: it follows as slice 1 has it, also out of a hidden record.
 6. A filled-in link of a record they may not open leaves the box empty, in the same words as one that is not there.
 7. Under a record all companies share, what stands there is told for each company this person may read, with the company's name where it is not theirs of the moment, and opens in its own. Whose a record is goes by its type, never by the page.
 
@@ -42,10 +43,11 @@ Under a hidden record a row does not name the link it stands by, for that tells 
 
 ## Gates (Node 22.22.2, PostgreSQL 16; code at e5ec541132)
 - PostgreSQL, 0 failed: `record-tree-page` (rights, companies, 19,960 records), `record-tree-clicks` (a real browser, from placing the part in Customize to the lists), `record-tree-moves`, `record-tree`, `-lists`, `-rows`; neighbours `record-parts-budget`, `-rights`, `-rows`, `-clicks`, `-made-up`, `link-later`, `-follows`, `-clicks`, `-chain`, `customize-link-later`, `-item`, `structure`, `live-parts`, `step-buttons-clicks`.
-- Controls red for the reason they name, and restored: the ten of `RECORD-TREE-3.expected-red.json`; of slice 1 `record-tree-other-company-counted`, which follows its text, and `record-tree-two-places-unchecked`, which is held by a new record alone now: a move leaves the other place by itself, so one line of `record-tree.test.ts` expects that.
+- Controls red for the reason they name, and restored: the eleven of `RECORD-TREE-3.expected-red.json`; of slice 1 `record-tree-other-company-counted`, which follows its text, and `record-tree-two-places-unchecked`, which is held by a new record alone now: a move leaves the other place by itself, so one line of `record-tree.test.ts` expects that.
 - Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`; the 103 unit, integration and page files that name what changed here; 14 architecture files. In the golden pages only the name of the style sheet changed.
 - Red here alone, for want of a real Docker: `repository-hygiene` part 10 and `dependency-boundaries` parts 18 to 20.
 - After those, whose a record is and the full right to a type were made stricter: the tree and part files, the controls these touch, both type checks and the architecture files ran again on that; the files of `link-later`, `structure`, `live-parts`, `record-parts-budget` and `step-buttons-clicks` did not.
+- After its read (REVISE at f89799621e, one must: the suggested place of rights 5) and three shoulds, all cured: the tree files, all of `link-later`, `customize-link-later`, `step-buttons-clicks`, the new control and both type checks ran again. No design Customize accepts today reaches that must; its test keeps one record from the person's reads by hand.
 - NOT VERIFIED: the whole suites, `check-records.sh` (a commit it reads is not in this checkout), a live model that drafts the part, a phone.
 
 ## For the join
