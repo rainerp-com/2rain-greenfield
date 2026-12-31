@@ -22,4 +22,8 @@ Before a company says yes to a query of its own, it can press "Try it", and whoe
 - Unit: `company-query-design`, `company-query` 27; architecture: `request-runtime-view-boundary`, `logic-block-authority`, `refusal-words`, `general-blocks`; none failed. Both type checks, eslint, prettier, `regen-shared`: clean. Not run: the whole suites.
 
 ## Not covered
+
+A trial over open documents or due reminders is proven by reading only: the made-up engine looks among `engines.sources`, those two in lists of their own, which the same function fills.
 A trial works out the engines of the whole design once for each draft that is read; it was not measured on a very large design.
+
+**After the read** (ACCEPT at 98a56db564, no must): `request-runtime-view-boundary` holds that nobody else issues such a view, and the sentence above. No line of the program.
