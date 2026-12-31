@@ -202,7 +202,14 @@ test(
               {},
               { sailing: sailing.recordId, ship: b.recordId },
             );
-            told('load_action_send', 'when');
+            // Only Archive leads on from there, and that is a hint.
+            assert.ok(
+              report.hints.some(
+                ({ subject, story }) =>
+                  subject === operation('load_action_send') &&
+                  /only Archive is left/u.test(story),
+              ),
+            );
             const changed = await driver
               .setLink(
                 driver.owner(),
