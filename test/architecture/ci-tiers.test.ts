@@ -45,6 +45,74 @@ test('no job of a workflow is written down twice: GitHub then refuses the whole 
   }
 });
 
+// FULL-RUN-TELLS-ALL-1: a job that stops at its first red suite hides the next
+// one until the next full run, 40 minutes later.
+test('each suite of a job runs whatever the one before it said, and a red one keeps the job red', async () => {
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  type Step = { name: string; run?: string; condition?: string };
+  const { readCiJobs, readSteps } = (await import(
+    pathToFileURL(resolve('.github/scripts/ci-job-names.mjs')).href
+  )) as {
+    readCiJobs: (text: string) => { id: string }[];
+    readSteps: (job: object) => Step[];
+  };
+  const suites = (text: string) =>
+    readCiJobs(text)
+      .map((job) => ({ id: job.id, steps: readSteps(job) }))
+      .map(({ id, steps }) => ({
+        id,
+        steps: steps.filter(({ run }) =>
+          /^corepack pnpm (?:test:|check:|exec bash scripts\/run-suite\.sh )|run-quick-node\.mjs$/u.test(
+            run ?? '',
+          ),
+        ),
+      }));
+  // The first suite needs no word: what stands before it only makes ready.
+  const hidden = (text: string) =>
+    suites(text).flatMap(({ id, steps }) =>
+      steps
+        .slice(1)
+        .filter(
+          ({ condition }) =>
+            !/^\$\{\{ !cancelled\(\) && steps\.\w+\.outcome == 'success'(?: && .+)? \}\}$/u.test(
+              condition ?? '',
+            ),
+        )
+        .map(({ name }) => `${id}: ${name}`),
+    );
+  assert.deepEqual(
+    hidden(ci),
+    [],
+    'FULL-RUN-TELLS-ALL-1 a red suite before it would hide this one: give it the condition of its neighbours',
+  );
+  // The jobs it is about are seen at all, and one without the words is found.
+  const several = suites(ci).filter(({ steps }) => steps.length > 1);
+  for (const id of ['node-suites', 'unit-walkthroughs', 'postgres', 'quality'])
+    assert.ok(
+      several.some((job) => job.id === id),
+      id,
+    );
+  assert.deepEqual(
+    hidden(
+      ci.replace(
+        /( {6}- name: Run agent tests\n) {8}if: .+\n/u,
+        "$1        if: needs.select.outputs.tier == 'full'\n",
+      ),
+    ),
+    ['node-suites: Run agent tests'],
+  );
+  // What each condition names stands before it in the same job.
+  for (const job of ci.split(/^ {2}(?=[\w-]+:$)/mu).slice(1))
+    for (const { 1: id, index } of job.matchAll(
+      /steps\.(\w+)\.outcome == 'success'/gu,
+    )) {
+      const at = job.indexOf(`        id: ${id}\n`);
+      assert.ok(at >= 0 && at < index, `${job.split('\n')[0]} ${id}`);
+    }
+  // A step that may fail without a word would make a red suite green.
+  assert.doesNotMatch(ci, /continue-on-error/u);
+});
+
 test('unknown and shared files force full, including a rename or deletion', () => {
   for (const path of [
     'unowned/file.ts',

@@ -595,6 +595,7 @@ jobs:
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Fetch the older commits these tests read
+        id: ready
         run: node --import tsx test/helpers/older-commits.ts unit-compile-perf unit-walkthroughs
       # COMPILE-PERF-3 times one cold isolated compile of the combined
       # application against the worker's unchanged 90 s wall clock. Run beside
@@ -602,7 +603,9 @@ jobs:
       # and 88.2 s, and timed out in job 155505385058. It runs first, alone.
       - name: Run the combined-application compile timing alone
         run: corepack pnpm test:unit:compile-perf
+      # FULL-RUN-TELLS-ALL-1: also when the timing before it is red.
       - name: Run unit walkthroughs
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: corepack pnpm test:unit:walkthroughs
       - name: Retain walkthrough executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -717,33 +720,38 @@ jobs:
       # profile and the limits that we ship, for that one service, in this
       # throw-away machine. No setting of the machine or the repository changes.
       - name: Load the profile of the code room
+        id: ready
         run: |
           sudo install -m 0644 docs/operations/code-room/erp-code-room.apparmor /etc/apparmor.d/erp-code-room
           sudo apparmor_parser -r /etc/apparmor.d/erp-code-room
           echo CODE_ROOM_TEST=unit >> "$GITHUB_ENV"
+      # FULL-RUN-TELLS-ALL-1: once the machine is ready each suite runs even when
+      # an earlier one is red, so one round shows every red; any red step still
+      # makes this job red.
       - name: Run compiler tests
         run: corepack pnpm test:compiler
       - name: Run integration tests
-        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites')
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites')) }}
         run: corepack pnpm test:integration
       - name: Run agent tests
-        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites')
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites')) }}
         run: corepack pnpm test:agent
       - name: Run web surface contracts
-        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites') || contains(fromJSON(needs.select.outputs.files), 'apps/web/test/surface-runtime-contract.test.ts')
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites') || contains(fromJSON(needs.select.outputs.files), 'apps/web/test/surface-runtime-contract.test.ts')) }}
         run: corepack pnpm test:contracts
       - name: Run the selected node tests
-        if: needs.select.outputs.tier == 'quick'
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && needs.select.outputs.tier == 'quick' }}
         env:
           CI_FILES: ${{ needs.select.outputs.files }}
           # The roll-up leaves out what a repeated job runs itself: so must this.
           CI_REPEAT: ${{ needs.select.outputs.repeat }}
         run: node --import tsx .github/scripts/run-quick-node.mjs
       - name: Install Chromium for selected specs
-        if: needs.select.outputs.browser == 'true'
+        id: chromium
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && needs.select.outputs.browser == 'true' }}
         uses: ./.github/actions/install-chromium
       - name: Run the selected browser specs
-        if: needs.select.outputs.browser == 'true'
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         env:
           CI_FILES: ${{ needs.select.outputs.files }}
         run: corepack pnpm exec bash scripts/run-suite.sh quick-browser --normalize-playwright -- playwright test --config apps/web/playwright.quick.config.ts
@@ -1253,10 +1261,8 @@ jobs:
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Fetch the older commits these tests read
+        id: ready
         run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
       - name: Build the compiled application for the PostgreSQL production smoke test
         if: matrix.shard == 189
         run: corepack pnpm build
@@ -1264,8 +1270,12 @@ jobs:
       # files are its producer's (the `// postgres-suite:` tags).
       - name: Run PostgreSQL shard ${{ matrix.shard }}
         run: corepack pnpm test:postgres:${{ matrix.shard }}
+      # FULL-RUN-TELLS-ALL-1: each of the three tells its own red.
+      - name: Check schema drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
+        run: corepack pnpm check:schema
       - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
         run: corepack pnpm test:locale
       - name: Retain PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -1548,10 +1558,8 @@ jobs:
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Fetch the older commits these tests read
+        id: ready
         run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
       - name: Build the compiled application for the PostgreSQL production smoke test
         if: matrix.shard == 189
         run: corepack pnpm build
@@ -1559,8 +1567,12 @@ jobs:
       # files are its producer's (the `// postgres-suite:` tags).
       - name: Run PostgreSQL shard ${{ matrix.shard }}
         run: corepack pnpm test:postgres:${{ matrix.shard }}
+      # FULL-RUN-TELLS-ALL-1: each of the three tells its own red.
+      - name: Check schema drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
+        run: corepack pnpm check:schema
       - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
         run: corepack pnpm test:locale
       - name: Retain PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -1839,10 +1851,8 @@ jobs:
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Fetch the older commits these tests read
+        id: ready
         run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
       - name: Build the compiled application for the PostgreSQL production smoke test
         if: matrix.shard == 189
         run: corepack pnpm build
@@ -1850,8 +1860,12 @@ jobs:
       # files are its producer's (the `// postgres-suite:` tags).
       - name: Run PostgreSQL shard ${{ matrix.shard }}
         run: corepack pnpm test:postgres:${{ matrix.shard }}
+      # FULL-RUN-TELLS-ALL-1: each of the three tells its own red.
+      - name: Check schema drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
+        run: corepack pnpm check:schema
       - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
         run: corepack pnpm test:locale
       - name: Retain PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -2130,10 +2144,8 @@ jobs:
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Fetch the older commits these tests read
+        id: ready
         run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
       - name: Build the compiled application for the PostgreSQL production smoke test
         if: matrix.shard == 189
         run: corepack pnpm build
@@ -2141,8 +2153,12 @@ jobs:
       # files are its producer's (the `// postgres-suite:` tags).
       - name: Run PostgreSQL shard ${{ matrix.shard }}
         run: corepack pnpm test:postgres:${{ matrix.shard }}
+      # FULL-RUN-TELLS-ALL-1: each of the three tells its own red.
+      - name: Check schema drift
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
+        run: corepack pnpm check:schema
       - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
         run: corepack pnpm test:locale
       - name: Retain PostgreSQL executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

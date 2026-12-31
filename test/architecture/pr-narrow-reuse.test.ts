@@ -694,7 +694,7 @@ test("ci.yml's own jobs: which are repeated whole, by which suite, on both tiers
     assert.match(
       ci,
       new RegExp(
-        `if: needs\\.select\\.outputs\\.tier == 'full' \\|\\| contains\\(fromJSON\\(needs\\.select\\.outputs\\.repeat\\), 'node-suites'\\)[^\\n]*\\n {8}run: corepack pnpm test:${script}\\n`,
+        `if: \\$\\{\\{ !cancelled\\(\\) && steps\\.ready\\.outcome == 'success' && \\(needs\\.select\\.outputs\\.tier == 'full' \\|\\| contains\\(fromJSON\\(needs\\.select\\.outputs\\.repeat\\), 'node-suites'\\)[^\\n]*\\) \\}\\}\\n {8}run: corepack pnpm test:${script}\\n`,
         'u',
       ),
     );
