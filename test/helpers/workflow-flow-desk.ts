@@ -45,7 +45,7 @@ import { entity, flowRelease, type FlowMade } from './workflow-flow-world.js';
 export type { FlowMade } from './workflow-flow-world.js';
 export type Actor = 'manager' | 'buyer';
 /** Types of ours that these tests need a right on, beside the company's own. */
-const OURS = new Set(['party', 'inventory_movement']);
+const OURS = new Set(['item', 'party', 'inventory_movement']);
 const rightOf = (type: string, action: string, on = type) => ({
   action,
   permissionId: `northstar.app:permission.${OURS.has(type) ? '' : 'custom_'}${type}_${action}`,

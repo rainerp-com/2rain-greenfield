@@ -1,3 +1,4 @@
+import type { AbsentInput } from '../../canonical-model/src/parts-away.js';
 import type { GonePast } from '../../canonical-model/src/ready-before.js';
 import { duringPress, inputWithPast } from './ready-before-press.js';
 import {
@@ -672,6 +673,8 @@ export interface RegisteredOperationInputContract {
   readonly totalledRelations?: readonly CompiledTotalledRelation[];
   /** G16-LINKED-READS-S2: the lines a header write re-derives. */
   readonly headerDependents?: readonly CompiledHeaderDependent[];
+  /** PARTS-1, TRIAL: boxes and answers of a part this company put away. */
+  readonly absentInputs?: readonly AbsentInput[];
   readonly writableFieldIds: readonly string[];
 }
 
@@ -11914,6 +11917,8 @@ function assertOperationInputContract(
       'totalledRelations',
       'quantityEntries',
       'headerDependents',
+      // PARTS-1, TRIAL.
+      'absentInputs',
     ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(

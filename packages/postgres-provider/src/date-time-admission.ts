@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import {
   DATE_TIME_FIELD_READER,
   DateTimeBindingSchema,
@@ -31,7 +32,8 @@ export function declaredDateTimeFields(bytes: Uint8Array) {
       );
   }
   return {
-    definition,
+    // PARTS-1, TRIAL: a release is compared with the design as it is used.
+    definition: designInUse(definition),
     active: active.sort((a, b) =>
       a.fieldId < b.fieldId ? -1 : a.fieldId > b.fieldId ? 1 : 0,
     ),

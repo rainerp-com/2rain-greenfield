@@ -11,6 +11,7 @@ import {
   restsOnPage,
   unplacedThings,
 } from '../../../canonical-model/src/placed-things.js';
+import { partsAwaySchemas } from '../../../canonical-model/src/parts-away-schema.js';
 import { firstPagesOf } from '../../../canonical-model/src/first-page.js';
 import { ownPagesOf } from '../../../canonical-model/src/own-page.js';
 import { active, rows } from '../../../canonical-model/src/record-fact.js';
@@ -68,6 +69,8 @@ export const EnginePartPatch = EnginePartInput.extend({
       buttons: z.array(EngineButtonSchema).max(64),
       lists: z.array(draftId).max(32),
       things: z.array(draftId).max(64),
+      // PARTS-1, TRIAL.
+      away: partsAwaySchemas(draftId).partsAway.unwrap().element.optional(),
     })
     .optional(),
 });
@@ -273,6 +276,13 @@ export const enginePartKind = defineChangeKind({
             buttons: plan.buttons.map((one) => EngineButtonSchema.parse(one)),
             lists: [...plan.lists],
             things: [...plan.things],
+            ...(plan.away && {
+              away: {
+                ...plan.away,
+                boxes: [...plan.away.boxes],
+                choices: [...plan.away.choices],
+              },
+            }),
           },
         };
   },

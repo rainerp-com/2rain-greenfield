@@ -1,3 +1,4 @@
+import { absentInputs } from '../../canonical-model/src/parts-away.js';
 import { PROJECTION_FAMILY_IDS } from './protocol.js';
 
 /**
@@ -144,4 +145,33 @@ export const hasUnplaced = (
       (one) => closed.has(String(one[idOf])) && one.lifecycle !== 'retired',
     )
   );
+};
+
+/** PARTS-1, TRIAL: every write of a record is told what is not there, by name,
+ * and what the program fills in for it. */
+export const withAbsentInputs = <P extends Plan>(
+  plan: P,
+  /** The whole design, which still has their names. */
+  design: unknown,
+): P => {
+  const payload = plan.payload as Row;
+  return {
+    ...plan,
+    payload: {
+      ...payload,
+      operations: (payload.operations as readonly Row[]).map((one) => {
+        const contract = one.inputContract as Row | undefined;
+        const entity = (one.effect as Row).entity as Row | undefined;
+        if (!contract || !entity) return one;
+        const absent = absentInputs(design, String(entity.targetId));
+        const writes = [
+          'createRecordEffect',
+          'updateRecordEffect',
+        ].includes(String((one.effect as Row).kind));
+        return absent.length && writes
+          ? { ...one, inputContract: { ...contract, absentInputs: absent } }
+          : one;
+      }),
+    },
+  };
 };

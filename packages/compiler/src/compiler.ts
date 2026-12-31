@@ -232,7 +232,11 @@ import {
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import { lineTotalsOf } from './projections.js';
-import { withoutUnplaced } from './unplaced.js';
+import {
+  designInUse,
+  stillNamed,
+} from '../../canonical-model/src/parts-away.js';
+import { withAbsentInputs, withoutUnplaced } from './unplaced.js';
 import {
   bindOpenItems,
   declaresOpenItems,
@@ -1480,12 +1484,12 @@ function compileApplicationInternal(
       )
     : null;
   let basePlans: ReturnType<typeof decorateV3ProjectionPlans>;
-  try {
-    basePlans = decorateV3ProjectionPlans(
+  const lowered = (revision: typeof packageRevision) =>
+    decorateV3ProjectionPlans(
       lowerBaseProjectionPayloads(
-        projectionDispatchRevision(packageRevision),
+        projectionDispatchRevision(revision),
         isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
-        packageRevision,
+        revision,
         input.profile.compilerSemanticProfileVersion,
         formula.status === 'compiled' ? formula.payload : null,
         displays.fields,
@@ -1494,8 +1498,10 @@ function compileApplicationInternal(
         dateTime?.payload,
         logical?.payload,
       ),
-      packageRevision,
+      revision,
     );
+  try {
+    basePlans = lowered(packageRevision);
   } catch (error) {
     if (error instanceof AccountLinkDeclarationError)
       return failure(
@@ -1915,6 +1921,36 @@ function compileApplicationInternal(
   }
 
   const whole = transition ? [...emittedBase, transition] : emittedBase;
+  // PARTS-1, TRIAL: the design was checked whole, and its storage is whole. All
+  // the rest is lowered from the design as the company uses it.
+  const still = stillNamed(packageRevision)[0];
+  if (still)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.partsAway',
+            still.id,
+          ),
+          rule: `“${still.where}” still needs what would be put away (${still.path}).`,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  const used = designInUse(packageRevision);
+  if (used !== packageRevision) {
+    const plans = lowered(used).map((plan) =>
+      plan.familyId === PROJECTION_FAMILY_IDS.storageTarget
+        ? basePlans.find(({ familyId }) => familyId === plan.familyId)!
+        : plan.familyId === PROJECTION_FAMILY_IDS.operationCatalog
+          ? withAbsentInputs(plan, packageRevision)
+          : plan,
+    );
+    appendWorkflowProjection(plans, used, options.workflowsKept);
+    basePlans = plans;
+  }
   const completenessDiagnostics = verifyCompleteness(packageRevision, whole);
   if (completenessDiagnostics.length > 0) {
     return failure(
@@ -1926,7 +1962,7 @@ function compileApplicationInternal(
   // BOOKS-PARTS-1: the design is checked whole. What it did not place of an
   // engine's parts is then retired in what is released, as the last thing.
   const unplaced = unplacedThings(packageRevision);
-  const emitted = unplaced.size
+  const emitted = unplaced.size || used !== packageRevision
     ? [
         ...emit(
           withoutUnplaced(

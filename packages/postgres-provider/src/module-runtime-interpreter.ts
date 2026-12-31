@@ -1,3 +1,4 @@
+import type { AbsentInput } from '../../canonical-model/src/parts-away.js';
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
 import {
@@ -34565,7 +34566,7 @@ export function parseMutationInput(
           ...leftEmptyOf(contract, input),
           ...proposedOf(contract, input),
           expectedRevision: null,
-          patch: immutableRecord(input.values, 'values'),
+          patch: filledFor(contract, immutableRecord(input.values, 'values')),
           recordId,
           relations: uuidRecord(input.relations, 'relations'),
           systemInput: requiredSystemInput(contract, input),
@@ -34706,6 +34707,26 @@ function proposedOf(
 export const enteredDecimal = (value: string): string =>
   withoutTrailing(value, '0').replace(/\.$/u, '').replace(/^-0$/u, '0');
 
+/** PARTS-1, TRIAL: what a box that is not there holds on a new record. Every
+ * door comes through here; what somebody sends for it is looked at right after. */
+const filledFor = (
+  contract: RegisteredOperationInputContract,
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+): Readonly<Record<string, ImmutableJsonValue>> => ({
+  ...Object.fromEntries(
+    (contract.absentInputs ?? []).flatMap(({ fieldId, fill }) =>
+      fill === undefined ? [] : [[fieldId, fill]],
+    ),
+  ),
+  ...values,
+});
+const absentInput = ({ fieldId, part }: AbsentInput, name: string) =>
+  failure(
+    'MODULE_FIELD_VALUE_NOT_ALLOWED',
+    `“${name}” belongs to “${part}”, which this company does not have.`,
+    fieldId,
+  );
+
 function validateMutationInput(
   contract: RegisteredOperationInputContract,
   input: MutationInput,
@@ -34755,9 +34776,23 @@ function validateMutationInput(
     contract.fields.map((field) => [field.fieldId, field] as const),
   );
   const writable = new Set(contract.writableFieldIds);
+  const absent = new Map(
+    contract.absentInputs?.map((one) => [one.fieldId, one] as const),
+  );
   for (const [fieldId, value] of Object.entries(input.patch)) {
     if (evidence.has(fieldId)) continue;
     const field = fields.get(fieldId);
+    const away = absent.get(fieldId);
+    if (away) {
+      if (!away.options) {
+        // What the program itself fills in on a new record, and nothing else.
+        if (input.expectedRevision === null && value === (away.fill ?? null))
+          continue;
+        throw absentInput(away, away.label);
+      }
+      const answer = away.options.find(({ optionId }) => optionId === value);
+      if (answer) throw absentInput(away, answer.label);
+    }
     if (!field || !writable.has(fieldId) || !field.writable) {
       throw failure(
         'MODULE_FIELD_UNSUPPORTED',
@@ -35458,7 +35493,11 @@ function fieldClassification(
     contract?.assignedFields?.find(
       (candidate) => candidate.fieldId === fieldId,
     ) ??
-    contract?.derivedFields?.find((candidate) => candidate.fieldId === fieldId);
+    contract?.derivedFields?.find(
+      (candidate) => candidate.fieldId === fieldId,
+    ) ??
+    // PARTS-1, TRIAL: what the program filled in stands in the history too.
+    contract?.absentInputs?.find((candidate) => candidate.fieldId === fieldId);
   if (
     !field &&
     (contract?.quantityEntries?.some((b) =>

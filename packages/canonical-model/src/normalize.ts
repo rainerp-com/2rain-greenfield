@@ -751,6 +751,13 @@ function normalizeParsed(
       authored.placedThings && {
         placedThings: [...authored.placedThings].sort(compareCodeUnits),
       }),
+    // PARTS-1, TRIAL: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.partsAway?.length && {
+        partsAway: [...authored.partsAway].sort((left, right) =>
+          compareCodeUnits(left.partId, right.partId),
+        ),
+      }),
     // BOOKS-START-1: emitted only when declared, so omission keeps every byte.
     // Questions, rows and steps stand in the company's own order.
     ...(authored.languageVersion === 'v6' &&

@@ -1,3 +1,4 @@
+import { designInUse } from '../../canonical-model/src/parts-away.js';
 import {
   EXPLAIN_SURFACE_READER,
   saysWhatChanged,
@@ -831,7 +832,10 @@ function verifyCompiledRelease(
   const layoutInputs = new Map<string, Uint8Array>();
   const layoutDefinition: unknown =
     revision.languageVersion === 'v6'
-      ? JSON.parse(new TextDecoder().decode(revision.desiredState))
+      ? // PARTS-1, TRIAL: a release is compared with the design as it is used.
+        designInUse(
+          JSON.parse(new TextDecoder().decode(revision.desiredState)) as object,
+        )
       : null;
   const formulaBindings = verifyFormulaProjectionReference(
     manifest,

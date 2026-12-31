@@ -28,6 +28,10 @@ import {
   placedActs,
   placedThingsOf,
 } from '../../canonical-model/src/placed-things.js';
+import {
+  partsAwayOf,
+  type PartAway,
+} from '../../canonical-model/src/parts-away.js';
 import { active, rows, target } from '../../canonical-model/src/record-fact.js';
 import { hasSource } from '../../canonical-model/src/source-list.js';
 import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
@@ -44,6 +48,8 @@ export interface EnginePartWrites {
   readonly lists: readonly string[];
   /** The pages and statements that are placed, or taken off. */
   readonly things: readonly string[];
+  /** PARTS-1, TRIAL: its boxes and choices, as this design has them now. */
+  readonly away?: PartAway;
 }
 export interface EnginePartPlan extends EnginePartWrites {
   readonly part: EnginePart;
@@ -123,6 +129,31 @@ export function enginePartPlan(
   const part = enginePart(partId);
   if (!part) return `There is no part “${partId}”. Choose one of the list.`;
   const { acts = [], lists = [], needs = [], label } = part;
+  const boxes = part.boxes?.(design) ?? [];
+  const choices = part.choices?.(design) ?? [];
+  const isAway = partsAwayOf(design).some((one) => one.partId === partId);
+  // PARTS-1, TRIAL: a part of boxes and choices alone. One with buttons too is
+  // put away with the last of them (design, section 3).
+  if (!acts.length && !lists.length && boxes.length + choices.length > 0)
+    return isAway !== show
+      ? `“${label}” is ${show ? 'there already' : 'not there, so there is nothing to take off'}.`
+      : {
+          part,
+          buttons: [],
+          lists: [],
+          things: [],
+          along: [],
+          make: [],
+          away: {
+            partId,
+            label,
+            boxes: boxes.map(({ fieldId, fill }) => ({
+              fieldId,
+              ...(fill && { fill }),
+            })),
+            choices: [...choices],
+          },
+        };
   const surface = pagesNow(design).find(({ surfaceId }) => surfaceId === page);
   if (acts.length && surface?.surfaceRole !== 'record')
     return `Say on which page of a record “${label}” stands.`;

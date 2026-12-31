@@ -36,6 +36,15 @@ export interface EnginePart {
   readonly pages?: (design: unknown) => readonly string[];
   /** Statements shown on the page of a record: the IDs of their queries. */
   readonly statements?: (design: unknown) => readonly string[];
+  /** PARTS-1, TRIAL: boxes of record types of this design, ours and a company's
+   * own, that are there only with it; `fill` is what the program writes then. */
+  readonly boxes?: (
+    design: unknown,
+  ) => readonly { readonly fieldId: string; readonly fill?: string }[];
+  /** Answers of a list of choices that are there only with it. */
+  readonly choices?: (
+    design: unknown,
+  ) => readonly { readonly fieldId: string; readonly optionId: string }[];
   /** Acts of ANOTHER part it cannot begin without: placed with it where they
    * stand nowhere yet, said before the yes, and left when it is taken off. */
   readonly needs?: readonly string[];
@@ -78,7 +87,11 @@ export function registerEnginePart(part: EnginePart): EnginePart {
         ? 'names a thing that is of a part already'
         : part.needs?.some((one) => mine.includes(one))
           ? 'needs what is its own'
-          : !mine.length && !part.pages && !part.statements
+          : !mine.length &&
+              !part.pages &&
+              !part.statements &&
+              !part.boxes &&
+              !part.choices
             ? 'has nothing in it'
             : !part.label.trim() ||
                 !part.takenOff.length ||
