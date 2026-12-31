@@ -10,7 +10,6 @@ Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: righ
 - Every link has a column and an index that starts with tenant and environment, and with the company where both sides belong to one (`compiler/src/storage.ts:1537-1615`). A company's type may link to itself if the link is optional. Only a direct link to itself is refused; A under B under A is not. The built-in Location ships with an optional link to the location it is inside, and no guard against longer loops was found for it.
 - `structure-guard.ts` (BOM-3a) guards parts lists, where one part has many parents. It looks before the write and does not see a link that follows a starting value or a line that is moved (`module-runtime-interpreter.ts:20070`). A tree has one parent, so it gets a guard of its own form; that gap in the older guard goes to the board.
 - "Own records only" has one builder of its condition in the program (`ownRecordsPredicate`) and a second statement in the database (`record_kept_from_roles`, 0379).
-- Change documents hold every change of a link since the first day, but can be looked up only by the record that changed.
 
 ## The contract (the questions of plan 5.14)
 1. **Declaration.** `recordTrees[]`: an ID, a name, and for each type the links that lead up. Types may differ (part, engine, machine) and a type may have several such links (in an engine, or on a shelf). At most one of them is filled in a record; none filled is a top. Every type a company may change can stand in a tree: its own, and item, location, party, purchase order and sales order (`CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS`). Location uses the link it has. The others can be a top at once and can stand under a company's own type; one of them under its own kind (item under item) needs a link Customize refuses today, and slice 3 opens that. Lines are no places of their own: they go with their record. A record of a company may stand in one that all companies share (a machine in a yard); the other way round no link can be made. So a loop is always among the shared ones, or within one company.
@@ -45,17 +44,13 @@ Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: righ
 1. Declaration, compile rules, guard, check at activation, the kind of change (closed). The choice of a kind in the assistant's first call has 29 bytes left, so older purposes are shortened; the limit stays.
 2. The walk, "Is under", lists and source reports. 3. The tree on a page, add below, move; the built-in types under their own kind, and moving them. 4. Where it was (migration: one index, one function that picks the IDs out of a document; its cost on every write is measured first).
 5. From below: fields and hours; then costs. 6. Rights passing down (migration). 7. The assistant and the search.
-After each slice that touches rights (2, 5, 6) the read is asked for that slice.
 
 ## Slice 1 as built
 - **For the owner, everything new in the database:** one migration (0447, provisional), one function, `record_tree_fault`: "do the records that are there already fit this tree?" It answers two places, too deep, a loop, or nothing, and names and counts no record. Two logins may call it, those that switch a release (`north_star_runtime`, `north_star_activation_verifier`), as with 0086. No table, login, right, role, tick or clock.
 - **Closed:** the kind `declareRecordTree` stands in `STAFF_KINDS_AFTER_OWN_REVIEW`. A design without a tree keeps its bytes and its reader; with one it asks for reader 324 (provisional).
-- **Where:** `record-tree.ts` (what a tree is), `record-tree-walk.ts` (the only place that walks), `record-tree-guard.ts`, `record-tree-swap.ts`, `declare-record-tree.ts` twice.
 - **Found by its tests:** two who moved two records into each other: one read a raw deadlock message. The key is now taken before any row is held, and that person reads the reason. Two companies can hold records under the same ID: each step names the company.
 - **A place that follows another link and cannot** stays as it was, and the chosen link changes, as LINK-START-1 has it.
 - **Not yet:** moving from one kind of place to another takes two changes (empty one, fill the other); the draft page warns of nothing beforehand, the switch says it; the refusal of the switch names no record, so the owner has to look: slice 2 gives the list that shows them.
-- `apa-written-value` of APPROVED-AMOUNT-1 follows its text, which has more lines after it; its claim is unchanged. Five older purposes of the drafter are shorter, to make room.
-
 - **After its read** (REVISE at b790f19c46, one must): the five seconds are one end for all trees together, proven with two trees of 3 s each: the switch is refused in words, the old release stays, a save goes through. Its shoulds are done too: records all companies share are tested (a loop, the switch, a move while a company puts something under one), `record-table-writes` asks of each writer whether it asks the tree, and a release that is only tried is not asked.
 - **Found by measuring, before the read came:** in a table PostgreSQL has no numbers of yet, the walk down took 35 s for 20,000 records, also in the guard, and `record_tree_fault` did not end in 100 s for 200,000. The walk goes level by level now (0.2 s), the function joins all levels at once with nested loops off, as 0446 (about 1 s).
 
@@ -68,9 +63,8 @@ After each slice that touches rights (2, 5, 6) the read is asked for that slice.
 
 ## Gates (Node 22.22.2, PostgreSQL 16; batch 296 at 79638c8f4d is in)
 - PostgreSQL, 0 failed: `record-tree`, `-moves`, `-lists`; neighbours `partner-codes`, `link-later`, `link-later-follows`, `structure`, `derived-chains-customize`, `role-reads`, `role-reads-approvals`.
-- Controls red for the reason they name, and restored: the ten of `RECORD-TREE-1.expected-red.json` and `apa-written-value`.
+- Controls red for the reason they name, and restored: the ten of `RECORD-TREE-1.expected-red.json`, and `apa-written-value` of APPROVED-AMOUNT-1, which follows its text (its claim is unchanged).
 - Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database, 14 unit and 10 architecture files: green. Red here alone: `repository-hygiene` part 10, which wants a real `docker ps`.
-- `record_tree_fault` was also tried by hand: the same IDs in two companies, a loop among shared records, level 20 and 21, another tenant.
 - NOT VERIFIED: the pair list (`part-pairs`), the whole suites, preflight as one run, a live model.
 
 ## Owed controls
