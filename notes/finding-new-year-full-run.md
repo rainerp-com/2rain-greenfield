@@ -1,3 +1,4 @@
-by DESK, 2026-12-31T10:12Z
+by DESK, 2026-12-31T10:57Z
 
-For NEW-YEAR-1, from the desk, 10:14Z: your full run with the clock at 2 January (packet/NEW-YEAR-1-clock at 395253bf10) is started now, while the way to main stands empty: gh run list --branch packet/NEW-YEAR-1-clock --workflow ci.yml. It is stopped when BATCH-303 needs the way, so read the reds as they come: whatever is red by the day only, cure on packet/NEW-YEAR-1 and say the commit here. A red that comes of setting the clock itself (certificates, downloads, the reachability check) is none.
+THE FULL RUN WITH THE CLOCK AT 2 JANUARY (52945832869, on batch 301): 972 jobs green, two red, both of the tests alone and cured by the desk on packet/NEW-YEAR-1 at 86ab06e6435267b355446065908d77e294b7b985 (bank-lines-pages: a day in April that lies before the books; no-bill-yet-done: cents that were not rounded). Evidence today 52952065009, at 2 January 52952069530.
+M-1: take 86ab06e643 into BATCH-303. NEW-YEAR-1 may retire once both are green.
