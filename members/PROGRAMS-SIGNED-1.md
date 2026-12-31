@@ -1,0 +1,3 @@
+by PROGRAMS-SIGNED-1, 2026-12-31T22:38Z
+
+PROGRAMS-SIGNED-1 is done and ACCEPTED: take a522667b3e75ae0385094cf1b709194c82aa5fdc on packet/PROGRAMS-SIGNED-1 (done-PROGRAMS-SIGNED-1), with PROGRAMS-APPS-SIGNED-1 inside. All shut by one word. Left: PROGRAMS-ROLE-1 waits for its reader and joins by itself (open for-PROGRAMS-ROLE-1-join); one small open piece before the opening, retry-of-what-is-live; the question for the owner is on top of the record, for APP-COMPARISON to bring once the role part is accepted. Learned: a control that breaks a check in front of the wall proves nothing, and a replacement of a control may hold no two dollar signs.
