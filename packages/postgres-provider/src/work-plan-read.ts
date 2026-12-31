@@ -907,6 +907,26 @@ export function workPlanPage(
       }),
     } satisfies WorkPlanLine;
   };
+  /** Done work that this reader may read, in a place that has a name here. */
+  const standing = (plan.standing ?? []).flatMap(
+    ({ id, resourceId, until, unknown }) => {
+      const label = names.get(id);
+      const listed =
+        resourceId === null ||
+        facts.resources.some((r) => r.recordId === resourceId);
+      return label === undefined || !listed
+        ? []
+        : [
+            {
+              recordId: id,
+              label,
+              resourceId,
+              until: momentOf(until),
+              ...(unknown && { unknown }),
+            },
+          ];
+    },
+  );
   return {
     today,
     days,
@@ -938,26 +958,6 @@ export function workPlanPage(
                   return label === undefined ? null : { recordId: id, label };
                 });
                 const named = who.filter((w) => w !== null);
-                /** Done work that this reader may read, in a place that has a name here. */
-                const standing = (plan.standing ?? []).flatMap(
-                  ({ id, resourceId, until, unknown }) => {
-                    const label = names.get(id);
-                    const listed =
-                      resourceId === null ||
-                      facts.resources.some((r) => r.recordId === resourceId);
-                    return label === undefined || !listed
-                      ? []
-                      : [
-                          {
-                            recordId: id,
-                            label,
-                            resourceId,
-                            until: momentOf(until),
-                            ...(unknown && { unknown }),
-                          },
-                        ];
-                  },
-                );
                 return {
                   total,
                   other: promised + (hidden.get(key) ?? 0),
