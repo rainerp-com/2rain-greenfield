@@ -30,7 +30,7 @@ import {
   VISIT,
 } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
-import { readyList } from '../helpers/source-lists.js';
+import { assistantReads, readyList } from '../helpers/source-lists.js';
 
 const LIST = `${NS}:surface.custom_find_anything_list`;
 const PIXEL = Buffer.from(
@@ -226,6 +226,36 @@ test(
             assert.deepEqual((await find(asked)).rows, [], asked);
         },
       );
+      await t.test(
+        'the assistant names the record, the file and the page',
+        async () => {
+          const ask = async (
+            words: Record<string, string>,
+            actor = w.ana.actor,
+          ) =>
+            JSON.stringify(
+              (
+                await assistantReads(
+                  app.runtime,
+                  actor,
+                  COMPANY,
+                  FIND_SOURCE,
+                  words,
+                )
+              ).content,
+            ).replaceAll('\\', '');
+          const said = await ask({ text: 'E47' });
+          assert.match(said, /Harrow kiln/u, said);
+          assert.match(said, /kiln manual\.pdf, page 2: Error code E47/u, said);
+          assert.ok(
+            said.includes(kiln),
+            'the record cannot be opened from the answer',
+          );
+          assert.match(await ask({}), /the words to look for/u);
+          assert.match(await ask({ text: 'E47', by: 'x' }), /nothing else/u);
+          assert.match(await ask({ text: 'QZXJ-90' }), /nothing-there/u);
+        },
+      );
 
       await t.test(
         'one content on two records: both; the same content is read once',
@@ -283,6 +313,18 @@ test(
             ];
             assert.deepEqual(there.rows, [], `without ${right} a file is told`);
             assert.equal(there.body, never.body, 'a closed file leaves a hint');
+            const asked = await assistantReads(
+              app.runtime,
+              w.ben.actor,
+              COMPANY,
+              FIND_SOURCE,
+              { text: 'E47' },
+            );
+            assert.doesNotMatch(
+              JSON.stringify(asked.content),
+              /manual\.pdf|burner/u,
+              'the assistant tells of a closed file',
+            );
           }
           await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
           assert.equal((await find('E47', w.ben.actor)).rows.length, 1);
@@ -305,13 +347,13 @@ test(
             { name: 'Not for Ben', value: '10' },
             { machine: kiln },
           );
-          await add(target(JOB, job), 'job.pdf', manual('Seal LL-19'));
+          await add(target(JOB, job), 'job.pdf', manual('Seal VQXJ-19'));
           await readAll();
-          assert.equal((await find('LL-19')).rows.length, 1);
+          assert.equal((await find('VQXJ-19')).rows.length, 1);
           await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
           const [there, never] = [
-            await find('LL-19', w.ben.actor),
-            await find('LL-18', w.ben.actor),
+            await find('VQXJ-19', w.ben.actor),
+            await find('VQXJ-77', w.ben.actor),
           ];
           assert.deepEqual(
             there.rows,
