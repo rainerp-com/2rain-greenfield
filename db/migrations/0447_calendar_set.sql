@@ -31,26 +31,29 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT t,v.time_zone,v.business_day_boundary FROM north_star_internal.business_calendar_at(t,NULL,NULL,at) v $$;
 REVOKE ALL ON FUNCTION north_star_internal.tenant_calendar_at(uuid,timestamptz) FROM PUBLIC;
 
--- The same for the pages, of the business they serve.
-CREATE FUNCTION platform.business_calendar_of(at timestamptz)
-RETURNS TABLE (tenant_id uuid,time_zone text,business_day_boundary time without time zone)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT c.* FROM north_star_internal.tenant_calendar_at(north_star_internal.trusted_tenant_id(),at) c $$;
-
--- The calendars of a company one after the other, for who may read its calendar; NULL where there was only ever one, so
--- that a page asks no more of a moment than it did. `untilDay` is the first day
--- that begins by the next one, as calendar_for_civil_day has it.
-CREATE FUNCTION platform.business_calendar_spans(c uuid) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ DECLARE spans jsonb; BEGIN
-  PERFORM FROM platform.business_calendar_read(c);
-  SELECT jsonb_agg(jsonb_build_object('zone',w.time_zone,'boundary',w.business_day_boundary::text,
+-- The calendars of a business, or of a company of it, one after the other; NULL where there was only ever one, so that a
+-- page asks no more of a moment than it did. `untilDay` is the first day that begins by the next one, as
+-- calendar_for_civil_day has it; `now` is the one that holds at the moment asked for.
+CREATE FUNCTION north_star_internal.calendar_spans(t uuid,e uuid,c uuid,at timestamptz) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT CASE WHEN count(*)>1 THEN jsonb_agg(jsonb_build_object('zone',w.time_zone,'boundary',w.business_day_boundary::text,
       'until',to_char(w.until AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
       'untilDay',(north_star_internal.business_day_of(w.next_zone,w.next_boundary,w.until-interval '1 microsecond')+1)::text,
-      'now',w.effective_from<=transaction_timestamp() AND coalesce(w.until>transaction_timestamp(),true)) ORDER BY w.effective_from) INTO spans
+      'now',w.effective_from<=at AND coalesce(w.until>at,true)) ORDER BY w.effective_from) END
     FROM (SELECT v.*,lead(v.effective_from) OVER o AS until,lead(v.time_zone) OVER o AS next_zone,lead(v.business_day_boundary) OVER o AS next_boundary
-      FROM north_star_internal.schedule_calendar_rows(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) v
-      WINDOW o AS (ORDER BY v.effective_from)) w;
-  RETURN CASE WHEN jsonb_array_length(spans)>1 THEN spans END; END $$;
+      FROM north_star_internal.schedule_calendar_rows(t,e,c) v WINDOW o AS (ORDER BY v.effective_from)) w $$;
+REVOKE ALL ON FUNCTION north_star_internal.calendar_spans(uuid,uuid,uuid,timestamptz) FROM PUBLIC;
+
+-- The same two for the pages: of the business they serve, and of a company, for who may read its calendar.
+CREATE FUNCTION platform.business_calendar_of(at timestamptz)
+RETURNS TABLE (tenant_id uuid,time_zone text,business_day_boundary time without time zone,spans jsonb)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT c.*,north_star_internal.calendar_spans(c.tenant_id,NULL,NULL,at)
+    FROM north_star_internal.tenant_calendar_at(north_star_internal.trusted_tenant_id(),at) c $$;
+CREATE FUNCTION platform.business_calendar_spans(c uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  PERFORM FROM platform.business_calendar_read(c);
+  RETURN north_star_internal.calendar_spans(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,transaction_timestamp()); END $$;
 
 -- A civil day begins where the version that holds on that day says.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_day_begins(t uuid,at date) RETURNS timestamptz

@@ -6,6 +6,7 @@
  */
 import type { PoolClient } from 'pg';
 
+import type { ReportHorizon } from '../../runtime/src/declared-report.js';
 import { asRuntime } from './record-holds.js';
 
 export interface DaySpan {
@@ -22,6 +23,21 @@ export interface DaySpan {
 /** The calendars a company had, has and will have, the oldest first; none where
  * there was only ever one. */
 export type DaySpans = readonly DaySpan[] | null;
+
+/** The horizon of a report, with the calendars there were where there was more
+ * than one. What a report keeps is the horizon alone. */
+export type HorizonRead = ReportHorizon & { readonly spans?: DaySpans };
+export const horizonKept = ({
+  readInstant,
+  businessDate,
+  zone,
+  boundary,
+}: HorizonRead): ReportHorizon => ({
+  readInstant,
+  businessDate,
+  zone,
+  boundary,
+});
 
 export const daySpans = async (
   client: PoolClient,

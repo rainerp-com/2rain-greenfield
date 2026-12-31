@@ -97,7 +97,7 @@
       "claim": "A report dates a moment by the calendar that held then.",
       "file": "packages/postgres-provider/src/grouped-report.ts",
       "original": "      LATERAL platform.business_calendar_of(clock.at)",
-      "replacement": "      LATERAL platform.business_calendar_of('-infinity')",
+      "replacement": "      LATERAL platform.business_calendar_of('2000-01-01')",
       "test": {
         "files": ["test/postgres/calendar-set-days.test.ts"]
       },
