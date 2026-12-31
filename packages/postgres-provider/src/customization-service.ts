@@ -11,7 +11,7 @@ import {
   rowRulesIn,
 } from '../../canonical-model/src/row-rule.js';
 import { rowRuleLabels } from '../../customization/src/row-rule-words.js';
-import type { DraftedRules } from './row-rule-trial.js';
+import type { DraftedRules } from '../../runtime/src/row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
