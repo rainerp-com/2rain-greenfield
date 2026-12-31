@@ -95,7 +95,7 @@ test(
                 CREATE FUNCTION public.one_more() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
                   INSERT INTO platform.semantic_operation_receipts
                     SELECT (jsonb_populate_record(r, jsonb_build_object('invocation_id',gen_random_uuid(),'idempotency_key',gen_random_uuid()))).*
-                      FROM platform.semantic_operation_receipts r WHERE r.idempotency_key=NEW.proposal_id::text;
+                      FROM platform.semantic_operation_receipts r WHERE r.idempotency_key::text=NEW.proposal_id::text;
                   RETURN NULL; END $$;
                 CREATE TRIGGER one_more AFTER UPDATE ON platform.standing_yes_asks FOR EACH ROW
                   WHEN (OLD.state='leased' AND NEW.state='done') EXECUTE FUNCTION public.one_more();`);
@@ -103,17 +103,14 @@ test(
               await pool.query(
                 'DROP TRIGGER one_more ON platform.standing_yes_asks; DROP FUNCTION public.one_more();',
               );
-              assert.equal(end.kind, 'waits', J(end));
-              assert.match(
-                String(w.faults.splice(0)),
-                /standing\.afterTheCount/u,
-              );
+              assert.ok(end.kind === 'waits', J(end));
+              assert.match(end.why, /after it was counted/u);
               assert.equal(await w.done(at), 0);
               assert.equal((await w.answer(lease)).kind, 'done');
             },
           );
           await t.test(
-            'the type goes in an upgrade: nothing is done, and the owner reads it',
+            'the type goes in an upgrade: its act is not the signed one any more, and the owner is told',
             async () => {
               await agreed('8');
               const client = await pool.connect();
@@ -139,10 +136,6 @@ test(
                   "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true), set_config('north_star.principal_id',$3,true)",
                   [w.tenantId, w.environmentId, w.owner.principalId],
                 );
-                const { rows: claimed } = await client.query(
-                  'SELECT proposal_id FROM platform.standing_yes_claim()',
-                );
-                assert.deepEqual(claimed, []);
                 const { rows: listed } = await client.query<{
                   stands: string;
                   needs: boolean;

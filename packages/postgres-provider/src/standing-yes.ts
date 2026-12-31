@@ -241,6 +241,8 @@ const SAID: Readonly<Record<string, string>> = {
   'standing.otherRequest': 'It would also do something that was not signed.',
   'standing.otherRecord': 'It would also change another record.',
   'standing.notListed': 'It would also do something that was not signed.',
+  'standing.afterTheCount':
+    'It would also write something after it was counted.',
   'standing.otherField': 'It would also fill in another field.',
   'standingYes.otherWords':
     'Other words than the signed ones would stand there.',
