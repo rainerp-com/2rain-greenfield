@@ -489,7 +489,7 @@ function questions(report: string, kettles: string): readonly Question[] {
         ],
       ],
       says: ([a]) =>
-        `${a!.rows[0]['The record itself']}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
+        `${a!.rows[0].Name}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
       answer: 'Kettle 4, 1 in all, opens custom_kettle',
     },
     {

@@ -1,5 +1,5 @@
 /**
- * BOOKS-PROOF-1: the proof of what the assistant read and did (migration 0443):
+ * BOOKS-PROOF-1: the proof of what the assistant read and did (migration 0441):
  * written down before an answer is shown and before an act is done, read as the
  * person who looks. It knows no record type and no engine; which values of it
  * somebody may be told is judged by `agent-trail-read.ts`.

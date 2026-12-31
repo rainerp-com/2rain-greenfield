@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { AI_TRAIL_PROVIDER } from '../../packages/canonical-model/src/ai-trail-source.js';
 import {
   customizationTargets,
   layoutCommand,
@@ -82,9 +83,11 @@ test(
           const before = await loaded();
           assert.ok(sourcesOn(before.html).length >= 2);
 
-          const page = customizationTargets(design as never).layouts!.find(
-            ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
-          )! as LayoutTarget;
+          const pageOf = (authored: unknown) =>
+            customizationTargets(authored as never).layouts!.find(
+              ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
+            )! as LayoutTarget;
+          const page = pageOf(design);
           const placed = (sources: LayoutTarget['known']) =>
             sources!.sources.map(({ sourceId, columns, form, formOnly }) => ({
               source: sourceId,
@@ -101,12 +104,22 @@ test(
             ),
           };
           assert.ok(engines.sources.length >= 5, 'too few to be a proof');
-          await w.publish(
-            layoutCommand(page, {
-              action: 'addPart',
-              part: { label: 'Everything', entries: placed(engines) },
-            }),
+          // The two lists of what the assistant did and read ask the right to each
+          // record type by itself, in a transaction each: they have a budget of
+          // their own below (BATCH-298, an open finding), and nothing else has.
+          const entries = placed(engines);
+          const ofTrail = entries.filter(({ source }) =>
+            source.startsWith(`${AI_TRAIL_PROVIDER}:`),
           );
+          assert.equal(ofTrail.length, 2);
+          const first = layoutCommand(page, {
+            action: 'addPart',
+            part: {
+              label: 'Everything',
+              entries: entries.filter((one) => !ofTrail.includes(one)),
+            },
+          });
+          await w.publish(first);
           const after = await loaded();
           assert.match(after.html, /<h2>Everything<\/h2>/u);
           assert.ok(
@@ -123,6 +136,24 @@ test(
               after.counts[count] <= before.counts[count],
               `${count}: ${String(after.counts[count])} with every part placed, ${String(before.counts[count])} before`,
             );
+          await w.publish(
+            layoutCommand(pageOf(changed(design, first)), {
+              action: 'addPart',
+              part: { label: 'The assistant', entries: ofTrail },
+            }),
+          );
+          const withTrail = await loaded();
+          const types = (
+            design as { entities: { lifecycle?: string }[] }
+          ).entities.filter(({ lifecycle }) => lifecycle !== 'retired').length;
+          const more =
+            withTrail.counts.transactions - before.counts.transactions;
+          // Once for each type, a list; never once for each record. Nothing was
+          // done to this job yet, so the part is asked and has nothing to show.
+          assert.ok(
+            more > 0 && more <= ofTrail.length * (types + 5),
+            `${String(more)} transactions more for ${String(types)} types`,
+          );
         } finally {
           await w.close();
         }

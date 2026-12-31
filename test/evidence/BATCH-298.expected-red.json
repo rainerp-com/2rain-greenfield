@@ -257,7 +257,7 @@
       "kills": [
         {
           "file": "test/postgres/staff-chat.test.ts",
-          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, and its bank account",
+          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account",
           "expected": "an answer from the books left no proof"
         }
       ]
@@ -376,7 +376,7 @@
       "kills": [
         {
           "file": "test/postgres/staff-chat.test.ts",
-          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, and its bank account",
+          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account",
           "expected": "the card does not say what the press waits for"
         }
       ]
@@ -395,6 +395,23 @@
           "file": "test/postgres/batch-297-closed.test.ts",
           "name": "BATCH-298: what batch 296 closed stays closed under the list that came after it",
           "expected": "alone is open"
+        }
+      ]
+    },
+    {
+      "name": "b298-no-journal-is-tried-out",
+      "claim": "A list that reads the journals of a company without them does not have a journal tried out, which nothing there can make: the whole release would be refused. The mutant tries out what can be read.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "    ...ofTypes(design, none),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a list that reads the journals of a company without them has none tried out",
+          "expected": "is tried out"
         }
       ]
     }

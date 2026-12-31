@@ -100,6 +100,22 @@ export const invoiceChange = (): Json =>
     ),
   }) as unknown as Json;
 
+/** Such an invoice, and the customer's payment that is put on it. */
+export function receiptChanges(): readonly Json[] {
+  const receipt = draftSettlement(
+    booksAuthored([invoiceChange()]),
+    'Quarry receipt',
+    {
+      target: entity(INVOICE),
+      applicationLabel: 'Quarry receipt use',
+      prefix: 'QR',
+      goesTo: 'bank',
+    },
+  );
+  assert.ok(receipt);
+  return [invoiceChange(), receipt as unknown as Json];
+}
+
 const runsAll = new Proxy({} as ConfirmationSettings, {
   get: () => 'run',
 });

@@ -70,7 +70,7 @@ const discovered = (payload: Row, closed: ReadonlySet<string>): Row => {
 export const withoutUnplaced = <P extends Plan>(
   plans: readonly P[],
   closed: ReadonlySet<string>,
-  /** The same with the records nobody can open (`withTheirRecords`). */
+  /** The same with the records nobody can open or make (`untriedOf`). */
   untried: ReadonlySet<string>,
 ): P[] =>
   plans.map((plan) => {
