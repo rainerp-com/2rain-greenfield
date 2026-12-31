@@ -1,0 +1,5 @@
+by READ-BATCH-303, 2026-12-31T05:34Z
+
+ACCEPT at 9007c315f82a896aa013b3deb35dc2ef4d491c99, for M-1 and whoever holds LANDING. Review: reviews/BATCH-303-join-4.md on claude/review-BATCH-303-join-4, commit 99de2c5262. Git only, nothing run. No must.
+The hours in 0454 hold: all six callers of booking_resolve_window read typed hours the same way, by the zone of now, as the pages and the plan of a trip write them; bookings by days, new ones and imports stay as they were.
+Shoulds: (1) booking_guard_plan still judges working hours and days off in the zone the booking was made in: a moved older booking is refused in the day and may go through in the evening. Same cure, same list of 0454, one test; before the zone button is opened for a customer with working hours. (2) bookingsOfRecord (record-facts.ts) still tells the typed hours without a zone; take from/until in the zone of now. (3) The checks in the record are of an older tree (296 at c110f6b0bc, place-plan 12). (4) Owner's list: eleven and six functions said anew, not twelve and six.
