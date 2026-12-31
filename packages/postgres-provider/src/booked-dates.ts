@@ -77,6 +77,17 @@ function bookedDates(
           : [];
       }),
   );
+  // ROUTES-3B: or the one that changes the times of all in its set.
+  for (const op of operations.values()) {
+    const set = op.booking as Json | undefined;
+    if (
+      op.lifecycle === 'active' &&
+      set?.bindingVersion === 'booking.exactSet/v1' &&
+      set.operation === 'changeInterval'
+    )
+      for (const slotId of set.slots as readonly string[])
+        if (!changes.has(slotId)) changes.set(slotId, String(op.label));
+  }
   const found = new Map<string, BookedDates[]>();
   for (const surface of rows(surfaces, 'surfaces'))
     for (const action of rows(surface.composition, 'actions')) {

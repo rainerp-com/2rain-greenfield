@@ -133,6 +133,9 @@ const KIND_EFFECTS: Readonly<
   declareTakenLimit: NONE,
   declareMatching: NONE,
   declareRowRule: NONE,
+  // ROUTES-3: what a list works out; no record is written.
+  declarePlacePlan: NONE,
+  declareLoadLimits: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
@@ -312,6 +315,8 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareTakenLimit: 'Limits what other records take from a record',
   declareMatching: 'Says what a match with the bank may miss',
   declareRowRule: 'Says what is made of a row of a list',
+  declarePlacePlan: 'Works out the order and times of work at a place',
+  declareLoadLimits: 'Says what fits on what',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
   declareOddRule: 'Says which entries are worth a look',

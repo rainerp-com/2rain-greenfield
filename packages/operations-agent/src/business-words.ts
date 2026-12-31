@@ -165,6 +165,9 @@ export function businessEffect(
     'booking' in operation &&
     operation.booking?.bindingVersion === 'booking.exactSet/v1'
   ) {
+    // A role may be left out of what is booked, so no number is told here.
+    if (operation.booking.operation === 'changeInterval')
+      return `changes the times of all that is booked together for this ${it}`;
     const verb = { hold: 'holds', confirm: 'confirms', cancel: 'cancels' }[
       operation.booking.operation
     ];

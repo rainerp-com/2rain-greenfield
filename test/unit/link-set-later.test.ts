@@ -296,6 +296,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // journal it writes, marks ready and posts, all in one transaction; so does
     // the yes to a match of the two lines that are that money (BANK-MATCH-1).
     'packages/postgres-provider/src/own-money-journal.ts',
+    // ROUTES-3B: the one yes to a place in a trip, or to new times for what it
+    // has booked, covers the booking's own act and the order of each stop, over
+    // everything that was read, which is compared under the locks first.
+    'packages/postgres-provider/src/place-plan-engines.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
     // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of

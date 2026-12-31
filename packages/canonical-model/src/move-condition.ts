@@ -59,6 +59,7 @@ export {
  *   action that asks for it;
  * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line;
  * - `bankMatched` (BANK-MATCH-1): the bank showed what linked records booked;
+ * - `planHolds` (ROUTES-3): all that a place plan checks of this trip holds;
  * - `billsPaid` (GOING-OUT-1): what its bills still owe is paid, or held for it;
  * - `unchangedFor` (PAY-FILE-1): a field of it, or of a linked record, was not
  *   changed in the last so many days (`field-changed.ts`).
@@ -94,6 +95,8 @@ export const BILLS_PAID_OPERATION_READER = 278;
 
 /** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
 export const HAS_LINE_OPERATION_READER = 246;
+/** ROUTES-3: only for a move that waits until a place plan holds. */
+export const PLAN_HOLDS_OPERATION_READER = 284;
 
 /** BANK-MATCH-1: a move stops until the bank showed the money of its record.
  * Provisional: renumbered at merge. */
@@ -224,6 +227,15 @@ export const declaresBankMatched = (revision: unknown): boolean =>
 /** OUTSIDE-1-A1: why "asked only when" cannot stand where the books issue. */
 export const ISSUE_ASKS_ALL =
   'The books issue this document by themselves and ask this of every one, so it cannot be asked only of some.';
+/** ROUTES-3: does any move wait until a place plan holds? */
+export const declaresPlanHolds = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'planHolds'),
+      ),
+  );
 
 /**
  * Why a declared condition cannot be decided, or null. `guardable` is the
@@ -266,11 +278,12 @@ export function moveConditionProblem(
                               ? `bank:${c.relationId}`
                               : c.kind === 'unchangedFor'
                                 ? `changed:${c.relationId ?? ''}:${c.fieldId}`
-                                : // OUTSIDE-1-A1: "nothing has it" of some
-                                  // records beside "not booked" of every one.
-                                  c.kind === 'notBooked' && c.nobodyHas
-                                  ? 'nobodyHas'
-                                  : c.kind,
+                                : c.kind === 'planHolds'
+                                  ? `plan:${c.planEntityId}` // OUTSIDE-1-A1: "nothing has it" of some
+                                  : // records beside "not booked" of every one.
+                                    c.kind === 'notBooked' && c.nobodyHas
+                                    ? 'nobodyHas'
+                                    : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -424,6 +437,7 @@ export function compiledMoveConditions(
         'partsBilled',
         'creditLimit',
         'billsPaid',
+        'planHolds',
       ].includes(c.kind)
         ? original
         : revision,
@@ -789,6 +803,22 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     may
       ? `${subject} has no line under “${lines}” yet. Add one first.`
       : `${subject} waits for something you cannot see.`,
+  /** ROUTES-3: what a place plan says of this trip; `said` is null for a person
+   * who may not read all it is worked out from, and then nothing is told. */
+  planHolds: (
+    subject: string,
+    plan: string,
+    said:
+      readonly { readonly at: string | null; readonly words: string }[] | null,
+    /** Something fails; else something is not known. */
+    fails: boolean,
+  ) =>
+    said === null
+      ? `${subject} waits for something you cannot see.`
+      : `${fails ? `“${plan}” does not hold on ${subject}` : `Whether “${plan}” holds on ${subject} is not known`}: ${said
+          .slice(0, 5)
+          .map(({ at, words }) => (at === null ? words : `${at}: ${words}`))
+          .join(' ')}${said.length > 5 ? ' And more.' : ''}`,
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>
     `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,

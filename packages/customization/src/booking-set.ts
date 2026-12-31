@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
+  active as activeRow,
+  target as refOf,
+} from '../../canonical-model/src/record-fact.js';
+import { linkLabel } from '../../canonical-model/src/place-plan.js';
+import { BookingSetLink } from '../../canonical-model/src/booking-binding-schema.js';
+import {
   BOOKING_CAPABILITY,
   BOOKING_USAGE_BINDING,
   BOOKING_USAGE_CAPABILITY,
@@ -25,14 +31,24 @@ import {
  */
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 export const BOOKING_SET_VERBS = ['hold', 'confirm', 'cancel'] as const;
-type Verb = (typeof BOOKING_SET_VERBS)[number];
+/** ROUTES-3B: the fourth act, of a set that says its times can be changed. */
+const TIMES = 'changeInterval';
+type Verb = (typeof BOOKING_SET_VERBS)[number] | typeof TIMES;
+const verbsOf = (times: boolean): readonly Verb[] =>
+  times ? [...BOOKING_SET_VERBS, TIMES] : BOOKING_SET_VERBS;
 export const BOOKING_SET_MAX = 20;
 const VERB_LABEL: Record<Verb, string> = {
   hold: 'Hold',
   confirm: 'Confirm',
   cancel: 'Cancel',
+  changeInterval: 'Change times of',
 };
-const perVerb = z.strictObject({ hold: id, confirm: id, cancel: id });
+const perVerb = z.strictObject({
+  hold: id,
+  confirm: id,
+  cancel: id,
+  changeInterval: id.optional(),
+});
 const BookingSetChoices = z.strictObject({
   ownerEntity: id,
   setKey: z.string().regex(BOOKING_SLOT_ROLE),
@@ -44,6 +60,10 @@ const BookingSetChoices = z.strictObject({
   operationIds: perVerb,
   permissions: perVerb,
   usage: z.strictObject({ queryId: id, permissionId: id }),
+  /** ROUTES-3B: all that is booked together can be moved together. */
+  times: z.literal(true).optional(),
+  /** ROUTES-3B: roles that book what a link of the record names. */
+  links: z.array(BookingSetLink).min(1).max(BOOKING_SET_MAX).optional(),
 });
 export type BookingSetChoices = z.infer<typeof BookingSetChoices>;
 export const BookingSetPatch = z.strictObject({
@@ -83,6 +103,13 @@ export const BOOKING_SET_REFUSALS = {
     '{Owner} already has a permission “{id}” this change did not create.',
   capability:
     'This app already declares booking in a way this change cannot reuse.',
+  noTimes:
+    'The hours of “{role}” cannot be changed by themselves, so the times of the set cannot be changed either.',
+  timesNow:
+    'The times of “{set}” can already be changed, or cannot be changed today: this changes nothing.',
+  linkUnknown:
+    'Choose a role of “{set}” and a link of {Owner} to what that role books.',
+  linkNow: 'That is how “{role}” of “{set}” is booked today.',
   binding: 'The set “{set}” does not fit how {Owner} books; draft it again.',
 } as const;
 export type BookingSetRefusal = keyof typeof BOOKING_SET_REFUSALS;
@@ -124,14 +151,23 @@ const labelOf = (source: Catalog, entityId: string) =>
   );
 
 /** §2.2: every ID of a set follows from its owner and its permanent key. */
-export function bookingSetIds(ownerEntity: string, setKey: string) {
+export function bookingSetIds(
+  ownerEntity: string,
+  setKey: string,
+  times = false,
+) {
   const base = bookingStem(ownerEntity) + '_' + setKey;
   const at = (kind: string, rest = '') =>
     ns(ownerEntity) + ':' + kind + '.' + base + rest;
   const verbs = (kind: string) =>
     Object.fromEntries(
-      BOOKING_SET_VERBS.map((v) => [v, at(kind, '_set_' + v)]),
-    ) as Record<Verb, string>;
+      verbsOf(times).map((v) => [
+        v,
+        at(kind, '_set_' + (v === TIMES ? 'change_times' : v)),
+      ]),
+    ) as Record<(typeof BOOKING_SET_VERBS)[number], string> & {
+      changeInterval?: string;
+    };
   const usage = ownerBookingsIds(ownerEntity);
   return {
     setId: at('set'),
@@ -175,7 +211,7 @@ function roleOf(source: Catalog, slotId: string): Role | null {
       b?.bindingVersion !== 'booking.commitment/v1' ||
       b.kind !== 'unit' ||
       b.slotId !== slotId ||
-      !BOOKING_SET_VERBS.includes(b.operation as Verb)
+      !verbsOf(true).includes(b.operation as Verb)
     )
       continue;
     members[b.operation as Verb] ??= op;
@@ -214,14 +250,42 @@ const rootLabel = (op: Row | undefined, verb: Verb) => {
 export interface BookingSetTarget {
   entityId: string;
   ownerLabel: string;
-  roles: { slotId: string; roleLabel: string; fulfilment: string }[];
+  roles: {
+    slotId: string;
+    roleLabel: string;
+    fulfilment: string;
+    slotRevision: string;
+    /** The links of the owner to what this role books. */
+    links?: { relationId: string; label: string }[];
+  }[];
   sets: {
     setId: string;
     label: string;
     slotIds: string[];
     lifecycle: 'active' | 'retired';
+    revision: string;
+    /** Its times can be changed together. */
+    times?: true;
+    links?: BookingSetLink[];
   }[];
 }
+/** The owner's own links to one record of a type. */
+const linksTo = (source: Catalog, ownerEntity: string, resource: string) =>
+  ((source as { relations?: readonly Row[] }).relations ?? [])
+    .filter(
+      (one) =>
+        activeRow(one) &&
+        one.cardinality === 'manyToOne' &&
+        refOf(one.sourceEntity) === ownerEntity &&
+        refOf(one.targetEntity) === resource,
+    )
+    .map((one) => ({
+      relationId: String(one.relationId),
+      label: linkLabel(source, String(one.relationId)),
+    }));
+/** Whether the set says now that its times can be changed. */
+const timesNow = (source: Catalog, setId: string) =>
+  active(rootsOf(source, setId)[TIMES]);
 /** Owners with declared unit roles, and their sets (§2.6). */
 export function bookingSetTargets(source: Catalog): BookingSetTarget[] {
   const slots = new Map<string, Role>();
@@ -249,17 +313,28 @@ export function bookingSetTargets(source: Catalog): BookingSetTarget[] {
       ownerLabel: labelOf(source, entityId),
       roles: [...slots.values()]
         .filter((r) => r.ownerEntity === entityId)
-        .map((r) => ({
-          slotId: r.slotId,
-          roleLabel: r.roleLabel,
-          fulfilment: r.fulfilment,
-        })),
-      sets: [...sets].map(([setId, op]) => ({
-        setId,
-        label: rootLabel(op, 'hold'),
-        slotIds: [...((op.booking as Row).slots as string[])],
-        lifecycle: active(op) ? ('active' as const) : ('retired' as const),
-      })),
+        .map((r) => {
+          const links = linksTo(source, entityId, r.resourceEntity);
+          return {
+            slotId: r.slotId,
+            roleLabel: r.roleLabel,
+            fulfilment: r.fulfilment,
+            slotRevision: r.slotRevision,
+            ...(links.length && { links }),
+          };
+        }),
+      sets: [...sets].map(([setId, op]) => {
+        const b = op.booking as Row;
+        return {
+          setId,
+          label: rootLabel(op, 'hold'),
+          slotIds: [...(b.slots as string[])],
+          lifecycle: active(op) ? ('active' as const) : ('retired' as const),
+          revision: String(b.setRevision),
+          ...(timesNow(source, setId) && { times: true as const }),
+          ...(b.links ? { links: b.links as unknown as BookingSetLink[] } : {}),
+        };
+      }),
     };
   });
 }
@@ -325,24 +400,198 @@ function covered(source: Catalog, ownerEntity: string, slotIds: string[]) {
   });
 }
 
-export const BookingSetDraft = z.strictObject({
-  kind: z.literal('declareBookingSet'),
-  bookingSet: z.discriminatedUnion('action', [
-    z.strictObject({
-      action: z.literal('declare'),
-      ownerEntityId: id,
-      setKey: z.string().regex(BOOKING_SLOT_ROLE),
-      setLabel: z.string().trim().min(1).max(120),
-      slotIds: z.array(id).min(1),
-    }),
-    z.strictObject({
-      action: z.literal('addRoles'),
-      setId: id,
-      slotIds: z.array(id).min(1),
-    }),
-    z.strictObject({ action: z.literal('retire'), setId: id }),
-  ]),
-});
+const SetAct = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('declare'),
+    ownerEntityId: id,
+    setKey: z.string().regex(BOOKING_SLOT_ROLE),
+    setLabel: z.string().trim().min(1).max(120),
+    slotIds: z.array(id).min(1),
+  }),
+  z.strictObject({
+    action: z.literal('addRoles'),
+    setId: id,
+    slotIds: z.array(id).min(1),
+  }),
+  z.strictObject({ action: z.literal('retire'), setId: id }),
+  /** All that is booked together can be moved together, or no longer. */
+  z.strictObject({
+    action: z.literal('changeTimes'),
+    setId: id,
+    allowed: z.boolean(),
+  }),
+  /** A role books what this link names; without a link it is chosen by hand
+   * again. `mayBeEmpty`: left out while the link is empty. */
+  z.strictObject({
+    action: z.literal('followLink'),
+    setId: id,
+    slotId: id,
+    relationId: id.nullable(),
+    mayBeEmpty: z.boolean().optional(),
+  }),
+]);
+type SetAct = z.infer<typeof SetAct>;
+export const BookingSetDraft = z
+  .strictObject({
+    kind: z.literal('declareBookingSet'),
+    bookingSet: SetAct.optional(),
+    /** The same, as one listed choice of the form (`bookingSetSays`). */
+    say: z.string().max(2_000).optional(),
+  })
+  .refine((one) => (one.bookingSet === undefined) !== (one.say === undefined));
+
+/** What a set says beside its roles. */
+interface SetSays {
+  readonly times?: true | undefined;
+  readonly links?: BookingSetLink[] | undefined;
+}
+/** ROUTES-3B: what the form offers to say of the sets of one record type. */
+export function bookingSetSays({
+  roles,
+  sets,
+}: BookingSetTarget): { value: string; label: string }[] {
+  const say = (act: SetAct, label: string) => ({
+    value: canonicalize(act),
+    label,
+  });
+  return sets
+    .filter(({ lifecycle }) => lifecycle === 'active')
+    .flatMap(({ setId, label, slotIds, times, links = [] }) => [
+      say(
+        { action: 'changeTimes', setId, allowed: !times },
+        times
+          ? `“${label}”: its times can no longer be changed`
+          : `“${label}”: the times of all it books can be changed together`,
+      ),
+      ...slotIds.flatMap((slotId) => {
+        const role = roles.find((one) => one.slotId === slotId);
+        const now = links.find((one) => one.slotId === slotId);
+        const at = { action: 'followLink' as const, setId, slotId };
+        const name = `“${label}”: ${role?.roleLabel ?? slotId}`;
+        return [
+          ...(role?.links ?? []).flatMap(({ relationId, label: link }) =>
+            [false, true]
+              .filter(
+                (mayBeEmpty) =>
+                  now?.relationId !== relationId ||
+                  now.mayBeEmpty !== mayBeEmpty,
+              )
+              .map((mayBeEmpty) =>
+                say(
+                  { ...at, relationId, mayBeEmpty },
+                  mayBeEmpty
+                    ? `${name} is what “${link}” names, and is left out while that is empty`
+                    : `${name} is what “${link}” names, always`,
+                ),
+              ),
+          ),
+          ...(now
+            ? [say({ ...at, relationId: null }, `${name} is chosen by hand`)]
+            : []),
+        ];
+      }),
+    ]);
+}
+/** What `say` or `bookingSet` asks for. */
+export function bookingSetAct(input: unknown): SetAct {
+  const { bookingSet, say } = BookingSetDraft.parse(input);
+  return bookingSet ?? SetAct.parse(JSON.parse(say!));
+}
+/** Those two acts, from the listed offers alone; null for the other acts. */
+export function revisedBookingSet(
+  targets: readonly BookingSetTarget[],
+  act: SetAct,
+): BookingSetPatch | null {
+  if (act.action !== 'changeTimes' && act.action !== 'followLink') return null;
+  const owner = targets.find(({ sets }) =>
+    sets.some((one) => one.setId === act.setId),
+  );
+  const set = owner?.sets.find((one) => one.setId === act.setId);
+  if (!owner || !set)
+    throw new Error('Choose an existing booking set: ' + act.setId);
+  const words = { set: set.label, Owner: owner.ownerLabel };
+  if (set.lifecycle === 'retired')
+    fail({ cause: 'retired', subject: act.setId, words });
+  let { times, links = [] }: SetSays = set;
+  if (act.action === 'changeTimes') {
+    if (act.allowed === (times === true))
+      fail({ cause: 'timesNow', subject: act.setId, words });
+    times = act.allowed || undefined;
+  } else {
+    const role = owner.roles.find((one) => one.slotId === act.slotId);
+    const now = links.find((one) => one.slotId === act.slotId);
+    const { relationId, mayBeEmpty = false } = act;
+    if (
+      !role ||
+      !set.slotIds.includes(act.slotId) ||
+      (relationId !== null &&
+        !role.links?.some((one) => one.relationId === relationId))
+    )
+      fail({ cause: 'linkUnknown', subject: act.slotId, words });
+    if (
+      (now?.relationId ?? null) === relationId &&
+      (relationId === null || now?.mayBeEmpty === mayBeEmpty)
+    )
+      fail({
+        cause: 'linkNow',
+        subject: act.slotId,
+        words: { ...words, role: role!.roleLabel },
+      });
+    links = [
+      ...links.filter((one) => one.slotId !== act.slotId),
+      ...(relationId === null
+        ? []
+        : [{ slotId: act.slotId, relationId, mayBeEmpty }]),
+    ].sort(
+      (a, b) => set.slotIds.indexOf(a.slotId) - set.slotIds.indexOf(b.slotId),
+    );
+  }
+  return member(
+    owner.entityId,
+    act.setId.split(':set.')[1]!.slice(bookingStem(owner.entityId).length + 1),
+    set.label,
+    set.slotIds.map((slotId) => ({
+      slotId,
+      slotRevision:
+        owner.roles.find((one) => one.slotId === slotId)?.slotRevision ??
+        fail({
+          cause: 'slotUnknown',
+          subject: slotId,
+          words: { role: slotId },
+        }),
+    })),
+    set.revision,
+    { times, links },
+  );
+}
+function member(
+  ownerEntity: string,
+  setKey: string,
+  setLabel: string,
+  slots: BookingSetChoices['slots'],
+  predecessor: string | null,
+  { times, links }: SetSays,
+): BookingSetPatch {
+  const ids = bookingSetIds(ownerEntity, setKey, times);
+  const choices = BookingSetChoices.parse({
+    ownerEntity,
+    setKey,
+    setLabel,
+    slots,
+    operationIds: ids.operationIds,
+    permissions: ids.permissions,
+    usage: ids.usage,
+    ...(times && { times }),
+    ...(links?.length && { links }),
+  });
+  return {
+    kind: 'declareBookingSet',
+    setId: ids.setId,
+    setRevision: bookingSetRevision(ids.setId, predecessor, choices),
+    predecessor,
+    choices,
+  };
+}
 
 const fail = (problem: BookingSetProblem): never => {
   throw new Error(bookingSetMessage(problem));
@@ -356,8 +605,12 @@ export function draftBookingSet(
   authored: Readonly<Row>,
   input: unknown,
 ): BookingSetPatch {
-  const { bookingSet: d } = BookingSetDraft.parse(input);
+  const d = bookingSetAct(input);
   const source = authored as unknown as Catalog;
+  const revised = revisedBookingSet(bookingSetTargets(source), d);
+  if (revised) return revised;
+  if (d.action === 'changeTimes' || d.action === 'followLink')
+    throw new Error('Choose an existing booking set: ' + d.setId);
   if (d.action !== 'declare') {
     const roots = rootsOf(source, d.setId);
     const hold = roots.hold;
@@ -394,6 +647,10 @@ export function draftBookingSet(
       set,
       [...prior, ...d.slotIds],
       revision,
+      {
+        ...(timesNow(source, d.setId) && { times: true as const }),
+        ...(b.links ? { links: b.links as unknown as BookingSetLink[] } : {}),
+      },
     );
   }
   return built(source, d.ownerEntityId, d.setKey, d.setLabel, d.slotIds, null);
@@ -405,6 +662,7 @@ function built(
   setLabel: string,
   slotIds: string[],
   predecessor: string | null,
+  now: SetSays = {},
 ): BookingSetPatch {
   if (slotIds.length < 2 || slotIds.length > BOOKING_SET_MAX)
     fail({ cause: 'count', subject: ownerEntity });
@@ -419,26 +677,17 @@ function built(
     const problem = roleProblem(source, ownerEntity, slotId, null);
     if (problem) fail(problem);
   }
-  const ids = bookingSetIds(ownerEntity, setKey);
-  const choices = BookingSetChoices.parse({
+  return member(
     ownerEntity,
     setKey,
     setLabel,
-    slots: slotIds.map((slotId) => ({
+    slotIds.map((slotId) => ({
       slotId,
       slotRevision: roleOf(source, slotId)!.slotRevision,
     })),
-    operationIds: ids.operationIds,
-    permissions: ids.permissions,
-    usage: ids.usage,
-  });
-  return {
-    kind: 'declareBookingSet',
-    setId: ids.setId,
-    setRevision: bookingSetRevision(ids.setId, predecessor, choices),
     predecessor,
-    choices,
-  };
+    now,
+  );
 }
 
 export function applyBookingSet(
@@ -468,7 +717,7 @@ export function applyBookingSet(
     if (!active(hold)) return { cause: 'retired', subject: setId, words };
     // §2.4: Hold and Confirm retire; Cancel stays so every live group can be
     // released. Written in full, never by identity.
-    for (const verb of ['hold', 'confirm'] as const) {
+    for (const verb of ['hold', 'confirm', TIMES] as const) {
       const root = roots[verb];
       if (root) root.lifecycle = 'retired';
     }
@@ -478,7 +727,8 @@ export function applyBookingSet(
     return { cause: 'retired', subject: setId, words };
   if (bookingSetRevision(setId, predecessor, c) !== setRevision)
     return { cause: 'revision', subject: setRevision, words };
-  const ids = bookingSetIds(owner, c.setKey);
+  const times = c.times === true;
+  const ids = bookingSetIds(owner, c.setKey, times);
   if (
     ids.setId !== setId ||
     canonicalize(ids.operationIds) !== canonicalize(c.operationIds) ||
@@ -499,7 +749,22 @@ export function applyBookingSet(
   for (const s of c.slots) {
     const problem = roleProblem(source, owner, s.slotId, s.slotRevision);
     if (problem) return { ...problem, words: { ...words, ...problem.words } };
+    if (times && !roleOf(source, s.slotId)!.members[TIMES])
+      return {
+        cause: 'noTimes',
+        subject: s.slotId,
+        words: { ...words, role: roleOf(source, s.slotId)!.roleLabel },
+      };
   }
+  for (const [at, { slotId, relationId }] of (c.links ?? []).entries())
+    if (
+      !slotIds.includes(slotId) ||
+      c.links!.findIndex((one) => one.slotId === slotId) !== at ||
+      !linksTo(source, owner, roleOf(source, slotId)!.resourceEntity).some(
+        (one) => one.relationId === relationId,
+      )
+    )
+      return { cause: 'linkUnknown', subject: relationId, words };
   // Append-only order (amendment 4): the prior roles are an exact prefix.
   if (hold) {
     const prior = (hold.booking as Row).slots as string[];
@@ -556,10 +821,10 @@ export function applyBookingSet(
       active(p) && p.permissionId === target(first.members.hold!.permission),
   );
   if (!write) return { cause: 'binding', subject: owner, words };
-  for (const verb of BOOKING_SET_VERBS) {
-    const permissionId = c.permissions[verb];
+  for (const verb of verbsOf(times)) {
+    const permissionId = c.permissions[verb]!;
     const existing = permissions.find((p) => p.permissionId === permissionId);
-    if (!hold) {
+    if (!hold || (verb === TIMES && !roots[TIMES])) {
       if (existing)
         return {
           cause: 'permissionTaken',
@@ -571,6 +836,8 @@ export function applyBookingSet(
         permissionId,
         action: 'update',
         label: VERB_LABEL[verb] + ' ' + c.setLabel,
+        // ROUTES-3B: no role has the new right until the company names it.
+        ...(verb === TIMES && { byNameOnly: true }),
       });
     } else if (
       !active(existing) ||
@@ -584,8 +851,9 @@ export function applyBookingSet(
         words: { ...words, id: permissionId },
       };
   }
-  for (const verb of BOOKING_SET_VERBS) {
-    const operationId = c.operationIds[verb];
+  if (!times && roots[TIMES]) roots[TIMES].lifecycle = 'retired';
+  for (const verb of verbsOf(times)) {
+    const operationId = c.operationIds[verb]!;
     const taken = operations.findIndex((op) => op.operationId === operationId);
     if (!hold && taken >= 0)
       return { cause: 'declared', subject: operationId, words };
@@ -613,7 +881,7 @@ export function applyBookingSet(
       ...unlimited,
       operationId,
       label: VERB_LABEL[verb] + ' ' + c.setLabel,
-      permission: ref('permissionReference', c.permissions[verb]),
+      permission: ref('permissionReference', c.permissions[verb]!),
       confirmation: 'humanRequired',
       booking: {
         ...terms,
@@ -628,6 +896,7 @@ export function applyBookingSet(
           String(r.members[verb]!.operationId),
         ),
         slots: slotIds,
+        ...(c.links && { links: c.links }),
       },
     };
     if (taken >= 0) operations[taken] = root;

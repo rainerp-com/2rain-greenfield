@@ -128,6 +128,8 @@ export const datedOwner = (
     readonly booking?: {
       readonly operation?: string;
       readonly slotId?: string;
+      /** ROUTES-3B: the roles of a set, which change their times together. */
+      readonly slots?: readonly string[];
       readonly ownerEntity?: string;
       readonly lateEnd?: boolean;
     };
@@ -135,8 +137,9 @@ export const datedOwner = (
   // GOING-OUT-1: a hand-over after the booked end changes them as well.
   return (booking?.operation === 'changeInterval' ||
     (booking?.operation === 'start' && booking.lateEnd)) &&
-    booking.slotId &&
-    ownerDatesOf(view, booking.slotId)
+    (booking.slots ?? [booking.slotId]).some(
+      (slotId) => slotId !== undefined && ownerDatesOf(view, slotId),
+    )
     ? booking.ownerEntity
     : undefined;
 };

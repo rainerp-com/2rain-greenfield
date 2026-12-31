@@ -24,6 +24,7 @@ import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
 import { changeablePlace } from './field-changed.js';
+import { boundPlanOf, planRests } from './place-plan.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
 import {
   compileListEmpty,
@@ -1280,6 +1281,29 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       };
     },
     reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
+  },
+  /** ROUTES-3: the order of its stops, their times and what is on board. */
+  planHolds: {
+    problem: (revision, entityId, condition) =>
+      boundPlanOf(revision, condition.planEntityId)?.tripEntityId === entityId
+        ? null
+        : 'an action waits for the work plan at a place that goes by its own record type',
+    compile: (revision, _entityId, c) => {
+      const plan = boundPlanOf(revision, c.planEntityId);
+      return plan
+        ? {
+            kind: c.kind,
+            planEntityId: c.planEntityId,
+            label: plan.label,
+            readQueryIds: [
+              ...planRests(plan).queryIds,
+              ...(planRests(plan).readQueryIds ?? []),
+            ],
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => c.readQueryIds.map((queryId) => ({ of: queryId, queryId })),
   },
   /** GOING-OUT-1: what the bills of the record owe is paid. */
   billsPaid: {

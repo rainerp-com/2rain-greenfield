@@ -503,6 +503,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'package',
       'permissions',
       'placedThings',
+      'placePlans',
       'postingRules',
       'quantityEntries',
       'queries',

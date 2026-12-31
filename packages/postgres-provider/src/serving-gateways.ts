@@ -81,7 +81,7 @@ import {
   workflowClockEngines,
 } from './workflow-clock-acts.js';
 import { createWorkflowClocks } from './workflow-clocks.js';
-import { mayReadEngine } from './workflow-engine-reads.js';
+import { mayReadEngine, mayReadRestsWhole } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
@@ -152,6 +152,7 @@ import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
+import { placePlanEngines } from './place-plan-engines.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
@@ -1410,6 +1411,19 @@ export function composeServingGateways(
       links: linkChanges,
       queryGateway,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
+    ...placePlanEngines({
+      ...acting,
+      pool: runtimePool,
+      links: linkChanges,
+      queryGateway,
+      mayRead: async (view, rests, company) =>
+        mayReadRestsWhole(
+          await restsAskerOf(view.release.releaseId),
+          view,
+          [rests],
+          company,
+        ),
     }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),

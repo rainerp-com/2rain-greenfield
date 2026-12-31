@@ -42,7 +42,7 @@
       "name": "x17-s4b1-h3-one-permission",
       "claim": "H3: Hold, Confirm and Cancel each have their own permission. Red: one permission guards all three verbs, a wider grant (the compiler's final gate refuses it).",
       "file": "packages/customization/src/booking-set.ts",
-      "original": "      permission: ref('permissionReference', c.permissions[verb]),",
+      "original": "      permission: ref('permissionReference', c.permissions[verb]!),",
       "replacement": "      permission: ref('permissionReference', c.permissions.hold),",
       "test": {
         "files": ["test/unit/customization-booking-set.test.ts"],
@@ -96,8 +96,8 @@
       "name": "x17-s4b1-h6-retire-keeps-cancel",
       "claim": "H6: retiring a set retires Hold and Confirm only; Cancel stays so every live group can be released. Red: Cancel is retired too and a confirmed 20-position group is stranded.",
       "file": "packages/customization/src/booking-set.ts",
-      "original": "    for (const verb of ['hold', 'confirm'] as const) {",
-      "replacement": "    for (const verb of ['hold', 'confirm', 'cancel'] as const) {",
+      "original": "    for (const verb of ['hold', 'confirm', TIMES] as const) {",
+      "replacement": "    for (const verb of ['hold', 'confirm', TIMES, 'cancel'] as const) {",
       "test": {
         "files": ["test/postgres/booking-set-customize-retire.test.ts"],
         "namePattern": "^confirmed 20\\-position set cancellable after retire$"

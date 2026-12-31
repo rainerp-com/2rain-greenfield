@@ -161,6 +161,14 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     relationId: id,
     otherwise,
   }),
+  /** ROUTES-3: all that a place plan checks of this trip holds. */
+  z.strictObject({
+    kind: z.literal('planHolds'),
+    ...asked,
+    /** The record type whose place plan goes by this one. */
+    planEntityId: id,
+    otherwise,
+  }),
   z.strictObject({
     kind: z.literal('hasLine'),
     ...asked,
@@ -418,6 +426,15 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     /** That type's own get: who may read it may be told who changed it. */
     readQueryId: id,
     permissionId: id,
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('planHolds'),
+    ...compiledAsked,
+    planEntityId: id,
+    label: z.string().min(1).max(200),
+    /** Every list it is worked out from: who may read them all is told. */
+    readQueryIds: z.array(id).min(1).max(64),
     otherwise,
   }),
   z.strictObject({

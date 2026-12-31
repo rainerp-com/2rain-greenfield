@@ -18,6 +18,7 @@ import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
+import { placePlanProblem } from '../../canonical-model/src/place-plan.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
@@ -719,6 +720,15 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_MENU_COUNT_INVALID' as const,
         message: counted.rule,
+        patchIndex: patches.length - 1,
+      });
+    // ROUTES-3: a field, link or stage taken away that a place plan reads.
+    const placed = recorded ? null : placePlanProblem(authored);
+    if (placed)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_PLACE_PLAN_INVALID' as const,
+        message: placed.message,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a

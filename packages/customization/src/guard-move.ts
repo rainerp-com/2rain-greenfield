@@ -101,6 +101,7 @@ import {
   CountedRequirement,
   BankMatchedRequirement,
   HasLineRequirement,
+  PlanHoldsRequirement,
   LinkedActiveRequirement,
   LinkedHereRequirement,
   LinksAgreeRequirement,
@@ -220,6 +221,7 @@ const guardMoveParts = {
     UnchangedRequirement,
     /** OUTSIDE-1-A3: at least one record of a type names it, in time. */
     LinkedHasRequirement,
+    PlanHoldsRequirement,
     filesRequirement,
     /** FACTS-OF-DATES-1: "when “For” is “Customer”, “Customer” is filled in". */
     WhenThen.extend({ kind: z.literal('whenThen') }),
@@ -1402,6 +1404,7 @@ function ownCondition(
     case 'noOther':
     case 'unchangedFor':
     case 'linkedHas':
+    case 'planHolds':
       return recordFactCondition(
         source,
         entityId,
@@ -1737,7 +1740,8 @@ function wholeConditionSentence(
     condition.kind === 'bankMatched' ||
     condition.kind === 'noOther' ||
     condition.kind === 'unchangedFor' ||
-    condition.kind === 'linkedHas'
+    condition.kind === 'linkedHas' ||
+    condition.kind === 'planHolds'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked') {

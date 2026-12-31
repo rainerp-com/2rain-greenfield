@@ -60,6 +60,8 @@ import type { EnginePartOffer } from './change-kinds/declare-engine-part.js';
 import type { ReadyBeforeOffer } from './change-kinds/declare-ready-before.js';
 import type { MatchingOffer } from './change-kinds/declare-matching.js';
 import type { RowRuleOffer } from './change-kinds/declare-row-rule.js';
+import type { LoadLimitsOffer } from './change-kinds/declare-load-limits.js';
+import type { PlacePlanOffer } from './change-kinds/declare-place-plan.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -655,6 +657,8 @@ export interface CustomizationTargets {
   readonly readyBeforeOffers?: readonly ReadyBeforeOffer[];
   readonly matchingOffers?: readonly MatchingOffer[];
   readonly rowRuleOffers?: readonly RowRuleOffer[];
+  readonly loadLimitsOffers?: readonly LoadLimitsOffer[];
+  readonly placePlanOffers?: readonly PlacePlanOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];

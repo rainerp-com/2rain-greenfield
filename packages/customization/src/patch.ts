@@ -68,6 +68,8 @@ import { EnginePartPatch } from './change-kinds/declare-engine-part.js';
 import { ReadyBeforePatch } from './change-kinds/declare-ready-before.js';
 import { MatchingPatch } from './change-kinds/declare-matching.js';
 import { RowRulePatch } from './change-kinds/declare-row-rule.js';
+import { LoadLimitsPatch } from './change-kinds/declare-load-limits.js';
+import { PlacePlanPatch } from './change-kinds/declare-place-plan.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -1165,6 +1167,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   OddRulePatch,
   EnginePartPatch,
   ReadyBeforePatch,
+  PlacePlanPatch,
+  LoadLimitsPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

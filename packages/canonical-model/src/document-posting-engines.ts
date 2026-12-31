@@ -132,9 +132,11 @@ import {
   declaresAskedWhen,
   declaresManyConditions,
   declaresNoOther,
+  declaresPlanHolds,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
   NO_OTHER_OPERATION_READER,
+  PLAN_HOLDS_OPERATION_READER,
   BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
@@ -330,6 +332,8 @@ import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
   BOOKING_LATE_END_OPERATION_READER,
+  BOOKING_SET_TIMES_OPERATION_READER,
+  hasBookingSetTimes,
   hasLateEnd,
   BOOKING_MOMENTS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
@@ -612,6 +616,8 @@ export function postingOperationReaderFloors(
   // PAY-FILE-1: a lower runtime would pay without naming what was changed.
   if (declaresFieldChanged(revision))
     declared.push(FIELD_CHANGED_OPERATION_READER);
+  // ROUTES-3: a runtime below this rung would let a trip go that does not hold.
+  if (declaresPlanHolds(revision)) declared.push(PLAN_HOLDS_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
@@ -814,6 +820,8 @@ export function postingOperationReaderFloors(
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
   if (hasLateEnd(revision)) declared.push(BOOKING_LATE_END_OPERATION_READER);
+  if (hasBookingSetTimes(revision))
+    declared.push(BOOKING_SET_TIMES_OPERATION_READER);
   if (hasBookingKindChoice(revision))
     declared.push(BOOKING_KIND_OPERATION_READER);
   // RENT-STOPS-1: also a record that follows the stop of a charge.

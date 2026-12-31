@@ -142,6 +142,8 @@ function conditionWords(
           until: one.until && [one.until.theirs.label, one.until.own.label],
         })}`,
       };
+    case 'planHolds':
+      return { what: `All that “${one.label}” checks holds` };
     case 'billsPaid':
       return { what: 'Its bills are paid as far as they have to be' };
   }

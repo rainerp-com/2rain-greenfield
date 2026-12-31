@@ -668,8 +668,10 @@ import {
 } from './surface-composition.js';
 import {
   bookingRefusal,
+  bookingVerb,
   refusalCode,
 } from '../../../packages/runtime/src/refusal-sentences.js';
+import { datesFollow } from '../../../packages/runtime/src/booking-dates-follow.js';
 import {
   workspaceEligible,
   workspaceGet,
@@ -963,6 +965,7 @@ import {
 } from './move-questions.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
+  dateTimeWriteAt,
   offsetLabel,
   resolveTypedEntry,
 } from '../../../packages/canonical-model/src/date-time-field.js';
@@ -971,7 +974,7 @@ import {
   ExactOwnerUsage as exactOwnerUsage,
   ExactResourceOffers,
   type SavedBooking,
-  ExactSetChangeInput,
+  exactSetInput,
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
@@ -26536,7 +26539,7 @@ async function bookingSetTask(
   const groups = await readGroups();
   const current = groups.get(s.groupId ?? '');
   // Confirm and Cancel show the positions pinned at Hold, not the current declaration.
-  const { sources, body } = sourcesFor(
+  const { sources: declared, body } = sourcesFor(
     surfaces,
     d,
     d.b.operation === 'hold' || !current ? d.b.slots : current[0]!.set.slots,
@@ -26548,7 +26551,7 @@ async function bookingSetTask(
   };
   const get = async (
     queryId: string,
-    extra: Record<string, string | Record<string, string>> = {},
+    extra: Record<string, string | readonly string[]> = {},
   ) => {
     const scope = registeredSemanticQueryFromPinnedView(
       view,
@@ -26570,20 +26573,73 @@ async function bookingSetTask(
       throw new Error(label + ' is unavailable.');
     return res.records[0];
   };
-  const owner = await get(body.getQueryId);
+  // ROUTES-3B: a role that books what a link of the record names.
+  const links = d.b.operation === 'hold' ? (d.b.links ?? []) : [];
+  const owner = await get(
+    body.getQueryId,
+    links.length
+      ? { relationTargets: links.map(({ relationId }) => relationId) }
+      : {},
+  );
+  const named = new Map(
+    links.map(({ slotId, relationId }) => [
+      slotId,
+      owner.relationLabels?.[relationId]?.recordId ?? null,
+    ]),
+  );
+  const sources = declared.filter(
+    ({ slotId }) =>
+      named.get(slotId) !== null ||
+      !links.some((one) => one.slotId === slotId && one.mayBeEmpty),
+  );
   const title = d.op.label ?? 'Reserve resources';
+  // Said before anyone fills in times: a link that has to be filled is empty.
+  // One that leads where the person may not look is left to the writer.
+  const unnamed = declared.filter(({ slotId }) =>
+    links.some((one) => {
+      const says = owner.relationLabels?.[one.relationId];
+      return (
+        one.slotId === slotId &&
+        !one.mayBeEmpty &&
+        says?.recordId === null &&
+        says.label === null
+      );
+    }),
+  );
+  if (unnamed.length && !s.confirmationGrant)
+    return {
+      title,
+      html: `<p role="alert">${escapeHtml(`This ${label} does not say yet what to book for ${unnamed.map(({ roleLabel }) => roleLabel).join(', ')}. Fill that in on the ${label} first, then come back.`)}</p>`,
+    };
   const base = setHidden('bookingSet', d.op.operationId);
   let message = '',
     review = '';
   if (s.confirmationGrant && s.prepared && s.idempotencyKey) {
-    const args = (
-      d.b.operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
-    ).parse(JSON.parse(s.prepared));
+    const args = exactSetInput(d.b.operation).parse(JSON.parse(s.prepared));
     // BOOKING-SLOT-UI-3: a member's state limit refuses the set in plain
     // words, naming the member's role and its allowed states (never the root's).
     const limitRefusal = (error: unknown) => {
-      if (refusalCode(error, 'booking') !== 'booking.ownerStateNotAllowed')
-        throw error;
+      const code = refusalCode(error, 'booking');
+      if (code !== 'booking.ownerStateNotAllowed') {
+        // ROUTES-3B: any other reason that has words is said in them.
+        const said =
+          code &&
+          bookingRefusal(
+            code,
+            d.b.operation,
+            {
+              unit: 'One of them',
+              owner: label,
+              role: title,
+              zone: null,
+              pinnedDeadline: null,
+              verb: bookingVerb(d.b.operation),
+            },
+            Date.now(),
+          );
+        if (!said) throw error;
+        return said.sentence;
+      }
       const limit = allowedStates(view, d.op.operationId);
       const slotId = limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
       return bookingRefusal(
@@ -26654,9 +26710,12 @@ async function bookingSetTask(
         title,
         html:
           '<p role="status">Resources ' +
-          { hold: 'held', confirm: 'confirmed', cancel: 'cancelled' }[
-            d.b.operation
-          ] +
+          {
+            hold: 'held',
+            confirm: 'confirmed',
+            cancel: 'cancelled',
+            changeInterval: 'booked for the new times',
+          }[d.b.operation] +
           '.</p><ul>' +
           committed.join('') +
           '</ul>',
@@ -26674,7 +26733,8 @@ async function bookingSetTask(
       );
       const operand = query?.legalEntityScope?.operand.parameterId;
       const member = current?.find((m) => m.slotId === source.slotId);
-      const resource = member?.resourceId ?? s['resource' + i];
+      const link = named.get(source.slotId) ?? null;
+      const resource = member?.resourceId ?? link ?? s['resource' + i];
       const ask = async (selection: { ids?: string[]; cursor?: string }) => {
         const res = await gateways.queryGateway.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -26697,9 +26757,13 @@ async function bookingSetTask(
       };
       const cursor = s['more' + i] ?? s['page' + i];
       let page = await ask(
-        member ? { ids: [member.resourceId] } : cursor ? { cursor } : {},
+        member || link
+          ? { ids: [member?.resourceId ?? link!] }
+          : cursor
+            ? { cursor }
+            : {},
       );
-      if (page?.restart) page = await ask({});
+      if (page?.restart && !link) page = await ask({});
       if (
         !page ||
         (member &&
@@ -26709,6 +26773,7 @@ async function bookingSetTask(
       if (
         resource &&
         !member &&
+        !link &&
         !page.resources.some((r) => r.recordId === resource)
       ) {
         const selected = await ask({ ids: [resource] });
@@ -26730,17 +26795,38 @@ async function bookingSetTask(
     )
   )
     throw new Error('The company calendar changed.');
+  const times = d.b.operation === 'changeInterval';
+  /** The time it is booked for now, as the company's clock says it. */
+  const booked = (member: SavedBooking | undefined, end: 'start' | 'end') => {
+    if (!member || !times) return undefined;
+    const at = dateTimeWriteAt(
+      new Date(member.agreed[end]).toISOString(),
+      first.zone,
+    );
+    return {
+      civil: at.civil.replace(/(?::00)?\.000$/u, ''),
+      offset: String(at.offsetSeconds),
+    };
+  };
   const list = pages
     .map(({ source, page, member, resource, cursor }, i) => {
-      if (member)
+      if (member && !times)
         return `<li>${escapeHtml(source.roleLabel)} · ${escapeHtml(page.resources[0]?.label ?? 'Resource')} · ${escapeHtml(member.agreed.start)} – ${escapeHtml(member.agreed.end)} · ${escapeHtml(member.state)}</li>`;
-      return `<fieldset><legend>${escapeHtml(source.roleLabel)}</legend><label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${escapeHtml(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${escapeHtml(r.label ?? r.recordId)}</option>`).join('')}</select></label>${cursor ? setHidden('page' + i, cursor) : ''}${page.cursor ? '<button formnovalidate name="more' + i + '" value="' + escapeHtml(page.cursor) + '">More resources</button>' : ''}${(
+      return `<fieldset><legend>${escapeHtml(source.roleLabel)}</legend>${member ? `<p>${escapeHtml(page.resources[0]?.label ?? 'Resource')} · ${escapeHtml(member.agreed.start)} – ${escapeHtml(member.agreed.end)}</p>` : `<label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${escapeHtml(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${escapeHtml(r.label ?? r.recordId)}</option>`).join('')}</select></label>`}${cursor ? setHidden('page' + i, cursor) : ''}${page.cursor ? '<button formnovalidate name="more' + i + '" value="' + escapeHtml(page.cursor) + '">More resources</button>' : ''}${(
         ['start', 'end'] as const
       )
         .map((key) => {
           // No default hours: the first position's entry prefills the others.
-          const value = s[key + i] ?? (i > 0 ? s[key + '0'] : undefined) ?? '';
-          const offset = s[key + 'Offset' + i];
+          const value =
+            s[key + i] ??
+            booked(member, key)?.civil ??
+            (i > 0 ? s[key + '0'] : undefined) ??
+            '';
+          const offset =
+            s[key + 'Offset' + i] ??
+            (s[key + i] === undefined
+              ? booked(member, key)?.offset
+              : undefined);
           const resolved = resolveTypedEntry(value, first.zone);
           const offsets =
             resolved.status === 'refused' && 'offsets' in resolved
@@ -26807,12 +26893,12 @@ async function bookingSetTask(
             recordId,
             expectedOwnerRevision: owner.revision,
           };
-          if (member)
-            return {
-              ...ownerInput,
-              bookingId: member.bookingId,
-              bookingRevision: member.revision,
-            };
+          const known = member && {
+            ...ownerInput,
+            bookingId: member.bookingId,
+            bookingRevision: member.revision,
+          };
+          if (known && !times) return known;
           if (!resource || !page.resources.some((r) => r.recordId === resource))
             throw new Error('Choose an available resource for every position.');
           const bound = (key: string) => {
@@ -26829,6 +26915,18 @@ async function bookingSetTask(
             end = bound('end');
           if (start.instant >= end.instant)
             throw new Error('End must follow Start.');
+          const agreed = {
+            interval: {
+              kind: 'time' as const,
+              start: s['start' + i],
+              end: s['end' + i],
+              startOffsetSeconds: start.offsetSeconds,
+              endOffsetSeconds: end.offsetSeconds,
+            },
+            reviewed: { start: start.instant, end: end.instant },
+          };
+          // What is free is asked by the writer, without its own old times.
+          if (known) return { ...known, ...agreed };
           const availability =
             d.b.availabilityQueries?.[d.b.slots.indexOf(source.slotId)];
           const q =
@@ -26875,17 +26973,29 @@ async function bookingSetTask(
             ...ownerInput,
             resourceId: resource,
             quantity: '1',
-            interval: {
-              kind: 'time',
-              start: s['start' + i],
-              end: s['end' + i],
-              startOffsetSeconds: start.offsetSeconds,
-              endOffsetSeconds: end.offsetSeconds,
-            },
-            reviewed: { start: start.instant, end: end.instant },
+            ...agreed,
           };
         }),
       );
+      const follows = times
+        ? datesFollow(
+            view,
+            entity,
+            owner.values,
+            pages.flatMap(({ source, member }, i) =>
+              member
+                ? [
+                    {
+                      slotId: source.slotId,
+                      now: member.agreed,
+                      next: (members[i] as { reviewed: typeof member.agreed })
+                        .reviewed,
+                    },
+                  ]
+                : [],
+            ),
+          )
+        : undefined;
       const args =
         d.b.operation === 'hold'
           ? ExactSetHoldInput.parse({
@@ -26896,10 +27006,11 @@ async function bookingSetTask(
               },
               members,
             })
-          : ExactSetChangeInput.parse({
+          : exactSetInput(d.b.operation).parse({
               companyId: company,
               groupId: s.groupId,
               members,
+              ...(follows === undefined ? {} : { ownerDates: follows }),
             });
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
@@ -26914,9 +27025,9 @@ async function bookingSetTask(
         ),
       );
       const agreed =
-        'calendar' in args
+        'interval' in args.members[0]!
           ? '<ul>' +
-            args.members
+            (args as ReturnType<typeof ExactSetHoldInput.parse>).members
               .map(
                 (m, i) =>
                   '<li>' +
@@ -26924,8 +27035,8 @@ async function bookingSetTask(
                   ' · ' +
                   escapeHtml(
                     pages[i]!.page.resources.find(
-                      (r) => r.recordId === m.resourceId,
-                    )?.label ?? m.resourceId,
+                      (r) => r.recordId === pages[i]!.resource,
+                    )?.label ?? 'Resource',
                   ) +
                   ' · ' +
                   escapeHtml(m.interval.start) +
@@ -26938,7 +27049,10 @@ async function bookingSetTask(
                   ')</li>',
               )
               .join('') +
-            '</ul>'
+            '</ul>' +
+            (follows === undefined
+              ? ''
+              : `<p>${escapeHtml(follows ? `The own dates of this ${label} change with it.` : `The own dates of this ${label} stay as they are.`)}</p>`)
           : '';
       review =
         agreed +

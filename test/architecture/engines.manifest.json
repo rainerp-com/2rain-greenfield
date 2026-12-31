@@ -230,6 +230,28 @@
         "packages/canonical-model/src/document-generation.ts",
         "packages/canonical-model/src/document-generation-schema.ts"
       ]
+    },
+    {
+      "id": "routing",
+      "names": ["route_search"],
+      "nameScope": "engines-only",
+      "businesses": [
+        "equipment rental",
+        "repair visits",
+        "pallet delivery",
+        "inspections"
+      ],
+      "adr": "docs/execution/packets/ROUTES-2-design.md",
+      "files": [
+        "packages/canonical-model/src/route-load.ts",
+        "packages/canonical-model/src/route-check.ts",
+        "packages/canonical-model/src/route-search.ts",
+        "packages/canonical-model/src/route-turns.ts",
+        "packages/canonical-model/src/route-source.ts",
+        "packages/canonical-model/src/place-plan-route.ts",
+        "packages/postgres-provider/src/place-plan-read.ts",
+        "packages/postgres-provider/src/plan-holds-fact.ts"
+      ]
     }
   ]
 }

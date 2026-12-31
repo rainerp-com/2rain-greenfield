@@ -12198,13 +12198,15 @@ function listedChangeKindForms(
   return CHANGE_KINDS.flatMap((kind) => {
     const descriptor: AnyChangeKindDescriptor = kind;
     if ((descriptor.kind === 'declareCompanyLook') !== ofTheCompany) return [];
-    const { listed, reviewLabel, offerLabel } = descriptor.builder;
+    const { listed, reviewLabel, offerLabel, offered } = descriptor.builder;
     const offers = listed
       ? changeKindOffers(descriptor, targets as ServiceTargets)
+          .map((offer, at) => ({ offer, at }))
+          .filter(({ offer }) => offered?.(offer) !== false)
       : [];
     if (!offers.length) return [];
     return [
-      `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,
+      `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map(({ offer, at }) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,
     ];
   }).join('');
 }

@@ -149,6 +149,11 @@ import {
   compiledGuardAsked,
 } from '../../canonical-model/src/asked-when.js';
 import {
+  PLACE_PLAN_SURFACE_READER,
+  bindPlacePlans,
+  declaresPlacePlans,
+} from '../../canonical-model/src/place-plan.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   issueConditionsOf,
@@ -1611,6 +1616,16 @@ export function lowerBaseProjectionPayloads(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     surface.payload = { ...(surface.payload as object), menuCounts };
+  }
+  // ROUTES-3: the place plans, with every name and list the engine reads by.
+  if (declaresPlacePlans(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      placePlans: bindPlacePlans(verificationPackageRevision),
+    };
   }
   // SCREENS-UPGRADE-1: how the application looks.
   const look = companyLookOf(verificationPackageRevision);
@@ -3192,6 +3207,7 @@ function surfaceManifestPayload(
     // MENU-COUNT-1: an older reader would show no number.
     menuCountsOf(original).length ? MENU_COUNT_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
+    declaresPlacePlans(original) ? PLACE_PLAN_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,

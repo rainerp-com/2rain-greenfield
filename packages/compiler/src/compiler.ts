@@ -189,6 +189,7 @@ import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { menuCountProblem } from '../../canonical-model/src/menu-count.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
+import { placePlanProblem } from '../../canonical-model/src/place-plan.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -1176,6 +1177,23 @@ function compileApplicationInternal(
             menuCount.subject,
           ),
           rule: menuCount.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ROUTES-3: the same check Customize apply calls.
+  const placeProblem = placePlanProblem(packageRevision);
+  if (placeProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.placePlans',
+            placeProblem.subject,
+          ),
+          rule: placeProblem.message,
         },
       ],
       maximumDiagnostics,

@@ -50,6 +50,7 @@ export const NEED_KINDS: Readonly<
   bankMatched: {},
   unchangedFor: {},
   linkedHas: {},
+  planHolds: {},
   signed: {},
   linkedStage: {},
   whenThen: {},

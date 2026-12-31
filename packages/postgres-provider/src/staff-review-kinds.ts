@@ -135,6 +135,9 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   // BANK-RULES-1: what is made, and booked, of a row.
   'declareRowRule',
   'declareFileImport',
+  // ROUTES-3: they read where people go, and bookings follow in a later slice.
+  'declarePlacePlan',
+  'declareLoadLimits',
   'declareRecordCodes',
   'declareOddRule',
   'declareRecordCopy',
@@ -279,6 +282,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       // PAY-FILE-1: an amount in words.
       'words',
     ],
+    // ROUTES-3B: a set whose times change, roles that book what a link names.
+    declareBookingSet: ['times', 'links'],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
     addRecordType: ['pricedLines'],
@@ -384,6 +389,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=noOther',
       // PAY-FILE-1: who pays is told who changed a field, and when.
       'kind=unchangedFor',
+      // ROUTES-3: an action that waits until a trip holds.
+      'kind=planHolds',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
@@ -729,6 +736,11 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||
         // OUTSIDE-1-A3: a record of another type that has to name it.
         (one.kind === 'guardMove' && carries(one, 'kind=linkedHas')) ||
+        // ROUTES-3: an action that waits until a trip holds, a set whose times
+        // change, and roles that book what a link names.
+        (one.kind === 'guardMove' && carries(one, 'kind=planHolds')) ||
+        (one.kind === 'declareBookingSet' &&
+          (carries(one, 'times') || carries(one, 'links'))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||

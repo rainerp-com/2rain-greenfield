@@ -184,6 +184,8 @@ export type StepEngineKind =
   | 'forgetChoice'
   | 'openLabels'
   | 'goTo'
+  | 'fitIn'
+  | 'bookNewTimes'
   | 'countLine'
   | 'openCamera'
   | 'chooseCosts'
@@ -874,6 +876,72 @@ const linksThatChange = ({
     operations: [...sets, ...operationsWith('registeredCapabilityEffect')],
   }))
     of.set(entityId, [...(of.get(entityId) ?? []), operationId]);
+  return [...of].map(([entityId, operationIds]) => ({
+    entityId,
+    operationIds,
+    needs: 'any',
+  }));
+};
+/** ROUTES-3B: the stops that can be put into a trip after they were made, by
+ * their edit and the change of that one link. */
+const stopsToFit = ({
+  part,
+  operationsOf,
+  operationsWith,
+}: DesignIndex): readonly StepOffer[] => {
+  const plans = part('placePlans');
+  if (!plans.length) return [];
+  const links = changeableLinks({
+    operations: operationsWith('setRelationEffect'),
+  });
+  return plans.flatMap(({ entityId, tripRelationId }) => {
+    const type = String(entityId);
+    const link = links.find(
+      (one) => one.entityId === type && one.relationId === tripRelationId,
+    );
+    const [edit] = operationsOf(type, 'updateRecordEffect');
+    return link && edit
+      ? [
+          {
+            entityId: type,
+            operationIds: [String(edit.operationId), link.operationId],
+          },
+        ]
+      : [];
+  });
+};
+/** ROUTES-3B: what goes out and books what goes along, where the times of that
+ * can be changed: each role by its own act, or a set by its. */
+const tripsThatBook = ({
+  part,
+  operationsWith,
+}: DesignIndex): readonly StepOffer[] => {
+  const slots = new Set(
+    part('placePlans').flatMap(({ books }) =>
+      ((books ?? []) as readonly Row[]).map(({ slotId }) => slotId),
+    ),
+  );
+  if (!slots.size) return [];
+  const of = new Map<string, string[]>();
+  for (const { operationId, booking } of operationsWith(
+    'registeredCapabilityEffect',
+  )) {
+    const {
+      operation,
+      slotId,
+      ownerEntity,
+      slots: all,
+    } = (booking ?? {}) as Row & { readonly slots?: readonly string[] };
+    if (
+      operation === 'changeInterval' &&
+      (all ?? [slotId]).some((one) => slots.has(one))
+    )
+      of.set(String(ownerEntity), [
+        ...(of.get(String(ownerEntity)) ?? []),
+        String(operationId),
+      ]);
+  }
+  // Which of them it takes, its bookings say; the engine asks that one.
   return [...of].map(([entityId, operationIds]) => ({
     entityId,
     operationIds,
@@ -4416,6 +4484,84 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // BOOKS-GAPS-1: money that went from one own account to another. It is an
   // ordinary journal of two lines, so all that knows a journal knows it.
+  fitIn: engine('fitIn', ['record', 'value', 'figures'], {
+    notAStep: 'a person chooses the place and reads the new plan',
+    also: ['books'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Fit in',
+      does: 'It puts this into the order of something that goes out already: a person chooses among up to five places, the least minutes more first, and reads the old and the new plan. One yes changes the order and what is booked, or nothing.',
+      asks: [
+        {
+          id: 'place',
+          label: 'Where',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: stopsToFit },
+      reads: [
+        'up to five places, with the minutes more, leaving and coming back',
+        'where it does not fit, and why',
+        'when each place is reached now and then, and what is on board',
+        'what is booked now and then',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        inTrip: 'It is in a plan already. Nothing was changed.',
+        missing:
+          'Something of it is not known yet, so nobody can say where it fits.',
+        noPlace: 'It fits nowhere as things stand.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        notFree: 'What goes along is not free then. Nothing was changed.',
+        noTimes:
+          'What goes along cannot get other times here. Nothing was changed.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        tooMany:
+          'There is more planned ahead than one look may work out. Nothing was changed.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds it in its place and changes nothing.',
+      undo: 'Take it out by changing its link, and book the new times of what went out.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookNewTimes: engine('bookNewTimes', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads which times are booked now and which then',
+    also: ['books'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Book the new times',
+      does: 'It changes what this has booked to the time from leaving to coming back, as its plan stands now: all that is booked together or nothing.',
+      asks: [],
+      offered: { byDesign: tripsThatBook },
+      reads: [
+        'when it leaves and is back',
+        'what is booked now and then',
+        'what does not hold even so',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        missing: 'When it is back is not known, so nothing can be booked.',
+        notBooked:
+          'Nothing is booked for it yet. Hold what goes along first. Nothing was changed.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        notFree: 'What goes along is not free then. Nothing was changed.',
+        noTimes:
+          'What goes along cannot get other times here. Nothing was changed.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds it booked for what it needs.',
+      undo: 'Change the plan back and press it again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
   moveMoney: engine('moveMoney', ['record', 'figures'], {
     notAStep: 'a person names both accounts, the amount and the day',
     onlyByYes: 'posts',

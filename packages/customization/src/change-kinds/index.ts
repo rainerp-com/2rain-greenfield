@@ -20,6 +20,8 @@ import { enginePartKind } from './declare-engine-part.js';
 import { readyBeforeKind } from './declare-ready-before.js';
 import { matchingKind } from './declare-matching.js';
 import { rowRuleKind } from './declare-row-rule.js';
+import { loadLimitsKind } from './declare-load-limits.js';
+import { placePlanKind } from './declare-place-plan.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
@@ -77,6 +79,8 @@ export { menuCountKind } from './declare-menu-count.js';
 export { enginePartKind } from './declare-engine-part.js';
 export { readyBeforeKind } from './declare-ready-before.js';
 export { matchingKind } from './declare-matching.js';
+export { loadLimitsKind } from './declare-load-limits.js';
+export { placePlanKind } from './declare-place-plan.js';
 export { farDatesKind } from './declare-far-dates.js';
 export { outsidePageKind } from './declare-outside-page.js';
 export { outsideViewKind } from './declare-outside-view.js';
@@ -187,6 +191,8 @@ export const CHANGE_KINDS = Object.freeze([
   oddRuleKind,
   enginePartKind,
   readyBeforeKind,
+  placePlanKind,
+  loadLimitsKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

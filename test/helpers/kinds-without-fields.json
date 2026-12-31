@@ -36,6 +36,8 @@
   "declareTakenLimit",
   "declareMatching",
   "declareRowRule",
+  "declareLoadLimits",
+  "declarePlacePlan",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",

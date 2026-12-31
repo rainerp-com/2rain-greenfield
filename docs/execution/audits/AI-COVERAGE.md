@@ -580,6 +580,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareReadyBefore | yes (schema) | yes | - |
 | declareMatching | yes (schema) | yes | - |
 | declareRowRule | yes (schema) | yes | - |
+| declareLoadLimits | yes (schema) | yes | - |
+| declarePlacePlan | yes (schema) | yes | - |
 | declareFarDates | yes (schema) | yes | - |
 | declareCompanyLook | yes (schema) | yes | - |
 | declareOwnCompanyBills | yes (schema) | yes | - |

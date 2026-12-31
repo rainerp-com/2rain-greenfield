@@ -828,6 +828,13 @@ function normalizeParsed(
             compareCodeUnits(left.stateId, right.stateId),
         ),
       }),
+    // ROUTES-3: emitted only when declared; the limits keep the company's order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.placePlans && {
+        placePlans: [...authored.placePlans].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.changeHistories && {
