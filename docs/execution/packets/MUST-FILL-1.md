@@ -1,6 +1,6 @@
 # MUST-FILL-1 — what fills a field by itself cannot leave a field empty that must be filled
 
-Status: BUILDING (all green but the end of preflight)
+Status: BUILT
 CI tier: pull request
 Branch `packet/MUST-FILL-1` from `packet/LOGIC-MUST-1` 3916567b4. No migration, right or page.
 
@@ -28,5 +28,5 @@ A formula put on a field that must be filled makes that field one that MAY be em
 - A number, day or choice that must be filled and was added later is still judged by its column (texts only were ordered).
 - A text with a default of its own (`declaredDefault`) stops the next release: `CATALOG_DRIFT`, the stored default reads back as `'plain'::character varying`. Nothing here writes one.
 ## Gates
-Second round: 37 PostgreSQL files green (`must-fill*`, all `link-start*`, `link-later*`, `starting-values*`, `mark-up*` and neighbours); three controls run red and restored; both type checks, eslint, prettier, `check-expected-red.sh`, `regen-shared --check` green. Preflight: being finished. `ci.yml` changed by the generator only. Not run: the whole suites.
+Second round: 37 PostgreSQL files green (`must-fill*`, all `link-start*`, `link-later*`, `starting-values*`, `mark-up*` and neighbours); three controls run red and restored; both type checks, eslint, prettier, `check-expected-red.sh`, `regen-shared --check` green. Preflight: every step green but `lock-observability`, with the two tests that need a user who is not root (`the matrix refuses to run when it cannot record its lease`, `the wrapper refuses when it cannot record its own lease`), as in the first round. `ci.yml` changed by the generator only. Not run: the whole suites.
 First round (297ac02ac6): 82 PostgreSQL files green; 1,000 new records before 10.0 and 10.7 s, after 9.6 and 9.5 s. No question to the database was added since, so it was not measured again.
