@@ -122,6 +122,8 @@ const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
   // DOOR-2: what an app writes by itself. The record is in its first stage before
   // and after, or nothing of it is written.
   '0469_program_door.sql': [1, 'no stage'],
+  // PARTS-2: the row of a thing is locked and keeps every value it has.
+  '0498_part_rows.sql': [1, 'no stage'],
 };
 const WRITES_A_RECORD =
   /\bUPDATE\s+(?:ONLY\s+)?(?:north_star_module\.|\$\{|%I|%s|%\d\$I)/giu;
