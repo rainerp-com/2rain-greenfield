@@ -1,3 +1,4 @@
+import { thingAnswers } from './part-rows-trial.js';
 import { toldShort } from '../../runtime/src/asked-short.js';
 import { saysItWaits, settlePress } from './ready-before.js';
 import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
@@ -6509,6 +6510,26 @@ async function assertPostingMasters(
           : 'none',
     ]),
   );
+  // PARTS-2, TRIAL: how THIS company follows the item on the day of the posting.
+  const followed = await thingAnswers(
+    client,
+    legalEntityId,
+    'stock.followed',
+    itemIds,
+    movements[0]!.businessPeriod,
+  );
+  for (const [itemId, one] of followed) {
+    if (movements[0]!.businessPeriod < one.first)
+      throw postingError(
+        'INVENTORY_TRACKING_HISTORY_MISMATCH',
+        `item ${itemId} is followed in another way since ${one.first}: a posting dated before that day would change what was restated then`,
+        { itemId },
+      );
+    trackingModes.set(
+      itemId,
+      one.answer === 'batch' || one.answer === 'unit' ? one.answer : 'none',
+    );
+  }
   const legal = await client.query<{ status: string }>(
     `SELECT ${quoted(binding.legalEntityStatusColumn)} AS status
        FROM ${table(binding, binding.legalEntity)}
@@ -6573,6 +6594,12 @@ async function assertPostingMasters(
       binding.tracking,
       context,
       trackingModes,
+      legalEntityId,
+      new Map(
+        [...followed].flatMap(([item, { since }]) =>
+          since ? [[item, since]] : [],
+        ),
+      ),
     );
     // LOT-SERIAL-1 (ruling d): THE DOOR. No movement carrying a tracking
     // number posts in a company whose owner has not turned on "Track lots and
@@ -6612,6 +6639,9 @@ async function enforceTrackingHistory(
   tracking: TrackingBinding,
   context: TrustedRequestContext,
   modes: ReadonlyMap<string, StockTrackingModeRead>,
+  /** PARTS-2, TRIAL: the history of this company alone, since it began. */
+  company: string,
+  since: ReadonlyMap<string, string>,
 ): Promise<void> {
   const itemIds = [...modes.keys()].toSorted();
   if (itemIds.length === 0) return;
@@ -6628,9 +6658,17 @@ async function enforceTrackingHistory(
                FROM ${table(binding, binding.movement)} AS movement
               WHERE movement.tenant_id = $1 AND movement.environment_id = $2
                 AND movement.${item} = ids.item_id
+                AND movement.${quoted(binding.movement.legalEntityColumn!)} = $5
+                AND movement.${quoted(binding.moves.recordedAt)} > ids.since
               LIMIT 1) AS numbered
-       FROM unnest($3::uuid[]) AS ids(item_id)`,
-    [context.tenantId, context.environmentId, itemIds],
+       FROM unnest($3::uuid[],$4::timestamptz[]) AS ids(item_id,since)`,
+    [
+      context.tenantId,
+      context.environmentId,
+      itemIds,
+      itemIds.map((id) => since.get(id) ?? '-infinity'),
+      company,
+    ],
   );
   for (const row of history.rows) {
     const mode = modes.get(row.itemId)!;

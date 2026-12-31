@@ -1,3 +1,4 @@
+import { companiesWithPart } from './parts-trial.js';
 import {
   pinnedOtherNames,
   type BoundOtherNames,
@@ -2726,7 +2727,7 @@ export class SemanticQueryGateway {
         request.queryId,
         'resource-window-policy-unsupported',
       );
-    const scopeSelection =
+    const askedScope =
       declaredSelection ??
       (timelineAsk
         ? [timelineAsk.company]
@@ -2735,6 +2736,14 @@ export class SemanticQueryGateway {
           : typeof mapCompany === 'string'
             ? [mapCompany]
             : null);
+    // PARTS-2, TRIAL: the companies that do not have the part of this read are cut
+    // off here, once for the request and before the scope is given out.
+    const having = askedScope
+      ? await companiesWithPart(view, definition.queryId, askedScope)
+      : null;
+    if (having && !having.length)
+      return unsupportedQueryResult(request.queryId, 'query-tier-unsupported');
+    const scopeSelection = having ?? askedScope;
     assertRelationTargetsArgument(definition, request.arguments);
     if (definition.lifecycle !== 'active') {
       if (definition.queryType === 'aggregate') {

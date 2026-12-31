@@ -1,3 +1,4 @@
+import { requireParts } from './part-rows-trial.js';
 import type { AbsentInput } from '../../canonical-model/src/parts-away.js';
 import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
 import { asksTogether, pageSetRead } from './charge-page.js';
@@ -6071,6 +6072,17 @@ export class PostgresModuleRuntimeInterpreter
               this.#workflowEffect,
             );
           await askRolePress(client, request, parsedInput);
+          // PARTS-2, TRIAL: behind the fence, in the transaction of the act.
+          if (!verifier)
+            await requireParts(
+              client,
+              request.definition.operationId,
+              request.input,
+              recordCompany ??
+                (typeof parsedInput.systemInput?.value === 'string'
+                  ? parsedInput.systemInput.value
+                  : null),
+            );
           if (
             authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
