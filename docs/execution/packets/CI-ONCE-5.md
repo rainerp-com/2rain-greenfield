@@ -1,6 +1,6 @@
 # CI-ONCE-5: a small run stopped only by its clock is not a red
 
-Status: BUILT (tests green; the independent read asked for three cures: two made, the third is a limit of Node, named below)
+Status: BUILT (the second read, REVISE at b9a17cc2b1, asked for one cure; it is in and is read again)
 CI tier: pull request
 Branch `packet/CI-ONCE-5` from `packet/BATCH-287` at 1144b05546. Only checks: no page, block, right, grant or migration.
 
@@ -37,8 +37,13 @@ Node tells of a test after its cleanup. The one test that was going when the clo
 
 Its small points are in too: other spellings of `concurrency`, and tests for a second attempt, two cut steps and a roll-up red twice. The cures were not read a second time (AGENTS.md section 4).
 
+## The second read (REVISE at b9a17cc2b1), one must
+**A stop in the full run or in the queue was not counted,** so a stop there and one in the small run after it passed. Cured in `stoppedInFull`: where a small run on the walk had a stop, the full runs of the same heads and the red queue run of these files are asked too. Any job that the clock stopped there refuses, whatever its name, for a shard is repeated in the selected-tests job. In a run that ended red a cancelled job ran into its limit; in a run that a push replaced its time says so, by the limit of a full run. A second attempt refuses. Without a stop in a small run nothing is different.
+Tested: the full run, the full run of the head before a record, a replaced full run, the queue: refused. A failed test there, or a job a push cut short, then one stop, then green: taken. With the check off the test is red.
+Not taken from the read: a step silent for ten minutes as a doubt. A long test is silent as well.
+
 ## Gates
-- `proven-reuse` 13 of 13 (3 new tests), `pr-narrow-reuse` 33, `pr-records-reuse` 19, `main-push` 8: green on the final code. `ci-tiers` 17, `ci-checkout` 12, `test-reachability` 25, `evidence-on-demand` 10: green before the cures of the read, which touch none of what they check. ESLint, Prettier, typecheck (the project that holds these tests): green.
+- `proven-reuse` 14 of 14 (4 new tests), `pr-narrow-reuse` 33, `pr-records-reuse` 19, `main-push` 8: green on the final code. `ci-tiers` 17, `ci-checkout` 12, `test-reachability` 25, `evidence-on-demand` 10: green before the cures of the read, which touch none of what they check. ESLint, Prettier, typecheck (the project that holds these tests): green.
 - `repository-hygiene`: 13 of 14; the red one ("matrix lock and legacy-process waits") needs Docker, which this machine does not have, as in CI-ONCE-4.
 - The real answer and log of job 161534874049, asked from GitHub: taken as a stop by the clock.
 

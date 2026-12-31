@@ -3,7 +3,12 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
 import { criticalDiff } from './ci-selection.mjs';
-import { atTheirLimit, ranToTheEnd, redForMore } from './clock-stop.mjs';
+import {
+  atTheirLimit,
+  ranToTheEnd,
+  redForMore,
+  stoppedInFull,
+} from './clock-stop.mjs';
 import { landedOutputs, repositoryGet } from './main-push-reuse.mjs';
 import { patiently, readJobs, smallSteps } from './pr-narrow-reuse.mjs';
 import {
@@ -186,8 +191,10 @@ async function lookupQueue({
     // CI-ONCE-5: a run that only the clock stopped is not finished, not red. Once
     // for each job: the second stop is a red.
     const clock = new Set();
+    const walked = [];
     for (const { candidate, changed } of smallSteps(git, head)) {
       if (!changed.every((path) => path.endsWith('.md'))) break;
+      walked.push(candidate);
       for (const other of await listed(
         `head_sha=${candidate}&event=pull_request`,
       )) {
@@ -225,6 +232,28 @@ async function lookupQueue({
           if (!ranToTheEnd(shown, jobs, run.created_at))
             return say(`run ${run.id} did not run all of it to the end`);
         }
+      }
+    }
+    // The first stop may have been in the full run or in the queue.
+    if (clock.size) {
+      const before = red ? [red] : [];
+      for (const candidate of walked)
+        for (const other of await dispatched(candidate)) {
+          const tested = fullTitle(other)?.[1];
+          if (!tested) continue;
+          const { parents: of } = await mergeCommit(tested);
+          if (of[0] === base && of[1] === candidate) before.push(other);
+        }
+      for (const other of before) {
+        const again = (why) =>
+          no(`run ${other.id} of these files was red before: ${why}`);
+        // A second attempt hides how the first one ended.
+        if (other.run_attempt !== 1) return again('it was run again');
+        const [name] = stoppedInFull(git, other, await readJobs(other, get));
+        if (name)
+          return again(
+            `the clock stopped "${name}" there, and a job of a small run after it`,
+          );
       }
     }
     return yes(run);

@@ -50,13 +50,14 @@ const namesOf = ({ name, matrix }) =>
     name.replaceAll(`\${{ matrix.${matrix?.key} }}`, value),
   );
 
-/** The seconds that ci.yml gives a job of a small run, or null. */
-function limitOf(job) {
-  const [, plain, quick] =
-    /^ {4}timeout-minutes: (?:(\d+)|\$\{\{ needs\.select\.outputs\.tier == 'quick' && (\d+) \|\| \d+ \}\})$/mu.exec(
+/** The seconds that ci.yml gives a job of a small or of a full run, or null. */
+function limitOf(job, full = false) {
+  const [, plain, quick, other] =
+    /^ {4}timeout-minutes: (?:(\d+)|\$\{\{ needs\.select\.outputs\.tier == 'quick' && (\d+) \|\| (\d+) \}\})$/mu.exec(
       job.body,
     ) ?? [];
-  return plain || quick ? Number(plain ?? quick) * 60 : null;
+  const minutes = plain ?? (full ? other : quick);
+  return minutes ? Number(minutes) * 60 : null;
 }
 
 // Does this step run Node's own runner, telling in TAP? A browser runner prints
@@ -99,8 +100,8 @@ function filesInTurn(git, job, { run }, lines) {
     .map(([path]) => path);
 }
 
-const reachedLimit = (shown, job) => {
-  const limit = job && limitOf(job);
+const reachedLimit = (shown, job, full) => {
+  const limit = job && limitOf(job, full);
   const took =
     (Date.parse(shown.completed_at) - Date.parse(shown.started_at)) / 1000;
   return Boolean(limit) && took >= limit;
@@ -118,6 +119,24 @@ export function atTheirLimit(git, jobs) {
       (shown) =>
         ['cancelled', 'timed_out'].includes(shown.conclusion) &&
         reachedLimit(shown, jobOf(shown)),
+    )
+    .map(({ name }) => name);
+}
+
+// The jobs that the clock stopped in a full run or in the queue. The selected-tests
+// job of a small run repeats a shard that was stopped there, so names cannot be
+// compared: whoever asks counts any of them. A run that ended red replaced
+// nothing, so a job cancelled in it ran into its limit (as pr-narrow-reuse.mjs
+// has it); in a run that a push replaced, the time tells.
+export function stoppedInFull(git, { conclusion }, jobs) {
+  const jobOf = readJobsOf(git);
+  return jobs
+    .filter(
+      (shown) =>
+        shown.conclusion === 'timed_out' ||
+        (shown.conclusion === 'cancelled' &&
+          (conclusion === 'failure' ||
+            reachedLimit(shown, jobOf(shown), true))),
     )
     .map(({ name }) => name);
 }

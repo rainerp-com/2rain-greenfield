@@ -52,6 +52,7 @@ type World = {
   // The file that the newest commit changed, and the runs of the head before it.
   last?: string;
   previous?: object[];
+  previousFull?: object[];
   jobs?: Record<number, Job[]>;
   commits?: Record<string, { parents: string[]; tree: string }>;
   // CI-ONCE-5: files of HEAD, and what GitHub gives as the log of a job.
@@ -175,6 +176,8 @@ async function decide(w: World = {}) {
         return list(w.previous ?? []);
       if (path.includes(`head_sha=${HEAD}&event=workflow_dispatch`))
         return list(w.full ?? [full]);
+      if (path.includes(`head_sha=${EARLIER}&event=workflow_dispatch`))
+        return list(w.previousFull ?? []);
       const sha = /^git\/commits\/(.*)$/u.exec(path)?.[1];
       const commit = sha && commits[sha];
       if (commit)
@@ -543,6 +546,10 @@ async function afterStops(
     last = undefined as string | undefined,
     onHead = 1,
     later = recorded['52528358046']!,
+    // CI-ONCE-5: how the jobs of an earlier full run of these files, or of the
+    // queue's run, ended.
+    full: before = null as { conclusion: string; jobs: Job[] } | null,
+    queue = null as Job[] | null,
   } = {},
 ) {
   const titles = ['7', '8'].map(hash);
@@ -553,8 +560,26 @@ async function afterStops(
     display_title: `CI quick · ${titles[i]}`,
   }));
   const { jobs, ...green } = later;
+  const earlierFull = {
+    ...full,
+    id: 41,
+    head_sha: last ? EARLIER : HEAD,
+    conclusion: before?.conclusion,
+    display_title: `CI full · ${hash('6')}`,
+    updated_at: '2026-12-29T00:00:00Z',
+  };
   return decide({
-    full: [],
+    full: before && !last ? [earlierFull] : [],
+    previousFull: before && last ? [earlierFull] : [],
+    queue: queue
+      ? [
+          {
+            ...redQueue(TREE).queue![0],
+            status: 'completed',
+            updated_at: '2026-12-29T00:00:00Z',
+          },
+        ]
+      : [],
     run: { ...green, display_title: `CI quick · ${MERGE}` },
     more: runs.filter(({ head_sha }) => head_sha === HEAD),
     previous: runs.filter(({ head_sha }) => head_sha === EARLIER),
@@ -562,13 +587,19 @@ async function afterStops(
     jobs: Object.fromEntries([
       [green.id, jobs],
       ...stops.map((stop) => [stop.id, stop.jobs]),
+      [41, before?.jobs ?? []],
+      [9, queue ?? []],
     ]) as Record<number, Job[]>,
-    commits: Object.fromEntries(
-      runs.map((run, i) => [
-        titles[i]!,
-        { parents: [BASE, run.head_sha], tree: OTHER },
-      ]),
-    ),
+    commits: {
+      ...Object.fromEntries(
+        runs.map((run, i) => [
+          titles[i]!,
+          { parents: [BASE, run.head_sha], tree: OTHER },
+        ]),
+      ),
+      [hash('6')]: { parents: [BASE, last ? EARLIER : HEAD], tree: TREE },
+      [OTHER]: { parents: [BASE, hash('1')], tree: TREE },
+    },
     // ci.yml gave this job 45 minutes on that day.
     show: (path) =>
       readFileSync(path.replace('HEAD:', ''), 'utf8').replace(
@@ -785,6 +816,50 @@ test('a failed test, a second stop and any doubt about the clock stay red', asyn
   // A stop, then a changed test: a cure, as after any red.
   const cured = await afterStops([heard()], { last: FILES[0]! });
   assert.equal(cured.proven, true, cured.reason);
+});
+
+test('a stop in the full run or in the queue is the first one, so one in a small run is the second', async () => {
+  const shard = (conclusion: string, minutes = 30): Job => ({
+    name: 'PostgreSQL schema and isolation (shard 7)',
+    conclusion,
+    started_at: '2026-12-29T01:00:00Z',
+    completed_at: `2026-12-29T01:${String(minutes)}:00Z`,
+  });
+  const inFull = (...jobs: Job[]) => ({ conclusion: 'failure', jobs });
+  const record = 'docs/execution/packets/BATCH-286.md';
+  const second = /the clock stopped "PostgreSQL .*" there/u;
+  for (const [name, given] of [
+    ['in the full run', { full: inFull(shard('cancelled')) }],
+    ['told as timed out', { full: inFull(shard('timed_out')) }],
+    [
+      'in the full run of the head before a record',
+      { full: inFull(shard('cancelled')), last: record },
+    ],
+    [
+      'in a full run that a push then replaced',
+      { full: { conclusion: 'cancelled', jobs: [shard('timed_out')] } },
+    ],
+    ['in the queue', { queue: [shard('cancelled')] }],
+  ] as [string, Parameters<typeof afterStops>[1]][]) {
+    const twice = await afterStops([heard()], given);
+    assert.equal(twice.proven, false, `CI-ONCE-5 second stop: ${name}`);
+    assert.match(twice.reason!, second, name);
+  }
+  // A failed test there is what the small run repeated; the stop is the first.
+  for (const [name, given] of [
+    ['a failed test in the full run', { full: inFull(shard('failure')) }],
+    ['a failed test in the queue', { queue: [shard('failure')] }],
+    [
+      'a job that a push cut short',
+      { full: { conclusion: 'cancelled', jobs: [shard('cancelled', 10)] } },
+    ],
+  ] as [string, Parameters<typeof afterStops>[1]][]) {
+    const once = await afterStops([heard()], given);
+    assert.equal(once.proven, true, `${name}: ${once.reason}`);
+  }
+  // Without a stop in a small run it is as before: the green repeat answers.
+  const repeated = await afterStops([], { full: inFull(shard('cancelled')) });
+  assert.equal(repeated.proven, true, repeated.reason);
 });
 
 test('a test that prints cannot write the closing lines, nor take its failure away', () => {
