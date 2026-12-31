@@ -307,7 +307,7 @@
         {
           "file": "test/postgres/open-item-carry-in.test.ts",
           "name": "refusals leave no record, entry or carry-in",
-          "expected": "\"confirmed\":\"10.01\""
+          "expected": "\"amount\":\"120.005\""
         }
       ]
     },
