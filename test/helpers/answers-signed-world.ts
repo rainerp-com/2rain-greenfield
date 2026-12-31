@@ -52,8 +52,11 @@ const customization = (version: Version) => ({
 export const liveBefore = (
   databaseUrl: string,
   version: Version,
-  change: unknown,
-) => beforeStaff(databaseUrl, version, (opened) => publish(opened, change));
+  ...changes: readonly unknown[]
+) =>
+  beforeStaff(databaseUrl, version, async (opened) => {
+    for (const change of changes) await publish(opened, change);
+  });
 
 /** Before that too: a change goes live and is taken back. */
 export const takenBack = (
@@ -94,10 +97,11 @@ export function answeringStore(f: BrowserStaffFixture) {
     acknowledgement: version.acknowledgement,
   });
   const provider = serverOf(review.databaseUrl('postgres'));
-  const pass = async (version?: Version) => {
+  const pass = async (version?: Version, keep?: string) => {
     const staged: Prepared[] = [];
     const live = await review.activations({
       ...(version && { release: releaseOf(version) }),
+      ...(keep && { keep }),
       staging: new Map(),
       staged,
     });
@@ -182,6 +186,12 @@ export function answeringStore(f: BrowserStaffFixture) {
         inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
       });
       await app.close();
+    },
+    /** ROAD-SIGNED-2: a later version of ours is deployed: a server starts with
+     * it, and the pages run it from now on. */
+    async deploy(version: Version) {
+      await this.boot(version);
+      await review.serves(releaseOf(version));
     },
     /** The service that answers, on the publishing logins. */
     async answering(version: Version) {

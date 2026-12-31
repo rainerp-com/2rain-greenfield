@@ -42,7 +42,11 @@ export interface UpgradeAnswering {
   answerUpgrade?(
     input: unknown,
     actor: TrustedRequestContext | undefined,
-  ): Promise<UpgradePreparation>;
+  ): Promise<
+    | UpgradePreparation
+    /** ROAD-SIGNED-2: in the real sign-in the staff worker prepares it. */
+    | { readonly status: 'sent'; readonly requestId: string }
+  >;
   /** The assistant's proposals to the questions as they stand on the page. */
   proposeUpgradeAnswers?(
     questions: readonly QuestionRead[],
@@ -54,6 +58,31 @@ export interface UpgradeAnswering {
   workOutUpgradeQuestions?(actor?: TrustedRequestContext): Promise<boolean>;
   /** The prepared version once more, to be read before it is approved. */
   prepareUpgrade?(upgradeId?: string): Promise<UpgradePreparation>;
+}
+/** ROAD-SIGNED-2: answering in the real sign-in, on the road of a review. */
+export interface SignedUpgradeAnswers {
+  /** How it stands; null: it could not be read just now. */
+  state(): Promise<{
+    readonly open: boolean;
+    readonly asked: { readonly me: boolean; readonly name: string } | null;
+    readonly mine: {
+      readonly requestId: string;
+      readonly status: string;
+      readonly sentence: string;
+      readonly open: boolean;
+      readonly findings: readonly Misfit[];
+    } | null;
+  } | null>;
+  /** What is asked; a sentence where this person may not answer it. */
+  questions(): Promise<UpgradeQuestions | { readonly withheld: string } | null>;
+  /** False where somebody decided it meanwhile. */
+  withdraw(requestId: string): Promise<boolean>;
+}
+interface Misfit {
+  readonly code: UpgradeCode;
+  readonly patchId?: string;
+  readonly memberIndex?: number;
+  readonly editIndex?: number;
 }
 interface Status {
   readonly upgradeStands?: UpgradeStands;
@@ -371,6 +400,60 @@ export async function upgradePanel(
   );
 }
 
+/** ROAD-SIGNED-2: the same for a signed-in person: what is asked, who answered,
+ * and how their own answers ended. While answering is shut, only the notice. */
+export async function signedUpgradePanel(
+  answers: SignedUpgradeAnswers | undefined,
+  stands: UpgradeStands | undefined,
+  pressHere: boolean,
+  button: (
+    action: string,
+    label: string,
+    fields: Readonly<Record<string, string>>,
+  ) => string,
+): Promise<string> {
+  const notice = upgradeNotice(stands, pressHere);
+  const state = await answers?.state();
+  if (!answers || !state?.open) return notice;
+  const { asked, mine } = state;
+  const panel = (body: string) =>
+    `<section class="panel" data-customize-upgrade-stands="${stands?.state ?? 'none'}"><h2>New version</h2>${body}</section>`;
+  const own = mine
+    ? `<p data-upgrade-mine="${escapeHtml(mine.status)}"><strong>Your answers</strong>: ${escapeHtml(mine.sentence)}</p>${mine.open ? button('withdrawUpgradeAnswers', 'Withdraw them', { requestId: mine.requestId }) : ''}`
+    : '';
+  if (asked)
+    return panel(
+      `<p>${KEEPS}</p>${
+        asked.me
+          ? own
+          : `<p data-upgrade-answered>${escapeHtml(asked.name)} answered what the new version asked. It is being prepared with those answers, or is on Decisions.</p>`
+      }`,
+    );
+  if (stands?.state !== 'asks') return notice + (own && panel(own));
+  const questions = await answers.questions();
+  if (!questions)
+    return panel(
+      `<p data-upgrade-not-ready>The new version does not fit everything that your company has changed. The questions to you are being worked out; that can take a few minutes. ${KEEPS} Open this page again then.</p>${own}`,
+    );
+  if ('withheld' in questions)
+    return panel(
+      `<p data-upgrade-withheld>${escapeHtml(questions.withheld)} ${KEEPS}</p>${own}`,
+    );
+  const problem =
+    mine?.status === 'REFUSED'
+      ? mine.findings.length
+        ? problemOf(
+            { message: mine.sentence, report: { findings: mine.findings } },
+            questions.asks,
+          )
+        : mine.sentence
+      : null;
+  return (
+    (problem === null && own ? panel(own) : '') +
+    openedForm(questions, undefined, '', problem)
+  );
+}
+
 /** The answers of the form, as the service takes them. */
 export function submittedAnswers(
   submission: Submission,
@@ -434,7 +517,11 @@ export async function answerUpgradePage(
   submission: Submission,
   prepared: (upgradeId: string, renderedDiff: string) => string,
   actor?: TrustedRequestContext,
-): Promise<{ readonly body: string; readonly done: boolean } | null> {
+): Promise<{
+  readonly body: string;
+  readonly done: boolean;
+  readonly sent?: true;
+} | null> {
   if (!service.upgradeQuestions || !service.answerUpgrade) return null;
   const { instead } = submission;
   const questions = await service.upgradeQuestions(actor, instead);
@@ -446,6 +533,12 @@ export async function answerUpgradePage(
       : { ...submittedAnswers(submission, { asks: [] }), answers: [] },
     actor,
   );
+  if (outcome.status === 'sent')
+    return {
+      done: true,
+      sent: true,
+      body: '<p role="status" data-upgrade-sent>Your answers were sent. The staff worker prepares the new version with them; that can take a few minutes. Then it is read and approved on Decisions, as every change is. If something does not fit, this page says what.</p>',
+    };
   if (outcome.status === 'drafted')
     return {
       done: true,
@@ -487,12 +580,7 @@ function problemOf(
   asks: readonly UpgradeQuestion[],
 ): string {
   const { findings } = (outcome.report ?? {}) as {
-    readonly findings?: readonly {
-      readonly code: UpgradeCode;
-      readonly patchId?: string;
-      readonly memberIndex?: number;
-      readonly editIndex?: number;
-    }[];
+    readonly findings?: readonly Misfit[];
   };
   if (!findings) return outcome.message;
   const lines = new Set(
@@ -549,6 +637,7 @@ function openedForm(
   questions: UpgradeQuestions,
   ask?: string,
   instead = '',
+  problem: string | null = null,
 ): string {
   const filled: Record<string, string> = {};
   const notes: string[] = [];
@@ -593,7 +682,7 @@ function openedForm(
       if (chosen) filled[`${key}.part.${id}`] = chosen.value;
     }
   }
-  return upgradeQuestionsForm(questions, filled, null, instead, {
+  return upgradeQuestionsForm(questions, filled, problem, instead, {
     notes,
     ...(ask && { ask }),
     ...(questions.last.length && {

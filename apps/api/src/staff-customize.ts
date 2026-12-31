@@ -357,6 +357,9 @@ function namesHidden(what: unknown, read: HiddenNames): boolean {
   };
   return [...read.hidden, ...read.hiddenLabels].some(names);
 }
+/** ROAD-SIGNED-2: nobody answers for what they may not read. */
+const NOT_YOURS_TO_ANSWER =
+  'A new version of the application needs answers from your company, and one of them is about something that you may not open. Somebody who may read all of it answers, such as the owner.';
 /** ROAD-SIGNED-1: such a sentence is said without the name. */
 const NOT_YOURS_TO_READ =
   'It also changes something that you may not open. Whoever approves it reads what.';
@@ -642,6 +645,14 @@ export function staffCustomize(
         }),
       };
     };
+    /** What is asked of a new version; a sentence where it names what this person
+     * may not read; null where nothing is asked, or answering is shut. */
+    const asked = async () => {
+      const questions = await drafting.upgradeQuestions(person);
+      return questions && namesHidden(questions, read)
+        ? { withheld: NOT_YOURS_TO_ANSWER }
+        : questions;
+    };
     const describe = options.describe;
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),
@@ -716,6 +727,36 @@ export function staffCustomize(
         withdraw: async (requestId) =>
           WHOLE_ID.test(requestId) &&
           (await drafting.withdrawStaffReview(requestId, person)),
+      },
+      upgradeAnswers: {
+        state: () => drafting.staffUpgradeAnswers(person),
+        questions: asked,
+        withdraw: async (requestId) =>
+          WHOLE_ID.test(requestId) &&
+          (await drafting.withdrawStaffReview(requestId, person)),
+      },
+      async upgradeQuestions(actor, instead) {
+        required(actor);
+        const questions = instead ? null : await asked();
+        return questions && !('withheld' in questions) ? questions : null;
+      },
+      async answerUpgrade(input, actor) {
+        const author = required(actor);
+        const questions = await asked();
+        if (questions && 'withheld' in questions)
+          return {
+            status: 'refused',
+            code: 'CUSTOMIZE_AUTHOR_REQUIRED',
+            message: questions.withheld,
+          };
+        const outcome = await drafting.sendUpgradeAnswers(
+          input,
+          author,
+          generation,
+        );
+        if (outcome.status === 'sent' || !('message' in outcome))
+          return outcome;
+        return { ...outcome, message: plain(outcome.message) };
       },
       async draft(input, _channel, signal, actor) {
         const author = required(actor);
