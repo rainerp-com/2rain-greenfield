@@ -553,7 +553,7 @@ export function programAppEngines({
   );
 }
 /** The acts by which an app comes to something. */
-const GIVES: ReadonlySet<StepEngineKind> = new Set([
+const GIVES: ReadonlySet<string> = new Set<StepEngineKind>([
   'connectApp',
   'chooseAppRole',
   'newAppKey',

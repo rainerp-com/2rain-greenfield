@@ -1,6 +1,6 @@
 # PROGRAMS-APPS-SIGNED-1: an app of others in the real sign-in, from its first line to its last
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with that branch at 498307753 in it. Critical: strangers' programs, rights, money, a migration. The half of PROGRAMS-SIGNED-1 about outside apps.
 
@@ -17,7 +17,7 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with tha
 
 **The worst if one of the two new processes is taken over:** the front holds no list, no table and no key but those that are sent to it while it is held. The process behind it can do what the apps that call at that moment may do, and nothing else.
 
-**New in the database (0500):** no table, no login, no right to data. The two logins of the door, and the one that reads lists for the pages, may ask one thing more: whether programs are open here. The word now also ends a call that is under way.
+**New in the database (0500):** no table, no login, no right to data. The two logins of the door may run one function more, `programs_here`: two yes or no of the whole store. One new function, `programs_open`, says the first of them to the half of the pages that reads lists. The word now also ends a call that is under way.
 
 **New on the server, and it starts nowhere by itself:** `staff door` and `staff answer`, each an account, a login and a service of its own ([how](../../operations/apps-door.md)).
 
@@ -51,6 +51,9 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with tha
 - `program-apps-signed` (10): the word off: a call under way, a pass that was not taken, a new call, past the application, the list, writing one down, signing, both processes; what was asked before waits still when it is on again. Another login; a file at the socket's place; a second one; a new design that goes live beside them; nobody answers; one killed, and the act done once.
 - `program-process` (6, unit): settings, login, word, accounts, the words of each refusal, and the closed list of what the front loads.
 - Controls: `pas1-open-call-goes-on`, `pas1-starts-while-shut`, `pas1-any-login`, `pas1-beside-another`, `pas1-proxy-not-named`.
+
+- **Ran in the sandbox** (Node 22.24.0, PostgreSQL 16), green: these, `program-door` (28), `program-apps` (11), `program-app-ask` (18), `workflow-prepared-acts` (8); both type projects; eslint on what is touched; the architecture files that name it. On GitHub, before the merge with PROGRAMS-SIGNED-1: 19 of 20 named files; the twentieth pinned what the door's logins may run, and names the new function now.
+- **Red here and not by this:** what wants a real Docker (`dependency-boundaries`, one of `repository-hygiene`) or the pinned Node (three of `zone-data-entries`). `dependency-boundaries` also refuses two `DELETE FROM` in 0499, told to PROGRAMS-SIGNED-1.
 
 ## Limits and decisions, one line each
 - The front speaks HTTPS alone. A wrong or old certificate is the operator's to see; the unit files were not run on a server.
