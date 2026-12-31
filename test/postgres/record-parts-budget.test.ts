@@ -6,6 +6,9 @@
  * read already and costs nothing; rows of another type are one list more, in
  * the page's own snapshot. Nothing of the design is walked for a part.
  */
+// First: the designs below read the application as soon as they are loaded.
+import '../helpers/use-books-design.js';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
