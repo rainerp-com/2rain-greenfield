@@ -148,6 +148,22 @@ test(
             const waits = await done(many.proposal);
             assert.equal(waits?.state, 'waits', J(waits));
             assert.match(waits.why!, /^6 EA is above 5, the most for one\.$/u);
+            // Whoever reads the lines of goods is told both, on the list of what waits.
+            assert.match(
+              String(
+                await y.as('manager', (answers, view) =>
+                  answers.whyAsked(view, many.proposal),
+                ),
+              ),
+              /^6 EA is above 5, the most for one\.$/u,
+            );
+            const outside = await y.person('outside', [['nudge', 'read']]);
+            assert.equal(
+              await outside((answers, view) =>
+                answers.whyAsked(view, many.proposal),
+              ),
+              null,
+            );
             assert.equal(await y.status(many.proposal), 'open');
             await nothingApart();
           });
