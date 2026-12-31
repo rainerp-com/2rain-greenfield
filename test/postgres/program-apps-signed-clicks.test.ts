@@ -198,6 +198,10 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
 
           // Shut, as it is installed: said in words, and nothing is written.
           assert.match(await connect(), /not open yet\. Nothing was changed/u);
+          // Its page has the status of what is not open here, and no other has.
+          const shut = o.problems();
+          assert.ok(shut.length > 0);
+          for (const one of shut) assert.match(one, / 404 /u);
           assert.deepEqual(await apps(), []);
           clock.mark('shut');
 
@@ -224,7 +228,7 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
           await o.home();
           assert.match(await connect(), /Yard Planner is written down/u);
           const address = (await apps())[0]!.id;
-          const act_ = async (
+          const press = async (
             button: string,
             typed: Readonly<Record<string, string>> = {},
             asks = Object.keys(typed).length > 0,
@@ -239,7 +243,7 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
             return { review, done: await o.text() };
           };
           const newKey = async () => {
-            await act_('New key', {
+            await press('New key', {
               'How long the old key still works': 'It ends now',
             });
             const key = await page
@@ -249,7 +253,7 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
             assert.match(key, /^[A-Za-z0-9_-]{43}$/u);
             return key;
           };
-          const chosen = await act_('What it may read', {
+          const chosen = await press('What it may read', {
             'Role for the app': ROLE,
           });
           assert.match(chosen.done, /Yard app is chosen for Yard Planner/u);
@@ -349,11 +353,11 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
 
           // The owner pauses it, lets it go on, and changes and ends its key.
           await o.home();
-          await act_('Turn off');
+          await press('Turn off');
           assert.equal((await call('list', list)).status, 401);
-          await act_('Turn on again');
+          await press('Turn on again');
           assert.equal((await call('list', list)).status, 200);
-          await act_('End its keys');
+          await press('End its keys');
           assert.equal((await call('list', list)).status, 401);
           key = await newKey();
           assert.equal((await call('list', list)).status, 200);
@@ -367,12 +371,12 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
           await openPrograms(pool);
           assert.equal((await call('list', list)).status, 200);
 
-          await act_('End it');
+          await press('End');
           assert.equal((await call('list', list)).status, 401);
           assert.deepEqual(await apps(), [{ id: address, status: 'revoked' }]);
           assert.doesNotMatch(programs.said(), /FAILED|Error/u);
           assert.ok(!programs.said().includes(key));
-          o.assertClean('for the owner');
+          assert.deepEqual(o.problems(), shut);
           w.assertClean('for the second person');
           clock.mark('paused, ended, shut');
         },

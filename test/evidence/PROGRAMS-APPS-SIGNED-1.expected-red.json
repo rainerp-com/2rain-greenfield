@@ -8,7 +8,9 @@
       "file": "db/migrations/0500_programs_processes.sql",
       "original": "  EXECUTE replace(said, was, 'SELECT north_star_internal.code_open(''programs'') AND ' || substr(was, 8)); END $$;",
       "replacement": "  EXECUTE replace(said, was, was); END $$;",
-      "test": { "files": ["test/postgres/program-apps-signed.test.ts"] },
+      "test": {
+        "files": ["test/postgres/program-apps-signed.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/program-apps-signed.test.ts",
@@ -23,7 +25,9 @@
       "file": "apps/api/src/program-process.ts",
       "original": "  if (!here[0]!.open)\n",
       "replacement": "  if (!here[0])\n",
-      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "test": {
+        "files": ["test/unit/program-process.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/program-process.test.ts",
@@ -38,7 +42,9 @@
       "file": "apps/api/src/program-process.ts",
       "original": "  if (!rows[0]?.itself)\n",
       "replacement": "  if (!rows[0])\n",
-      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "test": {
+        "files": ["test/unit/program-process.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/program-process.test.ts",
@@ -53,7 +59,9 @@
       "file": "apps/api/src/staff-services.ts",
       "original": "    answer:\n      'it works out what strangers send, and the account must hold no login or key but its own',\n",
       "replacement": "",
-      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "test": {
+        "files": ["test/unit/program-process.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/program-process.test.ts",
@@ -68,12 +76,31 @@
       "file": "apps/api/src/program-door.ts",
       "original": "    if (from === null) {\n",
       "replacement": "    if (from === '') {\n",
-      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "test": {
+        "files": ["test/unit/program-process.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/program-process.test.ts",
           "name": "a server in front that does not say who calls is told of, and nobody is counted for it",
           "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pas1-yes-waits-for-itself",
+      "claim": "A signed-in person's yes to a new record or a move, of an app or a workflow, is worked out in the press that holds their session, and never waits for itself.",
+      "file": "packages/postgres-provider/src/release-payload.ts",
+      "original": "  const joins = mayJoinRecordWrite(pool, context);\n",
+      "replacement": "  const joins = false as boolean;\n",
+      "test": {
+        "files": ["test/postgres/program-apps-signed-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-apps-signed-clicks.test.ts",
+          "name": "an app of others works in the real sign-in, and one word shuts it",
+          "expected": "Your app could not be opened just now"
         }
       ]
     }
