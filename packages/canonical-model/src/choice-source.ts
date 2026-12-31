@@ -207,6 +207,8 @@ registerEngineSourceProvider({
             fieldIds: [
               rule.fieldId as string,
               ...above(rule).map(({ fieldId }) => fieldId as string),
+              // FIRST-GUESS-1: "Last" tells the day of what was brought in.
+              ...(rule.remembers!.day ? [rule.remembers!.day.fieldId] : []),
             ].filter((id) => !relations.has(id)),
             links: [
               { entityId: rule.entityId as string, fieldId: rule.fieldId },

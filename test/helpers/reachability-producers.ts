@@ -239,6 +239,7 @@ export const reachabilityProducers = [
     'test/unit/formula-rule.test.ts',
     'test/unit/ask-from-list.test.ts',
     'test/unit/row-paper-share.test.ts',
+    'test/unit/first-guess.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -444,6 +445,7 @@ export const reachabilityProducers = [
     'test/unit/same-record.test.ts',
     'test/unit/declare-expected-need-customize.test.ts',
     'test/unit/approval-steps.test.ts',
+    'test/unit/books-exam-first-day.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -515,6 +517,7 @@ export const reachabilityProducers = [
     'test/unit/placed-things.test.ts',
     'test/unit/bank-matched-customize.test.ts',
     'test/unit/row-papers.test.ts',
+    'test/unit/books-exam-marker.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

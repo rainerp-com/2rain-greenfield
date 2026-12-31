@@ -131,7 +131,10 @@ import { madeByPerson } from './line-maker.js';
 import {
   askedInPress,
   chosenBefore,
+  countedRecords,
+  forgottenFor,
   questionKey,
+  turnedDown,
   choiceTold,
   sameValues,
   writerOf,
@@ -141,6 +144,8 @@ import {
   type SameOf,
   type Writer,
 } from './choice-memory.js';
+import { recordLabelFields } from './record-labels.js';
+import { GUESSED_FROM_AT_MOST } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   companyRoleKey,
   ROLE_READS_POLICY_INPUT_KIND,
@@ -855,6 +860,9 @@ import type {
   OwnedRecordsRequest,
   SemanticOperationExecutor,
   UnpaidBill,
+  GuessAsked,
+  GuessAsks,
+  GuessList,
   ProposedChoice,
   SuggestedStart,
   SemanticOperationNonAcceptedRequest,
@@ -3179,6 +3187,138 @@ export class PostgresModuleRuntimeInterpreter
             );
           }
           return choices.map((one) => proposed.get(one) ?? null);
+        });
+      },
+    );
+  }
+
+  /**
+   * FIRST-GUESS-1: for which fields of these new records a guess may be made,
+   * and the list each may be made from; in one short read, over before a model
+   * is asked. A field is left out while something was chosen before, a person
+   * left it empty for the same case, or a place gives a value.
+   */
+  async guessAsks({
+    cases,
+    company,
+    ...request
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['guessAsks']>
+  >[0]): Promise<GuessAsks> {
+    const none = { open: [], lists: new Map() };
+    if (company !== null && !uuidPattern.test(company)) return none;
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const reads = this.#startReads(request, null);
+        return withModuleRuntimeRole(client, async () => {
+          const open: GuessAsks['open'][number][] = [];
+          const lists = new Map<string, GuessAsked>();
+          const rules = new Map<
+            string,
+            {
+              rule: CompiledStartingValue;
+              entityId: string;
+              cases: { at: number; record: SameOf }[];
+            }
+          >();
+          for (const [
+            at,
+            { entityId, fieldId, record, not, shows },
+          ] of cases.entries())
+            for (const rule of guessingRules(request.view, entityId)) {
+              const { fieldId: of } = rule;
+              const filled = (value: unknown) =>
+                value !== undefined && value !== null && value !== '';
+              if (
+                (fieldId !== undefined && fieldId !== of) ||
+                shows?.includes(of) === false ||
+                not?.includes(of) ||
+                filled(record.links[of]) ||
+                filled(record.values[of])
+              )
+                continue;
+              const all = rules.get(of) ?? { rule, entityId, cases: [] };
+              all.cases.push({ at, record });
+              rules.set(of, all);
+            }
+          for (const { rule, entityId, cases: blank } of rules.values()) {
+            const asked = await memoryAsked(
+              client,
+              storage,
+              entityId,
+              rule,
+              company,
+              reads,
+            );
+            if (!asked) continue;
+            const asking: typeof blank = [];
+            for (const one of blank)
+              if (
+                await mayGoBy(client, storage, rule, one.record, company, reads)
+              )
+                asking.push(one);
+            if (!asking.length) continue;
+            const records = asking.map(({ record }) => record);
+            const said = await sameValues(asked, records);
+            const [before, down] = [
+              await rememberedOf(asked, records, reads),
+              await turnedDown(asked, said),
+            ];
+            const wanted: { at: number; said: readonly (string | null)[] }[] =
+              [];
+            for (const [n, { at, record }] of asking.entries()) {
+              // An empty field is not "the same": a no could not be kept.
+              if (said[n]!.includes(null) || down[n]) continue;
+              if (await stillChosen(asked, rule, before[n]!, reads)) continue;
+              // A place the company named knows better than a guess.
+              const place = rule.places?.length
+                ? await readPlaces(
+                    client,
+                    storage,
+                    requiredEntity(storage, entityId),
+                    rule,
+                    {
+                      recordId: randomUUID(),
+                      expectedRevision: null,
+                      patch: {},
+                      relations: record.links as never,
+                      systemInput: null,
+                      ...(company !== null && { editCompany: company }),
+                    } as MutationInput,
+                    record.links,
+                    0,
+                    reads,
+                  )
+                : null;
+              if ((place?.value ?? null) === null)
+                wanted.push({ at, said: said[n]! });
+            }
+            if (!wanted.length) continue;
+            const list = await guessListOf(asked, rule, reads, request.view);
+            if (list)
+              lists.set(rule.fieldId, {
+                list,
+                tells: rule.remembers!.guess!,
+              });
+            const forgotten = await forgottenFor(
+              asked,
+              wanted.map(({ said: of }) => of),
+            );
+            for (const [n, { at }] of wanted.entries())
+              open.push({
+                at,
+                fieldId: rule.fieldId,
+                entityId,
+                not: forgotten[n]!,
+              });
+          }
+          return {
+            open: open.filter(({ fieldId }) => lists.has(fieldId)),
+            lists,
+          };
         });
       },
     );
@@ -10864,12 +11004,11 @@ async function resolveStartingValues(
   return { ...input, patch };
 }
 
-/** CHOICE-MEMORY-1: the rule by which this field remembers, if it does. */
-const rememberingRule = (
+/** CHOICE-MEMORY-1: the rules by which fields of this type remember. */
+const rememberingRules = (
   view: SemanticOperationExecutionRequest['view'],
   entityId: string,
-  fieldId: string,
-): CompiledStartingValue | undefined =>
+): readonly CompiledStartingValue[] =>
   parsePinnedOperationCatalog(view.projections.operation.payload)
     .filter(
       (op): op is RegisteredRecordOperationDefinition =>
@@ -10878,7 +11017,24 @@ const rememberingRule = (
         op.effect.entity.targetId === entityId,
     )
     .flatMap((op) => startingValues(op.inputContract?.resolvedValues))
-    .find((rule) => rule.remembers && rule.fieldId === fieldId);
+    .filter(({ remembers }) => remembers);
+const rememberingRule = (
+  view: SemanticOperationExecutionRequest['view'],
+  entityId: string,
+  fieldId: string,
+): CompiledStartingValue | undefined =>
+  rememberingRules(view, entityId).find((rule) => rule.fieldId === fieldId);
+/** FIRST-GUESS-1: those of them that let the form guess, each once. */
+const guessingRules = (
+  view: SemanticOperationExecutionRequest['view'],
+  entityId: string,
+): readonly CompiledStartingValue[] => [
+  ...new Map(
+    rememberingRules(view, entityId)
+      .filter(({ remembers }) => remembers!.guess)
+      .map((rule) => [rule.fieldId, rule] as const),
+  ).values(),
+];
 
 interface PlacesWrite {
   readonly prior: RawRecord | null;
@@ -11248,6 +11404,7 @@ async function memoryAsked(
   for (const of of new Set([
     entityId,
     ...remembers.same.map((one) => one.entityId),
+    ...(remembers.day ? [remembers.day.entityId] : []),
   ])) {
     const plans = await reads.whole(client, {
       entityId: of,
@@ -11256,6 +11413,8 @@ async function memoryAsked(
         ...remembers.same.flatMap((one) =>
           one.entityId === of ? [one.fieldId] : [],
         ),
+        // FIRST-GUESS-1: "last on" tells it.
+        ...(remembers.day?.entityId === of ? [remembers.day.fieldId] : []),
       ],
       company,
     });
@@ -11353,6 +11512,86 @@ async function stillChosen(
   return null;
 }
 
+/** So many records tell most often already that a text has too many values. */
+const LOOKED_AT_FIRST = 5_000;
+/** FIRST-GUESS-1: what this person may choose in the field; null: nothing, or
+ * too much to choose from. A text has the values it holds already. */
+async function guessListOf(
+  asked: MemoryAsked,
+  rule: CompiledStartingValue,
+  reads: StartReads,
+  view: SemanticOperationExecutionRequest['view'],
+): Promise<GuessList | null> {
+  const { client, storage, remembers, company } = asked;
+  const { linkTo } = rule;
+  if (remembers.choices)
+    return Object.entries(remembers.choices).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  const values: unknown[] = [];
+  // One more than may be guessed from says that there are too many.
+  const tooMany = String(GUESSED_FROM_AT_MOST + 1);
+  if (linkTo === undefined) {
+    const { chosen, from, where } = countedRecords(asked, values);
+    const { rows } = await client.query<{ value: string }>(
+      `WITH few AS MATERIALIZED (
+         SELECT ${chosen} AS value FROM ${from}
+          WHERE ${where.join(' AND ')} LIMIT ${String(LOOKED_AT_FIRST)}
+       ), early AS MATERIALIZED (
+         SELECT DISTINCT value FROM few LIMIT ${tooMany}
+       ), later AS (
+         SELECT DISTINCT ${chosen} AS value FROM ${from}
+          WHERE ${where.join(' AND ')}
+            AND (SELECT count(*) FROM few) = ${String(LOOKED_AT_FIRST)}
+            AND (SELECT count(*) FROM early) < ${tooMany}
+          LIMIT ${tooMany}
+       )
+       SELECT value FROM (SELECT value FROM early UNION SELECT value FROM later) x
+        ORDER BY 1 LIMIT ${tooMany}`,
+      values,
+    );
+    return rows.map(({ value }) => ({ value, label: value }));
+  }
+  const target = requiredEntity(storage, linkTo);
+  const { title, code } = recordLabelFields(view, linkTo);
+  const named = [title, code].flatMap((id) => {
+    const column = target.columns.find((one) => one.canonicalFieldId === id);
+    return id && column ? [{ id, column: column.physicalName }] : [];
+  });
+  const own =
+    named.length > 0 &&
+    (await reads.whole(client, {
+      entityId: linkTo,
+      fieldIds: named.map(({ id }) => id),
+      company,
+    }));
+  // What has no name this person may read cannot be told apart.
+  if (!own) return null;
+  const label = `concat_ws(' ', ${named.map(({ column }) => `nullif(btrim(s.${quoted(column)}::text), '')`).join(', ')})`;
+  const { rows } = await client.query<{ value: string; label: string }>(
+    `SELECT value, label FROM (
+     SELECT s.${quoted(target.recordIdentity.column)}::text AS value, ${label} AS label
+       FROM north_star_module.${quoted(target.physicalTableName)} s
+      WHERE ${[
+        's.tenant_id = north_star_internal.trusted_tenant_id()',
+        's.environment_id = north_star_internal.trusted_environment_id()',
+        `s.${quoted(target.archive.archivedAtColumn)} IS NULL`,
+        ...(target.legalEntity
+          ? [
+              `s.${quoted(target.legalEntity.column)} = ${parameter(values, company)}::uuid`,
+            ]
+          : []),
+        ...own.map((plan) => ownRecordsCondition(storage, plan, values, 's')),
+        `${label} <> ''`,
+      ].join(' AND ')}
+      LIMIT ${tooMany}) x
+      ORDER BY 2, 1`,
+    values,
+  );
+  return rows;
+}
+
 /** The remembered fields of a type that go by fields of the record itself: of
  * a line by its record, many lines are one question anyway. */
 const asksAhead = (
@@ -11384,6 +11623,34 @@ async function askAhead(
   }
 }
 
+/** The record a line stands on is read as that record is: whether this person
+ * may read there what the rule goes by. The memory and the guess both ask it,
+ * or a proposal that comes, or does not, tells of a record that is not theirs. */
+async function mayGoBy(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: CompiledStartingValue,
+  record: SameOf,
+  company: string | null,
+  reads: StartReads,
+): Promise<boolean> {
+  for (const { via, entityId, fieldId } of rule.remembers!.same) {
+    if (via === undefined || record.given || record.above) continue;
+    const recordId = record.links[via];
+    if (
+      !recordId ||
+      !(await reads.may(client, storage, {
+        entityId,
+        recordId,
+        fieldIds: [fieldId],
+        company,
+      }))
+    )
+      return false;
+  }
+  return true;
+}
+
 /** What is remembered for a record that is made. */
 async function rememberedFor(
   client: PoolClient,
@@ -11406,22 +11673,8 @@ async function rememberedFor(
     company,
     reads,
   );
-  if (!asked) return null;
-  // The record a line stands on is read as that record is.
-  for (const { via, entityId, fieldId } of rule.remembers!.same) {
-    if (via === undefined || record.given || record.above) continue;
-    const recordId = record.links[via];
-    if (
-      !recordId ||
-      !(await reads.may(client, storage, {
-        entityId,
-        recordId,
-        fieldIds: [fieldId],
-        company,
-      }))
-    )
-      return null;
-  }
+  if (!asked || !(await mayGoBy(client, storage, rule, record, company, reads)))
+    return null;
   const [choices] = await rememberedOf(asked, [record], reads);
   const found = await stillChosen(asked, rule, choices!, reads, fills);
   return found && tells

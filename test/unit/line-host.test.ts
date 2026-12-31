@@ -218,6 +218,7 @@ import {
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   CHOICE_MEMORY_OPERATION_READER,
+  FIRST_GUESS_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
   PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
@@ -655,6 +656,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FIELD_CHANGED_OPERATION_READER,
     AMOUNT_WORDS_SURFACE_READER,
     FILE_LAYOUT_SURFACE_READER,
+    // FIRST-GUESS-1, in the family of operations.
+    FIRST_GUESS_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

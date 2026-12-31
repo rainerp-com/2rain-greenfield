@@ -156,9 +156,14 @@ export function applyStartingValue(
       return fail(
         'What was chosen before is taken as it is: leave the mark-up, the lowest value and the set amount empty.',
       );
-  } else if (patch.same?.length || patch.notIn?.length)
+  } else if (
+    patch.same?.length ||
+    patch.notIn?.length ||
+    patch.recordDay ||
+    patch.guess
+  )
     return fail(
-      'What has to be the same, and the stages that do not count, belong to “what was chosen before”. Choose that, or leave them empty.',
+      'What has to be the same, the stages that do not count, the day of a record and a guess belong to “what was chosen before”. Choose that, or leave them empty.',
     );
   const priced = startsFromPrice(patch.from);
   if (priced && !field)
@@ -281,6 +286,15 @@ export function applyStartingValue(
           remembers: {
             same: same.map(({ via, fieldId }) => ({ via, fieldId })),
             ...(patch.notIn?.length ? { notIn: [...patch.notIn].sort() } : {}),
+            ...(patch.recordDay === undefined
+              ? {}
+              : {
+                  day: {
+                    via: patch.recordDay.split(' ').slice(0, -1),
+                    fieldId: patch.recordDay.split(' ').at(-1)!,
+                  },
+                }),
+            ...(patch.guess ? { guess: true as const } : {}),
           },
         }
       : {}),

@@ -53,6 +53,7 @@ import {
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
+  GUESS_ASKED,
   LEAVE_EMPTY,
   mayLeaveEmpty,
   startsAsNote,
@@ -1077,6 +1078,8 @@ interface SurfaceValidationRefusal {
     readonly suggested?: Readonly<Record<string, string>>;
     /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
     readonly remembered?: Readonly<Record<string, unknown>>;
+    /** FIRST-GUESS-1: the words a guess was asked with already, by field. */
+    readonly guessed?: ReadonlyMap<string, string>;
     /** ROLE-SHARED-2: a record that is called the same, to be read first. */
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
@@ -8224,7 +8227,8 @@ const seenMarks = (context: SurfaceComponentContext, id: string): string => {
   const mark = (name: string, value: string) =>
     `<input type="hidden" name="${name}${escapeHtml(id)}" value="${escapeHtml(value)}">`;
   const proposed = shown?.remembered?.[id];
-  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${
+  const guessed = shown?.guessed?.get(id);
+  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${guessed === undefined ? '' : mark(GUESS_ASKED, guessed)}${
     proposed === undefined || proposed === null
       ? ''
       : mark(PROPOSAL_SEEN, String(proposed as string | number | boolean))
@@ -8244,6 +8248,7 @@ function renderRelationPicker(
       : picker.startsAs;
   const note = ruleNote(context.view, picker.relationId);
   const noteId = `${escapeHtml(picker.relationId)}-hint`;
+  const startId = `${escapeHtml(picker.relationId)}-starts`;
   const first = picker.required
     ? `<option value="">Choose ${escapeHtml(label)}</option>`
     : '<option value="">None</option>';
@@ -8273,8 +8278,11 @@ function renderRelationPicker(
       ? startsAsNote(context.view, picker.relationId)
       : suggested;
   const seen = seenMarks(context, picker.relationId);
+  const described = [startNote && startId, note && noteId]
+    .filter(Boolean)
+    .join(' ');
   const starts = startNote
-    ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
+    ? `<p class="form-field__hint" id="${startId}" data-starts-as>${escapeHtml(startNote)}</p>${
         context.surface.tickPress
           ? ''
           : leaveEmptyBox(context.view, picker.relationId, label, {
@@ -8282,7 +8290,7 @@ function renderRelationPicker(
             })
       }${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${described ? ` aria-describedby="${described}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */

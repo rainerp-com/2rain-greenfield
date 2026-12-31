@@ -12,6 +12,8 @@ import {
 } from '../../../packages/canonical-model/src/said-account.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
+  guessedFieldIds,
+  guessWordsPrint,
   LEAVE_EMPTY,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
@@ -95,6 +97,8 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationResultEnvelope,
+  type GuessCase,
+  type SuggestedStart,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
   SurfaceDocumentEditor,
@@ -132,6 +136,7 @@ import {
   controlId,
   decimalProblem,
   declaredDefault,
+  proposalId,
   referenceKey,
   referenceText,
   renderCreatePanel,
@@ -204,8 +209,10 @@ type DraftRow = {
   leftEmpty?: Set<string>;
   /** LINK-START-1: links the form suggested, each with where it is from. */
   suggested?: Map<string, string>;
-  /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+  /** CHOICE-MEMORY-1: what was proposed as chosen before, or guessed, by field. */
   remembered?: Map<string, ImmutableJsonValue>;
+  /** FIRST-GUESS-1: the words a guess was asked with already, by field. */
+  guessedFrom?: Map<string, string>;
   /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
    * later; null while it names none. */
   item?: string | null;
@@ -2724,6 +2731,42 @@ async function editorResponse(
         ([id, label]) => (label?.recordId ? [[id, label.recordId]] : []),
       ),
     );
+    /** What a line goes by of its record, as it is typed: nothing of it that
+     * this person is not shown. */
+    const above = Object.fromEntries(
+      Object.entries({ ...aboveLinks, ...buffer.header.values }).filter(
+        ([id]) => !unseenIn(buffer.header, id),
+      ),
+    );
+    const put = async (
+      draft: DraftRow,
+      fields: typeof headerFields,
+      one: SuggestedStart,
+    ) => {
+      const { fieldId } = one;
+      const field = fields.find((each) => each.fieldId === fieldId);
+      if (
+        !field ||
+        field.presentation?.kind === 'derived' ||
+        unseenIn(draft, fieldId) ||
+        draft.leftEmpty?.has(fieldId) ||
+        draft.suggested?.has(fieldId) ||
+        (one.link &&
+          !(await readSelectable(field, String(one.value), draft).catch(
+            () => null,
+          )))
+      )
+        return;
+      draft.values[fieldId] = one.value;
+      (draft.suggested ??= new Map()).set(fieldId, proposalNote(one));
+      // Emptied after it was seen, it stays empty.
+      if (one.told || one.guess !== undefined)
+        (draft.remembered ??= new Map()).set(fieldId, one.value);
+      any = true;
+    };
+    /** FIRST-GUESS-1: what is still blank, of every new row in one question. */
+    const blank: [DraftRow, typeof headerFields, GuessCase][] = [];
+    const guessable = guessedFieldIds(view);
     for (const [draft, fields, surfaceId] of [
       [buffer.header, headerFields, definition.headerFormSurfaceId] as const,
       ...buffer.lines
@@ -2740,14 +2783,19 @@ async function editorResponse(
           : lineRelationFields
         ).map(({ fieldId }) => fieldId),
       );
-      const chosen = Object.fromEntries(
-        fields.flatMap(({ fieldId }) => {
-          const value = draft.values[fieldId];
-          return links.has(fieldId) && typeof value === 'string' && value
-            ? [[fieldId, value]]
-            : [];
-        }),
-      );
+      const typed = (): Omit<GuessCase, 'operationId'> => ({
+        relations: Object.fromEntries(
+          fields.flatMap(({ fieldId }) => {
+            const value = draft.values[fieldId];
+            return links.has(fieldId) && typeof value === 'string' && value
+              ? [[fieldId, value]]
+              : [];
+          }),
+        ),
+        values: { ...draft.values },
+        // CHOICE-MEMORY-1: a line goes by the record above as it is typed.
+        ...(draft === buffer.header ? {} : { above }),
+      });
       const { operationId } = operationFor(
         view,
         surfaceFor(surfaces, surfaceId),
@@ -2756,37 +2804,47 @@ async function editorResponse(
       for (const one of await gateways.operationGateway.suggestStarts(
         view,
         operationId,
-        {
-          relations: chosen,
-          values: draft.values,
-          // CHOICE-MEMORY-1: a line goes by the record above as it is typed.
-          ...(draft === buffer.header
-            ? {}
-            : { above: { ...aboveLinks, ...buffer.header.values } }),
-        },
+        typed(),
         scope,
-      )) {
-        const { fieldId } = one;
-        const field = fields.find((each) => each.fieldId === fieldId);
-        if (
-          !field ||
-          field.presentation?.kind === 'derived' ||
-          unseenIn(draft, fieldId) ||
-          draft.leftEmpty?.has(fieldId) ||
-          draft.suggested?.has(fieldId) ||
-          (one.link &&
-            !(await readSelectable(field, String(one.value), draft).catch(
-              () => null,
-            )))
-        )
-          continue;
-        draft.values[fieldId] = one.value;
-        (draft.suggested ??= new Map()).set(fieldId, proposalNote(one));
-        // Emptied after it was seen, it stays empty.
-        if (one.told) (draft.remembered ??= new Map()).set(fieldId, one.value);
-        any = true;
-      }
+      ))
+        await put(draft, fields, one);
+      const words = typed();
+      const not = [
+        ...(draft.leftEmpty ?? []),
+        ...(draft.suggested?.keys() ?? []),
+      ];
+      // Asked again only when something else is typed.
+      const from = guessWordsPrint(
+        [words.relations, words.values, words.above],
+        new Set([
+          ...(draft.suggested?.keys() ?? []),
+          ...(buffer.header.suggested?.keys() ?? []),
+        ]),
+      );
+      const shows = guessable.filter(
+        (id) =>
+          fields.some(
+            ({ fieldId, presentation }) =>
+              fieldId === id && presentation?.kind !== 'derived',
+          ) &&
+          !draft.values[id] &&
+          !not.includes(id) &&
+          draft.guessedFrom?.get(id) !== from,
+      );
+      if (!shows.length) continue;
+      draft.guessedFrom ??= new Map();
+      for (const id of shows) draft.guessedFrom.set(id, from);
+      blank.push([draft, fields, { operationId, ...words, not, shows }]);
     }
+    const guesses = blank.length
+      ? await gateways.operationGateway.guessStarts(
+          view,
+          blank.map(([, , asks]) => asks),
+          scope,
+        )
+      : [];
+    for (const [at, [draft, fields]] of blank.entries())
+      for (const one of guesses[at]!) await put(draft, fields, one);
     return any;
   };
   /** GOING-OUT-1: a date that is far away is said once before it is saved; the
@@ -3734,6 +3792,10 @@ async function editorResponse(
       accessibleName,
       focus,
       error: buffer.errors.get(controlId(draft.id, field.fieldId)) ?? null,
+      proposed:
+        !draft.record &&
+        Boolean(draft.values[field.fieldId]) &&
+        draft.suggested?.has(field.fieldId) === true,
       resolvedInput: dated.some((rule) => rule.fieldId === field.fieldId),
       lineSource:
         draft.id === buffer.header.id
@@ -5097,7 +5159,7 @@ async function editorResponse(
       const from = draft.values[field.fieldId]
         ? draft.suggested?.get(field.fieldId)
         : undefined;
-      return `${from ? ` <strong data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
+      return `${from ? ` <strong id="${h(proposalId(controlId(draft.id, field.fieldId)))}" data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
         view,
         field.fieldId,
         field.label,

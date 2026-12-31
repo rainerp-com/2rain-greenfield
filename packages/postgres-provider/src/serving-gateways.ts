@@ -170,6 +170,12 @@ import {
 import { approvalAnswerEngines } from './approval-answers.js';
 import { forgetChoiceEngine } from './choice-forget.js';
 import {
+  firstGuess,
+  LONGEST_WAIT_MS,
+  type FirstGuess,
+  type GuessModel,
+} from './first-guess.js';
+import {
   APPROVAL_SOURCES,
   APPROVALS_PROVIDER,
 } from '../../canonical-model/src/approval-source.js';
@@ -694,6 +700,7 @@ export function composeServingGateways(
     policy,
     operationMediation,
   );
+  operationGateway.guessesFrom(firstGuess({ operationGateway, queryGateway }));
   const approvals = new PostgresMoveApprovalService(
     runtimePool,
     queryGateway,
@@ -2023,6 +2030,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).lineAccountOffers(...args);
   }
 
+  override async fieldChoices(
+    ...args: Parameters<SemanticOperationGateway['fieldChoices']>
+  ): ReturnType<SemanticOperationGateway['fieldChoices']> {
+    return (await this.#gateway(args[0])).fieldChoices(...args);
+  }
+
   override async lineAccountsToChoose(
     ...args: Parameters<SemanticOperationGateway['lineAccountsToChoose']>
   ): ReturnType<SemanticOperationGateway['lineAccountsToChoose']> {
@@ -2144,6 +2157,35 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.proposeChoices(...args));
+  }
+
+  /** FIRST-GUESS-1: who makes the guesses; without a model there are none. */
+  #guesses: FirstGuess | undefined;
+  guessesFrom(guesses: FirstGuess): void {
+    this.#guesses = guesses;
+  }
+  /** The model of this server, each call counted by whoever hands it in. */
+  guessWith(model: GuessModel | null, waitMs = LONGEST_WAIT_MS): void {
+    Object.assign(this.#guesses!, { model, waitMs });
+  }
+
+  override async guessAsks(
+    ...args: Parameters<SemanticOperationGateway['guessAsks']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.guessAsks(...args));
+  }
+
+  override async guessStarts(
+    ...args: Parameters<SemanticOperationGateway['guessStarts']>
+  ) {
+    return this.#guesses?.starts(...args) ?? super.guessStarts(...args);
+  }
+
+  override async guessChoices(
+    ...args: Parameters<SemanticOperationGateway['guessChoices']>
+  ) {
+    return this.#guesses?.choices(...args) ?? super.guessChoices(...args);
   }
 
   override async askChoicesTogether(
