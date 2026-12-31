@@ -918,6 +918,8 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
         'startNow',
         'holdClock',
         'giveWorkflow',
+        // PROGRAMS-ROLE-1: the owner alone, for each workflow that takes a role.
+        'giveWorkflowRole',
         'answerFailed',
         // BOOKS-PROOF-1.
         'takeActBack',

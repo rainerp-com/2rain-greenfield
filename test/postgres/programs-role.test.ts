@@ -28,6 +28,10 @@ import {
 import { roomThatComesAndGoes } from '../helpers/room-that-comes-and-goes.js';
 import { readyList } from '../helpers/source-lists.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  launchStaffBrowser,
+  ownerPageFor,
+} from '../helpers/staff-browser-sign-in.js';
 import { visibleText } from '../helpers/visible-text.js';
 import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { DAY, J, levyOver250 } from '../helpers/workflow-flow-text.js';
@@ -201,7 +205,9 @@ test(
                 ),
               ].map(([, id, words]) => [words!, id!] as const);
               const chosen = offers.find(([words]) => words === label)?.[1];
-              const names = offers.map(([words]) => words);
+              const names = offers.flatMap(([words, id]) =>
+                id ? [words] : [],
+              );
               if (!chosen)
                 return { names, said: visibleText(at.html), html: at.html };
               const review = await who.visit(path, {
@@ -308,7 +314,7 @@ test(
               'only an owner, and only a role for programs',
               async () => {
                 const { names } = await press('');
-                assert.deepEqual(names.filter(Boolean), [
+                assert.deepEqual(names, [
                   'Narrow robot (not all it needs)',
                   'Yard robot',
                 ]);
@@ -382,7 +388,7 @@ test(
                 const hands = (await version('Yard hand'))!;
                 await f.pool.query(
                   `WITH r AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key,staff_role_version)
-                   VALUES($1,$2,$3,'staff-business:yard-hand:'||$3::text,true) RETURNING role_id)
+                   VALUES($1,$2,$3::uuid,'staff-business:yard-hand:'||$3::uuid::text,true) RETURNING role_id)
                  INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
                    SELECT $1,$2,role_id,'northstar.app:permission.custom_levy_read','northstar.app:entity.custom_levy' FROM r`,
                   [...scope, hands],
@@ -411,7 +417,14 @@ test(
                 walk.later(4 * DAY);
                 await works();
                 assert.deepEqual((await walk.run(workflowId))[0], refused);
-                assert.equal(await asked(), '2');
+                // It could take nothing back; the database lets nobody answer.
+                assert.equal(await asked(), '0');
+                assert.equal(
+                  await one(
+                    `SELECT count(*)::text AS v FROM platform.workflow_proposals WHERE status='lapsed' AND reason='run-suspended'`,
+                  ),
+                  '2',
+                );
                 assert.match(await list(), /It waits for a role/u);
               },
             );
@@ -426,15 +439,13 @@ test(
                   tenantId: tenant,
                   environmentId: environment,
                 });
+                // Any later change of the design counts as an approval of it.
                 await walk.live(
-                  {
-                    kind: 'saveStaffRole',
-                    role: {
-                      roleKey: 'desk',
-                      label: 'Desk',
-                      applicationPermissions: reads('levy'),
-                    },
-                  },
+                  patches.find(
+                    ({ target }) =>
+                      (target as { action?: string } | undefined)?.action ===
+                      'holdClock',
+                  )!,
                   reviewer,
                 );
                 assert.deepEqual(await trip('Fifth'), refused);
@@ -455,12 +466,84 @@ test(
                   /It waits for more than its role “Yard robot” has: to read Quillon/u,
                 );
                 assert.deepEqual(await trip('Sixth'), refused);
-                const { names, said, html } = await press(
+                const { names, said } = await press(
                   'A new role, made for this workflow',
                 );
                 assert.ok(names.includes('Yard robot (not all it needs)'));
                 assert.match(said, /Nothing was given yet/u);
-                assert.ok(html.includes('custom_quillon_read'), said);
+              },
+            );
+
+            await t.test(
+              'clicked, and signed with a real passkey',
+              async () => {
+                const browser = await launchStaffBrowser(f);
+                try {
+                  const { page } = await ownerPageFor(browser, f);
+                  const shot = async (name: string) =>
+                    process.env.SHOTS &&
+                    page.screenshot({
+                      path: `${process.env.SHOTS}/${name}.png`,
+                      fullPage: true,
+                    });
+                  await page.goto(f.realm.erpOrigin + path);
+                  await shot('list');
+                  await page
+                    .getByRole('button', { name: 'Give it a role' })
+                    .first()
+                    .click();
+                  await page
+                    .getByLabel('Role for the workflow')
+                    .selectOption({ label: 'Narrow robot (not all it needs)' });
+                  await shot('ask');
+                  await page.getByRole('button', { name: 'Review' }).click();
+                  await page
+                    .getByText('so it will stand still there')
+                    .waitFor();
+                  await shot('review');
+                  await page.locator('form[data-step-review] button').click();
+                  await page.getByText('is chosen for').waitFor();
+                  await page.goto(f.realm.identityOrigin + '/decisions');
+                  await page
+                    .locator('select[name=kind]')
+                    .selectOption({ label: 'Connect a provider account' });
+                  const target = (await choice())!;
+                  await page.getByLabel('Target IDs').fill(target);
+                  await page
+                    .getByLabel('Company ID for a company-scoped decision')
+                    .fill(f.company);
+                  await page
+                    .getByRole('button', { name: 'Review terms' })
+                    .click();
+                  await page.locator('#terms dt').first().waitFor();
+                  await shot('terms');
+                  assert.match(
+                    await page.locator('#terms').innerText(),
+                    /Give the workflow levy-over-250 the role Narrow robot/u,
+                  );
+                  await page
+                    .getByRole('button', {
+                      name: 'Confirm with passkey',
+                      exact: true,
+                    })
+                    .click();
+                  await page.getByText('Decision reference').waitFor();
+                  await applyStaffDecision(verifier, f.realm, {
+                    proof_id: (await one<string>(
+                      'SELECT proof_id::text AS v FROM platform.staff_decision_proofs WHERE $1=ANY(target_ids)',
+                      target,
+                    )) as never,
+                    decision_kind: 'connectionActivate',
+                    company_id: f.company,
+                  });
+                  await who.signInAgain();
+                  assert.match(
+                    await list(),
+                    /more than its role “Narrow robot” has: to read Quillon, Zibbet/u,
+                  );
+                } finally {
+                  await browser.close();
+                }
               },
             );
 

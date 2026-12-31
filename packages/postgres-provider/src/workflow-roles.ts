@@ -5,12 +5,13 @@
  * from the passkey on (migration `*_programs_role.sql`). What stands here says
  * how it stands, in words, and offers the choice; it gives nothing by itself.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
-import { staffRoleKey } from '@north-star/customization';
+import { staffRoleKey, type FilledReadyRole } from '@north-star/customization';
 
 import type { CLOCK_ROLE } from '../../canonical-model/src/clock-source.js';
 import { programAskPermissionId } from '../../canonical-model/src/program-rights.js';
+import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -24,6 +25,11 @@ import type {
   StepThing,
 } from './step-engines.js';
 import { actLabel, typeWords, wordsOf } from './workflow-acts.js';
+import {
+  CLOCK_DUE_EVENT_TYPE,
+  FILE_HANDED_IN_EVENT_TYPE,
+  MAIL_RECEIVED_EVENT_TYPE,
+} from '../../canonical-model/src/workflows.js';
 import { workflowRoleNeeds, type RoleNeed } from './workflow-role-needs.js';
 
 export interface WorkflowRoleStanding {
@@ -89,6 +95,63 @@ const wordsIn =
     ].join(', and ');
   };
 
+type Live = Parameters<typeof workflowRoleNeeds>[1] & {
+  readonly workflow_id: string;
+  readonly event_type: string;
+};
+const STARTS_FOR_A_PERSON: ReadonlySet<string> = new Set([
+  CLOCK_DUE_EVENT_TYPE,
+  MAIL_RECEIVED_EVENT_TYPE,
+  FILE_HANDED_IN_EVENT_TYPE,
+]);
+/** The workflows of this release that a record starts, with their text. */
+async function startedByRecords(
+  client: Pick<PoolClient, 'query'>,
+  view: RequestRuntimeView,
+): Promise<readonly Live[]> {
+  const { rows } = await client.query<Live>(
+    `SELECT d.workflow_id, d.event_type, d.grants, convert_from(b.bundle, 'UTF8')::jsonb->>'body' AS body
+       FROM platform.workflow_definitions d JOIN platform.workflow_body_blobs b USING (tenant_id, environment_id, body_digest)
+      WHERE (d.tenant_id, d.environment_id, d.release_id) = ($1, $2, $3) ORDER BY d.workflow_id`,
+    [view.tenantId, view.environmentId, view.release.releaseId],
+  );
+  return rows.filter(({ event_type }) => !STARTS_FOR_A_PERSON.has(event_type));
+}
+/** A role with what a workflow was approved for, and nothing else: as a person
+ * would fill in the form. What an engine asks beside it is ticked by hand. */
+const roleFor = (workflowId: string, needs: readonly RoleNeed[]) => ({
+  label: `Workflow ${workflowId}`.slice(0, 80).trim(),
+  permissionIds: needs
+    .filter(({ does, of }) => does || of.includes(':entity.'))
+    .map(({ permissionId }) => permissionId)
+    .sort(),
+  ticks: (needs.some(({ does }) => does)
+    ? ['app', 'appAlone']
+    : ['app']) as readonly RoleChoice[],
+});
+/** The same, for the form “Staff role” of the real sign-in (LOOK-ONLY-1). */
+export async function rolesForWorkflows(
+  client: Pick<PoolClient, 'query'>,
+  view: RequestRuntimeView,
+): Promise<readonly FilledReadyRole[]> {
+  return (await startedByRecords(client, view)).flatMap((one) => {
+    const { needs } = workflowRoleNeeds(view, one);
+    const role = roleFor(one.workflow_id, needs);
+    return role.permissionIds.length
+      ? [
+          {
+            ...role,
+            id: `workflow-${one.workflow_id}`,
+            about: `For the workflow ${one.workflow_id}, which a record starts: what it was approved for, and nothing else. Once this role is live, an owner gives it to the workflow on the list of clocks.`,
+            reached: [],
+            sharedNames: false,
+            leftOut: [],
+          },
+        ]
+      : [];
+  });
+}
+
 export function workflowRoles(pool: Pool) {
   const reading = <T extends object>(
     view: RequestRuntimeView,
@@ -106,16 +169,11 @@ export function workflowRoles(pool: Pool) {
       view: RequestRuntimeView,
       company: string,
     ): Promise<ReadonlyMap<string, WorkflowRoleStanding>> {
-      const live = await reading<{
-        workflow_id: string;
-        grants: Parameters<typeof workflowRoleNeeds>[1]['grants'];
-        body: string;
-      }>(
-        view,
-        `SELECT d.workflow_id, d.grants, convert_from(b.bundle, 'UTF8')::jsonb->>'body' AS body
-           FROM platform.workflow_definitions d JOIN platform.workflow_body_blobs b USING (tenant_id, environment_id, body_digest)
-          WHERE (d.tenant_id, d.environment_id, d.release_id) = ($1, $2, $3)`,
-        [view.tenantId, view.environmentId, view.release.releaseId],
+      const live = await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => startedByRecords(client, view),
+        'read committed',
       );
       if (!live.length) return new Map();
       const needed = new Map(
@@ -361,7 +419,7 @@ export function workflowRoleEngine(roles: WorkflowRoles): StepEngine {
           [
             ...(row.role
               ? [
-                  'It stops at its next step, also a run that is under way. What it proposed already can still be answered.',
+                  'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered.',
                   SIGN,
                 ]
               : ['The choice that waits for a passkey is taken back.']),
@@ -374,23 +432,14 @@ export function workflowRoleEngine(roles: WorkflowRoles): StepEngine {
             ]),
         );
       if (chosen.id === NEW_ROLE) {
-        const label = `Workflow ${workflowId}`.slice(0, 80);
+        const { label, permissionIds, ticks } = roleFor(workflowId, needs);
         const change = {
           kind: 'saveStaffRole',
           role: {
             roleKey: staffRoleKey(label),
             label,
-            applicationPermissions: needs
-              .map(({ permissionId }) => permissionId)
-              .filter(
-                (id) =>
-                  !id.startsWith('northstar.') ||
-                  id.startsWith('northstar.app:'),
-              )
-              .sort(),
-            choices: needs.some(({ does }) => does)
-              ? ['app', 'appAlone']
-              : ['app'],
+            applicationPermissions: permissionIds,
+            choices: ticks,
           },
         };
         return review(
@@ -402,7 +451,10 @@ export function workflowRoleEngine(roles: WorkflowRoles): StepEngine {
           () =>
             Promise.resolve({
               kind: 'done',
-              says: ['Nothing was given yet: the role has to be made first.'],
+              says: [
+                'Nothing was given yet: the role has to be made first.',
+                `“${label}” stands filled in with the form “Staff role”.`,
+              ],
               suggests: {
                 says: `A role for ${workflowId}, with what it was approved for: to ${say(needs)}.`,
                 label: 'Draft this role',

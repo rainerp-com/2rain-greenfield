@@ -112,6 +112,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- Two owners at one moment: one after the other, so that the later one replaces the earlier.
   PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws(':', 'workflow-role', t, e, company, workflow), 0));
   last := north_star_internal.workflow_role_signed(t, e, company, workflow);
+  SELECT NULL::uuid AS version, NULL::text AS role_key, NULL::text AS label, NULL::jsonb AS grants INTO role;
   IF chosen IS NOT NULL THEN
     IF (north_star_internal.workflow_with_role(t, e, workflow)).workflow_id IS NULL THEN RAISE EXCEPTION 'workflowRole.notLive' USING ERRCODE = '42704'; END IF;
     SELECT * INTO role FROM north_star_internal.staff_role_catalog(t, e) r WHERE r.version = chosen;
@@ -122,8 +123,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   GET DIAGNOSTICS waited = ROW_COUNT;
   IF chosen IS NULL AND last.role_version IS NULL THEN RETURN CASE WHEN waited > 0 THEN 'takenBack' ELSE 'nothing' END; END IF;
   INSERT INTO platform.workflow_roles (tenant_id, environment_id, company_id, workflow_id, role_version, role_key, label, grants, chosen_by)
-    SELECT t, e, company, workflow, chosen, CASE WHEN chosen IS NOT NULL THEN role.role_key END, CASE WHEN chosen IS NOT NULL THEN role.label END,
-      CASE WHEN chosen IS NOT NULL THEN role.grants END, p;
+    VALUES (t, e, company, workflow, role.version, role.role_key, role.label, role.grants, p);
   RETURN 'needsPasskey'; END $$;
 
 -- Acts of the design that these rights bring, by the names the company gave them; `asks`: those it only may ask
@@ -154,7 +154,7 @@ DECLARE y platform.workflow_roles; before platform.workflow_roles; BEGIN
   before := north_star_internal.workflow_role_signed(t, e, company, y.workflow_id);
   IF y.role_version IS NULL THEN
     RETURN jsonb_build_object('label', 'Take the role from the workflow ' || y.workflow_id, 'workflow', y.workflow_id, 'choice', y.choice_id, 'untilNow', before.label,
-      'whatFollows', 'It stops at its next step, also a run that is under way. What it proposed already can still be answered.', 'digestOfRights', north_star_internal.workflow_role_digest(y)); END IF;
+      'whatFollows', 'It stops at its next step, also a run that is under way, and what that run asked for can no longer be answered.', 'digestOfRights', north_star_internal.workflow_role_digest(y)); END IF;
   -- A role that is no longer there as it was chosen, or a workflow that is not live, has to be chosen again.
   IF NOT EXISTS (SELECT FROM north_star_internal.staff_role_catalog(t, e) r WHERE r.version = y.role_version)
     OR (north_star_internal.workflow_with_role(t, e, y.workflow_id)).workflow_id IS NULL THEN RETURN NULL; END IF;

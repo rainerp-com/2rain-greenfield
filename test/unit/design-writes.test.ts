@@ -157,8 +157,8 @@ const STEP_EXEMPT: Exempt = {
     'answerNoBillYet sayNoBillYet',
   'what an owner says of an app, its role and its key is kept beside its connection, never on a record':
     'connectApp chooseAppRole newAppKey endAppKeys turnAppOff turnAppOn pauseApp endApp',
-  'what a program may do by itself is kept beside its signature, never on a record':
-    'letProgramAct stopPrograms endStandingYes',
+  'what a program may do by itself, and which role a workflow has, is kept beside its signature, never on a record':
+    'letProgramAct stopPrograms endStandingYes giveWorkflowRole',
   'it writes again what stood there before, by the edit of the record that wrote it':
     'takeActBack undoAppAct',
   'the ID of the row and the reason a person typed: no amount and no day':
