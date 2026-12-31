@@ -1,4 +1,4 @@
-// postgres-suite: postgres-964 (estimate 200 s)
+// postgres-suite: postgres-596 (estimate 40 s)
 /**
  * CHANGE-ACT: what an action has to have filled in is asked at every door. Here
  * a list of rows whose records do the action, a button over ticked rows, and the

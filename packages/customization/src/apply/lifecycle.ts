@@ -630,6 +630,75 @@ function askedInDesign(authored: Json, { asks = [], mustFill = [] }: Asking) {
 }
 
 /**
+ * CHANGE-ACT: the value among these that a rule on this action looks at, itself
+ * or in a figure worked out of it. Such a rule is asked before the action writes,
+ * so it would judge what stood there before, and an empty box could never be
+ * filled in with the action.
+ */
+export function judgedBeforeAsked(
+  authored: Json,
+  transitionId: string,
+  fieldIds: readonly string[],
+): { readonly fieldId: string; readonly message: string } | null {
+  const all = (section: string) =>
+    (authored[section] as Json[] | undefined) ?? [];
+  const presses = all('operations')
+    .filter(
+      (one) =>
+        targetOf((one.effect as Json | undefined)?.transition) === transitionId,
+    )
+    .map((one) => String(one.operationId));
+  const rules = all('formulaRules').filter((rule) =>
+    (rule.boundOperationIds as string[]).some((id) => presses.includes(id)),
+  );
+  if (!rules.length) return null;
+  const figures = ['derivedDecimals', 'derivedTotals', 'rollups'].flatMap(all);
+  const names = (one: unknown, id: string) =>
+    JSON.stringify(one).includes(`"${id}"`);
+  for (const fieldId of fieldIds) {
+    const reached = new Set([fieldId]);
+    for (const id of reached)
+      for (const figure of figures)
+        if (names(figure, id)) reached.add(String(figure.fieldId));
+    const rule = rules.find((one) =>
+      [...reached].some((id) => names(one.predicate, id)),
+    );
+    if (rule) return { fieldId, message: String(rule.message) };
+  }
+  return null;
+}
+const JUDGED_BEFORE = (action: string, value: string, rule: string) =>
+  `“${action}” has a rule that looks at “${value}” before the action writes it down: “${rule}”. So “${action}” cannot ask for it as well. Take that rule off, or let an action before it ask for “${value}”.`;
+/** The other way round: a rule on an action that wants the value filled in. */
+export function askedBeforeJudged(authored: Json): string | null {
+  for (const machine of list(authored, 'stateMachines'))
+    for (const move of (machine.transitions as Json[] | undefined) ?? []) {
+      const must = ((move.conditions ?? []) as Json[])
+        .filter((c) => c.kind === 'textGiven' && !c.asks && !c.askedWhen)
+        .map((c) => String(c.fieldId))
+        .filter((id) =>
+          [move, move.approval as Json | undefined].some((holder) =>
+            ((holder?.argumentFields ?? []) as Json[]).some(
+              (ref) => ref.targetId === id,
+            ),
+          ),
+        );
+      const judged = judgedBeforeAsked(
+        authored,
+        String(move.transitionId),
+        must,
+      );
+      if (judged)
+        return JUDGED_BEFORE(
+          String(move.label),
+          nameOf(authored, judged.fieldId),
+          judged.message,
+        );
+    }
+  return null;
+}
+
+/**
  * CHANGE-ACT: what existing actions ask for from today, all of it. A check of an
  * earlier change that one of these has to be filled in says the same thing as
  * the word here, so this word is the one that counts for what the action asked
@@ -685,6 +754,26 @@ function declareAsking(
       ),
       ...asks,
     ]);
+    // What it asked, or wanted filled in, before this is left as it stood.
+    const askedBefore = ((holder.argumentFields ?? []) as Json[]).map((ref) =>
+      String(ref.targetId),
+    );
+    const judged = judgedBeforeAsked(
+      authored,
+      String(transition.transitionId),
+      asks.filter(
+        (id) =>
+          !links.includes(id) &&
+          (!askedBefore.includes(id) ||
+            (mustFill.includes(id) &&
+              !had.some((c) => c.kind === 'textGiven' && c.fieldId === id))),
+      ),
+    );
+    if (judged)
+      return unsupported(
+        'asking for a value that a rule on the action looks at',
+        JUDGED_BEFORE(action, nameOf(authored, judged.fieldId), judged.message),
+      );
     const made = askedInDesign(authored, one);
     const partly = had.find(
       (c) =>

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-964 (estimate 300 s)
+// postgres-suite: postgres-964 (estimate 190 s)
 /**
  * CHANGE-ACT, a waiting yes: when a go-live makes an action ask for something
  * else, or a check of it ends, a request that waits and a yes that nobody used

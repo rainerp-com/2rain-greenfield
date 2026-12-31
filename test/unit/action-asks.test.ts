@@ -18,7 +18,10 @@ import {
   moveConditionProblem,
   mustFillOf,
 } from '../../packages/canonical-model/src/move-condition.js';
-import { outsideAsks } from '../../packages/canonical-model/src/outside-form.js';
+import {
+  outsideAsks,
+  outsideStanding,
+} from '../../packages/canonical-model/src/outside-form.js';
 import { asksChangedWords } from '../../packages/runtime/src/record-approvals.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
@@ -384,4 +387,62 @@ test('a form for people outside asks for the must of its action', () => {
     asks.map(({ kind, brought, about }) => [kind, brought, about]),
     [['textGiven', 'filledIn', note]],
   );
+  // What a member of staff would be asked at the press, they are asked here.
+  const stands = (state: 'press' | 'met') =>
+    outsideStanding(asks, [{ key: asks[0]!.key, asked: 'yes', state }]).missing;
+  assert.deepEqual(
+    stands('press').map(({ about }) => about),
+    [note],
+  );
+  assert.deepEqual(stands('met'), []);
+});
+
+test('a rule judged before the action writes, and the value it looks at, do not go together', () => {
+  const press = `${N}:operation.custom_wug_action_shut_it`;
+  const rule = (field: string) => ({
+    kind: 'addValidation',
+    rule: {
+      kind: 'validationRule',
+      schemaVersion: 'v6',
+      ruleId: `${N}:rule.custom_wug_small`,
+      targetId: WUG,
+      boundOperationIds: [press],
+      trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: 'v6' },
+      absence: { kind: 'validationThreeValued', schemaVersion: 'v6' },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message: 'Bring slip S-1.',
+      fieldAnchors: [field],
+      predicate: {
+        kind: 'comparison',
+        schemaVersion: 'v6',
+        operator: 'equal',
+        left: {
+          kind: 'field',
+          schemaVersion: 'v6',
+          fieldId: field,
+          select: 'value',
+        },
+        right: {
+          kind: 'literal',
+          schemaVersion: 'v6',
+          scalar: { kind: 'text', value: 'S-1' },
+        },
+      },
+    },
+  });
+  const wrong =
+    /“Shut it” has a rule that looks at “Note” before the action writes it down: “Bring slip S-1\.”/u;
+  assert.match(refused(rule(f('note')), asking([f('note')])), wrong);
+  assert.match(
+    refused(rule(f('note')), asking([f('note')], [f('note')])),
+    wrong,
+  );
+  assert.match(
+    refused(asking([f('note')], [f('note')]), rule(f('note'))),
+    wrong,
+  );
+  // Anything else it may ask for, and another action asks for the same value.
+  applied(rule(f('note')), asking([f('day')], [f('day')]));
+  applied(rule(f('note')), asking([f('note')], [f('note')], 'Drop'));
 });

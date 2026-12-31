@@ -119,7 +119,10 @@ import {
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
 import { CONDITION_WORDS_OPERATION_READER } from '../../packages/canonical-model/src/condition.js';
 import { ROW_RULE_OPERATION_READER } from '../../packages/canonical-model/src/row-rule.js';
-import { BANK_MATCHED_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import {
+  ASKED_VALUE_OPERATION_READER,
+  BANK_MATCHED_OPERATION_READER,
+} from '../../packages/canonical-model/src/move-condition.js';
 import {
   FAR_DATES_OPERATION_READER,
   STOCK_BACK_OPERATION_READER,
@@ -735,6 +738,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_LAYOUT_SURFACE_READER,
     // FIRST-GUESS-1, in the family of operations.
     FIRST_GUESS_OPERATION_READER,
+    // CHANGE-ACT, in the family of operations.
+    ASKED_VALUE_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

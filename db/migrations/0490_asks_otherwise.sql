@@ -145,13 +145,19 @@ REVOKE ALL ON FUNCTION north_star_internal.without_words(jsonb),north_star_inter
 GRANT EXECUTE ON FUNCTION north_star_internal.move_approvals_taken_back(text,uuid,uuid) TO north_star_module_runtime;
 
 -- In the real sign-in what an action that is there asks for, and that it has to be
--- filled in, waits for a review of its own, as `asks` does (0347).
-DO $do$ DECLARE said text; was constant text := $a$      ('extendLifecycle','$.**.asks'),
-$a$; BEGIN
-  said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
-    WHERE p.pronamespace='north_star_internal'::regnamespace AND p.proname='staff_member_closed_part'));
-  IF length(said)-length(replace(said,was,'')) IS DISTINCT FROM length(was) THEN
-    RAISE EXCEPTION 'CHANGE-ACT: staff_member_closed_part is not the text this change was written for'; END IF;
-  EXECUTE replace(said,was,was||$b$      ('extendLifecycle','$.**.asking'),
+-- filled in, waits for a review of its own, as `asks` does (0347): alone, and inside a
+-- set of changes. Changed in place as in 0477; anything unexpected stops here.
+DO $do$ DECLARE one record; said text; BEGIN
+  FOR one IN SELECT * FROM (VALUES
+      ('north_star_internal', 'staff_member_closed_part', $a$      ('extendLifecycle','$.**.asks'),
+$a$, $b$      ('extendLifecycle','$.**.asks'),
+      ('extendLifecycle','$.**.asking'),
       ('extendLifecycle','$.**.mustFill'),
-$b$); END $do$;
+$b$),
+      ('north_star_internal', 'staff_part_waits', $a$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$a$, $b$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").** ? (exists(@.asking) || exists(@.mustFill))')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$b$)) AS t(space, routine, was, becomes) LOOP
+    said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
+      WHERE p.pronamespace=one.space::regnamespace AND p.proname=one.routine));
+    IF length(said) - length(replace(said, one.was, '')) IS DISTINCT FROM length(one.was) THEN
+      RAISE EXCEPTION 'CHANGE-ACT: % is not the text this change was written for', one.routine; END IF;
+    EXECUTE replace(said, one.was, one.becomes); END LOOP; END $do$;

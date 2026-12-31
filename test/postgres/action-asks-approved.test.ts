@@ -1,4 +1,4 @@
-// postgres-suite: postgres-964 (estimate 200 s)
+// postgres-suite: postgres-650 (estimate 80 s)
 /**
  * CHANGE-ACT: an action that needs a yes and asks for values, on its page. The
  * boxes come first and go with the request; whoever decides reads them; pressed

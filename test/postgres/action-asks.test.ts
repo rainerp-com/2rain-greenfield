@@ -1,4 +1,4 @@
-// postgres-suite: postgres-964 (estimate 300 s)
+// postgres-suite: postgres-960 (estimate 170 s)
 /**
  * CHANGE-ACT: an action that is live asks for one more value of every kind, and
  * may demand it; and asks for it no more. On a record type that no code names,

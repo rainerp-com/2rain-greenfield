@@ -4,6 +4,7 @@
  */
 import { declaresLinkConditions } from '../../../canonical-model/src/formula-validation-bindings.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { askedBeforeJudged } from './lifecycle.js';
 import {
   type Json,
   type Outcome,
@@ -61,6 +62,10 @@ export function addValidation(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       'A rule about a choice, a link or the record behind one is written with “When …, then …”.',
     );
+  const stood = askedBeforeJudged(authored);
   authored.formulaRules = [...rules, patch.rule];
-  return null;
+  const judged = askedBeforeJudged(authored);
+  return judged && judged !== stood
+    ? refusal('CUSTOMIZE_TARGET_NOT_FOUND', judged)
+    : null;
 }
