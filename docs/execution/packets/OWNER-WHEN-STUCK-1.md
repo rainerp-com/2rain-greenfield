@@ -35,7 +35,7 @@ Which blocks make this, and can a company build it itself? None: approving a ver
 ## Decisions, one line each
 - Somebody who only made the release itself, and no change or answer in it, counts as one who can approve, and the owner waits. In the sign-in the worker makes it, so nobody meets this.
 - Where the only approver made a change and has no owner's seat, they now read why nobody can (`staff-sole-owner-upgrade` said only that it is refused).
-- Pressed, and before it is recorded one more approver who made a change is added: the signed words are others then, it is refused as 'reviewed decision changed' and the owner presses again. ANSWERS-SIGNED-1 writes "not recorded, and why" for a yes that is refused for good; whoever joins both sees that 'reviewed decision changed' is among its reasons.
+- Pressed, and before it is recorded one more approver who made a change is added: the signed words are others then, it is refused as 'reviewed decision changed', which the person is not told until ROAD-SIGNED-1 cures it (finding `a-changed-decision-tells-nobody-why`).
 - An approval given is void when who may approve changes before it is live, as before; the owner then presses again.
 
 ## Found, not mine, on the board as `open-answered-version-cannot-be-recorded`
