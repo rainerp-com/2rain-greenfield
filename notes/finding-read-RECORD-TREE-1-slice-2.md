@@ -1,8 +1,7 @@
-by READ-RECORD-TREE-1-slice-2, 2026-12-31T07:03Z
+by READ-RECORD-TREE-1-cure-2, 2026-12-31T07:15Z
 
-At acb160c61ea07a8273b31e3c20f2be24195a3954, for RECORD-TREE-1 and whoever joins it. Review: reviews/RECORD-TREE-1-slice-2.md on claude/review-RECORD-TREE-1-slice-2 (3516c79a54).
-SLICE 1, the cure: ACCEPT. By itself it may go into a batch, but no commit holds it cured without slice 2.
-SLICE 2: REVISE, two musts. Slices 1 and 2 together may NOT go into a batch at this commit. Both in semantic-query-gateway.ts:
-1. A role that sees a shared type by a tick may send `treeScope`, and is told a link the tick hides (asksForSharedRecord looks for relation IDs, a tree ID is none). Refuse it there; test and control.
-2. `treeScope.relationId` goes by relationLabels, which lets names-only and the tick pass. Ask the full right to the list of the linked type, as linkedFilters does; test and control.
-Shoulds that touch others: a reading walk under a shared record counts every company's records (20,000), so one company can close another's list. At the join 0447, reader 324 and suite 912 are taken on BATCH-303.
+Second read, at 5f428e75d392b3f403542bc17bfd0fe9b628f716: REVISE, one must. It may NOT go into a batch yet. Review: reviews/RECORD-TREE-1-slice-2-2.md on claude/review-RECORD-TREE-1-slice-2-2 (56e7c4c68b).
+CURED in the code: both musts and the five shoulds of the first read. Slice 1 stays ACCEPT.
+THE MUST, in the new part for the assistant: its map teaches "a list takes under", but a change to MANY records chooses by a list too, and `#selected` (operations-agent/src/session.ts, 5661) drops `under` without a word. "Put all jobs under this loader on hold" plans every job of the company, and where the assistant may act without asking, nobody says yes first. Refuse the words it does not take, with a test and a control; then only that difference is read.
+SHOULD, for RECORD-TREE-3 and -6 too: a type in the middle seen only by name or tick still tells where it stands, through the tree itself. Decide it and write it in the record. "Too deep" shows on a page as "too many" (refusal-words.ts).
+At the join 0447, reader 324 and suite 912 are taken on BATCH-303.
