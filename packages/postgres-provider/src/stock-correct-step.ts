@@ -24,13 +24,19 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { dayWords } from '../../runtime/src/record-follows.js';
+import {
+  MAXIMUM_RELATION_TARGETS,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
+import { readCompanyCivilDays } from './company-civil-days.js';
 import {
   HELD_FOR_SOMEBODY,
   InventoryPostingError,
 } from './inventory-posting-error.js';
 import { translateInventoryPostingError } from './inventory-posting-service.js';
+import { OFFERED_STATUS } from './document-stock.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
@@ -41,6 +47,7 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { optionLabel } from './page-labels.js';
 import { recordChoices } from './record-choices.js';
 import {
   readRecordLabels,
@@ -71,6 +78,7 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { mayReadMovements } from './stock-numbers-read.js';
 import { acquireStockIdentityLocks } from './stock-serializer.js';
+import { stepRecord } from './step-record.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -92,6 +100,12 @@ const REASON_OF: Readonly<Record<Way, string>> = {
   add: 'ADDED',
   takeOff: 'TAKEN_OFF',
 };
+const REASON_WORDS: Readonly<Record<Way, string>> = {
+  add: 'Added',
+  takeOff: 'Taken off',
+};
+/** What the review says of a value this person may not read. */
+const NOT_SHOWN = 'not shown to you';
 /** Opening stock is an act of its own, with rules and an entry of its own. */
 const NOT_A_CORRECTION = 'OPENING';
 
@@ -106,6 +120,10 @@ interface Standing {
   readonly places: readonly string[];
   /** Whether the company wants to hear why. */
   readonly words: boolean;
+  /** The day it is in the company, which is the day of the document. */
+  readonly day: string;
+  /** Whether goods lie there as usual, or held back: each place by its ID. */
+  readonly states: Readonly<Record<string, string | null>>;
 }
 /** What is put in or taken off, whole: every value was given or filled in. */
 interface Correction {
@@ -119,6 +137,9 @@ interface Correction {
   readonly reason: string | null;
   readonly happened: string | null;
   readonly cost: string | null;
+  readonly day: string;
+  /** The state of the place, as it was read. */
+  readonly state: string | null;
   /** What nobody said, because it had one possible answer. */
   readonly filled: { readonly company: boolean; readonly place: boolean };
 }
@@ -241,6 +262,9 @@ export function stockCorrectEngines(options: {
     storage: StorageTargetPayloadV1,
     company: string,
     item: string | null,
+    /** The one that was chosen; one that is filled in is among the places. */
+    place: string | null,
+    at: Date,
   ): Promise<Standing | null> => {
     const scope = [view.tenantId, view.environmentId];
     const [things, places] = (['thing', 'place'] as const).map((kind) =>
@@ -263,11 +287,26 @@ export function stockCorrectEngines(options: {
           ORDER BY 1 LIMIT 2`,
         scope,
       );
+      const { rows: held } = await client.query<{
+        id: string;
+        state: string | null;
+      }>(
+        `SELECT ${quoted(places!.recordIdentity.column)}::text AS id,${quoted(fulfillmentColumn(places!, 'location_status'))}::text AS state FROM ${fulfillmentTable(places!)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(places!.recordIdentity.column)}::text=ANY($3::text[])`,
+        [...scope, [...live.map(({ id }) => id), ...(place ? [place] : [])]],
+      );
       const { rows: here } = await client.query<{ on: boolean }>(
         'SELECT north_star_internal.stock_tracking_enabled($1::uuid) AS on',
         [company],
       );
-      return { found: found[0], live, here: here[0]?.on === true };
+      const days = await readCompanyCivilDays(client, company, at, [0]);
+      return {
+        found: found[0],
+        live,
+        held,
+        here: here[0]?.on === true,
+        day: days.get(0)!.day,
+      };
     });
     try {
       const { reasonRequirements } = await loadInventoryPostingConfiguration(
@@ -284,6 +323,10 @@ export function stockCorrectEngines(options: {
         numbers: read.here,
         places: read.live.map(({ id }) => id),
         words: reasonRequirements.adjustment === 'codeAndNarrative',
+        day: read.day,
+        states: Object.fromEntries(
+          read.held.map(({ id, state }) => [id, state]),
+        ),
       };
     } catch (error) {
       if (
@@ -481,6 +524,11 @@ export function stockCorrectEngines(options: {
     'You may do this in another company now as well. Say which one you mean. Nothing was changed.',
   );
 
+  const PLACES_NOT_SHOWN = no(
+    'refused',
+    'You may not see the places where goods lie, so you cannot tell where this would go. Ask somebody who may. Nothing was changed.',
+  );
+
   const documentOf = (requestKey: string) =>
     uuidV5(requestKey, `${PRESS}|document`);
   const lineOf = (requestKey: string) => uuidV5(requestKey, `${PRESS}|line`);
@@ -575,26 +623,36 @@ export function stockCorrectEngines(options: {
       );
       if (made.length) throw new Refuses(no('changed'));
       // Behind the lock: what was filled in has still one possible answer.
-      const now = await standing(client, view, target, one.company, one.item);
+      const at = new Date();
+      const now = await standing(
+        client,
+        view,
+        target,
+        one.company,
+        one.item,
+        one.place,
+        at,
+      );
       if (now?.unit !== one.unit) throw new Refuses(no('changed'));
       if (one.filled.place && now.places.join() !== one.place) {
         throw new Refuses(
           await placeMoved(view, docs, one.company, one.place, now.places),
         );
       }
-      if (
-        one.filled.company &&
-        (await companiesOf(view, docs)).map(({ id }) => id).join() !==
-          one.company
-      )
-        throw new Refuses(SECOND_COMPANY);
+      if (one.filled.company) {
+        const own = (await companiesOf(view, docs)).map(({ id }) => id);
+        if (!own.includes(one.company)) throw new Refuses(no('notAllowed'));
+        if (own.length > 1) throw new Refuses(SECOND_COMPANY);
+      }
+      // What the review said of the day and of the place is what is written.
+      if (now.day !== one.day || (now.states[one.place] ?? null) !== one.state)
+        throw new Refuses(no('changed'));
       if (now.words && !(one.reason && one.happened))
         throw new Refuses(no('changed', `${ASKS_NOW} Nothing was changed.`));
-      const at = new Date().toISOString();
       await press.draft({
         company: one.company,
         document,
-        at,
+        at: at.toISOString(),
         reason: {
           code: one.reason ?? REASON_OF[way],
           narrative: one.happened,
@@ -717,19 +775,82 @@ export function stockCorrectEngines(options: {
       if (!docs) return no('unavailable');
       const own = await companiesOf(view, docs);
       if (!own.length) return no('notAllowed');
-      return reading(
-        view,
-        docs,
-        way,
-        thing,
-        own,
-        answers,
-        filled,
-        search,
-        proof ?? null,
-      );
+      const seen = (starts: string | null) =>
+        reading(
+          view,
+          docs,
+          way,
+          thing,
+          own,
+          answers,
+          filled,
+          search,
+          proof ?? null,
+          starts,
+        );
+      const linked =
+        answers.item === undefined
+          ? await linkedThing(view, docs, thing)
+          : null;
+      const found = await seen(linked);
+      // It is where the form starts, no answer: another one can be chosen.
+      return linked && found.kind === 'refused' ? seen(null) : found;
     },
   });
+
+  /** The product this record links to, where exactly one of its links to one is
+   * filled in and this person may read that. */
+  const linkedThing = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    thing: StepThing,
+  ): Promise<string | null> => {
+    const things = typeOf(docs, 'thing');
+    if (!thing.entityId || !thing.recordId || thing.entityId === things)
+      return null;
+    const { target } = await options.storage(view.release.releaseId);
+    const links = target.relations.flatMap((one) =>
+      one.sourceEntityId === thing.entityId && one.targetEntityId === things
+        ? [one.relationId]
+        : [],
+    );
+    const filled: string[] = [];
+    for (let at = 0; at < links.length; at += MAXIMUM_RELATION_TARGETS) {
+      const targets = links.slice(at, at + MAXIMUM_RELATION_TARGETS);
+      const record = await stepRecord(queryGateway, view, thing, targets);
+      for (const id of targets) {
+        const link = record?.relationLabels?.[id];
+        // One that is not told is filled in all the same: then there are two.
+        if (link?.recordId || link?.label) filled.push(link.recordId ?? '');
+      }
+    }
+    return filled.length === 1 ? filled[0]! || null : null;
+  };
+
+  /** The state of a place in the words of its own list; null: goods lie there
+   * as anywhere, or this design knows no states. */
+  const stateOf = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    place: string,
+    company: string,
+    state: string | null,
+  ): Promise<string | null> => {
+    if (state === null || state === `${docs.ns}:option.${OFFERED_STATUS}`)
+      return null;
+    const fieldId = `${docs.ns}:field.location_status`;
+    const record = await stepRecord(queryGateway, view, {
+      entityId: typeOf(docs, 'place'),
+      recordId: place,
+      company,
+      rowId: null,
+    });
+    const told = record?.values[fieldId];
+    return typeof told === 'string' &&
+      !record?.withheldFieldIds?.includes(fieldId)
+      ? (optionLabel(view, told) ?? 'not usable')
+      : NOT_SHOWN;
+  };
 
   const madeAs = (
     docs: StockAdjustmentDocuments,
@@ -755,6 +876,8 @@ export function stockCorrectEngines(options: {
     /** At the yes: the place the review had filled in. It came back from a
      * browser, so it only says in which words this is refused. */
     reviewed: string | null,
+    /** The product the form starts with, where nobody has answered yet. */
+    linked: string | null,
   ): Promise<StepRefused | StepAsking | StepReading> => {
     const { target } = await options.storage(view.release.releaseId);
     const [thingType, placeType] = [
@@ -772,7 +895,7 @@ export function stockCorrectEngines(options: {
     if (reviewed !== null && !answers.company && !oneCompany)
       return SECOND_COMPANY;
     const onItem = thing.entityId === thingType && thing.recordId !== null;
-    const item = onItem ? thing.recordId : answers.item || null;
+    const item = onItem ? thing.recordId : answers.item || linked;
     const itemName =
       item && (await nameOf(view, thingType, item, company ?? ''));
     if (item && itemName === null) return no('notFound');
@@ -782,7 +905,16 @@ export function stockCorrectEngines(options: {
         : await withTrustedRequestTransaction(
             pool,
             trustedContextForRequestRuntimeView(view),
-            (client) => standing(client, view, target, company, item),
+            (client) =>
+              standing(
+                client,
+                view,
+                target,
+                company,
+                item,
+                answers.place || null,
+                new Date(),
+              ),
           );
     if (company !== null && now === null)
       return no(
@@ -810,24 +942,33 @@ export function stockCorrectEngines(options: {
     const placeRead =
       place && company ? await nameOf(view, placeType, place, company) : null;
     // One that was chosen has to be one this person could have been offered.
-    if (answers.place && company && placeRead === null) return no('notFound');
-    const placeName =
-      place && company ? (placeRead ?? 'the only place there is') : null;
-    const quantity =
+    if (answers.place && !onePlace && company && placeRead === null)
+      return no('notFound');
+    // The one there is, unseen: a yes to it would be a yes to nobody knows what.
+    if (onePlace && placeRead === null) return PLACES_NOT_SHOWN;
+    const placeName = placeRead;
+    const typed =
       now?.followed === 'unit' ? '1' : (answers.quantity ?? '').trim();
+    // "7.50" is 7.5 on the document, and so on the review.
+    const isNumber = /^\d+(?:\.\d+)?$/u.test(typed);
+    const quantity = isNumber ? sumOf('0', typed, 1) : typed;
     const number =
       now && now.followed !== 'none' ? answers.number?.trim() || null : null;
-    const whole =
-      company && item && place && now?.unit && /^\d+(?:\.\d+)?$/u.test(quantity)
+    const given =
+      company && item && place && now?.unit && isNumber
         ? {
             company,
             item,
             place,
             number,
             quantity,
-            reason: answers.reason?.trim() || null,
-            happened: answers.happened?.trim() || null,
+            // Only what is asked is read: a value for a box that is not drawn
+            // would be one the review says nothing of.
+            reason: (now.words && answers.reason?.trim()) || null,
+            happened: (now.words && answers.happened?.trim()) || null,
             cost: answers.cost?.trim() || null,
+            day: now.day,
+            state: now.states[place] ?? null,
             filled: {
               company: oneCompany !== null,
               place: onePlace !== null,
@@ -837,12 +978,12 @@ export function stockCorrectEngines(options: {
         : null;
     // Whether anybody knows what one costs hangs on the product, not on how many.
     const books =
-      company && item && now?.unit && (whole || way === 'add')
+      company && item && now?.unit && (given || way === 'add')
         ? await booksOf(
             view,
             docs,
             way,
-            whole ?? {
+            given ?? {
               company,
               item,
               place: now.places[0]!,
@@ -857,7 +998,7 @@ export function stockCorrectEngines(options: {
     if (books?.kind === 'refused' && !books.asks) {
       // The books speak of a cost they cannot tell; the plain reason goes first.
       const there =
-        whole && way === 'takeOff' ? await onHand(view, target, whole) : null;
+        given && way === 'takeOff' ? await onHand(view, target, given) : null;
       return no(
         'refused',
         there !== null && sumOf(there, quantity, -1).startsWith('-')
@@ -869,6 +1010,7 @@ export function stockCorrectEngines(options: {
     const costs =
       books?.kind === 'refused' ||
       (books?.kind === 'preview' && hasFoundCost(books));
+    const whole = given && { ...given, cost: costs ? given.cost : null };
     const closed = notAsked(
       way,
       {
@@ -881,12 +1023,26 @@ export function stockCorrectEngines(options: {
       now,
     );
     const costMissing = books?.kind === 'refused' && costs;
-    if (!filled || !whole || !now || !placeName || !itemName || costMissing)
+    if (!filled || !whole || !now || !placeName || !itemName || costMissing) {
+      const offered =
+        onePlace === null
+          ? await recordChoices(
+              queryGateway,
+              view,
+              placeType,
+              search.place?.trim() ? [search.place.trim()] : [],
+              answers.place ? [answers.place] : [],
+            )
+          : [];
+      // Several places, and none that this person could choose.
+      if (now && !onePlace && !offered.length && !search.place?.trim())
+        return PLACES_NOT_SHOWN;
       return {
         kind: 'ask',
         parts: [],
         starts: {
           ...(company && { company }),
+          ...(linked && { item: linked }),
         },
         closed,
         choices: {
@@ -900,15 +1056,7 @@ export function stockCorrectEngines(options: {
               item ? [item] : [],
             ),
           }),
-          ...(!onePlace && {
-            place: await recordChoices(
-              queryGateway,
-              view,
-              placeType,
-              search.place?.trim() ? [search.place.trim()] : [],
-              answers.place ? [answers.place] : [],
-            ),
-          }),
+          ...(!onePlace && { place: offered }),
           ...(now?.words && { reason: reasonsOf(view, docs) }),
         },
         hints: [
@@ -927,6 +1075,7 @@ export function stockCorrectEngines(options: {
             : null,
         ...(filled && costMissing && { problemAt: 'cost' }),
       };
+    }
     const figures = figuresOf(books);
     const requestTry = crypto.randomUUID();
     // Outside the books nothing is stored elsewhere, so the Post itself says
@@ -939,6 +1088,13 @@ export function stockCorrectEngines(options: {
       }
     const here = await onHand(view, target, whole);
     const signed = way === 'add' ? 1 : -1;
+    const state = await stateOf(
+      view,
+      docs,
+      whole.place,
+      whole.company,
+      whole.state,
+    );
     const parts: StepPart[] = [
       {
         kind: 'facts',
@@ -957,16 +1113,27 @@ export function stockCorrectEngines(options: {
             value: `${quantity} ${whole.unit}`,
           },
           { label: 'Place', value: placeName },
-          ...(oneCompany
-            ? []
-            : [
-                {
-                  label: 'Company',
-                  value:
-                    own.find(({ id }) => id === company)?.label ??
-                    UNTITLED_RECORD,
-                },
-              ]),
+          ...(state ? [{ label: 'State of the place', value: state }] : []),
+          {
+            label: 'Company',
+            value:
+              own.find(({ id }) => id === company)?.label ?? UNTITLED_RECORD,
+          },
+          { label: 'Day', value: dayWords(whole.day) },
+          {
+            label: 'Reason',
+            value:
+              whole.reason === null
+                ? REASON_WORDS[way]
+                : (reasonsOf(view, docs).find(({ id }) => id === whole.reason)
+                    ?.label ?? whole.reason),
+          },
+          ...(whole.happened
+            ? [{ label: 'What happened', value: whole.happened }]
+            : []),
+          ...(whole.cost
+            ? [{ label: 'What one costs', value: whole.cost }]
+            : []),
         ],
       },
       ...(here === null

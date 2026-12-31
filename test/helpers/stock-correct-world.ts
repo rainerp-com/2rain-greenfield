@@ -24,7 +24,13 @@ import type {
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { asSaved, placeButtons } from './as-saved.js';
 import { governedStorageTarget } from './governed-storage-target.js';
-import { engineGateway, N, placedButton } from './engine-press.js';
+import {
+  engineForm,
+  engineGateway,
+  engineHttp,
+  N,
+  placedButton,
+} from './engine-press.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import type { withOrderEntryFixture } from './order-entry-fixture.js';
 
@@ -89,7 +95,19 @@ export function correctingDesign() {
       fields: [{ label: 'Name', type: 'text', required: true }],
     },
   );
-  const authored = asSaved(typed, MOST);
+  // Two links to a product: one that is filled in is where the form starts.
+  const linked = ['Packet', 'Spare packet'].reduce<Record<string, unknown>>(
+    (design, label) =>
+      asSaved(design, {
+        kind: 'addLink',
+        entity: `${N}entity.${WALKS}`,
+        target: `${N}entity.item`,
+        label,
+        required: false,
+      }),
+    typed,
+  );
+  const authored = asSaved(linked, MOST);
   placeButtons(
     ['item', 'addStock'],
     ['item', 'takeOffStock'],
@@ -218,6 +236,269 @@ export async function whileItWaits<T>(
   return pressed;
 }
 
+/** A page in words: no marks, and what they stand for. */
+const plain = (html: string) =>
+  html
+    .replace(/<(script|style)\b.*?<\/\1>/gsu, '')
+    .replace(/<[^>]*>/gu, '')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&')
+    .trim();
+const alerts = (html: string) =>
+  [...html.matchAll(/role="alert"[^>]*>(.*?)<\/p>/gsu)]
+    .map(([, text]) => plain(text!))
+    .join(' ');
+/** The same buttons over HTTP, as a browser presses them. */
+export function correctingPages(
+  baseUrl: string,
+  company: string,
+  actor: Actor = 'buyer',
+) {
+  const http = engineHttp(baseUrl, {
+    cookie: `northstar-demo-actor=${actor}`,
+  });
+  const pathOf = (type: string, recordId: string) =>
+    `/?${new URLSearchParams({
+      surface: `${N}surface.${type}_detail`,
+      record: recordId,
+      [`${N}parameter.${type}_get_legal_entity_scope`]: company,
+    }).toString()}`;
+  const seenOn = async (
+    way: Way,
+    on: string | { readonly type: string; readonly recordId: string },
+    typed: Answers | null,
+  ) => {
+    const { type, recordId } =
+      typeof on === 'string' ? { type: 'item', recordId: on } : on;
+    const path = pathOf(type, recordId);
+    const actionId = placedButton(way, type, 'detail');
+    const { html } = typed
+      ? await http.review(path, actionId, typed)
+      : await http.open(path, actionId);
+    const form = engineForm(html, 'review');
+    return {
+      html,
+      /** Every row "what: value" that stands there before the yes. */
+      facts: new Map(
+        [...html.matchAll(/<dt>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/gsu)].map(
+          ([, label, value]) => [plain(label!), plain(value!)],
+        ),
+      ),
+      reviewed: 'stepDigest' in form,
+      /** The yes; `more`: what somebody writes into the form by hand. */
+      yes: async (more: Answers = {}) => {
+        assert.ok('stepDigest' in form, `no review: ${alerts(html)}`);
+        const done = await http.post(path, { ...form, ...more });
+        return {
+          html: done.html,
+          /** What it says when it was not done. */
+          words: alerts(done.html),
+          done: done.html.includes('data-step-done'),
+        };
+      },
+    };
+  };
+  return { look: seenOn };
+}
+
+/** What a stored document holds that no box of the form could: where it comes
+ * from, when it was written and who did it, as every document of a company has. */
+const KEPT_BY_ITSELF = new Set([
+  'tenant_id',
+  'environment_id',
+  'record_id',
+  'revision',
+  'created_at',
+  'updated_at',
+  'created_by',
+  'updated_by',
+  'number',
+  'state',
+  'type',
+  'recorded_at',
+  'actor_id',
+  'source_type',
+  'source_id',
+  'line_number',
+  'transaction',
+]);
+const REASONS: Readonly<Record<string, string>> = {
+  ADDED: 'Added',
+  TAKEN_OFF: 'Taken off',
+  FOUND: 'Found',
+  DAMAGED: 'Damaged',
+  LOST: 'Lost',
+};
+/**
+ * The last stock document of a product as it is stored, box by box, beside the
+ * review that asked for the yes. Every value of the document and its line is
+ * looked at; one that no rule here knows is told as not said.
+ */
+export async function notSaidBefore(
+  pool: Pool,
+  target: Awaited<ReturnType<typeof governedStorageTarget>>,
+  item: string,
+  way: Way,
+  facts: ReadonlyMap<string, string>,
+): Promise<readonly string[]> {
+  const entity = (local: string) =>
+    target.entities.find(({ entityId }) => entityId === `${N}entity.${local}`)!;
+  const all = async (local: string, where: string, value: unknown) =>
+    (
+      await pool.query<{ row: Record<string, unknown> }>(
+        `SELECT to_jsonb(x) AS row FROM ${fulfillmentTable(entity(local))} x WHERE ${where}::text=$1`,
+        [value],
+      )
+    ).rows.map(({ row }) => row);
+  const one = async (local: string, id: unknown) =>
+    (await all(local, 'record_id', id))[0]!;
+  /** Column by its plain name: a field, a link, or what every table has. */
+  const boxesOf = (local: string, row: Record<string, unknown>) => {
+    const plainly = (id: string) =>
+      id
+        .replace(`${N}field.${local}_`, '')
+        .replace(`${N}relation.${local}_`, '')
+        .replace(/#inventory-reference$/u, '');
+    const names = new Map(
+      entity(local).columns.map(({ physicalName, canonicalFieldId }) => [
+        physicalName,
+        plainly(String(canonicalFieldId ?? physicalName)),
+      ]),
+    );
+    for (const {
+      sourceEntityId,
+      relationId,
+      relationColumn,
+    } of target.relations)
+      if (sourceEntityId === entity(local).entityId)
+        names.set(relationColumn.physicalName, plainly(relationId));
+    // The stored copies of a box, to look for it or to hold on to its record,
+    // are that box; a column that copies nothing keeps its own name.
+    const held = Object.entries(row).flatMap(([column, value]) =>
+      value === null || value === ''
+        ? []
+        : [[names.get(column) ?? column, String(value)] as const],
+    );
+    return held.filter(
+      ([name, value]) =>
+        !name.startsWith('nsm_c_') ||
+        !held.some(
+          ([other, of]) =>
+            !other.startsWith('nsm_c_') && of.toLowerCase() === value,
+        ),
+    );
+  };
+  const lineOf = (name: string) =>
+    fulfillmentColumn(
+      entity('inventory_transaction_line'),
+      `inventory_transaction_line_${name}`,
+    );
+  const parent = target.relations.find(
+    ({ relationId }) =>
+      relationId === `${N}relation.inventory_transaction_line_transaction`,
+  )!.relationColumn.physicalName;
+  const recorded = fulfillmentColumn(
+    entity('inventory_transaction'),
+    'inventory_transaction_recorded_at',
+  );
+  const written = await Promise.all(
+    (await all('inventory_transaction_line', lineOf('item_id'), item)).map(
+      async (line) => ({
+        line,
+        paper: await one('inventory_transaction', line[parent]),
+      }),
+    ),
+  );
+  const { line, paper } = written.toSorted(
+    (a, b) =>
+      Date.parse(String(b.paper[recorded])) -
+      Date.parse(String(a.paper[recorded])),
+  )[0]!;
+  const called = async (local: string, id: string, code: string) => {
+    const row = await one(local, id);
+    const of = (name: string) =>
+      String(row[fulfillmentColumn(entity(local), `${local}_${name}`)]);
+    return of('name') === of(code) ? of('name') : `${of('name')} (${of(code)})`;
+  };
+  const { rows: zones } = await pool.query<{ zone: string }>(
+    `SELECT v.time_zone AS zone FROM platform.business_calendar_versions v JOIN platform.business_calendars c USING (tenant_id,calendar_id)
+      WHERE c.company_id IS NULL AND c.tenant_id=$1 ORDER BY v.version DESC LIMIT 1`,
+    [paper.tenant_id],
+  );
+  const unit = String(line[lineOf('unit_id')]);
+  const says: Readonly<
+    Record<
+      string,
+      (
+        value: string,
+      ) => readonly [string, string] | Promise<readonly [string, string]>
+    >
+  > = {
+    legal_entity_id: async (id) => [
+      'Company',
+      String(
+        (await one('legal_entity', id))[
+          fulfillmentColumn(entity('legal_entity'), 'legal_entity_code')
+        ],
+      ),
+    ],
+    reason_code: (code) => ['Reason', REASONS[code] ?? `? ${code}`],
+    reason_narrative: (words) => ['What happened', words],
+    effective_at: (moment) => [
+      'Day',
+      new Intl.DateTimeFormat('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: zones[0]!.zone,
+      }).format(new Date(moment)),
+    ],
+    item_id: async (id) => ['Product', await called('item', id, 'sku')],
+    from_location_id: async (id) => [
+      'Place',
+      await called('location', id, 'code'),
+    ],
+    to_location_id: async (id) => [
+      'Place',
+      await called('location', id, 'code'),
+    ],
+    quantity: (many) => [
+      Number(many) < 0 ? 'Take off' : 'Put in',
+      `${many
+        .replace(/^-/u, '')
+        .replace(/(\.\d*?)0+$/u, '$1')
+        .replace(/\.$/u, '')} ${unit}`,
+    ],
+    unit_id: (id) => ['the unit', id],
+    tracking_number: (number) => ['Lot or serial number', number],
+  };
+  const told = new Map([
+    ...facts,
+    [
+      'the unit',
+      (facts.get(way === 'addStock' ? 'Put in' : 'Take off') ?? '').split(
+        ' ',
+      )[1] ?? '',
+    ],
+  ]);
+  const missing: string[] = [];
+  for (const [name, value] of [
+    ...boxesOf('inventory_transaction', paper),
+    ...boxesOf('inventory_transaction_line', line),
+  ]) {
+    if (KEPT_BY_ITSELF.has(name)) continue;
+    const [label, words] = (await says[name]?.(value)) ?? [name, value];
+    if (told.get(label) !== words)
+      missing.push(
+        `${name} is “${value}”: “${label}: ${words}” expected, “${told.get(label) ?? 'nothing'}” said`,
+      );
+  }
+  return missing;
+}
+
 /** The asks of a form by ID; each has to be marked as a must. */
 export const boxes = (seen: StepAnswer | null): readonly string[] => {
   assert.equal(seen?.kind, 'ask', JSON.stringify(seen));
@@ -289,6 +570,21 @@ export async function correctedStock(fixture: StockFixture) {
         false,
       )
     ).recordId;
+  /** What a place is for now, by its own form. */
+  const state = async (id: string, is: 'usable' | 'quarantine' | 'damaged') => {
+    const { rows } = await pool.query<{ revision: number }>(
+      `SELECT ${entity('location').optimisticRevision.column}::int AS revision FROM ${fulfillmentTable(entity('location'))} WHERE record_id=$1`,
+      [id],
+    );
+    await fixture.invoke('location_update', {
+      recordId: id,
+      expectedRevision: rows[0]!.revision,
+      patch: {
+        [`${N}field.location_status`]: `${N}option.location_status_${is}`,
+        [`${N}field.location_status_reason`]: is === 'usable' ? null : 'Damp',
+      },
+    });
+  };
   /** Puts every place away but this one, by its own action. */
   const onlyPlace = async (kept: string) => {
     const { rows } = await pool.query<{ id: string; revision: number }>(
@@ -457,6 +753,7 @@ export async function correctedStock(fixture: StockFixture) {
     product,
     setUp,
     settings,
+    state,
     written,
   };
 }

@@ -1176,6 +1176,11 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Opening stock can only add. Leave out what is not there.',
   'stockOpening.previewed': 'This was only a look ahead. Nothing was booked.',
   'stockOpening.sealed': 'The start of the books is closed for opening stock.',
+  'stockReason.companyUnknown': 'Choose one of your own active companies.',
+  'stockReason.noStock':
+    'This company cannot keep stock yet. Its stock has to be set up first.',
+  'stockReason.ownerOnly':
+    'Only the owner says whether a company asks why stock is corrected.',
   'stockSetup.accountChanged':
     'An account you confirmed was renamed or changed since. Look at the accounts again, then confirm.',
   'stockSetup.accountKind':

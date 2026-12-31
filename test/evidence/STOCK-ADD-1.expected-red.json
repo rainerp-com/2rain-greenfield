@@ -35,6 +35,87 @@
           "expected": "STOCK-ADD-1 it booked figures nobody read"
         }
       ]
+    },
+    {
+      "name": "stock-add-review-says-the-reason",
+      "claim": "Stock: every value that a correction writes on its document was said before the yes, the reason that the button fills in with it.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "          {\n            label: 'Reason',\n            value:\n              whole.reason === null\n                ? REASON_WORDS[way]\n                : (reasonsOf(view, docs).find(({ id }) => id === whole.reason)\n                    ?.label ?? whole.reason),\n          },\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "what the review said is what is written, box by box",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        },
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "a value for a box that is not drawn is not read",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        },
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "the day is the company’s, and another one is a change",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        },
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "a place that is held back: the review says so",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        },
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "two places: it is asked, and never guessed",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        },
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "two companies: it is asked, starting with the page’s",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        }
+      ]
+    },
+    {
+      "name": "stock-add-unasked-is-not-read",
+      "claim": "Stock: a reason sent for a box that was not drawn never reaches the document.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "            reason: (now.words && answers.reason?.trim()) || null,\n",
+      "replacement": "            reason: answers.reason?.trim() || null,\n",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "a value for a box that is not drawn is not read",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        },
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "two places: it is asked, and never guessed",
+          "expected": "STOCK-ADD-CURE the document holds what the review did not say"
+        }
+      ]
+    },
+    {
+      "name": "stock-add-day-under-the-lock",
+      "claim": "Stock: the day on the document is the day the review said, looked at again behind the lock.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "      if (now.day !== one.day || (now.states[one.place] ?? null) !== one.state)\n",
+      "replacement": "      if ((now.states[one.place] ?? null) !== one.state)\n",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "the day is the company’s, and another one is a change",
+          "expected": "STOCK-ADD-CURE it wrote a day nobody read"
+        }
+      ]
     }
   ]
 }
