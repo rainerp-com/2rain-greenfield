@@ -1,21 +1,21 @@
 # CALENDAR-SET-1: a business sets its time zone and the start of its day
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/CALENDAR-SET-1` from `packet/BATCH-296` a9c5e3fc58. Critical: the days of money and stock, rights, one migration (0447, provisional).
 
 **What was missing.** 0073 keeps the calendar in versions, each from a day on. Only the program that sets up a database could write one, and it wrote one fixed city for everybody. Bookings, days off, reports and typed times read a frozen copy of that first version, so a second one was refused.
 
 ## For the owner: everything new, checked against the picture of the database
-No new login, role, right or tick. One table that no login reaches; four functions the pages' login may call; one inner function.
+No new login, role, right or tick. One table that no login reaches; four functions the pages' login may call; two inner functions.
 
 | New | What it is |
 |---|---|
 | Table `business_calendar_changes` | Who set which calendar, from which day. Never changed, never deleted. |
 | `business_calendar_of`, `business_calendar_spans` | The pages ask which calendar holds at a moment, and which ones a company had. The second only for who may read that company's calendar. |
 | `business_calendar_standing`, `business_calendar_change` | What holds now and what waits; setting it. **Only for an owner of the business**, by hand: never for an AI, an automation or a company's own code. |
-| `tenant_calendar_at` (inner) | The calendar of the whole business at a moment. |
-| Said anew, 11 functions | Bookings, days off, the day a rental stopped: each reads the calendar of its own moment, no longer the frozen copy. The one writer takes a second version for a whole business. |
+| `tenant_calendar_at`, `calendar_spans` (inner) | The calendar of the whole business at a moment; the ones there were, one after the other. |
+| Said anew, 12 functions | Bookings, days off, the day a rental stopped: each reads the calendar of its own moment, no longer the frozen copy. The one writer takes a second version for a whole business. |
 
 **Stays closed in the real sign-in:** the button. It is an act of an engine (`engineAction`), which nobody can place there until that is opened. Opening it is the owner's yes.
 
@@ -42,7 +42,14 @@ The test and the control "a tenant default keeps one version while its mirror ex
 The first month of the book year and the first weekday (stored, no way to set them); a calendar for one company; the zone of a price rule following the business. The local demo's assistant is told the fixed zone at its start, not the one set later.
 
 ## Checked in the lane (no run on GitHub)
-GATES_HERE
+- Both type checks, eslint and prettier on what changed, document names, `regen-shared`, shards packed, `check-expected-red.sh` (9,399 entries). The picture of the database is made anew.
+- **PostgreSQL, green:** `calendar-set-button`, `calendar-set-days` (six changes of the calendar, east, west, over the date line and of the hour; each ten minutes of 23 days: stock, books, bookings, a condition and a page name one day), `business-calendar`, its reader, grants, migrations, trust-substrate, inventory-storage, engine-grants, booking-commitments, booking-times, booking-availability, booking-class-reservation, kind-count, has-now, dispatch-exact-set, rent-stops (moments, money, stock), open-accounts, report-days, both report providers, source-lists, source-list-clicks, engine-figures, condition-words, view-conditions, approval-steps, no-bill-yet (two), row-rule-lists, batch-274-units-due, billing-exchange, date-time-field-appointment-form, ai-limits-button, lost-unit, ai-five-together, bulk-rest, own-pages-speed, report-read-only, report-reader-bounds.
+- **Unit and architecture, green:** `day-spans` (new), step-buttons, step-catalog, design-writes, engine-buttons-stored, rows-pages-replay, refusal words (both), reachability, tenant list, general blocks, live targets of the controls, and seven more.
+- **Controls:** seven, each red for its own reason and restored; two of 0073 run again (`calendar-mirror-frozen`, `calendar-future-day-future`). The others of 0073 were not: their text did not move.
+- **Red and not from here:** `standing-authority` 12 and 13 name functions and columns of batch 296 alone, as `finding-new-functions-and-robots` says.
+- **Speed:** `own-pages-speed` was red once: a report asked two questions more. It learns of earlier calendars with its horizon now, and the count of the test stands as it was. "Who owes us" and a list of late steps ask one thing more each time they are read.
+- **On an older tree of the lane:** `lost-unit`, `rent-stops-*`, `kind-count`, `booking-*`, `has-now`, open-accounts, the lists and conditions ran before the last change, which touches reports alone. After it: what is named of reports, source-lists, grants, migrations, the two of this piece, both type checks.
+- **Not run:** the whole suites; GitHub answers them.
 
 ## Test it yourself
 1. In the demo as owner: Customize, buttons, the page of a company, "Set the time zone and the start of the day". Publish.
