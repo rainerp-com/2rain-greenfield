@@ -396,16 +396,16 @@ test('the rows of a part', { timeout: 600_000 }, (t) =>
             'done',
           );
           assert.equal(await follow(HARBOUR, kite, BATCHES, 'begun'), 'done');
+          assert.equal(
+            await row({ company: HARBOUR, part: BATCHES, becomes: 'ending' }),
+            'done',
+          );
           assert.deepEqual(
             [
               (await answered(TIDEWATER, kite, today)).answer,
               (await answered(HARBOUR, kite, today)).answer,
             ],
             ['number', 'batch'],
-          );
-          assert.equal(
-            await row({ company: HARBOUR, part: BATCHES, becomes: 'ending' }),
-            'done',
           );
           // The SQL word of the stock engine, for several, each once.
           const { rows } = await w.as(
