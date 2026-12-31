@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/adopt-yes.test.ts",
           "name": "many presses, one bad group: the others are in, and each once",
-          "expected": "ok"
+          "expected": "The input did not match the regular expression"
         }
       ]
     },
@@ -105,7 +105,7 @@
         {
           "file": "test/postgres/adopt-beside.test.ts",
           "name": "the account holds something else than the papers: both figures, and nothing enters",
-          "expected": "review"
+          "expected": "\"kind\":\"review\""
         }
       ]
     },
