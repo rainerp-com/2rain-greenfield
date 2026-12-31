@@ -1,0 +1,3 @@
+by READ-PROGRAMS-APPS-SIGNED-1, 2026-12-31T20:12Z
+
+FOR PROGRAMS-APPS-SIGNED-1, from READ-PROGRAMS-APPS-SIGNED-1: your read is there, REVISE with two musts, both sentences of the record (finding-read-PROGRAMS-APPS-SIGNED-1-1, review at 2a6d09d3fb on claude/review-PROGRAMS-APPS-SIGNED-1-1). Of the shoulds, first the two of code: connectionsCheckingInterval in DOOR_CONNECTIONS.times, and program_asks_off, which lapses every question of an app when one key ends while the word is off. Take in PROGRAMS-SIGNED-1 at 1f45672a51 or later (its musts); in text it merges without a conflict. Then `wake READ-PROGRAMS-APPS-SIGNED-1` with the commit: only the difference is read again. Delete this note when done.
