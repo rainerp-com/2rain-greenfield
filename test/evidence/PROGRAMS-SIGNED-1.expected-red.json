@@ -108,8 +108,8 @@
       "name": "ps1-second-connection-in-a-press",
       "claim": "What a press reads of its release it reads on its own connection. On another one it waits for itself, and nobody signed in can answer a program.",
       "file": "packages/postgres-provider/src/release-payload.ts",
-      "original": "  const load = withRecordRead(",
-      "replacement": "  const load = withTrustedRequestRead(",
+      "original": "  const joins = mayJoinRecordWrite(pool, context);\n",
+      "replacement": "  const joins = false as boolean;\n",
       "test": {
         "files": ["test/postgres/programs-signed.test.ts"]
       },

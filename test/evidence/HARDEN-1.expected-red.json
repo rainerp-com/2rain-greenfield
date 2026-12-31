@@ -150,8 +150,8 @@
       "name": "scanner-shares-account-with-worker",
       "claim": "The document scanner, which parses uploaded files, is never started beside the worker under one operating-system account unless the one accepting value is set.",
       "file": "apps/api/src/staff-services.ts",
-      "original": "  'scanner',\n  'site',\n]);",
-      "replacement": "  'site',\n]);",
+      "original": "  'scanner',\n  'site',\n  'door',\n",
+      "replacement": "  'site',\n  'door',\n",
       "test": {
         "files": ["test/unit/staff-services.test.ts"],
         "namePattern": "refuses the worker beside an internet-facing service"
