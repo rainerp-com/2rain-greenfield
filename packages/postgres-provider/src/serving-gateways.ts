@@ -207,6 +207,7 @@ import { paperEngines } from './paper-steps.js';
 import { bankLineHost } from './row-hosts.js';
 import { bankBeside } from './row-bank-beside.js';
 import { rowMakeEngines, typeLabel } from './row-make.js';
+import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { postJournalEngine } from './journal-post-step.js';
@@ -1692,7 +1693,7 @@ export function composeServingGateways(
     ruleTrial: rowRuleTrial({
       pool: runtimePool,
       rowsOf: sourceLists.rowsOfRecord,
-    }),
+    }) satisfies RowRuleTrial,
     operationGateway,
     queryGateway,
     recordApprovals,
