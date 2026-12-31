@@ -5497,7 +5497,13 @@ export class PostgresCustomizationService {
       };
     // CHANGE-1: read off the live design once, here, and copied ever after.
     if (parsed.patch.kind === 'declareLiveChange') {
-      const made = await this.#liveChange(context, active, parsed.patch);
+      const made = await this.#liveChange(
+        context,
+        active,
+        parsed.patch,
+        channel === 'conversationalAi' ||
+          Boolean(actor && isStaffRequest(actor)),
+      );
       if (made.status !== 'worked') return made;
       parsed = { ...parsed, patch: made.patch };
     }
@@ -10198,6 +10204,8 @@ export class PostgresCustomizationService {
     context: TrustedRequestContext,
     state: ActiveState,
     patch: LiveChange,
+    /** The assistant, or a signed-in person: neither takes a company rule off. */
+    noCompanyRule: boolean,
   ): Promise<
     | { readonly status: 'worked'; readonly patch: LiveChange }
     | Exclude<DraftOutcome, { status: 'drafted' }>
@@ -10232,7 +10240,22 @@ export class PostgresCustomizationService {
       };
     }
     const chain = await this.#readPatches(context, state.chain);
-    const patchIds = state.chain.map(({ patchId }) => patchId);
+    const patchIds: readonly string[] = state.chain.map(
+      ({ patchId }) => patchId,
+    );
+    // An ending of an ending is about what that one is about.
+    let about = chain[patchIds.indexOf(sent.of)];
+    while (about?.kind === 'declareLiveChange')
+      about = chain[patchIds.indexOf(about.of)];
+    if (
+      noCompanyRule &&
+      [about, sent.instead].some(
+        (one) => one && touchesCompanyRule(one as CustomizationPatch),
+      )
+    )
+      return refuse(
+        'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
+      );
     const from = playedFrom(sent, chain, patchIds);
     const before = state.upgrade?.patchIds.length ?? 0;
     // Made on an older version of ours: they stand in the live design as the
