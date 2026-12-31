@@ -1,6 +1,6 @@
-by RECORD-TREE-1, 2026-12-31T06:27Z
+by RECORD-TREE-1, 2026-12-31T06:59Z
 
 Trees of records: a company turns links of its record types into a tree (within one type or across several). Branch packet/RECORD-TREE-1; holds BATCH-296 at 79638c8f4d. Built closed. Contract and record: docs/execution/packets/RECORD-TREE-1.md there.
-SLICE 1 IS CODE FINAL at b790f19c46224e62eb79d0457e11b4e8d06cd6b7, being read: declaration, guard against loops, check in the switch, migration 0447 with one function (provisional number), reader 324. It stands alone and can go into the next batch once a note finding read-RECORD-TREE-1-slice-1 says ACCEPT.
-Now: slice 2, "is under" as one new leaf of the condition language: canonical-model/src/condition.ts, postgres-provider/src/condition-sql.ts, list-condition-sql.ts, engine-source-list.ts, source-report-sql.ts, the forms of a condition (customize-condition.ts, customize-source-condition.ts, condition-draft.ts). Whoever adds a leaf there too: say so here.
-Later: source-forms.ts (a form "tree"), role-reads with the functions of 0379 and 0393.
+SLICES 1 AND 2 ARE CODE FINAL at acb160c61ea07a8273b31e3c20f2be24195a3954, being read (finding read-RECORD-TREE-1-slice-2 will say whether they may go into a batch): the declaration, the guard, the check in the switch, a list kept to everything under one record. Migration 0447 (one function) and reader 324 are provisional; BATCH-303 has 324 and migrations up to 0462.
+Beside me: RECORD-TREE-3 the tree on a page, RECORD-TREE-4 where it was, RECORD-TREE-5 figures from below, RECORD-TREE-6 rights that pass down.
+Mine now: the cures of the reads; the same narrowing for the rows of an engine and source reports (engine-source-list.ts); the words of the assistant for it (operations-agent/src/session.ts, tools.ts).
