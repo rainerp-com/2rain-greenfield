@@ -8,7 +8,9 @@
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "      movedTo: lineMove?.to,",
       "replacement": "      movedTo: undefined,",
-      "test": { "files": ["test/postgres/structure-followed.test.ts"] },
+      "test": {
+        "files": ["test/postgres/structure-followed.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/structure-followed.test.ts",
@@ -23,7 +25,9 @@
       "file": "packages/postgres-provider/src/structure-guard.ts",
       "original": "    const item = itemLinks ? pick(itemLinks.item, row.item) : null;",
       "replacement": "    const item = itemLinks && !write.movedTo ? pick(itemLinks.item, row.item) : null;",
-      "test": { "files": ["test/postgres/structure-followed.test.ts"] },
+      "test": {
+        "files": ["test/postgres/structure-followed.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/structure-followed.test.ts",
@@ -38,7 +42,9 @@
       "file": "packages/postgres-provider/src/move-approval.ts",
       "original": "                key !== RULE_WORTH_SEEN &&\n",
       "replacement": "",
-      "test": { "files": ["test/postgres/currency-said.test.ts"] },
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/currency-said.test.ts",
@@ -53,7 +59,9 @@
       "file": "packages/postgres-provider/src/release-verification-service.ts",
       "original": "inputContract?.createOnlyFieldIds?.includes(scenario.subjectId)",
       "replacement": "!inputContract && scenario.subjectId === ''",
-      "test": { "files": ["test/postgres/fixed-once-live.test.ts"] },
+      "test": {
+        "files": ["test/postgres/fixed-once-live.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/fixed-once-live.test.ts",
@@ -68,7 +76,9 @@
       "file": "packages/compiler/src/formula-validation-plan.ts",
       "original": "        if (fixed.length)\n",
       "replacement": "        if (fixed.length < 0)\n",
-      "test": { "files": ["test/unit/fixed-once-examples.test.ts"] },
+      "test": {
+        "files": ["test/unit/fixed-once-examples.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/fixed-once-examples.test.ts",
@@ -83,12 +93,48 @@
       "file": "packages/customization/src/candidate.ts",
       "original": "      ...(input.historical ? [] : parent.permissions),",
       "replacement": "",
-      "test": { "files": ["test/unit/lost-right-refused.test.ts"] },
+      "test": {
+        "files": ["test/unit/lost-right-refused.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/lost-right-refused.test.ts",
           "name": "a right that a change loses is refused while the list of rights names it",
           "expected": "a lost right went by unsaid"
+        }
+      ]
+    },
+    {
+      "name": "rf1-approved-step-over-the-limit",
+      "claim": "An approved step that lets a record through over its credit limit can be pressed.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "                key !== FIGURES_SEEN &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "and one that goes over what its customer may owe, for the figures its page showed",
+          "expected": "an approved step over the limit was not taken"
+        }
+      ]
+    },
+    {
+      "name": "rf1-formula-no-edit-passes",
+      "claim": "A formula that no edit can pass, for one of its boxes is fixed once, goes live.",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "original": "        if (kindOf(id) === 'updateRecordEffect' && !proven.has(id))",
+      "replacement": "        if (kindOf(id) === '' && !proven.has(id))",
+      "test": {
+        "files": ["test/postgres/fixed-once-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-once-live.test.ts",
+          "name": "and a formula that no edit can pass, for one box is fixed",
+          "expected": "Verification requires the compiled satisfying example"
         }
       ]
     }

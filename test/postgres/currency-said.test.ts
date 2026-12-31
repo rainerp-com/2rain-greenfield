@@ -72,6 +72,32 @@ import {
 
 const REPORT = cashFlowReport();
 
+/** Keeping one stops at what its customer may owe; another action may let it
+ * through, with a reason. */
+const limited = (type: string, letThrough?: Json): Json[] =>
+  [
+    {
+      kind: 'addLink',
+      entity: `${NS}:entity.${type}`,
+      label: 'Customer',
+      target: `${NS}:entity.party`,
+      required: true,
+    },
+    {
+      kind: 'guardMove',
+      entity: `${NS}:entity.${type}`,
+      action: 'Keep',
+      requires: {
+        kind: 'creditLimit',
+        customer: `${NS}:relation.${type}_customer`,
+        limit: `${NS}:field.party_credit_limit`,
+        amount: { field: `${NS}:field.${type}_kept` },
+        agreed: ['Taken'],
+        ...(letThrough && { letThrough }),
+      },
+    },
+  ] as unknown as Json[];
+
 /** A made-up type that a rule posts when it is kept: hours times a price. What its step asks
  * for stands in the record only once it is taken. */
 const hold = (label: string, asks: readonly string[], more: Json[] = []) => {
@@ -158,11 +184,12 @@ const hold = (label: string, asks: readonly string[], more: Json[] = []) => {
     },
   ] as unknown as Json[];
 };
-const [BERTH, QUAY, CRANE, DOCK] = [
+const [BERTH, QUAY, CRANE, DOCK, PIER] = [
   'custom_berth_hold',
   'custom_quay_hold',
   'custom_crane_hold',
   'custom_dock_hold',
+  'custom_pier_hold',
 ];
 
 test(
@@ -205,31 +232,7 @@ test(
       // stops at the limit of its customer.
       ...hold('Berth hold', ['kept_on']),
       ...hold('Quay hold', ['kept_on', 'hours']),
-      ...hold(
-        'Crane hold',
-        [],
-        [
-          {
-            kind: 'addLink',
-            entity: `${NS}:entity.${CRANE}`,
-            label: 'Customer',
-            target: `${NS}:entity.party`,
-            required: true,
-          },
-          {
-            kind: 'guardMove',
-            entity: `${NS}:entity.${CRANE}`,
-            action: 'Keep',
-            requires: {
-              kind: 'creditLimit',
-              customer: `${NS}:relation.${CRANE}_customer`,
-              limit: `${NS}:field.party_credit_limit`,
-              amount: { field: `${NS}:field.${CRANE}_kept` },
-              agreed: ['Taken'],
-            },
-          },
-        ],
-      ),
+      ...hold('Crane hold', [], limited(CRANE)),
     );
     chain.push(
       tickedButton(booksAuthored(chain), {
@@ -240,12 +243,50 @@ test(
         askOnce: [`${NS}:field.${QUAY}_kept_on`, `${NS}:field.${QUAY}_hours`],
       }),
     );
-    // One waits for the yes of a second person.
-    chain.push(...hold('Dock hold', []), {
-      kind: 'requireApproval',
-      entity: `${NS}:entity.${DOCK}`,
-      action: 'Keep',
-    } as unknown as Json);
+    // Two wait for the yes of a second person. One of them books nothing and
+    // lets its customer owe more than agreed.
+    chain.push(
+      ...hold('Dock hold', []),
+      ...([
+        {
+          kind: 'addRecordType',
+          label: 'Pier hold',
+          companyOwnership: 'entityOwned',
+          fields: [
+            { label: 'Name', type: 'text', required: true },
+            { label: 'Why', type: 'text' },
+            {
+              label: 'Kept',
+              type: 'money',
+              currency: { kind: 'fixed', code: 'CAD' },
+            },
+          ],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: `${NS}:entity.${PIER}`,
+          initial: 'Held',
+          states: [{ label: 'Held' }, { label: 'Taken' }],
+          transitions: [
+            { label: 'Keep', from: 'Held', to: 'Taken' },
+            { label: 'Keep over the limit', from: 'Held', to: 'Taken' },
+          ],
+        },
+      ] as unknown as Json[]),
+      ...limited(PIER, {
+        action: 'Keep over the limit',
+        reason: `${NS}:field.${PIER}_why`,
+      }),
+      ...([
+        [DOCK, 'Keep'],
+        [PIER, 'Keep'],
+        [PIER, 'Keep over the limit'],
+      ].map(([type, action]) => ({
+        kind: 'requireApproval',
+        entity: `${NS}:entity.${type!}`,
+        action,
+      })) as unknown as Json[]),
+    );
     const offer = boardTargets(
       normalizeApplicationPackage(booksAuthored(chain)) as never,
     ).find(({ frame }) => frame.entityId === DEPOSIT)!;
@@ -617,63 +658,78 @@ test(
         },
       );
 
+      /** Asked for by one person and approved by another, who may only that. */
+      const approved = async (type: string, recordId: string, act = 'keep') => {
+        const { entry, recordApprovals } = w.app.runtime;
+        const as = (actor: string) => ({
+          headers: { cookie: `northstar-demo-actor=${actor}` },
+        });
+        const approval = await entry.run(as('manager'), (view) =>
+          recordApprovals.submit(
+            view,
+            `${NS}:operation.${type}_action_${act}`,
+            { recordId, expectedRevision: 1 },
+            COMPANY,
+          ),
+        );
+        const second = await entry.run(as('buyer'), (view) =>
+          Promise.resolve(view.principalId),
+        );
+        await w.pool.query(
+          `WITH at AS (SELECT DISTINCT tenant_id, environment_id FROM platform.current_policy_memberships WHERE principal_id=$2),
+                made AS (INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) SELECT tenant_id, environment_id, $1, $6 FROM at),
+                may AS (INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+                  SELECT tenant_id, environment_id, $1, permission, $4 FROM at, unnest($5::text[]) permission)
+           INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+           SELECT tenant_id, environment_id, gen_random_uuid(), $2, $1, $3 FROM at`,
+          [
+            randomUUID(),
+            second,
+            COMPANY,
+            `${NS}:entity.${type}`,
+            [`approve_${act}`, 'read'].map(
+              (right) => `${NS}:permission.${type}_${right}`,
+            ),
+            `second-yes-${type}`,
+          ],
+        );
+        assert.equal(
+          await entry.run(as('buyer'), (view) =>
+            recordApprovals.decide(view, approval, 'APPROVED', 'Checked'),
+          ),
+          'decided',
+        );
+      };
+      const made = async (
+        type: string,
+        values: Record<string, string>,
+        relations: Record<string, string> = {},
+      ) => {
+        const recordId = randomUUID();
+        await g.done(`${type}_create`, {
+          recordId,
+          legalEntityId: COMPANY,
+          values: Object.fromEntries(
+            Object.entries({ name: 'Kept', ...values }).map(([name, value]) => [
+              `${NS}:field.${type}_${name}`,
+              value,
+            ]),
+          ),
+          relations,
+        });
+        return recordId;
+      };
+
       await t.test(
         'a step that a second person approved is pressed, and holds for the rate its page showed',
         async () => {
-          const recordId = randomUUID();
-          const field = (name: string) => `${NS}:field.${DOCK}_${name}`;
-          await g.done(`${DOCK}_create`, {
-            recordId,
-            legalEntityId: COMPANY,
-            values: {
-              [field('name')]: 'Kept',
-              [field('currency')]: 'USD',
-              [field('kept_on')]: day,
-              [field('hours')]: '2',
-              [field('price')]: '20',
-            },
-            relations: {},
+          const recordId = await made(DOCK, {
+            currency: 'USD',
+            kept_on: day,
+            hours: '2',
+            price: '20',
           });
-          const keep = `${NS}:operation.${DOCK}_action_keep`;
-          const { entry, recordApprovals } = w.app.runtime;
-          const as = (actor: string) => ({
-            headers: { cookie: `northstar-demo-actor=${actor}` },
-          });
-          const approval = await entry.run(as('manager'), (view) =>
-            recordApprovals.submit(
-              view,
-              keep,
-              { recordId, expectedRevision: 1 },
-              COMPANY,
-            ),
-          );
-          const second = await entry.run(as('buyer'), (view) =>
-            Promise.resolve(view.principalId),
-          );
-          const role = randomUUID();
-          await w.pool.query(
-            `WITH at AS (SELECT DISTINCT tenant_id, environment_id FROM platform.current_policy_memberships WHERE principal_id=$2),
-                  made AS (INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) SELECT tenant_id, environment_id, $1, 'second-yes' FROM at),
-                  may AS (INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
-                    SELECT tenant_id, environment_id, $1, permission, $4 FROM at, unnest($5::text[]) permission)
-             INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
-             SELECT tenant_id, environment_id, gen_random_uuid(), $2, $1, $3 FROM at`,
-            [
-              role,
-              second,
-              COMPANY,
-              `${NS}:entity.${DOCK}`,
-              ['approve_keep', 'read'].map(
-                (right) => `${NS}:permission.${DOCK}_${right}`,
-              ),
-            ],
-          );
-          assert.equal(
-            await entry.run(as('buyer'), (view) =>
-              recordApprovals.decide(view, approval, 'APPROVED', 'Checked'),
-            ),
-            'decided',
-          );
+          await approved(DOCK, recordId);
           const at = await entries();
           const asked = () => pressed(DOCK, recordId, `${DOCK}_action_keep`, 1);
           const seen = await asked();
@@ -701,6 +757,47 @@ test(
             `an approved step was not booked: ${done.text.slice(0, 900)}`,
           );
           assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
+        },
+      );
+
+      await t.test(
+        'and one that goes over what its customer may owe, for the figures its page showed',
+        async () => {
+          const customer = randomUUID();
+          await g.done('party_create', {
+            recordId: customer,
+            relations: {},
+            values: {
+              [`${NS}:field.party_number`]: 'LIMIT-PIER',
+              [`${NS}:field.party_name`]: 'Member of the pier',
+              [`${NS}:field.party_default_currency`]: `${NS}:option.party_default_currency_cad`,
+              [`${NS}:field.party_credit_limit`]: '10',
+            },
+          });
+          const recordId = await made(
+            PIER,
+            { kept: '40', why: 'They pay on Friday' },
+            { [`${NS}:relation.${PIER}_customer`]: customer },
+          );
+          await approved(PIER, recordId, 'keep_over_the_limit');
+          const asked = await pressed(
+            PIER,
+            recordId,
+            `${PIER}_action_keep_over_the_limit`,
+            1,
+          );
+          assert.match(
+            asked.read.text,
+            /10\.00/u,
+            asked.read.text.slice(0, 900),
+          );
+          const done = await asked.yes();
+          assert.doesNotMatch(
+            done.text,
+            /needs an approval/u,
+            'an approved step over the limit was not taken',
+          );
+          assert.match(done.text, /Step 2 of 2 · Taken/u);
         },
       );
 

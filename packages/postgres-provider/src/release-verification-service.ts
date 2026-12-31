@@ -102,6 +102,7 @@ import {
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
+import { declaresWorkedRules } from '../../canonical-model/src/worked-rule.js';
 import type { FormulaRulePayload } from '../../compiler/src/formula-validation-plan.js';
 import {
   lowerFormulaVerificationFixtures,
@@ -1965,6 +1966,22 @@ function assertFormulaScenarioCoverage(
       ),
     ),
   );
+  // FORMULAS-1: no edit may be able to pass a formula that one value alone
+  // passes, or the one that a box fixed once asks for. The compiler leaves its
+  // example out then; both examples of a new record are owed all the same.
+  const proven = new Set(
+    proofs.map(({ satisfying }) => satisfying.invocation.operationId),
+  );
+  for (const { rule } of bindings)
+    if (
+      declaresWorkedRules({ formulaRules: [rule] }) &&
+      rule.boundOperationIds.some(
+        (id) => kindOf(id) === 'createRecordEffect' && proven.has(id),
+      )
+    )
+      for (const id of rule.boundOperationIds)
+        if (kindOf(id) === 'updateRecordEffect' && !proven.has(id))
+          expected.delete(id);
   if (expected.size !== scenarios.length || expected.size !== proofs.length)
     throw invalid('the bound operations');
   for (const scenario of scenarios) {

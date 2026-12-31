@@ -8,13 +8,20 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+} from '../../packages/customization/src/index.js';
+import { formulaValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { targetsOf } from '../helpers/formula-world.js';
 import { ent, fld, op } from '../helpers/structure-fixture.js';
 import {
   prepareStructureWorld,
@@ -75,6 +82,12 @@ const FIELDS = [
     options: ['Sold', 'Gift', 'Returned'],
   },
 ];
+const parcel = {
+  kind: 'addRecordType',
+  label: 'Parcel',
+  companyOwnership: 'entityOwned',
+  fields: FIELDS,
+};
 const FIXED = [
   'code',
   'fragile',
@@ -95,12 +108,7 @@ test('a box that is fixed once goes live, whatever kind it is', async (t) => {
         'fixed-once-live',
       );
       try {
-        await w.ship({
-          kind: 'addRecordType',
-          label: 'Parcel',
-          companyOwnership: 'entityOwned',
-          fields: FIELDS,
-        });
+        await w.ship(parcel);
         await t.test('every kind of box in one change', () =>
           w.ship({
             kind: 'changeSet',
@@ -161,6 +169,27 @@ test('a box that is fixed once goes live, whatever kind it is', async (t) => {
           );
           w.succeeded(await edit(sold, { [box('price')]: '7' }));
         });
+        await t.test(
+          'and a formula that no edit can pass, for one box is fixed',
+          async () => {
+            const applied = applyCustomizationPatches(
+              JSON.parse(
+                readFileSync('apps/web/release/app.authored.json', 'utf8'),
+              ) as Record<string, unknown>,
+              [CustomizationPatchSchema.parse(parcel)],
+            );
+            assert.ok(applied.status === 'applied', JSON.stringify(applied));
+            const target = targetsOf(applied.authored as never)!.find(
+              ({ entityId }) => entityId === PARCEL,
+            )!;
+            await w.ship(
+              formulaValidationDraft(target, {
+                formula: '[Price] = [Weight] * 2',
+                message: 'A parcel costs 2.00 a kilogram.',
+              }),
+            );
+          },
+        );
         await t.test('and one that reads nothing else', async () => {
           await w.ship(
             check(

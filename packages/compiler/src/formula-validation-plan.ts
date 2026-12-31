@@ -631,7 +631,6 @@ function proveInvocations(
     ];
     const kept = (values: ValidationWitness['values']) =>
       canonicalize(fixed.map((id) => values[id] ?? null));
-    const alike = Map.groupBy(fixed.length ? rows : [], kept);
     const passes = (
       values: ValidationWitness['values'],
       related: ValidationRelatedValues | undefined,
@@ -648,17 +647,28 @@ function proveInvocations(
         })),
         { values, ...(related && { relatedValues: related }) },
       );
+    // Each record is judged once for each linked one, however many boxes.
+    const alike = new Map(
+      fixed.length
+        ? fixtureList.map((related) => [
+            related,
+            Map.groupBy(
+              rows.filter((values) => passes(values, related)),
+              kept,
+            ),
+          ])
+        : [],
+    );
     const proof = proveJointValidationWitnesses(
       { operationId, kind: 'update', businessDate: VERIFICATION_BUSINESS_DATE },
       bindings,
       candidates.flatMap((candidate) => {
         if (fixed.length)
-          return (alike.get(kept(candidate.values)) ?? [])
-            .filter(
-              (values) =>
-                values !== candidate.values &&
-                passes(values, candidate.relatedValues),
-            )
+          return (
+            alike.get(candidate.relatedValues)?.get(kept(candidate.values)) ??
+            []
+          )
+            .filter((values) => values !== candidate.values)
             .slice(0, MOST_BEFORE)
             .map((prior) => ({ ...candidate, previousValues: prior }));
         if (!mixed) return [{ ...candidate, previousValues }];
