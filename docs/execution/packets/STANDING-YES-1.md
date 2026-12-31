@@ -60,8 +60,11 @@ The ten musts of 7d4379bf7, all taken; none was wrong. The reads are on `claude/
 - **The words** come from the design and the program (D2); made-up words sent by the pages reach nothing. **The program** is its whole row less what is named (S2). **The figure** of a changed amount is the greater of before and after (S7). **History** tells figures only to who reads the field (S6). ADR-0073 and plan 10.4 say what is true (S8).
 - **The guards of the database are each provoked by their own word** (D1), past every right that could have refused first; and an act that nobody counted, another figure and other words undo the act.
 - A robot never says no; two owners who signed at once are caught at the act; the "leave alone" field is read once the proposal is held, and the rules over the whole act before the counter; what was leased at a stop goes on after it, through the real loop; a paused app says so and calls nobody.
+- **A person reads first** (note of d1c244b76): beside a warning of the owner's own, a move that takes up again what is charged, one that sends out where something later is booked, and one that ends what is still on order; asked of the design (`standing-yes-reads`). What is billed so far and who made the record stop no program.
 - **By clicking** also (`standing-yes-clicks-more`): one field, a button, a paused app, a stop and going on. A reason that a move asks for is given in the signed words (`standing-yes`).
-- **Three controls more, run red and put back:** the act writes only what was signed; what was done was counted; an act under all its names.
+- **Run by this cure for the first time, and put right:** every architecture test. The new refusals had no sentence, the six tables were on no list of what a company owns, and two controls named a text that 0490 replaces.
+- **What it costs:** the judge walks through a design in 4 to 7 ms for each act (measured on the application as shipped, 0.8 MB); compiling the statements first had taken 600, so that is off for these functions.
+- **Controls, run red and put back:** the act writes only what was signed; what was done was counted; an act under all its names; and, changed with the cure, the closed list in the database, `sy1-prepares-more-closed` and `door-2-a-burst-is-silent` at their live place.
 
 ## Not in it, and why
 - A move that also does steps, made goods into stock, hand-over and return: a person's press on the record's page until there is one general review.
