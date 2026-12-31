@@ -536,7 +536,7 @@ export const DRAFTER_KINDS = {
   declareDocumentMatch: {
     input: member('declareDocumentMatch'),
     guidance:
-      "Check a listed matchable document's prices against its order (and, for goods, its delivery) to the cent, so a price difference beyond the owner's tolerance holds the document for approval. Name only IDs listed for that document type: its line quantity, unit price and optional discount and unit fields; one order link with that order line's unit price, quantity, optional discount and unit fields, its parentRelationId and a header currency field; optionally one progress link as the delivery with a delivery unit cost and header currency field; a decider. Use priceBasis order unless a delivery unit cost is named. Never compute prices, tolerances or variances yourself. For any other record type return unsupported.",
+      "Check a listed matchable document's prices against its order (and, for goods, its delivery) to the cent. A price difference beyond the owner's tolerance holds the document for approval. Name only IDs listed for that document type: its line quantity, unit price and optional discount and unit fields; one order link with that order line's unit price, quantity, optional discount and unit fields, its parentRelationId and a header currency field; optionally one progress link as the delivery with a delivery unit cost and header currency field; a decider. Use priceBasis order unless a delivery unit cost is named. Never compute prices, tolerances or variances yourself. For any other record type return unsupported.",
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
@@ -561,7 +561,7 @@ export const DRAFTER_KINDS = {
   declareLineFill: {
     input: DRAFTER_SELECTION_SCHEMAS.declareLineFill,
     guidance:
-      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number; a listed amount, such as a price, is copied only where both sides have the same currency, else left empty and said) and the states where the button is offered. append: true adds after the lines a record already has (the same source once until it changes); roundUp: true rounds multiplied numbers up to whole units (bolts, sheets). A person reviews the lines before they are added; the copy does not follow later changes to the source.",
+      "Fill a record's lines from the lines of a record it links to, times a quantity: a work order from its parts list. Or a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number; a listed amount, such as a price, is copied only where both sides have the same currency, else left empty and said) and the states where the button is offered. append: true adds after the lines a record already has (the same source once until it changes); roundUp: true rounds multiplied numbers up to whole units (bolts, sheets). A person reviews the lines before they are added; the copy does not follow later changes to the source.",
   },
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
@@ -695,7 +695,7 @@ export const DRAFTER_KINDS = {
   declareOpenItemApplication: {
     input: member('declareOpenItemApplication'),
     guidance:
-      "A record type that moves an amount from a credit-side document (source: its required link to it) to a debit-side document of the same direction (target: its required link to it), such as a payment application or a credit applied to an invoice. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
+      "A record type that moves an amount between two documents, such as a payment or a credit applied to an invoice. source is its required link to the credit-side document, target its required link to the debit-side document of the same direction. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
   },
   narrowPermission: {
     input: member('narrowPermission'),
